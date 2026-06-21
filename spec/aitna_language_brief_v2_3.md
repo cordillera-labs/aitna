@@ -60,11 +60,13 @@ early.
   yields a same-sort sub-piece (`path @ [0.2 0.6]`). Non-unique lowering is
   resolved by a typed param (`index`/`choice` for discrete, `ratio`/coord for
   continuous) (§9.5).
-- **Provenance & references** (§3.8) — derived values (extraction / selection /
-  evaluation / combinators) are zero-DOF **references** that track their source
-  and cannot drift; authored values own the search DOF. "Derive, don't re-author."
-  No `freeze` (materialisation is automatic at export); evaluated after no real
-  modeling use case was found.
+- **Provenance & references** (§3.8) — three provenances: *authored* (own params),
+  *constructed* (combinators expose their own typed params — e.g. `radial`'s
+  `{n, r}` — with structure fixed by construction, **not** zero-DOF), and
+  *referenced* (extraction / selection / `@` are views that track their source and
+  add no DOF beyond a selector coord). Anti-drift = sharing, not duplication;
+  "derive, don't re-author." No `freeze` (materialisation is automatic at export);
+  evaluated after no real modeling use case was found.
 - Added **coercions**, **target-polymorphism / portability**, and **backend
   conformance invariants** (§3.6, §3.7, §13).
 - **Equational laws are explicitly out of the language** — they are a compiler /
@@ -218,35 +220,47 @@ target-polymorphic**; one-off assets may bind to a single backend and use its
 full capability set. Without this, "works with any target" silently degrades into
 "worked on the one I tried."
 
-### 3.8 Derived values are references (provenance & DOF)
+### 3.8 Provenance, references & DOF
 
-Every value has a **provenance**, and it determines what the optimizer can move:
+A value's **provenance** determines where its degrees of freedom come from. The
+one invariant: **DOF only ever come from explicit `param`s — a value has no hidden
+state.** Beyond that, three provenances behave differently:
 
-- **Authored** values — a primitive (`cube`, `disc`) or a `part` you define with
-  `param`s — *own* their parameters. These are the search DOF.
-- **Derived** values — anything produced by extraction (`∂`, `faces`, `edges`),
-  selection (`planar on X`, `(edges X)[k]`), evaluation (`@` / `at`), or a
-  combinator over other values — are a **pure function of their inputs**. A
-  derived value is a **reference (a live view), not a copy**: it adds **no DOF of
-  its own** (beyond explicit selector args like `k`/`t`), and it **tracks its
-  source** — when the source's params move, the derived value re-derives to match.
+- **Authored** — a primitive (`cube`, `disc`) or a `part` with `param`s — *owns*
+  its parameters; these are search DOF.
+- **Constructed** — a combinator/operator over inputs (`radial`, `ring`,
+  `connect`, `sweep`, `loft`, transforms, booleans) — *builds new* geometry and
+  exposes **its own typed params** as DOF. `radial count n radius r` adds `{n, r}`;
+  combinators are *not* zero-DOF. What they guarantee instead is **structure by
+  construction**: the internal multiplicity can't drift — `radial`'s `n` copies
+  share `{n, r}` so they stay a symmetric set; `connect`'s struts are derived from
+  the two rings. Few, structured DOF — not none.
+- **Referenced (a view)** — extraction (`∂`, `faces`, `edges`), selection
+  (`planar on X`, `(edges X)[k]`), evaluation (`@` / `at`) — picks out a
+  sub-structure of a *source*. The geometry is a pure function of the source, so a
+  reference **adds no geometry DOF of its own** (only its explicit selector
+  coordinate, `k`/`t`, if you leave that a `param`) and **tracks its source** —
+  when the source's params move, the reference re-derives to match.
 
-This is the same "derived ⇒ cannot drift" guarantee that makes combinators safe
-(symmetry/structure by construction), applied to handles and sub-features.
+The anti-drift guarantee is therefore about **sharing, not duplication**: a
+reference re-derives from its source instead of copying it, and a combinator fixes
+its relationships by construction. Nothing acquires *independent* DOF that could
+diverge from what it was derived from.
 
 **Using it correctly:**
 
 - A handle that must stay *glued* to a parent — an anchor on an edge, a mating
-  face, a profile taken from a rim — must be **derived**: `(edges bracket)[k]`,
-  `planar on plate`, `surf @ t`. It then cannot drift and contributes no search
-  DOF beyond its selector coordinate.
+  face, a profile taken from a rim — must be a **reference**: `(edges bracket)[k]`,
+  `planar on plate`, `surf @ t`. It tracks the parent and adds no DOF beyond its
+  selector coordinate.
 - If you want something that merely *resembles* a feature of `X` but varies
-  **independently**, you must **author it as its own value with its own `param`s**
-  — now it is a separate object the optimizer moves on its own (and which can
-  therefore diverge from `X`). That is a deliberate choice, never the default.
+  **independently**, **author it with its own `param`s** — now it's a separate
+  object the optimizer moves on its own (and which can diverge from `X`). A
+  deliberate choice, never the default.
 - The failure mode to avoid: re-authoring a copy of a sub-feature as an
   independent parameterised object when you meant a glued reference — it will
-  drift under optimization. **Derive, don't re-author.**
+  drift. **Derive, don't re-author.** (Parameterising a *combinator* is fine —
+  that's its job; the drift risk is only from duplicating a thing's own params.)
 
 There is intentionally no `freeze`/snapshot operator: materialisation to concrete
 geometry happens once, automatically, at export (lowering). A reference is the
@@ -556,8 +570,8 @@ surf @ [[0 1] [0 0.5]]     -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
 
 So "a point anywhere on a path" is `path @ t` with `t: ratio`, **not** `∂` (which
 gives the two endpoints). A handle built this way — e.g. `(edges bracket)[k] @ t`
-bound to an `anchor` — is a **zero-DOF reference** that tracks its parent and so
-cannot drift; this is a general property of derived values, see §3.8.
+bound to an `anchor` — is a **reference**: it tracks its parent and adds no DOF
+beyond its `k`/`t` selector coordinates, so it can't drift (see §3.8).
 
 #### Orientation & sidedness
 
