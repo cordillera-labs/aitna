@@ -152,7 +152,50 @@ Expressiveness (vs optimization) gains are narrower: the `smooth↔union` bridge
 
 ---
 
-## 5. Engineering the rewriter
+## 5. Diagnostics / linting (the laws wearing a different hat)
+
+The rewrite system is also a **linter** — for free, on the same canonicalizer.
+A rewrite firing on optimizer-generated intermediates is *optimization*; the
+**same rewrite firing on source the author wrote directly** is a *diagnostic*.
+Three severity tiers fall out:
+
+| Tier | Condition | Action |
+|---|---|---|
+| **error** | ill-typed (intrinsic) or unrealizable on target | must fix (compiler) |
+| **lint / warn** | well-typed *and* well-defined, but a nontrivial source expression collapses (under the `exact` laws) to `∅`, an identity, or one of its own subterms | warn; suppressible |
+| **silent** | the same collapse on an optimizer-internal term | canonicalize quietly |
+
+**Lint catalog** (read straight off the law families):
+
+- **Vacuous → `∅`** — `∂(closed)`, `a ∖ a`, `a ∩ (provably-disjoint b)`, `x ∖ ⊤`.
+  "This produces nothing." (`∂` of a closed surface/shell is the canonical case —
+  mathematically fine, almost always an intent slip, e.g. `∂ ball` written for the
+  sphere *surface*.)
+- **No-op / self-cancel** — `scale 1`, `bevel 0`, `∂∂ x`, `mirror(mirror x)`,
+  `fill(∂ x)`. "This step does nothing."
+- **Redundant / dominated** — `a ∪ (a ∩ b) → a`; `a ∪ b` with `a ⊆ b → b`.
+  "Part of this is dead."
+
+**Why warn, not error.** `∅` is a *legitimate* value — the fold base case and the
+natural result of conditional/optional geometry (`count = 0`, a radius-0 fillet, a
+part present only for some params); that is exactly why `empty`/`∅` is first-class.
+So the discriminator is **intent-signalling**: warn only when a *nontrivial*
+expression degenerates; stay silent when the author wrote the trivial form
+directly. **Writing `∅`/`empty` is the suppression** ("I meant nothing here").
+
+**Unconditional vs conditional** (mirrors the `exact` vs side-conditioned law
+tags): hard-lint when the collapse holds for *all* parameter values (e.g. `x` is
+provably `Closed` regardless of params → `∂x` is always `∅`); soft-or-none when it
+only holds over part of the parameter space.
+
+**ROI in the forge loop.** The proposer is precisely the author who writes `∂ ball`
+meaning "the sphere surface" and gets `∅`. A static lint catches that intent bug
+for free, **before** a wasted Blender render — the expensive step. Diagnostics are
+tooling (this side of the program/search line), not language semantics.
+
+---
+
+## 6. Engineering the rewriter
 
 - **Confluence / termination.** A/C is not orientable as a rewrite. v1: canonical
   ordering of commutative operands (sort by a total key). Later: AC-matching in an
@@ -166,7 +209,7 @@ Expressiveness (vs optimization) gains are narrower: the `smooth↔union` bridge
 
 ---
 
-## 6. v1 plan (minimal, ROI-ordered)
+## 7. v1 plan (minimal, ROI-ordered)
 
 Do **not** build full equality saturation first. Commit to **signature + a small
 `solid`/`exact` search-only kit**: boolean A/C/units/dead-elim (1), transform
@@ -178,6 +221,8 @@ Wire it to exactly three uses, in this order:
 1. **Canonical hashing → fitness cache** (biggest multiplier; render reuse).
 2. **Symmetry-driven parameter collapse** (continuous-DOF reduction).
 3. **Bounds pruning** (drop no-op subtrees before render).
+4. **Linting** (§5) — free off the same canonicalizer: warn when author source
+   collapses to `∅`/identity. Pure win, no extra machinery.
 
 Defer: distributivity, containment oracle, the e-graph. Keep emit-time rewriting
 on the `struct` subset only.
