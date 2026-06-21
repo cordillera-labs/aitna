@@ -1048,7 +1048,7 @@ group vs union →  group [a,b] : Group (bundle, no fuse)  ·  a ∪ b : Solid (
 ### Bindings, structure, scope
 
 ```
-let x(:, T) = …      local value/template (private, not emitted)
+let name : T = …    local value/template (private, not emitted; the `: T` is optional)
 fn  f(a: T): R = …  reusable typed function
 part x = …          output graph node (identity, optimizable, emitted by default)
 param p: τ in … = … typed search unknown   ·   where …   constraint (compile-time)
