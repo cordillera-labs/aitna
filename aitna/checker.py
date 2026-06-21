@@ -101,6 +101,26 @@ PARAM_KIND_SORT = {
 PARAM_KINDS = set(PARAM_KIND_SORT)
 SCALAR_FNS = {"deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max"}
 TAU = 2.0 * _math.pi
+# named math constants (recognized as values; suggested by S-CONSTS)
+CONSTS = {"pi": _math.pi, "tau": TAU, "e": _math.e, "phi": (1 + 5 ** 0.5) / 2}
+# values worth suggesting a named form for (readability), most-specific first
+NAMED_VALUES = [
+    (TAU, "tau"), (_math.pi, "pi"), (_math.pi / 2, "pi/2"), (3 * _math.pi / 2, "3*pi/2"),
+    (_math.pi / 3, "pi/3"), (_math.pi / 4, "pi/4"), (_math.pi / 6, "pi/6"),
+    ((1 + 5 ** 0.5) / 2, "phi"), (_math.e, "e"),
+]
+# heads whose positional argument order is canonical/documented (S-NAMEDARGS skips)
+POSITIONAL_OK = {
+    "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
+    "disc", "quad", "square", "ngon", "plane", "circle", "rect",
+    "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment",
+    "deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
+}
+# opt-in style profiles (bundles of rules)
+STYLE_PROFILES = {
+    "art": {"bevel", "smooth"},
+    "house": {"namedargs", "consts", "annotate", "naming", "magic"},
+}
 
 
 class Checker:
@@ -109,7 +129,16 @@ class Checker:
         self.name = name
         self.library = library
         self.improvements = improvements   # surface I-* suggestions?
-        self.styles_on = set(styles or ())  # enabled S-* style rules (opt-in, per rule; "all")
+        # enabled S-* style rules (opt-in; profiles expand to rule sets; "all")
+        expanded = set()
+        for r in (styles or ()):
+            if r == "all":
+                expanded.add("all")
+            elif r in STYLE_PROFILES:
+                expanded |= STYLE_PROFILES[r]
+            else:
+                expanded.add(r)
+        self.styles_on = expanded
         self.diags: List[Diagnostic] = []
         # scope stack: list of dicts name -> (form, Type)
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
@@ -262,7 +291,81 @@ class Checker:
         self.check_let_cycles(sd)
         self.suggest_couplings(sd)
         self.suggest_structure(sd)
+        self.check_style(sd)
         self.pop()
+
+    # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
+    def check_style(self, sd: A.ShapeDef):
+        # naming + annotation conventions on bindings (§16.1/§16.6)
+        for st in sd.body:
+            if isinstance(st, (A.ParamStmt, A.LetStmt, A.PartStmt)) and len(st.name) <= 2:
+                self.err("S-NAMING",
+                         f"'{st.name}' — params/lets/parts should be self-evident; avoid "
+                         f"single/double-letter names (`feet_radius` not `feet_r`) (§16.6).", st)
+            if isinstance(st, A.LetStmt) and st.ann is None and self._nonobvious(st.expr):
+                self.err("S-ANNOTATE",
+                         f"let '{st.name}' — its sort isn't obvious from the RHS head; add "
+                         f"`: T` so the line reads in isolation (§16.1).", st)
+        # AST walk: smooth/named-args/math-constants + collect literal counts
+        lit_nodes: Dict[float, list] = {}
+        for st in sd.body:
+            ex = getattr(st, "expr", None)
+            if ex is not None:
+                self._style_walk(ex, lit_nodes)
+            if isinstance(st, A.JointStmt) and st.dof_expr is not None:
+                self._style_walk(st.dof_expr, lit_nodes)
+        # S-MAGIC: a non-trivial literal repeated 3+ times -> name it
+        for val, nodes in lit_nodes.items():
+            if len(nodes) >= 3 and val not in (0.0, 1.0) \
+                    and not any(abs(val - v) < 5e-3 for v, _ in NAMED_VALUES):
+                self.err("S-MAGIC",
+                         f"the literal {val} appears {len(nodes)}× — extract a named "
+                         f"`let`/`param` (readable, and the optimizer can tune it).", nodes[0])
+
+    def _nonobvious(self, n) -> bool:
+        if isinstance(n, A.At) or (isinstance(n, A.Unary) and n.op == "∂"):
+            return True
+        if isinstance(n, A.Call) and n.head in ("hull", "faces", "edges", "section",
+                                                "mesh", "field", "boundary"):
+            return True
+        if isinstance(n, A.Pipe):
+            return self._nonobvious(n.right)
+        return False
+
+    def _style_walk(self, n, lit_nodes):
+        if isinstance(n, A.Call):
+            if n.head in ("smooth", "blend"):
+                self.err("S-SMOOTH",
+                         "smooth/field blends conflict with the flat-shaded low-poly look — "
+                         "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
+            if n.head not in POSITIONAL_OK and len(n.pos) >= 3:
+                self.err("S-NAMEDARGS",
+                         f"'{n.head}' is called with {len(n.pos)} positional args — name them "
+                         f"(`from:`/`via:`/…); argument-order slips are the #1 generation bug "
+                         f"(§16.2).", n)
+        if isinstance(n, A.Bin) and n.op == "•":
+            self.err("S-SMOOTH",
+                     "smooth/field blends conflict with the flat-shaded low-poly look (DESIGN.md).", n)
+        if isinstance(n, A.Num):
+            for v, name in NAMED_VALUES:
+                if abs(n.val - v) < 5e-3:
+                    self.err("S-CONSTS",
+                             f"{n.val} ≈ {name} — use the named constant `{name}` for "
+                             f"readability (pi/tau/e/phi available).", n)
+                    break
+            lit_nodes.setdefault(round(n.val, 6), []).append(n)
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                self._style_walk(v, lit_nodes)
+            elif isinstance(v, list):
+                for y in v:
+                    if isinstance(y, A.Node):
+                        self._style_walk(y, lit_nodes)
+            elif isinstance(v, dict):
+                for y in v.values():
+                    if isinstance(y, A.Node):
+                        self._style_walk(y, lit_nodes)
 
     def suggest_structure(self, sd: A.ShapeDef):
         """Static (pre-optimizer) structure-improving suggestions, derived from the
@@ -632,7 +735,9 @@ class Checker:
         if isinstance(n, A.Num):
             return n.val
         if isinstance(n, A.Name):
-            return {"pi": _math.pi, "tau": TAU, "true": 1.0, "false": 0.0}.get(n.id)
+            if n.id in CONSTS:
+                return CONSTS[n.id]
+            return {"true": 1.0, "false": 0.0}.get(n.id)
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
@@ -834,7 +939,7 @@ class Checker:
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
     def _inf_Name(self, e: A.Name) -> Type:
-        if e.id in ("pi", "tau", "true", "false"):
+        if e.id in CONSTS or e.id in ("true", "false"):
             return T(BOOL) if e.id in ("true", "false") else T(SCALAR)
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable

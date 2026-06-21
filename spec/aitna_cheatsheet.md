@@ -253,6 +253,9 @@ Diagnostics have **four tiers**: **error** (blocks; fix it) › **warn** `W-*`
 **improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
 parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`) › **style**
-`S-*` (taste; e.g. `S-BEVEL` chamfer hard corners). warn+improve are on by
-default and never block; improvements off with `--no-improve`; style is **opt-in
-per rule** (`--style=bevel`). Each suggestion carries the exact rewrite to apply.
+`S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
+args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
+warn+improve are on by default and never block; improvements off with
+`--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
+=conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
+the exact rewrite. Named math constants available: `pi`, `tau`, `e`, `phi`.

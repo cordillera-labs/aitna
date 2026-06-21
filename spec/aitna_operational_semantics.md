@@ -246,7 +246,16 @@ I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
 I-SWEEP      a chain of segments that is a `sweep` along a path   [post-optimizer]
 I-HULL       a group only used as one blob that is a `hull`        [post-optimizer]
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
+S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
+S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
+S-CONSTS     a literal ≈ π/τ/e/φ — use the named constant (opt-in style)
+S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
+S-NAMING     a 1–2-char param/let/part name (opt-in style)
+S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
 ```
+Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
+`house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
+constants `pi`, `tau`, `e`, `phi` are recognized values.
 
 **Four severity tiers** (wrong > probably-wrong > an-op-you-may-not-know > taste):
 

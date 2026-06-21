@@ -22,8 +22,12 @@ early.
 
 - **Four-tier diagnostics + more suggestions** (op-sem §8; rewrites §5.1) — added a
   **style** tier (`S-*`, off by default, **opt-in per rule** `--style=bevel,…`)
-  below improve, for art-direction nudges (`S-BEVEL` = chamfer hard-cornered
-  solids, DESIGN.md). New static improvements `I-ARRAY` (repeated parts → a
+  below improve, for art-direction + house-style nudges, bundled into **profiles**
+  (`art` = bevel/smooth; `house` = namedargs/consts/annotate/naming/magic; `all`):
+  `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
+  `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
+  named constant; `e`, `phi` added alongside `pi`, `tau`), `S-ANNOTATE`, `S-NAMING`,
+  `S-MAGIC`. New static improvements `I-ARRAY` (repeated parts → a
   combinator), `I-MIRROR` (a reflected pair → `mirror`), `I-LET` (duplicated
   sub-expression → bind a `let`), `I-DOUBLE-SIDED` (standalone one-sided flat). New
   warning `W-CONST` (a single-value `param` → use a `let`). Suggestions derive from

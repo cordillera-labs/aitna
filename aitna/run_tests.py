@@ -289,6 +289,28 @@ STYLE = {}
 STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
 thing = shape { part deck = cube (3,3,0.3)   part col = box (-0.1,-0.1,0)(0.1,0.1,1) }
 """)
+STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
+thing = shape { part b = smooth(sphere 0.6, sphere 0.5, k:0.2) }
+""")
+STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
+thing = shape { part p = arc (0,0,0) 1.0 0.0 1.0   part q = cube 1 }
+""")
+STYLE["named math constants (consts)"] = ("consts", "S-CONSTS", """
+thing = shape { part p = cube 1 |> rotz 1.5708 }
+""")
+STYLE["annotate non-obvious let (annotate)"] = ("annotate", "S-ANNOTATE", """
+thing = shape { part grp = group [cube 1, sphere 1]   let blob = hull grp   part out = blob }
+""")
+STYLE["self-evident names (naming)"] = ("naming", "S-NAMING", """
+thing = shape { param r: distance in 0.1..1.0 = 0.3   part body = cube 1 }
+""")
+STYLE["extract magic numbers (magic)"] = ("magic", "S-MAGIC", """
+thing = shape {
+  part a = cube 1 |> move (0.37, 0, 0)
+  part b = cube 1 |> move (0, 0.37, 0)
+  part c = cube 1 |> move (0, 0, 0.37)
+}
+""")
 
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
@@ -413,6 +435,16 @@ def main():
         else:
             nfail += 1
             fails.append(("STYLE " + name + f" (want opt-in {code})", on.report()))
+    # style profiles expand to the right rule sets
+    psrc = "t = shape { part a = arc (0,0,0) 1 0 1   part d = cube (3,3,0.3) }"
+    hc = {d.code for d in check_text(psrc, "house", styles={"house"}).styles}
+    ac = {d.code for d in check_text(psrc, "art", styles={"art"}).styles}
+    if "S-NAMEDARGS" in hc and "S-BEVEL" not in hc and "S-BEVEL" in ac and "S-NAMEDARGS" not in ac:
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+
     print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
     for label, rep in fails:
         print(f"\n--- FAIL: {label} ---\n{rep}")

@@ -5,8 +5,10 @@ Severity tiers: error > warn > improve > style.
 - errors block; a file with zero errors is VALID.
 - warnings and improvements are ON by default.
 - --no-improve  suppresses I-* improvement suggestions.
-- --style=RULES turns ON opt-in S-* style rules (comma-separated, or `all`),
-  e.g. --style=bevel  or  --style=all. Style is OFF unless requested.
+- --style=RULES turns ON opt-in S-* style rules (comma-separated). Style is OFF
+  unless requested. Individual rules: bevel, smooth, namedargs, consts, annotate,
+  naming, magic. Profiles: art (=bevel,smooth), house (=namedargs,consts,annotate,
+  naming,magic), all. e.g. --style=house  or  --style=bevel,consts  or  --style=all.
 """
 import sys
 import json
