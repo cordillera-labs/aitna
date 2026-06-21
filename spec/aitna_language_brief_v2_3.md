@@ -83,6 +83,12 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **Capability grading made complete** (§3.3) — the preserve / drop / add table,
+  one rule per op (primitives, transforms, booleans, build/extract, coercions),
+  under five governing patterns (isometries preserve; non-uniform scale degrades
+  `Field`; curvature-introducing ops yield `{Field}`; coercions swap; extraction
+  caps depend on the source). Turns "the compiler checks caps" from one `smooth`
+  example into a checkable table; cross-linked from the cheatsheet.
 - **Cheatsheet is now example-driven** (§16) — every non-obvious construct carries
   a minimal inline example (sorts↔producing primitives, each capability's gating
   op, every operator / build / extract / combinator, `attach` per anchor dimension,
@@ -211,15 +217,67 @@ Subtyping is **subset of the capability lattice**: `Solid{Field,Faces,Edges} <:
 Solid{Faces}`. An operation requiring `Solid{Faces}` accepts any value whose row
 includes `Faces`.
 
-### 3.3 Capability grading
+### 3.3 Capability grading (preserve / drop / add rules)
 
-Operations are typed by how they transform the row, e.g.:
+Every operation is typed by **how it transforms the capability row** — which
+facets carry through, which it drops, which it adds. This is not one global rule
+but a small transfer table, one entry per op; together with §3.4 it is what makes
+the type checkable (read the input rows, apply the op's rule, type the output).
+Five patterns govern the table:
+
+1. **Isometries preserve everything** — `move` / `rotate` / *uniform* `scale`
+   return the input row unchanged.
+2. **Non-uniform `scale` keeps boundary caps, degrades `Field`** — `Faces` /
+   `Edges` / `Planar` / `Closed` survive (affine maps keep planarity & topology);
+   the signed-distance metric does not, so `Field` drops.
+3. **Curvature-introducing ops yield `{Field}` only** — `smooth`, `sweep`, `loft`,
+   `revolve`, `superfrustum` make a curved boundary with no nameable flat face, so
+   they **drop** `Faces` / `Edges`.
+4. **Coercions swap representation caps explicitly** (their whole purpose).
+5. **Extraction's output caps depend on the source** — a face off a `cube` is
+   `Planar`; one off a curved solid is not.
+
+The per-op rules:
 
 ```
-union   : Solid{r1} -> Solid{r2} -> Solid{(r1 ∩ r2) keep Field, Solid}
-smooth  : Solid{Field} -> Solid{Field} -> Field:k -> Solid{Field}     -- drops Faces, Edges
-bevel   : Solid{Edges} -> length -> Solid{Faces}                       -- consumes Edges
-surface : Solid{Faces} -> ... -> Surface
+Primitives (introduce)
+  cube · box · prism · cyl · cone   -> Solid{Field, Faces, Edges}
+  sphere · superfrustum             -> Solid{Field}
+  halfspace                         -> Solid{Field, Faces}
+  disc · quad · ngon · polygon      -> Surface{Planar, OneSided, Edges}   (open rim, NOT Closed)
+  circle · rect                     -> Path{Closed, Planar, Framed}
+  catmull · polyline                -> Path{Framed}
+
+Transforms
+  move · rotate · uniform scale     -> row unchanged
+  non-uniform scale                 -> keep Faces/Edges/Planar/Closed ; DROP Field
+  bevel        Solid{Edges}         -> Solid{Faces}              (CONSUMES Edges)
+
+Booleans
+  a ∪ b · a ∩ b · a ∖ b            -> Solid{ Field iff both inputs Field, Faces, Edges }
+  smooth(a, b, k)  Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
+
+Build ↑
+  extrude   Surface{Planar}         -> Solid{Field, Faces, Edges}
+  thicken   Surface                 -> Solid{Field, Faces, Edges}
+  revolve · loft · sweep            -> Solid{Field}              (curved; flat caps only at the ends)
+  fill      Path{Closed,Planar}     -> Surface{Planar, OneSided, Edges}
+            Surface{Closed}         -> Solid{Field, …}
+
+Extract ↓
+  ∂   Solid -> Surface{Closed} ; Surface -> Path{Closed} ; Path -> Point…   (∂∂ = ∅)
+  faces   Solid{Faces}   -> [Surface{OneSided, Edges, +Planar iff the face is flat}]
+  edges   Solid|Surface{Edges} -> [Path{Framed}]
+  section Solid          -> Surface{Planar, OneSided}
+
+Coercions (representation swap)
+  mesh(f)   Solid{Field} -> Solid{Faces, Edges}     (DROP Field, ADD Faces/Edges; approximate)
+  field(s)  Solid        -> Solid{Field}            (ADD Field, DROP Faces/Edges)
+  hull(g)   Group        -> Solid{Field, Faces, Edges}
+
+Role / detail ops
+  surface   Solid{Faces} -> Surface   (names a selected face; §10)
+  panelize · greeble · inset   on Surface{Planar} -> parts; host row unchanged
 ```
 
 ### 3.4 Two judgments (both surfaced as compile errors)
@@ -1081,6 +1139,8 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 ```
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
+
+(How each op transforms the whole row — the preserve/drop/add table — is §3.3.)
 
 | facet | example — needs / adds / drops |
 |---|---|
