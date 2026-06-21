@@ -75,7 +75,7 @@ early.
 - **Agent-authoring pass (local-reasoning goal, §1/§16)** — three binding forms
   `let` / `fn` / `part` with a stated contract; **parts emit by default** (`emit`
   is an optional override, not bookkeeping); one **coordinate-space rule** (local
-  unless `lift`/`world`, §4); **named-argument** convention for multi-arg ops;
+  unless `world`, §4); **named-argument** convention for multi-arg ops;
   explicit **purity / lexical-capture / order-independence** model (§12); and a new
   **Agent-authoring conventions** section making type annotations the default idiom.
 
@@ -325,11 +325,12 @@ never a node.)
 
 **Every coordinate is local to the enclosing `shape`.** A nested shape/part is
 positioned by its own transforms in the parent's frame; combinators (`ring`,
-`mirror`, `place`) act in that same local frame. To escape it, lift explicitly:
-`x |> lift` (to the asset root) or `at world:[…]` / `mirror axis:x world`.
+`mirror`, `place`) act in that same local frame. To escape it, go to world space
+explicitly: `x |> world` (place into the asset root frame) or `at world:[…]` /
+`mirror axis:x world`.
 References carry their *source's* frame (a `(edges bracket)[k]` is in `bracket`'s
 space, §3.8). So the frame of any line is decidable locally: it's this shape's,
-unless the line says `world`/`lift`.
+unless the line says `world`.
 
 ---
 
@@ -947,7 +948,7 @@ generated Aitna is not** — it follows these so any line is readable in isolati
    slips are the most common generation bug; named args delete the category.
 3. **`let` / `fn` / `part`, never a bare assignment** (§4) — the binding form must
    state whether a thing is a local value, reusable logic, or an output node.
-4. **One coordinate frame per shape** (§4): local unless `lift` / `world`.
+4. **One coordinate frame per shape** (§4): local unless `world`.
 5. **Lean on purity** (§12): no statement order, no hidden state.
 
 The test for any line: *can its kind, frame, and effect be read without looking
@@ -961,7 +962,7 @@ elsewhere?* If not, annotate or restructure.
 |---|---|
 | Object structure | `shape`, `part`, `anchor`, `surface`, `joint`, `emit` |
 | Bindings | `let`, `fn` |
-| Scoping | `lift`, `world`, `local` |
+| Scoping | `world`, `local` |
 | Parameters / constraints | `param`, `where` |
 | Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
 | Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane` |
