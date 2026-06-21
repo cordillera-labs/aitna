@@ -76,8 +76,13 @@ early.
   `let` / `fn` / `part` with a stated contract; **parts emit by default** (`emit`
   is an optional override, not bookkeeping); one **coordinate-space rule** (local
   unless `world`, §4); **named-argument** convention for multi-arg ops;
-  explicit **purity / lexical-capture / order-independence** model (§12); and a new
-  **Agent-authoring conventions** section making type annotations the default idiom.
+  explicit **purity / lexical-capture / order-independence** model (§12);
+  self-evident-names rule; `Frame` fields (`origin`/`normal`/`up`/`right`).
+- **Modules** (§4) — `import "lib" as p` → `p.name`; no `export` (scope is the
+  public/private line: top-level importable, nested private); imports always
+  namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
+  **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
+  + sorts/facets + operator/combinator map + bindings) before the conventions.
 
 ---
 
@@ -332,6 +337,26 @@ References carry their *source's* frame (a `(edges bracket)[k]` is in `bracket`'
 space, §3.8). So the frame of any line is decidable locally: it's this shape's,
 unless the line says `world`.
 
+#### Modules & imports
+
+Reuse across files needs no `export` ceremony — geometry code has no security
+boundary, and the public/private line is already **scope**: **top-level bindings
+are importable; nested bindings are private** (a `fn` inside a `shape{}` is
+unreachable from outside regardless). To keep a top-level helper private, nest it.
+(Same principle as `emit`: implicit by default, no listing to maintain.)
+
+Imports are **always namespaced** — there is no unqualified `import *`, so every
+name is traceable on sight (local reasoning):
+
+```aitna
+import "lib/parts" as p
+…
+part bank = place ring_t of { p.tank }    -- `p.tank` says exactly where it came from
+```
+
+`as` may be omitted, defaulting the namespace to the file's stem (`import
+"lib/parts"` → `parts.tank`).
+
 ---
 
 ## 5. Operators
@@ -377,9 +402,21 @@ Value types: `Shape` (capability-typed per §3 — sorts `Solid` / `Surface` /
 Every sort has an **`empty`** value (`∅`) — the polymorphic bottom: identity for
 `∪`, the result of `a ∖ a`, and the base case for folds / conditional geometry
 (`empty Solid`, `empty Group`, …). A **`Group`** is heterogeneous by default (a
-mixed-sort assembly, e.g. `emit { post, plate, flag }`); a `Group{Uniform}` — what
+mixed-sort assembly, e.g. the parts of a `shape`); a `Group{Uniform}` — what
 `place` / `radial` / `connect` produce — holds one repeated form and is the only
 kind that lowers to instancing.
+
+**`group` vs `union` (don't confuse them):**
+
+```
+group : [Shape…] -> Group         -- an identity-preserving bundle; NEVER a Solid
+union : Solid -> Solid -> Solid    -- (a ∪ b) welds into one fused Solid; parts gone
+```
+
+`group [a, b]` bundles values you move / mirror / emit *together* without merging
+geometry; `a ∪ b` welds them into a single solid. So `let x: Solid = group [...]`
+is a **type error** — write `let x: Group = group [a, b]` for a bundle, or
+`let x: Solid = a ∪ b` for one welded solid.
 
 Parameter types (typed unknowns that define the candidate family) are unchanged
 from v2.2: `count`, `index`, `angle` (radians, `0.0..tau`), `distance`, `scale`,
@@ -758,6 +795,12 @@ where panel_count * gap <= width
 Typed unknowns define the candidate program; `where` constraints limit admissible
 combinations. Program definition, not optimizer definition.
 
+Both the domain (`in …`) and every `where` are **checked at compile /
+instantiation time** — a candidate that violates them never reaches geometry — and
+they simultaneously **bound the optimizer's search** to the admissible set. There
+is no runtime check (and no annotation to request one); validity is a static
+property of the program.
+
 ---
 
 ## 12. Closures & the evaluation model
@@ -938,11 +981,69 @@ are annotated, all coordinates are this shape's, and there's no `emit` bookkeepi
 
 ---
 
-## 16. Agent-authoring conventions
+## 16. Agent cheatsheet
 
-The parser is permissive (it infers types, accepts positional args). **Agent-
-generated Aitna is not** — it follows these so any line is readable in isolation
-(§1, the local-reasoning goal):
+A one-screen reference for generating Aitna; full detail in the cited sections.
+
+### The algebra in one paragraph
+
+A program **denotes a form**; backends interpret the same program as mesh / SDF /
+scene graph (§2). Every value is a `Shape` of one **sort** (its dimension)
+carrying a **capability row** (what lower-dim structure it exposes). Operators and
+combinators are **typed maps** over these; well-typed composition is closed — an
+order-sorted algebra (§3). DOF come only from explicit `param`s; nothing has
+hidden state (§3.8, §12).
+
+### Sorts (by dimension) + the umbrella
+
+```
+Point(0) ·  Path(1) ·  Surface(2) ·  Solid(3)        + Frame/FrameSet · Group · ∅(empty, any sort)
+Shape = a value of any geometric sort.   Subtyping = capability-subset (Solid{Field,Faces} <: Solid{Faces}).
+```
+
+### Capabilities (facets on a sort)
+
+| facet | on | means |
+|---|---|---|
+| `Field` | Solid | has a signed-distance field |
+| `Faces` / `Edges` | Solid (·Edges also Surface) | boundary faces/edges are extractable |
+| `Planar` | Surface, Path | lies in one plane |
+| `Closed` | Path, Surface | no free boundary (loop / shell) |
+| `OneSided`/`TwoSided` | Surface | one normal, or two named faces |
+| `Framed` | Path | carries a frame-field |
+| `Uniform` | Group | all elements identical → instanceable |
+
+### The operator / combinator algebra
+
+```
+booleans   a ∪ b   a ∩ b   a ∖ b        (Solid→Solid→Solid)   • smooth(a,b,k) is Field-gated
+pipe       x |> t                         (pure value→value transform)
+empty      ∅ / empty                      boundary  ∂ x (= boundary x)   eval  x @ t (= x at t)
+build ↑    extrude · thicken · revolve · loft · sweep · fill
+extract ↓  ∂ · faces · edges · section
+arrays     radial · grid · linear · map
+poses      ring → FrameSet ;  place fs of {…} ;  connect fa fb with strut … ;  mirror axis:x of {…}
+surfaces   primitives disc/quad/ngon/polygon ; orient OneSided|double_sided ; detail panelize/greeble/inset
+coerce     mesh(field) · field(solid) · hull(group)
+group vs union →  group [a,b] : Group (bundle, no fuse)  ·  a ∪ b : Solid (welded)
+```
+
+### Bindings, structure, scope
+
+```
+let x[: T] = …      local value/template (private, not emitted)
+fn  f(a: T): R = …  reusable typed function
+part x = …          output graph node (identity, optimizable, emitted by default)
+param p: τ in … = … typed search unknown   ·   where …   constraint (compile-time)
+anchor · surface · joint                    attachment / material target / DOF
+emit { … }          OPTIONAL — only to reorder/exclude/collapse; else all parts emit
+coords: local to the enclosing shape unless `world`.   import "lib" as p → p.name
+```
+
+### Conventions — agent-generated code follows all of these
+
+The parser is permissive (infers types, accepts positional args); agent-generated
+Aitna is not — these keep every line readable in isolation (§1, local reasoning):
 
 1. **Annotate where the kind isn't obvious.** Required on every `fn` signature and
    closure parameter, and on any `let` whose sort isn't clear from the RHS head:
@@ -972,6 +1073,7 @@ elsewhere?* If not, annotate or restructure.
 |---|---|
 | Object structure | `shape`, `part`, `anchor`, `surface`, `joint`, `emit` |
 | Bindings | `let`, `fn` |
+| Modules | `import`, `as` |
 | Scoping | `world`, `local` |
 | Parameters / constraints | `param`, `where` |
 | Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
