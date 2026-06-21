@@ -769,8 +769,17 @@ class Checker:
 
         if h == "double_sided":
             t = parg(0)
-            self._infer_named(e)
+            # front:/back: INTRODUCE side names — they are not references, so do
+            # not resolve them (other named args, if any, still get checked).
+            for k, v in e.named.items():
+                if k not in ("front", "back"):
+                    self.infer(v)
             return T(SURFACE, PLANAR, TWOSIDED, EDGES) if t.sort == SURFACE else t
+
+        if h == "@apply":
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            return ANY
 
         # user fn or import namespace
         b = self.lookup(h)
@@ -804,11 +813,15 @@ class Checker:
         vecs = [p for p in e.pos if isinstance(p, A.VecLit)]
         if vecs:
             items = vecs[0].items
-            if all(isinstance(i, A.Num) for i in items):
-                return len({i.val for i in items}) == 1
+        else:
+            # glued form scale(x,y,z) -> bare numeric positionals (skip the piped shape)
+            nums = [p for p in e.pos[1:] if isinstance(p, (A.Num, A.Unary))]
+            items = nums if len(nums) >= 2 else []
+        if items and all(isinstance(i, A.Num) for i in items):
+            return len({i.val for i in items}) == 1
+        if items:
             return False
-        # scalar scale
-        return True
+        return True   # scalar uniform scale
 
     def _block_elem(self, e: A.Call) -> Type:
         blk = e.blocks.get("with") or e.blocks.get("of")

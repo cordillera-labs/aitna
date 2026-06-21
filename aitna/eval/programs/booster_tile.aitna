@@ -1,0 +1,50 @@
+booster_tile = shape {
+  let tile_size: Distance = 1.0
+  let plate_height: Distance = 0.06
+  let border_depth: Distance = 0.03
+  let border_width: Distance = 0.08
+  let chevron_height: Distance = 0.04
+  let chevron_thickness: Distance = 0.025
+
+  -- Base plate: chamfered square cell
+  part base_plate = cube (tile_size, tile_size, plate_height)
+    |> bevel 0.05
+    |> move (0.0, 0.0, 0.0)
+
+  -- Recessed border: thin inset frame sitting on top of base, slightly depressed
+  let border_outer: Solid = cube (tile_size, tile_size, border_depth)
+  let border_inner: Solid = cube (tile_size - border_width * 2.0, tile_size - border_width * 2.0, border_depth + 0.002)
+  part border_recess = border_outer ∖ border_inner
+    |> move (0.0, 0.0, plate_height * 0.5 - border_depth * 0.5)
+
+  -- Single chevron arrow shape: two angled fins forming a ">" pointing +Y
+  -- Built as a prism (triangle cross-section) extruded along X
+  let chevron_arm_length: Distance = 0.22
+  let chevron_arm_width: Distance = 0.07
+  let chevron_span: Distance = 0.30
+
+  -- Left arm of chevron: angled slab going from lower-left to center-top
+  let left_arm: Solid = cube (chevron_arm_width, chevron_arm_length, chevron_thickness)
+    |> rotz deg(-35)
+    |> move (-chevron_span * 0.25, -chevron_arm_length * 0.25, 0.0)
+
+  -- Right arm of chevron: mirror of left arm
+  let right_arm: Solid = cube (chevron_arm_width, chevron_arm_length, chevron_thickness)
+    |> rotz deg(35)
+    |> move (chevron_span * 0.25, -chevron_arm_length * 0.25, 0.0)
+
+  let single_chevron: Solid = left_arm ∪ right_arm
+
+  -- Chevron Z lift so they sit proud of the plate surface
+  let chevron_z: Distance = plate_height * 0.5 + chevron_thickness * 0.5
+
+  -- Linear array of 3 chevrons along +Y, then centre the row
+  -- linear starts at closure origin; 3 chevrons spaced 0.22 apart, row total = 0.44
+  -- pre-shift body by -0.22 so centring move of +0.22 lands row at Y=0
+  let chevron_spacing: Distance = 0.22
+  part chevrons = linear count 3 offset (0.0, chevron_spacing, 0.0) of {
+    single_chevron |> move (0.0, -chevron_spacing, chevron_z)
+  }
+
+  anchor direction_axis = point (0.0, 1.0, 0.0)
+}

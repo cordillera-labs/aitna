@@ -4,46 +4,34 @@ conveyor_segment = shape {
 
   -- housing slab: beveled flat-shaded block, StarCraft-chunky
   let housing_height: distance = 0.12
-  let housing_depth:  distance = belt_width
-  let housing: Solid = cube (belt_length, housing_depth, housing_height) |> bevel 0.025
+  let housing: Solid = cube (belt_length, belt_width, housing_height) |> bevel 0.025
 
-  -- roller radius and length, sitting flush with housing top
+  -- rollers: cylinders reoriented to lie along Y (width) axis with rotx
   let roller_radius: distance = 0.055
-  let roller_length: distance = belt_width
   let roller_x_offset: distance = belt_length * 0.5 - roller_radius
+  let roller_z: distance = housing_height * 0.5 + roller_radius
 
-  -- single roller template (cylinder lying along Y axis)
-  let roller: Solid =
-    cyl roller_radius roller_length
-    |> rotate axis:(1, 0, 0) angle:1.5708   -- π/2: stand cylinder upright then tip to Y
+  -- cyl default axis is Z; rotx pi/2 tips it to lie along Y
+  let roller_template: Solid = cyl roller_radius belt_width |> rotx (pi / 2)
 
-  -- roller at the near end (−X)
-  part roller_near =
-    roller
-    |> move (0 - roller_x_offset, 0, housing_height * 0.5 + roller_radius * 0.5)
-
-  -- roller at the far end (+X)
-  part roller_far =
-    roller
-    |> move (roller_x_offset, 0, housing_height * 0.5 + roller_radius * 0.5)
-
-  -- housing body emitted as a part
   part housing_body = housing
 
-  -- carrier block: rides on top of the belt surface
-  let carrier_width:  distance = belt_width  * 0.55
-  let carrier_depth:  distance = belt_width  * 0.35
+  part roller_near = roller_template |> move (0 - roller_x_offset, 0, roller_z)
+
+  part roller_far  = roller_template |> move (roller_x_offset,     0, roller_z)
+
+  -- carrier block: chunky boxy payload that rides the belt surface
   let carrier_height: distance = 0.08
   let carrier_z: distance = housing_height * 0.5 + carrier_height * 0.5
 
   part carrier =
-    cube (carrier_width, carrier_depth, carrier_height)
+    cube (belt_width * 0.55, belt_width * 0.35, carrier_height)
     |> bevel 0.015
     |> move (0, 0, carrier_z)
 
-  -- 1-D track anchor spanning the belt along X for the slide joint
+  -- 1-D prismatic track anchor spanning travel range along X at carrier height
   anchor track = axis (segment (0 - roller_x_offset, 0, carrier_z) (roller_x_offset, 0, carrier_z))
 
-  -- prismatic joint: carrier slides along the belt track, 1 DOF
+  -- slide joint: carrier travels along track; s=0 at near end, s=1 at far end
   joint travel = slide of carrier to:track -> s: ratio in 0.0..1.0 = 0
 }

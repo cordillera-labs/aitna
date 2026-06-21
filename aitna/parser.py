@@ -498,6 +498,17 @@ class Parser:
     def parse_postfix(self) -> A.Node:
         node = self.parse_atom()
         while True:
+            # `name(args)` GLUED (no space before `(`) is a call — distinguishes
+            # `deg(45)` (call) from `move (x,y,z)` (juxtaposition + vector).
+            if (isinstance(node, (A.Name, A.FieldAcc, A.Subscript))
+                    and self.at_sym("(") and not self.peek().ws):
+                pos, named = self.parse_call_parens()
+                head = node.id if isinstance(node, A.Name) else None
+                if head is not None:
+                    node = A.Call(node.line, node.col, head=head, pos=pos, named=named)
+                else:
+                    node = A.Call(node.line, node.col, head="@apply", pos=[node] + pos, named=named)
+                continue
             # `[k]` is a subscript only when single-element (no top-level comma);
             # `[a, b]` is a list literal and belongs to a fresh atom/argument.
             if self.at_sym("[") and not self._bracket_has_comma():

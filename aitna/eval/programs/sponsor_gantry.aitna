@@ -1,0 +1,39 @@
+sponsor_gantry = shape {
+  param post_height: distance in 2.0..4.0 = 3.0
+  param beam_span: distance in 3.0..6.0 = 4.5
+  param panel_width: distance in 2.0..4.0 = 3.6
+  param panel_height: distance in 0.6..1.4 = 0.9
+
+  let post_section: distance = 0.18
+  let beam_depth: distance = 0.22
+  let panel_thickness: distance = 0.06
+
+  let half_span: distance = beam_span * 0.5
+  let post_top_z: distance = post_height
+
+  part post_left = box
+      (-post_section * 0.5, -post_section * 0.5, 0.0)
+      ( post_section * 0.5,  post_section * 0.5, post_height)
+    |> move (-half_span, 0.0, 0.0)
+
+  part post_right = box
+      (-post_section * 0.5, -post_section * 0.5, 0.0)
+      ( post_section * 0.5,  post_section * 0.5, post_height)
+    |> move (half_span, 0.0, 0.0)
+
+  part top_beam = box
+      (-half_span - post_section * 0.5, -beam_depth * 0.5, post_height - beam_depth)
+      ( half_span + post_section * 0.5,  beam_depth * 0.5, post_height)
+
+  part sign_panel = quad panel_width panel_height
+    |> double_sided
+        front: sponsor_a
+        back:  sponsor_b
+    |> thicken panel_thickness
+    |> move (0.0, 0.0, post_height - beam_depth * 0.5)
+
+  anchor mount_point = point (0.0, 0.0, 0.0)
+
+  surface sign_front = planar on sign_panel normal:(0.0, -1.0, 0.0)
+  surface sign_back  = planar on sign_panel normal:(0.0,  1.0, 0.0)
+}

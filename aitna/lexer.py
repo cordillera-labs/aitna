@@ -16,6 +16,7 @@ class Tok:
     val: str
     line: int
     col: int
+    ws: bool = False   # True if preceded by whitespace/comment/newline (or first token)
 
     def __repr__(self):
         return f"{self.kind}:{self.val}@{self.line}"
@@ -31,20 +32,23 @@ def lex(src: str) -> List[Tok]:
     toks: List[Tok] = []
     i, line, col = 0, 1, 1
     n = len(src)
+    pending_ws = True   # first token counts as whitespace-preceded
 
     def emit(kind, val, ln, cl):
-        toks.append(Tok(kind, val, ln, cl))
+        nonlocal pending_ws
+        toks.append(Tok(kind, val, ln, cl, ws=pending_ws))
+        pending_ws = False
 
     while i < n:
         c = src[i]
         if c == "\n":
-            i += 1; line += 1; col = 1; continue
+            i += 1; line += 1; col = 1; pending_ws = True; continue
         if c in " \t\r":
-            i += 1; col += 1; continue
+            i += 1; col += 1; pending_ws = True; continue
         if c == "-" and i + 1 < n and src[i + 1] == "-":  # comment to eol
             while i < n and src[i] != "\n":
                 i += 1
-            continue
+            pending_ws = True; continue
         # number (incl leading dot like .5)
         if c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
             # but not the .. range operator
