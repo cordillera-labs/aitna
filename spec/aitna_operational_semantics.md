@@ -261,7 +261,8 @@ S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
 Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
-constants `pi`, `tau`, `e`, `phi` are recognized values.
+constants: `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias;
+provisional — tracked for usage, may be cut).
 
 **Four severity tiers** (wrong > probably-wrong > an-op-you-may-not-know > taste):
 

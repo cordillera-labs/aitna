@@ -143,6 +143,15 @@ sign = shape {
 }
 """
 
+POS["proportion_constants"] = """
+thing = shape {
+  part a = cyl phi 1.0
+  part b = cube (plastic, supergolden, 1.0)
+  part c = cube 1 |> scale (varpi, 1.0, 1.0)
+  part d = cube 1 |> move (ϖ, 0, 0)
+}
+"""
+
 POS["sqrt_sugar"] = """
 thing = shape {
   let diag: Distance = √2
@@ -309,6 +318,9 @@ thing = shape { part p = arc (0,0,0) 1.0 0.0 1.0   part q = cube 1 }
 """)
 STYLE["named math constants (consts)"] = ("consts", "S-CONSTS", """
 thing = shape { part p = cube 1 |> rotz 1.5708 }
+""")
+STYLE["proportion constant literal (consts)"] = ("consts", "S-CONSTS", """
+thing = shape { part p = cyl 1.3247 1.0 }
 """)
 STYLE["annotate non-obvious let (annotate)"] = ("annotate", "S-ANNOTATE", """
 thing = shape { part grp = group [cube 1, sphere 1]   let blob = hull grp   part out = blob }

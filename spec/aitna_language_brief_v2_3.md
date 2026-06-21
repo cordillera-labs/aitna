@@ -26,7 +26,8 @@ early.
   (`art` = bevel/smooth; `house` = namedargs/consts/annotate/naming/magic; `all`):
   `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
   `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
-  named constant; `e`, `phi` added alongside `pi`, `tau`), `S-ANNOTATE`, `S-NAMING`,
+  named constant; constants now `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`,
+  and provisional `varpi`/`ϖ` lemniscate), `S-ANNOTATE`, `S-NAMING`,
   `S-MAGIC`, `S-SQRT` (`sqrt(x)` → `√x`). Also added **`√`** as glued sugar for
   `sqrt` (`√2`, `√(a+b)`; `√ 2`/`√x` are `E-PARSE`). New static improvements
   `I-ARRAY` (repeated parts → a
@@ -573,8 +574,18 @@ inventing notation.
 **`√` (square-root sugar).** `√` is shorthand for the `sqrt` scalar function, valid
 **only directly against a number or `(`** (a glued operand, like `deg(45)`): `√2`
 and `√(a + b)` are valid; `√ 2`, `√ (a + b)`, and `√x` are not (write `sqrt(x)`).
-Available named math constants: `pi`, `tau`, `e`, `phi`. The opt-in `S-CONSTS`
-(literals ≈ these) and `S-SQRT` (`sqrt(x)` → `√x`) style rules nudge toward them.
+
+**Named math constants:** `pi`, `tau`, `e`, `phi` (golden ratio, 2-D proportion),
+`plastic` (the plastic number, x³=x+1 — the 3-D analog of φ), `supergolden`
+(x³=x²+1), and `varpi` (the lemniscate constant ϖ, "π of the lemniscate"; the glyph
+`ϖ` is an alias). The opt-in `S-CONSTS` (literals ≈ these) and `S-SQRT`
+(`sqrt(x)` → `√x`) style rules nudge toward them.
+
+> **Provisional — on probation.** `varpi`/`ϖ` (lemniscate) is kept *for now* but
+> tracked: if agents never use it usefully (vs. a literal or `plastic`/`supergolden`/
+> `phi`), it gets cut. The proportion constants `phi`/`plastic`/`supergolden` and
+> the trig/circle constants `pi`/`tau`/`e` are settled; the lemniscate is the
+> watch-item. Usage is checkable by grepping kept programs for `varpi`/`ϖ`.
 
 ### Precedence
 
@@ -1545,7 +1556,7 @@ elsewhere?* If not, annotate or restructure.
 | Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
 | Empty | `empty` (`∅`) |
 | Scalar functions | `sqrt` (`√`, glued), `deg`, `cos`, `sin`, `tan`, `abs`, `min`, `max` |
-| Math constants | `pi`, `tau`, `e`, `phi` |
+| Math constants | `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`, `varpi` (`ϖ`, provisional) |
 | Transforms | `move`, `scale`, `rotx`, `roty`, `rotz`, `rotate`, `deg` |
 | Array combinators | `radial`, `grid`, `linear`, `map` |
 | Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |

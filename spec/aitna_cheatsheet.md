@@ -258,5 +258,6 @@ args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
-the exact rewrite. Named math constants available: `pi`, `tau`, `e`, `phi`.
+the exact rewrite. Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
+(3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional).
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.

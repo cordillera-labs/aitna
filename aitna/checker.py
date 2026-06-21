@@ -102,12 +102,19 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 SCALAR_FNS = {"deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max"}
 TAU = 2.0 * _math.pi
 # named math constants (recognized as values; suggested by S-CONSTS)
-CONSTS = {"pi": _math.pi, "tau": TAU, "e": _math.e, "phi": (1 + 5 ** 0.5) / 2}
+PHI = (1 + 5 ** 0.5) / 2            # golden ratio (2-D proportion)
+PLASTIC = 1.3247179572447460        # plastic number — x³ = x + 1 (3-D proportion)
+SUPERGOLDEN = 1.4655712318767680    # supergolden ratio — x³ = x² + 1
+LEMNISCATE = 2.6220575542921198     # lemniscate constant ϖ — "π of the lemniscate"
+CONSTS = {"pi": _math.pi, "tau": TAU, "e": _math.e, "phi": PHI,
+          "plastic": PLASTIC, "supergolden": SUPERGOLDEN,
+          "varpi": LEMNISCATE, "ϖ": LEMNISCATE}   # ϖ lexes as a letter → a name alias
 # values worth suggesting a named form for (readability), most-specific first
 NAMED_VALUES = [
     (TAU, "tau"), (_math.pi, "pi"), (_math.pi / 2, "pi/2"), (3 * _math.pi / 2, "3*pi/2"),
     (_math.pi / 3, "pi/3"), (_math.pi / 4, "pi/4"), (_math.pi / 6, "pi/6"),
-    ((1 + 5 ** 0.5) / 2, "phi"), (_math.e, "e"),
+    (PHI, "phi"), (_math.e, "e"),
+    (PLASTIC, "plastic"), (SUPERGOLDEN, "supergolden"), (LEMNISCATE, "varpi"),
 ]
 # heads whose positional argument order is canonical/documented (S-NAMEDARGS skips)
 POSITIONAL_OK = {
