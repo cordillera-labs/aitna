@@ -1,0 +1,191 @@
+# Aitna — Equational Rewrites (Compiler / Optimizer Layer)
+
+Companion to `aitna_language_brief_v2_3.md`.
+
+> **Scope note — this is NOT language semantics.** An Aitna program *denotes* a
+> geometric form; that denotation is the language. Everything in this document is
+> a set of **denotation-preserving rewrites** the compiler and the synthesis
+> search *may* apply to go faster or emit cleaner code. A conformant Aitna
+> implementation can ignore every law here and still be correct — it will just be
+> slower and its search space larger. Laws change *how we compile and search*,
+> never *what a program means*. This mirrors the brief's own separation of the
+> program from the search procedure.
+
+---
+
+## 1. The model the rewriter operates on (recap)
+
+Rewrites are sound only against a shared algebraic model:
+
+- **Order-sorted signature.** Sorts `Solid`, `Field`, `Frame` / `FrameSet`,
+  `Group`; capability facets `Faces`, `Edges` as subsorts; subtyping = subset of
+  the capability lattice.
+- **Capability grading.** Operations transform the capability row, they don't
+  just respect it: e.g. `smooth` returns a `Solid` but *subtracts* `{Faces,
+  Edges}` (a blended blob has no nameable face). Any rewrite must respect the
+  resulting row (you cannot rewrite into a term that then asks for `Faces` on a
+  smoothed result).
+- **Interpreters = Σ-algebras per target** (SDF/raymarch, B-rep/mesh, Three
+  scene graph). A rewrite is *sound* iff it preserves the denotation in the
+  initial algebra — then it holds in every interpreter by homomorphism.
+
+### Two soundness scopes (tag every law)
+
+| Scope | Preserves | Use |
+|---|---|---|
+| `solid` | the denoted point-set only (part identity / named surfaces may be lost) | search, equivalence, dedup, fitness caching |
+| `struct` | parts, surfaces, anchors, instancing identity | rewriting code we will actually **emit** |
+
+### Two exactness tiers (tag every law)
+
+| Tier | Meaning |
+|---|---|
+| `exact` | denotation identical |
+| `approx` | identical within a tolerance (coercion round-trips, k-relaxations); the optimizer may treat as equal but must not emit as exact |
+
+The search-space wins come almost entirely from the `solid` + `exact` set.
+Emit-time rewriting is restricted to the `struct` subset.
+
+---
+
+## 2. The law kit
+
+### Family 1 — Boolean lattice (`∪ ∩ ∖`)
+`solid`, `exact`. Set algebra: assoc, comm, idempotence, absorption,
+`a∖a=∅`, `a∪∅=a`, `a∩∅=∅`, unit/zero.
+- **Order-invariance of assemblies** — a union/group of N parts has N!
+  semantically identical orderings; A/C collapse them to one. (Primary discrete
+  win: our assets are big additive unions of ~25 parts; never explore orderings.)
+- **Dead-geometry elimination** — `a∖a`, `a∩∅`, `a∪∅` prune no-op subtrees.
+- Hold **distributivity** in reserve — exponential DNF blowup; e-graph-gated only.
+
+### Family 2 — Transform group (affine / SE(3))
+`solid`+`struct`, `exact`. Composition assoc + identity + inverse;
+`rotz a |> rotz b = rotz(a+b)`; translations commute; `mirror² = id`.
+- **Transform fusion** → one affine per subtree. Removes the
+  move-then-move vs single-move decomposition redundancy; canonical placement.
+
+### Family 3 — Equivariance / naturality
+`solid`, `exact` (with side condition). Transforms distribute over ops:
+`T(a∪b)=Ta∪Tb`, `T(place(F,f))=place(T·F,f)`, `mirror(union)=union(mirror·)`.
+- **Instance detection** — hoist transforms outward; identical sub-forms under
+  different placement become *one template + N transforms* → `InstancedMesh` /
+  linked-dup, and **shared DOF in search** (fit the template once, not per copy).
+- **Side condition:** holds for isometry / uniform scale. Non-uniform scale
+  distorts `smooth` radius and several others — do **not** apply across one.
+
+### Family 4 — Symmetry-as-equation
+`solid`, `exact`. `radial_n` invariant under rotation by `2π/n`; two mirrors =
+a rotation (dihedral group).
+- **The continuous-DOF win (dimensionality reduction, not just dedup):** the
+  symmetry forces per-instance parameters *equal* (N copies × params → 1 template
+  + `{count, radius}`) and restricts global phase to the fundamental domain
+  `[0, 2π/n)`. This is "symmetry by construction" expressed as a law the
+  optimizer exploits rather than a convention it hopes holds.
+
+### Family 5 — Combinator fusion / definitional
+`solid`+`struct`, `exact`. `radial = place(ring)`;
+`place(concat A B, f) = group(place A f, place B f)`; `place(∅,f)=∅`;
+`grid∘grid = grid` (aligned).
+- **Sugar ↔ core freedom** (author in whichever form; compiler unifies, no
+  semantic cost) and **nesting-depth reduction** → fewer distinct spellings of
+  the same structure → smaller space.
+
+### Family 6 — No-op + relaxation / bridge
+`solid`, mixed. `scale 1 = id`, `round 0 = id`, `bevel 0 = id` (`exact`);
+**`smooth(a,b,0) = union(a,b)`** (`exact` bridge); `mesh(field(x)) ≈ x`,
+`field(mesh(x)) ≈ x` (`approx`, resolution-bounded).
+- No-op elimination; the **smooth↔union bridge** unifies the field-leaning op
+  with the neutral core (one fewer distinct primitive to search) and gives a
+  **continuous relaxation** from hard to soft — an expressiveness gain (slide `k`
+  instead of choosing a discrete operator).
+
+### Family 7 — Bounds-conditional (sound approximations)
+`solid`, `exact` *given the side condition*.
+`AABB(a) ⊥ AABB(b) ⇒ a∩b=∅, a∖b=a, a∪b=group`; containment ⇒ absorption.
+- **Cheap, sound pruning** of dominated / no-op subtrees *before the expensive
+  render-fitness eval*. Disjointness-by-bounds is one-directional-sound and
+  trivial. Containment needs an oracle — defer.
+
+---
+
+## 3. Non-laws (must NOT be applied)
+
+Encoding these is as important as the laws — they look plausible and are unsound:
+
+- `∖` is **not** associative or commutative.
+- `smooth` is **not** associative — blend order changes the effective `k`.
+- Equivariance **fails across non-uniform scale** (distorts radii, blend k, bevel
+  width).
+- Mesh booleans are **not numerically associative** — for the mesh target even
+  A/C is semantic-only, so reproducible output must fix a canonical eval order.
+- Coercion round-trips are `approx`, never `exact` — do not cancel `mesh∘field`
+  when emitting.
+
+---
+
+## 4. What the laws unlock (search-space reduction)
+
+| Mechanism | Driven by | Payoff |
+|---|---|---|
+| Quotient by equivalence (canonical form, or e-graph + equality saturation) | 1–5 | search equivalence *classes*, not raw programs |
+| Continuous-DOF collapse | 4 | fewer real parameters to optimize |
+| Pre-eval pruning | 1, 6, 7 | fewer fitness evaluations |
+| **Canonical hash → fitness memoization** | 1–6 | **reuse expensive Blender renders across cosmetically-different candidates** |
+| Proposer dedup | 1–6 | don't re-score LLM variants equal-up-to-laws |
+
+For our pipeline the memoization row dominates: fitness is a Blender render, so
+collapsing "same form, different spelling" to one cache key is a direct
+multiplier on optimizer throughput.
+
+Expressiveness (vs optimization) gains are narrower: the `smooth↔union` bridge
+(continuous hard→soft family) and the sugar↔core equalities (author freely).
+
+---
+
+## 5. Engineering the rewriter
+
+- **Confluence / termination.** A/C is not orientable as a rewrite. v1: canonical
+  ordering of commutative operands (sort by a total key). Later: AC-matching in an
+  **e-graph**, which also resolves the **directionality** problem — fuse-transforms
+  vs hoist-for-instancing pull opposite ways, so keep both and extract per cost
+  model via equality saturation.
+- **Bounds oracle.** AABB (and optionally convex-hull) per node enables Family 7
+  cheaply and soundly (disjointness only; containment is harder, deferred).
+- **Sound-by-construction.** Every rewrite carries its `scope` and `exactness`
+  tags; the search path may use the full `solid` set, the emit path only `struct`.
+
+---
+
+## 6. v1 plan (minimal, ROI-ordered)
+
+Do **not** build full equality saturation first. Commit to **signature + a small
+`solid`/`exact` search-only kit**: boolean A/C/units/dead-elim (1), transform
+fusion (2), equivariance-hoist (3), symmetry fundamental-domain (4), no-op
+elimination (6), disjointness-by-bounds (7).
+
+Wire it to exactly three uses, in this order:
+
+1. **Canonical hashing → fitness cache** (biggest multiplier; render reuse).
+2. **Symmetry-driven parameter collapse** (continuous-DOF reduction).
+3. **Bounds pruning** (drop no-op subtrees before render).
+
+Defer: distributivity, containment oracle, the e-graph. Keep emit-time rewriting
+on the `struct` subset only.
+
+---
+
+## Appendix — quick reference
+
+| # | Family | Scope | Exact | Primary unlock |
+|---|---|---|---|---|
+| 1 | Boolean lattice | solid | ✓ | order-invariance; dead-elim |
+| 2 | Transform group | solid+struct | ✓ | transform fusion |
+| 3 | Equivariance | solid | ✓* | instance DOF-sharing |
+| 4 | Symmetry-as-equation | solid | ✓ | continuous-DOF collapse |
+| 5 | Combinator fusion | solid+struct | ✓ | sugar↔core; depth reduction |
+| 6 | No-op / bridge | solid | ✓ / approx | smooth↔union; relaxation |
+| 7 | Bounds-conditional | solid | ✓* | cheap sound pruning |
+
+`*` carries a side condition (no non-uniform scale across an equivariance;
+disjoint bounds for Family 7).

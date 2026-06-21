@@ -1,0 +1,734 @@
+# Aitna Language Brief v2.3
+
+Aitna (Greek **Αἴτνα**, the original name of Mount Etna, under which Hephaestus'
+forge was said to lie — hence the volcanic-forge identity) is a domain-specific
+language for **authored, composable, typed 3D form**. A program *denotes a
+geometric form*; it does **not** describe an implementation. Backends —
+Blender `bpy`, Three.js scene graphs, and SDF/raymarch fields — are
+*interpreters* of that denotation, so the same program can be realized as a mesh,
+a scene graph, or a distance field depending on the transpilation/rendering
+target.
+
+The language is a small algebra of shapes and transforms with first-class
+**typed parameters, named parts, frames, anchors, and surfaces**, so authored
+structure survives lowering instead of being flattened to anonymous geometry too
+early.
+
+---
+
+## Changelog from Etna v2.2
+
+- **Renamed** Etna → Aitna (no name collision).
+- **Typed geometry** is now the spine of the language (new §3). Geometry values
+  carry an *order-sorted capability type*; the compiler surfaces an error for any
+  operation invalid on a value or unrealizable on the chosen target.
+- Semantics recast as **denotational with per-target interpreters** (§2). The
+  canonical denotation is a *labeled structure tree*; SDF is one interpreter, not
+  the core.
+- `smooth` / `•` **demoted** from precedence-privilege to a capability-gated
+  (`Field`) operator (§5).
+- Fixes: **radians everywhere** (+ `deg()` sugar); `radial` spacing **derived
+  from count**; `cube [x y z]` vector form lowering to *applied* geometry;
+  **faceting/`sides` removed** from the language (it is tessellation — use the
+  `prism` primitive when you mean a faceted solid).
+- `emit` defaults to a **group of parts** (identity preserved); boolean-`emit` is
+  a special case (§4, §9).
+- **Combinators extended** with first-class `Frame`s and `ring` / `place` /
+  `connect` / `strut`, plus `mirror`, `sweep`, and detail generators; `loft`
+  restated denotationally (§9).
+- **Dimensional sorts** — added `Path` (1D) and `Surface` (2D) alongside `Solid`
+  (3D), with surface-only primitives (`disc`, `quad`, `ngon`, `polygon`, `plane`)
+  for game flats / loft profiles / attachment handles, the `Planar` and
+  `OneSided`/`TwoSided` facets, and the dimension-ladder ops (`extrude`,
+  `revolve`, extraction). Capabilities reframed as **extractability of
+  lower-dimensional structure** (§3.1, §7, §9.5).
+- **`cone`** gains an optional top radius (a frustum is a truncated cone); added
+  the **`superfrustum`** primitive (SuperFit, `Solid{Field}`, additive — does not
+  replace the canonical primitives) (§7).
+- **Anchors gain a dimension** — `Frame` (0-D) / `Path` (1-D) / `Surface` (2-D);
+  the dimension sets which DOF a mate leaves free. 1-D anchors add **joints**
+  (`hinge` / `slide`) whose freed DOF is a typed `param` — riggable (conveyors,
+  articulated robots) and searchable by the proposer/optimizer (§10).
+- Added **coercions**, **target-polymorphism / portability**, and **backend
+  conformance invariants** (§3.6, §3.7, §13).
+- **Equational laws are explicitly out of the language** — they are a compiler /
+  search optimization, specified separately in
+  `aitna_equational_rewrites.md`.
+
+---
+
+## 1. Design goals
+
+Six constraints carry over from v2.2: one symbol, one meaning; agent-friendly
+surface syntax; human-readable and token-efficient notation; explicit closure
+syntax; composability preserved rather than flattened to mesh too early; and a
+clean split between the **program** (the candidate family: typed parameters,
+geometry, structure) and the **search procedure** (objectives, optimizer,
+budgets, seeds — all outside the language).
+
+v2.3 adds a seventh: **define geometry, not implementation.** No construct names
+how it is realized; each names the *form* it denotes. Where a form is only
+meaningful in some representations (a smooth blend is a field operation; a named
+face is a boundary one), the **type system** makes that explicit and the compiler
+enforces it, rather than the language pretending every operation is universal.
+
+---
+
+## 2. Semantic model
+
+A program **denotes a form**. A backend is an **interpreter** (a Σ-algebra): it
+supplies a carrier (meshes / scene nodes / distance fields) and an
+interpretation of every operation. Compilation is the homomorphism from the
+program's term tree into the target.
+
+The **canonical denotation is a labeled structure tree** — a CSG/transform tree
+whose nodes keep their identity (parts, frames, anchors, surfaces, instancing).
+This is what lowers faithfully to Blender objects and Three `Object3D`
+hierarchies. A backend *may* additionally evaluate nodes as signed-distance
+fields (the SDF interpreter), but the field view is one interpretation, not the
+core; the structure layer is primary so authored identity is never lost.
+
+Two authoring forms (unchanged): compact **expression form** for shape algebra,
+and **object form** (`shape { … }`) for structured reusable assets.
+
+---
+
+## 3. Typed geometry
+
+This is the spine of v2.3. It is **an order-sorted algebraic type system** (a
+many-sorted signature with subtyping) — *not* algebraic data types. It exists so
+that maximum expressiveness (keep `smooth` **and** named `surface`s) stays
+coherent: the compiler rejects the incoherent combinations instead of the
+language banning the operators.
+
+### 3.1 Sorts and capability rows
+
+Every geometry value has a **sort** (its dimension) plus a **capability row** —
+the lower-dimensional structure you can extract from it.
+
+**Sorts = dimension:**
+
+| Sort | Dim | Meaning |
+|---|---|---|
+| `Point` | 0 | a position (the geometry behind `Frame`/anchors) |
+| `Path` | 1 | a curve — sweep profiles, loft rails, edges |
+| `Surface` | 2 | a 2-manifold region — flats, loft profiles, faces |
+| `Solid` | 3 | a region of space (volumetric form) |
+| `Frame` / `FrameSet` | — | geometry-free pose(s) |
+| `Group a` | — | an identity-preserving collection of `a` |
+
+**Capabilities = extractability of lower-dimensional structure (+ field):**
+
+| Facet | On | Meaning |
+|---|---|---|
+| `Field` | `Solid` | evaluable as a signed-distance field |
+| `Faces` | `Solid` | boundary surfaces extractable as `Surface`s (`faces`, `surface`, `loft`) |
+| `Edges` | `Solid`, `Surface` | edges extractable as `Path`s (selective `bevel`, boundary) |
+| `Planar` | `Surface` | lies in a single plane (gates 2D fusion / `extrude` / `inset`) |
+| `OneSided` / `TwoSided` | `Surface` | orientation: one front normal, or two named sides (§9.5) |
+| `Framed` | `Path` | carries a frame-field (a consistent normal/up at each station) — needed for `sweep`, curve distribution, and 1-D anchors (§10) |
+
+A primitive `cube` is `Solid{Field, Faces, Edges}` — you can pull off its 6
+face-`Surface`s and 12 edge-`Path`s. Composition *transforms* the row (see
+grading): `smooth(a, b)` is `Solid{Field}` — it **drops** `Faces` and `Edges`
+(a blended blob has no extractable nameable face), and `superfrustum` is likewise
+`Solid{Field}` (its boundary structure is parameter-dependent, §7). Subtyping is
+subset, so `Solid{Field,Faces,Edges} <: Solid{Faces}` and
+`Surface{Planar,OneSided} <: Surface`.
+
+### 3.2 Subtyping
+
+Subtyping is **subset of the capability lattice**: `Solid{Field,Faces,Edges} <:
+Solid{Faces}`. An operation requiring `Solid{Faces}` accepts any value whose row
+includes `Faces`.
+
+### 3.3 Capability grading
+
+Operations are typed by how they transform the row, e.g.:
+
+```
+union   : Solid{r1} -> Solid{r2} -> Solid{(r1 ∩ r2) keep Field, Solid}
+smooth  : Solid{Field} -> Solid{Field} -> Field:k -> Solid{Field}     -- drops Faces, Edges
+bevel   : Solid{Edges} -> length -> Solid{Faces}                       -- consumes Edges
+surface : Solid{Faces} -> ... -> Surface
+```
+
+### 3.4 Two judgments (both surfaced as compile errors)
+
+1. **Intrinsic** — is the operation well-typed on its operands' rows?
+   (`surface` on a smoothed solid → error: no `Faces`.)
+2. **Target** — can the chosen backend realize what the program needs (field
+   eval? boolean? remesh?)? An expression can be intrinsically fine but
+   unrealizable on a target (e.g. `smooth` to a mesh backend with no remesh).
+
+### 3.5 Inference
+
+Types are **inferred**, never annotated. Leaves carry known rows; operators
+propagate them bidirectionally. The surface syntax stays exactly as terse as
+v2.2 — authors write geometry and read errors. Because agents repair compile
+errors well, diagnostics are part of the spec: every type error must be
+**localized and carry a repair hint** ("`loft` needs both sides to expose a face;
+`blob` from `smooth` at line 12 has none — `hull` it, or loft profiles instead").
+
+### 3.6 Coercions
+
+Representation crossings are **explicit, typed operations** — never implicit:
+
+```
+mesh  field_expr            -- Field -> Solid{Faces, Edges}   (sample to boundary)
+field solid_expr            -- Solid -> Solid{Field}          (distance field of)
+hull  group_expr            -- Group -> Solid{Faces}          (convex hull)
+```
+
+Sampling a field to a boundary *is* a geometric operation, so coercions don't
+violate "define geometry, not implementation"; implicit coercion would.
+
+### 3.7 Target capabilities & portability
+
+A target declares the capabilities it can realize. **Target-polymorphic** code
+uses only the *total/neutral core* (primitives, affine transforms, booleans,
+instancing, mirror, sweep) and is therefore realizable on **every** backend —
+this is a derivable judgment. Require **library / combinator code to typecheck as
+target-polymorphic**; one-off assets may bind to a single backend and use its
+full capability set. Without this, "works with any target" silently degrades into
+"worked on the one I tried."
+
+---
+
+## 4. Core forms
+
+### Expression form
+
+```aitna
+sphere 2 |> move 0 0 1
+sphere 2 ∪ cube 1
+outer ∖ inner
+```
+
+### Object form
+
+```aitna
+chair = shape {
+  part seat = box [0 0 0] [2 2 0.2]
+  part back = box [0 1.8 0.2] [2 2 2.2]
+  anchor seat_center = point [1 1 0.2]
+  surface cushion = planar on seat normal:[0 0 1]
+  emit { seat, back }            -- a group: parts keep identity + material
+}
+```
+
+`emit` takes a **group of parts** by default (identity preserved for surfaces /
+materials / instancing). `emit (a ∖ b)` — a single boolean expression — is the
+special case for when you genuinely want one fused solid.
+
+---
+
+## 5. Operators
+
+| Symbol | Meaning | Notes |
+|---|---|---|
+| `=` | bind a name | definitions / local bindings |
+| `\|>` | pipe into transform/combinator | shape-flow |
+| `∪` | boolean union | `union(a,b)`; neutral core |
+| `∩` | boolean intersection | `intersect(a,b)`; neutral core |
+| `∖` | boolean difference | `difference(a,b)`; neutral core |
+| `•` | smooth blend | `blend(a,b)` / `smooth(a,b,k:…)`; **`Field`-capability-gated** |
+| `->` | closure arrow | inside closures only |
+
+Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
+*field* operation — it typechecks only where `Field` is available (or via an
+explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variants
+use keyword form: `smooth(a, b, k:0.2)`, `difference(a, b, mode:keep_outer)`.
+
+### Precedence
+
+1. `|>`  2. `∩`  3. `∪`, `∖`, `•`  4. `=`
+
+(`•` groups with the union-like combiners; intersection binds tighter.)
+
+---
+
+## 6. Value & parameter types
+
+Value types: `Shape` (capability-typed per §3 — sorts `Solid` / `Surface` /
+`Path` / `Point`), `Vec3`, `Float`, `Int`, `Bool`, `Frame`, `FrameSet`, `Anchor`,
+`Surface`, `Group`. (`Surface` is a single sort whether authored standalone with a
+2D primitive or extracted/selected from a solid — see §9.5 / §10.)
+
+Parameter types (typed unknowns that define the candidate family) are unchanged
+from v2.2: `count`, `index`, `angle` (radians, `0.0..tau`), `distance`, `scale`,
+`ratio`, `length`, `bool`, `choice<T>`. These constrain the search space; they
+are program definition, not optimizer settings.
+
+---
+
+## 7. Primitives
+
+### Solid (3D) primitives
+
+```aitna
+sphere radius
+cube size                 -- scalar => uniform cube
+cube [x y z]              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
+cyl radius height
+cone r_base height            -- apex cone
+cone r_base r_top height      -- truncated cone == a frustum (r_top default 0)
+box min_vec max_vec
+prism sides radius height     -- a real faceted solid (use this; do NOT facet a cyl)
+superfrustum a b eps1 eps2 r_top height [taper]   -- SuperFit superquadric frustum
+```
+
+`superfrustum` is the smooth, low-DOF superquadric primitive the fitter searches
+(it morphs from box-ish to round to pinched via the `eps*` exponents). It is
+**`Solid{Field}`**: its boundary structure is parameter-dependent, so it carries
+**no `Faces`/`Edges`** — you cannot `surface` / `bevel` / `loft` it. It is
+**additive** — it does *not* replace the canonical primitives; when you want a
+box with real faces you reach for `cube`, not a degenerate `superfrustum`. Its
+two truncation caps are reachable via built-in **anchors** `top` / `bottom`
+(frames), not as faces.
+
+There is **no `sides`/segment count on round primitives** — faceting is
+tessellation, a target concern. If you mean a hexagonal column, that is a
+*different form*: `prism 6 …`.
+
+### Surface (2D) primitives
+
+Standalone 2D geometry — popular in game models (flats, billboards, decals,
+fan-shapes) and the natural **loft profiles** and **attachment handles**:
+
+```aitna
+disc radius                   -- filled circle
+quad w h                      -- rectangle   (square s == quad s s)
+ngon sides radius             -- regular polygon
+polygon [p0 p1 p2 …]          -- arbitrary planar polygon (give normal: if non-coplanar)
+plane w h                     -- semantic alias of quad (ground / billboard)
+```
+
+All produce `Surface{Planar, OneSided}` with the front normal derived from the
+plane / winding. Orientation and one-vs-two-sidedness are covered in §9.5. Note
+`disc` (filled `Surface`) is distinct from `circle` (a 1D `Path` profile, below).
+
+### Path (1D) primitives / profiles
+
+Curves used as sweep profiles and loft rails:
+
+```aitna
+circle radius                 -- closed ring (sweep profile)
+rect w h
+polyline [p0 p1 …]
+catmull [p0 p1 …]   arc center radius a0 a1   elbow a c b fillet:r
+```
+
+---
+
+## 8. Transforms
+
+```aitna
+move x y z
+scale x y z
+rotx angle      roty angle      rotz angle      rotate angle x y z
+```
+
+All angles are **radians**; `deg(45)` converts. `scale` denotes a real affine
+transform of a solid (a geometric fact, total on every target) — see §13 for the
+one conformance rule a mesh backend must honor to realize it faithfully.
+
+```aitna
+sphere 2 |> move 0 3 0 |> rotz (pi/4) |> scale 1 1 2
+```
+
+---
+
+## 9. Combinators
+
+Combinators are **capability-polymorphic**: they place/relate sub-forms and
+preserve whatever row the element carries, so they live in the target-neutral
+core. Only the leaf-touching ones (`loft`, detail generators) carry constraints.
+
+### 9.1 Arrays
+
+```aitna
+radial count 12 radius 2 of { sphere 0.5 }          -- spacing DERIVED from count
+radial count 6 radius 2 start (pi/6) of { … }        -- `start` = phase offset (optional)
+grid x 4 y 3 step [2 2 0] of { cube 0.5 }
+linear count 8 offset [1 0 0] of { cyl 0.2 1 }
+map count 8 with { i -> sphere (0.2 + i*0.05) |> move i 0 0 }
+```
+
+### 9.2 Pose algebra (frames first-class)
+
+A `Frame` is a geometry-free pose; it unifies with anchors (§10). `ring` emits
+poses; `place` instances an element at each; `connect` bridges two pose sets.
+
+```
+ring    : count -> radius -> [opts at,normal,start,face_out] -> FrameSet
+place   : FrameSet -> (Frame -> a) -> Group a
+connect : FrameSet -> FrameSet -> (Frame -> Frame -> a) -> Group a
+strut   : profile -> (Frame -> Frame -> Solid)        -- aimed bar element
+```
+
+`radial` is exactly `place (ring …)` — the single-ring special case. `connect`
+is the **discrete cousin of `loft`** (individual members between two rings vs. a
+continuous skin); a half-step index offset on one ring makes it lattice bracing.
+
+```aitna
+-- splayed gantry legs: a frustum truss between two rings
+part legs = connect (ring count 4 radius 1.25 at [0 0 0.35] start (pi/4))
+                    (ring count 4 radius 1.70 at [0 0 -1.0] start (pi/4))
+                    with strut box 0.16
+
+-- bolts around a wheel's X axle: an off-axis ring, no manual reorientation
+part bolts = place (ring count 5 radius 0.1 at [0.16 0 0.34] normal [1 0 0])
+                   of { cyl 0.03 0.06 }
+```
+
+### 9.3 Reflective symmetry
+
+```aitna
+mirror axis:x at 0 of { ram, rod, hose }     -- returns the reflected copies
+```
+
+### 9.4 Routed & skinned
+
+```aitna
+sweep profile:(circle 0.06) along (catmull [p0 p1 p2])      -- neutral core
+sweep profile:(circle 0.055) along (elbow a c b fillet:0.1) -- hard bend, no pinch
+loft profileA profileB                                       -- skin two profiles
+```
+
+`sweep` (transport one `Path` profile along a `Path`) is target-neutral. `loft`
+**denotes the ruled/morphed surface between two cross-sections** — its operands
+are the profiles themselves (`Surface`/`Path`), so its meaning no longer leans on
+"auto-pick the nearest faces"; that selection is purely a backend realization
+detail. `loft` of two closed profiles caps to a `Solid`; of two open ones yields
+a `Surface`.
+
+### 9.5 Dimensions, surfaces & orientation
+
+Sorts are dimensions (§3.1); these ops move between them. **Raising:**
+
+```aitna
+extrude profile height        -- Surface{Planar,OneSided} -> Solid   (polygon -> prism)
+revolve profile angle         -- Surface|Path -> Solid
+loft  a b                     -- two profiles -> Solid (capped) | Surface (open)
+sweep profile along path      -- Path profile -> Solid
+```
+
+**Lowering (extraction — this is what the capability facets gate):**
+
+```aitna
+faces solid                   -- Solid{Faces} -> [Surface]
+edges x                       -- Solid{Edges} | Surface -> [Path]
+section solid plane           -- Solid -> Surface
+boundary solid                -- Solid -> Surface (its shell)
+```
+
+#### Orientation & sidedness
+
+Every `Surface` is oriented. A surface is either **`OneSided`** (one front normal)
+or **`TwoSided`** (two named, addressable faces). A single-sided surface **must
+carry a normal** — derived from the plane/winding when unambiguous, **required
+explicitly** (`normal:[…]`) when not. Double-sidedness is the explicit opt-in and
+exposes `.front` / `.back`:
+
+```aitna
+disc 0.5                              -- Surface{Planar, OneSided}, normal from its plane
+polygon [a b c d] normal:[0 0 1]      -- explicit normal required if a..d aren't coplanar
+sign = quad 1.4 0.8 |> double_sided front:facing back:reverse   -- two named sides
+```
+
+`double_sided` names two sides; the two normals are necessarily opposite
+(`back = −front`), so you name them rather than typing two free vectors. Lowering:
+`OneSided` → backface-cull on its normal; `TwoSided` → render both, **per-side
+materials**.
+
+#### Operation gating (where `Planar` / orientation earn their keep)
+
+| Op | Requires | Why |
+|---|---|---|
+| `fuse` / planar boolean (geometry fusion) | `Surface{Planar, OneSided}` + coplanar* | shared plane + consistent winding |
+| `extrude` (prism) | `Surface{Planar, OneSided}` | needs a plane and an "out" direction |
+| `inset`, `panelize` | `Surface{Planar}` | grid / offset in the plane |
+| texture / material target | `Surface` (any) | a curved patch holds a texture fine |
+| `loft` / `sweep` profile | `Surface` / `Path` (any) | profiles needn't be planar |
+| surface-to-surface mate (anchor) | `Surface{OneSided}` on both | normals align the join |
+
+`*` coplanarity is a **checked side-condition** (two `Planar` surfaces can lie in
+different planes — the facet can't express that), reported at build with its own
+diagnostic, same pattern as the optimizer's disjointness check.
+
+Orientation-dependent ops require a `OneSided` operand, so on a `TwoSided` surface
+you must project a side first (`extrude sign.front 0.05`) — the type **forces** the
+disambiguation, which is exactly the naming benefit, made non-optional.
+
+#### Surface detail
+
+```aitna
+panelize on deck rows 3 cols 3 gap 0.08 depth 0.04
+greeble on tower_face count 11 seed 3 size 0.05..0.14
+inset on panel size [0.7 0.4] depth 0.08 sunk:true
+```
+
+These target a `Surface{Planar}` (a face or a standalone planar surface) and lay
+their detail in its plane.
+
+---
+
+## 10. Anchors, surfaces & joints
+
+An **anchor** is a named attachment target, of any geometric dimension —
+`Frame` (0-D), `Path` (1-D), or `Surface` (2-D). The anchor's dimension is the
+dimension of the *contact*, which determines **how many degrees of freedom the
+mate leaves free**:
+
+| Anchor | Contact | Mate leaves free |
+|---|---|---|
+| `Frame` (0-D) | a point + pose | nothing (fully pinned) |
+| `Path` (1-D) | a curve | slide *along* and/or rotate *about* the curve |
+| `Surface` (2-D) | a face | in-plane slide + spin (until bounded) |
+
+```aitna
+anchor mount = point [0 0 0]                         -- Frame: pose snap
+anchor grip  = frame origin:[0 0 1] normal:[0 0 1] up:[0 1 0]
+anchor dock  = mate face:lid.front                   -- Surface{OneSided}: face mate
+anchor pivot = axis (segment [0 0 0] [1 0 0])        -- Path{Framed}: a 1-D handle
+```
+
+A **`Surface`** anchor enables **surface-to-surface mating** (snap a part's face
+to a handle face, normals aligned), richer than point/frame snapping.
+
+A **`Surface`** is a single sort (§3.1) — the *same* whether authored standalone
+with a 2D primitive (`disc`, `quad`, `ngon`, `polygon`) or **extracted/selected**
+from a solid. Selection refines: `planar on X` checks the chosen face is actually
+planar and yields `Surface{Planar}`.
+
+```aitna
+surface top  = planar on plate normal:[0 0 1]   -- selected (checked Planar)
+surface trim = group [rim, lip]
+surface deck = disc 0.6                          -- standalone 2D geometry, also emittable
+```
+
+Surface *selection* and standalone surface *geometry* are in the language;
+material *assignment* (which palette key) stays in tooling, so the core remains
+backend-neutral. The two provenances differ only at lowering: a selected region
+paints its parent solid's faces; a standalone surface lowers to its own mesh. (For
+our pipeline, surface names map to MAT_DEFS keys, and per-material grouping drives
+the merge-by-material bake; a `TwoSided` surface lowers to two per-side material
+slots.)
+
+### Joints (a 1-D anchor keeps a DOF)
+
+Because a `Path` mate leaves a degree of freedom, the two joint constructors that
+consume one **expose that freed DOF as an ordinary typed `param`** — which is what
+makes articulated assets riggable:
+
+```aitna
+hinge axis:bracket.pivot of door  -> angle: angle in 0.0..tau = 0      -- revolute
+slide rail:belt.track   of box    -> s:     ratio in 0.0..1.0  = 0     -- prismatic
+```
+
+- `hinge` (revolute) positions the part by rotating it about the axis `Path` by
+  `angle`; `slide` (prismatic) positions it along the rail `Path` by `s`.
+- The freed DOF is just a `param`, so it is **riggable** (the runtime/animation
+  drives `angle`/`s` over time) **and searchable** (the forge optimizer can tune
+  its rest value / range like any other typed unknown). The proposer can declare a
+  `Path` anchor as a *curve affordance* and let the optimizer place along it.
+
+This is what lets us define Reroute's animated props cleanly — a **conveyor** is a
+`slide` of carriages along a belt `Path` (or a scrolling belt surface), an
+**articulated robot** is a chain of `hinge` joints, each contributing one `angle`
+param the rig animates.
+
+The **distribution** analog of `ring` runs over a curve — sample frames along a
+`Path{Framed}` and stamp an element at each (rivets along a seam, balusters along a
+rail):
+
+```aitna
+place (along weld_seam count 12) of { rivet }
+```
+
+Boundary: the joint and its DOF `param` are **in the language** (structure +
+typed unknown); the *time-driving* of that param — animation curves, playback — is
+runtime/tooling, the same side of the line as the search procedure (§14).
+
+---
+
+## 11. Parameters & constraints
+
+```aitna
+param arm_count: count in [2,3,4,5] = 3
+param arm_angle: angle in 0.0..1.57 = 0.52
+where arm_length > 0.4
+where panel_count * gap <= width
+```
+
+Typed unknowns define the candidate program; `where` constraints limit admissible
+combinations. Program definition, not optimizer definition.
+
+---
+
+## 12. Closures
+
+```aitna
+{ expr }      { i -> expr }      { i j -> expr }      { a b c -> expr }
+```
+
+Used inside combinators and higher-order constructs; explicit braces + arrow keep
+scope boundaries stable for humans and agents.
+
+---
+
+## 13. Backend implications & conformance invariants
+
+Compilation must **preserve the denotation** in each target; preserve object
+identity, explicit transforms, named surfaces, and instance groups; and not
+flatten authored structure too early.
+
+Two conformance rules are worth stating because they are *bugs-in-waiting* if
+left implicit (both are transpiler concerns, **not** language semantics):
+
+1. **Scale realization (mesh/Blender).** Blender modifiers (`bevel`, `boolean`)
+   operate in local, pre-scale space. The mesh backend **must apply object scale
+   before any modifier-based op**, or a non-uniform `scale` followed by `bevel` /
+   `boolean` / `mirror` silently corrupts the result. The denotation says
+   "scaled, then beveled"; the backend must realize exactly that.
+2. **Capability realization.** A target must reject (at compile time) any program
+   needing a capability it cannot realize, with a target-error (§3.4.2), rather
+   than silently dropping it.
+
+---
+
+## 14. What is **not** in the language
+
+- **Optimizer / search**: objective, budget, seed, optimizer choice,
+  reference-fitting config — all tooling.
+- **Equational laws / rewrites**: a compiler & search optimization, specified in
+  `aitna_equational_rewrites.md`. A conformant implementation may apply none of
+  them and still be correct.
+- **Tessellation / resolution**: a target setting (faceting, raymarch step,
+  remesh density), not form.
+- **Material values**: the palette/material table is tooling; the language only
+  names *surfaces*.
+- **Animation / time**: a joint's freed DOF is a typed `param` *in* the language
+  (§10), but *driving* that param over time — animation curves, playback — is
+  runtime/tooling, the same side of the line as the search procedure.
+
+---
+
+## 15. Canonical examples
+
+### Compact expression style
+
+```aitna
+solid = sphere 2 ∪ cube 1
+shell = outer ∖ inner
+joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move 0 0 0.4, k:0.2)   -- Field-gated
+```
+
+### Structured authored object (radians, frames, group emit)
+
+```aitna
+lamp = shape {
+  param arm_count: count in [2,3,4,5] = 3
+  param arm_angle: angle in 0.0..1.57 = 0.52
+  param arm_length: distance in 0.3..1.5 = 0.8
+  where arm_length > 0.4
+
+  part base  = cyl 0.3 0.1
+  part arm   = cyl 0.04 arm_length |> rotx arm_angle
+  part arms  = radial count arm_count radius 0.2 of { arm }
+  part shade = cone 0.25 0.4
+
+  anchor bulb  = point [0 0 arm_length]
+  surface metal = group [base, arms]
+  surface exterior = skin shade
+
+  emit { base, arms, shade }
+}
+```
+
+### Frustum truss (pose algebra)
+
+```aitna
+rig_legs = shape {
+  param feet_radius: distance in 1.4..2.0 = 1.7
+  part legs = connect (ring count 4 radius 1.25 at [0 0 0.35] start (pi/4))
+                      (ring count 4 radius feet_radius at [0 0 -1.0] start (pi/4))
+                      with strut box 0.16
+  emit { legs }
+}
+```
+
+### Surface primitives, extrude & a double-sided flat
+
+```aitna
+sign_post = shape {
+  part post  = cyl 0.04 1.6
+  -- a 2D polygon extruded to a solid plate (dimension-raise)
+  part plate = polygon [[-0.5 0] [0.5 0] [0.5 0.3] [-0.5 0.3]] |> extrude 0.04
+                       |> move 0 0 1.5
+  -- a double-sided banner: two named sides take different materials
+  part flag  = quad 0.6 0.4 |> double_sided front:obverse back:reverse |> move 0.4 0 1.2
+
+  surface obverse = flag.front
+  surface reverse = flag.back
+  anchor  base    = point [0 0 0]
+
+  emit { post, plate, flag }
+}
+```
+
+### Articulated joint (1-D anchor → riggable DOF)
+
+```aitna
+robot_arm = shape {
+  part base    = cyl 0.3 0.2
+  part upper   = box [-0.05 -0.05 0] [0.05 0.05 0.8] |> move 0 0 0.2
+  part fore    = box [-0.04 -0.04 0] [0.04 0.04 0.6]
+
+  anchor shoulder = axis (segment [0 0 0.2] [0.2 0 0.2])   -- Path{Framed}
+  anchor elbow    = axis (segment [0 0 1.0] [0.2 0 1.0])
+
+  -- each hinge exposes one `angle` param: the rig animates it, the optimizer may tune its rest
+  joint s = hinge axis:shoulder of upper -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge axis:elbow    of fore  -> angle: angle in  0.0..2.4 = 0.6
+
+  emit { base, upper, fore }
+}
+```
+
+| Category | Keywords |
+|---|---|
+| Object structure | `shape`, `part`, `anchor`, `surface`, `joint`, `emit` |
+| Parameters / constraints | `param`, `where` |
+| Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum` |
+| Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane` |
+| Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
+| Transforms | `move`, `scale`, `rotx`, `roty`, `rotz`, `rotate`, `deg` |
+| Array combinators | `radial`, `grid`, `linear`, `map` |
+| Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |
+| Reflective / routed | `mirror`, `sweep`, `loft` |
+| Dimension ladder | `extrude`, `revolve`, `faces`, `edges`, `section`, `boundary` |
+| Surface orientation | `double_sided`, `front`, `back` |
+| Detail | `panelize`, `greeble`, `inset` |
+| Coercions | `mesh`, `field`, `hull` |
+| Closure helpers | `of`, `with`, `along` |
+| Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
+| Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
+| Joints | `hinge`, `slide` |
+
+---
+
+## 17. Summary
+
+Aitna is a compact, **typed**, authored-object 3D DSL: a small order-sorted
+geometry algebra whose programs *denote forms* and whose backends are
+interpreters (Blender / Three.js / SDF). Sorts are dimensions (`Point` / `Path` /
+`Surface` / `Solid`) and capabilities track which lower-dimensional structure a
+value exposes plus field-ness, so the language can be maximally expressive —
+keeping field primitives (`superfrustum`, `smooth`) **and** boundary structure
+(faces, edges, planar surfaces) both — while the compiler rejects incoherent or
+unrealizable combinations and reports portability. Structure (parts, frames,
+anchors, surfaces, instancing) survives lowering. Search procedure and equational
+optimization live outside the language, the latter in
+`aitna_equational_rewrites.md`.
