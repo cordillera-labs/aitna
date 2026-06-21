@@ -55,6 +55,12 @@ early.
   `∂` / **`boundary`** as the uniform dimension-lowering op (with `∂∂ = ∅`),
   **`fill`** (its partial inverse), and **`thicken` / `shell`**; `loft` / `extrude`
   / `fill` now gate on `Closed` (§3.1, §5, §7, §9.5).
+- **Evaluation operator `@` / `at`** — locate a spot on a parametric value
+  (`path @ t`, `surf @ [u v]`), returning a `Frame` on oriented inputs; a *range*
+  yields a same-sort sub-piece (`path @ [0.2 0.6]`). Non-unique lowering is
+  resolved by a typed param (`index`/`choice` for discrete, `ratio`/coord for
+  continuous); selection-based handles are zero-DOF references that can't drift
+  (§9.5).
 - Added **coercions**, **target-polymorphism / portability**, and **backend
   conformance invariants** (§3.6, §3.7, §13).
 - **Equational laws are explicitly out of the language** — they are a compiler /
@@ -250,6 +256,7 @@ special case for when you genuinely want one fused solid.
 | `•` | smooth blend | `blend(a,b)` / `smooth(a,b,k:…)`; **`Field`-capability-gated** |
 | `∂` | boundary (unary, dim −1) | `boundary(x)`; §9.5 |
 | `∅` | empty (nullary literal) | `empty`; the lattice bottom `⊥` |
+| `@` | evaluate at a coord (a spot, or a sub-piece for a range) | `at`; §9.5 |
 | `->` | closure arrow | inside closures only |
 
 Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
@@ -472,6 +479,47 @@ section solid plane           -- Solid -> Surface              (a planar slice)
 anything already `Closed` is `∅` (the **`∂∂ = ∅`** identity — see the rewrites
 companion). `faces`/`edges` are the *named-substructure* extractors (gated by
 `Faces`/`Edges`), where `∂` is the whole undifferentiated boundary.
+
+#### Evaluation — `@` / `at` (a point or slice *on* a value)
+
+`∂` and `faces`/`edges` are about the *boundary*; `@` is about **locating a spot
+on** a value at a coordinate. It is not boundary and not a computation — it picks
+a position, so its keyword twin is **`at`** (the same word as the `on X at …`
+selector), not `evaluate`:
+
+```aitna
+circle 0.5 @ 0.25          -- a Frame a quarter of the way round   (Path@ratio -> Frame)
+helix @ t                  -- t a ratio: bind to fix, or `param t` to let it be searched
+surf @ [0.5 0.5]           -- the centre of a surface              (Surface@[u v] -> Frame)
+(edges plate)[2] @ 0.5     -- mid-frame of the plate's 3rd edge    (an extracted Path, then @)
+```
+
+On a `Framed`/oriented value `@` returns a full **`Frame`** (point + orientation
+there), so an evaluated spot is directly usable as an anchor; otherwise a `Point`.
+
+A **single coordinate yields a spot; a range yields a same-sort sub-piece** — `@`
+is one operator covering both:
+
+```aitna
+path @ [0.2 0.6]           -- a sub-Path (the curve between t=0.2 and t=0.6)
+surf @ [[0 1] [0 0.5]]     -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
+```
+
+#### Choosing when the lowering isn't unique
+
+`∂` is total, but most "get a lower thing out" cases have a choice, resolved by a
+**typed parameter** (so the optimizer can own it, or you can fix it):
+
+| Non-uniqueness | Resolved by | Param type | Syntax |
+|---|---|---|---|
+| *which* of a discrete set (which edge / loop / endpoint) | discrete choice | `index` / `choice<T>` | `(edges s)[k]`, `(∂ p)[k]` |
+| *where* on a continuous family (any point / slice) | continuous coordinate | `ratio` / coord | `path @ t`, `surf @ [u v]` |
+
+So "a point anywhere on a path" is `path @ t` with `t: ratio`, **not** `∂` (which
+gives the two endpoints). A handle built by selection — e.g. `(edges bracket)[k]`
+bound to an `anchor` — is a **zero-DOF reference**: it is a pure function of its
+parent, tracks it under optimization, and adds no DOF beyond the explicit `k`/`t`
+(so it can never drift the way a forked, separately-parameterised curve could).
 
 #### Orientation & sidedness
 
@@ -760,6 +808,7 @@ robot_arm = shape {
 | Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |
 | Reflective / routed | `mirror`, `sweep`, `loft` |
 | Dimension ladder | `extrude`, `thicken`, `shell`, `revolve`, `fill`, `boundary` (`∂`), `faces`, `edges`, `section` |
+| Evaluation | `at` (`@`) |
 | Surface orientation | `double_sided`, `front`, `back` |
 | Detail | `panelize`, `greeble`, `inset` |
 | Coercions | `mesh`, `field`, `hull` |
