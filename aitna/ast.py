@@ -1,0 +1,191 @@
+"""Aitna AST nodes."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from typing import List, Optional, Dict, Tuple, Any
+
+
+@dataclass
+class Node:
+    line: int = 0
+    col: int = 0
+
+
+# ---- expressions ----
+@dataclass
+class Num(Node):
+    val: float = 0.0
+
+
+@dataclass
+class Name(Node):
+    id: str = ""
+
+
+@dataclass
+class VecLit(Node):           # (a, b, c)  — fixed-arity tuple/vector
+    items: List[Node] = field(default_factory=list)
+
+
+@dataclass
+class ListLit(Node):          # [a, b, c]
+    items: List[Node] = field(default_factory=list)
+
+
+@dataclass
+class ChoiceSet(Node):        # <a, b, c>
+    items: List[Node] = field(default_factory=list)
+
+
+@dataclass
+class Range(Node):            # a .. b
+    lo: Node = None
+    hi: Node = None
+
+
+@dataclass
+class Call(Node):
+    head: str = ""
+    pos: List[Node] = field(default_factory=list)
+    named: Dict[str, Node] = field(default_factory=dict)
+    blocks: Dict[str, "Closure"] = field(default_factory=dict)  # of/with
+    clause_expr: Dict[str, Node] = field(default_factory=dict)   # along, with-expr
+
+
+@dataclass
+class Pipe(Node):
+    left: Node = None
+    right: Node = None        # a Call/Name (the transform)
+
+
+@dataclass
+class Bin(Node):
+    op: str = ""
+    left: Node = None
+    right: Node = None
+
+
+@dataclass
+class Unary(Node):
+    op: str = ""              # ∂ / boundary / neg
+    operand: Node = None
+
+
+@dataclass
+class At(Node):
+    base: Node = None
+    coord: Node = None
+
+
+@dataclass
+class Subscript(Node):
+    base: Node = None
+    index: Node = None
+
+
+@dataclass
+class FieldAcc(Node):
+    base: Node = None
+    name: str = ""
+
+
+@dataclass
+class Closure(Node):
+    params: List[Tuple[str, Optional[str]]] = field(default_factory=list)  # (name, sort?)
+    body: Node = None
+
+
+@dataclass
+class EmptyLit(Node):
+    sort: Optional[str] = None
+
+
+# ---- statements ----
+@dataclass
+class ImportStmt(Node):
+    path: str = ""
+    alias: str = ""
+
+
+@dataclass
+class LetStmt(Node):
+    name: str = ""
+    ann: Optional[str] = None
+    expr: Node = None
+
+
+@dataclass
+class FnStmt(Node):
+    name: str = ""
+    params: List[Tuple[str, str]] = field(default_factory=list)
+    ret: Optional[str] = None
+    body: Node = None
+
+
+@dataclass
+class ParamStmt(Node):
+    name: str = ""
+    kind: str = ""
+    domain: Node = None       # ChoiceSet | Range
+    default: Node = None
+
+
+@dataclass
+class WhereStmt(Node):
+    expr: Node = None
+
+
+@dataclass
+class PartStmt(Node):
+    name: str = ""
+    expr: Node = None
+
+
+@dataclass
+class AnchorStmt(Node):
+    name: str = ""
+    expr: Node = None
+
+
+@dataclass
+class SurfaceStmt(Node):
+    name: str = ""
+    expr: Node = None
+
+
+@dataclass
+class JointStmt(Node):
+    name: str = ""
+    jkind: str = ""           # hinge / slide
+    of: Node = None
+    to: Node = None
+    dof_name: str = ""
+    dof_kind: str = ""
+    dof_domain: Node = None
+    dof_default: Node = None
+
+
+@dataclass
+class AttachStmt(Node):
+    shape: Node = None
+    to: Node = None
+    by: Optional[Node] = None
+    at: Optional[Node] = None
+    roll: Optional[Node] = None
+    flip: bool = False
+
+
+@dataclass
+class EmitStmt(Node):
+    items: List[Node] = field(default_factory=list)
+    expr: Optional[Node] = None  # emit (fused expr)
+
+
+@dataclass
+class ShapeDef(Node):
+    name: str = ""
+    body: List[Node] = field(default_factory=list)
+
+
+@dataclass
+class ExprStmt(Node):
+    expr: Node = None

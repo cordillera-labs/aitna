@@ -1,0 +1,85 @@
+"""Aitna sorts, capability facets and subtyping (operational semantics §2)."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from typing import Optional, FrozenSet
+
+# Sorts (the dimension of a value).
+POINT, PATH, SURFACE, SOLID = "Point", "Path", "Surface", "Solid"
+FRAME, FRAMESET, GROUP, EMPTY = "Frame", "FrameSet", "Group", "Empty"
+# Non-geometry value sorts used for arithmetic / params / predicates.
+SCALAR, VEC, BOOL, ANCHORV = "Scalar", "Vec", "Bool", "Anchor"
+
+DIM = {POINT: 0, FRAME: 0, PATH: 1, SURFACE: 2, SOLID: 3}
+
+# Capability facets.
+FIELD, FACES, EDGES = "Field", "Faces", "Edges"
+PLANAR, CLOSED = "Planar", "Closed"
+ONESIDED, TWOSIDED, FRAMED, UNIFORM = "OneSided", "TwoSided", "Framed", "Uniform"
+
+
+@dataclass(frozen=True)
+class Type:
+    sort: str
+    facets: FrozenSet[str] = field(default_factory=frozenset)
+    elem: Optional["Type"] = None  # for Group(elem)
+
+    def with_facets(self, *fs: str) -> "Type":
+        return Type(self.sort, frozenset(fs), self.elem)
+
+    def drop(self, *fs: str) -> "Type":
+        return Type(self.sort, self.facets - set(fs), self.elem)
+
+    def add(self, *fs: str) -> "Type":
+        return Type(self.sort, self.facets | set(fs), self.elem)
+
+    def has(self, f: str) -> bool:
+        return f in self.facets
+
+    @property
+    def is_geometry(self) -> bool:
+        return self.sort in (POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY)
+
+    def __str__(self) -> str:
+        if self.sort == GROUP:
+            inner = str(self.elem) if self.elem else "?"
+            tail = "{" + ",".join(sorted(self.facets)) + "}" if self.facets else ""
+            return f"Group({inner}){tail}"
+        if self.sort == EMPTY:
+            return f"∅:{self.elem.sort if self.elem else '?'}"
+        if self.facets:
+            return f"{self.sort}{{{','.join(sorted(self.facets))}}}"
+        return self.sort
+
+
+def T(sort: str, *facets: str, elem: Optional[Type] = None) -> Type:
+    return Type(sort, frozenset(facets), elem)
+
+
+def group_of(elem: Type, *facets: str) -> Type:
+    return Type(GROUP, frozenset(facets), elem)
+
+
+def subtype(a: Type, b: Type) -> bool:
+    """a <: b — same sort, capability-superset (§2). Empty(S) inhabits any S."""
+    if a.sort == EMPTY:
+        return b.sort == EMPTY or (a.elem is not None and a.elem.sort == b.sort) or b.sort == a.sort
+    if a.sort != b.sort:
+        return False
+    if not b.facets <= a.facets:
+        return False
+    if a.sort == GROUP:
+        if b.elem is None:
+            return True
+        if a.elem is None:
+            return False
+        return subtype(a.elem, b.elem)
+    return True
+
+
+def accepts(want_sort: str, want_facets, got: Type) -> bool:
+    """Does `got` satisfy a requirement of `want_sort` carrying `want_facets`?"""
+    if got.sort == EMPTY:
+        return got.elem is None or got.elem.sort == want_sort
+    if got.sort != want_sort:
+        return False
+    return set(want_facets) <= got.facets

@@ -1,0 +1,210 @@
+"""Self-contained test suite for the Aitna checker.
+
+POSITIVE cases are the canonical worked examples from the language brief §15
+(they MUST validate — they are the spec). NEGATIVE cases each target one
+diagnostic code.  Run:  python -m aitna.run_tests
+"""
+import sys
+from .checker import check_text
+
+# ---------------- POSITIVE (must be valid) ----------------
+POS = {}
+
+POS["lamp"] = """
+lamp = shape {
+  param arm_count: count in <2,3,4,5> = 3
+  param arm_angle: angle in 0.0..1.57 = 0.52
+  param arm_length: distance in 0.3..1.5 = 0.8
+  where arm_length > 0.4
+
+  part base  = cyl 0.3 0.1
+  let  arm   = cyl 0.04 arm_length |> rotx arm_angle
+  part arms  = radial count arm_count radius 0.2 of { arm }
+  part shade = cone 0.25 0.4
+
+  anchor bulb  = point (0, 0, arm_length)
+  surface metal = group [base, arms]
+  surface exterior = skin shade
+}
+"""
+
+POS["rig_legs"] = """
+rig_legs = shape {
+  param feet_radius: distance in 1.4..2.0 = 1.7
+  part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
+                      (ring count 4 radius feet_radius at (0, 0, -1.0) start (pi/4))
+                      with strut box 0.16
+}
+"""
+
+POS["sign_post"] = """
+sign_post = shape {
+  part post  = cyl 0.04 1.6
+  part plate = polygon [(-0.5, 0), (0.5, 0), (0.5, 0.3), (-0.5, 0.3)] |> extrude 0.04
+                       |> move (0, 0, 1.5)
+  part flag  = quad 0.6 0.4 |> double_sided front:obverse back:reverse |> move (0.4, 0, 1.2)
+  surface obverse = flag.front
+  surface reverse = flag.back
+  anchor  base    = point (0, 0, 0)
+}
+"""
+
+POS["robot_arm"] = """
+robot_arm = shape {
+  part base    = cyl 0.3 0.2
+  part upper   = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
+  part fore    = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
+  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))
+  anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
+  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+}
+"""
+
+POS["asteroid_rig"] = """
+asteroid_rig = shape {
+  param tanks:       count    in <3,4,6>  = 4
+  param feet_radius: distance in 1.4..2.0 = 1.7
+  param manifold_z:  distance in 1.5..2.4 = 1.72
+
+  fn ore_pipe(f: Frame, manifold_z: Distance): Path =
+    elbow from:f.origin via:(f.origin.x, f.origin.y, manifold_z) to:(0, 0.42, manifold_z) fillet:0.1
+
+  let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
+  let ring_t: FrameSet = ring count tanks radius 1.05 at:(0, 0, 1.13)
+
+  part deck = cube (3, 3, 0.32) |> bevel 0.05 |> move (0, 0, 0.5)
+  part legs = connect (ring count 4 radius 1.25  at:(0, 0, 0.35))
+                      (ring count 4 radius feet_radius at:(0, 0, -1.0)) with strut box 0.16
+  part tank_bank = place ring_t of { tank }
+  part pipes     = place ring_t with { f: Frame ->
+                     sweep (circle 0.055) along ore_pipe(f, manifold_z) }
+
+  part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
+  part readout  = quad 0.52 0.34 |> move (0, 0.24, 2.0)
+
+  let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move (0.85, 0.6, 1.78),
+                            quad 0.62 0.46 |> rotx 0.3   |> move (1.4, 0.6, 1.8) ]
+  part wings = mirror axis:x of { wing }
+}
+"""
+
+POS["compact"] = """
+solid = shape {
+  part body = sphere 2 ∪ cube 1
+  part cut  = body ∖ cyl 0.2 1
+}
+"""
+
+# ---------------- NEGATIVE (must be invalid, with the named code) ----------------
+NEG = {}
+
+NEG["E-BIND bare assignment"] = ("E-BIND", """
+thing = shape {
+  body = cube 1
+}
+""")
+
+NEG["E-SORT group as solid"] = ("E-SORT", """
+thing = shape {
+  let parts: Solid = group [cube 1, sphere 1]
+  part body = cube 2
+}
+""")
+
+NEG["E-CAP surface on smoothed"] = ("E-CAP", """
+thing = shape {
+  let blob = smooth(sphere 0.6, cyl 0.2 1.5, k:0.2)
+  surface face = planar on blob normal:(0,0,1)
+  part b = blob
+}
+""")
+
+NEG["E-CAP extrude open path-ish"] = ("E-CAP", """
+thing = shape {
+  part p = arc center (0,0,0) radius 1 0.0 1.0 |> fill
+}
+""")
+
+NEG["E-CAP smooth needs field"] = ("E-CAP", """
+thing = shape {
+  let plate = cube (1,1,0.1) |> bevel 0.02
+  part b = smooth(plate, plate, k:0.1)
+}
+""")
+
+NEG["E-DOF hinge on frame"] = ("E-DOF", """
+thing = shape {
+  part a = cube 1
+  part b = cube 1
+  anchor pin = point (0,0,1)
+  joint j = hinge of b to:pin -> angle: angle in 0.0..1.0 = 0
+}
+""")
+
+NEG["E-DOF hinge missing param"] = ("E-DOF", """
+thing = shape {
+  part a = cube 1
+  anchor ax = axis (segment (0,0,0) (1,0,0))
+  joint j = hinge of a to:ax
+}
+""")
+
+NEG["E-DOF surface attach underspecified"] = ("E-DOF", """
+thing = shape {
+  part tile = quad 1 1
+  part deck = cube (4,4,0.2)
+  surface top = planar on deck normal:(0,0,1)
+  attach tile to:top
+}
+""")
+
+NEG["E-NAME unresolved"] = ("E-NAME", """
+thing = shape {
+  part a = cube 1 |> move offset_vec
+}
+""")
+
+NEG["E-CONSTR where not boolean"] = ("E-CONSTR", """
+thing = shape {
+  param n: count in <1,2,3> = 2
+  where n
+  part a = cube 1
+}
+""")
+
+NEG["E-CONSTR let cycle"] = ("E-CONSTR", """
+thing = shape {
+  let a = b
+  let b = a
+  part p = cube 1
+}
+""")
+
+
+def main():
+    npass = nfail = 0
+    fails = []
+    for name, src in POS.items():
+        r = check_text(src, name)
+        if r.valid:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("POS " + name, r.report()))
+    for name, (code, src) in NEG.items():
+        r = check_text(src, name)
+        codes = {d.code for d in r.errors}
+        if code in codes:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("NEG " + name + f" (want {code})", r.report()))
+    print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
+    for label, rep in fails:
+        print(f"\n--- FAIL: {label} ---\n{rep}")
+    return 0 if nfail == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,637 @@
+"""Aitna parser — tokens -> AST (operational semantics §1, §4)."""
+from __future__ import annotations
+from typing import List, Optional
+from .lexer import Tok, lex
+from . import ast as A
+
+
+class ParseError(Exception):
+    def __init__(self, msg, line, col):
+        super().__init__(msg)
+        self.msg, self.line, self.col = msg, line, col
+
+
+CLAUSE_BLOCK = {"of", "with"}
+CLAUSE_EXPR = {"along"}
+# space-form named-argument labels (also accepted in `name:` colon form)
+LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
+          "step", "seed", "size", "x", "y", "normal", "at", "face_out", "sides",
+          "height", "width"}
+# words that begin a statement (stop expression/arg gathering)
+STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
+           "import", "param", "where", "attach"}
+PRIMS = {"sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum",
+         "halfspace", "disc", "quad", "square", "ngon", "polygon", "plane",
+         "circle", "rect", "polyline", "catmull", "arc", "elbow", "point",
+         "frame", "axis", "segment"}
+# heads that take juxtaposed args / clauses
+APP_HEADS = PRIMS | LABELS | CLAUSE_BLOCK | CLAUSE_EXPR | {
+    "move", "scale", "rotx", "roty", "rotz", "rotate", "deg",
+    "radial", "grid", "linear", "map", "ring", "place", "connect", "strut",
+    "mirror", "sweep", "loft", "extrude", "thicken", "shell", "revolve", "fill",
+    "boundary", "faces", "edges", "section", "panelize", "greeble", "inset",
+    "mesh", "field", "hull", "union", "intersect", "difference", "blend",
+    "smooth", "fuse", "on", "planar", "group", "skin", "mate", "hinge", "slide",
+    "double_sided", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
+    "empty", "world", "local"}
+
+BINOPS_OR = {"∪", "∖", "•"}
+CMP = {"<", ">", "<=", ">=", "==", "!="}
+
+
+class Parser:
+    def __init__(self, toks: List[Tok]):
+        self.toks = toks
+        self.i = 0
+
+    # -- token helpers --
+    def peek(self, k=0) -> Tok:
+        j = min(self.i + k, len(self.toks) - 1)
+        return self.toks[j]
+
+    def at_sym(self, *vals) -> bool:
+        t = self.peek()
+        return t.kind == "SYM" and t.val in vals
+
+    def at_word(self, *vals) -> bool:
+        t = self.peek()
+        return t.kind in ("IDENT", "SORT") and t.val in vals
+
+    def next(self) -> Tok:
+        t = self.toks[self.i]
+        if self.i < len(self.toks) - 1:
+            self.i += 1
+        return t
+
+    def expect_sym(self, val) -> Tok:
+        t = self.peek()
+        if not (t.kind == "SYM" and t.val == val):
+            raise ParseError(f"expected '{val}', got '{t.val or t.kind}'", t.line, t.col)
+        return self.next()
+
+    def expect_kind(self, kind) -> Tok:
+        t = self.peek()
+        if t.kind != kind:
+            raise ParseError(f"expected {kind}, got '{t.val or t.kind}'", t.line, t.col)
+        return self.next()
+
+    # name possibly written as KEYARG (name:) or IDENT then ':'
+    def name_colon(self) -> str:
+        t = self.peek()
+        if t.kind == "KEYARG":
+            self.next()
+            return t.val
+        if t.kind in ("IDENT", "SORT"):
+            self.next()
+            self.expect_sym(":")
+            return t.val
+        raise ParseError("expected name and ':'", t.line, t.col)
+
+    # ===================== program =====================
+    def parse_program(self) -> List[A.Node]:
+        stmts = []
+        while self.peek().kind != "EOF":
+            stmts.append(self.parse_toplevel())
+        return stmts
+
+    def parse_toplevel(self) -> A.Node:
+        t = self.peek()
+        if self.at_word("import"):
+            return self.parse_import()
+        if self.at_word("fn"):
+            return self.parse_fn()
+        if self.at_word("let"):
+            return self.parse_let()
+        # name = shape { ... }   OR   name = expr  (compact)  OR bare expr
+        if t.kind in ("IDENT",) and self.peek(1).kind == "SYM" and self.peek(1).val == "=":
+            name = self.next().val
+            self.expect_sym("=")
+            if self.at_word("shape"):
+                return self.parse_shape(name, t)
+            expr = self.parse_expr()
+            return A.LetStmt(t.line, t.col, name=name, ann=None, expr=expr)
+        if t.kind == "KEYARG" and self.peek(1).kind != "EOF":
+            # `name = shape` lexed name as KEYARG only if 'name:' — not the case here
+            pass
+        # bare top-level expression
+        return A.ExprStmt(t.line, t.col, expr=self.parse_expr())
+
+    def parse_import(self) -> A.Node:
+        t = self.next()  # import
+        pth = self.peek()
+        if pth.kind == "IDENT" or pth.kind == "SORT":
+            # quoted strings aren't lexed specially; accept bare or treat next as path token
+            path = pth.val
+            self.next()
+        else:
+            path = pth.val
+            self.next()
+        alias = ""
+        if self.at_word("as"):
+            self.next()
+            alias = self.expect_kind("IDENT").val
+        return A.ImportStmt(t.line, t.col, path=path, alias=alias)
+
+    def parse_shape(self, name, t) -> A.Node:
+        self.next()  # shape
+        self.expect_sym("{")
+        body = []
+        while not self.at_sym("}"):
+            if self.peek().kind == "EOF":
+                raise ParseError("unterminated shape body", t.line, t.col)
+            body.append(self.parse_shape_stmt())
+        self.expect_sym("}")
+        return A.ShapeDef(t.line, t.col, name=name, body=body)
+
+    # ===================== shape statements =====================
+    def parse_shape_stmt(self) -> A.Node:
+        t = self.peek()
+        if self.at_word("param"):
+            return self.parse_param()
+        if self.at_word("where"):
+            self.next()
+            return A.WhereStmt(t.line, t.col, expr=self.parse_expr())
+        if self.at_word("let"):
+            return self.parse_let()
+        if self.at_word("fn"):
+            return self.parse_fn()
+        if self.at_word("part"):
+            self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
+            return A.PartStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+        if self.at_word("anchor"):
+            self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
+            return A.AnchorStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+        if self.at_word("surface"):
+            self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
+            return A.SurfaceStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+        if self.at_word("joint"):
+            return self.parse_joint()
+        if self.at_word("attach"):
+            return self.parse_attach()
+        if self.at_word("emit"):
+            return self.parse_emit()
+        # bare assignment detection: IDENT '=' ...  (this is an E-BIND error, but we
+        # parse it so the checker can report it cleanly)
+        if t.kind == "IDENT" and self.peek(1).kind == "SYM" and self.peek(1).val == "=":
+            nm = self.next().val; self.expect_sym("=")
+            return A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
+                              left=A.Name(t.line, t.col, id=nm), right=self.parse_expr()))
+        raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
+
+    def parse_param(self) -> A.Node:
+        t = self.next()  # param
+        nm = self.name_colon()
+        kind = self.expect_kind("IDENT").val
+        if not self.at_word("in"):
+            raise ParseError("param needs 'in <domain>' or 'in lo..hi'", *( self.peek().line, self.peek().col))
+        self.next()  # in
+        domain = self.parse_domain()
+        default = None
+        if self.at_sym("="):
+            self.next()
+            default = self.parse_expr()
+        return A.ParamStmt(t.line, t.col, name=nm, kind=kind, domain=domain, default=default)
+
+    def parse_domain(self) -> A.Node:
+        t = self.peek()
+        if self.at_sym("<"):
+            self.next()
+            items = []
+            if not self.at_sym(">"):
+                items.append(self.parse_add())   # not parse_expr: '>' must close the set
+                while self.at_sym(","):
+                    self.next(); items.append(self.parse_add())
+            self.expect_sym(">")
+            return A.ChoiceSet(t.line, t.col, items=items)
+        # range lo..hi
+        return self.parse_expr()  # will be a Range
+
+    def parse_let(self) -> A.Node:
+        t = self.next()  # let
+        nm = self.peek()
+        if nm.kind == "KEYARG":
+            name = nm.val; self.next(); ann = self.parse_ann()
+        else:
+            name = self.expect_kind("IDENT").val
+            ann = None
+            if self.at_sym(":"):
+                self.next(); ann = self.parse_ann()
+        self.expect_sym("=")
+        return A.LetStmt(t.line, t.col, name=name, ann=ann, expr=self.parse_expr())
+
+    def parse_ann(self) -> str:
+        # a type annotation head: a Sort name (Solid/Surface/Frame/Group/Path/Distance/...)
+        tk = self.peek()
+        if tk.kind in ("SORT", "IDENT"):
+            self.next()
+            return tk.val
+        raise ParseError("expected a type after ':'", tk.line, tk.col)
+
+    def parse_fn(self) -> A.Node:
+        t = self.next()  # fn
+        name = self.expect_kind("IDENT").val
+        self.expect_sym("(")
+        params = []
+        if not self.at_sym(")"):
+            params.append(self.parse_fn_param())
+            while self.at_sym(","):
+                self.next(); params.append(self.parse_fn_param())
+        self.expect_sym(")")
+        ret = None
+        if self.at_sym(":"):
+            self.next(); ret = self.parse_ann()
+        self.expect_sym("=")
+        return A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=self.parse_expr())
+
+    def parse_fn_param(self):
+        tk = self.peek()
+        if tk.kind == "KEYARG":
+            self.next(); ann = self.parse_ann(); return (tk.val, ann)
+        nm = self.expect_kind("IDENT").val
+        ann = None
+        if self.at_sym(":"):
+            self.next(); ann = self.parse_ann()
+        return (nm, ann)
+
+    def parse_joint(self) -> A.Node:
+        t = self.next()  # joint
+        name = self.expect_kind("IDENT").val
+        self.expect_sym("=")
+        jk = self.peek()
+        if not self.at_word("hinge", "slide"):
+            raise ParseError("joint must be 'hinge' or 'slide'", jk.line, jk.col)
+        jkind = self.next().val
+        of_expr = None
+        if self.at_word("of"):
+            self.next(); of_expr = self.parse_postfix()
+        to_expr = None
+        # to: anchor
+        if self.peek().kind == "KEYARG" and self.peek().val == "to":
+            self.next(); to_expr = self.parse_postfix()
+        elif self.at_word("to"):
+            self.next()
+            if self.at_sym(":"):
+                self.next()
+            to_expr = self.parse_postfix()
+        # -> dofname: kind in domain = default
+        dof_name = dof_kind = ""; dof_domain = dof_default = None
+        if self.at_sym("->"):
+            self.next()
+            dof_name = self.name_colon()
+            dof_kind = self.expect_kind("IDENT").val
+            if self.at_word("in"):
+                self.next(); dof_domain = self.parse_domain()
+            if self.at_sym("="):
+                self.next(); dof_default = self.parse_expr()
+        return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr, to=to_expr,
+                           dof_name=dof_name, dof_kind=dof_kind,
+                           dof_domain=dof_domain, dof_default=dof_default)
+
+    def parse_attach(self) -> A.Node:
+        t = self.next()  # attach
+        shape = self.parse_postfix()
+        to = by = at = roll = None
+        flip = False
+        while True:
+            tk = self.peek()
+            if tk.kind == "KEYARG" and tk.val == "to":
+                self.next(); to = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "by":
+                self.next(); by = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "at":
+                self.next(); at = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "roll":
+                self.next(); roll = self.parse_postfix()
+            elif self.at_word("flip"):
+                self.next(); flip = True
+            else:
+                break
+        return A.AttachStmt(t.line, t.col, shape=shape, to=to, by=by, at=at, roll=roll, flip=flip)
+
+    def parse_emit(self) -> A.Node:
+        t = self.next()  # emit
+        if self.at_sym("["):
+            lst = self.parse_list()
+            return A.EmitStmt(t.line, t.col, items=lst.items, expr=None)
+        # emit (expr)
+        expr = self.parse_expr()
+        return A.EmitStmt(t.line, t.col, items=[], expr=expr)
+
+    # ===================== expressions =====================
+    def parse_expr(self) -> A.Node:
+        return self.parse_range()
+
+    def parse_range(self) -> A.Node:
+        lo = self.parse_or()
+        if self.at_sym(".."):
+            t = self.next()
+            hi = self.parse_or()
+            return A.Range(t.line, t.col, lo=lo, hi=hi)
+        return lo
+
+    def parse_or(self) -> A.Node:
+        left = self.parse_and()
+        while self.peek().kind == "SYM" and self.peek().val in BINOPS_OR:
+            op = self.next().val
+            right = self.parse_and()
+            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+        return left
+
+    def parse_and(self) -> A.Node:
+        left = self.parse_cmp()
+        while self.at_sym("∩"):
+            op = self.next().val
+            right = self.parse_cmp()
+            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+        return left
+
+    def parse_cmp(self) -> A.Node:
+        left = self.parse_add()
+        while self.peek().kind == "SYM" and self.peek().val in CMP:
+            op = self.next().val
+            right = self.parse_add()
+            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+        return left
+
+    def parse_add(self) -> A.Node:
+        left = self.parse_mul()
+        while self.peek().kind == "SYM" and self.peek().val in ("+", "-"):
+            op = self.next().val
+            right = self.parse_mul()
+            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+        return left
+
+    def parse_mul(self) -> A.Node:
+        left = self.parse_pipe()
+        while self.peek().kind == "SYM" and self.peek().val in ("*", "/"):
+            op = self.next().val
+            right = self.parse_pipe()
+            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+        return left
+
+    def parse_pipe(self) -> A.Node:
+        left = self.parse_app()
+        while self.at_sym("|>"):
+            self.next()
+            right = self.parse_app()
+            left = A.Pipe(left.line, left.col, left=left, right=right)
+        return left
+
+    def starts_arg(self) -> bool:
+        t = self.peek()
+        if t.kind in ("NUM",):
+            return True
+        if t.kind == "KEYARG":
+            return True
+        if t.kind == "SORT":
+            return True
+        if t.kind == "SYM" and t.val in ("(", "[", "∂", "∅", "-"):
+            return True
+        if t.kind == "IDENT":
+            # an identifier starts an arg unless it is a clause word handled elsewhere
+            return True
+        return False
+
+    def parse_app(self) -> A.Node:
+        head = self.parse_postfix()
+        # only Names/heads can take juxtaposed args
+        if isinstance(head, A.Name) and (head.id in APP_HEADS or self._is_callish(head.id)):
+            call = A.Call(head.line, head.col, head=head.id)
+            self._gather_args(call)
+            node = call if (call.pos or call.named or call.blocks or call.clause_expr) else head
+        else:
+            node = head
+        # postfix @ coord (evaluation) binds after application
+        while self.at_sym("@"):
+            self.next()
+            coord = self.parse_at_coord()
+            node = A.At(node.line, node.col, base=node, coord=coord)
+        return node
+
+    def _is_callish(self, name: str) -> bool:
+        # any lowercase identifier may be a user fn call if followed by an arg
+        return True
+
+    def _gather_args(self, call: A.Call):
+        while True:
+            t = self.peek()
+            # clauses
+            if t.kind == "IDENT" and t.val in CLAUSE_BLOCK:
+                self.next()
+                if self.at_sym("{"):
+                    call.blocks[t.val] = self.parse_closure()
+                else:
+                    call.clause_expr[t.val] = self.parse_pipe()
+                continue
+            if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
+                self.next()
+                call.clause_expr[t.val] = self.parse_pipe()
+                continue
+            # `on <host>` — the detail/surface host (a bare value, no arg gathering)
+            if t.kind == "IDENT" and t.val == "on":
+                self.next()
+                call.clause_expr["on"] = self.parse_postfix()
+                continue
+            # colon-form named arg
+            if t.kind == "KEYARG":
+                self.next()
+                call.named[t.val] = self.parse_postfix_or_block()
+                continue
+            # space-form label
+            if t.kind == "IDENT" and t.val in LABELS:
+                # but only treat as label if a value follows
+                self.next()
+                call.named[t.val] = self.parse_postfix()
+                continue
+            # parenthesised argument list:  f(a, b, k:v)  or  cube (a,b,c) vector
+            if t.kind == "SYM" and t.val == "(":
+                pos, named = self.parse_call_parens()
+                call.named.update(named)
+                if named or len(pos) <= 1:
+                    call.pos.extend(pos)            # arg-list (or single grouped expr)
+                else:
+                    call.pos.append(A.VecLit(t.line, t.col, items=pos))  # (a,b,c) vector
+                continue
+            # stop conditions
+            if t.kind == "SYM" and t.val in ("|>", "∪", "∩", "∖", "•", "@", "..",
+                                             "->", "=", ",", ")", "]", "}", ">",
+                                             "<", "<=", ">=", "==", "!=", "*", "/",
+                                             "+"):
+                break
+            if t.kind == "EOF":
+                break
+            if t.kind == "IDENT" and t.val in STMT_KW:
+                break
+            # positional argument
+            if self.starts_arg():
+                call.pos.append(self.parse_postfix())
+                continue
+            break
+
+    def parse_call_parens(self):
+        """Parse `( a, b, k:v )` after a call head — positional + named args."""
+        self.expect_sym("(")
+        pos, named = [], {}
+        if not self.at_sym(")"):
+            self._call_arg(pos, named)
+            while self.at_sym(","):
+                self.next(); self._call_arg(pos, named)
+        self.expect_sym(")")
+        return pos, named
+
+    def _call_arg(self, pos, named):
+        if self.peek().kind == "KEYARG":
+            k = self.next().val
+            named[k] = self.parse_expr()
+        else:
+            pos.append(self.parse_expr())
+
+    def parse_postfix_or_block(self):
+        if self.at_sym("{"):
+            return self.parse_closure()
+        return self.parse_postfix()
+
+    def parse_at_coord(self) -> A.Node:
+        # a coordinate: number, (u,v), or range lo..hi or (a..b, c..d)
+        return self.parse_range()
+
+    def parse_postfix(self) -> A.Node:
+        node = self.parse_atom()
+        while True:
+            # `[k]` is a subscript only when single-element (no top-level comma);
+            # `[a, b]` is a list literal and belongs to a fresh atom/argument.
+            if self.at_sym("[") and not self._bracket_has_comma():
+                self.next()
+                idx = self.parse_expr()
+                self.expect_sym("]")
+                node = A.Subscript(node.line, node.col, base=node, index=idx)
+            elif self.peek().kind == "SYM" and self.peek().val == "." :
+                self.next()
+                nm = self.expect_kind("IDENT").val
+                node = A.FieldAcc(node.line, node.col, base=node, name=nm)
+            else:
+                break
+        return node
+
+    def parse_atom(self) -> A.Node:
+        t = self.peek()
+        if t.kind == "NUM":
+            self.next()
+            return A.Num(t.line, t.col, val=float(t.val))
+        if t.kind == "SYM" and t.val == "-":
+            self.next()
+            return A.Unary(t.line, t.col, op="neg", operand=self.parse_atom())
+        if t.kind == "SYM" and t.val in ("∂",):
+            self.next()
+            return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())
+        if t.kind == "SYM" and t.val == "∅":
+            self.next()
+            return A.EmptyLit(t.line, t.col, sort=None)
+        if t.kind == "IDENT" and t.val == "boundary":
+            self.next()
+            return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())
+        if t.kind == "IDENT" and t.val == "empty":
+            self.next()
+            srt = None
+            if self.peek().kind == "SORT":
+                srt = self.next().val
+            return A.EmptyLit(t.line, t.col, sort=srt)
+        if t.kind == "SYM" and t.val == "(":
+            return self.parse_paren()
+        if t.kind == "SYM" and t.val == "[":
+            return self.parse_list()
+        if t.kind in ("IDENT", "SORT"):
+            self.next()
+            return A.Name(t.line, t.col, id=t.val)
+        if t.kind == "KEYARG":
+            # stray keyarg used as a value head (e.g. as path) — treat name
+            self.next()
+            # put back the colon meaning: this is actually `name :` ; treat as Name
+            return A.Name(t.line, t.col, id=t.val)
+        raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)
+
+    def parse_paren(self) -> A.Node:
+        t = self.expect_sym("(")
+        items = []
+        if not self.at_sym(")"):
+            items.append(self.parse_expr())
+            while self.at_sym(","):
+                self.next(); items.append(self.parse_expr())
+        self.expect_sym(")")
+        if len(items) == 1:
+            return items[0]            # grouping
+        return A.VecLit(t.line, t.col, items=items)
+
+    def parse_list(self) -> A.ListLit:
+        t = self.expect_sym("[")
+        items = []
+        if not self.at_sym("]"):
+            items.append(self.parse_expr())
+            while self.at_sym(","):
+                self.next(); items.append(self.parse_expr())
+        self.expect_sym("]")
+        return A.ListLit(t.line, t.col, items=items)
+
+    def parse_closure(self) -> A.Closure:
+        t = self.expect_sym("{")
+        # detect params: look for '->' at brace depth 0 before '}'
+        has_arrow = self._scan_arrow()
+        params = []
+        if has_arrow:
+            while not self.at_sym("->"):
+                pk = self.peek()
+                if pk.kind == "KEYARG":
+                    self.next(); ann = self.parse_ann(); params.append((pk.val, ann))
+                elif pk.kind == "IDENT":
+                    self.next()
+                    ann = None
+                    if self.at_sym(":"):
+                        self.next(); ann = self.parse_ann()
+                    params.append((pk.val, ann))
+                else:
+                    raise ParseError("bad closure parameter", pk.line, pk.col)
+            self.expect_sym("->")
+        body = self.parse_expr()
+        self.expect_sym("}")
+        return A.Closure(t.line, t.col, params=params, body=body)
+
+    def _bracket_has_comma(self) -> bool:
+        # peek: is the next [...] a comma-bearing list (not a subscript)?
+        depth = 0
+        j = self.i
+        while j < len(self.toks):
+            tk = self.toks[j]
+            if tk.kind == "SYM" and tk.val in ("[", "(", "{"):
+                depth += 1
+            elif tk.kind == "SYM" and tk.val in ("]", ")", "}"):
+                depth -= 1
+                if depth == 0:
+                    return False
+            elif tk.kind == "SYM" and tk.val == "," and depth == 1:
+                return True
+            elif tk.kind == "EOF":
+                return False
+            j += 1
+        return False
+
+    def _scan_arrow(self) -> bool:
+        depth = 0
+        j = self.i
+        while j < len(self.toks):
+            tk = self.toks[j]
+            if tk.kind == "SYM" and tk.val in ("{", "(", "["):
+                depth += 1
+            elif tk.kind == "SYM" and tk.val in ("}", ")", "]"):
+                if tk.val == "}" and depth == 0:
+                    return False
+                depth -= 1
+            elif tk.kind == "SYM" and tk.val == "->" and depth == 0:
+                return True
+            elif tk.kind == "EOF":
+                return False
+            j += 1
+        return False
+
+
+def parse(src: str) -> List[A.Node]:
+    return Parser(lex(src)).parse_program()

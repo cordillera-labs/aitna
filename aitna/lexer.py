@@ -1,0 +1,89 @@
+"""Aitna lexer (operational semantics §1)."""
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import List
+
+
+class LexError(Exception):
+    def __init__(self, msg: str, line: int, col: int):
+        super().__init__(msg)
+        self.msg, self.line, self.col = msg, line, col
+
+
+@dataclass
+class Tok:
+    kind: str   # NUM IDENT SORT KEYARG SYM EOF
+    val: str
+    line: int
+    col: int
+
+    def __repr__(self):
+        return f"{self.kind}:{self.val}@{self.line}"
+
+
+# longest-match first
+SYMBOLS = ["|>", "..", "->", "<=", ">=", "==", "!=",
+           "∪", "∩", "∖", "•", "∂", "∅", "@", "=", "<", ">",
+           "(", ")", "[", "]", "{", "}", ",", ":", "*", "/", "+", "-", "."]
+
+
+def lex(src: str) -> List[Tok]:
+    toks: List[Tok] = []
+    i, line, col = 0, 1, 1
+    n = len(src)
+
+    def emit(kind, val, ln, cl):
+        toks.append(Tok(kind, val, ln, cl))
+
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            i += 1; line += 1; col = 1; continue
+        if c in " \t\r":
+            i += 1; col += 1; continue
+        if c == "-" and i + 1 < n and src[i + 1] == "-":  # comment to eol
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        # number (incl leading dot like .5)
+        if c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
+            # but not the .. range operator
+            j = i
+            seen_dot = False
+            while j < n and (src[j].isdigit() or (src[j] == "." and not (j + 1 < n and src[j + 1] == "."))):
+                if src[j] == ".":
+                    if seen_dot:
+                        break
+                    seen_dot = True
+                j += 1
+            emit("NUM", src[i:j], line, col)
+            col += j - i; i = j; continue
+        # identifier / keyword / sort / keyarg
+        if c.isalpha() or c == "_":
+            j = i
+            while j < n and (src[j].isalnum() or src[j] == "_"):
+                j += 1
+            word = src[i:j]
+            # keyarg: ident immediately followed by ':' that is NOT '::' and the
+            # ':' is a label colon (we treat any ident':' inside expression as keyarg;
+            # binding ':' for `let x : T` has whitespace handled by parser via SYM ':').
+            ncol = col + (j - i)
+            if j < n and src[j] == ":" and not (j + 1 < n and src[j + 1] == ":"):
+                # decide keyarg vs separate ':' — keyarg has no space before ':'
+                emit("KEYARG", word, line, col)
+                i = j + 1; col = ncol + 1; continue
+            kind = "SORT" if word[0].isupper() else "IDENT"
+            emit(kind, word, line, col)
+            col = ncol; i = j; continue
+        # symbols
+        matched = None
+        for s in SYMBOLS:
+            if src.startswith(s, i):
+                matched = s; break
+        if matched:
+            emit("SYM", matched, line, col)
+            i += len(matched); col += len(matched); continue
+        raise LexError(f"unexpected character {c!r}", line, col)
+
+    emit("EOF", "", line, col)
+    return toks

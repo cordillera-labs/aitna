@@ -1,0 +1,827 @@
+"""Aitna validity checker — implements references/aitna_operational_semantics.md.
+
+A program is VALID iff it raises zero hard-error diagnostics.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from typing import List, Dict, Optional, Tuple
+
+from . import ast as A
+from .lexer import LexError
+from .parser import parse, ParseError
+from .types import (Type, T, group_of, subtype, accepts, DIM,
+                    POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
+                    SCALAR, VEC, BOOL,
+                    FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
+                    FRAMED, UNIFORM)
+
+ANY = T("Any")
+
+HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF", "E-CONSTR"}
+
+
+@dataclass
+class Diagnostic:
+    code: str
+    msg: str
+    line: int
+    col: int
+
+    @property
+    def hard(self) -> bool:
+        return self.code in HARD
+
+    def __str__(self):
+        sev = "error" if self.hard else "lint"
+        return f"{self.line}:{self.col} {self.code} [{sev}] {self.msg}"
+
+
+@dataclass
+class CheckResult:
+    name: str
+    diagnostics: List[Diagnostic] = field(default_factory=list)
+    parsed: bool = False
+    shapes: List[str] = field(default_factory=list)
+
+    @property
+    def errors(self) -> List[Diagnostic]:
+        return [d for d in self.diagnostics if d.hard]
+
+    @property
+    def lints(self) -> List[Diagnostic]:
+        return [d for d in self.diagnostics if not d.hard]
+
+    @property
+    def valid(self) -> bool:
+        return self.parsed and not self.errors
+
+    def report(self) -> str:
+        head = f"{'VALID' if self.valid else 'INVALID'}  {self.name}"
+        if not self.diagnostics:
+            return head + "  (no diagnostics)"
+        return head + "\n" + "\n".join("  " + str(d) for d in self.diagnostics)
+
+
+# ---- annotation name -> sort ----
+ANN_SORT = {
+    "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
+    "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
+    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
+    "Bool": BOOL, "Anchor": "Anchor", "Distance": SCALAR, "Angle": SCALAR,
+    "Scale": SCALAR, "Ratio": SCALAR, "Length": SCALAR, "Count": SCALAR,
+}
+PARAM_KINDS = {"count", "index", "angle", "distance", "scale", "ratio",
+               "length", "bool", "choice"}
+SCALAR_FNS = {"deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max"}
+
+
+class Checker:
+    def __init__(self, name: str, library: bool = False):
+        self.name = name
+        self.library = library
+        self.diags: List[Diagnostic] = []
+        # scope stack: list of dicts name -> (form, Type)
+        self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
+        self.imports: set = set()
+
+    # -- diagnostics --
+    def err(self, code, msg, node):
+        ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
+        self.diags.append(Diagnostic(code, msg, ln, cl))
+
+    # -- scope --
+    def push(self): self.scopes.append({})
+    def pop(self): self.scopes.pop()
+
+    def bind(self, name, form, ty):
+        self.scopes[-1][name] = (form, ty)
+
+    def lookup(self, name) -> Optional[Tuple[str, Type]]:
+        for s in reversed(self.scopes):
+            if name in s:
+                return s[name]
+        return None
+
+    # ===================== top level =====================
+    def run(self, stmts: List[A.Node]) -> CheckResult:
+        res = CheckResult(self.name, parsed=True)
+        # pre-bind top-level fns/lets/imports so order doesn't matter
+        for st in stmts:
+            if isinstance(st, A.ImportStmt):
+                alias = st.alias or st.path.split("/")[-1]
+                self.imports.add(alias)
+                self.bind(alias, "import", ANY)
+            elif isinstance(st, A.FnStmt):
+                self.bind(st.name, "fn", self.ann_type(st.ret))
+            elif isinstance(st, A.LetStmt):
+                self.bind(st.name, "let", ANY)
+        for st in stmts:
+            if isinstance(st, A.ShapeDef):
+                res.shapes.append(st.name)
+                self.check_shape(st)
+            elif isinstance(st, A.FnStmt):
+                self.check_fn(st)
+            elif isinstance(st, A.LetStmt):
+                ty = self.infer(st.expr)
+                self.scopes[0][st.name] = ("let", ty)
+                self.check_let_ann(st, ty)
+            elif isinstance(st, A.ImportStmt):
+                pass
+            elif isinstance(st, A.ExprStmt):
+                self.check_bare(st)
+                self.infer(st.expr)
+        res.diagnostics = self.diags
+        return res
+
+    def ann_type(self, ann: Optional[str]) -> Type:
+        # An annotation erases the precise capability row, so we return an
+        # OPTIMISTIC full row for the sort: annotated values must not trigger
+        # false capability errors (precise checking happens on directly-built
+        # geometry whose row we actually know).
+        if not ann:
+            return ANY
+        srt = ANN_SORT.get(ann)
+        if srt == SOLID:
+            return T(SOLID, FIELD, FACES, EDGES)
+        if srt == SURFACE:
+            return T(SURFACE, PLANAR, ONESIDED, EDGES, CLOSED)
+        if srt == PATH:
+            return T(PATH, CLOSED, PLANAR, FRAMED)
+        if srt in (POINT, FRAME, FRAMESET, GROUP):
+            return T(srt)
+        if srt in (SCALAR, VEC, BOOL):
+            return T(srt)
+        return ANY
+
+    def check_bare(self, st: A.ExprStmt):
+        e = st.expr
+        if isinstance(e, A.Bin) and e.op == "bare=":
+            self.err("E-BIND",
+                     f"bare assignment '{e.left.id} = …' — use let/fn/part (§16.3)", e)
+
+    def check_let_ann(self, st: A.LetStmt, ty: Type):
+        if not st.ann:
+            return
+        want = ANN_SORT.get(st.ann)
+        if want is None or ty.sort in ("Any",):
+            return
+        # group typed as Solid, etc.
+        if want == SOLID and ty.sort == GROUP:
+            self.err("E-SORT",
+                     f"'{st.name}' annotated Solid but RHS is a Group — "
+                     f"use `: Group` for a bundle or `∪` to weld (§6)", st)
+        elif want == GROUP and ty.sort == SOLID:
+            self.err("E-SORT",
+                     f"'{st.name}' annotated Group but RHS is a welded Solid (§6)", st)
+        elif want in (SOLID, SURFACE, PATH, FRAME, FRAMESET, GROUP) and \
+                ty.sort not in ("Any", EMPTY) and ty.sort != want:
+            self.err("E-SORT",
+                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+
+    # ===================== shapes =====================
+    def check_shape(self, sd: A.ShapeDef):
+        self.push()
+        # pre-bind all named members so declaration order is irrelevant (§12)
+        for st in sd.body:
+            nm = getattr(st, "name", None)
+            if isinstance(st, A.ParamStmt):
+                self.bind(st.name, "param", T(SCALAR))
+            elif isinstance(st, A.LetStmt):
+                self.bind(st.name, "let", ANY)
+            elif isinstance(st, A.FnStmt):
+                self.bind(st.name, "fn", self.ann_type(st.ret))
+            elif isinstance(st, A.PartStmt):
+                self.bind(st.name, "part", ANY)
+            elif isinstance(st, A.AnchorStmt):
+                self.bind(st.name, "anchor", ANY)
+            elif isinstance(st, A.SurfaceStmt):
+                self.bind(st.name, "surface", T(SURFACE))
+            elif isinstance(st, A.JointStmt):
+                self.bind(st.name, "joint", ANY)
+        # type each member, recompute bindings
+        for st in sd.body:
+            self.check_member(st)
+        self.check_let_cycles(sd)
+        self.pop()
+
+    def check_member(self, st: A.Node):
+        if isinstance(st, A.ParamStmt):
+            self.check_param(st)
+        elif isinstance(st, A.WhereStmt):
+            ty = self.infer(st.expr)
+            if ty.sort not in (BOOL, "Any"):
+                self.err("E-CONSTR",
+                         f"`where` must be a boolean predicate, got {ty.sort} (§11)", st)
+        elif isinstance(st, A.LetStmt):
+            ty = self.infer(st.expr)
+            self.scopes[-1][st.name] = ("let", ty)
+            self.check_let_ann(st, ty)
+        elif isinstance(st, A.FnStmt):
+            self.check_fn(st)
+        elif isinstance(st, A.PartStmt):
+            ty = self.infer(st.expr)
+            self.scopes[-1][st.name] = ("part", ty)
+        elif isinstance(st, A.AnchorStmt):
+            ty = self.infer(st.expr)
+            self.scopes[-1][st.name] = ("anchor", ty)
+            if ty.sort not in (FRAME, PATH, SURFACE, POINT, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"anchor '{st.name}' must be Frame/Path/Surface, got {ty.sort} (§10)", st)
+        elif isinstance(st, A.SurfaceStmt):
+            ty = self.infer(st.expr)
+            if ty.sort not in (SURFACE, GROUP, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
+        elif isinstance(st, A.JointStmt):
+            self.check_joint(st)
+        elif isinstance(st, A.AttachStmt):
+            self.check_attach(st)
+        elif isinstance(st, A.EmitStmt):
+            self.check_emit(st)
+        elif isinstance(st, A.ExprStmt):
+            self.check_bare(st)
+            self.infer(st.expr)
+        else:
+            self.infer(st)
+
+    def check_param(self, st: A.ParamStmt):
+        if st.kind not in PARAM_KINDS:
+            self.err("E-SORT",
+                     f"param '{st.name}': unknown kind '{st.kind}' "
+                     f"(count/index/angle/distance/scale/ratio/length/bool/choice) (§6)", st)
+        # domain shape: choice => ChoiceSet, continuous => Range
+        if st.domain is not None and not isinstance(st.domain, (A.ChoiceSet, A.Range)):
+            self.err("E-DELIM",
+                     f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi (range) (§16)", st)
+        self.bind(st.name, "param", T(SCALAR))
+
+    def check_fn(self, st: A.FnStmt):
+        self.push()
+        for (pn, pann) in st.params:
+            if pann is None:
+                self.err("E-BIND",
+                         f"fn '{st.name}' parameter '{pn}' must be annotated (§16.1)", st)
+            self.bind(pn, "arg", self.ann_type(pann))
+        ty = self.infer(st.body)
+        self.pop()
+
+    def check_emit(self, st: A.EmitStmt):
+        for it in st.items:
+            if isinstance(it, A.Name):
+                b = self.lookup(it.id)
+                if b is None:
+                    self.err("E-NAME", f"emit names unknown '{it.id}'", it)
+                elif b[0] != "part":
+                    self.err("E-BIND", f"emit '{it.id}' is a {b[0]}, not a part (§4)", it)
+        if st.expr is not None:
+            self.infer(st.expr)
+
+    # ---- joints / attach DOF accounting ----
+    def anchor_dim(self, expr: A.Node) -> Optional[int]:
+        ty = self.anchor_type(expr)
+        if ty is None or ty.sort == "Any":
+            return None
+        return DIM.get(ty.sort)
+
+    def anchor_type(self, expr: A.Node) -> Optional[Type]:
+        if expr is None:
+            return None
+        if isinstance(expr, A.Name):
+            b = self.lookup(expr.id)
+            if b:
+                return b[1]
+            return None
+        if isinstance(expr, A.FieldAcc):
+            nm = expr.name
+            if nm in ("front", "back"):
+                return T(SURFACE, ONESIDED)
+            if nm in ("track", "rail", "axis", "seam", "edge", "spine"):
+                return T(PATH, FRAMED)
+            if nm in ("rim",):
+                return T(PATH, CLOSED)
+            return T(FRAME)
+        return self.infer(expr)
+
+    def check_joint(self, st: A.JointStmt):
+        if st.of is not None:
+            self.infer(st.of)
+        atype = self.anchor_type(st.to)
+        adim = DIM.get(atype.sort) if atype and atype.sort != "Any" else None
+        if adim is not None and adim != 1:
+            self.err("E-DOF",
+                     f"joint '{st.name}': {st.jkind} needs a 1-D (Path) anchor, "
+                     f"target is {atype.sort} (§10)", st)
+        if not st.dof_name or st.dof_domain is None:
+            self.err("E-DOF",
+                     f"joint '{st.name}': hinge/slide MUST declare its freed DOF "
+                     f"as `-> name: kind in domain = default` (no implicit DOF, §10)", st)
+        else:
+            self.bind(st.dof_name, "param", T(SCALAR))
+
+    def check_attach(self, st: A.AttachStmt):
+        self.infer(st.shape)
+        if st.to is None:
+            self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
+            return
+        adim = self.anchor_dim(st.to)
+        if adim is None:
+            return  # unknown anchor dimension; can't account, stay silent
+        if adim == 0:
+            return  # rigid, complete
+        if adim == 1:
+            self.err("E-DOF",
+                     "attach over a 1-D (Path) anchor must be a hinge/slide joint "
+                     "with a required `-> param` (a bare attach is an error, §10)", st)
+        elif adim == 2:
+            have = 0
+            if st.at is not None:
+                have += 2
+            if st.roll is not None:
+                have += 1
+            if have < 3:
+                self.err("E-DOF",
+                         "attach over a 2-D (Surface) anchor must account for 3 DOF: "
+                         "`at:(u,v) roll:θ` (pin each or declare a param, §10)", st)
+
+    # ---- let cycle detection ----
+    def check_let_cycles(self, sd: A.ShapeDef):
+        lets = {}
+        for st in sd.body:
+            if isinstance(st, A.LetStmt):
+                lets[st.name] = st.expr
+        graph = {n: self._names_in(e) & set(lets) for n, e in lets.items()}
+        WHITE, GRAY, BLACK = 0, 1, 2
+        color = {n: WHITE for n in graph}
+
+        def dfs(n):
+            color[n] = GRAY
+            for m in graph[n]:
+                if color[m] == GRAY:
+                    return [n, m]
+                if color[m] == WHITE:
+                    r = dfs(m)
+                    if r:
+                        return r
+            color[n] = BLACK
+            return None
+        for n in graph:
+            if color[n] == WHITE:
+                cyc = dfs(n)
+                if cyc:
+                    st = next(s for s in sd.body if isinstance(s, A.LetStmt) and s.name == n)
+                    self.err("E-CONSTR",
+                             f"`let` cycle through '{n}' — the let graph must be acyclic (§11)", st)
+                    return
+
+    def _names_in(self, e: A.Node) -> set:
+        out = set()
+
+        def walk(n):
+            if isinstance(n, A.Name):
+                out.add(n.id)
+            for f in getattr(n, "__dataclass_fields__", {}):
+                v = getattr(n, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for x in v:
+                        if isinstance(x, A.Node):
+                            walk(x)
+                elif isinstance(v, dict):
+                    for x in v.values():
+                        if isinstance(x, A.Node):
+                            walk(x)
+        walk(e)
+        return out
+
+    # ===================== inference =====================
+    def infer(self, e: A.Node) -> Type:
+        m = getattr(self, "_inf_" + type(e).__name__, None)
+        if m is None:
+            return ANY
+        return m(e)
+
+    def _inf_Num(self, e): return T(SCALAR)
+    def _inf_EmptyLit(self, e):
+        return T(EMPTY, elem=T(e.sort) if e.sort else None)
+
+    def _inf_Name(self, e: A.Name) -> Type:
+        if e.id in ("pi", "tau", "true", "false"):
+            return T(BOOL) if e.id in ("true", "false") else T(SCALAR)
+        if e.id in ("x", "y", "z"):
+            return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
+        b = self.lookup(e.id)
+        if b is None:
+            self.err("E-NAME", f"unresolved name '{e.id}'", e)
+            return ANY
+        return b[1]
+
+    def _inf_VecLit(self, e):
+        for it in e.items:
+            self.infer(it)
+        return T(VEC)
+
+    def _inf_ListLit(self, e):
+        ts = [self.infer(it) for it in e.items]
+        elem = ts[0] if ts else ANY
+        return group_of(elem)
+
+    def _inf_ChoiceSet(self, e):
+        for it in e.items:
+            self.infer(it)
+        return T(SCALAR)
+
+    def _inf_Range(self, e):
+        self.infer(e.lo); self.infer(e.hi)
+        return T(SCALAR)
+
+    def _inf_Unary(self, e: A.Unary) -> Type:
+        if e.op == "neg":
+            return self.infer(e.operand)
+        if e.op == "∂":
+            t = self.infer(e.operand)
+            if t.sort == SOLID:
+                return T(SURFACE, CLOSED)
+            if t.sort == SURFACE:
+                if t.has(CLOSED):
+                    return T(EMPTY)
+                return T(PATH, CLOSED)
+            if t.sort == PATH:
+                if t.has(CLOSED):
+                    return T(EMPTY)
+                return T(POINT)
+            return ANY
+        return ANY
+
+    def _inf_FieldAcc(self, e: A.FieldAcc) -> Type:
+        base = self.infer(e.base)
+        if e.name in ("origin",):
+            return T(VEC)
+        if e.name in ("normal", "up", "right"):
+            return T(VEC)
+        if e.name in ("x", "y", "z"):
+            return T(SCALAR)
+        if e.name in ("front", "back"):
+            return T(SURFACE, ONESIDED)
+        return ANY
+
+    def _inf_Subscript(self, e: A.Subscript) -> Type:
+        base = self.infer(e.base)
+        self.infer(e.index)
+        if base.sort == GROUP and base.elem is not None:
+            return base.elem
+        return ANY
+
+    def _inf_At(self, e: A.At) -> Type:
+        base = self.infer(e.base)
+        is_range = isinstance(e.coord, A.Range) or (
+            isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
+        self.infer(e.coord)
+        if is_range:
+            return base if base.sort in (PATH, SURFACE) else ANY
+        # single coord -> Frame on oriented source, else Point
+        if base.sort == PATH and base.has(FRAMED):
+            return T(FRAME)
+        if base.sort == SURFACE:
+            return T(FRAME)
+        if base.sort in (PATH, SOLID):
+            return T(POINT)
+        return ANY
+
+    def _inf_Closure(self, e: A.Closure) -> Type:
+        self.push()
+        for (pn, pann) in e.params:
+            self.bind(pn, "arg", self.ann_type(pann))
+        ty = self.infer(e.body)
+        self.pop()
+        return ty
+
+    def _inf_Bin(self, e: A.Bin) -> Type:
+        if e.op == "bare=":
+            return ANY
+        lt = self.infer(e.left); rt = self.infer(e.right)
+        if e.op in ("∪", "∖", "∩"):
+            self.require_solid(e.left, lt, e.op)
+            self.require_solid(e.right, rt, e.op)
+            field = lt.has(FIELD) and rt.has(FIELD)
+            facets = [FACES, EDGES] + ([FIELD] if field else [])
+            return T(SOLID, *facets)
+        if e.op == "•":
+            if lt.sort == SOLID and not lt.has(FIELD):
+                self.err("E-CAP", "smooth/• needs Field on both operands (§5)", e)
+            return T(SOLID, FIELD)
+        if e.op in ("<", ">", "<=", ">=", "==", "!="):
+            return T(BOOL)
+        if e.op in ("+", "-", "*", "/"):
+            return T(SCALAR) if lt.sort in (SCALAR, "Any") else lt
+        return ANY
+
+    def require_solid(self, node, ty, opname):
+        if ty.sort not in (SOLID, "Any", EMPTY):
+            self.err("E-SORT", f"'{opname}' needs Solid operands, got {ty.sort} (§6)", node)
+
+    def _inf_Pipe(self, e: A.Pipe) -> Type:
+        # a |> f(args)  ==  f(a, args) — inject left as first positional
+        right = e.right
+        if isinstance(right, A.Call):
+            call = A.Call(right.line, right.col, head=right.head,
+                          pos=[e.left] + list(right.pos), named=dict(right.named),
+                          blocks=dict(right.blocks), clause_expr=dict(right.clause_expr))
+            return self._inf_Call(call)
+        if isinstance(right, A.Name):
+            call = A.Call(right.line, right.col, head=right.id, pos=[e.left])
+            return self._inf_Call(call)
+        self.infer(e.left)
+        return self.infer(right)
+
+    # ---- the big one ----
+    def _inf_Call(self, e: A.Call) -> Type:
+        h = e.head
+        # evaluate named args / clauses for name resolution
+        def parg(i):
+            return self.infer(e.pos[i]) if i < len(e.pos) else ANY
+
+        # primitives
+        if h in ("cube", "box", "cyl", "cone", "prism"):
+            for p in e.pos: self.infer(p)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h in ("sphere", "superfrustum"):
+            for p in e.pos: self.infer(p)
+            return T(SOLID, FIELD)
+        if h == "halfspace":
+            for p in e.pos: self.infer(p)
+            return T(SOLID, FIELD, FACES)
+        if h in ("disc", "quad", "square", "ngon", "polygon", "plane"):
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            return T(SURFACE, PLANAR, ONESIDED, EDGES)
+        if h in ("circle", "rect"):
+            for p in e.pos: self.infer(p)
+            return T(PATH, CLOSED, PLANAR, FRAMED)
+        if h in ("polyline", "catmull", "arc", "elbow"):
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            return T(PATH, FRAMED)
+        if h == "point":
+            for p in e.pos: self.infer(p)
+            return T(FRAME)
+        if h == "frame":
+            self._infer_named(e)
+            return T(FRAME)
+        if h == "segment":
+            for p in e.pos: self.infer(p)
+            return T(PATH, FRAMED)
+        if h == "axis":
+            for p in e.pos: self.infer(p)
+            return T(PATH, FRAMED)
+
+        # transforms
+        if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local"):
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            return t
+        if h == "scale":
+            t = parg(0)
+            uniform = self._scale_uniform(e)
+            for p in e.pos[1:]: self.infer(p)
+            return t if uniform else t.drop(FIELD)
+        if h == "deg" or h in SCALAR_FNS:
+            for p in e.pos: self.infer(p)
+            return T(SCALAR)
+
+        # bevel
+        if h == "bevel":
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any":
+                self.err("E-CAP", "bevel needs Edges (a smoothed/field solid has none) (§3.3)", e)
+            return T(SOLID, FACES)
+
+        # build up
+        if h == "extrude":
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort == SURFACE and not t.has(PLANAR):
+                self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
+            elif t.sort not in (SURFACE, "Any", EMPTY):
+                self.err("E-SORT", f"extrude needs a Surface, got {t.sort} (§9.5)", e)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h in ("thicken", "shell"):
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort not in (SURFACE, "Any", EMPTY):
+                self.err("E-SORT", f"{h} needs a Surface, got {t.sort} (§9.5)", e)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h == "revolve":
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort == PATH and not t.has(CLOSED):
+                self.err("E-CAP", "revolve of a Path needs it Closed (§9.5)", e)
+            return T(SOLID, FIELD)
+        if h == "loft":
+            a, b = parg(0), parg(1)
+            for x, node in ((a, e.pos[0] if e.pos else e), (b, e.pos[1] if len(e.pos) > 1 else e)):
+                if x.sort in (SURFACE, PATH) and not x.has(CLOSED):
+                    self.err("E-CAP", "loft profiles must be Closed (§9.4)", node)
+            return T(SOLID, FIELD)
+        if h == "sweep":
+            prof = e.named.get("profile")
+            if prof is not None:
+                self.infer(prof)
+            elif e.pos:
+                self.infer(e.pos[0])
+            rail = e.clause_expr.get("along")
+            if rail is not None:
+                rt = self.infer(rail)
+                if rt.sort == PATH and not rt.has(FRAMED):
+                    self.err("E-CAP", "sweep rail (along …) must be a Framed Path (§9.4)", e)
+            else:
+                self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
+            return T(SOLID, FIELD)
+        if h == "fill":
+            t = parg(0)
+            if t.sort == PATH and not (t.has(CLOSED) and t.has(PLANAR)):
+                self.err("E-CAP", "fill of a Path needs Closed+Planar (§9.5)", e)
+                return T(SURFACE, PLANAR, ONESIDED, EDGES)
+            if t.sort == PATH:
+                return T(SURFACE, PLANAR, ONESIDED, EDGES)
+            if t.sort == SURFACE:
+                if not t.has(CLOSED):
+                    self.err("E-CAP", "fill of a Surface needs it Closed (§9.5)", e)
+                return T(SOLID, FIELD, FACES, EDGES)
+            return ANY
+
+        # extract down
+        if h == "faces":
+            t = parg(0)
+            if t.sort == SOLID and not t.has(FACES):
+                self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
+            return group_of(T(SURFACE, ONESIDED, EDGES))
+        if h == "edges":
+            t = parg(0)
+            if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
+                self.err("E-CAP", "edges needs Edges (§9.5)", e)
+            return group_of(T(PATH, FRAMED))
+        if h == "section":
+            for p in e.pos: self.infer(p)
+            return T(SURFACE, PLANAR, ONESIDED)
+
+        # coercions
+        if h == "mesh":
+            t = parg(0)
+            return T(SOLID, FACES, EDGES)
+        if h == "field":
+            t = parg(0)
+            return T(SOLID, FIELD)
+        if h == "hull":
+            t = parg(0)
+            return T(SOLID, FIELD, FACES, EDGES)
+
+        # boolean keyword forms
+        if h in ("union", "intersect", "difference"):
+            a, b = parg(0), parg(1)
+            field = a.has(FIELD) and b.has(FIELD)
+            facets = [FACES, EDGES] + ([FIELD] if field else [])
+            return T(SOLID, *facets)
+        if h in ("smooth", "blend"):
+            a, b = parg(0), parg(1)
+            self._infer_named(e)
+            if a.sort == SOLID and not a.has(FIELD):
+                self.err("E-CAP", "smooth/blend needs Field operands (§5)", e)
+            return T(SOLID, FIELD)
+        if h == "fuse":
+            for p in e.pos: self.infer(p)
+            return T(SURFACE, PLANAR, ONESIDED, EDGES)
+
+        # surface region constructors
+        if h == "planar":
+            host = e.clause_expr.get("on")
+            self._infer_named(e)
+            if host is not None:
+                ht = self.infer(host)
+                if ht.sort == SOLID and not ht.has(FACES):
+                    self.err("E-CAP", "planar on … needs a Solid with Faces (§10)", e)
+            return T(SURFACE, PLANAR, ONESIDED, EDGES)
+        if h == "skin":
+            for p in e.pos: self.infer(p)
+            return T(SURFACE)
+        if h == "mate":
+            self._infer_named(e)
+            return T(SURFACE, ONESIDED)
+        if h == "group":
+            ts = []
+            for p in e.pos: ts.append(self.infer(p))
+            # group [a,b]  — the list is one positional ListLit
+            if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit):
+                inner = [self.infer(x) for x in e.pos[0].items]
+                return group_of(inner[0] if inner else ANY)
+            return group_of(ts[0] if ts else ANY)
+        if h == "on":
+            return self.infer(e.pos[0]) if e.pos else ANY
+
+        # arrays / pose
+        if h in ("radial", "grid", "linear", "map"):
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            elem = self._block_elem(e)
+            return group_of(elem, UNIFORM)
+        if h == "ring":
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            return T(FRAMESET)
+        if h == "place":
+            for p in e.pos: self.infer(p)
+            elem = self._block_elem(e)
+            return group_of(elem, UNIFORM)
+        if h == "connect":
+            for p in e.pos: self.infer(p)
+            wexpr = e.clause_expr.get("with")
+            if wexpr is not None:
+                self.infer(wexpr)
+            elem = self._block_elem(e)
+            if elem.sort == "Any":
+                elem = T(SOLID, FIELD, FACES, EDGES)
+            return group_of(elem, UNIFORM)
+        if h == "strut":
+            # first positional is a cross-section style word (box/cyl), not a var
+            for p in e.pos:
+                if not isinstance(p, A.Name):
+                    self.infer(p)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h == "mirror":
+            self._infer_named(e)
+            elem = self._block_elem(e)
+            return group_of(elem)
+
+        # detail (need planar host)
+        if h in ("panelize", "greeble", "inset"):
+            host = e.clause_expr.get("on")
+            self._infer_named(e)
+            for p in e.pos: self.infer(p)
+            if host is not None:
+                ht = self.infer(host)
+                if ht.sort == SURFACE and not ht.has(PLANAR):
+                    self.err("E-CAP", f"{h} needs a Planar Surface host (§9.5)", e)
+            return group_of(T(SOLID, FIELD, FACES, EDGES))
+
+        if h == "double_sided":
+            t = parg(0)
+            self._infer_named(e)
+            return T(SURFACE, PLANAR, TWOSIDED, EDGES) if t.sort == SURFACE else t
+
+        # user fn or import namespace
+        b = self.lookup(h)
+        if b is not None:
+            if b[0] == "fn":
+                for p in e.pos: self.infer(p)
+                self._infer_named(e)
+                return b[1]
+            for p in e.pos: self.infer(p)
+            return b[1]
+        # unknown head — could be a typo
+        self.err("E-NAME", f"unknown operator or function '{h}'", e)
+        for p in e.pos: self.infer(p)
+        return ANY
+
+    def _infer_named(self, e: A.Call):
+        for v in e.named.values():
+            self.infer(v)
+        for v in e.clause_expr.values():
+            self.infer(v)
+
+    def _scale_uniform(self, e: A.Call) -> bool:
+        vecs = [p for p in e.pos if isinstance(p, A.VecLit)]
+        if vecs:
+            items = vecs[0].items
+            if all(isinstance(i, A.Num) for i in items):
+                return len({i.val for i in items}) == 1
+            return False
+        # scalar scale
+        return True
+
+    def _block_elem(self, e: A.Call) -> Type:
+        blk = e.blocks.get("with") or e.blocks.get("of")
+        if blk is not None:
+            return self.infer(blk)   # closure infers its body type
+        wexpr = e.clause_expr.get("with") or e.clause_expr.get("of")
+        if wexpr is not None:
+            return self.infer(wexpr)
+        return ANY
+
+
+def check_text(src: str, name: str = "<src>", library: bool = False) -> CheckResult:
+    try:
+        stmts = parse(src)
+    except (ParseError, LexError) as ex:
+        r = CheckResult(name, parsed=False)
+        code = "E-DELIM" if "delimiter" in str(ex).lower() else "E-PARSE"
+        r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
+                                        getattr(ex, "line", 0), getattr(ex, "col", 0)))
+        return r
+    return Checker(name, library).run(stmts)
+
+
+def check_file(path: str, library: bool = False) -> CheckResult:
+    with open(path) as f:
+        src = f.read()
+    return check_text(src, name=path, library=library)
