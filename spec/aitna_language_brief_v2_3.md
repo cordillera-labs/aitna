@@ -83,6 +83,13 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **Constraint semantics decided** (§11) — no solver, by design. Equalities are
+  `let` derivations (params stay independent free variables; the `let` graph is
+  acyclic — cycles error); `where` is a pure compile-time **validity predicate**
+  (checked, never back-solved); geometric relations go to `attach`/anchors.
+  Making search efficient under tight `where`s (domain narrowing) is a
+  denotation-preserving **search-layer** job, not a language guarantee. Cheatsheet
+  shows the route-by-kind usage.
 - **Capability grading made complete** (§3.3) — the preserve / drop / add table,
   one rule per op (primitives, transforms, booleans, build/extract, coercions),
   under five governing patterns (isometries preserve; non-uniform scale degrades
@@ -911,18 +918,39 @@ runtime/tooling, the same side of the line as the search procedure (§14).
 ```aitna
 param arm_count: count in <2,3,4,5> = 3
 param arm_angle: angle in 0.0..1.57 = 0.52
-where arm_length > 0.4
+param arm_length: distance in 0.3..1.5 = 0.8
+let   reach = arm_length * cos(arm_angle)        -- a DERIVED value (equality), not a param
+where arm_length > 0.4                            -- a validity PREDICATE
 where panel_count * gap <= width
 ```
 
-Typed unknowns define the candidate program; `where` constraints limit admissible
+Typed unknowns define the candidate program; `where` predicates limit admissible
 combinations. Program definition, not optimizer definition.
 
-Both the domain (`in …`) and every `where` are **checked at compile /
-instantiation time** — a candidate that violates them never reaches geometry — and
-they simultaneously **bound the optimizer's search** to the admissible set. There
-is no runtime check (and no annotation to request one); validity is a static
-property of the program.
+**The three kinds of "constraint" go to three different places** — keep them
+straight:
+
+- **Equality that determines a value** (`reach = arm_length·cos θ`) → a **`let`
+  derivation**, *not* a `where`. You search the free param and *compute* the
+  dependent value. `let` is pure and local, so `reach` is readable where it's
+  bound (§3.8). The deliberate consequence: **`param`s are independent free
+  variables; dependent quantities are `let`s.** The `let` graph must be
+  **acyclic** — a cycle is a compile error (this is the circularity story).
+- **Validity predicate** (an inequality / relation that must hold) → **`where`**:
+  a pure boolean over params and `let`s, **checked at compile / instantiation
+  time**. A violating candidate is simply *not a member* of the family and never
+  reaches geometry. There is no runtime check and no solver — validity is a static
+  property of the program.
+- **Geometric relation** (mate, alignment) → **`attach` / anchors** (§10), not a
+  constraint at all. It's discharged structurally by frame alignment, with
+  residual DOF made explicit — so there is no geometric constraint solver to run.
+
+**No solver, by design.** `where` is checked, not *solved*: the language never
+back-solves params to satisfy a constraint (that would make a param's value
+non-local — against §1/§3.8). Making the *search* efficient under tight `where`s
+— narrowing a domain so the optimizer samples mostly-valid candidates instead of
+rejecting — is **denotation-preserving and lives in the search layer** (tooling),
+exactly like the equational rewrites; it is not a language guarantee.
 
 ---
 
@@ -1207,7 +1235,11 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
 fn      fn cap(r: Distance): Surface = disc r     reusable typed function
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
-param   param n: count in <3,4,6> = 4             searchable unknown      where  n*gap <= width
+param   param n: count in <3,4,6> = 4             independent searchable unknown
+constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
+                              a < b / relation must hold → `where a < b`  (pure check, compile-time)
+                              mate / alignment → `attach`/anchors (§10), not a constraint
+                              (no solver: `where` is checked not solved; narrowing is a search-layer job)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6
