@@ -20,6 +20,12 @@ early.
 
 ### Post-v2.3 (implemented in the reference checker)
 
+- **Side-names survive `thicken` / `extrude`** (§9.5, §3.3) — `thicken`/`extrude`
+  of a `Surface{TwoSided}` lifts its `front`/`back` side-names onto the two offset
+  faces of the resulting solid, as named material-bindable faces (so a thickened
+  double-sided sign keeps its two sponsor materials). A `OneSided` surface raised
+  yields a plain solid with no auto-named faces. Implemented + tested (`aitna/`).
+
 - **Coupled DOF** (§10, §11) — a joint's freed DOF may be **derived** rather than
   independent: `-> name = expr` (a `let`-derivation of driver `param`s), alongside
   the existing independent `-> name: kind in domain = default`. No new machinery —
@@ -295,6 +301,7 @@ Booleans
 Build ↑
   extrude   Surface{Planar}         -> Solid{Field, Faces, Edges}
   thicken   Surface                 -> Solid{Field, Faces, Edges}
+       (if the input is TwoSided, its front/back side-names are LIFTED onto the two offset faces; §9.5)
   revolve · loft · sweep            -> Solid{Field}              (curved; flat caps only at the ends)
   fill      Path{Closed,Planar}     -> Surface{Planar, OneSided, Edges}
             Surface{Closed}         -> Solid{Field, …}
@@ -796,6 +803,23 @@ sign = quad 1.4 0.8 |> double_sided front:facing back:reverse   -- two named sid
 (`back = −front`), so you name them rather than typing two free vectors. Lowering:
 `OneSided` → backface-cull on its normal; `TwoSided` → render both, **per-side
 materials**.
+
+**The side-names survive `thicken` / `extrude`.** Giving a `double_sided` flat a
+thickness must not throw away its material handles — that is the whole point of
+naming the sides. So `thicken` / `extrude` of a `Surface{TwoSided}` **lifts the
+`front` / `back` side-names onto the two offset faces** of the resulting solid
+(`front` → the +normal face, `back` → the −normal face), each a named,
+material-bindable face (the §10 named-face mechanism). The names are in scope and
+addressable as `.front` / `.back` on the solid — a flat double-sided sign and a
+thickened slab sign bind their two faces the same way:
+
+```aitna
+sign = quad 1.2 0.5 |> double_sided front:obverse back:reverse |> thicken 0.04
+-- `obverse` and `reverse` now name the two large faces of the slab; bind by name.
+```
+
+(A `OneSided` surface thickened/extruded just yields a plain `Solid` — no
+auto-named faces; use `surface`/`faces` to name one, §9.5/§10.)
 
 #### Operation gating (where `Planar` / orientation earn their keep)
 

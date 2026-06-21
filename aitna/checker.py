@@ -198,6 +198,12 @@ class Checker:
                 self.bind(st.name, "surface", T(SURFACE))
             elif isinstance(st, A.JointStmt):
                 self.bind(st.name, "joint", ANY)
+            # double_sided front:X back:Y INTRODUCES the side-names X/Y as named
+            # face handles — and they survive thicken/extrude onto the solid's
+            # two offset faces (§9.5). Bind them as surface handles.
+            if isinstance(st, (A.PartStmt, A.LetStmt, A.SurfaceStmt)):
+                for side in self._double_sided_names(getattr(st, "expr", None)):
+                    self.bind(side, "surface", T(SURFACE, ONESIDED))
         # type each member, recompute bindings
         for st in sd.body:
             self.check_member(st)
@@ -379,6 +385,32 @@ class Checker:
                     self.err("E-CONSTR",
                              f"`let` cycle through '{n}' — the let graph must be acyclic (§11)", st)
                     return
+
+    def _double_sided_names(self, e: A.Node) -> list:
+        """Side-names introduced by any `double_sided front:X back:Y` in an expr."""
+        out = []
+
+        def walk(n):
+            if isinstance(n, A.Call) and n.head == "double_sided":
+                for k in ("front", "back"):
+                    v = n.named.get(k)
+                    if isinstance(v, A.Name):
+                        out.append(v.id)
+            for f in getattr(n, "__dataclass_fields__", {}):
+                v = getattr(n, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for x in v:
+                        if isinstance(x, A.Node):
+                            walk(x)
+                elif isinstance(v, dict):
+                    for x in v.values():
+                        if isinstance(x, A.Node):
+                            walk(x)
+        if e is not None:
+            walk(e)
+        return out
 
     def _names_in(self, e: A.Node) -> set:
         out = set()

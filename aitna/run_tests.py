@@ -102,6 +102,18 @@ gripper = shape {
 }
 """
 
+POS["thick_sign"] = """
+sign = shape {
+  part post  = cyl 0.05 1.4
+  -- double_sided introduces side-names obverse/reverse; thicken lifts them onto
+  -- the two faces of the resulting solid, still material-bindable by name (§9.5)
+  part panel = quad 1.2 0.5 |> double_sided front:obverse back:reverse
+                            |> thicken 0.04 |> move (0, 0, 1.5)
+  surface obverse_mat = obverse
+  surface reverse_mat = reverse
+}
+"""
+
 POS["compact"] = """
 solid = shape {
   part body = sphere 2 ∪ cube 1

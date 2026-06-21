@@ -69,7 +69,7 @@ with a `name:` argument is an error.
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `loft`/`extrude` profiles & `fill` need it · `∂ closed = ∅` |
-| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:.. back:..` |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:a back:b` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
 | `Framed` | `sweep … along p` / `place (along p …)` need it |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
 
