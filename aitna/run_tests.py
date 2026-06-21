@@ -89,6 +89,35 @@ asteroid_rig = shape {
 }
 """
 
+POS["octopod_uniform"] = """
+leg = shape {
+  param lift: angle in 0.0..1.2 = 0.2
+  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor hip = axis (segment (0,0,0) (0.2,0,0))
+  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+}
+octopod = shape {
+  part body = cyl 0.6 0.3
+  -- TIER 1: uniform radial instancing — all 8 legs share leg's one DOF (shared)
+  part legs = place (ring count 8 radius 0.7 at:(0,0,0.15)) of { leg }
+}
+"""
+
+POS["octopod_gait"] = """
+leg = shape {
+  param lift: angle in 0.0..1.2 = 0.2
+  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor hip = axis (segment (0,0,0) (0.2,0,0))
+  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+}
+octopod = shape {
+  param gait_phase: angle in 0.0..6.28 = 0
+  part body = cyl 0.6 0.3
+  -- TIER 2: per-instance derived DOF off one driver + the index i (non-uniform)
+  part legs = map count 8 with { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
+}
+"""
+
 POS["coupled_gripper"] = """
 gripper = shape {
   param grip: distance in 0.0..0.4 = 0.1          -- ONE driver knob (search + rig)
@@ -227,6 +256,19 @@ thing = shape {
 }
 """)
 
+NEG["E-NAME bad DOF on shape instance"] = ("E-NAME", """
+leg = shape {
+  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor hip = axis (segment (0,0,0) (0.2,0,0))
+  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+}
+bot = shape {
+  param g: angle in 0.0..6.28 = 0
+  part legs = map count 4 with { i -> leg(nope: g + i) }
+  part body = cyl 0.5 0.3
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -242,6 +284,13 @@ thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
+bot = shape {
+  part studs = map count 6 with { i -> cyl 0.05 0.1 }
+  part body  = cyl 0.5 0.3
+}
+""")
+
 IMPROVE["parallel slides suggest coupling"] = ("I-COUPLE", """
 gripper = shape {
   param a: ratio in 0.0..1.0 = 0

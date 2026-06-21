@@ -161,6 +161,10 @@ anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Pa
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
         joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
+joints-in-a-group (instancing a jointed sub-shape — DOF-sharing follows uniformity):
+  1 uniform   place (ring 8 …) of { leg }                    all share leg's ONE DOF (auto, instanced)
+  2 per-inst  map count 8 with { i -> leg(lift: drive + i*…) }  one driver, derived per-instance (gait)
+  3 explicit  separate parts/joints, each its own param       fully independent (n DOF)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     place fs of { p.tank }

@@ -20,6 +20,15 @@ early.
 
 ### Post-v2.3 (implemented in the reference checker)
 
+- **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
+  Uniform `place`/`radial`/`ring` ⇒ **one shared DOF** (automatic, instanced);
+  `map count n with { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
+  off one driver (a phased octopod gait); explicit parts ⇒ **independent** DOF.
+  Cross-shape references now resolve; a sub-shape's drivable params/DOF can be bound
+  by name at the instancing site (unknown name = error). New `I-UNIFORM` improvement
+  nudges a `map` that ignores its index toward a Uniform combinator. Implemented +
+  tested (`aitna/`).
+
 - **Improvement diagnostics — a third severity tier** (`I-*`) below error and
   lint: a *suggestion* that a valid program could use an operation the author may
   not know about. Never a warning (many flagged cases are perfectly fine),
@@ -1073,6 +1082,43 @@ guaranteed; and the optimizer sees **fewer** independent DOF — coupling *reduc
 the search space, the same way `radial`'s shared `{n, r}` does (§3.8). Mechanisms
 this covers: grippers, mirrored/paired legs, scissor lifts, folding gear, geared
 pairs, retractable masts.
+
+#### Joints in a group — three tiers (instancing a jointed sub-assembly)
+
+When you instance a jointed sub-`shape` (a leg with its own hinge `param`) with a
+combinator, **DOF-sharing follows uniformity** — a direct consequence of the
+`Group{Uniform}` rule (§6) and provenance-by-construction (§3.8). There are three
+tiers, picked by which construct you use:
+
+1. **Uniform → one shared DOF (automatic).** `place` / `radial` / `ring` produce a
+   `Group{Uniform}` — *the same form* at each frame — so all instances **share the
+   sub-shape's one DOF param**. One rig knob, the optimizer sees one DOF, instanced
+   (`InstancedMesh`). For a radially-symmetric octopod that clamps/breathes in
+   sync:
+   ```aitna
+   part legs = place (ring count 8 radius 0.7 at:(0, 0, 0.15)) of { leg }  -- 8 legs, ONE lift
+   ```
+
+2. **`map` + index → per-instance derived DOF (one driver).** To make instances
+   move *differently* you leave Uniform: `map count n with { i -> … }` and **drive
+   the instance's DOF from a driver `param` and the index `i`** (coupled DOF,
+   indexed). Still one search/rig knob; the per-instance spread is a *derivation*,
+   not n free variables — a phased walking gait:
+   ```aitna
+   param gait_phase: angle in 0.0..tau = 0
+   part legs = map count 8 with { i -> leg(lift: gait_phase + i * (tau / 8)) }
+   ```
+   (Instancing a sub-shape may **bind its drivable params/DOF by name** —
+   `leg(lift: …)` — the per-instance form. Binding a name that isn't one of the
+   sub-shape's params/DOF is an error.)
+
+3. **Explicit → fully independent (n DOF).** Author the parts/joints separately,
+   each with its own `param`. A deliberate choice (§3.8 "author it with its own
+   params") when legs really must be unrelated — full DOF count, no sharing.
+
+The tooling steers you: a `map` whose closure ignores `i` produces identical
+copies and earns an **`I-UNIFORM`** improvement (use a Uniform combinator instead);
+parallel independent joints earn **`I-COUPLE`** (consider tier 1/2).
 
 The **distribution** analog of `ring` runs over a curve — sample frames along a
 `Path{Framed}` and stamp an element at each (rivets along a seam, balusters along a

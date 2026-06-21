@@ -105,6 +105,7 @@ class Checker:
         # scope stack: list of dicts name -> (form, Type)
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
         self.imports: set = set()
+        self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
 
     # -- diagnostics --
     def err(self, code, msg, node):
@@ -139,6 +140,17 @@ class Checker:
                 self.bind(st.name, "fn", self.ann_type(st.ret))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
+            elif isinstance(st, A.ShapeDef):
+                # bind the shape name (so it is instanceable cross-shape) and record
+                # its drivable signature: params + independent joint DOF names (§10)
+                drivable = set()
+                for m in st.body:
+                    if isinstance(m, A.ParamStmt):
+                        drivable.add(m.name)
+                    elif isinstance(m, A.JointStmt) and m.dof_name and m.dof_domain is not None:
+                        drivable.add(m.dof_name)
+                self.shape_sigs[st.name] = drivable
+                self.bind(st.name, "shape", group_of(ANY))
         for st in stmts:
             if isinstance(st, A.ShapeDef):
                 res.shapes.append(st.name)
@@ -954,6 +966,18 @@ class Checker:
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             elem = self._block_elem(e)
+            # `map` is the per-instance (non-uniform) tier — if its closure ignores
+            # the index, the copies are identical and a Uniform combinator is better.
+            if h == "map":
+                blk = e.blocks.get("with") or e.blocks.get("of")
+                if isinstance(blk, A.Closure):
+                    idx = blk.params[0][0] if blk.params else None
+                    if idx is None or idx not in self._names_in(blk.body):
+                        self.err("I-UNIFORM",
+                                 "map closure ignores its index — the copies are identical. "
+                                 "Use `radial`/`place` for a Uniform group (one shared DOF, "
+                                 "instanced). Use `map`'s index only for per-instance variation "
+                                 "like `-> dof = f(driver, i)` (§10 joints-in-groups).", e)
             return group_of(elem, UNIFORM)
         if h == "ring":
             for p in e.pos: self.infer(p)
@@ -1008,13 +1032,25 @@ class Checker:
             self._infer_named(e)
             return ANY
 
-        # user fn or import namespace
+        # user fn / shape instance / import namespace
         b = self.lookup(h)
         if b is not None:
             if b[0] == "fn":
                 for p in e.pos: self.infer(p)
                 self._infer_named(e)
                 return b[1]
+            if b[0] == "shape":
+                # instancing a sub-shape, optionally binding its DOF/params per
+                # instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form
+                drivable = self.shape_sigs.get(h, set())
+                for k, v in e.named.items():
+                    if k not in drivable:
+                        self.err("E-NAME",
+                                 f"'{k}' is not a param/DOF of shape '{h}' "
+                                 f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
+                    self.infer(v)
+                for p in e.pos: self.infer(p)
+                return group_of(ANY)
             for p in e.pos: self.infer(p)
             return b[1]
         # unknown head — could be a typo
