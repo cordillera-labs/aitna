@@ -30,12 +30,21 @@ class Diagnostic:
     col: int
 
     @property
+    def severity(self) -> str:
+        # three tiers: error (wrong) > lint (probably wrong) > improve (an op you
+        # may not know about — never blocks, suppressible)
+        if self.code in HARD:
+            return "error"
+        if self.code.startswith("I-"):
+            return "improve"
+        return "lint"
+
+    @property
     def hard(self) -> bool:
-        return self.code in HARD
+        return self.severity == "error"
 
     def __str__(self):
-        sev = "error" if self.hard else "lint"
-        return f"{self.line}:{self.col} {self.code} [{sev}] {self.msg}"
+        return f"{self.line}:{self.col} {self.code} [{self.severity}] {self.msg}"
 
 
 @dataclass
@@ -47,11 +56,15 @@ class CheckResult:
 
     @property
     def errors(self) -> List[Diagnostic]:
-        return [d for d in self.diagnostics if d.hard]
+        return [d for d in self.diagnostics if d.severity == "error"]
 
     @property
     def lints(self) -> List[Diagnostic]:
-        return [d for d in self.diagnostics if not d.hard]
+        return [d for d in self.diagnostics if d.severity == "lint"]
+
+    @property
+    def improvements(self) -> List[Diagnostic]:
+        return [d for d in self.diagnostics if d.severity == "improve"]
 
     @property
     def valid(self) -> bool:
@@ -84,9 +97,10 @@ TAU = 2.0 * _math.pi
 
 
 class Checker:
-    def __init__(self, name: str, library: bool = False):
+    def __init__(self, name: str, library: bool = False, improvements: bool = True):
         self.name = name
         self.library = library
+        self.improvements = improvements   # surface I-* suggestions?
         self.diags: List[Diagnostic] = []
         # scope stack: list of dicts name -> (form, Type)
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
@@ -94,6 +108,8 @@ class Checker:
 
     # -- diagnostics --
     def err(self, code, msg, node):
+        if code.startswith("I-") and not self.improvements:
+            return                          # improvements suppressed
         ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
         self.diags.append(Diagnostic(code, msg, ln, cl))
 
@@ -219,7 +235,76 @@ class Checker:
         for st in sd.body:
             self.check_member(st)
         self.check_let_cycles(sd)
+        self.suggest_couplings(sd)
         self.pop()
+
+    # ---- improvements (I-*): suggest ops the author may not know about ----
+    def suggest_couplings(self, sd: A.ShapeDef):
+        """If several joints drive structurally-parallel geometry with separate
+        independent DOF params, suggest coupling them to one driver (§10). Many
+        parallel mechanisms legitimately stay independent, so this is only a
+        suggestion — never a warning — and is suppressible (improvements off)."""
+        part_sig = {st.name: self._shape_sig(st.expr)
+                    for st in sd.body if isinstance(st, A.PartStmt)}
+        groups: Dict[tuple, list] = {}
+        for st in sd.body:
+            if not isinstance(st, A.JointStmt):
+                continue
+            if st.dof_expr is not None or st.dof_domain is None:
+                continue   # already coupled, or no independent param to couple
+            of_name = st.of.id if isinstance(st.of, A.Name) else None
+            psig = part_sig.get(of_name)
+            if psig is None:
+                continue
+            key = (st.jkind, st.dof_kind, self._domain_sig(st.dof_domain), psig)
+            groups.setdefault(key, []).append(st)
+        for js in groups.values():
+            if len(js) >= 2:
+                names = ", ".join(j.name for j in js)
+                dof = js[0].dof_name
+                self.err("I-COUPLE",
+                         f"joints {names} drive structurally-parallel geometry with "
+                         f"separate DOF params. If they should move together, you can "
+                         f"COUPLE them to one driver: `param drive: …` then each joint "
+                         f"`-> {dof} = drive` (§10) — one rig knob, fewer search DOF. "
+                         f"(Independent is fine too; suppress with --no-improve.)", js[0])
+
+    def _domain_sig(self, dom):
+        if isinstance(dom, A.Range):
+            return ("range", self._const(dom.lo), self._const(dom.hi))
+        if isinstance(dom, A.ChoiceSet):
+            return ("choice", tuple(sorted(str(self._const(i)) for i in dom.items)))
+        return ("?",)
+
+    def _shape_sig(self, n) -> str:
+        """Structural fingerprint of a part's RHS: keeps operator/primitive heads,
+        abstracts numbers/vectors/names — so `box … |> move (−a)` and
+        `box … |> move (a)` (a mirrored pair) share a signature."""
+        if n is None:
+            return "0"
+        if isinstance(n, A.Num):
+            return "#"
+        if isinstance(n, A.Name):
+            return "v"
+        if isinstance(n, A.VecLit):
+            return "vec"
+        if isinstance(n, A.ListLit):
+            return "[" + ",".join(self._shape_sig(x) for x in n.items) + "]"
+        if isinstance(n, A.Call):
+            return n.head + "(" + ",".join(self._shape_sig(p) for p in n.pos) + ")"
+        if isinstance(n, A.Pipe):
+            return self._shape_sig(n.left) + "|>" + self._shape_sig(n.right)
+        if isinstance(n, A.Bin):
+            return "(" + self._shape_sig(n.left) + n.op + self._shape_sig(n.right) + ")"
+        if isinstance(n, A.Unary):
+            return n.op + self._shape_sig(n.operand)
+        if isinstance(n, A.At):
+            return self._shape_sig(n.base) + "@"
+        if isinstance(n, A.Subscript):
+            return self._shape_sig(n.base) + "[]"
+        if isinstance(n, A.FieldAcc):
+            return self._shape_sig(n.base) + ".f"
+        return type(n).__name__
 
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
@@ -975,7 +1060,8 @@ class Checker:
         return ANY
 
 
-def check_text(src: str, name: str = "<src>", library: bool = False) -> CheckResult:
+def check_text(src: str, name: str = "<src>", library: bool = False,
+               improvements: bool = True) -> CheckResult:
     try:
         stmts = parse(src)
     except (ParseError, LexError) as ex:
@@ -984,10 +1070,10 @@ def check_text(src: str, name: str = "<src>", library: bool = False) -> CheckRes
         r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
                                         getattr(ex, "line", 0), getattr(ex, "col", 0)))
         return r
-    return Checker(name, library).run(stmts)
+    return Checker(name, library, improvements).run(stmts)
 
 
-def check_file(path: str, library: bool = False) -> CheckResult:
+def check_file(path: str, library: bool = False, improvements: bool = True) -> CheckResult:
     with open(path) as f:
         src = f.read()
-    return check_text(src, name=path, library=library)
+    return check_text(src, name=path, library=library, improvements=improvements)

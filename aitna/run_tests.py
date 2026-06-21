@@ -240,6 +240,46 @@ thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
 """)
 
 
+# ---- IMPROVE: still VALID, must surface the I-* suggestion ----
+IMPROVE = {}
+IMPROVE["parallel slides suggest coupling"] = ("I-COUPLE", """
+gripper = shape {
+  param a: ratio in 0.0..1.0 = 0
+  param b: ratio in 0.0..1.0 = 0
+  part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
+  part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
+  anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
+  anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
+  joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
+  joint jr = slide of fr to:rr -> s: ratio in 0.0..1.0 = 0
+}
+""")
+
+# already-coupled gripper must NOT re-suggest; differing-domain joints must NOT.
+NO_IMPROVE = {}
+NO_IMPROVE["already coupled"] = """
+g = shape {
+  param grip: ratio in 0.0..1.0 = 0
+  part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
+  part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
+  anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
+  anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
+  joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
+  joint jr = slide of fr to:rr -> s = grip
+}
+"""
+NO_IMPROVE["different domains (shoulder vs elbow)"] = """
+g = shape {
+  part u = box (-0.05,-0.05,0) (0.05,0.05,0.8)
+  part f = box (-0.05,-0.05,0) (0.05,0.05,0.8)
+  anchor sh = axis (segment (0,0,0.2) (0.2,0,0.2))
+  anchor el = axis (segment (0,0,1.0) (0.2,0,1.0))
+  joint s = hinge of u to:sh -> angle: angle in -1.0..1.2 = 0
+  joint e = hinge of f to:el -> angle: angle in  0.0..2.4 = 0.5
+}
+"""
+
+
 def main():
     npass = nfail = 0
     fails = []
@@ -266,6 +306,23 @@ def main():
         else:
             nfail += 1
             fails.append(("LINT " + name + f" (want valid + {code})", r.report()))
+    for name, (code, src) in IMPROVE.items():
+        r = check_text(src, name)                       # improvements on
+        rs = check_text(src, name, improvements=False)  # suppressed
+        on = code in {d.code for d in r.improvements}
+        off = code not in {d.code for d in rs.improvements}
+        if r.valid and on and off:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("IMPROVE " + name + f" (want valid + {code} + suppressible)", r.report()))
+    for name, src in NO_IMPROVE.items():
+        r = check_text(src, name)
+        if not r.improvements:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("NO_IMPROVE " + name + " (want no suggestion)", r.report()))
     print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
     for label, rep in fails:
         print(f"\n--- FAIL: {label} ---\n{rep}")

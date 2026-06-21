@@ -243,3 +243,8 @@ service_arm = shape {
 - `joint j = hinge of a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
+
+Diagnostics have three tiers: **error** (blocks; fix it), **lint** `W-RANGE`
+(probably wrong, but valid), and **improve** `I-*` (a *suggestion* of an op you
+might want — e.g. `I-COUPLE`: several parallel joints could be coupled to one
+driver, §coupled-DOF). Improvements never block and are off with `--no-improve`.

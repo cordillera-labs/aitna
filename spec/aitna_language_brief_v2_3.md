@@ -20,6 +20,16 @@ early.
 
 ### Post-v2.3 (implemented in the reference checker)
 
+- **Improvement diagnostics — a third severity tier** (`I-*`) below error and
+  lint: a *suggestion* that a valid program could use an operation the author may
+  not know about. Never a warning (many flagged cases are perfectly fine),
+  suppressible (`--no-improve`), never affects validity. First detector
+  **`I-COUPLE`**: ≥ 2 same-kind joints driving structurally-parallel geometry
+  (same construction modulo numbers — a mirrored pair) with separate independent
+  DOF params of equal kind + domain → suggests coupling them to one driver (§10).
+  Fires only while independent; silent once coupled or when domains differ.
+  Implemented + tested (`aitna/`).
+
 - **Param kinds are distinct types** (§6) — `angle`/`distance`/`length`/`count`/
   `index`/`scale`/`ratio`/`bool` are distinct numeric types (kind explicit at the
   binding = local reasoning), interconvertible with raw numbers for arithmetic.

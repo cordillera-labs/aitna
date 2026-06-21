@@ -236,11 +236,26 @@ E-CONSTR     where not boolean / let cycle / param defined by let /
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
+I-COUPLE     several joints drive structurally-parallel geometry with separate DOF
+             params — they MIGHT want coupling to one driver (§10); suggestion only
 ```
 
-`E-TARGET` and `W-RANGE` are *lints* (warnings — `W-RANGE` always, `E-TARGET`
-unless the file is a library); the `E-*` rest are hard errors. A program with zero
-hard errors is **valid** (lints do not affect validity).
+**Three severity tiers** (wrong > probably-wrong > an-op-you-may-not-know):
+
+- **error** — the `E-*` set above. Blocks; a program with zero errors is **valid**.
+- **lint** (`W-RANGE`; `E-TARGET` outside a library) — probably wrong, but legal.
+- **improve** (`I-*`) — a *suggestion*: a valid program could use an operation the
+  author may not have known about. Many flagged cases are perfectly fine as-is, so
+  this is never a warning. Improvements are **suppressible** (`--no-improve` /
+  `improvements=False`) and never affect validity.
+
+Improvement detectors are intentionally conservative (suggest only on a strong,
+specific signal). The first: **`I-COUPLE`** — a shape with ≥ 2 joints of the same
+kind whose driven parts share a structural signature (same construction modulo
+numbers/vectors — e.g. a mirrored pair) and whose **independent** DOF params have
+the same kind + domain. It fires only while they are independent (it disappears
+once coupled) and never when domains differ (a deliberate asymmetry like
+shoulder-vs-elbow is left alone).
 
 Param kinds (§6 of the brief) are distinct numeric types. The checker types each
 `param`/kind-annotated binding at its kind sort (`Angle`, `Distance`, `Length`,
