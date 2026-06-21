@@ -1,0 +1,66 @@
+hazard_pad_tile = shape {
+  -- Chamfered square floor tile (one cell = 1 unit square, 0.1 thick)
+  let plate_size: Distance = 0.96
+  let plate_thick: Distance = 0.10
+  let bevel_size: Distance = 0.04
+
+  -- Raised circular inspection pad sitting on top of the plate
+  let pad_radius: Distance = 0.26
+  let pad_height: Distance = 0.06
+  let pad_bevel: Distance  = 0.015
+
+  -- Thin emissive ring around the pad base (its own part for material binding)
+  let ring_inner: Distance = pad_radius
+  let ring_outer: Distance = pad_radius + 0.04
+  let ring_thick: Distance = 0.012
+
+  -- Hazard chevron stripe geometry: four angled stripe fins around the pad
+  let stripe_len: Distance  = 0.18
+  let stripe_w: Distance    = 0.06
+  let stripe_h: Distance    = 0.008
+  let stripe_angle: Angle   = 0.785  -- ~45 degrees in radians
+
+  -- The main floor plate: chamfered square cell slab
+  part floor_plate = cube (plate_size, plate_size, plate_thick)
+    |> bevel bevel_size
+    |> move (0, 0, plate_thick * 0.5)
+
+  -- Raised circular inspection pad on top of the plate
+  part inspection_pad = cyl pad_radius pad_height
+    |> bevel pad_bevel
+    |> move (0, 0, plate_thick + pad_height * 0.5)
+
+  -- Emissive ring at the base of the inspection pad (own part for material assignment)
+  let ring_profile: Surface = ngon 32 ring_outer ∖ cyl ring_inner (ring_thick + 0.001)
+  part emissive_ring = disc ring_outer
+    ∖ disc ring_inner
+    |> thicken ring_thick
+    |> move (0, 0, plate_thick + ring_thick * 0.5)
+
+  -- Hazard chevron stripes: four angled bars arranged around the pad, pointing inward
+  let chevron_stripe: Solid = cube (stripe_len, stripe_w, stripe_h)
+    |> bevel 0.005
+
+  -- Place four chevron stripes at cardinal offsets around the pad, each rotated 45 deg
+  let stripe_offset: Distance = pad_radius + 0.14
+  let stripe_z: Distance      = plate_thick + stripe_h * 0.5
+
+  part stripe_north = chevron_stripe
+    |> rotate axis:(0, 0, 1) angle:stripe_angle
+    |> move (0, stripe_offset, stripe_z)
+
+  part stripe_south = chevron_stripe
+    |> rotate axis:(0, 0, 1) angle:stripe_angle
+    |> move (0, -stripe_offset, stripe_z)
+
+  part stripe_east = chevron_stripe
+    |> rotate axis:(0, 0, 1) angle:(-stripe_angle)
+    |> move (stripe_offset, 0, stripe_z)
+
+  part stripe_west = chevron_stripe
+    |> rotate axis:(0, 0, 1) angle:(-stripe_angle)
+    |> move (-stripe_offset, 0, stripe_z)
+
+  surface top = planar on floor_plate normal:(0, 0, 1)
+  anchor center = point (0, 0, plate_thick + pad_height)
+}

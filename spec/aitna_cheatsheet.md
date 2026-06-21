@@ -1,0 +1,240 @@
+# Aitna Cheatsheet (agent-facing)
+
+Aitna is a typed geometry DSL: a program **denotes a 3-D form** (a `shape { … }`
+of named `part`s). This is the standalone reference for *writing* Aitna. The
+checker (`python -m aitna.cli FILE`) certifies a program is valid; aim for zero
+errors. A worked example is at the end.
+
+
+A one-screen reference for generating Aitna; full detail in the cited sections.
+
+### The algebra in one paragraph
+
+A program **denotes a form**; backends interpret the same program as mesh / SDF /
+scene graph (§2). Every value is a `Shape` of one **sort** (its dimension)
+carrying a **capability row** (what lower-dim structure it exposes). Operators and
+combinators are **typed maps** over these; well-typed composition is closed — an
+order-sorted algebra (§3). DOF come only from explicit `param`s; nothing has
+hidden state (§3.8, §12).
+
+### Delimiters (one bracket, one meaning)
+
+```
+(a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move (0,0,1), at:(0,0,0.35)
+[a, b, c]   list — variable ordered collection:  group [a,b], polygon [p0,p1], emit [x,y]
+            …and postfix subscript: (edges x)[k]
+<a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
+a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
+{ … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
+( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
+```
+
+### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
+
+```
+Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · cyl radius height
+              cone r_base height | cone r_base r_top height (frustum) · prism sides radius height
+              sphere radius · superfrustum … · halfspace plane
+Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
+Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c to:b
+Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
+FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
+```
+Argument order is fixed and positional for the first 1–2 args shown above
+(`cyl radius height`, `cone r_base height`, `box min max`); name anything beyond
+that. `cube`/`prism`/`cone`/`cyl`/`box` are full `Solid{Field,Faces,Edges}`;
+`sphere`/`superfrustum` are `Solid{Field}` only (no faces/edges to select).
+
+### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
+
+```
+move (x,y,z)                cube 1 |> move (0,0,1)          translate
+rotx a · roty a · rotz a    cyl 0.3 1 |> rotz (pi/4)        rotate about ONE axis (a in radians)
+rotate a x y z              part |> rotate (pi/2) 0 0 1     rotate angle a about axis (x,y,z)
+scale (x,y,z)               part |> scale (1,1,2)           uniform keeps Field; non-uniform drops it
+```
+
+There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz angle`
+(one axis) or `rotate angle x y z` (arbitrary axis), all positional. A transform
+with a `name:` argument is an error.
+
+### Capabilities — what gates each (the op that needs/adds/drops it)
+
+(How each op transforms the whole row — the preserve/drop/add table — is §3.3.)
+
+| facet | example — needs / adds / drops |
+|---|---|
+| `Field` | `smooth(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
+| `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
+| `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
+| `Closed` | `loft`/`extrude` profiles & `fill` need it · `∂ closed = ∅` |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:.. back:..` |
+| `Framed` | `sweep … along p` / `place (along p …)` need it |
+| `Uniform` | `place`/`radial` output → `InstancedMesh` |
+
+### Operators (each with a minimal example)
+
+```
+∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans (Solid→Solid→Solid)
+•       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
+|>      disc 0.5 |> extrude 0.2          pure value→value pipe
+∅       empty Solid                      bottom / identity for ∪
+∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
+@       circle 1 @ 0.25 → Frame          ·  path @ 0.2..0.6 → sub-Path
+```
+
+### Build ↑ (raise dim) / extract ↓ (lower dim)
+
+```
+extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
+thicken   panel |> thicken 0.02               Surface→Solid (shell)
+revolve   profile |> revolve tau              Surface|Path{Closed}→Solid
+loft      loft profA profB                     two Closed profiles→Solid
+sweep     sweep (circle 0.05) along railPath   Path profile→Solid
+fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
+faces     faces plate → [Surface]    edges plate → [Path]    section solid plane → Surface
+```
+
+### Combinators
+
+```
+radial    radial count 6 radius 2 of { bolt }
+grid      grid x 4 y 3 step (2,2,0) of { tile }
+linear    linear count 8 offset (1,0,0) of { rung }
+ring      ring count 6 radius 2 at:(0,0,1)              → FrameSet
+place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
+connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
+mirror    mirror axis:x of { wing }                    (reflected copies)
+detail    panelize on face rows 3 cols 3 gap 0.08  ·  greeble on face count 9  ·  inset on face size (.7,.4)
+coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
+```
+
+Placement semantics (so positions are predictable):
+- `ring count n radius r at:(cx,cy,cz)` puts the n frame **origins** on a circle
+  of radius `r` centred at `(cx,cy,cz)`. `place fs of { e }` stamps `e` so **e's
+  own local origin lands on each frame origin** — so model the element around its
+  own `(0,0,0)` and let `at:`/`radius` do the placing (don't also `move` it).
+- `connect ringA ringB with strut …` joins them **index-matched** (frame `i` of A
+  to frame `i` of B) — give both rings the same `count` and `start`.
+- `linear`/`grid`/`radial` start at the closure origin and extend by
+  `offset`/`step` (they are **not** auto-centred) — pre-offset the body, or centre
+  with a final `|> move`.
+
+### Flat rings / annuli — booleans are Solid-only
+
+`∪ ∩ ∖` need **Solid** operands. To get a flat ring (annulus) make a thin solid
+and subtract a thin solid — never subtract two `disc`s (that's a Surface):
+
+```
+ring_band = cyl r_outer 0.02 ∖ cyl r_inner 0.02        -- a flat annular ring (Solid)
+```
+group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
+```
+
+### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
+
+```
+attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
+  Frame   attach panel to:wall.mount                              0 DOF — rigid
+  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — param REQUIRED
+          slide of car  to:rail       -> s:     ratio in 0..1   = 0
+  Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
+```
+
+### Bindings, roles & scope (with examples)
+
+```
+let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
+fn      fn cap(r: Distance): Surface = disc r     reusable typed function
+part    part body = cube (1,1,1)                  output node (identity; emitted by default)
+param   param n: count in <3,4,6> = 4             independent searchable unknown
+constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
+                              a < b / relation must hold → `where a < b`  (pure check, compile-time)
+                              mate / alignment → `attach`/anchors (§10), not a constraint
+                              (no solver: `where` is checked not solved; narrowing is a search-layer job)
+anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
+surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
+joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6
+emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
+scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
+import  import "lib/parts" as p      →     place fs of { p.tank }
+naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
+```
+
+### Conventions — agent-generated code follows all of these
+
+The parser is permissive (infers types, accepts positional args); agent-generated
+Aitna is not — these keep every line readable in isolation (§1, local reasoning):
+
+1. **Annotate where the kind isn't obvious.** Required on every `fn` signature and
+   closure parameter, and on any `let` whose sort isn't clear from the RHS head:
+   `let drill: Path = catmull […]`, `{ f: Frame -> … }`. `sphere 2.5` needs none;
+   `a @ t`, `hull g`, `∂ x` do.
+2. **Name arguments past the obvious two.** Positional only for 1–2 unambiguous
+   args (`sphere 2`, `move (x, y, z)`); named for the rest —
+   `elbow from:a via:c to:b fillet:0.1`, never `elbow a c b 0.1`. Argument-order
+   slips are the most common generation bug; named args delete the category.
+3. **`let` / `fn` / `part`, never a bare assignment** (§4) — the binding form must
+   state whether a thing is a local value, reusable logic, or an output node.
+4. **One coordinate frame per shape** (§4): local unless `world`.
+5. **Lean on purity** (§12): no statement order, no hidden state.
+6. **Self-evident names.** Identifiers must read in isolation — no single-letter
+   or insider abbreviations (`manifold_z` not `mz`, `feet_radius` not `feet_r`,
+   `f.origin` not `f.co`). Worked examples are reference material agents pattern-
+   match against, so their names are house style, not throwaway.
+
+The test for any line: *can its kind, frame, and effect be read without looking
+elsewhere?* If not, annotate or restructure.
+
+
+---
+
+### Worked examples (both validate)
+
+A **static** asset — params, `let` templates, a radial array, surface detail,
+named anchor/surface, all parts emit by default:
+
+```aitna
+coolant_stack = shape {
+  param tanks: count    in <3,4,6>  = 4
+  param tank_r: distance in 0.3..0.6 = 0.42
+
+  let tank: Solid    = cyl tank_r 1.1 |> bevel 0.03
+  let ring_t: FrameSet = ring count tanks radius 0.9 at:(0, 0, 0.55)
+
+  part base = cube (2.2, 2.2, 0.2) |> bevel 0.04
+  part bank = place ring_t of { tank }
+  part cap  = cone 1.0 0.4 |> move (0, 0, 1.3)
+
+  anchor top   = point (0, 0, 1.7)
+  surface shell = planar on base normal:(0, 0, 1)
+}
+```
+
+A **dynamic / riggable** asset — 1-D axis anchors + `hinge` joints, each naming
+its one freed DOF as a `param` (this is what makes the model animatable):
+
+```aitna
+service_arm = shape {
+  part base  = cyl 0.3 0.2
+  part upper = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
+  part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
+
+  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Path{Framed}, a 1-D handle
+  anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
+
+  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+}
+```
+
+### Common mistakes the checker rejects
+
+- bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
+- `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
+- `surface f = planar on blob …` where `blob = smooth(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
+- `extrude` on a non-`Planar` surface, `loft`/`fill` on a non-`Closed` profile, `smooth` on non-`Field` solids → capability errors.
+- `joint j = hinge of a to:anchor` with no `-> name: kind in domain = default` → a joint MUST declare its freed DOF (no implicit DOF).
+- `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
+- unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.

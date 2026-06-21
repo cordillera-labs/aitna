@@ -575,13 +575,16 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(PATH, FRAMED)
 
-        # transforms
+        # transforms — positional only (no named args / clauses)
         if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local"):
             t = parg(0)
+            self._no_named(e, h, "transforms are positional: "
+                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle x y z")
             for p in e.pos[1:]: self.infer(p)
             return t
         if h == "scale":
             t = parg(0)
+            self._no_named(e, h, "scale is positional: scale (x,y,z)")
             uniform = self._scale_uniform(e)
             for p in e.pos[1:]: self.infer(p)
             return t if uniform else t.drop(FIELD)
@@ -782,6 +785,14 @@ class Checker:
         self.err("E-NAME", f"unknown operator or function '{h}'", e)
         for p in e.pos: self.infer(p)
         return ANY
+
+    def _no_named(self, e: A.Call, head: str, hint: str):
+        bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))
+        if bad:
+            self.err("E-SORT",
+                     f"'{head}' takes no named args (got {', '.join(bad)}:) — {hint}", e)
+        # still resolve the values so nested names are checked
+        self._infer_named(e)
 
     def _infer_named(self, e: A.Call):
         for v in e.named.values():
