@@ -107,6 +107,15 @@ a rotation (dihedral group).
   render-fitness eval*. Disjointness-by-bounds is one-directional-sound and
   trivial. Containment needs an oracle — defer.
 
+### Family 8 — Topology identities (`∂` / `fill`)
+`solid`, `exact`. The boundary operator obeys the standard manifold laws:
+**`∂∂ x = ∅`** (boundary of a boundary is empty), `∂ ∅ = ∅`, and `∂ (a ∪ b) =
+∂a △ ∂b` (symmetric difference of boundaries, when interiors are disjoint).
+`fill (∂ s) = s` for watertight `s` (`fill` is the partial inverse of `∂`).
+- **Dead-geometry elimination at the dimension boundary** — `∂∂`, `∂∅`, and a
+  `fill∘∂` round-trip collapse to no-ops, pruning whole extract→re-raise chains
+  the proposer may emit. Cheap, and they shrink the canonical form.
+
 ---
 
 ## 3. Non-laws (must NOT be applied)
@@ -186,6 +195,7 @@ on the `struct` subset only.
 | 5 | Combinator fusion | solid+struct | ✓ | sugar↔core; depth reduction |
 | 6 | No-op / bridge | solid | ✓ / approx | smooth↔union; relaxation |
 | 7 | Bounds-conditional | solid | ✓* | cheap sound pruning |
+| 8 | Topology (`∂`/`fill`) | solid | ✓ | `∂∂=∅`; collapse extract→re-raise chains |
 
 `*` carries a side condition (no non-uniform scale across an equivariance;
 disjoint bounds for Family 7).

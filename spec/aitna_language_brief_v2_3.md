@@ -49,6 +49,12 @@ early.
   the dimension sets which DOF a mate leaves free. 1-D anchors add **joints**
   (`hinge` / `slide`) whose freed DOF is a typed `param` — riggable (conveyors,
   articulated robots) and searchable by the proposer/optimizer (§10).
+- **General-modeling completeness pass** — added the `Closed` facet (`Path` /
+  `Surface`), `Planar` extended to `Path`, the `Uniform` (instanceable) `Group`
+  facet, the polymorphic **`empty` / `∅`**, the **`halfspace`** cutting primitive,
+  `∂` / **`boundary`** as the uniform dimension-lowering op (with `∂∂ = ∅`),
+  **`fill`** (its partial inverse), and **`thicken` / `shell`**; `loft` / `extrude`
+  / `fill` now gate on `Closed` (§3.1, §5, §7, §9.5).
 - Added **coercions**, **target-polymorphism / portability**, and **backend
   conformance invariants** (§3.6, §3.7, §13).
 - **Equational laws are explicitly out of the language** — they are a compiler /
@@ -112,10 +118,14 @@ the lower-dimensional structure you can extract from it.
 |---|---|---|
 | `Point` | 0 | a position (the geometry behind `Frame`/anchors) |
 | `Path` | 1 | a curve — sweep profiles, loft rails, edges |
-| `Surface` | 2 | a 2-manifold region — flats, loft profiles, faces |
+| `Surface` | 2 | a filled 2-D region (2-manifold) — flats, loft profiles, faces |
 | `Solid` | 3 | a region of space (volumetric form) |
 | `Frame` / `FrameSet` | — | geometry-free pose(s) |
-| `Group a` | — | an identity-preserving collection of `a` |
+| `Group a` | — | a collection of `a` (heterogeneous assembly, or `Uniform` instance set) |
+
+Every sort has an **empty** value `∅` (the lattice bottom `⊥` — identity for `∪`,
+result of `a ∖ a`); see §6. The dual (an unbounded "universe") is deliberately
+*not* constructible — for the bounded-useful case use a `halfspace` (§7).
 
 **Capabilities = extractability of lower-dimensional structure (+ field):**
 
@@ -123,10 +133,15 @@ the lower-dimensional structure you can extract from it.
 |---|---|---|
 | `Field` | `Solid` | evaluable as a signed-distance field |
 | `Faces` | `Solid` | boundary surfaces extractable as `Surface`s (`faces`, `surface`, `loft`) |
-| `Edges` | `Solid`, `Surface` | edges extractable as `Path`s (selective `bevel`, boundary) |
-| `Planar` | `Surface` | lies in a single plane (gates 2D fusion / `extrude` / `inset`) |
+| `Edges` | `Solid`, `Surface` | edges extractable as `Path`s (selective `bevel`, `∂`) |
+| `Planar` | `Surface`, `Path` | lies in a single plane (gates 2D fusion / `extrude` / `inset` / planar `fill`) |
+| `Closed` | `Path`, `Surface` | no free boundary — a loop / a watertight shell (gates `fill`, `loft`/`extrude` profiles) |
 | `OneSided` / `TwoSided` | `Surface` | orientation: one front normal, or two named sides (§9.5) |
 | `Framed` | `Path` | carries a frame-field (a consistent normal/up at each station) — needed for `sweep`, curve distribution, and 1-D anchors (§10) |
+| `Uniform` | `Group` | every element is the *same* form (instanceable → `InstancedMesh` / linked dup) |
+
+Orientation is one concept applied per dimension: `Frame` is an oriented `Point`,
+`Path{Framed}` an oriented curve, `Surface{OneSided}` an oriented sheet.
 
 A primitive `cube` is `Solid{Field, Faces, Edges}` — you can pull off its 6
 face-`Surface`s and 12 edge-`Path`s. Composition *transforms* the row (see
@@ -233,12 +248,19 @@ special case for when you genuinely want one fused solid.
 | `∩` | boolean intersection | `intersect(a,b)`; neutral core |
 | `∖` | boolean difference | `difference(a,b)`; neutral core |
 | `•` | smooth blend | `blend(a,b)` / `smooth(a,b,k:…)`; **`Field`-capability-gated** |
+| `∂` | boundary (unary, dim −1) | `boundary(x)`; §9.5 |
+| `∅` | empty (nullary literal) | `empty`; the lattice bottom `⊥` |
 | `->` | closure arrow | inside closures only |
 
 Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
 *field* operation — it typechecks only where `Field` is available (or via an
 explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variants
 use keyword form: `smooth(a, b, k:0.2)`, `difference(a, b, mode:keep_outer)`.
+
+A symbol is assigned only when there is a single universally-recognized glyph for
+a common operation (booleans, the pipe, `∂` boundary, `∅` empty); every symbol
+has a keyword twin (`∂x == boundary x`, `∅ == empty`). Everything else stays
+keyword-only (`fill`, `thicken`, `halfspace`, …) — no inventing notation.
 
 ### Precedence
 
@@ -254,6 +276,13 @@ Value types: `Shape` (capability-typed per §3 — sorts `Solid` / `Surface` /
 `Path` / `Point`), `Vec3`, `Float`, `Int`, `Bool`, `Frame`, `FrameSet`, `Anchor`,
 `Surface`, `Group`. (`Surface` is a single sort whether authored standalone with a
 2D primitive or extracted/selected from a solid — see §9.5 / §10.)
+
+Every sort has an **`empty`** value (`∅`) — the polymorphic bottom: identity for
+`∪`, the result of `a ∖ a`, and the base case for folds / conditional geometry
+(`empty Solid`, `empty Group`, …). A **`Group`** is heterogeneous by default (a
+mixed-sort assembly, e.g. `emit { post, plate, flag }`); a `Group{Uniform}` — what
+`place` / `radial` / `connect` produce — holds one repeated form and is the only
+kind that lowers to instancing.
 
 Parameter types (typed unknowns that define the candidate family) are unchanged
 from v2.2: `count`, `index`, `angle` (radians, `0.0..tau`), `distance`, `scale`,
@@ -276,7 +305,13 @@ cone r_base r_top height      -- truncated cone == a frustum (r_top default 0)
 box min_vec max_vec
 prism sides radius height     -- a real faceted solid (use this; do NOT facet a cyl)
 superfrustum a b eps1 eps2 r_top height [taper]   -- SuperFit superquadric frustum
+halfspace plane               -- the unbounded solid on the back side of a plane (cutting tool)
 ```
+
+`halfspace` is the one *unbounded* solid — everything behind an oriented plane —
+provided as the bounded-useful form of complement (the dual of `∅`, since a true
+universe `⊤` is left non-constructible). It is `Solid{Field, Faces}` (one planar
+face) and is the clean way to cut: `part |> difference halfspace`.
 
 `superfrustum` is the smooth, low-DOF superquadric primitive the fitter searches
 (it morphs from box-ish to round to pinched via the `eps*` exponents). It is
@@ -409,19 +444,34 @@ Sorts are dimensions (§3.1); these ops move between them. **Raising:**
 
 ```aitna
 extrude profile height        -- Surface{Planar,OneSided} -> Solid   (polygon -> prism)
-revolve profile angle         -- Surface|Path -> Solid
-loft  a b                     -- two profiles -> Solid (capped) | Surface (open)
+thicken surface t   (shell)   -- Surface -> Solid   (symmetric offset along the normal)
+revolve profile angle         -- Surface | Path{Closed} -> Solid
+loft  a b                     -- two Closed profiles -> Solid (capped); else -> Surface
 sweep profile along path      -- Path profile -> Solid
+fill x                        -- Path{Closed,Planar} -> Surface ;  Surface{Closed} -> Solid
 ```
 
-**Lowering (extraction — this is what the capability facets gate):**
+`fill` is the partial inverse of `∂`: it caps a closed boundary back into the
+thing it bounds. `extrude`/`loft` profiles and `fill` all require **`Closed`** —
+an open arc has no interior to raise. `thicken`/`shell` give a sheet a thickness
+(distinct from the directional `extrude`).
+
+**Lowering — `∂` (boundary) is the uniform dimension-lowering op:**
 
 ```aitna
-faces solid                   -- Solid{Faces} -> [Surface]
+∂ solid     (boundary solid)  -- Solid    -> Surface{Closed}   (the shell)
+∂ surface                     -- Surface  -> Path{Closed}      (the rim loop)
+∂ path                        -- Path     -> Point…            (its endpoints)
+∂ closed_x                    -- a Closed value -> ∅           (∂∂ = ∅)
+faces solid                   -- Solid{Faces} -> [Surface]     (named planar faces)
 edges x                       -- Solid{Edges} | Surface -> [Path]
-section solid plane           -- Solid -> Surface
-boundary solid                -- Solid -> Surface (its shell)
+section solid plane           -- Solid -> Surface              (a planar slice)
 ```
+
+`∂` drops dimension by one and always yields a `Closed` result; the boundary of
+anything already `Closed` is `∅` (the **`∂∂ = ∅`** identity — see the rewrites
+companion). `faces`/`edges` are the *named-substructure* extractors (gated by
+`Faces`/`Edges`), where `∂` is the whole undifferentiated boundary.
 
 #### Orientation & sidedness
 
@@ -701,14 +751,15 @@ robot_arm = shape {
 |---|---|
 | Object structure | `shape`, `part`, `anchor`, `surface`, `joint`, `emit` |
 | Parameters / constraints | `param`, `where` |
-| Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum` |
+| Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
 | Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane` |
 | Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
+| Empty | `empty` (`∅`) |
 | Transforms | `move`, `scale`, `rotx`, `roty`, `rotz`, `rotate`, `deg` |
 | Array combinators | `radial`, `grid`, `linear`, `map` |
 | Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |
 | Reflective / routed | `mirror`, `sweep`, `loft` |
-| Dimension ladder | `extrude`, `revolve`, `faces`, `edges`, `section`, `boundary` |
+| Dimension ladder | `extrude`, `thicken`, `shell`, `revolve`, `fill`, `boundary` (`∂`), `faces`, `edges`, `section` |
 | Surface orientation | `double_sided`, `front`, `back` |
 | Detail | `panelize`, `greeble`, `inset` |
 | Coercions | `mesh`, `field`, `hull` |
