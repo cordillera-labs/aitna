@@ -16,6 +16,22 @@ early.
 
 ---
 
+## Changelog
+
+### Post-v2.3 (specified, not yet implemented)
+
+- **Planar surface CSG** (§9.5, §3.3) — `∪`/`∩`/`∖` overloaded on **coplanar
+  `Surface{Planar}`** operands → `Surface{Planar}`, a 2-D CSG yielding
+  multi-contour (holed) planar regions. This makes holed/multi-contour *profiles*
+  first-class for `extrude`/`revolve`/`loft`/`sweep` (perforated panels, gears,
+  hollow turned parts, annular tubes) and for standalone flats (decals, logos).
+  `annulus inner outer` is sugar for `disc outer ∖ disc inner`. Curved/non-planar
+  **surface trimming** (`surface ∩ halfspace`, trim-by-curve) is explicitly a
+  *separate* future op, not part of this overload. Marked **NOT YET IMPLEMENTED**:
+  the reference checker still types booleans Solid-only (use the thin-solid idiom
+  meanwhile). Surfaced by the subagent-authoring eval (agents repeatedly reached
+  for `disc ∖ disc`).
+
 ## Changelog from Etna v2.2
 
 - **Renamed** Etna → Aitna (no name collision).
@@ -262,6 +278,7 @@ Transforms
 
 Booleans
   a ∪ b · a ∩ b · a ∖ b            -> Solid{ Field iff both inputs Field, Faces, Edges }
+       (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5, NOT YET IMPLEMENTED)
   smooth(a, b, k)  Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
 
 Build ↑
@@ -784,6 +801,49 @@ materials**.
 different planes — the facet can't express that), reported at build with its own
 diagnostic, same pattern as the optimizer's disjointness check.
 
+#### Planar surface CSG — `∪` / `∩` / `∖` on coplanar surfaces *(specified; not yet implemented)*
+
+The boolean operators are overloaded on a **second** sort. Besides the Solid
+case (§3.3), `∪` / `∩` / `∖` also act on **coplanar `Surface{Planar}`** operands,
+yielding a `Surface{Planar}` — a 2-D CSG in the shared plane:
+
+```aitna
+plate  = quad 1.0 1.0 ∖ disc 0.2              -- a square flat with a round hole
+ann    = disc 0.5 ∖ disc 0.3                   -- an annulus (flat ring)
+gear2d = ngon 24 0.5 ∖ disc 0.15              -- a holed profile to extrude into a gear
+```
+
+Typing rule (the surface twin of the §3.3 boolean rule):
+
+```
+a ∪ b · a ∩ b · a ∖ b   on Surface{Planar}²   -> Surface{Planar, OneSided, Edges}
+                                                  (coplanarity is a checked side-condition)
+```
+
+The output is a possibly **multi-contour** planar region (a `∖` introduces inner
+loops). This is what makes holed/multi-contour **profiles** first-class: the
+result feeds the dimension-raisers directly — `extrude` (perforated panels,
+bracket plates, gears, frames), `revolve` (hollow turned parts — bottles, hubs),
+`loft` / `sweep` (annular tubes, holed transition ducts) — and stands alone as a
+flat (decals, signage logos with letter counters). The motivating recurrence:
+authors kept reaching for `disc ∖ disc` and being forced to model a *thin solid*
+instead, which cannot then be extruded/lofted to a different profile.
+
+`annulus inner outer` is provided as **sugar** for `disc outer ∖ disc inner` (the
+single most common case), not as the general mechanism.
+
+Scope: this is **coplanar 2-D CSG only**. Trimming a *non-planar* surface, or
+cutting a surface by a 3-D tool (`surface ∩ halfspace`, trim-by-curve) is a
+genuinely different operation (the cutter is 3-D, the result an open trimmed
+sheet) and is **deliberately out of scope here** — logged as a separate future
+op, not folded into the boolean overload.
+
+> **Implementation status:** specified, **not yet implemented** in the reference
+> checker (`aitna/`). Today the checker types `∪`/`∩`/`∖` as Solid-only and
+> rejects surface operands with `E-SORT`; for a flat ring use the thin-solid
+> idiom (`cyl outer h ∖ cyl inner h`) until this lands. The same applies to
+> `annulus` and curved surface trimming.
+
 Orientation-dependent ops require a `OneSided` operand, so on a `TwoSided` surface
 you must project a side first (`extrude sign.front 0.05`) — the type **forces** the
 disambiguation, which is exactly the naming benefit, made non-optional.
@@ -1286,7 +1346,7 @@ elsewhere?* If not, annotate or restructure.
 | Scoping | `world`, `local` |
 | Parameters / constraints | `param`, `where` |
 | Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
-| Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane` |
+| Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane`, `annulus`† |
 | Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
 | Empty | `empty` (`∅`) |
 | Transforms | `move`, `scale`, `rotx`, `roty`, `rotz`, `rotate`, `deg` |
@@ -1301,6 +1361,8 @@ elsewhere?* If not, annotate or restructure.
 | Closure helpers | `of`, `with`, `along` |
 | Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
 | Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
+
+`†` = specified but **not yet implemented** in the reference checker (see §9.5).
 | Assembly / joints | `attach`, `by`, `to`, `roll`, `flip`, `hinge`, `slide` |
 
 ---
