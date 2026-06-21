@@ -11,9 +11,11 @@ from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
-                    SCALAR, VEC, BOOL,
+                    SCALAR, VEC, BOOL, NUMERIC,
+                    ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM)
+import math as _math
 
 ANY = T("Any")
 
@@ -62,17 +64,23 @@ class CheckResult:
         return head + "\n" + "\n".join("  " + str(d) for d in self.diagnostics)
 
 
-# ---- annotation name -> sort ----
+# ---- annotation name -> sort (param kinds are DISTINCT types) ----
 ANN_SORT = {
     "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
     "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
-    "Bool": BOOL, "Anchor": "Anchor", "Distance": SCALAR, "Angle": SCALAR,
-    "Scale": SCALAR, "Ratio": SCALAR, "Length": SCALAR, "Count": SCALAR,
+    "Bool": BOOL, "Anchor": "Anchor",
+    "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
+    "Length": LENGTH, "Count": COUNT, "Index": INDEX,
 }
-PARAM_KINDS = {"count", "index", "angle", "distance", "scale", "ratio",
-               "length", "bool", "choice"}
+# param-kind keyword -> its distinct type sort (choice resolves to its set's elem)
+PARAM_KIND_SORT = {
+    "angle": ANGLE, "distance": DISTANCE, "length": LENGTH, "count": COUNT,
+    "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
+}
+PARAM_KINDS = set(PARAM_KIND_SORT)
 SCALAR_FNS = {"deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max"}
+TAU = 2.0 * _math.pi
 
 
 class Checker:
@@ -149,7 +157,7 @@ class Checker:
             return T(PATH, CLOSED, PLANAR, FRAMED)
         if srt in (POINT, FRAME, FRAMESET, GROUP):
             return T(srt)
-        if srt in (SCALAR, VEC, BOOL):
+        if srt in (SCALAR, VEC, BOOL) or srt in NUMERIC:
             return T(srt)
         return ANY
 
@@ -177,6 +185,9 @@ class Checker:
                 ty.sort not in ("Any", EMPTY) and ty.sort != want:
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+        elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
+            self.err("E-SORT",
+                     f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
 
     # ===================== shapes =====================
     def check_shape(self, sd: A.ShapeDef):
@@ -185,7 +196,7 @@ class Checker:
         for st in sd.body:
             nm = getattr(st, "name", None)
             if isinstance(st, A.ParamStmt):
-                self.bind(st.name, "param", T(SCALAR))
+                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
             elif isinstance(st, A.FnStmt):
@@ -259,7 +270,94 @@ class Checker:
         if st.domain is not None and not isinstance(st.domain, (A.ChoiceSet, A.Range)):
             self.err("E-DELIM",
                      f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi (range) (§16)", st)
-        self.bind(st.name, "param", T(SCALAR))
+        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+        self.check_param_domain(st)
+
+    # math domain (hard) + natural band (lint) per kind; default within domain.
+    def check_param_domain(self, st: A.ParamStmt):
+        kind = st.kind
+        # the concrete numbers this param can take: range bounds, choice items, default
+        bounds = []   # (label, value)
+        if isinstance(st.domain, A.Range):
+            bounds += [("lower bound", self._const(st.domain.lo)),
+                       ("upper bound", self._const(st.domain.hi))]
+        elif isinstance(st.domain, A.ChoiceSet):
+            bounds += [(f"choice {i}", self._const(it)) for i, it in enumerate(st.domain.items)]
+        dval = self._const(st.default) if st.default is not None else None
+        if st.default is not None:
+            bounds.append(("default", dval))
+
+        for label, v in bounds:
+            if v is None:
+                continue
+            self._kind_hard(st, kind, label, v)
+            self._kind_lint(st, kind, label, v)
+
+        # default must lie in the declared domain (both literal)
+        if dval is not None:
+            if isinstance(st.domain, A.Range):
+                lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
+                if lo is not None and hi is not None and not (lo <= dval <= hi):
+                    self.err("E-CONSTR",
+                             f"param '{st.name}': default {dval} outside domain {lo}..{hi} (§11)", st)
+            elif isinstance(st.domain, A.ChoiceSet):
+                items = [self._const(it) for it in st.domain.items]
+                if all(i is not None for i in items) and dval not in items:
+                    self.err("E-CONSTR",
+                             f"param '{st.name}': default {dval} not in choice set (§11)", st)
+
+    def _kind_hard(self, st, kind, label, v):
+        def isint(x): return abs(x - round(x)) < 1e-9
+        if kind in ("count", "index"):
+            if not isint(v) or v < 0:
+                self.err("E-CONSTR",
+                         f"param '{st.name}': {kind} {label} {v} must be a non-negative integer (§6)", st)
+        elif kind == "length":
+            if v < 0:
+                self.err("E-CONSTR",
+                         f"param '{st.name}': length {label} {v} must be ≥ 0 (§6)", st)
+        elif kind == "bool":
+            if v not in (0.0, 1.0):
+                self.err("E-CONSTR",
+                         f"param '{st.name}': bool {label} {v} must be 0/1 (true/false) (§6)", st)
+
+    def _kind_lint(self, st, kind, label, v):
+        if kind == "angle" and abs(v) > TAU + 1e-9:
+            self.err("W-RANGE",
+                     f"param '{st.name}': angle {label} {v} exceeds ±tau — beyond one full "
+                     f"turn is redundant (rotation is periodic); did you mean radians? (§6)", st)
+        elif kind == "ratio" and not (-1e-9 <= v <= 1.0 + 1e-9):
+            self.err("W-RANGE",
+                     f"param '{st.name}': ratio {label} {v} is outside [0, 1] — the natural "
+                     f"normalized range (§6)", st)
+        elif kind == "scale" and v <= 0:
+            self.err("W-RANGE",
+                     f"param '{st.name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects; "
+                     f"intended? (§6)", st)
+        elif kind in ("count", "length") and abs(v) < 1e-9:
+            self.err("W-RANGE",
+                     f"param '{st.name}': {kind} {label} 0 is degenerate (empty / zero-size) (§6)", st)
+
+    def _const(self, n):
+        """Best-effort constant fold of a literal numeric expr; None if not constant."""
+        if n is None:
+            return None
+        if isinstance(n, A.Num):
+            return n.val
+        if isinstance(n, A.Name):
+            return {"pi": _math.pi, "tau": TAU, "true": 1.0, "false": 0.0}.get(n.id)
+        if isinstance(n, A.Unary) and n.op == "neg":
+            x = self._const(n.operand)
+            return None if x is None else -x
+        if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
+            a, b = self._const(n.left), self._const(n.right)
+            if a is None or b is None:
+                return None
+            try:
+                return {"+": a + b, "-": a - b, "*": a * b, "/": a / b if b else None}[n.op]
+            except ZeroDivisionError:
+                return None
+        return None
 
     def check_fn(self, st: A.FnStmt):
         self.push()
@@ -329,7 +427,11 @@ class Checker:
             self.infer(st.dof_expr)
             self.bind(st.dof_name, "let", T(SCALAR))
         else:
-            self.bind(st.dof_name, "param", T(SCALAR))
+            self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            # a joint DOF is a param too — same math-domain + natural-band checks
+            self.check_param_domain(A.ParamStmt(st.line, st.col, name=st.dof_name,
+                                                kind=st.dof_kind, domain=st.dof_domain,
+                                                default=st.dof_default))
 
     def check_attach(self, st: A.AttachStmt):
         self.infer(st.shape)
@@ -552,7 +654,8 @@ class Checker:
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
         if e.op in ("+", "-", "*", "/"):
-            return T(SCALAR) if lt.sort in (SCALAR, "Any") else lt
+            # arithmetic over numerics (any kind interconverts) -> Scalar
+            return T(SCALAR)
         return ANY
 
     def require_solid(self, node, ty, opname):

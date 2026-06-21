@@ -150,6 +150,9 @@ let     let r: Distance = 0.3                     local value/template (private;
 fn      fn cap(r: Distance): Surface = disc r     reusable typed function
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             independent searchable unknown
+        kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
+        omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
+        Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint

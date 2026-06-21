@@ -20,6 +20,15 @@ early.
 
 ### Post-v2.3 (implemented in the reference checker)
 
+- **Param kinds are distinct types** (§6) — `angle`/`distance`/`length`/`count`/
+  `index`/`scale`/`ratio`/`bool` are distinct numeric types (kind explicit at the
+  binding = local reasoning), interconvertible with raw numbers for arithmetic.
+  Each has a **wide hard math domain** (default = everything mathematically valid)
+  and a **soft natural band** that only *lints* (`W-RANGE`): e.g. `angle` ranges
+  over all reals but warns beyond `±tau`; `ratio` warns outside `[0,1]`; `length`
+  hard-requires `≥ 0`; `count`/`index` hard-require non-negative integers; the
+  default must lie in the declared domain. Implemented + tested (`aitna/`).
+
 - **Side-names survive `thicken` / `extrude`** (§9.5, §3.3) — `thicken`/`extrude`
   of a `Surface{TwoSided}` lifts its `front`/`back` side-names onto the two offset
   faces of the resulting solid, as named material-bindable faces (so a thickened
@@ -556,10 +565,36 @@ geometry; `a ∪ b` welds them into a single solid. So `let x: Solid = group [..
 is a **type error** — write `let x: Group = group [a, b]` for a bundle, or
 `let x: Solid = a ∪ b` for one welded solid.
 
-Parameter types (typed unknowns that define the candidate family) are unchanged
-from v2.2: `count`, `index`, `angle` (radians, `0.0..tau`), `distance`, `scale`,
-`ratio`, `length`, `bool`, `choice`. These constrain the search space; they
-are program definition, not optimizer settings.
+Parameter types (typed unknowns that define the candidate family): `count`,
+`index`, `angle`, `distance`, `length`, `scale`, `ratio`, `bool`, `choice`. These
+constrain the search space; they are program definition, not optimizer settings.
+
+**Param kinds are DISTINCT types, not scalar sugar** — the kind is written at the
+binding, so a reader knows a value's meaning, units, and domain *locally* without
+inferring it from use (the §1 local-reasoning bar). They interconvert freely with
+raw numbers for arithmetic (`arm_length * cos(theta)` is fine; the result is a
+plain number), but each carries a **domain discipline** with two severities:
+
+| kind | hard math domain (error outside) | natural band (lint outside) |
+|---|---|---|
+| `count` | integer ≥ 0 | `0` is degenerate (empty) |
+| `index` | integer ≥ 0 | — |
+| `angle` | all reals (rotation is periodic) | `[−tau, tau]` — beyond one turn is redundant |
+| `distance` | all reals (a signed offset / coordinate) | — |
+| `length` | ≥ 0 (an extent) | `0` is degenerate (zero-size) |
+| `scale` | all reals | `> 0` — `0` collapses, negative reflects |
+| `ratio` | all reals | `[0, 1]` — the normalized range |
+| `bool` | `{true, false}` | — |
+| `choice` | a member of its `<…>` set | — |
+
+The principle (Alex's call): the **default valid domain is maximally wide — every
+mathematically valid value** (so an omitted `in …` means the full math domain),
+and the checker only **lints** values that are legal but usually signal confusion
+(an `angle` of `9.0` is valid but probably degrees-mistaken-for-radians). A
+declared `in …` domain and the `=` default are checked against the math domain
+(hard) and the natural band (lint); the default must also lie inside the declared
+domain (hard). Lints never make a program invalid — they are warnings, the
+`W-RANGE` diagnostic.
 
 ---
 

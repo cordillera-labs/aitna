@@ -206,6 +206,39 @@ thing = shape {
 }
 """)
 
+NEG["E-CONSTR count negative"] = ("E-CONSTR", """
+thing = shape {
+  param n: count in 0..5 = -2
+  part p = cube 1
+}
+""")
+
+NEG["E-CONSTR count fractional"] = ("E-CONSTR", """
+thing = shape {
+  param n: count in 1..4 = 2.5
+  part p = cube 1
+}
+""")
+
+NEG["E-CONSTR default outside domain"] = ("E-CONSTR", """
+thing = shape {
+  param d: distance in 0.3..1.5 = 2.0
+  part p = cube 1
+}
+""")
+
+# ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
+LINT = {}
+LINT["angle beyond ±tau"] = ("W-RANGE", """
+thing = shape { param a: angle in 0.0..10.0 = 9.0   part p = cube 1 }
+""")
+LINT["ratio outside [0,1]"] = ("W-RANGE", """
+thing = shape { param r: ratio in 0.0..1.5 = 0.5   part p = cube 1 }
+""")
+LINT["scale <= 0"] = ("W-RANGE", """
+thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
+""")
+
 
 def main():
     npass = nfail = 0
@@ -225,6 +258,14 @@ def main():
         else:
             nfail += 1
             fails.append(("NEG " + name + f" (want {code})", r.report()))
+    for name, (code, src) in LINT.items():
+        r = check_text(src, name)
+        codes = {d.code for d in r.lints}
+        if r.valid and code in codes:   # must stay VALID and warn
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LINT " + name + f" (want valid + {code})", r.report()))
     print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
     for label, rep in fails:
         print(f"\n--- FAIL: {label} ---\n{rep}")

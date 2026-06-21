@@ -231,9 +231,20 @@ E-BIND       bare assignment, or wrong binding form for the value
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on non-Path)
-E-CONSTR     where not boolean / let cycle / param defined by let
+E-CONSTR     where not boolean / let cycle / param defined by let /
+             param value outside its kind's math domain or its declared domain
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
+W-RANGE      param value legal but outside its kind's natural band
+             (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 ```
 
-`E-TARGET` is a *lint* (warning) unless the file is declared a library; the rest
-are hard errors. A program with zero hard errors is **valid**.
+`E-TARGET` and `W-RANGE` are *lints* (warnings — `W-RANGE` always, `E-TARGET`
+unless the file is a library); the `E-*` rest are hard errors. A program with zero
+hard errors is **valid** (lints do not affect validity).
+
+Param kinds (§6 of the brief) are distinct numeric types. The checker types each
+`param`/kind-annotated binding at its kind sort (`Angle`, `Distance`, `Length`,
+`Count`, `Index`, `Scale`, `Ratio`, `Bool`), all members of the `Numeric` family
+(freely interconvertible with `Scalar` for arithmetic). The hard math domain is an
+`E-CONSTR`; the natural band is a `W-RANGE` lint; the default must lie in the
+declared domain (`E-CONSTR`).

@@ -9,6 +9,13 @@ FRAME, FRAMESET, GROUP, EMPTY = "Frame", "FrameSet", "Group", "Empty"
 # Non-geometry value sorts used for arithmetic / params / predicates.
 SCALAR, VEC, BOOL, ANCHORV = "Scalar", "Vec", "Bool", "Anchor"
 
+# Param kinds are DISTINCT numeric types (local info explicit at the binding).
+ANGLE, DISTANCE, LENGTH = "Angle", "Distance", "Length"
+COUNT, INDEX, SCALE, RATIO = "Count", "Index", "Scale", "Ratio"
+# Every kind plus the untagged literal Scalar is "numeric" (interconverts freely
+# for arithmetic; the kind is carried for readability + domain/lint semantics).
+NUMERIC = {SCALAR, ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO}
+
 DIM = {POINT: 0, FRAME: 0, PATH: 1, SURFACE: 2, SOLID: 3}
 
 # Capability facets.
