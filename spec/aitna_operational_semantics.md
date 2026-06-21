@@ -192,9 +192,15 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
                           or a declared `param`; a missing axis is an ERROR
 ```
 
-Every freed DOF is **pinned** (literal/expr) or a **`param`** — never implicit
-(brief §3.8/§10). `hinge`/`slide` over a non-`Path` anchor is a sort error; a
-`Path` anchor without a joint is a "missing DOF param" error.
+Every freed DOF is **pinned** (literal/expr) or a **`param`**/derived expr — never
+implicit (brief §3.8/§10). `hinge`/`slide` over a non-`Path` anchor is a sort
+error; a `Path` anchor without a joint is a "missing DOF param" error.
+
+**Rest pose (brief §10):** `attach` (0-DOF, Frame) *seats* the part (origin→anchor,
+moving it); a joint (1-DOF, Path) *pivots in place* — the part is authored at its
+rest pose and the anchor is the pivot geometry, with the DOF zero at the default.
+This is denotational (lowering), not a static check; the checker only verifies the
+DOF is accounted for.
 
 ---
 

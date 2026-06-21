@@ -18,6 +18,17 @@ early.
 
 ## Changelog
 
+### Post-v2.3 (spec clarifications — closing the subagent-eval design questions)
+
+- **Rest pose** (§10) — `attach` (0-DOF, Frame) *seats* a part (origin→anchor); a
+  joint (1-DOF, Path) *pivots in place* (part authored at rest, anchor = pivot, DOF
+  zero at default). You do not `attach` before jointing. (Denotational; no checker
+  change.) Resolves the walker-bot agent's ambiguity.
+- **Placement semantics** (§9.2a) — formalized: an element is built in its own local
+  frame, then the placement pose is applied on top (an inner `move` is carried by
+  the placement; `radial`/`linear`/`grid` are not auto-centred; `connect` pairs by
+  index; `world` is the only escape). Already-determined intent, now written down.
+
 ### Post-v2.3 (implemented in the reference checker)
 
 - **Four-tier diagnostics + more suggestions** (op-sem §8; rewrites §5.1) — added a
@@ -780,6 +791,31 @@ part bolts = place (ring count 5 radius 0.1 at (0.16, 0, 0.34) normal (1, 0, 0))
                    of { cyl 0.03 0.06 }
 ```
 
+### 9.2a Placement semantics (how an element composes with its placement)
+
+A placement combinator builds its element in the **element's own local frame**
+(origin at `(0,0,0)`), then applies the placement **on top**. This is forced by the
+coordinate-locality rule (§4), `Frame`-as-pose (§9.2), and transform stacking (§12)
+— it is not a separate choice, but it must be read locally, so:
+
+- **`place fs of { e }`** stamps `e` at each `Frame` of `fs`. A `Frame` is a full
+  **pose** (origin + orientation), so the *whole* element — including any inner
+  `move`/`rot` — is carried by that pose: an inner `move (dx, …)` is in the
+  element's local frame and is therefore **rotated/translated by the placement**
+  (e.g. a ring frame turns it to face out). Model the element around its own origin
+  and let `at:`/`radius`/`normal` do the placing; don't pre-`move` it into world
+  position.
+- **`radial`/`linear`/`grid`** start at the closure origin and extend by
+  `offset`/`step` (they are **not** auto-centred); an inner `move` positions
+  *within* the element and the per-instance `offset·i`/`step` is added on top —
+  `linear count 8 offset (1,0,0) of { rung |> move (0,0,h) }` is `rung` lifted by
+  `h` and then strung along x. Centre with a final `|> move`.
+- **`connect ringA ringB`** pairs frames **index-matched** (`i`↔`i`); give both
+  rings the same `count`/`start`.
+
+To place in world space instead of the element-local frame, use the explicit
+`world` escape (§4) — that is the *only* way out of element-local composition.
+
 ### 9.3 Reflective symmetry
 
 ```aitna
@@ -1091,6 +1127,23 @@ A surface mate that should keep an in-plane DOF free declares it the same way
 This is what lets us define Reroute's animated props cleanly — a **conveyor** is a
 `slide` along a belt `Path`, an **articulated robot** is a chain of `hinge` joints,
 each contributing one named `angle` the rig animates.
+
+**Rest pose — `attach` *seats*, a joint *pivots in place*.** These are the two ends
+of the DOF ladder and they treat the part's pose differently:
+
+- **`attach` (0-DOF, `Frame` anchor) seats** the part: it maps the part's contact
+  frame onto the anchor (origins coincide), *moving* the part there. This is the
+  rigid placement op — sockets, mating, assembly.
+- **A joint (1-DOF, `Path` anchor) does *not* re-seat the part.** You author the
+  part where it belongs *and* the anchor where the pivot is, both in the shape's
+  local frame; the joint's DOF then applies a rotation-about / slide-along the
+  anchor, **zero at the default**, so at rest the part sits exactly as authored. The
+  anchor is the pivot geometry, not a destination.
+
+So **you do not `attach` a part before jointing it** — author it in place and
+declare the joint. (A `Surface` mate, 3-DOF, seats like `attach` then frees its
+in-plane axes.) This keeps articulated assemblies intuitive: limbs are modeled in
+their rest configuration and the rig only drives the named DOF.
 
 #### Coupled DOF — one driver, many joints (essential for game mechanisms)
 
