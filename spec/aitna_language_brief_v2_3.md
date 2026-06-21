@@ -681,6 +681,12 @@ anchor dock  = mate face:lid.front                   -- Surface{OneSided}: face 
 anchor pivot = axis (segment [0 0 0] [1 0 0])        -- Path{Framed}: a 1-D handle
 ```
 
+A `Frame`'s fields are named the same as its constructor (accessor ↔ constructor
+symmetry): **`f.origin`** (`Vec3`, the position), **`f.normal`** / **`f.up`** /
+**`f.right`** (the basis axes). Components come off the vector — `f.origin.x`,
+`f.origin.z`. (There is no bare `f.x`; that was ambiguous between position and
+axis — always go through `f.origin` or a named axis.)
+
 A **`Surface`** anchor enables **surface-to-surface mating** (snap a part's face
 to a handle face, normals aligned), richer than point/frame snapping.
 
@@ -768,8 +774,8 @@ kind isn't obvious from the combinator — `{ f: Frame -> … }` (§16).
 
 - **Pure** — no mutation, no side effects; a closure is a mathematical function of
   its arguments. `with` / `of` are *pure maps* over a `FrameSet` (or index).
-- **Lexical capture** — a closure sees the enclosing scope's bindings (`mz`,
-  `ring_t`, …); that is reference, not mutation.
+- **Lexical capture** — a closure sees the enclosing scope's bindings
+  (`manifold_z`, `ring_t`, …); that is reference, not mutation.
 - **Order-independent** — bindings form a dependency graph, not a sequence; there
   is no "before/after." The compiler may evaluate, cache, or reorder freely.
 
@@ -897,23 +903,23 @@ robot_arm = shape {
 
 ```aitna
 asteroid_rig = shape {
-  param tanks:  count    in [3,4,6]  = 4
-  param feet_r: distance in 1.4..2.0 = 1.7
-  param mz:     distance in 1.5..2.4 = 1.72
+  param tanks:       count    in [3,4,6]  = 4
+  param feet_radius: distance in 1.4..2.0 = 1.7
+  param manifold_z:  distance in 1.5..2.4 = 1.72
 
   -- reusable typed helper: one tank's hard-elbow feed into the manifold
-  fn ore_pipe(f: Frame, mz: Distance): Path =
-    elbow from:f.co via:[f.x f.y mz] to:[0 0.42 mz] fillet:0.1
+  fn ore_pipe(f: Frame, manifold_z: Distance): Path =
+    elbow from:f.origin via:[f.origin.x f.origin.y manifold_z] to:[0 0.42 manifold_z] fillet:0.1
 
   let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
   let ring_t: FrameSet = ring count tanks radius 1.05 at:[0 0 1.13]
 
   part deck = cube [3 3 0.32] |> bevel 0.05 |> move 0 0 0.5
   part legs = connect (ring count 4 radius 1.25  at:[0 0 0.35])
-                      (ring count 4 radius feet_r at:[0 0 -1.0]) with strut box 0.16
+                      (ring count 4 radius feet_radius at:[0 0 -1.0]) with strut box 0.16
   part tank_bank = place ring_t of { tank }
   part pipes     = place ring_t with { f: Frame ->
-                     sweep (circle 0.055) along ore_pipe(f, mz) }
+                     sweep (circle 0.055) along ore_pipe(f, manifold_z) }
 
   part tower    = cube [0.9 0.9 1.8] |> bevel 0.05 |> move 0 0.7 1.6
   part readout  = quad 0.52 0.34 |> move 0 0.24 2.0
@@ -950,6 +956,10 @@ generated Aitna is not** — it follows these so any line is readable in isolati
    state whether a thing is a local value, reusable logic, or an output node.
 4. **One coordinate frame per shape** (§4): local unless `world`.
 5. **Lean on purity** (§12): no statement order, no hidden state.
+6. **Self-evident names.** Identifiers must read in isolation — no single-letter
+   or insider abbreviations (`manifold_z` not `mz`, `feet_radius` not `feet_r`,
+   `f.origin` not `f.co`). Worked examples are reference material agents pattern-
+   match against, so their names are house style, not throwaway.
 
 The test for any line: *can its kind, frame, and effect be read without looking
 elsewhere?* If not, annotate or restructure.
