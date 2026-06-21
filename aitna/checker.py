@@ -119,7 +119,7 @@ POSITIONAL_OK = {
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
     "art": {"bevel", "smooth"},
-    "house": {"namedargs", "consts", "annotate", "naming", "magic"},
+    "house": {"namedargs", "consts", "annotate", "naming", "magic", "sqrt"},
 }
 
 
@@ -334,6 +334,10 @@ class Checker:
 
     def _style_walk(self, n, lit_nodes):
         if isinstance(n, A.Call):
+            if n.head == "sqrt" and not n.sugar:
+                self.err("S-SQRT",
+                         "use the √ shorthand for square root: `√x` or `√(…)` "
+                         "(must sit directly against a number or `(`).", n)
             if n.head in ("smooth", "blend"):
                 self.err("S-SMOOTH",
                          "smooth/field blends conflict with the flat-shaded low-poly look — "

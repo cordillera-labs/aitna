@@ -259,3 +259,4 @@ warn+improve are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
 the exact rewrite. Named math constants available: `pi`, `tau`, `e`, `phi`.
+`√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.

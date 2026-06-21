@@ -31,7 +31,12 @@ keyarg     ::= ident ":"                             (named argument head, e.g. 
 ```
 
 Symbols (longest-match): `|>` `..` `->` `<=` `>=` `==` `!=` `∪` `∩` `∖` `•` `∂`
-`∅` `@` `=` `<` `>` `(` `)` `[` `]` `{` `}` `,` `:` `*` `/` `+` `-`.
+`∅` `√` `@` `=` `<` `>` `(` `)` `[` `]` `{` `}` `,` `:` `*` `/` `+` `-`.
+
+`√` is sugar for `sqrt`, valid only when its operand is **glued** (no preceding
+whitespace) and is a number or `(` — `√2`, `√(a+b)` parse; `√ 2`, `√x` are
+`E-PARSE`. The lexer tracks per-token leading whitespace for this and for the
+glued paren-call rule (`deg(45)` vs `move (x,y,z)`).
 
 `<` and `>` are **context-typed** by the parser: immediately after `in` they open
 a choice set `< … >`; inside a `where`/arithmetic expression they are comparisons.
@@ -252,6 +257,7 @@ S-CONSTS     a literal ≈ π/τ/e/φ — use the named constant (opt-in style)
 S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
 S-NAMING     a 1–2-char param/let/part name (opt-in style)
 S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
+S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
 Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math

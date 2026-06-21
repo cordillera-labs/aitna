@@ -223,6 +223,7 @@ the agent what to write:
 | `S-ANNOTATE` | a `let` with a non-obvious RHS, no `: T` | add the sort annotation (§16.1, local reasoning) | style | static |
 | `S-NAMING` | a 1–2-char `param`/`let`/`part` name | a self-evident name (`feet_radius` not `feet_r`, §16.6) | style | static |
 | `S-MAGIC` | a non-trivial literal repeated 3+ times | extract a named `let`/`param` | style | static |
+| `S-SQRT` | `sqrt(x)` (keyword form) | `√x` / `√(…)` shorthand (glued operand) | style | static |
 
 **Style profiles** bundle the opt-in rules: **`art`** = `bevel`,`smooth` (DESIGN.md
 art direction); **`house`** = `namedargs`,`consts`,`annotate`,`naming`,`magic`

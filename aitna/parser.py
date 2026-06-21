@@ -400,7 +400,7 @@ class Parser:
             return True
         if t.kind == "SORT":
             return True
-        if t.kind == "SYM" and t.val in ("(", "[", "∂", "∅", "-"):
+        if t.kind == "SYM" and t.val in ("(", "[", "∂", "∅", "√", "-"):
             return True
         if t.kind == "IDENT":
             # an identifier starts an arg unless it is a clause word handled elsewhere
@@ -553,6 +553,15 @@ class Parser:
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return A.EmptyLit(t.line, t.col, sort=None)
+        if t.kind == "SYM" and t.val == "√":
+            self.next()
+            nxt = self.peek()
+            # sugar for sqrt — valid only directly against a number or '(' (no space)
+            if nxt.ws or not (nxt.kind == "NUM" or (nxt.kind == "SYM" and nxt.val == "(")):
+                raise ParseError("√ must sit directly against a number or '(' — "
+                                 "write √2 or √(…), not √ 2 / √x", t.line, t.col)
+            operand = self.parse_postfix()
+            return A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True)
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
             return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())

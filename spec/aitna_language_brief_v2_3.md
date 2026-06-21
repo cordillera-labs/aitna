@@ -27,7 +27,9 @@ early.
   `S-BEVEL` (chamfer hard corners), `S-SMOOTH` (flag field blends vs flat-shaded),
   `S-NAMEDARGS` (≥3 positional args → name them), `S-CONSTS` (literal ≈ π/τ/e/φ →
   named constant; `e`, `phi` added alongside `pi`, `tau`), `S-ANNOTATE`, `S-NAMING`,
-  `S-MAGIC`. New static improvements `I-ARRAY` (repeated parts → a
+  `S-MAGIC`, `S-SQRT` (`sqrt(x)` → `√x`). Also added **`√`** as glued sugar for
+  `sqrt` (`√2`, `√(a+b)`; `√ 2`/`√x` are `E-PARSE`). New static improvements
+  `I-ARRAY` (repeated parts → a
   combinator), `I-MIRROR` (a reflected pair → `mirror`), `I-LET` (duplicated
   sub-expression → bind a `let`), `I-DOUBLE-SIDED` (standalone one-sided flat). New
   warning `W-CONST` (a single-value `param` → use a `let`). Suggestions derive from
@@ -563,9 +565,16 @@ explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variant
 use keyword form: `smooth(a, b, k:0.2)`, `difference(a, b, mode:keep_outer)`.
 
 A symbol is assigned only when there is a single universally-recognized glyph for
-a common operation (booleans, the pipe, `∂` boundary, `∅` empty); every symbol
-has a keyword twin (`∂x == boundary x`, `∅ == empty`). Everything else stays
-keyword-only (`fill`, `thicken`, `halfspace`, …) — no inventing notation.
+a common operation (booleans, the pipe, `∂` boundary, `∅` empty, `√` sqrt); every
+symbol has a keyword twin (`∂x == boundary x`, `∅ == empty`, `√x == sqrt(x)`).
+Everything else stays keyword-only (`fill`, `thicken`, `halfspace`, …) — no
+inventing notation.
+
+**`√` (square-root sugar).** `√` is shorthand for the `sqrt` scalar function, valid
+**only directly against a number or `(`** (a glued operand, like `deg(45)`): `√2`
+and `√(a + b)` are valid; `√ 2`, `√ (a + b)`, and `√x` are not (write `sqrt(x)`).
+Available named math constants: `pi`, `tau`, `e`, `phi`. The opt-in `S-CONSTS`
+(literals ≈ these) and `S-SQRT` (`sqrt(x)` → `√x`) style rules nudge toward them.
 
 ### Precedence
 
@@ -1535,6 +1544,8 @@ elsewhere?* If not, annotate or restructure.
 | Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane`, `annulus`† |
 | Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
 | Empty | `empty` (`∅`) |
+| Scalar functions | `sqrt` (`√`, glued), `deg`, `cos`, `sin`, `tan`, `abs`, `min`, `max` |
+| Math constants | `pi`, `tau`, `e`, `phi` |
 | Transforms | `move`, `scale`, `rotx`, `roty`, `rotz`, `rotate`, `deg` |
 | Array combinators | `radial`, `grid`, `linear`, `map` |
 | Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |

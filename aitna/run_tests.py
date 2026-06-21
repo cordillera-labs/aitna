@@ -143,6 +143,14 @@ sign = shape {
 }
 """
 
+POS["sqrt_sugar"] = """
+thing = shape {
+  let diag: Distance = √2
+  part a = cyl √2 1.0
+  part b = cube 1 |> move (√(1.0 + 1.0), 0, 0)
+}
+"""
+
 POS["compact"] = """
 solid = shape {
   part body = sphere 2 ∪ cube 1
@@ -256,6 +264,10 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE √ with space"] = ("E-PARSE", """
+thing = shape { let r = √ 2   part p = cube 1 }
+""")
+
 NEG["E-NAME bad DOF on shape instance"] = ("E-NAME", """
 leg = shape {
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
@@ -303,6 +315,9 @@ thing = shape { part grp = group [cube 1, sphere 1]   let blob = hull grp   part
 """)
 STYLE["self-evident names (naming)"] = ("naming", "S-NAMING", """
 thing = shape { param r: distance in 0.1..1.0 = 0.3   part body = cube 1 }
+""")
+STYLE["√ shorthand for sqrt (sqrt)"] = ("sqrt", "S-SQRT", """
+thing = shape { part p = cyl sqrt(2.0) 1.0 }
 """)
 STYLE["extract magic numbers (magic)"] = ("magic", "S-MAGIC", """
 thing = shape {
