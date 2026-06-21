@@ -28,7 +28,7 @@ early.
 - `smooth` / `•` **demoted** from precedence-privilege to a capability-gated
   (`Field`) operator (§5).
 - Fixes: **radians everywhere** (+ `deg()` sugar); `radial` spacing **derived
-  from count**; `cube [x y z]` vector form lowering to *applied* geometry;
+  from count**; `cube (x, y, z)` vector form lowering to *applied* geometry;
   **faceting/`sides` removed** from the language (it is tessellation — use the
   `prism` primitive when you mean a faceted solid).
 - `emit` defaults to a **group of parts** (identity preserved); boolean-`emit` is
@@ -56,8 +56,8 @@ early.
   **`fill`** (its partial inverse), and **`thicken` / `shell`**; `loft` / `extrude`
   / `fill` now gate on `Closed` (§3.1, §5, §7, §9.5).
 - **Evaluation operator `@` / `at`** — locate a spot on a parametric value
-  (`path @ t`, `surf @ [u v]`), returning a `Frame` on oriented inputs; a *range*
-  yields a same-sort sub-piece (`path @ [0.2 0.6]`). Non-unique lowering is
+  (`path @ t`, `surf @ (u, v)`), returning a `Frame` on oriented inputs; a *range*
+  yields a same-sort sub-piece (`path @ 0.2..0.6`). Non-unique lowering is
   resolved by a typed param (`index`/`choice` for discrete, `ratio`/coord for
   continuous) (§9.5).
 - **Provenance & references** (§3.8) — three provenances: *authored* (own params),
@@ -83,6 +83,11 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **Delimiters de-overloaded** — one bracket, one meaning: **`(a,b,c)`** vector,
+  **`[a,b,c]`** list (+ subscript), **`<a,b,c>`** choice set, **`a..b`** range,
+  **`{…}`** block/closure. Vec literals moved `[0 0 1]` → `(0, 0, 1)`; choice
+  domains `[3,4,6]` → `<3,4,6>`; `emit` now takes a `[…]` list; `@` ranges use
+  `..`; the `choice<T>` generic is dropped (element type inferred from the set).
 
 ---
 
@@ -294,7 +299,7 @@ needed — would be its own primitive, not a frozen view.
 ### Expression form
 
 ```aitna
-sphere 2 |> move 0 0 1
+sphere 2 |> move (0, 0, 1)
 sphere 2 ∪ cube 1
 outer ∖ inner
 ```
@@ -303,11 +308,11 @@ outer ∖ inner
 
 ```aitna
 chair = shape {
-  let  cutout = box [0.2 0.2 0] [1.8 1.8 0.2]   -- local value (template / operand), not emitted
-  part seat   = box [0 0 0] [2 2 0.2] ∖ cutout  -- graph node (identity, optimizable, emitted)
-  part back   = box [0 1.8 0.2] [2 2 2.2]
-  anchor seat_center = point [1 1 0.2]
-  surface cushion    = planar on seat normal:[0 0 1]
+  let  cutout = box (0.2, 0.2, 0) (1.8, 1.8, 0.2)   -- local value (template / operand), not emitted
+  part seat   = box (0, 0, 0) (2, 2, 0.2) ∖ cutout  -- graph node (identity, optimizable, emitted)
+  part back   = box (0, 1.8, 0.2) (2, 2, 2.2)
+  anchor seat_center = point (1, 1, 0.2)
+  surface cushion    = planar on seat normal:(0, 0, 1)
 }
 ```
 
@@ -321,7 +326,7 @@ chair = shape {
 
 **Parts emit by default.** You do *not* list them — every `part` is in the output.
 `emit` is an **optional override** only when you need to regroup, reorder, or
-exclude: `emit { back, seat }` (reorder) or `emit (seat ∖ back)` (collapse to one
+exclude: `emit [back, seat]` (reorder) or `emit (seat ∖ back)` (collapse to one
 fused solid instead of a group). Omit `emit` and you get the group of all parts,
 in declaration order. (Scaffolding never needs excluding — it's a `let`, so it was
 never a node.)
@@ -420,7 +425,7 @@ is a **type error** — write `let x: Group = group [a, b]` for a bundle, or
 
 Parameter types (typed unknowns that define the candidate family) are unchanged
 from v2.2: `count`, `index`, `angle` (radians, `0.0..tau`), `distance`, `scale`,
-`ratio`, `length`, `bool`, `choice<T>`. These constrain the search space; they
+`ratio`, `length`, `bool`, `choice`. These constrain the search space; they
 are program definition, not optimizer settings.
 
 ---
@@ -432,7 +437,7 @@ are program definition, not optimizer settings.
 ```aitna
 sphere radius
 cube size                 -- scalar => uniform cube
-cube [x y z]              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
+cube (x, y, z)              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
 cyl radius height
 cone r_base height            -- apex cone
 cone r_base r_top height      -- truncated cone == a frustum (r_top default 0)
@@ -469,7 +474,7 @@ fan-shapes) and the natural **loft profiles** and **attachment handles**:
 disc radius                   -- filled circle
 quad w h                      -- rectangle   (square s == quad s s)
 ngon sides radius             -- regular polygon
-polygon [p0 p1 p2 …]          -- arbitrary planar polygon (give normal: if non-coplanar)
+polygon [p0, p1, p2, …]          -- arbitrary planar polygon (give normal: if non-coplanar)
 plane w h                     -- semantic alias of quad (ground / billboard)
 ```
 
@@ -484,8 +489,8 @@ Curves used as sweep profiles and loft rails:
 ```aitna
 circle radius                 -- closed ring (sweep profile)
 rect w h
-polyline [p0 p1 …]
-catmull [p0 p1 …]   arc center radius a0 a1   elbow a c b fillet:r
+polyline [p0, p1, …]
+catmull [p0, p1, …]   arc center radius a0 a1   elbow a c b fillet:r
 ```
 
 ---
@@ -493,8 +498,8 @@ catmull [p0 p1 …]   arc center radius a0 a1   elbow a c b fillet:r
 ## 8. Transforms
 
 ```aitna
-move x y z
-scale x y z
+move (x, y, z)
+scale (x, y, z)
 rotx angle      roty angle      rotz angle      rotate angle x y z
 ```
 
@@ -503,7 +508,7 @@ transform of a solid (a geometric fact, total on every target) — see §13 for 
 one conformance rule a mesh backend must honor to realize it faithfully.
 
 ```aitna
-sphere 2 |> move 0 3 0 |> rotz (pi/4) |> scale 1 1 2
+sphere 2 |> move (0, 3, 0) |> rotz (pi/4) |> scale (1, 1, 2)
 ```
 
 ---
@@ -519,9 +524,9 @@ core. Only the leaf-touching ones (`loft`, detail generators) carry constraints.
 ```aitna
 radial count 12 radius 2 of { sphere 0.5 }          -- spacing DERIVED from count
 radial count 6 radius 2 start (pi/6) of { … }        -- `start` = phase offset (optional)
-grid x 4 y 3 step [2 2 0] of { cube 0.5 }
-linear count 8 offset [1 0 0] of { cyl 0.2 1 }
-map count 8 with { i -> sphere (0.2 + i*0.05) |> move i 0 0 }
+grid x 4 y 3 step (2, 2, 0) of { cube 0.5 }
+linear count 8 offset (1, 0, 0) of { cyl 0.2 1 }
+map count 8 with { i -> sphere (0.2 + i*0.05) |> move (i, 0, 0) }
 ```
 
 ### 9.2 Pose algebra (frames first-class)
@@ -530,7 +535,7 @@ A `Frame` is a geometry-free pose; it unifies with anchors (§10). `ring` emits
 poses; `place` instances an element at each; `connect` bridges two pose sets.
 
 ```
-ring    : count -> radius -> [opts at,normal,start,face_out] -> FrameSet
+ring    count radius (opts: at, normal, start, face_out) -> FrameSet
 place   : FrameSet -> (Frame -> a) -> Group a
 connect : FrameSet -> FrameSet -> (Frame -> Frame -> a) -> Group a
 strut   : profile -> (Frame -> Frame -> Solid)        -- aimed bar element
@@ -542,12 +547,12 @@ continuous skin); a half-step index offset on one ring makes it lattice bracing.
 
 ```aitna
 -- splayed gantry legs: a frustum truss between two rings
-part legs = connect (ring count 4 radius 1.25 at [0 0 0.35] start (pi/4))
-                    (ring count 4 radius 1.70 at [0 0 -1.0] start (pi/4))
+part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
+                    (ring count 4 radius 1.70 at (0, 0, -1.0) start (pi/4))
                     with strut box 0.16
 
 -- bolts around a wheel's X axle: an off-axis ring, no manual reorientation
-part bolts = place (ring count 5 radius 0.1 at [0.16 0 0.34] normal [1 0 0])
+part bolts = place (ring count 5 radius 0.1 at (0.16, 0, 0.34) normal (1, 0, 0))
                    of { cyl 0.03 0.06 }
 ```
 
@@ -560,7 +565,7 @@ mirror axis:x at 0 of { ram, rod, hose }     -- returns the reflected copies
 ### 9.4 Routed & skinned
 
 ```aitna
-sweep profile:(circle 0.06) along (catmull [p0 p1 p2])      -- neutral core
+sweep profile:(circle 0.06) along (catmull [p0, p1, p2])      -- neutral core
 sweep profile:(circle 0.055) along (elbow a c b fillet:0.1) -- hard bend, no pinch
 loft profileA profileB                                       -- skin two profiles
 ```
@@ -617,7 +622,7 @@ selector), not `evaluate`:
 ```aitna
 circle 0.5 @ 0.25          -- a Frame a quarter of the way round   (Path@ratio -> Frame)
 helix @ t                  -- t a ratio: bind to fix, or `param t` to let it be searched
-surf @ [0.5 0.5]           -- the centre of a surface              (Surface@[u v] -> Frame)
+surf @ (0.5, 0.5)           -- the centre of a surface              (Surface@(u, v) -> Frame)
 (edges plate)[2] @ 0.5     -- mid-frame of the plate's 3rd edge    (an extracted Path, then @)
 ```
 
@@ -628,8 +633,8 @@ A **single coordinate yields a spot; a range yields a same-sort sub-piece** — 
 is one operator covering both:
 
 ```aitna
-path @ [0.2 0.6]           -- a sub-Path (the curve between t=0.2 and t=0.6)
-surf @ [[0 1] [0 0.5]]     -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
+path @ 0.2..0.6              -- a sub-Path (the curve between t=0.2 and t=0.6)
+surf @ (0..1, 0..0.5)        -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
 ```
 
 #### Choosing when the lowering isn't unique
@@ -639,8 +644,8 @@ surf @ [[0 1] [0 0.5]]     -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
 
 | Non-uniqueness | Resolved by | Param type | Syntax |
 |---|---|---|---|
-| *which* of a discrete set (which edge / loop / endpoint) | discrete choice | `index` / `choice<T>` | `(edges s)[k]`, `(∂ p)[k]` |
-| *where* on a continuous family (any point / slice) | continuous coordinate | `ratio` / coord | `path @ t`, `surf @ [u v]` |
+| *which* of a discrete set (which edge / loop / endpoint) | discrete choice | `index` / `choice` | `(edges s)[k]`, `(∂ p)[k]` |
+| *where* on a continuous family (any point / slice) | continuous coordinate | `ratio` / coord | `path @ t`, `surf @ (u, v)` |
 
 So "a point anywhere on a path" is `path @ t` with `t: ratio`, **not** `∂` (which
 gives the two endpoints). A handle built this way — e.g. `(edges bracket)[k] @ t`
@@ -657,7 +662,7 @@ exposes `.front` / `.back`:
 
 ```aitna
 disc 0.5                              -- Surface{Planar, OneSided}, normal from its plane
-polygon [a b c d] normal:[0 0 1]      -- explicit normal required if a..d aren't coplanar
+polygon (a, b, c, d) normal:(0, 0, 1)      -- explicit normal required if a..d aren't coplanar
 sign = quad 1.4 0.8 |> double_sided front:facing back:reverse   -- two named sides
 ```
 
@@ -690,7 +695,7 @@ disambiguation, which is exactly the naming benefit, made non-optional.
 ```aitna
 panelize on deck rows 3 cols 3 gap 0.08 depth 0.04
 greeble on tower_face count 11 seed 3 size 0.05..0.14
-inset on panel size [0.7 0.4] depth 0.08 sunk:true
+inset on panel size (0.7, 0.4) depth 0.08 sunk:true
 ```
 
 These target a `Surface{Planar}` (a face or a standalone planar surface) and lay
@@ -712,10 +717,10 @@ mate leaves free**:
 | `Surface` (2-D) | a face | in-plane slide + spin (until bounded) |
 
 ```aitna
-anchor mount = point [0 0 0]                         -- Frame: pose snap
-anchor grip  = frame origin:[0 0 1] normal:[0 0 1] up:[0 1 0]
+anchor mount = point (0, 0, 0)                         -- Frame: pose snap
+anchor grip  = frame origin:(0, 0, 1) normal:(0, 0, 1) up:(0, 1, 0)
 anchor dock  = mate face:lid.front                   -- Surface{OneSided}: face mate
-anchor pivot = axis (segment [0 0 0] [1 0 0])        -- Path{Framed}: a 1-D handle
+anchor pivot = axis (segment (0, 0, 0) (1, 0, 0))        -- Path{Framed}: a 1-D handle
 ```
 
 A `Frame`'s fields are named the same as its constructor (accessor ↔ constructor
@@ -733,7 +738,7 @@ from a solid. Selection refines: `planar on X` checks the chosen face is actuall
 planar and yields `Surface{Planar}`.
 
 ```aitna
-surface top  = planar on plate normal:[0 0 1]   -- selected (checked Planar)
+surface top  = planar on plate normal:(0, 0, 1)   -- selected (checked Planar)
 surface trim = group [rim, lip]
 surface deck = disc 0.6                          -- standalone 2D geometry, also emittable
 ```
@@ -786,7 +791,7 @@ runtime/tooling, the same side of the line as the search procedure (§14).
 ## 11. Parameters & constraints
 
 ```aitna
-param arm_count: count in [2,3,4,5] = 3
+param arm_count: count in <2,3,4,5> = 3
 param arm_angle: angle in 0.0..1.57 = 0.52
 where arm_length > 0.4
 where panel_count * gap <= width
@@ -837,7 +842,7 @@ Two conformance rules are worth stating because they are *bugs-in-waiting* if
 left implicit (both are transpiler concerns, **not** language semantics):
 
 1. **Scale realization (mesh/Blender).** Blender modifiers (`bevel`, `boolean`)
-   operate in local, pre-scale space. The mesh backend **must apply object scale
+   operate in local, pre-scale (space., The, mesh) backend **must apply object scale
    before any modifier-based op**, or a non-uniform `scale` followed by `bevel` /
    `boolean` / `mirror` silently corrupts the result. The denotation says
    "scaled, then beveled"; the backend must realize exactly that.
@@ -871,14 +876,14 @@ left implicit (both are transpiler concerns, **not** language semantics):
 ```aitna
 solid = sphere 2 ∪ cube 1
 shell = outer ∖ inner
-joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move 0 0 0.4, k:0.2)   -- Field-gated
+joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), k:0.2)   -- Field-gated
 ```
 
 ### Structured authored object (radians, frames, group emit)
 
 ```aitna
 lamp = shape {
-  param arm_count: count in [2,3,4,5] = 3
+  param arm_count: count in <2,3,4,5> = 3
   param arm_angle: angle in 0.0..1.57 = 0.52
   param arm_length: distance in 0.3..1.5 = 0.8
   where arm_length > 0.4
@@ -888,7 +893,7 @@ lamp = shape {
   part arms  = radial count arm_count radius 0.2 of { arm }
   part shade = cone 0.25 0.4
 
-  anchor bulb  = point [0 0 arm_length]
+  anchor bulb  = point (0, 0, arm_length)
   surface metal = group [base, arms]
   surface exterior = skin shade
   -- no emit: base, arms, shade are parts, so they're the output
@@ -900,8 +905,8 @@ lamp = shape {
 ```aitna
 rig_legs = shape {
   param feet_radius: distance in 1.4..2.0 = 1.7
-  part legs = connect (ring count 4 radius 1.25 at [0 0 0.35] start (pi/4))
-                      (ring count 4 radius feet_radius at [0 0 -1.0] start (pi/4))
+  part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
+                      (ring count 4 radius feet_radius at (0, 0, -1.0) start (pi/4))
                       with strut box 0.16
 }
 ```
@@ -912,14 +917,14 @@ rig_legs = shape {
 sign_post = shape {
   part post  = cyl 0.04 1.6
   -- a 2D polygon extruded to a solid plate (dimension-raise)
-  part plate = polygon [[-0.5 0] [0.5 0] [0.5 0.3] [-0.5 0.3]] |> extrude 0.04
-                       |> move 0 0 1.5
+  part plate = polygon [(-0.5, 0), (0.5, 0), (0.5, 0.3), (-0.5, 0.3)] |> extrude 0.04
+                       |> move (0, 0, 1.5)
   -- a double-sided banner: two named sides take different materials
-  part flag  = quad 0.6 0.4 |> double_sided front:obverse back:reverse |> move 0.4 0 1.2
+  part flag  = quad 0.6 0.4 |> double_sided front:obverse back:reverse |> move (0.4, 0, 1.2)
 
   surface obverse = flag.front
   surface reverse = flag.back
-  anchor  base    = point [0 0 0]
+  anchor  base    = point (0, 0, 0)
 }
 ```
 
@@ -928,11 +933,11 @@ sign_post = shape {
 ```aitna
 robot_arm = shape {
   part base    = cyl 0.3 0.2
-  part upper   = box [-0.05 -0.05 0] [0.05 0.05 0.8] |> move 0 0 0.2
-  part fore    = box [-0.04 -0.04 0] [0.04 0.04 0.6]
+  part upper   = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
+  part fore    = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
 
-  anchor shoulder = axis (segment [0 0 0.2] [0.2 0 0.2])   -- Path{Framed}
-  anchor elbow    = axis (segment [0 0 1.0] [0.2 0 1.0])
+  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Path{Framed}
+  anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
 
   -- each hinge exposes one `angle` param: the rig animates it, the optimizer may tune its rest
   joint s = hinge axis:shoulder of upper -> angle: angle in -1.2..1.2 = 0
@@ -946,30 +951,30 @@ robot_arm = shape {
 
 ```aitna
 asteroid_rig = shape {
-  param tanks:       count    in [3,4,6]  = 4
+  param tanks:       count    in <3,4,6>  = 4
   param feet_radius: distance in 1.4..2.0 = 1.7
   param manifold_z:  distance in 1.5..2.4 = 1.72
 
   -- reusable typed helper: one tank's hard-elbow feed into the manifold
   fn ore_pipe(f: Frame, manifold_z: Distance): Path =
-    elbow from:f.origin via:[f.origin.x f.origin.y manifold_z] to:[0 0.42 manifold_z] fillet:0.1
+    elbow from:f.origin via:(f.origin.x, f.origin.y, manifold_z) to:(0, 0.42, manifold_z) fillet:0.1
 
   let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
-  let ring_t: FrameSet = ring count tanks radius 1.05 at:[0 0 1.13]
+  let ring_t: FrameSet = ring count tanks radius 1.05 at:(0, 0, 1.13)
 
-  part deck = cube [3 3 0.32] |> bevel 0.05 |> move 0 0 0.5
-  part legs = connect (ring count 4 radius 1.25  at:[0 0 0.35])
-                      (ring count 4 radius feet_radius at:[0 0 -1.0]) with strut box 0.16
+  part deck = cube (3, 3, 0.32) |> bevel 0.05 |> move (0, 0, 0.5)
+  part legs = connect (ring count 4 radius 1.25  at:(0, 0, 0.35))
+                      (ring count 4 radius feet_radius at:(0, 0, -1.0)) with strut box 0.16
   part tank_bank = place ring_t of { tank }
   part pipes     = place ring_t with { f: Frame ->
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
 
-  part tower    = cube [0.9 0.9 1.8] |> bevel 0.05 |> move 0 0.7 1.6
-  part readout  = quad 0.52 0.34 |> move 0 0.24 2.0
+  part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
+  part readout  = quad 0.52 0.34 |> move (0, 0.24, 2.0)
   surface screen = readout
 
-  let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move 0.85 0.6 1.78,
-                            quad 0.62 0.46 |> rotx 0.3   |> move 1.4 0.6 1.8 ]
+  let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move (0.85, 0.6, 1.78),
+                            quad 0.62 0.46 |> rotx 0.3   |> move (1.4, 0.6, 1.8) ]
   part wings = mirror axis:x of { wing }
   -- no emit: every `part` is output
 }
@@ -993,6 +998,18 @@ carrying a **capability row** (what lower-dim structure it exposes). Operators a
 combinators are **typed maps** over these; well-typed composition is closed — an
 order-sorted algebra (§3). DOF come only from explicit `param`s; nothing has
 hidden state (§3.8, §12).
+
+### Delimiters (one bracket, one meaning)
+
+```
+(a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move (0,0,1), at:(0,0,0.35)
+[a, b, c]   list — variable ordered collection:  group [a,b], polygon [p0,p1], emit [x,y]
+            …and postfix subscript: (edges x)[k]
+<a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
+a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
+{ … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
+( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
+```
 
 ### Sorts (by dimension) + the umbrella
 
@@ -1031,12 +1048,12 @@ group vs union →  group [a,b] : Group (bundle, no fuse)  ·  a ∪ b : Solid (
 ### Bindings, structure, scope
 
 ```
-let x[: T] = …      local value/template (private, not emitted)
+let x(:, T) = …      local value/template (private, not emitted)
 fn  f(a: T): R = …  reusable typed function
 part x = …          output graph node (identity, optimizable, emitted by default)
 param p: τ in … = … typed search unknown   ·   where …   constraint (compile-time)
 anchor · surface · joint                    attachment / material target / DOF
-emit { … }          OPTIONAL — only to reorder/exclude/collapse; else all parts emit
+emit [ … ]           OPTIONAL — only to reorder/exclude/collapse; else all parts emit
 coords: local to the enclosing shape unless `world`.   import "lib" as p → p.name
 ```
 
@@ -1050,7 +1067,7 @@ Aitna is not — these keep every line readable in isolation (§1, local reasoni
    `let drill: Path = catmull […]`, `{ f: Frame -> … }`. `sphere 2.5` needs none;
    `a @ t`, `hull g`, `∂ x` do.
 2. **Name arguments past the obvious two.** Positional only for 1–2 unambiguous
-   args (`sphere 2`, `move x y z`); named for the rest —
+   args (`sphere 2`, `move (x, y, z)`); named for the rest —
    `elbow from:a via:c to:b fillet:0.1`, never `elbow a c b 0.1`. Argument-order
    slips are the most common generation bug; named args delete the category.
 3. **`let` / `fn` / `part`, never a bare assignment** (§4) — the binding form must
