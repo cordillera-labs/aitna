@@ -83,6 +83,12 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **Role bindings + `surface` sharpened** (§4, §10) — `anchor` / `surface` / `joint`
+  folded into the binding taxonomy as *role bindings* (not a third declaration
+  system); stated the **Capital = sort / lowercase = keyword** convention. `surface`
+  reframed as the **named region-selector** of a solid (face / projection / group),
+  *not needed* for a standalone `Surface` part — dropped the redundant
+  `surface screen = readout` from the rig example.
 - **Delimiters de-overloaded** — one bracket, one meaning: **`(a,b,c)`** vector,
   **`[a,b,c]`** list (+ subscript), **`<a,b,c>`** choice set, **`a..b`** range,
   **`{…}`** block/closure. Vec literals moved `[0 0 1]` → `(0, 0, 1)`; choice
@@ -316,13 +322,29 @@ chair = shape {
 }
 ```
 
-#### Three binding forms (this is the contract a reader must never have to guess)
+#### Binding forms (this is the contract a reader must never have to guess)
+
+**Value bindings** name geometry:
 
 | Form | Is | Emitted? | Optimizer sees it? | Use for |
 |---|---|---|---|---|
 | `let x = …` | a local **value / template** | no | no (it's pure substitution) | the element of a `place`, a boolean operand, a shared sub-expression |
 | `fn f(a: T, …): R = …` | a reusable **typed function** | no | no | logic reused across parts/assets (§16) |
-| `part x = …` | a **graph node** | **yes, by default** | yes — identity, tuning, caching, lowering | anything that is a piece of the output, a `surface`/`anchor` target, or a reuse handle |
+| `part x = …` | a **graph node** | **yes, by default** | yes — identity, tuning, caching, lowering | anything that is a piece of the output, or a reuse handle |
+
+**Role bindings** name a *derived* handle, tagged by its role — they are not a
+separate declaration system, just `let`-like names whose value is a specific sort:
+
+| Form | Names | Value sort | For |
+|---|---|---|---|
+| `anchor x = …` | an attachment handle | `Frame` / `Path` / `Surface` | assembly / sockets / mating (§10) |
+| `surface x = …` | a **selected region** of a solid (or a projection / group) | `Surface` | giving a material-bindable name to a region that has none (§10) |
+| `joint x = …` | a constraint over a 1-D anchor | (exposes a DOF `param`) | hinges / slides (§10) |
+
+A naming convention removes the apparent `surface`/`Surface` collision and its
+siblings: **Capitalized = a sort/type (`Surface`, `Frame`, `Group`); lowercase =
+a keyword/constructor (`surface`, `frame`, `group`).** So `surface x = …`
+(lowercase keyword) binds a value of sort `Surface` (capital).
 
 **Parts emit by default.** You do *not* list them — every `part` is in the output.
 `emit` is an **optional override** only when you need to regroup, reorder, or
@@ -732,24 +754,29 @@ axis — always go through `f.origin` or a named axis.)
 A **`Surface`** anchor enables **surface-to-surface mating** (snap a part's face
 to a handle face, normals aligned), richer than point/frame snapping.
 
-A **`Surface`** is a single sort (§3.1) — the *same* whether authored standalone
-with a 2D primitive (`disc`, `quad`, `ngon`, `polygon`) or **extracted/selected**
-from a solid. Selection refines: `planar on X` checks the chosen face is actually
-planar and yields `Surface{Planar}`.
+The `surface` **statement** (lowercase) is *not* "mark this as a texture target."
+It exists for one job: to give a **material-bindable name to a region that does
+not already have one** — a face selected from a `Solid`, a projected side, or a
+group of regions:
 
 ```aitna
-surface top  = planar on plate normal:(0, 0, 1)   -- selected (checked Planar)
-surface trim = group [rim, lip]
-surface deck = disc 0.6                          -- standalone 2D geometry, also emittable
+surface top  = planar on plate normal:(0, 0, 1)   -- a chosen face of a Solid (normal disambiguates which)
+surface obverse = flag.front                       -- a projected side of a TwoSided surface
+surface trim = group [rim, lip]                    -- a named group of regions
 ```
 
-Surface *selection* and standalone surface *geometry* are in the language;
-material *assignment* (which palette key) stays in tooling, so the core remains
-backend-neutral. The two provenances differ only at lowering: a selected region
-paints its parent solid's faces; a standalone surface lowers to its own mesh. (For
-our pipeline, surface names map to MAT_DEFS keys, and per-material grouping drives
-the merge-by-material bake; a `TwoSided` surface lowers to two per-side material
-slots.)
+You do **not** need `surface` for a standalone `Surface` part: a `part readout =
+quad …` is already a named, material-bindable handle — bind its material by the
+part name directly. (The `surface screen = readout` you might be tempted to write
+is pure aliasing — and tellingly carries no `normal:`, because there's only one
+face to mean.) The `normal:` matters only when selecting *which* face of a
+multi-faced solid.
+
+So `surface` is the **named, planarity-checked face-selector** — the `faces` /
+`edges` extractors (§9.5) given a stable name for tooling — not a third
+declaration system. Material *assignment* (which palette key) stays in tooling;
+the language only supplies the names (part names and these surface names map to
+MAT_DEFS keys; a `TwoSided` surface lowers to two per-side material slots).
 
 ### Joints (a 1-D anchor keeps a DOF)
 
@@ -970,8 +997,7 @@ asteroid_rig = shape {
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
 
   part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
-  part readout  = quad 0.52 0.34 |> move (0, 0.24, 2.0)
-  surface screen = readout
+  part readout  = quad 0.52 0.34 |> move (0, 0.24, 2.0)   -- a Surface part; material binds by name
 
   let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move (0.85, 0.6, 1.78),
                             quad 0.62 0.46 |> rotx 0.3   |> move (1.4, 0.6, 1.8) ]
@@ -1052,7 +1078,8 @@ let name : T = …    local value/template (private, not emitted; the `: T` is o
 fn  f(a: T): R = …  reusable typed function
 part x = …          output graph node (identity, optimizable, emitted by default)
 param p: τ in … = … typed search unknown   ·   where …   constraint (compile-time)
-anchor · surface · joint                    attachment / material target / DOF
+role bindings: anchor (Frame|Path|Surface handle) · surface (named region-selector
+  of a solid) · joint (1-D anchor → DOF param).  Capital=sort, lowercase=keyword.
 emit [ … ]           OPTIONAL — only to reorder/exclude/collapse; else all parts emit
 coords: local to the enclosing shape unless `world`.   import "lib" as p → p.name
 ```
