@@ -83,6 +83,11 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **Cheatsheet is now example-driven** (§16) — every non-obvious construct carries
+  a minimal inline example (sorts↔producing primitives, each capability's gating
+  op, every operator / build / extract / combinator, `attach` per anchor dimension,
+  and role bindings as real syntax) so an agent can learn the language from the
+  cheatsheet alone rather than from prose + comments.
 - **`attach` — the assembly op** (§10) — aligns a shape's anchor frame onto a
   target anchor (rigid, `by:` default = the shape's `origin`). **Residual DOF =
   the anchor's dimension, and every freed DOF must be pinned or a declared `param`
@@ -1065,54 +1070,91 @@ a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0
 ( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
 ```
 
-### Sorts (by dimension) + the umbrella
+### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
 
 ```
-Point(0) ·  Path(1) ·  Surface(2) ·  Solid(3)        + Frame/FrameSet · Group · ∅(empty, any sort)
-Shape = a value of any geometric sort.   Subtyping = capability-subset (Solid{Field,Faces} <: Solid{Faces}).
+Solid(3)      cube (1,1,1) · cyl 0.3 1 · sphere 0.5 · superfrustum … · halfspace plane
+Surface(2)    disc 0.5 · quad 2 1 · ngon 6 0.4 · polygon [a,b,c]          (filled 2-D)
+Path(1)       circle 0.5 · rect 2 1 · catmull [p,q,r] · elbow from:a via:c to:b
+Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
+FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
 ```
 
-### Capabilities (facets on a sort)
+### Capabilities — what gates each (the op that needs/adds/drops it)
 
-| facet | on | means |
-|---|---|---|
-| `Field` | Solid | has a signed-distance field |
-| `Faces` / `Edges` | Solid (·Edges also Surface) | boundary faces/edges are extractable |
-| `Planar` | Surface, Path | lies in one plane |
-| `Closed` | Path, Surface | no free boundary (loop / shell) |
-| `OneSided`/`TwoSided` | Surface | one normal, or two named faces |
-| `Framed` | Path | carries a frame-field |
-| `Uniform` | Group | all elements identical → instanceable |
+| facet | example — needs / adds / drops |
+|---|---|
+| `Field` | `smooth(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
+| `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
+| `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
+| `Closed` | `loft`/`extrude` profiles & `fill` need it · `∂ closed = ∅` |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:.. back:..` |
+| `Framed` | `sweep … along p` / `place (along p …)` need it |
+| `Uniform` | `place`/`radial` output → `InstancedMesh` |
 
-### The operator / combinator algebra
-
-```
-booleans   a ∪ b   a ∩ b   a ∖ b        (Solid→Solid→Solid)   • smooth(a,b,k) is Field-gated
-pipe       x |> t                         (pure value→value transform)
-empty      ∅ / empty                      boundary  ∂ x (= boundary x)   eval  x @ t (= x at t)
-build ↑    extrude · thicken · revolve · loft · sweep · fill
-extract ↓  ∂ · faces · edges · section
-arrays     radial · grid · linear · map
-poses      ring → FrameSet ;  place fs of {…} ;  connect fa fb with strut … ;  mirror axis:x of {…}
-attach     attach B to:a [by:B.anchor]   -- align frames; residual DOF = dim(a), and EACH freed
-           DOF must be pinned or a declared param (no implicit DOF). Frame→rigid;
-           Path→hinge/slide of B to:a -> p:… (param required); Surface→at:(u,v) roll:θ
-surfaces   primitives disc/quad/ngon/polygon ; orient OneSided|double_sided ; detail panelize/greeble/inset
-coerce     mesh(field) · field(solid) · hull(group)
-group vs union →  group [a,b] : Group (bundle, no fuse)  ·  a ∪ b : Solid (welded)
-```
-
-### Bindings, structure, scope
+### Operators (each with a minimal example)
 
 ```
-let name : T = …    local value/template (private, not emitted; the `: T` is optional)
-fn  f(a: T): R = …  reusable typed function
-part x = …          output graph node (identity, optimizable, emitted by default)
-param p: τ in … = … typed search unknown   ·   where …   constraint (compile-time)
-role bindings: anchor (Frame|Path|Surface handle) · surface (named region-selector
-  of a solid) · joint (1-D anchor → DOF param).  Capital=sort, lowercase=keyword.
-emit [ … ]           OPTIONAL — only to reorder/exclude/collapse; else all parts emit
-coords: local to the enclosing shape unless `world`.   import "lib" as p → p.name
+∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans (Solid→Solid→Solid)
+•       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
+|>      disc 0.5 |> extrude 0.2          pure value→value pipe
+∅       empty Solid                      bottom / identity for ∪
+∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
+@       circle 1 @ 0.25 → Frame          ·  path @ 0.2..0.6 → sub-Path
+```
+
+### Build ↑ (raise dim) / extract ↓ (lower dim)
+
+```
+extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
+thicken   panel |> thicken 0.02               Surface→Solid (shell)
+revolve   profile |> revolve tau              Surface|Path{Closed}→Solid
+loft      loft profA profB                     two Closed profiles→Solid
+sweep     sweep (circle 0.05) along railPath   Path profile→Solid
+fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
+faces     faces plate → [Surface]    edges plate → [Path]    section solid plane → Surface
+```
+
+### Combinators
+
+```
+radial    radial count 6 radius 2 of { bolt }
+grid      grid x 4 y 3 step (2,2,0) of { tile }
+linear    linear count 8 offset (1,0,0) of { rung }
+ring      ring count 6 radius 2 at:(0,0,1)              → FrameSet
+place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
+connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
+mirror    mirror axis:x of { wing }                    (reflected copies)
+detail    panelize on face rows 3 cols 3 gap 0.08  ·  greeble on face count 9  ·  inset on face size (.7,.4)
+coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
+group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
+```
+
+### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
+
+```
+attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
+  Frame   attach panel to:wall.mount                              0 DOF — rigid
+  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — param REQUIRED
+          slide of car  to:rail       -> s:     ratio in 0..1   = 0
+  Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
+```
+
+### Bindings, roles & scope (with examples)
+
+```
+let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
+fn      fn cap(r: Distance): Surface = disc r     reusable typed function
+part    part body = cube (1,1,1)                  output node (identity; emitted by default)
+param   param n: count in <3,4,6> = 4             searchable unknown      where  n*gap <= width
+anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
+surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
+joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6
+emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
+scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
+import  import "lib/parts" as p      →     place fs of { p.tank }
+naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
 
 ### Conventions — agent-generated code follows all of these
