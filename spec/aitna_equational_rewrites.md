@@ -193,6 +193,41 @@ meaning "the sphere surface" and gets `∅`. A static lint catches that intent b
 for free, **before** a wasted Blender render — the expensive step. Diagnostics are
 tooling (this side of the program/search line), not language semantics.
 
+### 5.1 Improvement & style suggestions (structure-improving rewrites)
+
+The catalog above flags *degeneracies* (warn). A second, softer use of the same
+machinery flags *missed structure* — a valid expression that an equivalent,
+more-structured form would express better. These are the **improve** and **style**
+tiers (full severity model in `aitna_operational_semantics.md` §8: error > warn >
+improve > style). Each is a structure-improving rewrite tagged with a **tier** and
+a **phase** (static = reads the source AST; post-opt = needs optimizer geometry),
+and crucially it carries the **exact replacement code**, so the suggestion tells
+the agent what to write:
+
+| code | author wrote (LHS) | suggest (RHS) | tier | phase |
+|---|---|---|---|---|
+| `W-CONST` | `param x: T in v..v` (single value) | `let x = v` | warn | static |
+| `I-ARRAY` | ≥3 parts = element ∘ distinct transforms | `radial`/`linear`/`grid`/`place … of {element}` | improve | static |
+| `I-MIRROR` | two parts related by one-axis reflection | `mirror axis:_ of {element}` | improve | static |
+| `I-LET` | a sub-expression authored 2+ times verbatim | `let s = …` then reuse `s` | improve | static |
+| `I-COUPLE` | parallel joints, separate independent DOF | one driver `param`; `-> dof = driver` | improve | static |
+| `I-UNIFORM` | `map count n with {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
+| `I-DOUBLE-SIDED` | standalone `Surface{OneSided}` part | `… |> double_sided front:_ back:_` | improve | static |
+| `I-PLANAR-CSG` | `cyl o h ∖ cyl i h` (a flat ring as a thin solid) | `extrude (annulus i o) h` *(when planar CSG lands)* | improve | static |
+| `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-opt |
+| `I-HULL` | a group only ever used as one outer blob | `hull (group […])` | improve | post-opt |
+| `S-BEVEL` | a hard-cornered `cube`/`box`/`prism` part | `… |> bevel <r>` (DESIGN.md chamfer) | style | static |
+
+The discriminators that keep these suggestions (not warnings): they fire only on a
+**strong, specific** structural signal, each **disappears once applied** (an
+applied rewrite no longer matches its own LHS), and **style is opt-in per rule**
+(`--style=bevel`). Many flagged forms are legitimately intentional — separate
+named parts, an asymmetric pair, a deliberately hard edge — which is exactly why
+they sit below *warn*. `I-PLANAR-CSG` ships when planar surface CSG does (it is in
+the planning section of the language brief). `I-SWEEP`/`I-HULL` are **post-opt**:
+they need realized geometry, so they emit after the optimizer, while everything
+else emits in the fast static phase first (so the agent can fix-and-bail early).
+
 ---
 
 ## 6. Engineering the rewriter

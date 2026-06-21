@@ -1,8 +1,12 @@
 """Aitna checker CLI:
-    python -m aitna.cli FILE [FILE…] [--library] [--json] [--no-improve]
+    python -m aitna.cli FILE [FILE…] [--library] [--json] [--no-improve] [--style=RULES]
 
---no-improve suppresses I-* improvement suggestions (sometimes more noise than
-they're worth). Errors and lints are always shown.
+Severity tiers: error > warn > improve > style.
+- errors block; a file with zero errors is VALID.
+- warnings and improvements are ON by default.
+- --no-improve  suppresses I-* improvement suggestions.
+- --style=RULES turns ON opt-in S-* style rules (comma-separated, or `all`),
+  e.g. --style=bevel  or  --style=all. Style is OFF unless requested.
 """
 import sys
 import json
@@ -14,16 +18,22 @@ def main(argv=None):
     library = "--library" in argv
     as_json = "--json" in argv
     improve = "--no-improve" not in argv
+    styles = set()
+    for a in argv:
+        if a.startswith("--style=") or a.startswith("--styles="):
+            styles |= {s.strip().lower() for s in a.split("=", 1)[1].split(",") if s.strip()}
     files = [a for a in argv if not a.startswith("--")]
     if not files:
-        print("usage: python -m aitna.cli FILE [FILE…] [--library] [--json] [--no-improve]")
+        print("usage: python -m aitna.cli FILE [FILE…] [--library] [--json] "
+              "[--no-improve] [--style=bevel,…|all]")
         return 2
-    results = [check_file(f, library=library, improvements=improve) for f in files]
+    results = [check_file(f, library=library, improvements=improve, styles=styles) for f in files]
     if as_json:
         out = [{"file": r.name, "valid": r.valid,
                 "errors": [str(d) for d in r.errors],
-                "lints": [str(d) for d in r.lints],
+                "warnings": [str(d) for d in r.lints],
                 "improvements": [str(d) for d in r.improvements],
+                "styles": [str(d) for d in r.styles],
                 "shapes": r.shapes} for r in results]
         print(json.dumps(out, indent=2))
     else:

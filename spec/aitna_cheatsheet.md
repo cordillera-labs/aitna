@@ -248,7 +248,11 @@ service_arm = shape {
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 
-Diagnostics have three tiers: **error** (blocks; fix it), **lint** `W-RANGE`
-(probably wrong, but valid), and **improve** `I-*` (a *suggestion* of an op you
-might want — e.g. `I-COUPLE`: several parallel joints could be coupled to one
-driver, §coupled-DOF). Improvements never block and are off with `--no-improve`.
+Diagnostics have **four tiers**: **error** (blocks; fix it) › **warn** `W-*`
+(legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param) ›
+**improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
+parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
+`I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`) › **style**
+`S-*` (taste; e.g. `S-BEVEL` chamfer hard corners). warn+improve are on by
+default and never block; improvements off with `--no-improve`; style is **opt-in
+per rule** (`--style=bevel`). Each suggestion carries the exact rewrite to apply.

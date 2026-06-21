@@ -280,10 +280,42 @@ thing = shape { param r: ratio in 0.0..1.5 = 0.5   part p = cube 1 }
 LINT["scale <= 0"] = ("W-RANGE", """
 thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
 """)
+LINT["single-value param (W-CONST)"] = ("W-CONST", """
+thing = shape { param x: distance in 0.5..0.5 = 0.5   part p = cube 1 }
+""")
+
+# ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
+STYLE = {}
+STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
+thing = shape { part deck = cube (3,3,0.3)   part col = box (-0.1,-0.1,0)(0.1,0.1,1) }
+""")
 
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+IMPROVE["repeated parts suggest a combinator"] = ("I-ARRAY", """
+thing = shape {
+  part b1 = cyl 0.03 0.1 |> move (0.2,0,0)
+  part b2 = cyl 0.03 0.1 |> move (0.4,0,0)
+  part b3 = cyl 0.03 0.1 |> move (0.6,0,0)
+}
+""")
+IMPROVE["mirror pair suggests mirror"] = ("I-MIRROR", """
+thing = shape {
+  part wl = box (-0.1,-0.1,0) (0.1,0.1,1) |> move (-0.5,0,0)
+  part wr = box (-0.1,-0.1,0) (0.1,0.1,1) |> move ( 0.5,0,0)
+}
+""")
+IMPROVE["duplicate subexpr suggests let"] = ("I-LET", """
+thing = shape {
+  part a = cyl 0.32 0.95 |> bevel 0.04 |> move (1,0,0)
+  part c = cyl 0.32 0.95 |> bevel 0.04 |> move (2,0,0)
+}
+""")
+IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
+thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
+""")
+
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
 bot = shape {
   part studs = map count 6 with { i -> cyl 0.05 0.1 }
@@ -304,9 +336,9 @@ gripper = shape {
 }
 """)
 
-# already-coupled gripper must NOT re-suggest; differing-domain joints must NOT.
+# a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
-NO_IMPROVE["already coupled"] = """
+NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0.0..1.0 = 0
   part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
@@ -316,17 +348,17 @@ g = shape {
   joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
   joint jr = slide of fr to:rr -> s = grip
 }
-"""
-NO_IMPROVE["different domains (shoulder vs elbow)"] = """
+""")
+NO_IMPROVE["different domains → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
-  part u = box (-0.05,-0.05,0) (0.05,0.05,0.8)
-  part f = box (-0.05,-0.05,0) (0.05,0.05,0.8)
+  part u = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0.3,0,0)
+  part f = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0.6,0,0)
   anchor sh = axis (segment (0,0,0.2) (0.2,0,0.2))
   anchor el = axis (segment (0,0,1.0) (0.2,0,1.0))
   joint s = hinge of u to:sh -> angle: angle in -1.0..1.2 = 0
   joint e = hinge of f to:el -> angle: angle in  0.0..2.4 = 0.5
 }
-"""
+""")
 
 
 def main():
@@ -365,13 +397,22 @@ def main():
         else:
             nfail += 1
             fails.append(("IMPROVE " + name + f" (want valid + {code} + suppressible)", r.report()))
-    for name, src in NO_IMPROVE.items():
+    for name, (code, src) in NO_IMPROVE.items():
         r = check_text(src, name)
-        if not r.improvements:
+        if code not in {d.code for d in r.improvements}:
             npass += 1
         else:
             nfail += 1
-            fails.append(("NO_IMPROVE " + name + " (want no suggestion)", r.report()))
+            fails.append(("NO_IMPROVE " + name + f" (must NOT raise {code})", r.report()))
+    for name, (rule, code, src) in STYLE.items():
+        on = check_text(src, name, styles={rule})
+        off = check_text(src, name)
+        if on.valid and code in {d.code for d in on.styles} \
+                and code not in {d.code for d in off.styles}:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("STYLE " + name + f" (want opt-in {code})", on.report()))
     print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
     for label, rep in fails:
         print(f"\n--- FAIL: {label} ---\n{rep}")

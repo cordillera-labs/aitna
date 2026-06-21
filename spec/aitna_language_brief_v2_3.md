@@ -20,6 +20,19 @@ early.
 
 ### Post-v2.3 (implemented in the reference checker)
 
+- **Four-tier diagnostics + more suggestions** (op-sem §8; rewrites §5.1) — added a
+  **style** tier (`S-*`, off by default, **opt-in per rule** `--style=bevel,…`)
+  below improve, for art-direction nudges (`S-BEVEL` = chamfer hard-cornered
+  solids, DESIGN.md). New static improvements `I-ARRAY` (repeated parts → a
+  combinator), `I-MIRROR` (a reflected pair → `mirror`), `I-LET` (duplicated
+  sub-expression → bind a `let`), `I-DOUBLE-SIDED` (standalone one-sided flat). New
+  warning `W-CONST` (a single-value `param` → use a `let`). Suggestions derive from
+  the rewrite catalog (each carries the exact replacement code) and emit in two
+  phases: cheap **static** checks first (so the agent can fix-and-bail before the
+  optimizer), heavier **post-optimizer** ones (`I-SWEEP`, `I-HULL`, geometric
+  `I-PLANAR-CSG`) after. Implemented + tested (`aitna/`); post-opt ones defined,
+  not implemented in the static checker.
+
 - **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
   Uniform `place`/`radial`/`ring` ⇒ **one shared DOF** (automatic, instanced);
   `map count n with { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
@@ -932,6 +945,10 @@ op, not folded into the boolean overload.
 > rejects surface operands with `E-SORT`; for a flat ring use the thin-solid
 > idiom (`cyl outer h ∖ cyl inner h`) until this lands. The same applies to
 > `annulus` and curved surface trimming.
+>
+> Ships with an **`I-PLANAR-CSG`** improvement (rewrites companion §5.1): when an
+> author writes the thin-solid ring idiom, suggest the profile form
+> (`extrude (annulus i o) h`). Specified now; emitted once planar CSG is implemented.
 
 Orientation-dependent ops require a `OneSided` operand, so on a `TwoSided` surface
 you must project a side first (`extrude sign.front 0.05`) — the type **forces** the

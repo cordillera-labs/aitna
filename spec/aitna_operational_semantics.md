@@ -236,26 +236,54 @@ E-CONSTR     where not boolean / let cycle / param defined by let /
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
-I-COUPLE     several joints drive structurally-parallel geometry with separate DOF
-             params — they MIGHT want coupling to one driver (§10); suggestion only
+W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
+I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/place
+I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
+I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
+I-COUPLE     parallel joints with separate DOF params — couple to one driver (§10)
+I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinator
+I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
+I-SWEEP      a chain of segments that is a `sweep` along a path   [post-optimizer]
+I-HULL       a group only used as one blob that is a `hull`        [post-optimizer]
+S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
 ```
 
-**Three severity tiers** (wrong > probably-wrong > an-op-you-may-not-know):
+**Four severity tiers** (wrong > probably-wrong > an-op-you-may-not-know > taste):
 
 - **error** — the `E-*` set above. Blocks; a program with zero errors is **valid**.
-- **lint** (`W-RANGE`; `E-TARGET` outside a library) — probably wrong, but legal.
+- **warn** (`W-*`; `E-TARGET` outside a library) — legal, but usually a mistake.
 - **improve** (`I-*`) — a *suggestion*: a valid program could use an operation the
-  author may not have known about. Many flagged cases are perfectly fine as-is, so
-  this is never a warning. Improvements are **suppressible** (`--no-improve` /
-  `improvements=False`) and never affect validity.
+  author may not know about. Many flagged cases are perfectly fine as-is, so it is
+  never a warning. Suppressible as a group (`--no-improve`).
+- **style** (`S-*`) — taste/house-style. **Off by default; opt-in per rule**
+  (`--style=bevel,…` or `--style=all`). Lets the art-direction rules (DESIGN.md
+  chamfers) live in the same machinery without crying wolf.
 
-Improvement detectors are intentionally conservative (suggest only on a strong,
-specific signal). The first: **`I-COUPLE`** — a shape with ≥ 2 joints of the same
-kind whose driven parts share a structural signature (same construction modulo
-numbers/vectors — e.g. a mirrored pair) and whose **independent** DOF params have
-the same kind + domain. It fires only while they are independent (it disappears
-once coupled) and never when domains differ (a deliberate asymmetry like
-shoulder-vs-elbow is left alone).
+warn and improve are on by default; style is off. None of warn/improve/style
+affect validity. Improvement detectors are conservative — they fire only on a
+strong, specific signal, carry the *exact* rewrite, and disappear once applied
+(`I-COUPLE` only while joints are independent; `I-UNIFORM` only while the index is
+unused; never when a deliberate asymmetry like shoulder-vs-elbow differs in domain).
+
+### 8.1 Two-phase emission (fast static checks before the heavy optimizer)
+
+Diagnostics are emitted in two phases so the agent gets a fast feedback loop and
+can abort a compile early to fix cheap problems:
+
+- **Phase A — static** (this checker, no geometry/optimizer): parse, type/cap, DOF,
+  constraint, kind-domain, and the *cheap structural* suggestions that read only the
+  source AST (`I-ARRAY`/`I-MIRROR`/`I-LET`/`I-COUPLE`/`I-UNIFORM`/`I-DOUBLE-SIDED`,
+  `W-*`, `S-BEVEL`). Emit these **first**.
+- **Phase B — post-optimizer** (tooling; optimizer output available): suggestions
+  that need realized geometry — `I-SWEEP` (a chain of segments is really a sweep),
+  `I-HULL` (a group is really a convex hull), and geometric `I-PLANAR-CSG`. The
+  reference checker **defines** these codes but does not implement Phase B (it has
+  no optimizer); they run where the optimizer does.
+
+Improvement detectors derive from the rewrite catalog
+(`aitna_equational_rewrites.md` §5.1): each is a structure-improving rewrite
+tagged with a tier and a phase, so the suggestion can quote the exact replacement
+code the author should write.
 
 Param kinds (§6 of the brief) are distinct numeric types. The checker types each
 `param`/kind-annotated binding at its kind sort (`Angle`, `Distance`, `Length`,

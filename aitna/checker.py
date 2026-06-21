@@ -31,10 +31,13 @@ class Diagnostic:
 
     @property
     def severity(self) -> str:
-        # three tiers: error (wrong) > lint (probably wrong) > improve (an op you
-        # may not know about — never blocks, suppressible)
+        # four tiers: error (wrong) > lint/warn (probably wrong) > improve (an op
+        # you may not know about) > style (taste; opt-in). error/warn/improve are
+        # on by default; style is off unless its rule is enabled.
         if self.code in HARD:
             return "error"
+        if self.code.startswith("S-"):
+            return "style"
         if self.code.startswith("I-"):
             return "improve"
         return "lint"
@@ -67,6 +70,10 @@ class CheckResult:
         return [d for d in self.diagnostics if d.severity == "improve"]
 
     @property
+    def styles(self) -> List[Diagnostic]:
+        return [d for d in self.diagnostics if d.severity == "style"]
+
+    @property
     def valid(self) -> bool:
         return self.parsed and not self.errors
 
@@ -97,10 +104,12 @@ TAU = 2.0 * _math.pi
 
 
 class Checker:
-    def __init__(self, name: str, library: bool = False, improvements: bool = True):
+    def __init__(self, name: str, library: bool = False, improvements: bool = True,
+                 styles=None):
         self.name = name
         self.library = library
         self.improvements = improvements   # surface I-* suggestions?
+        self.styles_on = set(styles or ())  # enabled S-* style rules (opt-in, per rule; "all")
         self.diags: List[Diagnostic] = []
         # scope stack: list of dicts name -> (form, Type)
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
@@ -111,6 +120,10 @@ class Checker:
     def err(self, code, msg, node):
         if code.startswith("I-") and not self.improvements:
             return                          # improvements suppressed
+        if code.startswith("S-"):           # style rules are opt-in, per rule
+            rule = code[2:].lower()
+            if "all" not in self.styles_on and rule not in self.styles_on:
+                return
         ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
         self.diags.append(Diagnostic(code, msg, ln, cl))
 
@@ -248,7 +261,172 @@ class Checker:
             self.check_member(st)
         self.check_let_cycles(sd)
         self.suggest_couplings(sd)
+        self.suggest_structure(sd)
         self.pop()
+
+    def suggest_structure(self, sd: A.ShapeDef):
+        """Static (pre-optimizer) structure-improving suggestions, derived from the
+        rewrite catalog: repeated parts -> a combinator (I-ARRAY), a mirror pair ->
+        `mirror` (I-MIRROR), a duplicated sub-expression -> a `let` (I-LET), a
+        standalone one-sided flat -> maybe `double_sided` (I-DOUBLE-SIDED), and the
+        opt-in chamfer style (S-BEVEL)."""
+        parts = [st for st in sd.body if isinstance(st, A.PartStmt)]
+
+        # --- I-ARRAY / I-MIRROR: the SAME element repeated at different placements
+        # (match the exact element with its outer `move` stripped, so genuinely-
+        # repeated geometry is caught but merely-similar parts are not) ---
+        groups: Dict[str, list] = {}
+        for st in parts:
+            groups.setdefault(self._exact_sig(self._strip_move(st.expr)), []).append(st)
+        for members in groups.values():
+            names = ", ".join(m.name for m in members)
+            if len(members) == 2:
+                v0, v1 = self._outer_move(members[0].expr), self._outer_move(members[1].expr)
+                if v0 and v1 and self._is_mirror(v0, v1):
+                    self.err("I-MIRROR",
+                             f"parts {names} are a mirror-symmetric pair — you can write one "
+                             f"and reflect it: `mirror axis:x of {{ … }}` (§9.3). "
+                             f"(Independent is fine; --no-improve to silence.)", members[1])
+            elif len(members) >= 3:
+                self.err("I-ARRAY",
+                         f"parts {names} are structurally identical modulo a transform — "
+                         f"a combinator is more concise and composable: "
+                         f"`radial`/`linear`/`grid`/`place` (§9.1). "
+                         f"(Separate named parts are fine; --no-improve to silence.)", members[0])
+
+        # --- I-DOUBLE-SIDED / S-BEVEL: per-part ---
+        for st in parts:
+            b = self.lookup(st.name)
+            ty = b[1] if b else ANY
+            # a standalone one-sided flat ships back-face-culled; the back may or may
+            # not be seen (a scene question we can't decide) -> suggestion, not warning.
+            if ty.sort == SURFACE and ty.has(ONESIDED) and not ty.has(TWOSIDED):
+                self.err("I-DOUBLE-SIDED",
+                         f"part '{st.name}' is a standalone one-sided flat — it is invisible "
+                         f"from behind (back-face culled). If both faces may be seen, make it "
+                         f"`double_sided front:.. back:..` (§9.5). (One-sided decals are fine.)",
+                         st)
+            # style: chamfer hard-cornered primitives (DESIGN.md), opt-in
+            if self._has_head(st.expr, ("cube", "box", "prism")) and \
+                    not self._has_head(st.expr, ("bevel",)):
+                self.err("S-BEVEL",
+                         f"part '{st.name}' is a hard-cornered solid with no chamfer — the art "
+                         f"direction favours bevelled edges: `… |> bevel <r>` (DESIGN.md).", st)
+
+        # --- I-LET: a non-trivial sub-expression authored verbatim 2+ times ---
+        counts: Dict[str, list] = {}
+        for st in sd.body:
+            ex = getattr(st, "expr", None)
+            if ex is not None:
+                self._collect_dups(ex, counts)
+        reported = []
+        for sig, nodes in sorted(counts.items(), key=lambda kv: -len(kv[0])):
+            if len(nodes) >= 2 and len(sig) >= 16 and not any(sig in r for r in reported):
+                reported.append(sig)
+                self.err("I-LET",
+                         f"the same sub-expression is authored {len(nodes)}× — bind it once "
+                         f"(`let x = …`) and reuse it: shared definition, anti-drift, and the "
+                         f"optimizer tunes it as one (§3.8). (--no-improve to silence.)", nodes[1])
+
+    def _is_mirror(self, a, b) -> bool:
+        if len(a) != len(b):
+            return False
+        flips = [i for i in range(len(a)) if abs(a[i] + b[i]) < 1e-9 and abs(a[i]) > 1e-9]
+        same = all(abs(a[i] - b[i]) < 1e-9 for i in range(len(a)) if i not in flips)
+        return len(flips) == 1 and same
+
+    def _outer_move(self, n):
+        if isinstance(n, A.Pipe):
+            r = n.right
+            if isinstance(r, A.Call) and r.head == "move" and r.pos:
+                v = self._const_vec(r.pos[0])
+                if v is not None:
+                    return v
+            return self._outer_move(n.left)
+        return None
+
+    def _strip_move(self, n):
+        # drop the outermost placement `|> move (…)` so two parts that are the same
+        # element at different positions share an element signature
+        if isinstance(n, A.Pipe) and isinstance(n.right, A.Call) and n.right.head == "move":
+            return n.left
+        return n
+
+    def _const_vec(self, n):
+        if isinstance(n, A.VecLit):
+            vals = [self._const(x) for x in n.items]
+            if all(v is not None for v in vals):
+                return tuple(vals)
+        return None
+
+    def _has_head(self, n, heads) -> bool:
+        found = [False]
+
+        def walk(x):
+            if isinstance(x, A.Call) and x.head in heads:
+                found[0] = True
+            if isinstance(x, A.Pipe) and isinstance(x.right, A.Call) and x.right.head in heads:
+                found[0] = True
+            for f in getattr(x, "__dataclass_fields__", {}):
+                v = getattr(x, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for y in v:
+                        if isinstance(y, A.Node):
+                            walk(y)
+                elif isinstance(v, dict):
+                    for y in v.values():
+                        if isinstance(y, A.Node):
+                            walk(y)
+        if n is not None:
+            walk(n)
+        return found[0]
+
+    def _exact_sig(self, n) -> str:
+        if n is None:
+            return "0"
+        if isinstance(n, A.Num):
+            return repr(n.val)
+        if isinstance(n, A.Name):
+            return n.id
+        if isinstance(n, A.VecLit):
+            return "(" + ",".join(self._exact_sig(x) for x in n.items) + ")"
+        if isinstance(n, A.ListLit):
+            return "[" + ",".join(self._exact_sig(x) for x in n.items) + "]"
+        if isinstance(n, A.Call):
+            named = ",".join(f"{k}:{self._exact_sig(v)}" for k, v in sorted(n.named.items()))
+            return n.head + "(" + ",".join(self._exact_sig(p) for p in n.pos) + "|" + named + ")"
+        if isinstance(n, A.Pipe):
+            return self._exact_sig(n.left) + "|>" + self._exact_sig(n.right)
+        if isinstance(n, A.Bin):
+            return "(" + self._exact_sig(n.left) + n.op + self._exact_sig(n.right) + ")"
+        if isinstance(n, A.Unary):
+            return n.op + self._exact_sig(n.operand)
+        if isinstance(n, A.FieldAcc):
+            return self._exact_sig(n.base) + "." + n.name
+        if isinstance(n, A.Subscript):
+            return self._exact_sig(n.base) + "[" + self._exact_sig(n.index) + "]"
+        if isinstance(n, A.At):
+            return self._exact_sig(n.base) + "@" + self._exact_sig(n.coord)
+        return type(n).__name__
+
+    def _collect_dups(self, n, counts):
+        # consider only "substantial" nodes (a pipe, or a call with nested structure)
+        if isinstance(n, (A.Pipe,)) or (isinstance(n, A.Call) and n.pos):
+            counts.setdefault(self._exact_sig(n), []).append(n)
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                self._collect_dups(v, counts)
+            elif isinstance(v, list):
+                for y in v:
+                    if isinstance(y, A.Node):
+                        self._collect_dups(y, counts)
+            elif isinstance(v, dict):
+                for y in v.values():
+                    if isinstance(y, A.Node):
+                        self._collect_dups(y, counts)
 
     # ---- improvements (I-*): suggest ops the author may not know about ----
     def suggest_couplings(self, sd: A.ShapeDef):
@@ -369,6 +547,18 @@ class Checker:
                      f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi (range) (§16)", st)
         self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
         self.check_param_domain(st)
+        # a param pinned to a single value is not a search variable — at compile
+        # time this usually signals a mistake (use a `let`); warn.
+        if isinstance(st.domain, A.Range):
+            lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
+            if lo is not None and hi is not None and abs(lo - hi) < 1e-12:
+                self.err("W-CONST",
+                         f"param '{st.name}' has a single-value domain {lo}..{hi} — it cannot "
+                         f"vary; use a `let` for a derived/constant value (§11)", st)
+        elif isinstance(st.domain, A.ChoiceSet) and len(st.domain.items) == 1:
+            self.err("W-CONST",
+                     f"param '{st.name}' has a one-element choice set — it cannot vary; "
+                     f"use a `let` (§11)", st)
 
     # math domain (hard) + natural band (lint) per kind; default within domain.
     def check_param_domain(self, st: A.ParamStmt):
@@ -1097,7 +1287,7 @@ class Checker:
 
 
 def check_text(src: str, name: str = "<src>", library: bool = False,
-               improvements: bool = True) -> CheckResult:
+               improvements: bool = True, styles=None) -> CheckResult:
     try:
         stmts = parse(src)
     except (ParseError, LexError) as ex:
@@ -1106,10 +1296,11 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
         r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
                                         getattr(ex, "line", 0), getattr(ex, "col", 0)))
         return r
-    return Checker(name, library, improvements).run(stmts)
+    return Checker(name, library, improvements, styles).run(stmts)
 
 
-def check_file(path: str, library: bool = False, improvements: bool = True) -> CheckResult:
+def check_file(path: str, library: bool = False, improvements: bool = True,
+               styles=None) -> CheckResult:
     with open(path) as f:
         src = f.read()
-    return check_text(src, name=path, library=library, improvements=improvements)
+    return check_text(src, name=path, library=library, improvements=improvements, styles=styles)
