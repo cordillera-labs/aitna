@@ -83,6 +83,12 @@ early.
   namespaced. **`group` vs `union`** signature note (§6). `param`/`where` stated as
   **compile-time** checks (§11). §16 is now an **Agent cheatsheet** (compact algebra
   + sorts/facets + operator/combinator map + bindings) before the conventions.
+- **`attach` — the assembly op** (§10) — aligns a shape's anchor frame onto a
+  target anchor (rigid, `by:` default = the shape's `origin`). **Residual DOF =
+  the anchor's dimension, and every freed DOF must be pinned or a declared `param`
+  — an unaccounted DOF is a compile error** (no implicit params, §3.8). `hinge` /
+  `slide` are `attach` over a `Path` anchor whose one DOF param is *required*;
+  Frame anchor → rigid; Surface anchor → pin `at:(u,v) roll:θ` or declare params.
 - **Role bindings + `surface` sharpened** (§4, §10) — `anchor` / `surface` / `joint`
   folded into the binding taxonomy as *role bindings* (not a third declaration
   system); stated the **Capital = sort / lowercase = keyword** convention. `surface`
@@ -684,7 +690,7 @@ exposes `.front` / `.back`:
 
 ```aitna
 disc 0.5                              -- Surface{Planar, OneSided}, normal from its plane
-polygon (a, b, c, d) normal:(0, 0, 1)      -- explicit normal required if a..d aren't coplanar
+polygon [a, b, c, d] normal:(0, 0, 1)      -- explicit normal required if a..d aren't coplanar
 sign = quad 1.4 0.8 |> double_sided front:facing back:reverse   -- two named sides
 ```
 
@@ -778,28 +784,50 @@ declaration system. Material *assignment* (which palette key) stays in tooling;
 the language only supplies the names (part names and these surface names map to
 MAT_DEFS keys; a `TwoSided` surface lowers to two per-side material slots).
 
-### Joints (a 1-D anchor keeps a DOF)
+### Attaching to anchors
 
-Because a `Path` mate leaves a degree of freedom, the two joint constructors that
-consume one **expose that freed DOF as an ordinary typed `param`** — which is what
-makes articulated assets riggable:
+`attach` is the consume side: it aligns one shape's anchor frame onto a target
+anchor and includes the shape positioned there.
 
 ```aitna
-hinge axis:bracket.pivot of door  -> angle: angle in 0.0..tau = 0      -- revolute
-slide rail:belt.track   of box    -> s:     ratio in 0.0..1.0  = 0     -- prismatic
+attach upper to:shoulder                    -- B's own `origin` frame → the target anchor
+attach bolt  to:panel.hole by:bolt.tip      -- a chosen anchor of B → target
+attach lid   to:box.rim    by:lid.seam roll:(pi/2)
 ```
 
-- `hinge` (revolute) positions the part by rotating it about the axis `Path` by
-  `angle`; `slide` (prismatic) positions it along the rail `Path` by `s`.
-- The freed DOF is just a `param`, so it is **riggable** (the runtime/animation
-  drives `angle`/`s` over time) **and searchable** (the forge optimizer can tune
-  its rest value / range like any other typed unknown). The proposer can declare a
-  `Path` anchor as a *curve affordance* and let the optimizer place along it.
+Semantics (**rigid, no scale**): map B's contact frame (`by:` — default = B's
+implicit `origin` frame) onto the target frame — origins coincide, contact normals
+go antiparallel (the faces meet), `up` aligns for roll (override with `roll:` /
+`flip`). B becomes a **part** of the assembly, so it inherits the parent's frame
+automatically — parenting falls out of membership.
+
+**Residual DOF = the target anchor's dimension, and every freed DOF must be
+explicit — the language has no implicit params (§3.8).** The compiler requires
+exactly `dim(anchor)` axes to be *accounted for*; an unbound DOF is a **compile
+error**. Each axis is either **pinned** to a value or **declared as a `param`**:
+
+| target anchor | residual DOF | `attach` must… |
+|---|---|---|
+| `Frame` (0-D) | 0 | nothing — `attach B to:a` is complete (rigid weld) |
+| `Path` (1-D) | 1 | name it: use `hinge`/`slide` with a **required** `-> param` |
+| `Surface` (2-D) | 3 (2 slide + 1 spin) | pin them — `at:(u, v) roll:θ` — or declare each as a `param` |
+
+`hinge` / `slide` are simply `attach` over a `Path` anchor that **declares the one
+freed DOF as a `param`** (mandatory — a bare `Path` attach is an error):
+
+```aitna
+joint elbow = hinge of fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- revolute, 1 DOF named
+joint slot  = slide of box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- prismatic, 1 DOF named
+```
+
+The declared DOF is an ordinary `param`, so it is **riggable** (runtime drives
+`angle`/`s` over time) **and searchable** (the optimizer tunes its rest / range).
+A surface mate that should keep an in-plane DOF free declares it the same way
+(`at:(param u: …, …)`); one that's fully placed pins all three (`at:(u, v) roll:θ`).
 
 This is what lets us define Reroute's animated props cleanly — a **conveyor** is a
-`slide` of carriages along a belt `Path` (or a scrolling belt surface), an
-**articulated robot** is a chain of `hinge` joints, each contributing one `angle`
-param the rig animates.
+`slide` along a belt `Path`, an **articulated robot** is a chain of `hinge` joints,
+each contributing one named `angle` the rig animates.
 
 The **distribution** analog of `ring` runs over a curve — sample frames along a
 `Path{Framed}` and stamp an element at each (rivets along a seam, balusters along a
@@ -966,9 +994,9 @@ robot_arm = shape {
   anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Path{Framed}
   anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
 
-  -- each hinge exposes one `angle` param: the rig animates it, the optimizer may tune its rest
-  joint s = hinge axis:shoulder of upper -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge axis:elbow    of fore  -> angle: angle in  0.0..2.4 = 0.6
+  -- each hinge MUST name its one freed DOF as a param (no implicit DOF)
+  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
 
   -- no emit: base/upper/fore are parts, so they're output in declaration order
 }
@@ -1066,6 +1094,9 @@ build ↑    extrude · thicken · revolve · loft · sweep · fill
 extract ↓  ∂ · faces · edges · section
 arrays     radial · grid · linear · map
 poses      ring → FrameSet ;  place fs of {…} ;  connect fa fb with strut … ;  mirror axis:x of {…}
+attach     attach B to:a [by:B.anchor]   -- align frames; residual DOF = dim(a), and EACH freed
+           DOF must be pinned or a declared param (no implicit DOF). Frame→rigid;
+           Path→hinge/slide of B to:a -> p:… (param required); Surface→at:(u,v) roll:θ
 surfaces   primitives disc/quad/ngon/polygon ; orient OneSided|double_sided ; detail panelize/greeble/inset
 coerce     mesh(field) · field(solid) · hull(group)
 group vs union →  group [a,b] : Group (bundle, no fuse)  ·  a ∪ b : Solid (welded)
@@ -1136,7 +1167,7 @@ elsewhere?* If not, annotate or restructure.
 | Closure helpers | `of`, `with`, `along` |
 | Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
 | Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
-| Joints | `hinge`, `slide` |
+| Assembly / joints | `attach`, `by`, `to`, `roll`, `flip`, `hinge`, `slide` |
 
 ---
 
