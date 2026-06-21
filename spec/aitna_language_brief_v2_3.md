@@ -72,6 +72,12 @@ early.
 - **Equational laws are explicitly out of the language** — they are a compiler /
   search optimization, specified separately in
   `aitna_equational_rewrites.md`.
+- **Agent-authoring pass (local-reasoning goal, §1/§16)** — three binding forms
+  `let` / `fn` / `part` with a stated contract; **parts emit by default** (`emit`
+  is an optional override, not bookkeeping); one **coordinate-space rule** (local
+  unless `lift`/`world`, §4); **named-argument** convention for multi-arg ops;
+  explicit **purity / lexical-capture / order-independence** model (§12); and a new
+  **Agent-authoring conventions** section making type annotations the default idiom.
 
 ---
 
@@ -89,6 +95,15 @@ how it is realized; each names the *form* it denotes. Where a form is only
 meaningful in some representations (a smooth blend is a field operation; a named
 face is a boundary one), the **type system** makes that explicit and the compiler
 enforces it, rather than the language pretending every operation is universal.
+
+And an eighth, the one that governs the surface syntax: **an agent must be able
+to write correct Aitna with purely local reasoning.** The checkable form of this:
+*you can determine the kind, the coordinate frame, and the effect of any line
+without reading the rest of the file.* It is what generates the conventions in
+§16 — types visible at the binding, one coordinate-space rule, named arguments,
+and a pure evaluation model — and it is the bar a feature must clear: if a
+competent reader has to guess a value's sort, frame, or whether it's emitted, the
+syntax has failed even when the semantics are sound.
 
 ---
 
@@ -283,17 +298,38 @@ outer ∖ inner
 
 ```aitna
 chair = shape {
-  part seat = box [0 0 0] [2 2 0.2]
-  part back = box [0 1.8 0.2] [2 2 2.2]
+  let  cutout = box [0.2 0.2 0] [1.8 1.8 0.2]   -- local value (template / operand), not emitted
+  part seat   = box [0 0 0] [2 2 0.2] ∖ cutout  -- graph node (identity, optimizable, emitted)
+  part back   = box [0 1.8 0.2] [2 2 2.2]
   anchor seat_center = point [1 1 0.2]
-  surface cushion = planar on seat normal:[0 0 1]
-  emit { seat, back }            -- a group: parts keep identity + material
+  surface cushion    = planar on seat normal:[0 0 1]
 }
 ```
 
-`emit` takes a **group of parts** by default (identity preserved for surfaces /
-materials / instancing). `emit (a ∖ b)` — a single boolean expression — is the
-special case for when you genuinely want one fused solid.
+#### Three binding forms (this is the contract a reader must never have to guess)
+
+| Form | Is | Emitted? | Optimizer sees it? | Use for |
+|---|---|---|---|---|
+| `let x = …` | a local **value / template** | no | no (it's pure substitution) | the element of a `place`, a boolean operand, a shared sub-expression |
+| `fn f(a: T, …): R = …` | a reusable **typed function** | no | no | logic reused across parts/assets (§16) |
+| `part x = …` | a **graph node** | **yes, by default** | yes — identity, tuning, caching, lowering | anything that is a piece of the output, a `surface`/`anchor` target, or a reuse handle |
+
+**Parts emit by default.** You do *not* list them — every `part` is in the output.
+`emit` is an **optional override** only when you need to regroup, reorder, or
+exclude: `emit { back, seat }` (reorder) or `emit (seat ∖ back)` (collapse to one
+fused solid instead of a group). Omit `emit` and you get the group of all parts,
+in declaration order. (Scaffolding never needs excluding — it's a `let`, so it was
+never a node.)
+
+#### Coordinate space — one rule
+
+**Every coordinate is local to the enclosing `shape`.** A nested shape/part is
+positioned by its own transforms in the parent's frame; combinators (`ring`,
+`mirror`, `place`) act in that same local frame. To escape it, lift explicitly:
+`x |> lift` (to the asset root) or `at world:[…]` / `mirror axis:x world`.
+References carry their *source's* frame (a `(edges bracket)[k]` is in `bracket`'s
+space, §3.8). So the frame of any line is decidable locally: it's this shape's,
+unless the line says `world`/`lift`.
 
 ---
 
@@ -717,14 +753,27 @@ combinations. Program definition, not optimizer definition.
 
 ---
 
-## 12. Closures
+## 12. Closures & the evaluation model
 
 ```aitna
-{ expr }      { i -> expr }      { i j -> expr }      { a b c -> expr }
+{ expr }      { i -> expr }      { f -> expr }      { a b -> expr }
 ```
 
 Used inside combinators and higher-order constructs; explicit braces + arrow keep
-scope boundaries stable for humans and agents.
+scope boundaries stable for humans and agents. Annotate the parameter when its
+kind isn't obvious from the combinator — `{ f: Frame -> … }` (§16).
+
+**Evaluation is pure and declarative**, and you may rely on it:
+
+- **Pure** — no mutation, no side effects; a closure is a mathematical function of
+  its arguments. `with` / `of` are *pure maps* over a `FrameSet` (or index).
+- **Lexical capture** — a closure sees the enclosing scope's bindings (`mz`,
+  `ring_t`, …); that is reference, not mutation.
+- **Order-independent** — bindings form a dependency graph, not a sequence; there
+  is no "before/after." The compiler may evaluate, cache, or reorder freely.
+
+This is what lets an agent reason about any line in isolation: a value depends only
+on what it names, never on statement order or hidden state.
 
 ---
 
@@ -785,15 +834,14 @@ lamp = shape {
   where arm_length > 0.4
 
   part base  = cyl 0.3 0.1
-  part arm   = cyl 0.04 arm_length |> rotx arm_angle
+  let  arm   = cyl 0.04 arm_length |> rotx arm_angle   -- template for radial; not itself emitted
   part arms  = radial count arm_count radius 0.2 of { arm }
   part shade = cone 0.25 0.4
 
   anchor bulb  = point [0 0 arm_length]
   surface metal = group [base, arms]
   surface exterior = skin shade
-
-  emit { base, arms, shade }
+  -- no emit: base, arms, shade are parts, so they're the output
 }
 ```
 
@@ -805,7 +853,6 @@ rig_legs = shape {
   part legs = connect (ring count 4 radius 1.25 at [0 0 0.35] start (pi/4))
                       (ring count 4 radius feet_radius at [0 0 -1.0] start (pi/4))
                       with strut box 0.16
-  emit { legs }
 }
 ```
 
@@ -823,8 +870,6 @@ sign_post = shape {
   surface obverse = flag.front
   surface reverse = flag.back
   anchor  base    = point [0 0 0]
-
-  emit { post, plate, flag }
 }
 ```
 
@@ -843,13 +888,80 @@ robot_arm = shape {
   joint s = hinge axis:shoulder of upper -> angle: angle in -1.2..1.2 = 0
   joint e = hinge axis:elbow    of fore  -> angle: angle in  0.0..2.4 = 0.6
 
-  emit { base, upper, fore }
+  -- no emit: base/upper/fore are parts, so they're output in declaration order
 }
 ```
+
+### Drilling rig (the tightened conventions, end-to-end)
+
+```aitna
+asteroid_rig = shape {
+  param tanks:  count    in [3,4,6]  = 4
+  param feet_r: distance in 1.4..2.0 = 1.7
+  param mz:     distance in 1.5..2.4 = 1.72
+
+  -- reusable typed helper: one tank's hard-elbow feed into the manifold
+  fn ore_pipe(f: Frame, mz: Distance): Path =
+    elbow from:f.co via:[f.x f.y mz] to:[0 0.42 mz] fillet:0.1
+
+  let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
+  let ring_t: FrameSet = ring count tanks radius 1.05 at:[0 0 1.13]
+
+  part deck = cube [3 3 0.32] |> bevel 0.05 |> move 0 0 0.5
+  part legs = connect (ring count 4 radius 1.25  at:[0 0 0.35])
+                      (ring count 4 radius feet_r at:[0 0 -1.0]) with strut box 0.16
+  part tank_bank = place ring_t of { tank }
+  part pipes     = place ring_t with { f: Frame ->
+                     sweep (circle 0.055) along ore_pipe(f, mz) }
+
+  part tower    = cube [0.9 0.9 1.8] |> bevel 0.05 |> move 0 0.7 1.6
+  part readout  = quad 0.52 0.34 |> move 0 0.24 2.0
+  surface screen = readout
+
+  let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move 0.85 0.6 1.78,
+                            quad 0.62 0.46 |> rotx 0.3   |> move 1.4 0.6 1.8 ]
+  part wings = mirror axis:x of { wing }
+  -- no emit: every `part` is output
+}
+```
+
+Everything a reader needs is local: `fn`/`let`/`part` say what each binding *is*,
+`elbow` and the rest use named args, the non-obvious `let`s and the closure param
+are annotated, all coordinates are this shape's, and there's no `emit` bookkeeping.
+
+---
+
+## 16. Agent-authoring conventions
+
+The parser is permissive (it infers types, accepts positional args). **Agent-
+generated Aitna is not** — it follows these so any line is readable in isolation
+(§1, the local-reasoning goal):
+
+1. **Annotate where the kind isn't obvious.** Required on every `fn` signature and
+   closure parameter, and on any `let` whose sort isn't clear from the RHS head:
+   `let drill: Path = catmull […]`, `{ f: Frame -> … }`. `sphere 2.5` needs none;
+   `a @ t`, `hull g`, `∂ x` do.
+2. **Name arguments past the obvious two.** Positional only for 1–2 unambiguous
+   args (`sphere 2`, `move x y z`); named for the rest —
+   `elbow from:a via:c to:b fillet:0.1`, never `elbow a c b 0.1`. Argument-order
+   slips are the most common generation bug; named args delete the category.
+3. **`let` / `fn` / `part`, never a bare assignment** (§4) — the binding form must
+   state whether a thing is a local value, reusable logic, or an output node.
+4. **One coordinate frame per shape** (§4): local unless `lift` / `world`.
+5. **Lean on purity** (§12): no statement order, no hidden state.
+
+The test for any line: *can its kind, frame, and effect be read without looking
+elsewhere?* If not, annotate or restructure.
+
+---
+
+## 17. Keywords
 
 | Category | Keywords |
 |---|---|
 | Object structure | `shape`, `part`, `anchor`, `surface`, `joint`, `emit` |
+| Bindings | `let`, `fn` |
+| Scoping | `lift`, `world`, `local` |
 | Parameters / constraints | `param`, `where` |
 | Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
 | Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane` |
@@ -871,7 +983,7 @@ robot_arm = shape {
 
 ---
 
-## 17. Summary
+## 18. Summary
 
 Aitna is a compact, **typed**, authored-object 3D DSL: a small order-sorted
 geometry algebra whose programs *denote forms* and whose backends are
