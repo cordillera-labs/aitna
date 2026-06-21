@@ -47,9 +47,10 @@ early.
   warning `W-CONST` (a single-value `param` → use a `let`). Suggestions derive from
   the rewrite catalog (each carries the exact replacement code) and emit in two
   phases: cheap **static** checks first (so the agent can fix-and-bail before the
-  optimizer), heavier **post-optimizer** ones (`I-SWEEP`, `I-HULL`, geometric
-  `I-PLANAR-CSG`) after. Implemented + tested (`aitna/`); post-opt ones defined,
-  not implemented in the static checker.
+  optimizer), heavier **post-optimizer** ones (`I-SWEEP`, `I-HULL`) after.
+  Implemented + tested (`aitna/`); the post-opt ones are defined but not run in the
+  static checker (no optimizer there). `I-PLANAR-CSG` is a **static** idiom detector
+  (`cyl o h ∖ cyl i h` → `extrude (annulus i o) h`) and ships in the checker.
 
 - **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
   Uniform `place`/`radial`/`ring` ⇒ **one shared DOF** (automatic, instanced);
@@ -94,19 +95,21 @@ early.
   only (open chains / algebraic relations), never a kinematic-loop solve (no
   solver, per §11). Implemented + tested (`aitna/`).
 
-### Post-v2.3 (specified, not yet implemented)
+### Post-v2.3
 
 - **Planar surface CSG** (§9.5, §3.3) — `∪`/`∩`/`∖` overloaded on **coplanar
-  `Surface{Planar}`** operands → `Surface{Planar}`, a 2-D CSG yielding
-  multi-contour (holed) planar regions. This makes holed/multi-contour *profiles*
-  first-class for `extrude`/`revolve`/`loft`/`sweep` (perforated panels, gears,
-  hollow turned parts, annular tubes) and for standalone flats (decals, logos).
-  `annulus inner outer` is sugar for `disc outer ∖ disc inner`. Curved/non-planar
-  **surface trimming** (`surface ∩ halfspace`, trim-by-curve) is explicitly a
-  *separate* future op, not part of this overload. Marked **NOT YET IMPLEMENTED**:
-  the reference checker still types booleans Solid-only (use the thin-solid idiom
-  meanwhile). Surfaced by the subagent-authoring eval (agents repeatedly reached
-  for `disc ∖ disc`).
+  `Surface{Planar}`** operands → `Surface{Planar, OneSided, Edges}`, a 2-D CSG
+  yielding multi-contour (holed) planar regions. This makes holed/multi-contour
+  *profiles* first-class for `extrude`/`revolve`/`loft`/`sweep` (perforated panels,
+  gears, hollow turned parts, annular tubes) and for standalone flats (decals,
+  logos). `annulus inner outer` is sugar for `disc outer ∖ disc inner`.
+  **Implemented + tested** (`aitna/`); surfaced by the subagent-authoring eval
+  (agents repeatedly reached for `disc ∖ disc`). Ships with the static
+  `I-PLANAR-CSG` improvement (thin-solid ring idiom → profile form).
+
+  Still future: curved/non-planar **surface trimming** (`surface ∩ halfspace`,
+  trim-by-curve) is explicitly a *separate* op (3-D cutter, open trimmed sheet),
+  not part of this coplanar-2-D overload.
 
 ## Changelog from Etna v2.2
 
@@ -354,7 +357,7 @@ Transforms
 
 Booleans
   a ∪ b · a ∩ b · a ∖ b            -> Solid{ Field iff both inputs Field, Faces, Edges }
-       (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5, NOT YET IMPLEMENTED)
+       (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5)
   smooth(a, b, k)  Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
 
 Build ↑
@@ -963,7 +966,7 @@ auto-named faces; use `surface`/`faces` to name one, §9.5/§10.)
 different planes — the facet can't express that), reported at build with its own
 diagnostic, same pattern as the optimizer's disjointness check.
 
-#### Planar surface CSG — `∪` / `∩` / `∖` on coplanar surfaces *(specified; not yet implemented)*
+#### Planar surface CSG — `∪` / `∩` / `∖` on coplanar surfaces
 
 The boolean operators are overloaded on a **second** sort. Besides the Solid
 case (§3.3), `∪` / `∩` / `∖` also act on **coplanar `Surface{Planar}`** operands,
@@ -1000,15 +1003,19 @@ genuinely different operation (the cutter is 3-D, the result an open trimmed
 sheet) and is **deliberately out of scope here** — logged as a separate future
 op, not folded into the boolean overload.
 
-> **Implementation status:** specified, **not yet implemented** in the reference
-> checker (`aitna/`). Today the checker types `∪`/`∩`/`∖` as Solid-only and
-> rejects surface operands with `E-SORT`; for a flat ring use the thin-solid
-> idiom (`cyl outer h ∖ cyl inner h`) until this lands. The same applies to
-> `annulus` and curved surface trimming.
+> **Implementation status:** implemented + tested in the reference checker
+> (`aitna/`). `∪`/`∩`/`∖` dispatch on operand sort: two Solids → Solid (§3.3), two
+> `Surface{Planar}` → `Surface{Planar,OneSided,Edges}` (here); mixing a Surface and
+> a Solid is an `E-SORT`, and a non-`Planar` (curved) surface operand is an `E-CAP`.
+> Coplanarity itself is a build-time side-condition (the facet can't carry the
+> concrete plane), checked where the optimizer realizes geometry. `annulus` is a
+> primitive (sugar). Curved surface trimming remains out of scope (see below).
 >
-> Ships with an **`I-PLANAR-CSG`** improvement (rewrites companion §5.1): when an
-> author writes the thin-solid ring idiom, suggest the profile form
-> (`extrude (annulus i o) h`). Specified now; emitted once planar CSG is implemented.
+> Ships with the **`I-PLANAR-CSG`** improvement (rewrites companion §5.1): the
+> thin-solid ring idiom `cyl o h ∖ cyl i h` (a flat ring modelled as a solid, which
+> can't be re-profiled) suggests the profile form `extrude (annulus i o) h`. It is a
+> **static** idiom detector (reads the source AST), not the post-optimizer geometric
+> form, so it runs in the static checker.
 
 Orientation-dependent ops require a `OneSided` operand, so on a `TwoSided` surface
 you must project a side first (`extrude sign.front 0.05`) — the type **forces** the
@@ -1501,7 +1508,7 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 ### Operators (each with a minimal example)
 
 ```
-∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans (Solid→Solid→Solid)
+∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — Solid² → Solid, or coplanar Surface{Planar}² → Surface
 •       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
@@ -1605,7 +1612,7 @@ elsewhere?* If not, annotate or restructure.
 | Scoping | `world`, `local` |
 | Parameters / constraints | `param`, `where` |
 | Solid primitives | `sphere`, `cube`, `cyl`, `cone`, `box`, `prism`, `superfrustum`, `halfspace` |
-| Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane`, `annulus`† |
+| Surface primitives | `disc`, `quad`, `square`, `ngon`, `polygon`, `plane`, `annulus` |
 | Path primitives | `circle`, `rect`, `polyline`, `catmull`, `arc`, `elbow` |
 | Empty | `empty` (`∅`) |
 | Scalar functions | `sqrt` (`√`, glued), `deg`, `cos`, `sin`, `tan`, `abs`, `min`, `max` |
@@ -1623,7 +1630,6 @@ elsewhere?* If not, annotate or restructure.
 | Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
 | Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
 
-`†` = specified but **not yet implemented** in the reference checker (see §9.5).
 | Assembly / joints | `attach`, `by`, `to`, `roll`, `flip`, `hinge`, `slide` |
 
 ---

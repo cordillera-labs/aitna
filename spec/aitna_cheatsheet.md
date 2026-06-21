@@ -36,6 +36,7 @@ Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · 
               cone r_base height | cone r_base r_top height (frustum) · prism sides radius height
               sphere radius · superfrustum … · halfspace plane
 Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
+              annulus inner outer   (flat ring; sugar for `disc outer ∖ disc inner`)
 Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c to:b
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
@@ -76,7 +77,7 @@ with a `name:` argument is an error.
 ### Operators (each with a minimal example)
 
 ```
-∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans (Solid→Solid→Solid)
+∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
 •       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
@@ -121,14 +122,26 @@ Placement semantics (so positions are predictable):
   `offset`/`step` (they are **not** auto-centred) — pre-offset the body, or centre
   with a final `|> move`.
 
-### Flat rings / annuli — booleans are Solid-only
+### Flat rings, holed plates, gears — planar surface CSG
 
-`∪ ∩ ∖` need **Solid** operands. To get a flat ring (annulus) make a thin solid
-and subtract a thin solid — never subtract two `disc`s (that's a Surface):
+`∪ ∩ ∖` are overloaded: two **Solids** → Solid, OR two **coplanar Planar
+Surfaces** → a (possibly holed, multi-contour) Planar Surface. Subtract `disc`s /
+`quad`s / `ngon`s to get a **profile**, then raise it with `extrude`/`revolve`/
+`loft`/`sweep` — this is the right way to build perforated panels, washers, gears,
+hollow tubes:
 
 ```
-ring_band = cyl r_outer 0.02 ∖ cyl r_inner 0.02        -- a flat annular ring (Solid)
+ring   = disc 0.5 ∖ disc 0.3                  -- annulus (flat ring) — or: annulus 0.3 0.5
+plate  = quad 1.0 1.0 ∖ disc 0.2             -- square flat with a round hole
+gear2d = ngon 24 0.5 ∖ disc 0.15             -- holed gear blank
+washer = extrude (annulus 0.3 0.5) 0.04      -- profile → solid (re-profilable, unlike a thin solid)
 ```
+
+Don't model a flat ring as a thin solid (`cyl o h ∖ cyl i h`) — it can't be
+re-profiled (lofted/swept to another section), and the checker suggests the
+profile form (`I-PLANAR-CSG`). Both operands must be **coplanar** (a build-time
+check) and **Planar** (a curved patch can't do 2-D CSG → `E-CAP`); mixing a
+Surface and a Solid is an `E-SORT`.
 group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
 ```
 

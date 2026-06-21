@@ -167,6 +167,25 @@ solid = shape {
 }
 """
 
+POS["planar_csg"] = """
+profiles = shape {
+  -- §9.5 coplanar 2-D CSG yields a Planar Surface that feeds the raisers
+  let plate:  Surface = quad 1.0 1.0 ∖ disc 0.2          -- square with a round hole
+  let ring:   Surface = disc 0.5 ∖ disc 0.3              -- a flat annular profile
+  let gear2d: Surface = ngon 24 0.5 ∖ disc 0.15          -- holed gear blank
+  part bracket = extrude plate 0.05
+  part washer  = extrude ring 0.02
+  part gear    = extrude gear2d 0.1
+}
+"""
+
+POS["annulus_sugar"] = """
+hub = shape {
+  part flange = extrude (annulus 0.3 0.5) 0.06       -- annulus inner outer (sugar)
+  part collar = annulus 0.3 0.32 |> extrude 0.4      -- a thin pipe wall
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
@@ -290,6 +309,18 @@ bot = shape {
 }
 """)
 
+NEG["E-SORT mix surface and solid in boolean"] = ("E-SORT", """
+thing = shape {
+  part p = quad 1.0 1.0 ∖ cyl 0.2 1
+}
+""")
+
+NEG["E-CAP curved surface CSG"] = ("E-CAP", """
+thing = shape {
+  part p = skin (cone 0.25 0.4) ∖ disc 0.2
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -363,6 +394,12 @@ thing = shape {
 """)
 IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
 thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
+""")
+
+IMPROVE["thin-solid ring suggests planar profile"] = ("I-PLANAR-CSG", """
+hub = shape {
+  part ring = cyl 0.5 0.04 ∖ cyl 0.3 0.04
+}
 """)
 
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """

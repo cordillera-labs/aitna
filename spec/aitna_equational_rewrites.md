@@ -213,7 +213,7 @@ the agent what to write:
 | `I-COUPLE` | parallel joints, separate independent DOF | one driver `param`; `-> dof = driver` | improve | static |
 | `I-UNIFORM` | `map count n with {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
 | `I-DOUBLE-SIDED` | standalone `Surface{OneSided}` part | `… |> double_sided front:_ back:_` | improve | static |
-| `I-PLANAR-CSG` | `cyl o h ∖ cyl i h` (a flat ring as a thin solid) | `extrude (annulus i o) h` *(when planar CSG lands)* | improve | static |
+| `I-PLANAR-CSG` | `cyl o h ∖ cyl i h` (a flat ring as a thin solid) | `extrude (annulus i o) h` | improve | static |
 | `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-opt |
 | `I-HULL` | a group only ever used as one outer blob | `hull (group […])` | improve | post-opt |
 | `S-BEVEL` | a hard-cornered `cube`/`box`/`prism` part | `… |> bevel <r>` (DESIGN.md chamfer) | style | static |
@@ -235,10 +235,11 @@ The discriminators that keep these suggestions (not warnings): they fire only on
 applied rewrite no longer matches its own LHS), and **style is opt-in per rule**
 (`--style=bevel`). Many flagged forms are legitimately intentional — separate
 named parts, an asymmetric pair, a deliberately hard edge — which is exactly why
-they sit below *warn*. `I-PLANAR-CSG` ships when planar surface CSG does (it is in
-the planning section of the language brief). `I-SWEEP`/`I-HULL` are **post-opt**:
-they need realized geometry, so they emit after the optimizer, while everything
-else emits in the fast static phase first (so the agent can fix-and-bail early).
+they sit below *warn*. `I-PLANAR-CSG` is a **static** idiom detector (it matches the
+thin-solid ring `cyl o h ∖ cyl i h` directly in the source AST) and ships in the
+checker now that planar surface CSG is implemented. `I-SWEEP`/`I-HULL` are
+**post-opt**: they need realized geometry, so they emit after the optimizer, while
+everything else emits in the fast static phase first (so the agent can fix-and-bail early).
 
 ---
 

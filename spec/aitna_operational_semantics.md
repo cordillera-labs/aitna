@@ -106,6 +106,13 @@ table is brief §3.3; this section states the ones the checker decides):
 ────────────────────────────────────────────────────  a ∪ b / a ∩ b / a ∖ b
 Γ ⊢ a ⊕ b : Solid{Faces, Edges, Field iff Field∈Φ_a∩Φ_b}
 
+Γ ⊢ a : Surface{Planar,…}   Γ ⊢ b : Surface{Planar,…}   (coplanar†)
+────────────────────────────────────────────────────  a ∪ b / a ∩ b / a ∖ b
+Γ ⊢ a ⊕ b : Surface{Planar, OneSided, Edges}            (§9.5, multi-contour)
+  † coplanarity is a build-time side-condition (the facet can't carry the concrete
+    plane). Operand sort selects the rule: mixing Surface and Solid ⇒ E-SORT; a
+    non-Planar (curved) Surface operand ⇒ E-CAP.
+
 Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
 ────────────────────────────────────────────────  smooth(a,b,k:_)  (Field-gated)
 Γ ⊢ smooth(a,b) : Solid{Field}                     (DROP Faces, Edges)
@@ -294,13 +301,14 @@ can abort a compile early to fix cheap problems:
 
 - **Phase A — static** (this checker, no geometry/optimizer): parse, type/cap, DOF,
   constraint, kind-domain, and the *cheap structural* suggestions that read only the
-  source AST (`I-ARRAY`/`I-MIRROR`/`I-LET`/`I-COUPLE`/`I-UNIFORM`/`I-DOUBLE-SIDED`,
-  `W-*`, `S-BEVEL`). Emit these **first**.
+  source AST (`I-ARRAY`/`I-MIRROR`/`I-LET`/`I-COUPLE`/`I-UNIFORM`/`I-DOUBLE-SIDED`/
+  `I-PLANAR-CSG`, `W-*`, `S-BEVEL`). Emit these **first**. (`I-PLANAR-CSG` matches
+  the thin-solid ring idiom `cyl o h ∖ cyl i h` syntactically — no geometry needed.)
 - **Phase B — post-optimizer** (tooling; optimizer output available): suggestions
-  that need realized geometry — `I-SWEEP` (a chain of segments is really a sweep),
-  `I-HULL` (a group is really a convex hull), and geometric `I-PLANAR-CSG`. The
-  reference checker **defines** these codes but does not implement Phase B (it has
-  no optimizer); they run where the optimizer does.
+  that need realized geometry — `I-SWEEP` (a chain of segments is really a sweep)
+  and `I-HULL` (a group is really a convex hull). The reference checker **defines**
+  these codes but does not implement Phase B (it has no optimizer); they run where
+  the optimizer does.
 
 Improvement detectors derive from the rewrite catalog
 (`aitna_equational_rewrites.md` §5.1): each is a structure-improving rewrite

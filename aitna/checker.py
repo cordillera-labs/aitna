@@ -119,7 +119,7 @@ NAMED_VALUES = [
 # heads whose positional argument order is canonical/documented (S-NAMEDARGS skips)
 POSITIONAL_OK = {
     "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
-    "disc", "quad", "square", "ngon", "plane", "circle", "rect",
+    "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment",
     "deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
 }
@@ -298,6 +298,7 @@ class Checker:
         self.check_let_cycles(sd)
         self.suggest_couplings(sd)
         self.suggest_structure(sd)
+        self.suggest_planar_csg(sd)
         self.check_style(sd)
         self.pop()
 
@@ -441,6 +442,72 @@ class Checker:
                          f"the same sub-expression is authored {len(nodes)}× — bind it once "
                          f"(`let x = …`) and reuse it: shared definition, anti-drift, and the "
                          f"optimizer tunes it as one (§3.8). (--no-improve to silence.)", nodes[1])
+
+    def suggest_planar_csg(self, sd: A.ShapeDef):
+        """I-PLANAR-CSG: the thin-solid ring idiom `cyl o h ∖ cyl i h` (two coaxial
+        cylinders of equal height, subtracted) is a flat annular *profile* modelled
+        as a solid — it can't then be extruded/lofted to a different section. Now
+        that planar CSG exists, suggest the profile form `extrude (annulus i o) h`.
+        Fires only on the exact idiom (same height, no transforms) so it never
+        misfires on a genuine 3-D cut."""
+        seen = []
+
+        def visit(n):
+            if isinstance(n, A.Bin) and n.op == "∖" and self._is_bare_cyl(n.left) \
+                    and self._is_bare_cyl(n.right) and n not in seen:
+                lo, lh = n.left.pos[0], n.left.pos[1]
+                ri, rh = n.right.pos[0], n.right.pos[1]
+                if self._exact_sig(lh) == self._exact_sig(rh) \
+                        and self._exact_sig(lo) != self._exact_sig(ri):
+                    seen.append(n)
+                    o, i = lo, ri   # documented idiom: outer ∖ inner
+                    lov, riv = self._const(lo), self._const(ri)
+                    if lov is not None and riv is not None and lov < riv:
+                        o, i = ri, lo   # both constant & reversed → name them right
+                    self.err("I-PLANAR-CSG",
+                             f"`cyl … ∖ cyl …` models a flat ring as a solid — it can't be "
+                             f"re-profiled (extruded/lofted to another section). Prefer the "
+                             f"planar profile: `extrude (annulus {self._render(i)} "
+                             f"{self._render(o)}) {self._render(lh)}` (§9.5). "
+                             f"(A genuine 3-D cut is fine; --no-improve to silence.)", n)
+
+        for st in sd.body:
+            ex = getattr(st, "expr", None)
+            if ex is not None:
+                self._walk_nodes(ex, visit)
+
+    def _is_bare_cyl(self, n) -> bool:
+        return isinstance(n, A.Call) and n.head == "cyl" and len(n.pos) == 2 \
+            and not n.named and not n.clause_expr and not n.blocks
+
+    def _walk_nodes(self, n, fn):
+        fn(n)
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                self._walk_nodes(v, fn)
+            elif isinstance(v, list):
+                for y in v:
+                    if isinstance(y, A.Node):
+                        self._walk_nodes(y, fn)
+            elif isinstance(v, dict):
+                for y in v.values():
+                    if isinstance(y, A.Node):
+                        self._walk_nodes(y, fn)
+
+    def _render(self, n) -> str:
+        if isinstance(n, A.Num):
+            v = n.val
+            return str(int(v)) if abs(v - round(v)) < 1e-9 else repr(v)
+        if isinstance(n, A.Name):
+            return n.id
+        if isinstance(n, A.Unary) and n.op == "neg":
+            return "-" + self._render(n.operand)
+        if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
+            return f"{self._render(n.left)} {n.op} {self._render(n.right)}"
+        if isinstance(n, A.FieldAcc):
+            return f"{self._render(n.base)}.{n.name}"
+        return "…"
 
     def _is_mirror(self, a, b) -> bool:
         if len(a) != len(b):
@@ -1045,6 +1112,21 @@ class Checker:
             return ANY
         lt = self.infer(e.left); rt = self.infer(e.right)
         if e.op in ("∪", "∖", "∩"):
+            # overloaded on two sorts (§3.3 Solid³, §9.5 coplanar Surface{Planar}²).
+            a_surf, b_surf = lt.sort == SURFACE, rt.sort == SURFACE
+            a_sol, b_sol = lt.sort == SOLID, rt.sort == SOLID
+            if (a_surf and b_sol) or (a_sol and b_surf):
+                self.err("E-SORT",
+                         f"'{e.op}' mixes a Surface and a Solid — a boolean needs both "
+                         f"operands the same sort (two coplanar Planar Surfaces, or two "
+                         f"Solids) (§9.5)", e)
+                return T(SOLID, FACES, EDGES)
+            if a_surf or b_surf:
+                # planar 2-D CSG in the shared plane (coplanarity is a build-time
+                # side-condition the static checker can't see).
+                self.require_planar(e.left, lt, e.op)
+                self.require_planar(e.right, rt, e.op)
+                return T(SURFACE, PLANAR, ONESIDED, EDGES)
             self.require_solid(e.left, lt, e.op)
             self.require_solid(e.right, rt, e.op)
             field = lt.has(FIELD) and rt.has(FIELD)
@@ -1064,6 +1146,18 @@ class Checker:
     def require_solid(self, node, ty, opname):
         if ty.sort not in (SOLID, "Any", EMPTY):
             self.err("E-SORT", f"'{opname}' needs Solid operands, got {ty.sort} (§6)", node)
+
+    def require_planar(self, node, ty, opname):
+        if ty.sort in ("Any", EMPTY):
+            return
+        if ty.sort != SURFACE:
+            self.err("E-SORT",
+                     f"'{opname}' on surfaces needs Planar Surface operands, got {ty.sort} (§9.5)",
+                     node)
+        elif not ty.has(PLANAR):
+            self.err("E-CAP",
+                     f"'{opname}' needs a Planar Surface — a curved patch has no shared plane "
+                     f"for 2-D CSG (§9.5)", node)
 
     def _inf_Pipe(self, e: A.Pipe) -> Type:
         # a |> f(args)  ==  f(a, args) — inject left as first positional
@@ -1096,7 +1190,9 @@ class Checker:
         if h == "halfspace":
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD, FACES)
-        if h in ("disc", "quad", "square", "ngon", "polygon", "plane"):
+        if h in ("disc", "quad", "square", "ngon", "polygon", "plane", "annulus"):
+            # annulus inner outer — sugar for `disc outer ∖ disc inner` (§9.5);
+            # a multi-contour planar region, like any planar CSG result.
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
