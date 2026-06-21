@@ -137,8 +137,9 @@ group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into 
 ```
 attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
   Frame   attach panel to:wall.mount                              0 DOF — rigid
-  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — param REQUIRED
+  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
           slide of car  to:rail       -> s:     ratio in 0..1   = 0
+          slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
   Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
 ```
 
@@ -155,7 +156,8 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               (no solver: `where` is checked not solved; narrowing is a search-layer job)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
-joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6
+joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
+        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     place fs of { p.tank }
@@ -235,6 +237,6 @@ service_arm = shape {
 - `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smooth(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
 - `extrude` on a non-`Planar` surface, `loft`/`fill` on a non-`Closed` profile, `smooth` on non-`Field` solids → capability errors.
-- `joint j = hinge of a to:anchor` with no `-> name: kind in domain = default` → a joint MUST declare its freed DOF (no implicit DOF).
+- `joint j = hinge of a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.

@@ -311,10 +311,17 @@ class Checker:
             self.err("E-DOF",
                      f"joint '{st.name}': {st.jkind} needs a 1-D (Path) anchor, "
                      f"target is {atype.sort} (§10)", st)
-        if not st.dof_name or st.dof_domain is None:
+        has_param = st.dof_name and st.dof_domain is not None
+        has_derived = st.dof_name and st.dof_expr is not None
+        if not (has_param or has_derived):
             self.err("E-DOF",
-                     f"joint '{st.name}': hinge/slide MUST declare its freed DOF "
-                     f"as `-> name: kind in domain = default` (no implicit DOF, §10)", st)
+                     f"joint '{st.name}': hinge/slide MUST account for its freed DOF — "
+                     f"either an independent `-> name: kind in domain = default` or a "
+                     f"derived (coupled) `-> name = expr` of driver params (no implicit DOF, §10)", st)
+        elif has_derived:
+            # coupled DOF: a let-derivation of params/lets (drives off a shared knob)
+            self.infer(st.dof_expr)
+            self.bind(st.dof_name, "let", T(SCALAR))
         else:
             self.bind(st.dof_name, "param", T(SCALAR))
 

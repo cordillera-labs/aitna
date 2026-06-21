@@ -162,6 +162,7 @@ class JointStmt(Node):
     dof_kind: str = ""
     dof_domain: Node = None
     dof_default: Node = None
+    dof_expr: Node = None        # derived (coupled) DOF: `-> name = expr` instead of a param
 
 
 @dataclass

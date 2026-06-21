@@ -273,19 +273,34 @@ class Parser:
             if self.at_sym(":"):
                 self.next()
             to_expr = self.parse_postfix()
-        # -> dofname: kind in domain = default
-        dof_name = dof_kind = ""; dof_domain = dof_default = None
+        # -> freed DOF, either:
+        #   param   form:  -> name: kind in domain = default   (independent search/rig knob)
+        #   derived form:  -> name = expr                       (coupled: a let of driver params)
+        dof_name = dof_kind = ""; dof_domain = dof_default = dof_expr = None
         if self.at_sym("->"):
             self.next()
-            dof_name = self.name_colon()
-            dof_kind = self.expect_kind("IDENT").val
-            if self.at_word("in"):
-                self.next(); dof_domain = self.parse_domain()
-            if self.at_sym("="):
-                self.next(); dof_default = self.parse_expr()
+            nt = self.peek()
+            if nt.kind == "KEYARG":            # `name:` glued -> param form
+                dof_name = self.next().val
+                dof_kind = self.expect_kind("IDENT").val
+                if self.at_word("in"):
+                    self.next(); dof_domain = self.parse_domain()
+                if self.at_sym("="):
+                    self.next(); dof_default = self.parse_expr()
+            else:
+                dof_name = self.expect_kind("IDENT").val
+                if self.at_sym(":"):           # param form: name : kind in domain = default
+                    self.next()
+                    dof_kind = self.expect_kind("IDENT").val
+                    if self.at_word("in"):
+                        self.next(); dof_domain = self.parse_domain()
+                    if self.at_sym("="):
+                        self.next(); dof_default = self.parse_expr()
+                elif self.at_sym("="):         # derived form: name = expr
+                    self.next(); dof_expr = self.parse_expr()
         return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr, to=to_expr,
-                           dof_name=dof_name, dof_kind=dof_kind,
-                           dof_domain=dof_domain, dof_default=dof_default)
+                           dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
+                           dof_default=dof_default, dof_expr=dof_expr)
 
     def parse_attach(self) -> A.Node:
         t = self.next()  # attach

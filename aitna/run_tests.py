@@ -89,6 +89,19 @@ asteroid_rig = shape {
 }
 """
 
+POS["coupled_gripper"] = """
+gripper = shape {
+  param grip: distance in 0.0..0.4 = 0.1          -- ONE driver knob (search + rig)
+  part palm     = cube (0.4, 0.4, 0.15)
+  part finger_l = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move (-0.12, 0, 0.15)
+  part finger_r = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move ( 0.12, 0, 0.15)
+  anchor rail_l = axis (segment (-0.18, 0, 0.2) (0.0, 0, 0.2))
+  anchor rail_r = axis (segment ( 0.18, 0, 0.2) (0.0, 0, 0.2))
+  joint slide_l = slide of finger_l to:rail_l -> s = grip        -- coupled to the driver
+  joint slide_r = slide of finger_r to:rail_r -> s = grip        -- both fingers, one DOF
+}
+"""
+
 POS["compact"] = """
 solid = shape {
   part body = sphere 2 ∪ cube 1

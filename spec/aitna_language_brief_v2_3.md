@@ -18,6 +18,17 @@ early.
 
 ## Changelog
 
+### Post-v2.3 (implemented in the reference checker)
+
+- **Coupled DOF** (§10, §11) — a joint's freed DOF may be **derived** rather than
+  independent: `-> name = expr` (a `let`-derivation of driver `param`s), alongside
+  the existing independent `-> name: kind in domain = default`. No new machinery —
+  it is the §11 param-vs-`let` rule applied to joints. Lets one driver knob move
+  many joints (grippers, mirrored legs, scissor lifts, geared pairs), guarantees
+  linked parts move together, and *reduces* optimizer DOF. Structural coupling
+  only (open chains / algebraic relations), never a kinematic-loop solve (no
+  solver, per §11). Implemented + tested (`aitna/`).
+
 ### Post-v2.3 (specified, not yet implemented)
 
 - **Planar surface CSG** (§9.5, §3.3) — `∪`/`∩`/`∖` overloaded on **coplanar
@@ -932,25 +943,28 @@ go antiparallel (the faces meet), `up` aligns for roll (override with `roll:` /
 automatically — parenting falls out of membership.
 
 **Residual DOF = the target anchor's dimension, and every freed DOF must be
-explicit — the language has no implicit params (§3.8).** The compiler requires
-exactly `dim(anchor)` axes to be *accounted for*; an unbound DOF is a **compile
-error**. Each axis is either **pinned** to a value or **declared as a `param`**:
+accounted for — the language has no implicit params (§3.8).** The compiler
+requires exactly `dim(anchor)` axes to be accounted for; an unaccounted DOF is a
+**compile error**. Each axis is accounted for in one of three ways: **pinned** to
+a value, declared as an independent **`param`**, or **derived** as a coupled
+expression of other params (`-> name = expr`, §11):
 
 | target anchor | residual DOF | `attach` must… |
 |---|---|---|
 | `Frame` (0-D) | 0 | nothing — `attach B to:a` is complete (rigid weld) |
-| `Path` (1-D) | 1 | name it: use `hinge`/`slide` with a **required** `-> param` |
-| `Surface` (2-D) | 3 (2 slide + 1 spin) | pin them — `at:(u, v) roll:θ` — or declare each as a `param` |
+| `Path` (1-D) | 1 | name it: use `hinge`/`slide` with a **required** DOF (a `param` or a derived expr) |
+| `Surface` (2-D) | 3 (2 slide + 1 spin) | pin them — `at:(u, v) roll:θ` — or declare each as a `param`/derived |
 
-`hinge` / `slide` are simply `attach` over a `Path` anchor that **declares the one
-freed DOF as a `param`** (mandatory — a bare `Path` attach is an error):
+`hinge` / `slide` are simply `attach` over a `Path` anchor that **must account for
+the one freed DOF** (a bare `Path` attach is an error). The DOF is either an
+independent `param` or a derived (coupled) expression:
 
 ```aitna
-joint elbow = hinge of fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- revolute, 1 DOF named
-joint slot  = slide of box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- prismatic, 1 DOF named
+joint elbow = hinge of fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- independent param
+joint slot  = slide of box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- independent param
 ```
 
-The declared DOF is an ordinary `param`, so it is **riggable** (runtime drives
+An independent DOF is an ordinary `param`, so it is **riggable** (runtime drives
 `angle`/`s` over time) **and searchable** (the optimizer tunes its rest / range).
 A surface mate that should keep an in-plane DOF free declares it the same way
 (`at:(param u: …, …)`); one that's fully placed pins all three (`at:(u, v) roll:θ`).
@@ -958,6 +972,38 @@ A surface mate that should keep an in-plane DOF free declares it the same way
 This is what lets us define Reroute's animated props cleanly — a **conveyor** is a
 `slide` along a belt `Path`, an **articulated robot** is a chain of `hinge` joints,
 each contributing one named `angle` the rig animates.
+
+#### Coupled DOF — one driver, many joints (essential for game mechanisms)
+
+A joint's freed DOF may be **derived** instead of independent: `-> name = expr`,
+where `expr` is a function of `param`s / `let`s. This is the §11 rule applied to
+joints — **independent DOF are `param`s; coupled DOF are `let`-derivations** — and
+it needs no new machinery. A *driver* `param` is the single knob (rig + search);
+the coupled joints follow it by construction:
+
+```aitna
+gripper = shape {
+  param grip: distance in 0.0..0.4 = 0.1               -- ONE driver knob
+
+  part finger_l = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12, 0, 0.15)
+  part finger_r = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12, 0, 0.15)
+  anchor rail_l = axis (segment (-0.18, 0, 0.2) (0, 0, 0.2))
+  anchor rail_r = axis (segment ( 0.18, 0, 0.2) (0, 0, 0.2))
+
+  joint slide_l = slide of finger_l to:rail_l -> s = grip   -- both fingers,
+  joint slide_r = slide of finger_r to:rail_r -> s = grip   -- one DOF
+}
+```
+
+Coupling is *structural*, not solved: it expresses open-chain / algebraic
+relationships (`-> angle = -shoulder` for a mirror, `-> angle = base * 0.5` for a
+reduction, `-> s = deploy` for a shared deploy) — never a kinematic-loop solve
+(consistent with §11's *no solver*; for a four-bar, give the closed form). Two
+payoffs: the rig drives **one** value and the linked parts move together
+guaranteed; and the optimizer sees **fewer** independent DOF — coupling *reduces*
+the search space, the same way `radial`'s shared `{n, r}` does (§3.8). Mechanisms
+this covers: grippers, mirrored/paired legs, scissor lifts, folding gear, geared
+pairs, retractable masts.
 
 The **distribution** analog of `ring` runs over a curve — sample frames along a
 `Path{Framed}` and stamp an element at each (rivets along a seam, balusters along a
@@ -995,7 +1041,9 @@ straight:
   dependent value. `let` is pure and local, so `reach` is readable where it's
   bound (§3.8). The deliberate consequence: **`param`s are independent free
   variables; dependent quantities are `let`s.** The `let` graph must be
-  **acyclic** — a cycle is a compile error (this is the circularity story).
+  **acyclic** — a cycle is a compile error (this is the circularity story). This
+  same split governs **joint DOF** (§10): an independent DOF is a `param`, a
+  **coupled** DOF is a `let`-derivation (`-> name = expr`) off a driver `param`.
 - **Validity predicate** (an inequality / relation that must hold) → **`where`**:
   a pure boolean over params and `let`s, **checked at compile / instantiation
   time**. A violating candidate is simply *not a member* of the family and never
@@ -1284,8 +1332,9 @@ group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into 
 ```
 attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
   Frame   attach panel to:wall.mount                              0 DOF — rigid
-  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — param REQUIRED
+  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
           slide of car  to:rail       -> s:     ratio in 0..1   = 0
+          slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
   Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
 ```
 
@@ -1302,7 +1351,8 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               (no solver: `where` is checked not solved; narrowing is a search-layer job)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
-joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6
+joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
+        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     place fs of { p.tank }
