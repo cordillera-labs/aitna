@@ -363,29 +363,57 @@ def realize(g, mat: G.Mat4 = None):
     raise ValueError(f"cannot realize {t}")
 
 
-def build_rig(objs_by_name, joints):
-    """Wrap each jointed part in an Empty at the joint's pivot and parent the
-    part to it, so the DOF becomes the Empty's local rotation (hinge) or
-    translation (slide).  Returns {channel_name: info} keyed by BOTH the joint
-    name and its DOF name, so `animate <either>` resolves."""
-    rig = {}
+def build_rig(objs_by_name, joints, part_owner=None):
+    """Build the joint hierarchy as a tree of Empties and parent each part mesh
+    under the joint that moves it, so DOF becomes an Empty's local rotation
+    (hinge) or translation (slide) AND chains compose.
+
+    Each joint's pivot is in WORLD space (from its anchor); parts are realized
+    with their transform baked into the verts (matrix_world == identity).  The
+    transform algebra (all rest poses are pure translations, so set analytically
+    — no depsgraph round-trips needed):
+
+      * empty E_j : location = pivot_j ; if it rides parent P,
+        E_j.parent = E_P and matrix_parent_inverse = T(-pivot_P), so at rest
+        E_j.world = T(pivot_j) and when P rotates R about pivot_P, E_j's pivot
+        ORBITS pivot_P and its frame carries R — the chain accumulates.
+      * part M owned by E_j : M.parent = E_j,
+        matrix_parent_inverse = T(-pivot_j) → at rest M.world = I (geometry
+        stays put) and E_j's motion is about pivot_j.
+
+    `joints` entries carry `parent` (immediate parent joint name | None) from
+    evaluator.eval_rig; `part_owner` maps part name → owning joint name.
+    Returns {channel_name: info} keyed by BOTH the joint name and its DOF name."""
+    part_owner = part_owner or {}
+    rig, empties, pivots = {}, {}, {}
+    # 1. create every joint empty at its pivot (flat — parent wiring is next)
     for j in joints:
-        part = objs_by_name.get(j["part"])
-        if part is None:
-            continue
         empty = bpy.data.objects.new(j["name"] + "_joint", None)
         empty.empty_display_size = 0.12
         bpy.context.scene.collection.objects.link(empty)
         pivot = Vector(j["pivot"])
         empty.location = pivot
-        # keep the part where it was authored (empty has only this translation)
-        part.parent = empty
-        part.matrix_parent_inverse = Matrix.Translation(-pivot)
-        info = {"empty": empty, "kind": j["kind"],
-                "pivot": pivot, "axis": Vector(j["axis"])}
+        empties[j["name"]] = empty
+        pivots[j["name"]] = pivot
+        info = {"empty": empty, "kind": j["kind"], "pivot": pivot,
+                "axis": Vector(j["axis"]), "name": j["name"]}
         rig[j["name"]] = info
         if j.get("dof"):
             rig[j["dof"]] = info
+    # 2. nest child empties under their parent joint's empty
+    for j in joints:
+        p = j.get("parent")
+        if p and p in empties:
+            empties[j["name"]].parent = empties[p]
+            empties[j["name"]].matrix_parent_inverse = Matrix.Translation(-pivots[p])
+    # 3. parent each part mesh under the deepest joint that moves it
+    for name, obj in objs_by_name.items():
+        if obj is None:
+            continue
+        jn = part_owner.get(name)
+        if jn and jn in empties:
+            obj.parent = empties[jn]
+            obj.matrix_parent_inverse = Matrix.Translation(-pivots[jn])
     return rig
 
 

@@ -85,7 +85,63 @@ ZF_SUPPRESSED = """t = shape {
 }"""
 
 
+# --- chain composition: a child joint rides its parent (the whole reason for
+# `on`/nesting). shoulder→upper, elbow→fore mounted `on shoulder`.
+CHAIN = """t = shape {
+  part base  = cyl 0.3 0.1
+  part upper = box (-0.05, -0.05, 0) (0.05, 0.05, 0.6) |> move (0, 0, 0.1)
+  part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.5) |> move (0, 0, 0.7)
+  anchor sax = axis (segment (0, -0.1, 0.1) (0, 0.1, 0.1))
+  anchor eax = axis (segment (0, -0.06, 0.7) (0, 0.06, 0.7))
+  joint shoulder = hinge of upper to:sax -> a: angle in -1.6..1.6 = 0
+  joint elbow    = hinge of fore on shoulder to:eax -> b: angle in -1.6..1.6 = 0
+  animate shoulder pingpong
+  animate elbow pingpong
+}"""
+
+
+def _world_center(name):
+    import bpy
+    from mathutils import Vector
+    dg = bpy.context.evaluated_depsgraph_get()
+    o = bpy.data.objects[name].evaluated_get(dg)
+    me = o.to_mesh()
+    cs = [o.matrix_world @ v.co for v in me.vertices]
+    c = sum(cs, Vector()) / len(cs)
+    o.to_mesh_clear()
+    return c
+
+
+def test_chain_composition():
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        objs, rig = Rnd.build(_parse(CHAIN), {})
+        # the rig is a TREE: elbow empty nests under shoulder empty; fore mesh
+        # parents under the elbow empty.
+        if rig["elbow"]["empty"].parent is not rig["shoulder"]["empty"]:
+            FAIL.append("chain: elbow empty not parented under shoulder empty")
+            return
+        if bpy.data.objects["fore"].parent is not rig["elbow"]["empty"]:
+            FAIL.append("chain: fore mesh not parented under elbow empty")
+            return
+        rest = _world_center("fore")
+        # rotate ONLY the parent (shoulder); the forearm must ride it.
+        Rnd.keyframe_joint(rig["shoulder"], [1.4, 1.4])
+        bpy.context.scene.frame_set(1)
+        moved = _world_center("fore")
+        d = (moved - rest).length
+        if d < 0.2:
+            FAIL.append(f"chain: forearm did not ride the shoulder (moved {d:.3f})")
+        else:
+            PASS.append("chain: forearm rides the parent shoulder joint")
+    except Exception as exc:
+        FAIL.append(f"chain composition: raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_chain_composition()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

@@ -139,11 +139,92 @@ def test_suppressions():
     ok("sup: no codes ⇒ all", allc.covers("I-CARRY", 1) and allc.covers("B-ZFIGHT", 1))
 
 
+def test_rig_tree():
+    # explicit `on` threads a chain: elbow rides shoulder rides rail.
+    src = """t = shape {
+      part car   = cube 1
+      part upper = cube 1 |> move (0,0,1)
+      part fore  = cube 1 |> move (0,0,2)
+      anchor rax = axis (segment (-1,0,0) (1,0,0))
+      anchor sax = axis (segment (0,-1,1) (0,1,1))
+      anchor eax = axis (segment (0,-1,2) (0,1,2))
+      joint rail     = slide of car   to:rax              -> s: length in 0..1 = 0
+      joint shoulder = hinge of upper on rail to:sax      -> a: angle in -1..1 = 0
+      joint elbow    = hinge of fore  on shoulder to:eax  -> b: angle in -1..1 = 0
+    }"""
+    sd = _shape(src)
+    joints, owner = E.eval_rig(sd, {})
+    pby = {j["name"]: j["parent"] for j in joints}
+    ok("rig: explicit on — rail is root", pby["rail"] is None)
+    ok("rig: explicit on — shoulder rides rail", pby["shoulder"] == "rail")
+    ok("rig: explicit on — elbow rides shoulder", pby["elbow"] == "shoulder")
+    ok("rig: part owners are own joints",
+       owner.get("car") == "rail" and owner.get("upper") == "shoulder"
+       and owner.get("fore") == "elbow")
+
+    # inferred nesting: forearm references the upper arm (no `on`), so elbow
+    # nests under shoulder from the coordinate lineage alone.
+    src2 = """t = shape {
+      part upper = cyl 0.05 0.6 |> move (0,0,0.1)
+      part fore  = cyl 0.04 0.5 |> move (0,0,0.7) |> move (upper @ center)
+      anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
+      anchor eax = axis (segment (0,-0.06,0.7) (0,0.06,0.7))
+      joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
+      joint elbow    = hinge of fore  to:eax -> b: angle in -1..1 = 0
+    }"""
+    j2, _ = E.eval_rig(_shape(src2), {})
+    p2 = {j["name"]: j["parent"] for j in j2}
+    ok("rig: inferred — elbow nests under shoulder via ref-closure",
+       p2["elbow"] == "shoulder" and p2["shoulder"] is None)
+
+    # siblings with no linkage stay independent (both roots).
+    src3 = """t = shape {
+      part a = cyl 0.1 0.3
+      part b = cyl 0.1 0.3 |> move (1,0,0)
+      anchor ax = axis (segment (0,-0.1,0) (0,0.1,0))
+      anchor bx = axis (segment (1,-0.1,0) (1,0.1,0))
+      joint ja = hinge of a to:ax -> u: angle in -1..1 = 0
+      joint jb = hinge of b to:bx -> v: angle in -1..1 = 0
+    }"""
+    j3, _ = E.eval_rig(_shape(src3), {})
+    p3 = {j["name"]: j["parent"] for j in j3}
+    ok("rig: unlinked siblings stay roots", p3["ja"] is None and p3["jb"] is None)
+
+
+def test_on_validation():
+    from ..checker import check_text
+    # `on` must name a declared joint
+    bad = """t = shape {
+      part a = cube 1
+      anchor ax = axis (segment (0,-1,0) (0,1,0))
+      joint j = hinge of a on nope to:ax -> u: angle in -1..1 = 0
+    }"""
+    diags = check_text(bad).diagnostics
+    ok("on: undeclared parent is E-NAME",
+       any(d.code == "E-NAME" for d in diags), str([d.code for d in diags]))
+
+    # I-MOUNT is suppressed once the chain is explicitly threaded with `on`
+    good = """t = shape {
+      let h: length = 0.6
+      part upper = cyl 0.05 h |> move (0,0,0.1)
+      part fore  = cyl 0.04 0.5 |> move (0,0,0.1 + h)
+      anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
+      anchor eax = axis (segment (0,-0.06,0.1 + h) (0,0.06,0.1 + h))
+      joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
+      joint elbow    = hinge of fore on shoulder to:eax -> b: angle in -1..1 = 0
+    }"""
+    dg = check_text(good).diagnostics
+    ok("on: threaded chain has no I-MOUNT",
+       not any(d.code == "I-MOUNT" for d in dg), str([d.code for d in dg]))
+
+
 def main():
     test_parser()
     test_eval()
     test_corpus_smoke()
     test_suppressions()
+    test_rig_tree()
+    test_on_validation()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

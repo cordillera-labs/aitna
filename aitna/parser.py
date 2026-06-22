@@ -337,6 +337,9 @@ class Parser:
         of_expr = None
         if self.at_word("of"):
             self.next(); of_expr = self.parse_postfix()
+        on_expr = None
+        if self.at_word("on"):
+            self.next(); on_expr = self.parse_postfix()
         to_expr = None
         # to: anchor
         if self.peek().kind == "KEYARG" and self.peek().val == "to":
@@ -371,7 +374,8 @@ class Parser:
                         self.next(); dof_default = self.parse_expr()
                 elif self.at_sym("="):         # derived form: name = expr
                     self.next(); dof_expr = self.parse_expr()
-        return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr, to=to_expr,
+        return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
+                           on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
                            dof_default=dof_default, dof_expr=dof_expr)
 

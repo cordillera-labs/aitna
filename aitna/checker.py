@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple
 
 from . import ast as A
+from . import refgraph
 from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
@@ -854,19 +855,7 @@ class Checker:
         return tainted
 
     def _child_nodes(self, n):
-        import dataclasses
-        for f in dataclasses.fields(n):
-            v = getattr(n, f.name)
-            if isinstance(v, A.Node):
-                yield v
-            elif isinstance(v, list):
-                for x in v:
-                    if isinstance(x, A.Node):
-                        yield x
-            elif isinstance(v, dict):
-                for x in v.values():
-                    if isinstance(x, A.Node):
-                        yield x
+        return refgraph.child_nodes(n)
 
     def _refs_any(self, node, names: set) -> bool:
         if node is None:
@@ -903,49 +892,19 @@ class Checker:
         return None
 
     # ---- rig structure suggestions (I-MOUNT / I-CARRY) ----------------------
+    # Coordinate-lineage queries delegate to refgraph (one source of truth, shared
+    # with the bpy rig builder so the lint and the rig agree on what rides what).
     def _refd_names(self, node) -> set:
-        out = set()
-
-        def w(n):
-            if n is None:
-                return
-            if isinstance(n, A.Name):
-                out.add(n.id)
-                return
-            for c in self._child_nodes(n):
-                w(c)
-        w(node)
-        return out
+        return refgraph.refd_names(node)
 
     def _defmap(self, sd: A.ShapeDef) -> dict:
-        m = {}
-        for s in sd.body:
-            e = getattr(s, "expr", None)
-            nm = getattr(s, "name", None)
-            if nm and e is not None and isinstance(
-                    s, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
-                m[nm] = e
-        return m
+        return refgraph.defmap(sd)
 
     def _ref_closure(self, sd: A.ShapeDef, expr) -> set:
-        """All names transitively referenced by `expr` (following let/part/anchor
-        definitions) — symbolic dependency, no geometry."""
-        dm = self._defmap(sd)
-        seen, frontier = set(), list(self._refd_names(expr))
-        while frontier:
-            n = frontier.pop()
-            if n in seen:
-                continue
-            seen.add(n)
-            if n in dm:
-                frontier.extend(self._refd_names(dm[n]))
-        return seen
+        return refgraph.ref_closure(sd, expr)
 
     def _subtree(self, sd: A.ShapeDef, root: str) -> set:
-        dm = self._defmap(sd)
-        if root not in dm:
-            return {root}
-        return self._ref_closure(sd, dm[root]) | {root}
+        return refgraph.subtree(sd, root)
 
     def suggest_joint_mounts(self, sd: A.ShapeDef):
         """I-MOUNT — two joints whose targets share a positional-anchor dependency
@@ -960,6 +919,19 @@ class Checker:
               and s.jkind in ("hinge", "slide") and isinstance(s.of, A.Name)]
         if len(js) < 2:
             return
+        # explicit `on <joint>` parent chain — an author who threaded the chain
+        # this way has resolved the rig; don't second-guess it with I-MOUNT.
+        onp = {s.name: s.on.id for s in sd.body if isinstance(s, A.JointStmt)
+               and getattr(s, "on", None) is not None and isinstance(s.on, A.Name)}
+
+        def rides(a, b):                          # a nested under b via `on` (transitive)
+            seen, cur = set(), a
+            while cur in onp and cur not in seen:
+                seen.add(cur)
+                cur = onp[cur]
+                if cur == b:
+                    return True
+            return False
         info = []
         for j in js:
             tgt = j.of.id
@@ -971,6 +943,8 @@ class Checker:
                 jb, tb, sb, cb = info[k]
                 if ta in sb or tb in sa:        # already nested one in the other
                     continue
+                if rides(ja.name, jb.name) or rides(jb.name, ja.name):
+                    continue                    # explicitly threaded with `on`
                 shared = (ca & cb) - {ta, tb}
                 if shared:
                     via = ", ".join(sorted(shared)[:2])
@@ -1167,6 +1141,17 @@ class Checker:
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
+        if st.on is not None:
+            # `on <joint>` — the parent joint this one rides; must be a declared
+            # joint (and not itself). Resolves the rig nesting deterministically.
+            on_name = st.on.id if isinstance(st.on, A.Name) else None
+            ent = self.lookup(on_name) if on_name else None
+            if on_name is None or ent is None or ent[0] != "joint":
+                self.err("E-NAME",
+                         f"joint '{st.name}': `on {on_name or st.on}` must name a "
+                         f"declared joint it rides", st)
+            elif on_name == st.name:
+                self.err("E-NAME", f"joint '{st.name}' cannot ride itself", st)
         atype = self.anchor_type(st.to)
         adim = DIM.get(atype.sort) if atype and atype.sort != "Any" else None
         if adim is not None and adim != 1:

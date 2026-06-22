@@ -88,7 +88,8 @@ def build(nodes, params):
         o.data.materials.append(mat)
         for p in o.data.polygons:
             p.use_smooth = False
-    rig = R.build_rig({o.name: o for o in objs}, E.eval_joints(sd, params))
+    joints, part_owner = E.eval_rig(sd, params)
+    rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 
 
@@ -170,6 +171,30 @@ def pick_anim_param(sd, requested):
     return None, {}
 
 
+def resolve_channels(sd, rig, requested):
+    """Split the animation channels into (joint_chans, param_chans), each a list
+    of (name, meta).  Joint channels (a name in the rig) keyframe pivot nodes and
+    compose; param channels rebuild geometry.  An explicit `--anim NAME` selects
+    one; otherwise EVERY declared `animate` channel runs (so a chained rig — e.g.
+    a gantry slide plus shoulder + elbow hinges — animates all at once).  Falls
+    back to the type heuristic only when nothing is declared."""
+    anims = E.shape_animations(sd)
+    params = E.shape_params(sd)
+    chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
+             for a in anims]
+    if requested:
+        chans = [c for c in chans if c[0] == requested]
+        if not chans:
+            nm, meta = pick_anim_param(sd, requested)
+            chans = [(nm, meta)] if nm else []
+    elif not chans:
+        nm, meta = pick_anim_param(sd, None)
+        chans = [(nm, meta)] if nm else []
+    joint_chans = [(n, m) for (n, m) in chans if n in rig]
+    param_chans = [(n, m) for (n, m) in chans if n not in rig]
+    return joint_chans, param_chans
+
+
 def sweep_values(meta, frames):
     dom = meta.get("domain")
     kind = meta.get("kind")
@@ -211,19 +236,18 @@ def main():
         print(f"RENDERED {o['out']}  ({len(objs)} parts)")
         return
 
-    pname, meta = pick_anim_param(sd, o["anim"])
-    if not pname:
+    # build ONCE; the camera frames the rest pose
+    objs, rig = build(nodes, {})
+    joint_chans, param_chans = resolve_channels(sd, rig, o["anim"])
+    if not joint_chans and not param_chans:
         print("no animatable channel found; rendering static")
-        objs, _ = build(nodes, {})
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
         return
 
-    vals = sweep_values(meta, o["frames"])
-    # build ONCE; the camera frames the rest pose
-    objs, rig = build(nodes, {})
-    for a in geo_review(sd, src, objs, o["geo"], anim_target=pname):
+    for a in geo_review(sd, src, objs, o["geo"],
+                        anim_target={n for n, _ in joint_chans + param_chans}):
         print(f"{a['code']}: {a['msg']}")
     c, r = bounds(objs)
     setup_camera_lights(c, r)
@@ -232,27 +256,39 @@ def main():
     for f in os.listdir(tmpdir):
         os.remove(os.path.join(tmpdir, f))
 
-    if pname in rig:
-        # JOINT channel (A2+B2): keyframe the pivot node, render natively
-        print(f"animating joint '{pname}' over {len(vals)} frames")
-        keyframe_joint(rig[pname], vals)
+    nframes = o["frames"]
+    if joint_chans:
+        # JOINT channels (A2+B2): keyframe EVERY joint pivot node simultaneously
+        # and render natively — the whole rig (chains, gantry+arm, spin·slide)
+        # moves in one pass.  A geometry-rebuilding param channel can't compose
+        # with a built-once rig, so it's reported and skipped here.
+        if param_chans:
+            print(f"note: param channel(s) {[n for n, _ in param_chans]} drive "
+                  f"geometry rebuilds and can't compose with joints — animating "
+                  f"joints only")
+        names = ", ".join(n for n, _ in joint_chans)
+        print(f"animating joint channel(s) [{names}] over {nframes} frames")
+        for nm, meta in joint_chans:
+            keyframe_joint(rig[nm], sweep_values(meta, nframes))
         bpy.context.scene.frame_start = 1
-        bpy.context.scene.frame_end = len(vals)
+        bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
         bpy.context.scene.render.filepath = os.path.join(tmpdir, "f")
         bpy.ops.render.render(animation=True)
-        pattern, start = "f%04d.png", 1
+        pattern, start, count = "f%04d.png", 1, nframes
     else:
-        # PARAM channel: rebuild geometry per frame
+        # PARAM channel: rebuild geometry per frame (single channel)
+        pname, meta = param_chans[0]
+        vals = sweep_values(meta, nframes)
         print(f"animating param '{pname}' over {len(vals)} frames")
         for i, val in enumerate(vals):
             clear_meshes()
             build(nodes, {pname: val})
             render_to(os.path.join(tmpdir, f"f{i:03d}.png"))
-        pattern, start = "f%03d.png", 0
+        pattern, start, count = "f%03d.png", 0, len(vals)
 
-    assemble_gif(tmpdir, pattern, start, o["out"], max(8, len(vals) // 2))
-    print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
+    assemble_gif(tmpdir, pattern, start, o["out"], max(8, count // 2))
+    print(f"RENDERED {o['out']}  ({count} frames)")
 
 
 def _part_lines(src):
@@ -290,7 +326,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
     if mode != "intensive":                           # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd)}
         if anim_target:
-            chan.add(anim_target)
+            chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
     keep(R.carry_advisories(objs, joints))

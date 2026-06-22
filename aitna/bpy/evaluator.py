@@ -12,6 +12,7 @@ import math
 from typing import Any, Dict, List, Tuple
 
 from .. import ast as A
+from .. import refgraph
 from . import geo as G
 
 TAU = 2 * math.pi
@@ -755,6 +756,63 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float]) -> List[dict]:
         out.append({"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                     "part": part, "pivot": pivot, "axis": axis})
     return out
+
+
+def eval_rig(sd: A.ShapeDef, params: Dict[str, float]):
+    """Resolve the joint TREE and part ownership for chained/mounted rigs.
+
+    Returns (joints, part_owner):
+      * joints — eval_joints() entries, each with an added `parent` field: the
+        joint it rides (None if it rides the world). Parent is taken from an
+        explicit `on <joint>` clause; failing that it is INFERRED as the deepest
+        other joint whose moving target sits in this joint's coordinate lineage
+        (ref-closure). Explicit wins — it is robust to an optimizer mutating a
+        `move` that would silently break an inferred linkage (which I-MOUNT flags).
+      * part_owner — {part_name: joint_name}: the deepest joint that moves each
+        emitted part (its own target, or the joint moving something it is
+        anchored to). The rig parents the part's mesh under that joint; ancestor
+        joints carry it transitively through the empty hierarchy.
+
+    Chains compose because a child joint's empty is parented under its parent
+    joint's empty: spin·spin, slide(path)·hinge, gantry·arm all accumulate.
+    """
+    joints = eval_joints(sd, params)
+    dm = refgraph.defmap(sd)
+
+    def clo(part):
+        if not part:
+            return set()
+        return (refgraph.ref_closure(sd, dm[part], dm) | {part}) if part in dm else {part}
+
+    closures = {j["name"]: clo(j["part"]) for j in joints}
+    jby = {j["name"]: j for j in joints}
+    onp = {st.name: st.on.id for st in sd.body
+           if isinstance(st, A.JointStmt) and st.on is not None
+           and isinstance(st.on, A.Name)}
+
+    for j in joints:
+        explicit = onp.get(j["name"])
+        if explicit and explicit in jby and explicit != j["name"]:
+            j["parent"] = explicit
+            continue
+        # infer: among joints whose target rides in this joint's lineage, the
+        # deepest one (largest own-closure = most ancestors) is the immediate parent.
+        cand = [k for k in joints if k is not j and k["part"]
+                and k["part"] in closures[j["name"]]
+                and j["part"] not in closures[k["name"]]]
+        j["parent"] = (max(cand, key=lambda k: len(closures[k["name"]]))["name"]
+                       if cand else None)
+
+    part_owner: Dict[str, str] = {}
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        qclo = clo(st.name)
+        owners = [k for k in joints if k["part"] and k["part"] in qclo]
+        if owners:
+            part_owner[st.name] = max(
+                owners, key=lambda k: len(closures[k["name"]]))["name"]
+    return joints, part_owner
 
 
 def shape_animations(sd: A.ShapeDef) -> List[dict]:

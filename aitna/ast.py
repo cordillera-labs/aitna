@@ -171,6 +171,7 @@ class JointStmt(Node):
     name: str = ""
     jkind: str = ""           # hinge / slide
     of: Node = None
+    on: Node = None           # explicit parent joint it rides (`on <joint>`); nests the rig
     to: Node = None
     dof_name: str = ""
     dof_kind: str = ""
