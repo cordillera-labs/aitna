@@ -79,10 +79,22 @@ ONCE, keyframes that node across the frame range, and renders natively
 rotor spins; the radar dish tilts.
 
 Caveat — the joint only carries what's inside its `of <target>` subtree. If an
-asset models the mounted parts as siblings (radar's arm/dish sit above
-`turntable` but aren't nested), `hinge of turntable` rotates only the base. Fix
-is at the asset level (group the upper assembly into the joint target); a future
-lint could flag "parts sit above a joint target but aren't carried by it."
+asset models the mounted parts as siblings (radar's arm sits on `turntable` but
+isn't nested), `hinge of turntable` rotates only the base. Two checks catch this,
+split by layer:
+
+- **`I-CARRY`** (symbolic, in the checker, default-on improve): a part *attached*
+  onto a joint's moving target but left outside its subtree. Verifies a DECLARED
+  mount; zero geometry, zero false positives; runs without Blender.
+- **`--check-rig`** (this backend, opt-in): the geometric detector for UNDECLARED
+  misses — a part whose footprint is centred on a moving target, rising above its
+  top and vertically touching it (not floating → not a gimbal; centred → not a
+  side bracket), yet not carried. Needs real meshes, so it lives here, not in the
+  type checker. On the corpus it flags radar's `arm` and loader_arm's
+  `gripper_palm` (both genuine), nothing else.
+
+The escalation: `--check-rig` surfaces an undeclared miss → author nests/attaches
+the part → `I-CARRY` then guards it cheaply in the checker thereafter.
 
 Roadmap: A3 — armature/skeleton export (bones + skin) for assets that should
 *deform* rather than pivot at rigid segments; not needed for the current

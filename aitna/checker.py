@@ -342,6 +342,7 @@ class Checker:
         self.suggest_couplings(sd)
         self.suggest_structure(sd)
         self.suggest_planar_csg(sd)
+        self.suggest_carry(sd)
         self.check_style(sd)
         self.pop()
 
@@ -855,6 +856,73 @@ class Checker:
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
+
+    # ---- rig structure suggestions (I-MOUNT / I-CARRY) ----------------------
+    def _refd_names(self, node) -> set:
+        out = set()
+
+        def w(n):
+            if n is None:
+                return
+            if isinstance(n, A.Name):
+                out.add(n.id)
+                return
+            for c in self._child_nodes(n):
+                w(c)
+        w(node)
+        return out
+
+    def _defmap(self, sd: A.ShapeDef) -> dict:
+        m = {}
+        for s in sd.body:
+            e = getattr(s, "expr", None)
+            nm = getattr(s, "name", None)
+            if nm and e is not None and isinstance(
+                    s, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
+                m[nm] = e
+        return m
+
+    def _ref_closure(self, sd: A.ShapeDef, expr) -> set:
+        """All names transitively referenced by `expr` (following let/part/anchor
+        definitions) — symbolic dependency, no geometry."""
+        dm = self._defmap(sd)
+        seen, frontier = set(), list(self._refd_names(expr))
+        while frontier:
+            n = frontier.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            if n in dm:
+                frontier.extend(self._refd_names(dm[n]))
+        return seen
+
+    def _subtree(self, sd: A.ShapeDef, root: str) -> set:
+        dm = self._defmap(sd)
+        if root not in dm:
+            return {root}
+        return self._ref_closure(sd, dm[root]) | {root}
+
+    def suggest_carry(self, sd: A.ShapeDef):
+        """I-CARRY — a part attached onto a joint's moving target but left outside
+        the joint's `of` subtree (so it won't move with it)."""
+        js = [(s, s.of.id) for s in sd.body
+              if isinstance(s, A.JointStmt) and isinstance(s.of, A.Name)]
+        ats = [s for s in sd.body if isinstance(s, A.AttachStmt)]
+        if not js or not ats:
+            return
+        for j, tgt in js:
+            sub = self._subtree(sd, tgt)
+            for at in ats:
+                xname = at.shape.id if isinstance(at.shape, A.Name) else None
+                if not xname or xname in sub:
+                    continue
+                tocl = self._ref_closure(sd, at.to) if at.to is not None else set()
+                if tgt in tocl:
+                    self.err("I-CARRY",
+                             f"'{xname}' is attached onto '{tgt}', which moves "
+                             f"under joint '{j.name}', but sits outside the "
+                             f"joint's `of` subtree — it won't move with it. Nest "
+                             f"it inside the joint target so the rig carries it.", at)
 
     def check_param(self, st: A.ParamStmt):
         if st.kind not in PARAM_KINDS:

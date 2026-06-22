@@ -33,11 +33,13 @@ def _args():
               "[--anim [param]] [--frames N] [--res N]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "frames": 24, "res": 720}
+            "frames": 24, "res": 720, "check_rig": False}
     i = 2
     while i < len(argv):
         a = argv[i]
-        if a == "--anim":
+        if a == "--check-rig":
+            opts["check_rig"] = True
+        elif a == "--anim":
             opts["anim_flag"] = True
             if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
                 opts["anim"] = argv[i + 1]
@@ -199,6 +201,7 @@ def main():
 
     if not o["anim_flag"]:
         objs, _ = build(nodes, {})
+        maybe_check_rig(sd, objs, o["check_rig"])
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -217,6 +220,7 @@ def main():
     vals = sweep_values(meta, o["frames"])
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
+    maybe_check_rig(sd, objs, o["check_rig"])
     c, r = bounds(objs)
     setup_camera_lights(c, r)
     tmpdir = "/tmp/aitna_frames"
@@ -245,6 +249,16 @@ def main():
 
     assemble_gif(tmpdir, pattern, start, o["out"], max(8, len(vals) // 2))
     print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
+
+
+def maybe_check_rig(sd, objs, enabled):
+    if not enabled:
+        return
+    advs = R.rig_advisories(objs, E.eval_joints(sd, {}))
+    if not advs:
+        print("RIG-ADVISORY: none — every seated part is carried by its joint")
+    for a in advs:
+        print("RIG-ADVISORY:", a)
 
 
 def keyframe_joint(info, vals):

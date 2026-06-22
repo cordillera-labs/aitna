@@ -751,6 +751,17 @@ IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
 thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
 """)
 
+IMPROVE["I-CARRY part mounted on a moving joint target"] = ("I-CARRY", """
+turret = shape {
+  part turntable = cyl 0.3 0.08
+  part gun = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (0,0,0.08)
+  surface deck = planar on turntable normal:(0,0,1)
+  attach gun to:deck at:(0,0) roll:0
+  anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
+  joint yaw = hinge of turntable to:ax -> angle: angle in 0..tau = 0
+}
+""")
+
 IMPROVE["thin-solid ring suggests planar profile"] = ("I-PLANAR-CSG", """
 hub = shape {
   part ring = cyl 0.5 0.04 ∖ cyl 0.3 0.04
@@ -794,6 +805,18 @@ gripper = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+NO_IMPROVE["I-CARRY not fired for a static mount"] = ("I-CARRY", """
+turret = shape {
+  part base  = cyl 0.3 0.08
+  part rotor = cyl 0.1 0.2 |> move (0,0,0.3)
+  part gun   = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (0,0,0.08)
+  surface deck = planar on base normal:(0,0,1)
+  attach gun to:deck at:(0,0) roll:0
+  anchor ax = axis (segment (0,0,0.2) (0,0,0.4))
+  joint spin = hinge of rotor to:ax -> angle: angle in 0..tau = 0
+}
+""")
+
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0.0..1.0 = 0

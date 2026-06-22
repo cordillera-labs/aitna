@@ -387,6 +387,50 @@ def build_rig(objs_by_name, joints):
     return rig
 
 
+def _world_bbox(o):
+    cs = [o.matrix_world @ Vector(c) for c in o.bound_box]
+    mn = Vector((min(c.x for c in cs), min(c.y for c in cs), min(c.z for c in cs)))
+    mx = Vector((max(c.x for c in cs), max(c.y for c in cs), max(c.z for c in cs)))
+    return mn, mx
+
+
+def rig_advisories(objs, joints):
+    """Build-time 'seated but not carried' check (the geometric, accurate version
+    of an implicit-mount lint — lives here because it needs real meshes, NOT in
+    the symbolic type checker).  Flags a part whose footprint sits on a moving
+    target's TOP face yet isn't carried by the joint.  Tight predicate (centroid
+    inside footprint AND min-Z within ε of the target's top) to bound false
+    positives — a gimbal floating with a gap, or a side bracket, won't trip it."""
+    by = {o.name: o for o in objs}
+    out = []
+    for j in joints:
+        tgt = by.get(j["part"])
+        if tgt is None:
+            continue
+        tmn, tmx = _world_bbox(tgt)
+        eps = max(0.02, (tmx.z - tmn.z) * 0.5)
+        tcz = (tmn.z + tmx.z) / 2
+        for o in objs:
+            if o is tgt or o.parent is not None:   # skip the target / carried parts
+                continue
+            mn, mx = _world_bbox(o)
+            cx, cy = (mn.x + mx.x) / 2, (mn.y + mx.y) / 2
+            in_foot = (tmn.x - 1e-4 <= cx <= tmx.x + 1e-4 and
+                       tmn.y - 1e-4 <= cy <= tmx.y + 1e-4)
+            # stacked ON the target: centred above it, rising above its top, and
+            # vertically touching/overlapping (not floating with a gap → not a
+            # gimbal; centred → not a side bracket).
+            above = (mn.z + mx.z) / 2 > tcz
+            rises = mx.z > tmx.z - eps
+            touching = mn.z <= tmx.z + eps
+            if in_foot and above and rises and touching:
+                out.append(f"part '{o.name}' is seated on '{j['part']}' (moves "
+                           f"under joint '{j['name']}') but isn't carried by it — "
+                           f"it stays put when the joint moves. Nest it into the "
+                           f"joint's `of` target so the rig carries it.")
+    return out
+
+
 def realize_parts(parts):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly."""
     objs = []
