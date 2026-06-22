@@ -1198,6 +1198,14 @@ is no operand to key on. A literal-point selector is deliberately *not* offered 
 a point on an axis is inside the solid, and a point on the wall needs the radius
 you're trying to stay independent of.
 
+`faces from X` keys on a **named** solid operand (a `let`/`part`-bound solid used
+in a boolean: `slab ∖ notch` → `faces from notch`), **not** an inline op — there is
+no `faces from round`. A corollary limitation: the *new* faces an edge-treatment
+creates (a `round`/`bevel` fillet surface, a `weld` seam) are **not yet separately
+selectable** — `faces from r` would give *all* faces of the rounded solid, not just
+the rolled ones. Naming op-created faces is a future selector; for now treat a
+distinct fillet material as out of reach.
+
 **`normal:` resolution (the realizer's contract).** `planar on s normal:(v)`
 selects the face whose outward normal aligns with `v` *within a tolerance*. If `v`
 matches **no** face, or matches **two** — a normal pointed *between* faces (a

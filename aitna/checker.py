@@ -1271,7 +1271,7 @@ class Checker:
                 self.err("E-SORT",
                          f"'{h}' over a heterogeneous Group isn't automatic — only a "
                          f"Group{{Uniform}} (from radial/grid/linear/place) maps element-wise. "
-                         f"Map it explicitly, or apply '{h}' before grouping (§3.5)", e)
+                         f"Apply '{h}' to each part before grouping (§3.5)", e)
                 return p0
 
         # primitives

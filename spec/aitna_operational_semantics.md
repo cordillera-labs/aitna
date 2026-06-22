@@ -170,6 +170,8 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       BUILD-TIME ambiguity error — never silent-nearest (that would be param-fragile).
       Not statically checkable (face geometry isn't in the type); realizer rejects ties.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
+    † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
+      Faces newly created by round/bevel/weld are not yet separately selectable.
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
                                 (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)
 
