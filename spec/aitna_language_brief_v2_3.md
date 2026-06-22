@@ -787,10 +787,25 @@ uniform array is the same form, `bevel`/`round`/`offset`/`extrude`/`thicken`/
 `shell`/`revolve`/`double_sided` distribute element-wise and yield a
 `Group{Uniform}` of the result — `radial count 6 of { cube 1 } |> bevel 0.02`
 bevels each cube. Transforms (`move`/`rot*`/`scale`) are *container* ops instead —
-they move/turn the whole assembly, not each element in place — and booleans are
-binary, so neither distributes. A **heterogeneous** `group [a, b]` does *not*
-auto-distribute (the element type is unknown, so the op may not apply to every
-member): map it explicitly, or apply the op before grouping.
+they move/turn the whole assembly, not each element in place. A **heterogeneous**
+`group [a, b]` does *not* auto-distribute (the element type is unknown, so the op
+may not apply to every member): map it explicitly, or apply the op before grouping.
+
+**Booleans broadcast over a group — but only as the subject (left).** A `Group` is a
+functor, so a boolean *maps* over it, never silently folds:
+```aitna
+bolts ∖ cutter            -- map: each bolt cut by the object → a Group{Uniform}
+plate ∖ weld(holes)       -- FOLD: aggregate the pattern, then subtract → one Solid
+```
+`G ∖ x` (group on the left) is the map; `x ∖ G` (group on the right) is a *fold*,
+which the language makes explicit via **`weld`** rather than guessing — `x ∖ G`
+directly is an error pointing you at `weld`. **`weld`** is the `∪`-fold (merge a
+`Group(Solid)` into one solid — the non-convex counterpart to `hull`); add
+**`fillet:`** for a rounded (smooth-union) merge: `weld blobs fillet:0.2` (needs
+`Field` elements). Two more group aggregators double as **animation anchors**:
+`bounds g` is the axis-aligned bounding box (a `Solid` to fit/select against), and
+`g @ center` is the group's centroid `Frame` (a pivot), parameter-robust like
+`solid @ center`.
 
 ### 9.1 Arrays
 
@@ -1779,6 +1794,7 @@ elsewhere?* If not, annotate or restructure.
 | Surface orientation | `double_sided`, `front`, `back` |
 | Detail | `panelize`, `greeble`, `inset` |
 | Coercions | `mesh`, `field`, `hull` |
+| Group aggregators | `weld` (∪-fold, `fillet:` for rounded), `bounds` (AABB), `g @ center` (centroid) |
 | Closure helpers | `of`, `with`, `along`, `from` |
 | Edge treatments | `bevel` (chamfer), `round` (fillet) |
 | Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |

@@ -150,8 +150,19 @@ coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
 `revolve`/`double_sided`) **maps over a `Group{Uniform}`**: `radial 6 … of {cube 1}
 |> bevel 0.02` bevels each → a uniform group. Transforms (`move`/`rot`/`scale`) act
-on the whole array (container), booleans don't distribute, and a heterogeneous
-`group [a,b]` won't auto-map (do it explicitly or before grouping).
+on the whole array (container), and a heterogeneous `group [a,b]` won't auto-map
+(do it explicitly or before grouping).
+
+Booleans over groups (a Group is a functor → map, never silently fold):
+```
+bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each cut
+plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
+                         (x ∖ G with the group on the RIGHT errors → use weld)
+weld parts               ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
+weld blobs fillet:0.2    rounded (smooth-union) weld → field solid
+bounds g                 AABB box of a group → Solid (a fit/anchor handle)
+g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
+```
 
 Placement semantics (so positions are predictable):
 - `ring count n radius r at:(cx,cy,cz)` puts the n frame **origins** on a circle

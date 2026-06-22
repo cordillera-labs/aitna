@@ -309,6 +309,24 @@ arrays = shape {
 }
 """
 
+POS["boolean_over_groups"] = """
+machining = shape {
+  let bolts = radial count 6 radius 2 of { cube 1 }
+  let cutter: Solid = cyl 0.3 5
+  part each_cut = bolts ∖ cutter             -- map: each element cut → Group{Uniform}
+  -- fold: aggregate a hole pattern with weld, then subtract → one solid
+  let holes = radial count 4 radius 1 of { cyl 0.1 1 }
+  part plate = cube (3,3,0.2) ∖ weld(holes)
+  part merged = weld(bolts)                   -- plain ∪-fold → one solid
+  -- rounded weld (smooth union) via fillet:, needs Field elements
+  let blobs = radial count 3 radius 1 of { sphere 0.5 }
+  part organic = weld blobs fillet:0.2
+  -- bounds + group centroid as animation anchors
+  part fit = bounds bolts
+  anchor spin = bolts @ center
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
@@ -453,6 +471,20 @@ thing = shape {
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
   part p = skin (cone 0.25 0.4) |> round 0.05
+}
+""")
+
+NEG["E-SORT boolean fold needs weld (group on the right)"] = ("E-SORT", """
+thing = shape {
+  let holes = radial count 4 radius 1 of { cyl 0.1 1 }
+  part p = cube (3,3,0.2) ∖ holes
+}
+""")
+
+NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
+thing = shape {
+  let plates = radial count 3 radius 1 of { cube (1,1,0.1) |> bevel 0.02 }
+  part p = weld plates fillet:0.1
 }
 """)
 

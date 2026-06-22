@@ -117,6 +117,12 @@ table is brief §3.3; this section states the ones the checker decides):
 ────────────────────────────  a ∩ b   (§10; only ∩ on Paths — ∪/∖ ⇒ E-SORT)
 Γ ⊢ a ∩ b : Path{Framed}     (the edge two face rims share: `(∂ x) ∩ (∂ y)`)
 
+Γ ⊢ g : Group{Uniform}(T)   Γ ⊢ x : (single, not a Group)
+──────────────────────────────────────────────────────────  g ⊕ x   (broadcast/map, §3.5)
+Γ ⊢ g ⊕ x : Group{Uniform}(T ⊕ x)     (the group is the SUBJECT, on the LEFT)
+  · a group on the RIGHT (`x ∖ G`) is a FOLD, not a map ⇒ E-SORT (aggregate: `x ∖ weld(G)`)
+  · a heterogeneous (non-Uniform) group ⇒ E-SORT
+
 Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
 ────────────────────────────────────────────────  smooth(a,b,k:_)  (Field-gated)
 Γ ⊢ smooth(a,b) : Solid{Field}                     (DROP Faces, Edges)
@@ -242,6 +248,16 @@ it explicitly or apply `f` before grouping.
 mesh  : Solid{…,Field} → Solid{Faces,Edges}     (DROP Field)
 field : Solid          → Solid{Field}           (DROP Faces,Edges)
 hull  : Group          → Solid{Field,Faces,Edges}
+```
+
+Group aggregators (reduce a Group to one value — the fold side of §3.5):
+```
+weld g            : Group(Solid)          → Solid{Faces,Edges, Field iff elem Field}   (∪-fold)
+                  | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
+weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (•-fold, smooth union; needs Field ⇒ else E-CAP)
+                    (fillet: is the rounded-seam radius — canonical smoothness name; k: is a kept alias)
+bounds g          : Group | shape         → Solid{Field,Faces,Edges}   (AABB box; fit/extent handle)
+g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
 
 ### 3.7 Evaluation `@`

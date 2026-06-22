@@ -1115,10 +1115,11 @@ class Checker:
     def _inf_At(self, e: A.At) -> Type:
         base = self.infer(e.base)
         if (isinstance(e.coord, A.Name) and e.coord.id in SOLID_AT_COORDS
-                and base.sort in (SOLID, "Any", EMPTY)):
-            # `solid @ center` / `@ axis` — a derived anchor (Frame), parameter-robust
-            # (tracks the geometry); usable as a disambiguating point, e.g.
-            # `spherical on s center:(other @ center)` (§10). Not a name reference.
+                and base.sort in (SOLID, GROUP, "Any", EMPTY)):
+            # `solid @ center`/`@ axis`, or `group @ center` (centroid) — a derived
+            # anchor (Frame), parameter-robust (tracks the geometry): a disambiguating
+            # point (`spherical on s center:(other @ center)`) or animation pivot for
+            # a group (§10). Not a name reference.
             return T(FRAME)
         is_range = isinstance(e.coord, A.Range) or (
             isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
@@ -1147,6 +1148,30 @@ class Checker:
             return ANY
         lt = self.infer(e.left); rt = self.infer(e.right)
         if e.op in ("∪", "∖", "∩"):
+            # broadcast a boolean over a Group: the group is the SUBJECT and must be
+            # on the LEFT — `bolts ∖ cutter` maps (each element ⊕ the object) →
+            # Group{Uniform} (§3.5). A group on the RIGHT (`plate ∖ holes`) is a FOLD,
+            # not a map — aggregate it first with `weld` (a loop has no map meaning).
+            if (lt.sort == GROUP) ^ (rt.sort == GROUP):
+                if lt.sort == GROUP and id(e.left) not in self._elem_override:
+                    if not lt.has(UNIFORM) or lt.elem is None:
+                        self.err("E-SORT",
+                                 f"'{e.op}' broadcasts only over a Group{{Uniform}} "
+                                 f"(from radial/grid/linear/place); a heterogeneous group "
+                                 f"can't map element-wise (§3.5)", e)
+                        return lt
+                    self._elem_override[id(e.left)] = lt.elem
+                    try:
+                        inner = self._inf_Bin(e)
+                    finally:
+                        self._elem_override.pop(id(e.left), None)
+                    return group_of(inner, UNIFORM)
+                if rt.sort == GROUP:
+                    self.err("E-SORT",
+                             f"`x {e.op} G` over a Group is a FOLD, not a map — aggregate "
+                             f"the group first: `x {e.op} weld(G)` (the group must be the "
+                             f"left/subject to broadcast) (§3.5)", e)
+                    return lt
             # overloaded on sorts (§3.3 Solid³, §9.5 coplanar Surface{Planar}², §10 Path∩Path).
             if lt.sort == PATH or rt.sort == PATH:
                 # `(∂ a) ∩ (∂ b)` — the edge where two face rims meet (§10). Only ∩
@@ -1509,6 +1534,34 @@ class Checker:
             t = parg(0)
             return T(SOLID, FIELD)
         if h == "hull":
+            t = parg(0)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h == "weld":
+            # ∪-FOLD over a Group → one shape (the aggregator the boolean-on-groups
+            # story needs: `plate ∖ weld(holes)`). `fillet:` (optional) is the rounded
+            # smooth-union seam radius — the smooth(•)-fold variant. (§3.5/§6)
+            t = parg(0)
+            self._infer_named(e)
+            rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
+            if t.sort not in (GROUP, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"weld reduces a Group of solids (or coplanar planar surfaces) "
+                         f"into one — got {t.sort} (§6)", e)
+                return T(SOLID, FIELD, FACES, EDGES)
+            elem = t.elem if t.sort == GROUP else None
+            if elem is not None and elem.sort == SURFACE:
+                return T(SURFACE, PLANAR, ONESIDED, EDGES)   # planar-CSG ∪-fold
+            if rounded:
+                if elem is not None and elem.sort == SOLID and not elem.has(FIELD):
+                    self.err("E-CAP",
+                             "a rounded weld (`fillet:`) is a smooth union — it needs Field "
+                             "elements (§5)", e)
+                return T(SOLID, FIELD)                        # smooth union drops Faces/Edges
+            field = elem is not None and elem.has(FIELD)
+            return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
+        if h == "bounds":
+            # axis-aligned bounding box of a Group/shape → a box Solid (a fit/extent
+            # handle; select faces/`@ center` off it for animation anchors). (§3.5)
             t = parg(0)
             return T(SOLID, FIELD, FACES, EDGES)
 

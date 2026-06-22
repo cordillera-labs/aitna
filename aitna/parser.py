@@ -30,7 +30,7 @@ APP_HEADS = PRIMS | LABELS | CLAUSE_BLOCK | CLAUSE_EXPR | {
     "radial", "grid", "linear", "map", "ring", "place", "connect", "strut",
     "mirror", "sweep", "loft", "extrude", "thicken", "shell", "revolve", "fill",
     "boundary", "faces", "edges", "section", "panelize", "greeble", "inset",
-    "mesh", "field", "hull", "union", "intersect", "difference", "blend",
+    "mesh", "field", "hull", "weld", "bounds", "union", "intersect", "difference", "blend",
     "smooth", "fuse", "on", "planar", "group", "skin", "mate", "hinge", "slide",
     "double_sided", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
     "bevel", "round", "offset", "cylindrical", "conical", "spherical",
