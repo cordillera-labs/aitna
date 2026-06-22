@@ -1250,30 +1250,76 @@ class Checker:
             elif t.sort not in (SURFACE, "Any", EMPTY):
                 self.err("E-SORT", f"extrude needs a Surface, got {t.sort} (§9.5)", e)
             return T(SOLID, FIELD, FACES, EDGES)
-        if h in ("thicken", "shell"):
+        if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
             if t.sort not in (SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"{h} needs a Surface, got {t.sort} (§9.5)", e)
+                self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)", e)
             return T(SOLID, FIELD, FACES, EDGES)
+        if h == "shell":
+            # overloaded: lift a Surface into a slab (like thicken), OR hollow a
+            # Solid to a wall of the given thickness (preserving its row) (§9.5).
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort == SOLID:
+                return t
+            if t.sort not in (SURFACE, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"shell needs a Surface (lift to a slab) or a Solid "
+                         f"(hollow to a wall), got {t.sort} (§9.5)", e)
+            return T(SOLID, FIELD, FACES, EDGES)
+        if h in ("offset", "round"):
+            # representation-general metric op — a B-rep Minkowski offset, a 2-D
+            # contour inset/outset, or an SDF f(x)-d. NOT Field-gated (unlike
+            # `smooth`, a genuinely implicit-only binary blend): every backend can
+            # offset a single shape, so gating on Field would reject portable
+            # programs. Preserves the operand's row (§5).
+            t = parg(0)
+            for p in e.pos[1:]: self.infer(p)
+            if t.sort == SURFACE and not t.has(PLANAR):
+                self.err("E-CAP",
+                         f"{h} of a Surface needs it Planar — an in-plane contour "
+                         f"offset; to give a curved sheet thickness use "
+                         f"`thicken`/`shell` (§5)", e)
+            elif t.sort not in (SOLID, SURFACE, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"{h} needs a Solid or Planar Surface, got {t.sort} (§5)", e)
+            return t
         if h == "revolve":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            # profile-keyed like sweep/loft (§9.5): a Surface region or a CLOSED
+            # Path cross-section revolves to a Solid; an OPEN Path generatrix
+            # revolves to a Surface of revolution (a lathed shell — cone/vase) —
+            # not an error.
             if t.sort == PATH and not t.has(CLOSED):
-                self.err("E-CAP", "revolve of a Path needs it Closed (§9.5)", e)
+                return T(SURFACE, ONESIDED, EDGES)
             return T(SOLID, FIELD)
         if h == "loft":
             a, b = parg(0), parg(1)
-            for x, node in ((a, e.pos[0] if e.pos else e), (b, e.pos[1] if len(e.pos) > 1 else e)):
-                if x.sort in (SURFACE, PATH) and not x.has(CLOSED):
-                    self.err("E-CAP", "loft profiles must be Closed (§9.4)", node)
+            # result is profile-keyed (§9.4). A *cappable* cross-section is a
+            # Surface region OR a closed Path loop; an *open* profile is an open
+            # Path. Two cappable → Solid (capped); two open → ruled Surface
+            # (uncapped). A MISMATCH (one open, one cappable) is ill-posed — a
+            # closed loop has no endpoints to rule onto an open arc — so E-CAP.
+            def is_open(x):
+                return x.sort == PATH and not x.has(CLOSED)
+            a_open, b_open = is_open(a), is_open(b)
+            unknown = a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
+            if not unknown and a_open != b_open:
+                self.err("E-CAP",
+                         "loft profiles must agree: both cappable (a Surface or a "
+                         "closed Path → Solid) or both open Paths (→ ruled Surface) "
+                         "— can't loft a closed loop to an open curve (§9.4)", e)
+                return T(SOLID, FIELD)
+            if a_open and b_open:
+                return T(SURFACE, ONESIDED, EDGES)
             return T(SOLID, FIELD)
         if h == "sweep":
             prof = e.named.get("profile")
-            if prof is not None:
-                self.infer(prof)
-            elif e.pos:
-                self.infer(e.pos[0])
+            if prof is None and e.pos:
+                prof = e.pos[0]
+            pt = self.infer(prof) if prof is not None else ANY
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)
@@ -1281,6 +1327,12 @@ class Checker:
                     self.err("E-CAP", "sweep rail (along …) must be a Framed Path (§9.4)", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
+            # result sort is profile-keyed, the same Closed distinction as
+            # extrude/loft/fill: a CLOSED cross-section (a Surface, or a closed
+            # Path) sweeps to a Solid tube; an OPEN Path profile sweeps to a
+            # ruled Surface strip (a ribbon) — thicken/shell it for thickness (§9.4).
+            if pt.sort == PATH and not pt.has(CLOSED):
+                return T(SURFACE, ONESIDED, EDGES)
             return T(SOLID, FIELD)
         if h == "fill":
             t = parg(0)

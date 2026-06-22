@@ -118,6 +118,12 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ smooth(a,b) : Solid{Field}                     (DROP Faces, Edges)
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
+
+offset d : Solid{Φ} → Solid{Φ}                     (metric offset; row UNCHANGED — NOT
+         | Surface{Planar,Φ} → Surface{Planar,Φ}    Field-gated: single-shape offset is
+round  r : (same signature as offset)               native to B-rep, 2-D contour, and SDF)
+  † a non-Planar (curved) Surface operand ⇒ E-CAP (use thicken/shell for normal-
+    direction thickness); a Path/Group operand ⇒ E-SORT.
 ```
 
 ### 3.4 Build ↑ / extract ↓ (the dimension ladder)
@@ -125,9 +131,15 @@ bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if
 ```
 extrude  : Surface{Planar} → Solid{Field,Faces,Edges}        (needs Planar)
 thicken  : Surface{…}      → Solid{Field,Faces,Edges}
-revolve  : Surface | Path{Closed} → Solid{Field}
-loft a b : a,b each Surface|Path{Closed} → Solid{Field}      (both must be Closed)
-sweep p along r : p Surface|Path, r Path{Framed} → Solid{Field}   (rail needs Framed)
+shell    : Surface{…}      → Solid{Field,Faces,Edges}        (lift to slab; = thicken)
+         | Solid{Φ}        → Solid{Φ}                        (hollow to a wall; row unchanged)
+revolve  : Surface | Path{Closed} → Solid{Field} ; open Path → Surface{OneSided,Edges} (shell)
+loft a b : cappable = Surface | Path{Closed}; open = Path (¬Closed)
+           both cappable → Solid{Field} (capped); both open → Surface{OneSided,Edges}
+           (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
+sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
+                  p Surface | Path{Closed} → Solid{Field}        (tube)
+                  p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
 fill     : Path{Closed,Planar} → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Field,Faces,Edges}
 

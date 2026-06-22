@@ -360,11 +360,23 @@ Booleans
        (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5)
   smooth(a, b, k)  Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
 
+Metric offset (NOT field-gated — single-shape offset is native to every target)
+  offset d · round r   Solid        -> Solid                     (row unchanged)
+                       Surface{Planar} -> Surface{Planar}        (2-D contour inset/outset)
+  shell t   Surface                 -> Solid{Field, Faces, Edges}   (lift to slab; = thicken)
+            Solid                   -> Solid                        (hollow to a wall; row unchanged)
+
 Build ↑
   extrude   Surface{Planar}         -> Solid{Field, Faces, Edges}
   thicken   Surface                 -> Solid{Field, Faces, Edges}
        (if the input is TwoSided, its front/back side-names are LIFTED onto the two offset faces; §9.5)
-  revolve · loft · sweep            -> Solid{Field}              (curved; flat caps only at the ends)
+  revolve p         Surface|Closed p -> Solid{Field}             (solid of revolution)
+                    open Path p      -> Surface{OneSided, Edges}  (surface of revolution / shell)
+  loft a b          both cappable    -> Solid{Field}              (capped; cappable = Surface | closed Path)
+                    both open Path   -> Surface{OneSided, Edges}  (ruled, uncapped)
+                    one of each       -> E-CAP                      (a loop can't rule onto an open arc)
+  sweep p along r   Closed p         -> Solid{Field}              (tube)
+                    open Path p      -> Surface{OneSided, Edges}  (ruled ribbon strip)
   fill      Path{Closed,Planar}     -> Surface{Planar, OneSided, Edges}
             Surface{Closed}         -> Solid{Field, …}
 
@@ -578,6 +590,18 @@ Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
 *field* operation — it typechecks only where `Field` is available (or via an
 explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variants
 use keyword form: `smooth(a, b, k:0.2)`, `difference(a, b, mode:keep_outer)`.
+
+**`offset` / `round` are NOT field-gated.** Unlike `smooth` — a binary blend of
+two distance fields, which is genuinely implicit-only — offsetting a *single*
+shape by a signed distance is native to every representation: a B-rep
+Minkowski-with-a-ball, a 2-D contour inset/outset, or an SDF `f(x) − d`. They are
+therefore **sort-polymorphic, not capability-gated** (gating on `Field` would
+reject portable programs): `Solid → Solid` and `Surface{Planar} → Surface{Planar}`
+(in-plane contour offset), preserving the operand's row. `round r` is the global
+fillet-all counterpart to selective `bevel` (which needs `Edges`); `offset d`
+grows/shrinks (negative = inset/erode). A non-`Planar` surface operand is `E-CAP`
+(to give a curved sheet thickness, use `thicken`/`shell`); a `Path`/`Group` is
+`E-SORT`.
 
 A symbol is assigned only when there is a single universally-recognized glyph for
 a common operation (booleans, the pipe, `∂` boundary, `∅` empty, `√` sqrt); every
@@ -847,16 +871,32 @@ Sorts are dimensions (§3.1); these ops move between them. **Raising:**
 ```aitna
 extrude profile height        -- Surface{Planar,OneSided} -> Solid   (polygon -> prism)
 thicken surface t   (shell)   -- Surface -> Solid   (symmetric offset along the normal)
-revolve profile angle         -- Surface | Path{Closed} -> Solid
-loft  a b                     -- two Closed profiles -> Solid (capped); else -> Surface
-sweep profile along path      -- Path profile -> Solid
+revolve profile angle         -- Surface | Path{Closed} -> Solid ; OPEN Path generatrix -> Surface (lathed shell)
+loft  a b                     -- both cappable (Surface|closed Path) -> Solid ; both open Paths -> Surface ; one of each -> E-CAP
+sweep profile along path      -- Closed profile -> Solid (tube) ; OPEN Path profile -> Surface (ribbon)
 fill x                        -- Path{Closed,Planar} -> Surface ;  Surface{Closed} -> Solid
 ```
 
 `fill` is the partial inverse of `∂`: it caps a closed boundary back into the
-thing it bounds. `extrude`/`loft` profiles and `fill` all require **`Closed`** —
-an open arc has no interior to raise. `thicken`/`shell` give a sheet a thickness
-(distinct from the directional `extrude`).
+thing it bounds. `extrude` profiles and `fill` require **`Closed`** — an open arc
+has no interior to raise. (`loft`/`sweep`/`revolve` instead *accept* open profiles,
+producing a `Surface` rather than a `Solid` — see below.) `thicken` gives a sheet a thickness
+(distinct from the directional `extrude`). `shell` is overloaded: a `Surface`
+operand lifts to a slab (like `thicken`), a `Solid` operand is **hollowed to a
+wall** of the given thickness (`cube 1 |> shell 0.04` → an open box) —
+`Solid → Solid`, preserving its row.
+
+All three curved raisers — **`sweep`, `loft`, `revolve`** — are **profile-keyed by
+the same `Closed` distinction**: a closed cross-section (a `Surface`, or a closed
+`Path` like `circle`) makes a `Solid`, but an **open `Path` profile makes a
+`Surface`** (uncapped). So `sweep` of an open segment is a ruled strip — a *ribbon*
+(banked track, belt, cable tray); `loft` of two open rails is the ruled surface
+between them; `revolve` of an open generatrix is a surface of revolution (a lathed
+shell — cone, vase). `thicken`/`shell` any of them for thickness. (There is no
+separate `ribbon` op: it is exactly an open-profile sweep.) `loft`'s two profiles
+must **agree** on this: both cappable (a `Surface` region or a closed `Path`) or
+both open `Path`s — lofting a closed loop to an open arc is ill-posed (the loop has
+no endpoints to rule onto the arc) and is an `E-CAP`.
 
 **Lowering — `∂` (boundary) is the uniform dimension-lowering op:**
 
@@ -1500,7 +1540,7 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 | `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
-| `Closed` | `loft`/`extrude` profiles & `fill` need it · `∂ closed = ∅` |
+| `Closed` | `extrude` profiles & `fill` need it; `loft`/`sweep`/`revolve` switch on it (Closed→Solid, open→Surface) · `∂ closed = ∅` |
 | `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:.. back:..` |
 | `Framed` | `sweep … along p` / `place (along p …)` need it |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
@@ -1520,11 +1560,14 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 
 ```
 extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
-thicken   panel |> thicken 0.02               Surface→Solid (shell)
-revolve   profile |> revolve tau              Surface|Path{Closed}→Solid
-loft      loft profA profB                     two Closed profiles→Solid
-sweep     sweep (circle 0.05) along railPath   Path profile→Solid
+thicken   panel |> thicken 0.02               Surface→Solid (slab)
+revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
+loft      loft profA profB                     both cappable→Solid (capped); both open Paths→Surface (ruled); mismatch→E-CAP
+sweep     sweep (circle 0.05) along railPath   Closed profile→Solid (tube); open Path→Surface (ribbon)
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
+offset    gear2d |> offset -0.02               Solid→Solid / Planar Surface→Surface (NOT field-gated)
+round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
+shell     cube 1 |> shell 0.04                 hollow a Solid to a wall (or lift a Surface, =thicken)
 faces     faces plate → [Surface]    edges plate → [Path]    section solid plane → Surface
 ```
 
@@ -1622,6 +1665,7 @@ elsewhere?* If not, annotate or restructure.
 | Pose algebra | `ring`, `place`, `connect`, `strut`, `frame` |
 | Reflective / routed | `mirror`, `sweep`, `loft` |
 | Dimension ladder | `extrude`, `thicken`, `shell`, `revolve`, `fill`, `boundary` (`∂`), `faces`, `edges`, `section` |
+| Metric offset | `offset`, `round` (not field-gated) |
 | Evaluation | `at` (`@`) |
 | Surface orientation | `double_sided`, `front`, `back` |
 | Detail | `panelize`, `greeble`, `inset` |

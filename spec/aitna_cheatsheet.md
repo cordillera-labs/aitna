@@ -69,7 +69,7 @@ with a `name:` argument is an error.
 | `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
-| `Closed` | `loft`/`extrude` profiles & `fill` need it · `∂ closed = ∅` |
+| `Closed` | `extrude` profiles & `fill` need it; `loft`/`sweep`/`revolve` switch on it (Closed→Solid, open→Surface) · `∂ closed = ∅` |
 | `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:a back:b` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
 | `Framed` | `sweep … along p` / `place (along p …)` need it |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
@@ -89,13 +89,22 @@ with a `name:` argument is an error.
 
 ```
 extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
-thicken   panel |> thicken 0.02               Surface→Solid (shell)
-revolve   profile |> revolve tau              Surface|Path{Closed}→Solid
-loft      loft profA profB                     two Closed profiles→Solid
-sweep     sweep (circle 0.05) along railPath   Path profile→Solid
+thicken   panel |> thicken 0.02               Surface→Solid (slab)
+revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
+loft      loft profA profB                     both cappable→Solid (capped); both open Paths→Surface (ruled); mismatch→E-CAP
+sweep     sweep (circle 0.05) along railPath   Closed profile→Solid (tube); open Path→Surface (ribbon)
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
+offset    gear2d |> offset -0.02               Solid→Solid / Planar Surface→Surface (NOT field-gated)
+round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
+shell     cube 1 |> shell 0.04                 hollow a Solid to a wall (or lift a Surface, =thicken)
 faces     faces plate → [Surface]    edges plate → [Path]    section solid plane → Surface
 ```
+
+`offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
+(B-rep Minkowski / 2-D contour / SDF `f(x)−d`) is native to every backend, so it
+works on a plain `cube` or a 2-D profile, not just field solids. (Only `smooth`/`•`
+is field-gated: a blend of *two* fields is genuinely implicit-only.) `round r`
+fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Solid.
 
 ### Combinators
 
@@ -256,7 +265,7 @@ service_arm = shape {
 - bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
 - `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smooth(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
-- `extrude` on a non-`Planar` surface, `loft`/`fill` on a non-`Closed` profile, `smooth` on non-`Field` solids → capability errors.
+- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smooth` on non-`Field` solids → capability errors.
 - `joint j = hinge of a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.

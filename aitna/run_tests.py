@@ -186,6 +186,52 @@ hub = shape {
 }
 """
 
+POS["offset_round"] = """
+metric = shape {
+  -- offset/round are representation-general (NOT Field-gated): a Solid, a
+  -- field-less B-rep solid, and a 2-D Planar profile all offset.
+  part rounded = cube 1 |> round 0.06                  -- B-rep / SDF fillet-all
+  part chamfered = cube 1 |> bevel 0.1 |> round 0.02   -- bevel drops Field; round still fine
+  part grown   = sphere 0.5 |> offset 0.05             -- pure-field offset
+  part inset2d = extrude (quad 1.0 1.0 |> offset -0.05) 0.1   -- 2-D contour inset → raise
+  part wall    = cube 1 |> shell 0.04                  -- hollow a solid to a wall
+}
+"""
+
+POS["sweep_ribbon"] = """
+ribbon = shape {
+  let rail: Path = catmull [(0,0,0), (1,0,0.2), (2,0,0)]
+  -- an OPEN profile sweeps to a ruled Surface strip; thicken it for thickness.
+  let strip: Surface = sweep (segment (-0.2,0,0) (0.2,0,0)) along rail
+  part deck = strip |> thicken 0.03
+  -- a CLOSED profile still sweeps to a Solid tube
+  part cable = sweep (circle 0.04) along rail
+}
+"""
+
+POS["loft_open_surface"] = """
+membrane = shape {
+  let topRail: Path = catmull [(0,0,1), (1,0,1.2), (2,0,1)]
+  let botRail: Path = catmull [(0,0,0), (1,0,0), (2,0,0)]
+  -- two OPEN profiles loft to a ruled Surface (uncapped); thicken for thickness
+  part skin = loft topRail botRail |> thicken 0.02
+  -- two CLOSED profiles still cap to a Solid
+  part hull = loft (circle 0.5) (circle 0.3)
+  -- a Surface region is cappable (no Closed facet needed) → Solid
+  part plug = loft (disc 0.5) (disc 0.3)
+}
+"""
+
+POS["revolve_open_surface"] = """
+lathe = shape {
+  -- an OPEN Path generatrix revolves to a Surface of revolution (a lathed shell)
+  let profile: Path = catmull [(0.4,0,0), (0.3,0,0.5), (0.45,0,1.0)]
+  part vase = revolve profile tau |> thicken 0.02
+  -- a 2-D Surface region revolves to a Solid of revolution
+  part knob = revolve (disc 0.2) tau
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
@@ -318,6 +364,32 @@ thing = shape {
 NEG["E-CAP curved surface CSG"] = ("E-CAP", """
 thing = shape {
   part p = skin (cone 0.25 0.4) ∖ disc 0.2
+}
+""")
+
+NEG["E-SORT offset of a path"] = ("E-SORT", """
+thing = shape {
+  part p = circle 0.5 |> offset 0.1
+}
+""")
+
+NEG["E-CAP round a curved surface"] = ("E-CAP", """
+thing = shape {
+  part p = skin (cone 0.25 0.4) |> round 0.05
+}
+""")
+
+NEG["E-CAP loft mismatched open + closed profiles"] = ("E-CAP", """
+thing = shape {
+  let arc_prof: Path = catmull [(0,0,0), (0.5,0,0.3), (1,0,0)]
+  part p = loft (circle 0.5) arc_prof
+}
+""")
+
+NEG["E-SORT thicken a closed-profile sweep (it is a Solid)"] = ("E-SORT", """
+thing = shape {
+  let rail: Path = catmull [(0,0,0), (1,0,0), (2,0,0)]
+  part tube = sweep (circle 0.05) along rail |> thicken 0.02
 }
 """)
 
