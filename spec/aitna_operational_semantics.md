@@ -222,6 +222,20 @@ comment at the sweep typing rule in the checker).
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
+**Functorial map over `Group{Uniform}`.** A per-element shape op `f` distributes
+over a uniform group — every element is the same `T`, so `f` types on all of them:
+```
+Γ ⊢ g : Group{Uniform}(T)    f ∈ {bevel,round,offset,extrude,thicken,shell,revolve,double_sided}
+──────────────────────────────────────────────────────────────────────────────────────
+Γ ⊢ f(g) : Group{Uniform}(f(T))                 (re-type f on the element, re-wrap)
+```
+Transforms (`move/rot*/scale`) are *container* ops, not in this set — they act on
+the whole assembly (`ring |> rotz θ` turns the ring, not each element in place) and
+pass a `Group` through unchanged. Booleans are binary/aggregating — also excluded
+(use `hull`/explicit combine). A **heterogeneous** `Group` (element type unknown /
+`Any`) does NOT auto-distribute — `f` may not type on every member ⇒ E-SORT; map
+it explicitly or apply `f` before grouping.
+
 ### 3.6 Coercions (explicit representation swap)
 
 ```

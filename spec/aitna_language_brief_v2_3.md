@@ -782,6 +782,16 @@ Combinators are **capability-polymorphic**: they place/relate sub-forms and
 preserve whatever row the element carries, so they live in the target-neutral
 core. Only the leaf-touching ones (`loft`, detail generators) carry constraints.
 
+**A per-element shape op maps over a `Group{Uniform}`.** Because every element of a
+uniform array is the same form, `bevel`/`round`/`offset`/`extrude`/`thicken`/
+`shell`/`revolve`/`double_sided` distribute element-wise and yield a
+`Group{Uniform}` of the result — `radial count 6 of { cube 1 } |> bevel 0.02`
+bevels each cube. Transforms (`move`/`rot*`/`scale`) are *container* ops instead —
+they move/turn the whole assembly, not each element in place — and booleans are
+binary, so neither distributes. A **heterogeneous** `group [a, b]` does *not*
+auto-distribute (the element type is unknown, so the op may not apply to every
+member): map it explicitly, or apply the op before grouping.
+
 ### 9.1 Arrays
 
 ```aitna

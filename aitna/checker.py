@@ -130,6 +130,12 @@ SURFACE_EDGE_ROLES = {
     "rail_a", "rail_b", "side_start", "side_end",            # loft of two open profiles
     "seam_start", "seam_end", "rim_0", "rim_1",              # revolve of an open generatrix
 }
+# per-element shape ops that functor-MAP over a Group{Uniform} (§3.5): applied to a
+# uniform array, they act on each element and yield a Group{Uniform} of the result.
+# (Transforms are container ops, not here — `ring |> rotz θ` turns the whole assembly,
+#  not each element in place. Booleans are binary/aggregating — also excluded.)
+DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
+                      "revolve", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
 POLICY_ENUM_KEYS = {"corner", "cap", "ends"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
@@ -162,6 +168,7 @@ class Checker:
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
         self.imports: set = set()
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
+        self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
 
     # -- diagnostics --
     def err(self, code, msg, node):
@@ -1018,6 +1025,9 @@ class Checker:
 
     # ===================== inference =====================
     def infer(self, e: A.Node) -> Type:
+        ov = self._elem_override.get(id(e))
+        if ov is not None:
+            return ov           # group map-lift: force the element type for this node
         m = getattr(self, "_inf_" + type(e).__name__, None)
         if m is None:
             return ANY
@@ -1218,6 +1228,26 @@ class Checker:
         # evaluate named args / clauses for name resolution
         def parg(i):
             return self.infer(e.pos[i]) if i < len(e.pos) else ANY
+
+        # functor-map a per-element shape op over a Group{Uniform} (§3.5): re-type
+        # the op on the element, re-wrap as a uniform group. A *heterogeneous* group
+        # is not auto-distributed — its element type is unknown, so the op may not
+        # type on every member; map it explicitly.
+        if h in DISTRIBUTIVE_UNARY and e.pos and id(e.pos[0]) not in self._elem_override:
+            p0 = self.infer(e.pos[0])
+            if p0.sort == GROUP:
+                if p0.has(UNIFORM) and p0.elem is not None:
+                    self._elem_override[id(e.pos[0])] = p0.elem
+                    try:
+                        inner = self._inf_Call(e)
+                    finally:
+                        self._elem_override.pop(id(e.pos[0]), None)
+                    return group_of(inner, UNIFORM)
+                self.err("E-SORT",
+                         f"'{h}' over a heterogeneous Group isn't automatic — only a "
+                         f"Group{{Uniform}} (from radial/grid/linear/place) maps element-wise. "
+                         f"Map it explicitly, or apply '{h}' before grouping (§3.5)", e)
+                return p0
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

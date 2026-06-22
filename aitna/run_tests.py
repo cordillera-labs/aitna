@@ -297,6 +297,18 @@ rigging = shape {
 }
 """
 
+POS["uniform_group_distributes"] = """
+arrays = shape {
+  -- a per-element shape op maps over a Group{Uniform} from a combinator (§3.5)
+  let bolts = radial count 6 radius 2 of { cube 1 }
+  part b = bolts |> bevel 0.02            -- → Group{Uniform}(Solid), each beveled
+  part r = bolts |> round 0.03
+  let discs = grid x 3 y 3 step (1,1,0) of { disc 0.4 }
+  part tiles = discs |> extrude 0.1        -- each surface raised → group of prisms
+  part moved = bolts |> move (0,0,1)       -- transforms still act on the whole array
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
@@ -441,6 +453,13 @@ thing = shape {
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
   part p = skin (cone 0.25 0.4) |> round 0.05
+}
+""")
+
+NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
+thing = shape {
+  let mixed = group [cube 1, sphere 1]
+  part p = mixed |> round 0.02
 }
 """)
 

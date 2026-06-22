@@ -147,6 +147,12 @@ detail    panelize on face rows 3 cols 3 gap 0.08  ·  greeble on face count 9  
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 
+A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
+`revolve`/`double_sided`) **maps over a `Group{Uniform}`**: `radial 6 … of {cube 1}
+|> bevel 0.02` bevels each → a uniform group. Transforms (`move`/`rot`/`scale`) act
+on the whole array (container), booleans don't distribute, and a heterogeneous
+`group [a,b]` won't auto-map (do it explicitly or before grouping).
+
 Placement semantics (so positions are predictable):
 - `ring count n radius r at:(cx,cy,cz)` puts the n frame **origins** on a circle
   of radius `r` centred at `(cx,cy,cz)`. `place fs of { e }` stamps `e` so **e's
