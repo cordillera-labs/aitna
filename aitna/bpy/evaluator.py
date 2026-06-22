@@ -1,0 +1,643 @@
+"""Aitna AST → Geo IR evaluator (pure Python, no bpy).
+
+Evaluates a parsed shape with a set of parameter values into a list of emitted
+parts (name, Geo). Scalars/vectors evaluate to Python floats/tuples; solids,
+groups and frame-sets to the Geo IR in geo.py.
+
+Forward references resolve lazily with a cycle guard (the checker already proved
+the let-graph is acyclic, so a cycle here is a bug, not user error).
+"""
+from __future__ import annotations
+import math
+from typing import Any, Dict, List, Tuple
+
+from .. import ast as A
+from . import geo as G
+
+TAU = 2 * math.pi
+CONSTS = {"pi": math.pi, "tau": TAU, "e": math.e, "phi": (1 + 5 ** 0.5) / 2,
+          "true": 1.0, "false": 0.0}
+
+MATH1 = {
+    "cos": math.cos, "sin": math.sin, "tan": math.tan,
+    "asin": math.asin, "acos": math.acos, "atan": math.atan,
+    "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
+}
+MATH2 = {"atan2": math.atan2, "min": min, "max": max}
+
+
+class EvalError(Exception):
+    pass
+
+
+class FnVal:
+    def __init__(self, stmt: A.FnStmt, env: "Env"):
+        self.stmt = stmt
+        self.env = env  # closure environment (defining scope)
+
+
+class Env:
+    """A shape's evaluation environment: top-level defs + a stack of local scopes
+    (fn-call frames, closure bodies, block locals)."""
+
+    def __init__(self, sd: A.ShapeDef, params: Dict[str, float]):
+        self.sd = sd
+        self.params = dict(params)
+        self.defs: Dict[str, A.Node] = {}
+        for st in sd.body:
+            nm = getattr(st, "name", None)
+            if nm:
+                self.defs[nm] = st
+        self.cache: Dict[str, Any] = {}
+        self.locals: List[Dict[str, Any]] = []
+        self._resolving: set = set()
+
+    # -- scope helpers --
+    def push(self, scope: Dict[str, Any]):
+        self.locals.append(scope)
+
+    def pop(self):
+        self.locals.pop()
+
+    def lookup(self, name: str):
+        for sc in reversed(self.locals):
+            if name in sc:
+                return sc[name]
+        if name in CONSTS:
+            return CONSTS[name]
+        if name in self.params:
+            return self.params[name]
+        if name in self.cache:
+            return self.cache[name]
+        if name in self.defs:
+            return self._resolve_def(name)
+        raise EvalError(f"unbound name '{name}'")
+
+    def _resolve_def(self, name: str):
+        if name in self._resolving:
+            raise EvalError(f"cyclic definition '{name}'")
+        st = self.defs[name]
+        self._resolving.add(name)
+        try:
+            if isinstance(st, A.ParamStmt):
+                val = self.params.get(name)
+                if val is None:
+                    val = self.eval(st.default) if st.default is not None else 0.0
+                self.cache[name] = val
+            elif isinstance(st, A.LetStmt):
+                self.cache[name] = self.eval(st.expr)
+            elif isinstance(st, A.FnStmt):
+                self.cache[name] = FnVal(st, self)
+            elif isinstance(st, A.PartStmt):
+                self.cache[name] = self.eval(st.expr)
+            elif isinstance(st, (A.AnchorStmt, A.SurfaceStmt)):
+                self.cache[name] = self.eval(st.expr)
+            else:
+                raise EvalError(f"cannot resolve '{name}' ({type(st).__name__})")
+        finally:
+            self._resolving.discard(name)
+        return self.cache[name]
+
+    # ------------------------------------------------------------------ #
+    #  expression evaluation                                             #
+    # ------------------------------------------------------------------ #
+    def eval(self, node: A.Node) -> Any:
+        m = getattr(self, "_ev_" + type(node).__name__, None)
+        if m is None:
+            raise EvalError(f"cannot evaluate {type(node).__name__}")
+        return m(node)
+
+    def _ev_Num(self, n: A.Num):
+        return float(n.val)
+
+    def _ev_Name(self, n: A.Name):
+        return self.lookup(n.id)
+
+    def _ev_VecLit(self, n: A.VecLit):
+        return tuple(self.eval(it) for it in n.items)
+
+    def _ev_ListLit(self, n: A.ListLit):
+        return [self.eval(it) for it in n.items]
+
+    def _ev_Unary(self, n: A.Unary):
+        if n.op == "neg":
+            return -self.eval(n.operand)
+        # boundary/∂ — not geometric-render-relevant; pass child through
+        return self.eval(n.operand)
+
+    def _ev_Bin(self, n: A.Bin):
+        op = n.op
+        if op in ("∪", "∩", "∖", "union", "intersect", "difference"):
+            a, b = self.eval(n.left), self.eval(n.right)
+            return self._boolean(op, a, b)
+        if op == "bare=":
+            return self.eval(n.right)
+        a, b = self.eval(n.left), self.eval(n.right)
+        if op == "+":
+            return self._num_or_vec(a, b, lambda x, y: x + y)
+        if op == "-":
+            return self._num_or_vec(a, b, lambda x, y: x - y)
+        if op == "*":
+            return self._num_or_vec(a, b, lambda x, y: x * y)
+        if op == "/":
+            return self._num_or_vec(a, b, lambda x, y: x / y)
+        if op in ("<", ">", "<=", ">=", "==", "!="):
+            return float(eval(f"a {op} b", {"a": a, "b": b}))
+        raise EvalError(f"unsupported binary op '{op}'")
+
+    @staticmethod
+    def _num_or_vec(a, b, f):
+        av, bv = isinstance(a, tuple), isinstance(b, tuple)
+        if av and bv:
+            return tuple(f(x, y) for x, y in zip(a, b))
+        if av:
+            return tuple(f(x, b) for x in a)
+        if bv:
+            return tuple(f(a, y) for y in b)
+        return f(a, b)
+
+    def _ev_Range(self, n: A.Range):
+        return (self.eval(n.lo), self.eval(n.hi))
+
+    def _ev_Block(self, n: A.Block):
+        scope: Dict[str, Any] = {}
+        self.push(scope)
+        try:
+            for st in n.stmts:
+                if isinstance(st, A.LetStmt):
+                    scope[st.name] = self.eval(st.expr)
+                elif isinstance(st, A.FnStmt):
+                    scope[st.name] = FnVal(st, self)
+            return self.eval(n.result)
+        finally:
+            self.pop()
+
+    def _ev_Pipe(self, n: A.Pipe):
+        subj = self.eval(n.left)
+        return self.apply_transform(subj, n.right)
+
+    def _ev_At(self, n: A.At):
+        # `geo @ coord` — evaluation/sampling; not render-relevant, pass through.
+        return self.eval(n.base)
+
+    def _ev_Closure(self, n: A.Closure):
+        return n  # closures are evaluated where they are consumed (of/with)
+
+    def _ev_Call(self, n: A.Call):
+        return self.call(n)
+
+    # ------------------------------------------------------------------ #
+    #  call dispatch                                                     #
+    # ------------------------------------------------------------------ #
+    def args(self, n: A.Call) -> List[Any]:
+        return [self.eval(p) for p in n.pos]
+
+    def named(self, n: A.Call, key, default=None):
+        if key in n.named:
+            return self.eval(n.named[key])
+        return default
+
+    def call(self, n: A.Call) -> Any:
+        h = n.head
+        # user function?
+        fn = self._maybe_fn(h)
+        if fn is not None:
+            return self.call_fn(fn, n)
+        # math
+        if h in MATH1:
+            return MATH1[h](self.eval(n.pos[0]))
+        if h in MATH2:
+            return MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
+        if h == "sqrt":
+            return math.sqrt(self.eval(n.pos[0]))
+        # primitive / combinator / build op
+        meth = getattr(self, "_call_" + h, None)
+        if meth is not None:
+            return meth(n)
+        raise EvalError(f"unsupported head '{h}'")
+
+    def _maybe_fn(self, name: str):
+        for sc in reversed(self.locals):
+            if name in sc and isinstance(sc[name], FnVal):
+                return sc[name]
+        if name in self.defs and isinstance(self.defs[name], A.FnStmt):
+            return self.lookup(name)
+        if name in self.cache and isinstance(self.cache[name], FnVal):
+            return self.cache[name]
+        return None
+
+    def call_fn(self, fn: FnVal, n: A.Call) -> Any:
+        scope: Dict[str, Any] = {}
+        params = fn.stmt.params
+        for i, (pname, _ann) in enumerate(params):
+            if pname in n.named:
+                scope[pname] = self.eval(n.named[pname])
+            elif i < len(n.pos):
+                scope[pname] = self.eval(n.pos[i])
+            else:
+                raise EvalError(f"fn '{fn.stmt.name}' missing arg '{pname}'")
+        self.push(scope)
+        try:
+            return self.eval(fn.stmt.body)
+        finally:
+            self.pop()
+
+    # -- scalars/vectors -------------------------------------------------
+    def _v3(self, val, fill=0.0) -> G.Vec:
+        if isinstance(val, tuple):
+            t = list(val) + [fill] * (3 - len(val))
+            return (float(t[0]), float(t[1]), float(t[2]))
+        return (float(val), float(val), float(val))
+
+    # =================== primitives ===================
+    def _call_cube(self, n: A.Call):
+        a = self.eval(n.pos[0])
+        if isinstance(a, tuple):
+            dx, dy, dz = self._v3(a)
+        else:
+            dx = dy = dz = float(a)
+        return G.Prim("box", {"min": (-dx / 2, -dy / 2, -dz / 2),
+                              "max": (dx / 2, dy / 2, dz / 2)})
+
+    def _call_box(self, n: A.Call):
+        lo = self._v3(self.eval(n.pos[0]))
+        hi = self._v3(self.eval(n.pos[1]))
+        return G.Prim("box", {"min": lo, "max": hi})
+
+    def _call_square(self, n: A.Call):
+        s = float(self.eval(n.pos[0]))
+        return G.Prim("quad", {"w": s, "h": s})
+
+    def _call_cyl(self, n: A.Call):
+        r, h = float(self.eval(n.pos[0])), float(self.eval(n.pos[1]))
+        return G.Prim("cyl", {"r": r, "h": h})
+
+    def _call_cone(self, n: A.Call):
+        if len(n.pos) == 2:                       # cone radius height (pointed)
+            r0 = float(self.eval(n.pos[0]))
+            h = float(self.eval(n.pos[1]))
+            return G.Prim("cone", {"r0": r0, "r1": 0.0, "h": h})
+        r0 = float(self.eval(n.pos[0]))           # cone r_base r_top height
+        r1 = float(self.eval(n.pos[1]))
+        h = float(self.eval(n.pos[2]))
+        return G.Prim("cone", {"r0": r0, "r1": r1, "h": h})
+
+    def _call_double_sided(self, n: A.Call):
+        # marks a one-sided surface as two-sided; geometrically a passthrough.
+        return self.eval(n.pos[0])
+
+    def _xf_double_sided(self, subj, call):
+        return subj
+
+    def _call_sphere(self, n: A.Call):
+        return G.Prim("sphere", {"r": float(self.eval(n.pos[0]))})
+
+    def _call_prism(self, n: A.Call):
+        sides = int(round(self.eval(n.pos[0])))
+        r = float(self.eval(n.pos[1]))
+        h = float(self.eval(n.pos[2]))
+        return G.Prim("prism", {"sides": sides, "r": r, "h": h})
+
+    def _call_disc(self, n: A.Call):
+        return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
+
+    def _call_quad(self, n: A.Call):
+        w = float(self.eval(n.pos[0]))
+        h = float(self.eval(n.pos[1])) if len(n.pos) > 1 else w
+        return G.Prim("quad", {"w": w, "h": h})
+
+    def _call_annulus(self, n: A.Call):
+        inner = float(self.eval(n.pos[0]))
+        outer = float(self.eval(n.pos[1]))
+        return G.Prim("annulus", {"inner": inner, "outer": outer})
+
+    def _call_sector(self, n: A.Call):
+        r = float(self.eval(n.pos[0]))
+        a0 = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.0
+        a1 = float(self.eval(n.pos[2])) if len(n.pos) > 2 else TAU
+        return G.Prim("sector", {"r": r, "a0": a0, "a1": a1})
+
+    def _call_ngon(self, n: A.Call):
+        sides = int(round(self.eval(n.pos[0])))
+        r = float(self.eval(n.pos[1]))
+        return G.Prim("ngon", {"sides": sides, "r": r})
+    _call_polygon = _call_ngon
+
+    def _call_circle(self, n: A.Call):
+        return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
+
+    def _call_plane(self, n: A.Call):
+        s = float(self.eval(n.pos[0])) if n.pos else 1.0
+        return G.Prim("quad", {"w": s, "h": s})
+
+    def _call_point(self, n: A.Call):
+        return self._v3(self.eval(n.pos[0]))
+
+    # =================== transforms (also via pipe) ===================
+    def apply_transform(self, subj, call) -> Any:
+        if isinstance(call, A.Name):
+            call = A.Call(call.line, call.col, head=call.id)
+        if not isinstance(call, A.Call):
+            raise EvalError("pipe rhs must be a transform call")
+        h = call.head
+        meth = getattr(self, "_xf_" + h, None)
+        if meth is not None:
+            return meth(subj, call)
+        # a user fn used in a pipe: subj becomes first positional arg
+        fn = self._maybe_fn(h)
+        if fn is not None:
+            newpos = [_Lit(subj)] + list(call.pos)
+            return self.call_fn(fn, A.Call(call.line, call.col, head=h,
+                                           pos=newpos, named=call.named))
+        # build ops that read as transforms
+        bld = getattr(self, "_call_" + h, None)
+        if bld is not None and h in ("extrude", "revolve", "thicken", "shell",
+                                     "sweep", "loft", "fill", "weld", "smooth"):
+            return self._build_piped(subj, call)
+        raise EvalError(f"unsupported transform '{h}'")
+
+    def _apply_mat(self, subj, mat: G.Mat4):
+        if isinstance(subj, G.FrameSet):
+            return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
+                               for f in subj.frames])
+        if isinstance(subj, list):
+            return [self._apply_mat(s, mat) for s in subj]
+        return G.Xf(mat, subj)
+
+    def _xf_move(self, subj, call):
+        v = self._v3(self.eval(call.pos[0]))
+        return self._apply_mat(subj, G.Mat4.translate(v))
+
+    def _xf_rotx(self, subj, call):
+        return self._apply_mat(subj, G.Mat4.rot("x", self.eval(call.pos[0])))
+
+    def _xf_roty(self, subj, call):
+        return self._apply_mat(subj, G.Mat4.rot("y", self.eval(call.pos[0])))
+
+    def _xf_rotz(self, subj, call):
+        return self._apply_mat(subj, G.Mat4.rot("z", self.eval(call.pos[0])))
+
+    def _xf_rotate(self, subj, call):
+        a = self.eval(call.pos[0])
+        axis = self._v3(self.eval(call.pos[1])) if len(call.pos) > 1 else (0, 0, 1)
+        return self._apply_mat(subj, G.Mat4.axis_angle(axis, a))
+
+    def _xf_scale(self, subj, call):
+        v = self.eval(call.pos[0])
+        s = self._v3(v) if isinstance(v, tuple) else float(v)
+        return self._apply_mat(subj, G.Mat4.scale(s))
+
+    def _xf_bevel(self, subj, call):
+        w = float(self.eval(call.pos[0])) if call.pos else 0.02
+        return G.Bevel(w, subj)
+    _xf_round = _xf_bevel
+
+    def _xf_move_named(self, subj, call):  # placeholder
+        return subj
+
+    # build ops in pipe position
+    def _build_piped(self, subj, call):
+        h = call.head
+        if h == "extrude":
+            height = float(self.eval(call.pos[0]))
+            return G.Extrude(subj, height)
+        if h == "revolve":
+            angle = float(self.eval(call.pos[0])) if call.pos else TAU
+            return G.Revolve(subj, angle)
+        if h in ("thicken", "shell"):
+            t = float(self.eval(call.pos[0])) if call.pos else 0.04
+            return G.Extrude(subj, t)  # approximate
+        if h == "fill":
+            return subj
+        if h == "weld":
+            return self._call_weld_value(subj, call)
+        if h == "smooth":
+            return subj
+        if h in ("sweep", "loft"):
+            return subj  # best-effort: leave profile (unsupported sweep)
+        return subj
+
+    # =================== build ops (call form) ===================
+    def _call_extrude(self, n: A.Call):
+        prof = self.eval(n.pos[0])
+        h = float(self.eval(n.pos[1]))
+        return G.Extrude(prof, h)
+
+    def _call_revolve(self, n: A.Call):
+        prof = self.eval(n.pos[0])
+        angle = float(self.eval(n.pos[1])) if len(n.pos) > 1 else TAU
+        return G.Revolve(prof, angle)
+
+    def _call_thicken(self, n: A.Call):
+        prof = self.eval(n.pos[0])
+        t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        return G.Extrude(prof, t)
+
+    # =================== combinators ===================
+    def _frames_linear(self, count, offset):
+        return G.FrameSet([G.Frame((offset[0] * k, offset[1] * k, offset[2] * k),
+                                    G.Mat4()) for k in range(count)])
+
+    def _frames_ring(self, count, radius, at=(0, 0, 0), face_out=True):
+        fr = []
+        for k in range(count):
+            th = TAU * k / count
+            pos = (at[0] + radius * math.cos(th),
+                   at[1] + radius * math.sin(th),
+                   at[2])
+            rot = G.Mat4.rot("z", th) if face_out else G.Mat4()
+            fr.append(G.Frame(pos, rot))
+        return G.FrameSet(fr)
+
+    def _frames_grid(self, rows, cols, gap):
+        gx, gy = (gap if isinstance(gap, tuple) else (gap, gap))[:2]
+        fr = []
+        for r in range(rows):
+            for c in range(cols):
+                x = (c - (cols - 1) / 2) * gx
+                y = (r - (rows - 1) / 2) * gy
+                fr.append(G.Frame((x, y, 0), G.Mat4()))
+        return G.FrameSet(fr)
+
+    def _stamp(self, fs: G.FrameSet, closure: A.Closure) -> G.Group:
+        items = []
+        for idx, f in enumerate(fs.frames):
+            scope = {}
+            if closure.params:
+                pname = closure.params[0][0]
+                # pass the frame index (closures over `i: index`) or frame
+                scope[pname] = float(idx)
+            self.push(scope)
+            try:
+                body = self.eval(closure.body)
+            finally:
+                self.pop()
+            items.append(self._apply_mat(body, f.mat()))
+        return G.Group(items)
+
+    def _closure_arg(self, n: A.Call):
+        if "of" in n.blocks:
+            return n.blocks["of"]
+        if "with" in n.blocks:
+            return n.blocks["with"]
+        raise EvalError(f"'{n.head}' needs an `of {{...}}` block")
+
+    def _count(self, n: A.Call) -> int:
+        """count from a `count N` label or the first positional arg."""
+        if "count" in n.named:
+            return int(round(self.eval(n.named["count"])))
+        if n.pos:
+            return int(round(self.eval(n.pos[0])))
+        raise EvalError(f"'{n.head}' needs a count")
+
+    def _call_linear(self, n: A.Call):
+        count = self._count(n)
+        offset = self._v3(self.named(n, "offset", (0, 0, 0)))
+        fs = self._frames_linear(count, offset)
+        return self._stamp(fs, self._closure_arg(n))
+
+    def _call_ring(self, n: A.Call):
+        count = self._count(n)
+        radius = float(self.named(n, "radius", 0.0))
+        at = self._v3(self.named(n, "at", (0, 0, 0)))
+        fs = self._frames_ring(count, radius, at)
+        if "of" in n.blocks or "with" in n.blocks:
+            return self._stamp(fs, self._closure_arg(n))
+        return fs  # bare ring → a FrameSet (for `place (ring ...)`)
+
+    def _call_radial(self, n: A.Call):
+        count = self._count(n)
+        radius = float(self.named(n, "radius", 0.0))
+        at = self._v3(self.named(n, "at", (0, 0, 0)))
+        fs = self._frames_ring(count, radius, at)
+        return self._stamp(fs, self._closure_arg(n))
+
+    def _call_grid(self, n: A.Call):
+        rows = int(round(self.named(n, "rows", 1)))
+        cols = int(round(self.named(n, "cols", 1)))
+        gap = self.named(n, "gap", 1.0)
+        gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
+        fs = self._frames_grid(rows, cols, gap)
+        return self._stamp(fs, self._closure_arg(n))
+
+    def _call_map(self, n: A.Call):
+        count = self._count(n)
+        fs = G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
+        return self._stamp(fs, self._closure_arg(n))
+
+    def _call_place(self, n: A.Call):
+        fs = self.eval(n.pos[0])
+        if not isinstance(fs, G.FrameSet):
+            raise EvalError("place expects a FrameSet")
+        return self._stamp(fs, self._closure_arg(n))
+
+    def _call_group(self, n: A.Call):
+        items = self.eval(n.pos[0]) if n.pos else []
+        if isinstance(items, list):
+            return G.Group(list(items))
+        return G.Group([items])
+
+    def _call_mirror(self, n: A.Call):
+        subj = self.eval(n.pos[0]) if n.pos else self.eval(n.named["of"])
+        axis = self.named(n, "normal", (1, 0, 0))
+        ax = self._v3(axis)
+        sx = -1 if ax[0] else 1
+        sy = -1 if ax[1] else 1
+        sz = -1 if ax[2] else 1
+        mirrored = self._apply_mat(subj, G.Mat4.scale((sx, sy, sz)))
+        return G.Group([subj, mirrored])
+
+    # =================== smooth / weld ===================
+    def _flatten(self, val) -> List[Any]:
+        out = []
+        if isinstance(val, G.Group):
+            for it in val.items:
+                out += self._flatten(it)
+        elif isinstance(val, list):
+            for it in val:
+                out += self._flatten(it)
+        elif isinstance(val, G.FrameSet):
+            pass
+        else:
+            out.append(val)
+        return out
+
+    def _call_weld(self, n: A.Call):
+        grp = self.eval(n.pos[0])
+        fillet = float(self.named(n, "fillet", 0.0) or 0.0)
+        return G.Weld(self._flatten(grp), fillet)
+
+    def _call_weld_value(self, subj, call):
+        fillet = float(self.named(call, "fillet", 0.0) or 0.0)
+        return G.Weld(self._flatten(subj), fillet)
+    _call_fuse = _call_weld
+    _call_union = _call_weld
+
+    def _call_smooth(self, n: A.Call):
+        a = self.eval(n.pos[0])
+        b = self.eval(n.pos[1])
+        fillet = float(self.named(n, "fillet", 0.05) or 0.05)
+        return G.Smooth(a, b, fillet)
+
+    def _call_blend(self, n: A.Call):
+        return self._call_smooth(n)
+
+    # =================== booleans ===================
+    def _boolean(self, op, a, b):
+        opname = {"∪": "union", "∩": "intersect", "∖": "diff",
+                  "union": "union", "intersect": "intersect",
+                  "difference": "diff"}.get(op, op)
+        # broadcast over a group
+        if isinstance(a, G.Group):
+            return G.Group([self._boolean(op, it, b) for it in a.items])
+        return G.Op(opname, a, b)
+
+
+class _Lit(A.Node):
+    """Wrap an already-evaluated value so it can sit in a synthesized Call."""
+    def __init__(self, value):
+        super().__init__(0, 0)
+        self.value = value
+
+
+def _ev_Lit(self, n: _Lit):
+    return n.value
+
+
+Env._ev__Lit = _ev_Lit  # register handler for the synthetic node
+
+
+# --------------------------------------------------------------------------- #
+#  top-level entry                                                             #
+# --------------------------------------------------------------------------- #
+def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]]:
+    """Evaluate a shape into a list of (part_name, Geo)."""
+    env = Env(sd, params)
+    parts: List[Tuple[str, Any]] = []
+    emitted = False
+    for st in sd.body:
+        if isinstance(st, A.EmitStmt):
+            emitted = True
+    for st in sd.body:
+        if isinstance(st, A.PartStmt):
+            try:
+                parts.append((st.name, env.eval(st.expr)))
+            except EvalError as e:
+                raise EvalError(f"part '{st.name}': {e}") from e
+    return parts
+
+
+def shape_params(sd: A.ShapeDef) -> Dict[str, dict]:
+    """Map param name → {kind, domain:(lo,hi)|list, default} for animation."""
+    out = {}
+    env = Env(sd, {})
+    for st in sd.body:
+        if isinstance(st, A.ParamStmt):
+            dom = None
+            if isinstance(st.domain, A.Range):
+                dom = (env.eval(st.domain.lo), env.eval(st.domain.hi))
+            elif isinstance(st.domain, A.ChoiceSet):
+                dom = [env.eval(x) for x in st.domain.items]
+            default = env.eval(st.default) if st.default is not None else None
+            out[st.name] = {"kind": st.kind, "domain": dom, "default": default}
+    return out

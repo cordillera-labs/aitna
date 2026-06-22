@@ -526,6 +526,12 @@ class Parser:
                                              "<", "<=", ">=", "==", "!=", "*", "/",
                                              "+"):
                 break
+            # `-` spaced on BOTH sides is binary subtraction (`a - b`), so it
+            # stops arg gathering; a glued `-x` (`f -x`, `move -d`) stays a
+            # juxtaposed negative argument. Without this `a - b` mis-parsed as
+            # the call `a(-b)` (invisible to the type checker, fatal to codegen).
+            if t.kind == "SYM" and t.val == "-" and t.ws and self.peek(1).ws:
+                break
             if t.kind == "EOF":
                 break
             if t.kind == "IDENT" and (t.val in STMT_KW

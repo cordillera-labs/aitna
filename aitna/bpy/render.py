@@ -1,0 +1,241 @@
+"""Blender entry point: transpile one Aitna file and render it.
+
+    blender -b -P render.py -- FILE.aitna OUT.png            # static
+    blender -b -P render.py -- FILE.aitna OUT.gif --anim     # animated (auto-pick param)
+    blender -b -P render.py -- FILE.aitna OUT.gif --anim phase --frames 24
+
+Renders with Workbench (fast, GPU-free) — a low-poly preview, not a beauty shot.
+"""
+import math
+import os
+import sys
+import subprocess
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKILL = os.path.dirname(os.path.dirname(HERE))   # .../asset-forge
+if SKILL not in sys.path:
+    sys.path.insert(0, SKILL)
+
+from aitna.parser import parse                       # noqa: E402
+from aitna import ast as A                           # noqa: E402
+from aitna.bpy import evaluator as E                 # noqa: E402
+from aitna.bpy import realize as R                   # noqa: E402
+
+
+def _args():
+    argv = sys.argv
+    argv = argv[argv.index("--") + 1:] if "--" in argv else []
+    if len(argv) < 2:
+        print("usage: blender -b -P render.py -- FILE.aitna OUT[.png|.gif] "
+              "[--anim [param]] [--frames N] [--res N]")
+        sys.exit(2)
+    opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
+            "frames": 24, "res": 720}
+    i = 2
+    while i < len(argv):
+        a = argv[i]
+        if a == "--anim":
+            opts["anim_flag"] = True
+            if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                opts["anim"] = argv[i + 1]
+                i += 1
+        elif a == "--frames":
+            opts["frames"] = int(argv[i + 1]); i += 1
+        elif a == "--res":
+            opts["res"] = int(argv[i + 1]); i += 1
+        i += 1
+    return opts
+
+
+def clear_scene():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete()
+    for blk in (bpy.data.meshes, bpy.data.materials, bpy.data.cameras,
+                bpy.data.lights):
+        for d in list(blk):
+            blk.remove(d)
+
+
+def clear_meshes():
+    for o in list(bpy.data.objects):
+        if o.type == "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    for m in list(bpy.data.meshes):
+        bpy.data.meshes.remove(m)
+
+
+def make_material():
+    mat = bpy.data.materials.get("aitna_clay") or bpy.data.materials.new("aitna_clay")
+    mat.diffuse_color = (0.72, 0.45, 0.22, 1.0)   # warm industrial bronze
+    mat.roughness = 0.55
+    mat.metallic = 0.3
+    return mat
+
+
+def build(nodes, params):
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts = E.eval_shape(sd, params)
+    objs = R.realize_parts(parts)
+    mat = make_material()
+    for o in objs:
+        o.data.materials.append(mat)
+        for p in o.data.polygons:
+            p.use_smooth = False
+    return objs
+
+
+def bounds(objs):
+    pts = []
+    for o in objs:
+        for v in o.data.vertices:
+            pts.append(o.matrix_world @ v.co)
+    if not pts:
+        return (0, 0, 0), 1.0
+    cx = sum(p.x for p in pts) / len(pts)
+    cy = sum(p.y for p in pts) / len(pts)
+    cz = sum(p.z for p in pts) / len(pts)
+    r = max(((p.x - cx) ** 2 + (p.y - cy) ** 2 + (p.z - cz) ** 2) ** 0.5
+            for p in pts)
+    return (cx, cy, cz), r
+
+
+def setup_camera_lights(center, r):
+    cx, cy, cz = center
+    d = max(1.2, r * 2.6)
+    bpy.ops.object.empty_add(location=(cx, cy, cz))
+    target = bpy.context.active_object
+    bpy.ops.object.camera_add(
+        location=(cx + d * 0.75, cy - d * 0.7, cz + d * 0.6))
+    cam = bpy.context.active_object
+    cam.data.lens = 52
+    cam.constraints.new("TRACK_TO").target = target
+    bpy.context.scene.camera = cam
+
+    bpy.ops.object.light_add(type="SUN", location=(2, -2, 6))
+    sun = bpy.context.active_object
+    sun.data.energy = 3.0
+    sun.rotation_euler = (math.radians(35), math.radians(12), math.radians(40))
+    return cam, target
+
+
+def setup_render(res):
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "SINGLE"
+    scene.display.shading.single_color = (0.72, 0.45, 0.22)   # warm bronze
+    scene.display.shading.show_cavity = True
+    scene.display.shading.cavity_type = "WORLD"
+    scene.render.resolution_x = res
+    scene.render.resolution_y = int(res * 0.82)
+    scene.render.film_transparent = False
+    scene.world = bpy.data.worlds.new("w") if not scene.world else scene.world
+    scene.world.color = (0.05, 0.06, 0.08)
+
+
+def render_to(path):
+    bpy.context.scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+def pick_anim_param(sd, requested):
+    params = E.shape_params(sd)
+    if requested:
+        return requested, params.get(requested, {})
+    # prefer an angle param (spin/phase), else the first ranged param
+    for nm, v in params.items():
+        if v["kind"] == "angle":
+            return nm, v
+    for nm, v in params.items():
+        if isinstance(v["domain"], tuple):
+            return nm, v
+    return None, {}
+
+
+def sweep_values(meta, frames):
+    dom = meta.get("domain")
+    kind = meta.get("kind")
+    # an angle sweeps FORWARD through a full turn — wraps seamlessly into a loop.
+    if kind == "angle":
+        lo, hi = dom if isinstance(dom, tuple) else (0.0, 2 * math.pi)
+        if hi - lo < 1e-6:
+            lo, hi = 0.0, 2 * math.pi
+        return [lo + (hi - lo) * i / frames for i in range(frames)]
+    # a bounded non-angle param (aperture, etc.) ping-pongs so it loops.
+    if isinstance(dom, tuple):
+        lo, hi = dom
+        half = max(1, frames // 2)
+        up = [lo + (hi - lo) * i / half for i in range(half)]
+        return up + up[::-1]
+    return [0.0]
+
+
+def main():
+    o = _args()
+    src = open(o["file"]).read()
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+
+    clear_scene()
+    setup_render(o["res"])
+
+    if not o["anim_flag"]:
+        objs = build(nodes, {})
+        c, r = bounds(objs)
+        setup_camera_lights(c, r)
+        render_to(o["out"])
+        print(f"RENDERED {o['out']}  ({len(objs)} parts)")
+        return
+
+    pname, meta = pick_anim_param(sd, o["anim"])
+    if not pname:
+        print("no animatable param found; rendering static")
+        objs = build(nodes, {})
+        c, r = bounds(objs)
+        setup_camera_lights(c, r)
+        render_to(o["out"])
+        return
+
+    vals = sweep_values(meta, o["frames"])
+    print(f"animating '{pname}' over {len(vals)} frames")
+    # frame the rig once (at default) so the camera is stable across frames
+    objs = build(nodes, {})
+    c, r = bounds(objs)
+    setup_camera_lights(c, r)
+
+    tmpdir = "/tmp/aitna_frames"
+    os.makedirs(tmpdir, exist_ok=True)
+    for f in os.listdir(tmpdir):
+        os.remove(os.path.join(tmpdir, f))
+
+    frame_paths = []
+    for i, val in enumerate(vals):
+        clear_meshes()
+        build(nodes, {pname: val})
+        fp = os.path.join(tmpdir, f"f{i:03d}.png")
+        render_to(fp)
+        frame_paths.append(fp)
+
+    # assemble gif with ffmpeg (palette for clean colors)
+    pal = os.path.join(tmpdir, "pal.png")
+    fps = max(8, len(vals) // 2)
+    subprocess.run(["ffmpeg", "-y", "-i", os.path.join(tmpdir, "f%03d.png"),
+                    "-vf", "palettegen", pal], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["ffmpeg", "-y", "-framerate", str(fps),
+                    "-i", os.path.join(tmpdir, "f%03d.png"), "-i", pal,
+                    "-lavfi", "paletteuse", "-loop", "0", o["out"]],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        print(f"FAILED: {exc}", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,170 @@
+"""Geometry IR produced by the Aitna→bpy evaluator.
+
+Pure Python, NO bpy dependency — so the evaluator can run and be tested outside
+Blender. The realizer (realize.py, Blender-side) turns this IR into mesh objects.
+
+A `Geo` tree is a CSG/transform tree of primitives. A `Mat4` is a tiny 4×4
+affine matrix so the evaluator can compose transforms (needed because `place`
+stamps a body — which may already carry its own transforms — at each frame pose).
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+import math
+
+Vec = Tuple[float, float, float]
+
+
+# --------------------------------------------------------------------------- #
+#  Mat4 — minimal column-vector affine matrix (row-major 4×4 as 16 floats)     #
+# --------------------------------------------------------------------------- #
+class Mat4:
+    __slots__ = ("m",)
+
+    def __init__(self, m=None):
+        self.m = m if m is not None else [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0,
+        ]
+
+    @staticmethod
+    def translate(v: Vec) -> "Mat4":
+        x, y, z = v
+        return Mat4([1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1])
+
+    @staticmethod
+    def scale(v) -> "Mat4":
+        if isinstance(v, (int, float)):
+            x = y = z = float(v)
+        else:
+            x, y, z = v
+        return Mat4([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1])
+
+    @staticmethod
+    def rot(axis: str, a: float) -> "Mat4":
+        c, s = math.cos(a), math.sin(a)
+        if axis == "x":
+            return Mat4([1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1])
+        if axis == "y":
+            return Mat4([c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1])
+        return Mat4([c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])  # z
+
+    @staticmethod
+    def axis_angle(axis: Vec, a: float) -> "Mat4":
+        x, y, z = axis
+        n = math.sqrt(x * x + y * y + z * z) or 1.0
+        x, y, z = x / n, y / n, z / n
+        c, s = math.cos(a), math.sin(a)
+        t = 1 - c
+        return Mat4([
+            t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0,
+            t * x * y + s * z, t * y * y + c, t * y * z - s * x, 0,
+            t * x * z - s * y, t * y * z + s * x, t * z * z + c, 0,
+            0, 0, 0, 1,
+        ])
+
+    def __matmul__(self, o: "Mat4") -> "Mat4":
+        a, b = self.m, o.m
+        r = [0.0] * 16
+        for i in range(4):
+            for j in range(4):
+                r[i * 4 + j] = sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4))
+        return Mat4(r)
+
+    def xform_point(self, p: Vec) -> Vec:
+        m = self.m
+        x, y, z = p
+        return (
+            m[0] * x + m[1] * y + m[2] * z + m[3],
+            m[4] * x + m[5] * y + m[6] * z + m[7],
+            m[8] * x + m[9] * y + m[10] * z + m[11],
+        )
+
+    def rows(self):
+        m = self.m
+        return [m[0:4], m[4:8], m[8:12], m[12:16]]
+
+
+# --------------------------------------------------------------------------- #
+#  Geo IR nodes                                                                #
+# --------------------------------------------------------------------------- #
+@dataclass
+class Prim:
+    kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
+    params: dict = field(default_factory=dict)
+
+
+@dataclass
+class Xf:
+    mat: Mat4
+    child: "GeoNode" = None
+
+
+@dataclass
+class Bevel:
+    width: float
+    child: "GeoNode" = None
+
+
+@dataclass
+class Op:                            # boolean
+    op: str                         # union / diff / intersect
+    a: "GeoNode" = None
+    b: "GeoNode" = None
+
+
+@dataclass
+class Group:
+    items: List["GeoNode"] = field(default_factory=list)
+
+
+@dataclass
+class Weld:                          # smooth-union fold of a group
+    items: List["GeoNode"] = field(default_factory=list)
+    fillet: float = 0.0
+
+
+@dataclass
+class Smooth:                        # binary smooth blend
+    a: "GeoNode" = None
+    b: "GeoNode" = None
+    fillet: float = 0.0
+
+
+@dataclass
+class Extrude:
+    profile: "GeoNode" = None       # a planar Prim (quad/disc/annulus/sector/...)
+    height: float = 0.1
+
+
+@dataclass
+class Revolve:
+    profile: "GeoNode" = None
+    angle: float = 2 * math.pi
+    axis: str = "z"
+
+
+@dataclass
+class Sweep:
+    profile: "GeoNode" = None
+    rail: list = field(default_factory=list)   # list of points (the path)
+
+
+# A frame pose: position + a Mat4 orientation (for place/ring/radial).
+@dataclass
+class Frame:
+    pos: Vec = (0.0, 0.0, 0.0)
+    rot: Mat4 = field(default_factory=Mat4)
+
+    def mat(self) -> Mat4:
+        return Mat4.translate(self.pos) @ self.rot
+
+
+@dataclass
+class FrameSet:
+    frames: List[Frame] = field(default_factory=list)
+
+
+GeoNode = object  # union of the above (kept loose for the pure-python evaluator)
