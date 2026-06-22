@@ -969,6 +969,27 @@ polygon [a, b, c, d] normal:(0, 0, 1)      -- explicit normal required if a..d a
 sign = quad 1.4 0.8 |> double_sided front:facing back:reverse   -- two named sides
 ```
 
+**Which side is front (the orientation convention).** For a *planar* surface the
+front normal is the plane + boundary winding (right-hand rule), as above. The
+**non-planar** `OneSided` surfaces — `sweep`/`loft`/`revolve` of an *open* profile
+— have no single plane, so the front side is fixed by one uniform rule: each is a
+parameterized sheet with a construction-defined **ordered parameter pair**, and the
+front normal is the **right-handed cross product of the two parameter tangents in
+that order**. Each parameter direction comes from an already-oriented input, so the
+choice is deterministic (backend-independent), not merely existent:
+
+| Op | first param (oriented by) | second param (oriented by) | front normal |
+|---|---|---|---|
+| `sweep` | rail travel (the `Framed` rail's direction) | profile param (the open `Path`) | `T_rail × T_profile` |
+| `loft a b` | ruling, **a → b** (argument order) | shared profile param (both `Path`s) | `(b−a) × T_profile` |
+| `revolve` | sweep angle (right-hand about the oriented axis, +Z default) | generatrix param (the open `Path`) | `T_circumferential × T_generatrix` |
+
+This is the same right-hand rule the planar/winding case uses, so the two are one
+principle. At the isolated singular points (a `revolve` generatrix on the axis, a
+`loft` collapsing to a point) the cross product vanishes so the normal *vector* is
+undefined there, but the front *side* stays globally determined by the rest of the
+surface — exactly as at a `cone` apex.
+
 `double_sided` names two sides; the two normals are necessarily opposite
 (`back = −front`), so you name them rather than typing two free vectors. Lowering:
 `OneSided` → backface-cull on its normal; `TwoSided` → render both, **per-side

@@ -151,16 +151,29 @@ section: Solid → Surface{Planar,OneSided}
 ```
 
 The open-profile results of `sweep`/`loft`/`revolve` are `OneSided`, and that
-holds: over a non-periodic profile domain a ruled/swept/revolved surface is
-**orientable**, so its normal field is globally coherent. `OneSided` asserts that
-orientation, NOT pointwise normal regularity — the normal degenerates at isolated
-singular points (a `revolve` generatrix meeting the axis, or `loft` profiles
-collapsing to a shared point), exactly as a `cone` apex or `sphere` pole does, and
-those measure-zero singularities don't break the facet. The one construction that
-would be genuinely **non-orientable** is a `sweep` along a *closed* rail whose frame
-twists by an odd multiple of π (a Möbius band); Aitna's `sweep` exposes no
-twist/framing control, so it cannot be built today (see the guard comment at the
-sweep typing rule in the checker).
+holds — but `OneSided` requires a *chosen* front side, not just orientability, so
+the choice must be deterministic (else two backends could pick opposite normals).
+For a `Planar` surface the front normal is the plane + boundary winding (right-hand
+rule). The non-planar ruled surfaces have no plane, so the front normal is fixed by
+one rule: each is a parameterized sheet with a construction-defined ORDERED
+parameter pair `(p₁, p₂)`, and `front = ∂p₁ × ∂p₂` (right-handed). Each parameter
+direction is set by an already-oriented input — so the choice bottoms out, no
+backend discretion:
+
+    sweep   : p₁ = rail travel (Framed rail's direction) ; p₂ = profile param (open Path)
+    loft a b: p₁ = ruling a→b (argument order)           ; p₂ = shared profile param
+    revolve : p₁ = sweep angle (right-hand about oriented axis, +Z default) ; p₂ = generatrix param
+
+This is the same right-hand rule as the planar/winding case (one principle).
+`OneSided` asserts orientation + this chosen side, NOT pointwise normal regularity:
+the normal *vector* degenerates at isolated singular points (a `revolve` generatrix
+meeting the axis, or `loft` profiles collapsing to a point) where `∂p₁ × ∂p₂ = 0`,
+exactly as at a `cone` apex or `sphere` pole — the front *side* stays globally
+determined and those measure-zero singularities don't break the facet. The one
+construction that would be genuinely **non-orientable** is a `sweep` along a
+*closed* rail whose frame twists by an odd multiple of π (a Möbius band); Aitna's
+`sweep` exposes no twist/framing control, so it cannot be built today (see the guard
+comment at the sweep typing rule in the checker).
 
 ### 3.5 Combinators (capability-polymorphic)
 
