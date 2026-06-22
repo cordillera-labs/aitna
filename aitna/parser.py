@@ -183,10 +183,13 @@ class Parser:
         t = self.next()  # param
         nm = self.name_colon()
         kind = self.expect_kind("IDENT").val
-        if not self.at_word("in"):
-            raise ParseError("param needs 'in <domain>' or 'in lo..hi'", *( self.peek().line, self.peek().col))
-        self.next()  # in
-        domain = self.parse_domain()
+        # `in <domain>` is optional: an omitted domain means the full math domain
+        # for the kind (brief §12 / cheatsheet) — e.g. a continuously-spinning
+        # `param spin: angle = 0`. Membership/W-RANGE checks simply don't fire.
+        domain = None
+        if self.at_word("in"):
+            self.next()  # in
+            domain = self.parse_domain()
         default = None
         if self.at_sym("="):
             self.next()

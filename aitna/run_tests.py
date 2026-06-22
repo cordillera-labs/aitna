@@ -309,6 +309,16 @@ arrays = shape {
 }
 """
 
+POS["param_no_domain"] = """
+spinner = shape {
+  -- omitting `in <domain>` means the full math domain for the kind (brief §12);
+  -- the canonical case is a continuously-spinning driver param.
+  param spin: angle = 0
+  param scale_k: scale = 1
+  part rotor = cyl 0.3 0.1 |> rotz spin |> scale (scale_k, scale_k, 1)
+}
+"""
+
 POS["boolean_over_groups"] = """
 machining = shape {
   let bolts = radial count 6 radius 2 of { cube 1 }

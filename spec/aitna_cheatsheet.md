@@ -170,6 +170,10 @@ Placement semantics (so positions are predictable):
   of radius `r` centred at `(cx,cy,cz)`. `place fs of { e }` stamps `e` so **e's
   own local origin lands on each frame origin** — so model the element around its
   own `(0,0,0)` and let `at:`/`radius` do the placing (don't also `move` it).
+  A `Frame` is a full **pose**: `place` also applies each frame's **orientation**,
+  so a ring frame *turns the element to face outward* — don't pre-rotate it. (This
+  is also how you make a pure rotational fan: `place (ring n radius 0) of { e }`
+  stamps n copies at the origin, each rotated by `k·tau/n` — slots, blades, spokes.)
 - `connect ringA ringB with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
 - `linear`/`grid`/`radial` start at the closure origin and extend by
