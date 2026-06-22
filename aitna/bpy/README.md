@@ -47,6 +47,10 @@ python -m aitna.bpy.transpile aitna/eval/programs/iris_hatch.aitna --anim apertu
 # render every program in the eval corpus → bpy/renders/
 python -m aitna.bpy.transpile --all
 
+# geometric rig review (default 'animated'); escalate or silence:
+python -m aitna.bpy.transpile <file> --rig-check intensive   # every joint
+python -m aitna.bpy.transpile <file> --rig-check off         # skip
+
 # coverage probe WITHOUT Blender (what evaluates, what's missing)
 python -m aitna.bpy.dump 'aitna/eval/programs/*.aitna'
 ```
@@ -86,19 +90,27 @@ split by layer:
 - **`I-CARRY`** (symbolic, in the checker, default-on improve): a part *attached*
   onto a joint's moving target but left outside its subtree. Verifies a DECLARED
   mount; zero geometry, zero false positives; runs without Blender.
-- **`--check-rig`** (this backend, opt-in): the geometric detector for UNDECLARED
-  misses — a part whose footprint is centred on a moving target, rising above its
-  top and vertically touching it (not floating → not a gimbal; centred → not a
-  side bracket), yet not carried. Needs real meshes, so it lives here, not in the
-  type checker. On the corpus it flags radar's `arm` and loader_arm's
-  `gripper_palm` (both genuine), nothing else.
-  NB it is **gravity-oriented (Z-up)** by design — the "above + seated" prior is
-  what keeps false positives low (it excludes the supporting base below). It does
-  NOT catch sideways or hanging mounts; orientation-independent detection (BVH
-  mesh contact) over-flags because geometry alone can't tell the moving side from
-  the fixed/support side. The orientation-free coverage comes from the symbolic
-  layer instead — `I-CARRY`/`I-MOUNT` key off declared/authored connection, not
-  gravity, so they catch a sideways or inverted mount the same way.
+- **`B-CARRY`** (geometric, build-tier, `--rig-check`): the detector for
+  UNDECLARED misses — a part whose footprint is centred on a moving target,
+  rising above its top and vertically touching it (not floating → not a gimbal;
+  centred → not a side bracket), yet not carried. Needs real meshes, so it lives
+  here, not in the type checker (hence the `B-` build prefix, distinct from the
+  checker's `E-/W-/I-/S-`). Three tiers via `--rig-check off|animated|intensive`:
+  - **`animated`** (DEFAULT) — only joints that are animation channels (declared
+    `animate`, or the `--anim` target), where a miss actually changes the moving
+    output. Cheap: O(animated-joints × parts), and skips entirely on a model with
+    no animation. Flags radar's `arm`.
+  - **`intensive`** — every joint, including non-animated ones. Catches
+    organizational misses whose *rendered output is unchanged* (e.g. loader_arm's
+    `gripper_palm` on a non-animated elbow), so it's opt-in + noisier.
+  - **`off`** — no geometric check.
+  Suppress a false positive with `-- aitna-ignore: B-CARRY` on the part's line
+  (or `-- aitna-ignore-file: B-CARRY`). It is **gravity-oriented (Z-up)** by
+  design — the "above + seated" prior keeps FPs low (excludes the supporting base
+  below) but won't catch sideways/hanging mounts; orientation-free contact
+  over-flags because geometry can't tell the moving side from the support side.
+  Orientation-free coverage is the symbolic layer's job — `I-CARRY`/`I-MOUNT` key
+  off declared/authored connection, not gravity.
 
 The escalation: `--check-rig` surfaces an undeclared miss → author nests/attaches
 the part → `I-CARRY` then guards it cheaply in the checker thereafter.

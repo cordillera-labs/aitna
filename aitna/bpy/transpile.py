@@ -19,15 +19,13 @@ OUT_DIR = os.path.join(HERE, "renders")
 BLENDER = os.environ.get("BLENDER", "blender")
 
 
-def render(src, out, anim=None, anim_flag=False, frames=24, res=720, check_rig=False):
+def render(src, out, anim=None, anim_flag=False, frames=24, res=720, rig="animated"):
     cmd = [BLENDER, "-b", "-P", RENDER, "--", src, out]
     if anim_flag:
         cmd.append("--anim")
         if anim:
             cmd.append(anim)
-    if check_rig:
-        cmd.append("--check-rig")
-    cmd += ["--frames", str(frames), "--res", str(res)]
+    cmd += ["--rig-check", rig, "--frames", str(frames), "--res", str(res)]
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True)
     tail = [ln for ln in r.stdout.splitlines()
@@ -54,9 +52,9 @@ def main(argv):
         return 2
     src = argv[0]
     anim_flag = "--anim" in argv
-    check_rig = "--check-rig" in argv
     anim = None
     frames, res = 24, 720
+    rig = "animated"
     i = 1
     out = None
     while i < len(argv):
@@ -64,6 +62,8 @@ def main(argv):
         if a == "--anim":
             if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
                 anim = argv[i + 1]; i += 1
+        elif a == "--rig-check":
+            rig = argv[i + 1]; i += 1
         elif a == "--frames":
             frames = int(argv[i + 1]); i += 1
         elif a == "--res":
@@ -74,7 +74,7 @@ def main(argv):
     if out is None:
         base = os.path.basename(src)[:-6]
         out = os.path.join(OUT_DIR, base + (".gif" if anim_flag else ".png"))
-    ok = render(src, out, anim, anim_flag, frames, res, check_rig)
+    ok = render(src, out, anim, anim_flag, frames, res, rig)
     return 0 if ok else 1
 
 

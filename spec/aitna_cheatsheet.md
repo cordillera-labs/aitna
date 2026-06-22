@@ -358,7 +358,8 @@ directive in a comment: `-- aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 `-- aitna-ignore-next: I-CARRY` (the line below), or `-- aitna-ignore-file: …`
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
-VALID; fix the program. Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
+VALID; fix the program. The same directive silences build-tier `B-*` rules from
+the renderer (e.g. `B-CARRY`). Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional).
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
 Scalar functions (all return a number, usable in any coordinate/size expression):

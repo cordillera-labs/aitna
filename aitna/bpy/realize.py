@@ -424,10 +424,13 @@ def rig_advisories(objs, joints):
             rises = mx.z > tmx.z - eps
             touching = mn.z <= tmx.z + eps
             if in_foot and above and rises and touching:
-                out.append(f"part '{o.name}' is seated on '{j['part']}' (moves "
-                           f"under joint '{j['name']}') but isn't carried by it — "
-                           f"it stays put when the joint moves. Nest it into the "
-                           f"joint's `of` target so the rig carries it.")
+                out.append({
+                    "code": "B-CARRY", "part": o.name, "joint": j["name"],
+                    "target": j["part"],
+                    "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
+                            f"under joint '{j['name']}') but isn't carried by it "
+                            f"— it stays put when the joint moves. Nest it into "
+                            f"the joint's `of` target so the rig carries it.")})
     return out
 
 

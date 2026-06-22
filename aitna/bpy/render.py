@@ -19,8 +19,10 @@ SKILL = os.path.dirname(os.path.dirname(HERE))   # .../asset-forge
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
+import re                                            # noqa: E402
 from aitna.parser import parse                       # noqa: E402
 from aitna import ast as A                           # noqa: E402
+from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 
@@ -33,12 +35,12 @@ def _args():
               "[--anim [param]] [--frames N] [--res N]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "frames": 24, "res": 720, "check_rig": False}
+            "frames": 24, "res": 720, "rig": "animated"}   # off | animated | intensive
     i = 2
     while i < len(argv):
         a = argv[i]
-        if a == "--check-rig":
-            opts["check_rig"] = True
+        if a == "--rig-check":
+            opts["rig"] = argv[i + 1]; i += 1
         elif a == "--anim":
             opts["anim_flag"] = True
             if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
@@ -201,7 +203,7 @@ def main():
 
     if not o["anim_flag"]:
         objs, _ = build(nodes, {})
-        maybe_check_rig(sd, objs, o["check_rig"])
+        maybe_check_rig(sd, src, objs, o["rig"])
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -220,7 +222,7 @@ def main():
     vals = sweep_values(meta, o["frames"])
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
-    maybe_check_rig(sd, objs, o["check_rig"])
+    maybe_check_rig(sd, src, objs, o["rig"], anim_target=pname)
     c, r = bounds(objs)
     setup_camera_lights(c, r)
     tmpdir = "/tmp/aitna_frames"
@@ -251,14 +253,40 @@ def main():
     print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
 
 
-def maybe_check_rig(sd, objs, enabled):
-    if not enabled:
+def _part_lines(src):
+    out = {}
+    for i, raw in enumerate(src.split("\n"), 1):
+        m = re.match(r"\s*part\s+(\w+)\s*=", raw)
+        if m:
+            out[m.group(1)] = i
+    return out
+
+
+def maybe_check_rig(sd, src, objs, mode, anim_target=None):
+    """Geometric B-CARRY review. Three tiers:
+       off       — skip (e.g. a purely static export).
+       animated  — DEFAULT: only joints that are animation channels (where a
+                   miss actually changes the moving output). Cheap.
+       intensive — every joint (flags organizational misses whose render is
+                   unchanged); opt-in because it's noisy + O(joints×parts)."""
+    if mode == "off":
         return
-    advs = R.rig_advisories(objs, E.eval_joints(sd, {}))
-    if not advs:
-        print("RIG-ADVISORY: none — every seated part is carried by its joint")
-    for a in advs:
-        print("RIG-ADVISORY:", a)
+    joints = E.eval_joints(sd, {})
+    if mode != "intensive":                        # 'animated' (default)
+        chan = {a["name"] for a in E.shape_animations(sd)}
+        if anim_target:
+            chan.add(anim_target)
+        joints = [j for j in joints
+                  if j["name"] in chan or j.get("dof") in chan]
+    if not joints:
+        return
+    sup = scan_suppressions(src)
+    plines = _part_lines(src)
+    for a in R.rig_advisories(objs, joints):
+        ln = plines.get(a["part"], 0)
+        if sup.covers(a["code"], ln):              # -- aitna-ignore: B-CARRY
+            continue
+        print(f"{a['code']}: {a['msg']}")
 
 
 def keyframe_joint(info, vals):
