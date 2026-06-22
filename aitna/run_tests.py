@@ -444,6 +444,22 @@ thing = shape {
 }
 """)
 
+NEG["E-CAP bevel along a free (non-solid) path"] = ("E-CAP", """
+thing = shape {
+  let body: Solid = cube 1
+  let curve: Path = catmull [(0,0,0), (0.5,0,0.5), (1,0,0)]
+  part p = body |> bevel curve radius:0.05
+}
+""")
+
+NEG["E-CAP round along a bare surface's rim"] = ("E-CAP", """
+thing = shape {
+  let body: Solid = cube 1
+  let d: Surface = disc 0.5
+  part p = body |> round (∂ d) radius:0.05
+}
+""")
+
 NEG["E-SORT path union (only ∩ on paths)"] = ("E-SORT", """
 thing = shape {
   let body: Solid = cube 1

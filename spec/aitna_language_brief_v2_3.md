@@ -300,6 +300,7 @@ result of `a ∖ a`); see §6. The dual (an unbounded "universe") is deliberatel
 | `Closed` | `Path`, `Surface` | no free boundary — a loop / a watertight shell (gates `fill`, `loft`/`extrude` profiles) |
 | `OneSided` / `TwoSided` | `Surface` | orientation: one front normal, or two named sides (§9.5) |
 | `Framed` | `Path` | carries a frame-field (a consistent normal/up at each station) — needed for `sweep`, curve distribution, and 1-D anchors (§10) |
+| `Incident` | `Surface`, `Path` | a face/edge that lies on a `Solid`'s boundary (a true B-rep feature), not a free `Surface`/`Path`. Produced by `planar`/`cylindrical`/… `on s`, `faces`, `edges`, `∂ solid`; propagates through `∂`/`∩`/`@`. **Required of `bevel`/`round` edge selectors** (§10) |
 | `Uniform` | `Group` | every element is the *same* form (instanceable → `InstancedMesh` / linked dup) |
 
 Orientation is one concept applied per dimension: `Frame` is an oriented `Point`,
@@ -1191,6 +1192,14 @@ part post = body |> bevel verticals radius:0.03 corner:mitre taper:0.1  -- corne
 ```
 `corner:` (`mitre`/`round`/`sphere`/`flat`) and `taper:` are policy enums for how
 coincident bevels meet and how a partial bevel feathers its ends.
+
+The selector must be a **solid edge** — a `Path` carrying `Incident` (it lies on
+the solid's boundary). Edges from `edges`/`∂`/`∩` of a solid or its faces qualify;
+a free `Path` (a bare `catmull`) or a standalone `Surface`'s rim (`∂ (disc …)`)
+does **not** — there is no edge of the solid there to round, so it's an `E-CAP`.
+(The checker confirms it's *a* solid edge; that it's an edge of *this* solid is a
+build-time side-condition, like coplanarity for planar CSG — identity isn't tracked
+statically.)
 
 **Edge families — a predicate filter.** Select all edges/faces matching a geometric
 predicate via named-arg predicates on `edges`/`faces` (the result is the filtered

@@ -178,7 +178,15 @@ s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguati
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
+                      a Path|Group selector must carry Incident (a solid edge) ⇒ else E-CAP
                       corner:/cap:/ends: take enum literals (mitre/round/sphere/flat)
+
+Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
+  planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
+  ∂(Solid) → Surface{Closed,Incident} ;  ∂(Surface{Incident}) → Path{…,Incident}
+  edges(Solid | Surface{Incident}) → Group(Path{Framed,Incident})
+  (∂a ∩ ∂b) Incident iff both ;  @-subpath / subscript preserve it
+  free geometry (disc/quad/catmull/circle, ∂ of a bare Surface, surface boundary roles) → NO Incident
 ```
 
 The open-profile results of `sweep`/`loft`/`revolve` are `OneSided`, and that

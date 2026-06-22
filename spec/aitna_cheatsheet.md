@@ -128,6 +128,11 @@ primitive-native curved faces, and named boundary edges to tell two parallel edg
 apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, not
 `where` — `where` is the constraint keyword.)
 
+A `bevel`/`round` edge selector must be a **solid edge** (a `Path` that lies on the
+solid — from `edges`/`∂`/`∩` of a solid or its faces; facet `Incident`). A bare
+`catmull` path or a standalone surface's rim (`∂ (disc …)`) isn't on the solid →
+`E-CAP`.
+
 ### Combinators
 
 ```

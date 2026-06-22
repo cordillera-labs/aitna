@@ -22,6 +22,9 @@ DIM = {POINT: 0, FRAME: 0, PATH: 1, SURFACE: 2, SOLID: 3}
 FIELD, FACES, EDGES = "Field", "Faces", "Edges"
 PLANAR, CLOSED = "Planar", "Closed"
 ONESIDED, TWOSIDED, FRAMED, UNIFORM = "OneSided", "TwoSided", "Framed", "Uniform"
+# Incident = a face/edge that lies on a Solid's boundary (a true B-rep feature),
+# as opposed to a free Surface/Path. Required of bevel/round edge selectors (§10).
+INCIDENT = "Incident"
 
 
 @dataclass(frozen=True)

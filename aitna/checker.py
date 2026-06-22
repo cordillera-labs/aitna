@@ -14,7 +14,7 @@ from .types import (Type, T, group_of, subtype, accepts, DIM,
                     SCALAR, VEC, BOOL, NUMERIC,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM)
+                    FRAMED, UNIFORM, INCIDENT)
 import math as _math
 
 ANY = T("Any")
@@ -1063,11 +1063,14 @@ class Checker:
         if e.op == "∂":
             t = self.infer(e.operand)
             if t.sort == SOLID:
-                return T(SURFACE, CLOSED)
+                # the solid's own boundary surface — incident by definition
+                return T(SURFACE, CLOSED, INCIDENT)
             if t.sort == SURFACE:
                 if t.has(CLOSED):
                     return T(EMPTY)
-                return T(PATH, CLOSED)
+                # rim of a solid face (Incident) is a solid edge; rim of a free
+                # surface (a bare disc) is just a curve — carry the facet through.
+                return T(PATH, CLOSED, INCIDENT) if t.has(INCIDENT) else T(PATH, CLOSED)
             if t.sort == PATH:
                 if t.has(CLOSED):
                     return T(EMPTY)
@@ -1146,7 +1149,9 @@ class Checker:
                     self.err("E-SORT",
                              "∩ on a Path needs both operands Paths — the two face rims "
                              "(e.g. `(∂ top) ∩ (∂ front)`) (§10)", e)
-                return T(PATH, FRAMED)
+                # the shared edge is solid-incident iff both rims are (both faces of a solid)
+                incident = lt.has(INCIDENT) and rt.has(INCIDENT)
+                return T(PATH, FRAMED, INCIDENT) if incident else T(PATH, FRAMED)
             a_surf, b_surf = lt.sort == SURFACE, rt.sort == SURFACE
             a_sol, b_sol = lt.sort == SOLID, rt.sort == SOLID
             if (a_surf and b_sol) or (a_sol and b_surf):
@@ -1280,6 +1285,11 @@ class Checker:
                 self.err("E-SORT",
                          "bevel's edge selector must be a Path or a Group of Paths "
                          "(e.g. `(∂ top) ∩ (∂ front)`), or a radius number (§10)", e)
+            elif selective and not self._solid_edge_ok(sel):
+                self.err("E-CAP",
+                         "bevel's edge selector must be a solid edge — from `edges`/`∂`/`∩` "
+                         "of a Solid or its faces. A free Path (`catmull …`) or a standalone "
+                         "Surface's rim isn't on the solid, so there's no edge to bevel (§10)", e)
             if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any" and not selective:
                 self.err("E-CAP",
                          "bevel needs Edges (a smoothed/field solid has none) — or pass "
@@ -1329,6 +1339,11 @@ class Checker:
                 self.err("E-SORT",
                          f"{h}'s edge selector must be a Path or a Group of Paths, "
                          f"or a radius number (§10)", e)
+            elif sel is not None and sel.sort in (PATH, GROUP) and not self._solid_edge_ok(sel):
+                self.err("E-CAP",
+                         f"{h}'s edge selector must be a solid edge (from `edges`/`∂`/`∩` of "
+                         f"a Solid or its faces) — a free Path or a bare Surface's rim isn't "
+                         f"on the solid (§10)", e)
             if t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP",
                          f"{h} of a Surface needs it Planar — an in-plane contour "
@@ -1419,12 +1434,12 @@ class Checker:
                              "`faces from X` needs X a Solid — the operand whose "
                              "contributed faces you want (§10)", e)
                 self._infer_named(e)   # normal:/axis: predicate filter on the set
-                return group_of(T(SURFACE, ONESIDED, EDGES))
+                return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
             t = parg(0)
             self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
-            return group_of(T(SURFACE, ONESIDED, EDGES))
+            return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
         if h == "edges":
             t = parg(0)
             # `edges s direction:(…)`/`normal:(…)` — a semantic edge-family filter
@@ -1434,7 +1449,10 @@ class Checker:
             self._infer_named(e)
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
-            return group_of(T(PATH, FRAMED))
+            # edges of a Solid (or of a face incident to one) are solid edges
+            incident = t.sort == SOLID or t.has(INCIDENT)
+            elem = T(PATH, FRAMED, INCIDENT) if incident else T(PATH, FRAMED)
+            return group_of(elem)
         if h in ("cylindrical", "conical", "spherical"):
             # curved-face selector (§10) — the curved analog of `planar on … normal:`.
             # Selects a native curved face of a Solid by its generating shape + axis
@@ -1448,7 +1466,7 @@ class Checker:
                     self.err("E-SORT", f"`{h} on …` selects a curved face of a Solid (§10)", e)
             else:
                 self.err("E-SORT", f"`{h}` needs `on <solid>` (§10)", e)
-            return T(SURFACE, ONESIDED, EDGES)
+            return T(SURFACE, ONESIDED, EDGES, INCIDENT)
         if h == "section":
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED)
@@ -1488,7 +1506,8 @@ class Checker:
                 ht = self.infer(host)
                 if ht.sort == SOLID and not ht.has(FACES):
                     self.err("E-CAP", "planar on … needs a Solid with Faces (§10)", e)
-            return T(SURFACE, PLANAR, ONESIDED, EDGES)
+            # a selected face of a solid is solid-incident (its rim is a solid edge)
+            return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         if h == "skin":
             for p in e.pos: self.infer(p)
             return T(SURFACE)
@@ -1616,6 +1635,14 @@ class Checker:
             self.infer(v)
         for v in e.clause_expr.values():
             self.infer(v)
+
+    def _solid_edge_ok(self, sel: Type) -> bool:
+        # a bevel/round selector must be a solid edge (Incident) — or unresolved.
+        if sel.sort == PATH:
+            return sel.has(INCIDENT)
+        if sel.sort == GROUP:
+            return sel.elem is None or sel.elem.sort in ("Any", EMPTY) or sel.elem.has(INCIDENT)
+        return True
 
     def _infer_named_policy(self, e: A.Call):
         # like _infer_named, but a bare-word value of a policy key (corner:/cap:/ends:)
