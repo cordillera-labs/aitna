@@ -590,7 +590,10 @@ part bank = place ring_t of { p.tank }    -- `p.tank` says exactly where it came
 Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
 *field* operation — it typechecks only where `Field` is available (or via an
 explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variants
-use keyword form: `smooth(a, b, k:0.2)`, `difference(a, b, mode:keep_outer)`.
+use keyword form: `smooth(a, b, fillet:0.2)`, `difference(a, b, mode:keep_outer)`.
+The smooth-blend radius is **`fillet:`** — the same name `weld` and `elbow` use for
+a rounded seam. (`k:` is a kept alias; the checker suggests migrating it →
+`fillet:` via `I-FILLET`.)
 
 **`offset` / `round` are NOT field-gated.** Unlike `smooth` — a binary blend of
 two distance fields, which is genuinely implicit-only — offsetting a *single*
@@ -1510,7 +1513,7 @@ left implicit (both are transpiler concerns, **not** language semantics):
 ```aitna
 solid = sphere 2 ∪ cube 1
 shell = outer ∖ inner
-joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), k:0.2)   -- Field-gated
+joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), fillet:0.2)   -- Field-gated
 ```
 
 ### Structured authored object (radians, frames, group emit)
@@ -1660,7 +1663,7 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smooth(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Field` | `smooth(a,b,fillet:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
 | `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -1673,7 +1676,7 @@ FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empt
 
 ```
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — Solid² → Solid, or coplanar Surface{Planar}² → Surface
-•       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
+•       smooth(blob, knob, fillet:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅

@@ -1542,6 +1542,7 @@ class Checker:
             # smooth-union seam radius — the smooth(•)-fold variant. (§3.5/§6)
             t = parg(0)
             self._infer_named(e)
+            self._suggest_fillet(e, h)
             rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
             if t.sort not in (GROUP, "Any", EMPTY):
                 self.err("E-SORT",
@@ -1574,6 +1575,7 @@ class Checker:
         if h in ("smooth", "blend"):
             a, b = parg(0), parg(1)
             self._infer_named(e)
+            self._suggest_fillet(e, h)
             if a.sort == SOLID and not a.has(FIELD):
                 self.err("E-CAP", "smooth/blend needs Field operands (§5)", e)
             return T(SOLID, FIELD)
@@ -1726,6 +1728,16 @@ class Checker:
         if sel.sort == GROUP:
             return sel.elem is None or sel.elem.sort in ("Any", EMPTY) or sel.elem.has(INCIDENT)
         return True
+
+    def _suggest_fillet(self, e: A.Call, head: str):
+        # `k:` is a deprecated alias for the rounded-seam radius; the canonical name
+        # is `fillet:` (the same word weld/elbow use). Carry the exact rewrite.
+        if "k" in e.named and "fillet" not in e.named:
+            v = self._render(e.named["k"])
+            self.err("I-FILLET",
+                     f"`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the "
+                     f"canonical `fillet:{v}` (the name `weld`/`elbow` use). "
+                     f"Rewrite `k:{v}` → `fillet:{v}`.", e)
 
     def _infer_named_policy(self, e: A.Call):
         # like _infer_named, but a bare-word value of a policy key (corner:/cap:/ends:)

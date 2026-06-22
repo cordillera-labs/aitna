@@ -345,7 +345,7 @@ thing = shape {
 
 NEG["E-CAP surface on smoothed"] = ("E-CAP", """
 thing = shape {
-  let blob = smooth(sphere 0.6, cyl 0.2 1.5, k:0.2)
+  let blob = smooth(sphere 0.6, cyl 0.2 1.5, fillet:0.2)
   surface face = planar on blob normal:(0,0,1)
   part b = blob
 }
@@ -360,7 +360,7 @@ thing = shape {
 NEG["E-CAP smooth needs field"] = ("E-CAP", """
 thing = shape {
   let plate = cube (1,1,0.1) |> bevel 0.02
-  part b = smooth(plate, plate, k:0.1)
+  part b = smooth(plate, plate, fillet:0.1)
 }
 """)
 
@@ -576,7 +576,7 @@ STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
 thing = shape { part deck = cube (3,3,0.3)   part col = box (-0.1,-0.1,0)(0.1,0.1,1) }
 """)
 STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape { part b = smooth(sphere 0.6, sphere 0.5, k:0.2) }
+thing = shape { part b = smooth(sphere 0.6, sphere 0.5, fillet:0.2) }
 """)
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
 thing = shape { part p = arc (0,0,0) 1.0 0.0 1.0   part q = cube 1 }
@@ -607,6 +607,17 @@ thing = shape {
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+IMPROVE["smooth k: suggests canonical fillet:"] = ("I-FILLET", """
+thing = shape {
+  part b = smooth(sphere 0.6, sphere 0.5, k:0.2)
+}
+""")
+IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
+thing = shape {
+  let blobs = radial count 3 radius 1 of { sphere 0.5 }
+  part b = weld blobs k:0.2
+}
+""")
 IMPROVE["repeated parts suggest a combinator"] = ("I-ARRAY", """
 thing = shape {
   part b1 = cyl 0.03 0.1 |> move (0.2,0,0)

@@ -65,7 +65,7 @@ with a `name:` argument is an error.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smooth(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Field` | `smooth(a,b,fillet:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
 | `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
@@ -78,7 +78,7 @@ with a `name:` argument is an error.
 
 ```
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
-•       smooth(blob, knob, k:0.2)        smooth blend — Field-gated
+•       smooth(blob, knob, fillet:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
