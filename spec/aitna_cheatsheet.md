@@ -330,7 +330,9 @@ Diagnostics have **four tiers**: **error** (blocks; fix it) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param) ›
 **improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
 parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
-`I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`) › **style**
+`I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,
+`I-RESULT-NAME` don't name a binding `result` — it's the block-result keyword)
+› **style**
 `S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve are on by default and never block; improvements off with

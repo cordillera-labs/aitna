@@ -600,7 +600,9 @@ class Parser:
             return A.Num(t.line, t.col, val=float(t.val))
         if t.kind == "SYM" and t.val == "-":
             self.next()
-            return A.Unary(t.line, t.col, op="neg", operand=self.parse_atom())
+            # unary minus binds looser than a glued call/postfix so `-deg(20)`,
+            # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
+            return A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix())
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
             return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())

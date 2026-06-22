@@ -1,0 +1,59 @@
+-- deco_relay_pylon — an art-deco industrial relay/beacon pylon.
+-- 1930s setback ziggurat base + radial vertical flutes + crowning finial.
+-- Static prop; ~0.8 unit footprint, ~2.5 units tall. Strong vertical symmetry.
+
+deco_relay_pylon = shape {
+  param tiers:  count    in <3,4,5>   = 4     -- number of stepped setbacks
+  param fins:   count    in <6,8,12>  = 8     -- radial vertical flutes on the shaft
+  param base_half: distance in 0.3..0.4 = 0.4 -- half-width of the widest tier (~0.8 footprint)
+
+  let tier_height: length = 0.18            -- vertical rise per setback step
+  let tier_inset:  distance = 0.05          -- how much each tier narrows per level
+
+  -- One stepped block, sized for its level: level 0 = widest, narrowing upward.
+  -- Chamfered top edge sells the deco streamlining of each setback shelf.
+  fn tier(level: index): Solid = {
+    let half: distance = base_half - tier_inset * level
+    let block: Solid = box (-half, -half, 0) (half, half, tier_height)
+    result block
+      |> move (0, 0, tier_height * level)
+      |> bevel 0.015
+  }
+
+  -- The stepped base: a setback ziggurat assembled from the tier function.
+  -- map over a count gives a uniform group of stacked, narrowing blocks.
+  part base = map count tiers with { level: index -> tier(level) }
+
+  -- Shaft above the base: a slender tapered frustum (deco streamlining).
+  let base_top: length = tier_height * tiers          -- z where the base ends
+  let shaft_half: distance = base_half - tier_inset * tiers
+  part shaft = cone shaft_half (shaft_half * 0.7) 1.2
+    |> move (0, 0, base_top)
+    |> bevel 0.01
+
+  -- One vertical flute/fin, modeled around its own origin so the ring places it.
+  -- A thin tall slab standing against the shaft, bevelled for a soft deco edge.
+  let flute_height: length = 1.0
+  let flute: Solid = box (-0.02, -0.02, 0) (0.02, 0.08, flute_height)
+    |> bevel 0.008
+
+  -- Radial array of flutes around the shaft. The ring frames face outward,
+  -- so each slab is auto-turned to stand radially — no per-copy rotation.
+  let flute_ring: FrameSet = ring count fins radius (shaft_half * 0.8) at:(0, 0, base_top)
+  part flutes = place flute_ring of { flute }
+
+  -- Crowning finial: a stepped collar + a tapered spire + a slender antenna mast.
+  let spire_base: length = base_top + 1.2              -- top of the shaft
+  part collar = cyl (shaft_half * 0.85) 0.06
+    |> move (0, 0, spire_base)
+    |> bevel 0.02
+  part spire  = cone (shaft_half * 0.8) 0.0 0.5
+    |> move (0, 0, spire_base + 0.06)
+  part mast   = cyl 0.012 0.45
+    |> move (0, 0, spire_base + 0.56)
+  part beacon = sphere 0.04
+    |> move (0, 0, spire_base + 1.0)
+
+  anchor tip  = point (0, 0, spire_base + 1.04)
+  anchor foot = point (0, 0, 0)
+}

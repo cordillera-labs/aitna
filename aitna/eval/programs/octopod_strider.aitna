@@ -1,0 +1,75 @@
+octopod_strider = shape {
+  -- A roving 8-legged hazard unit with an ALTERNATING TETRAPOD GAIT.
+  -- ONE gait `phase` drives every leg. The 8 legs split into two
+  -- interleaved groups of 4: group A reads the phase directly; group B
+  -- reads (phase + pi) — half a cycle out of step. Each leg's lift and
+  -- swing are DERIVED from its own phase by the `leg` function, so the
+  -- antiphase alternation falls out of the argument rather than being
+  -- hand-authored 8 times.
+  --
+  -- Interleaving: two rings of 4. Ring A sits at slot angles 0,90,180,270;
+  -- ring B is rotated half a slot (tau/8) to 45,135,225,315 — together they
+  -- read as 8 evenly spaced hips, but each ring is one tetrapod group and
+  -- gets its own phase (phase vs phase+pi).
+
+  param phase:      angle    in 0..tau  = 0     -- the SINGLE gait driver (one cycle = 0..tau)
+  param leg_span:   distance in 0.4..0.7 = 0.55  -- how far a foot reaches from body centre
+  param step_lift:  distance in 0.0..0.2 = 0.12  -- peak foot lift during the swing half
+  param step_swing: angle    in 0.0..0.6 = 0.35  -- fore/aft swing amplitude at the hip (radians)
+
+  -- ---- chassis (~1.2 units across) --------------------------------------
+  -- Low, chunky beveled octagonal hull with a raised sensor turret + optic.
+  let hull:   Solid = prism 8 0.42 0.20 |> bevel 0.03
+  let collar: Solid = cyl 0.30 0.10 |> move (0, 0, 0.14)
+  let turret: Solid = cone 0.26 0.18 0.16 |> move (0, 0, 0.24)   -- frustum sensor head
+  let eye:    Solid = cyl 0.05 0.06 |> rotx (pi/2) |> move (0, 0.24, 0.30)  -- forward optic
+
+  let chassis: Solid = hull ∪ collar ∪ turret ∪ eye
+
+  -- ---- one leg, gait driven THROUGH a single argument -------------------
+  -- `leg_phase` is THIS leg's place in the gait cycle. The whole walk is
+  -- driven from this one argument:
+  --   lift  = step_lift  * max(0, sin(leg_phase))  → foot rises ONLY on the
+  --           swing half of the cycle, planted (lift 0) on the stance half.
+  --   swing = step_swing * cos(leg_phase)           → hip rocks fore/aft.
+  -- Group A passes `phase`; group B passes `phase + pi`, so when A is mid
+  -- swing, B is planted — and vice versa (true antiphase tetrapod gait).
+  fn leg(leg_phase: angle): Solid = {
+    let lift:  distance = step_lift  * max(0, sin(leg_phase))
+    let swing: angle    = step_swing * cos(leg_phase)
+
+    -- Coxa (hip stub) → femur (upper, angled out) → tibia (down to foot).
+    let coxa:  Solid = box (-0.05, -0.05, -0.04) (0.05, 0.10, 0.04)
+    let femur: Solid = box (-0.035, 0.0, -0.03) (0.035, leg_span * 0.6, 0.03)
+                       |> rotx (-deg(20))
+                       |> move (0, 0.08, 0.0)
+    let tibia: Solid = box (-0.03, -0.03, -leg_span * 0.55) (0.03, 0.03, 0.0)
+                       |> move (0, leg_span * 0.55, -0.02)
+    let foot:  Solid = cone 0.05 0.0 0.06
+                       |> rotx (pi)
+                       |> move (0, leg_span * 0.55, -leg_span * 0.55 - 0.02)
+
+    let limb: Solid = (coxa ∪ femur ∪ tibia ∪ foot) |> bevel 0.012
+
+    -- Apply the gait: swing rocks the whole limb fore/aft about the hip
+    -- (local X), lift raises it on the swing half. Pure fn of leg_phase.
+    result limb
+      |> rotx swing
+      |> move (0, 0, lift)
+  }
+
+  -- ---- radial assembly: two interleaved tetrapod groups ------------------
+  -- Ring frames face outward, so a leg modelled around its own +Y reaches
+  -- radially; let the ring pose place + orient it (no pre-rotate).
+  let ring_a: FrameSet = ring count 4 radius 0.38 at:(0, 0, 0.0)
+  let ring_b: FrameSet = ring count 4 radius 0.38 at:(0, 0, 0.0) |> rotz (tau/8)
+
+  -- Group A — driven by the bare phase.
+  part legs_a = place ring_a of { leg(phase) }
+  -- Group B — driven by phase + pi (half a cycle later → antiphase).
+  part legs_b = place ring_b of { leg(phase + pi) }
+
+  part body = chassis
+
+  anchor top = point (0, 0, 0.32)
+}

@@ -361,6 +361,14 @@ spinner = shape {
 }
 """
 
+POS["unary_minus_binds_call"] = """
+hinge = shape {
+  -- unary minus must negate the WHOLE glued call, not just the head:
+  -- `-deg(20)` is `-(deg(20))`, not `(-deg)(20)`.
+  part femur = box (-0.035, 0.0, -0.03) (0.035, 0.6, 0.03) |> rotx (-deg(20))
+}
+"""
+
 POS["boolean_over_groups"] = """
 machining = shape {
   let bolts = radial count 6 radius 2 of { cube 1 }
