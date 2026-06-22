@@ -446,6 +446,15 @@ thing = shape {
 }
 """)
 
+NEG["aitna-ignore cannot suppress a hard error"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop                    -- aitna-ignore: E-ANIM
+  let h: distance = k * 0.4
+  part p = cyl 0.1 h
+}
+""")
+
 NEG["E-SORT group as solid"] = ("E-SORT", """
 thing = shape {
   let parts: Solid = group [cube 1, sphere 1]
@@ -751,6 +760,19 @@ IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
 thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
 """)
 
+IMPROVE["I-MOUNT joints share a positional dependency"] = ("I-MOUNT", """
+turret = shape {
+  param base_h: distance in 0.3..0.6 = 0.4
+  let topz: distance = base_h + 0.2
+  part base = cyl 0.2 0.08 |> move (0,0,base_h)
+  part head = cyl 0.1 0.1 |> move (0,0,topz)
+  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
+  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
+  joint yaw  = hinge of base to:yax -> angle: angle in 0..tau = 0
+  joint tilt = hinge of head to:tax -> angle: angle in 0..1   = 0
+}
+""")
+
 IMPROVE["I-CARRY part mounted on a moving joint target"] = ("I-CARRY", """
 turret = shape {
   part turntable = cyl 0.3 0.08
@@ -805,6 +827,19 @@ gripper = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+NO_IMPROVE["aitna-ignore suppresses I-MOUNT on its line"] = ("I-MOUNT", """
+turret = shape {
+  param base_h: distance in 0.3..0.6 = 0.4
+  let topz: distance = base_h + 0.2
+  part base = cyl 0.2 0.08 |> move (0,0,base_h)
+  part head = cyl 0.1 0.1 |> move (0,0,topz)
+  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
+  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
+  joint yaw  = hinge of base to:yax -> angle: angle in 0..tau = 0
+  joint tilt = hinge of head to:tax -> angle: angle in 0..1   = 0  -- aitna-ignore: I-MOUNT
+}
+""")
+
 NO_IMPROVE["I-CARRY not fired for a static mount"] = ("I-CARRY", """
 turret = shape {
   part base  = cyl 0.3 0.08

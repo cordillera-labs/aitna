@@ -92,6 +92,13 @@ split by layer:
   side bracket), yet not carried. Needs real meshes, so it lives here, not in the
   type checker. On the corpus it flags radar's `arm` and loader_arm's
   `gripper_palm` (both genuine), nothing else.
+  NB it is **gravity-oriented (Z-up)** by design — the "above + seated" prior is
+  what keeps false positives low (it excludes the supporting base below). It does
+  NOT catch sideways or hanging mounts; orientation-independent detection (BVH
+  mesh contact) over-flags because geometry alone can't tell the moving side from
+  the fixed/support side. The orientation-free coverage comes from the symbolic
+  layer instead — `I-CARRY`/`I-MOUNT` key off declared/authored connection, not
+  gravity, so they catch a sideways or inverted mount the same way.
 
 The escalation: `--check-rig` surfaces an undeclared miss → author nests/attaches
 the part → `I-CARRY` then guards it cheaply in the checker thereafter.

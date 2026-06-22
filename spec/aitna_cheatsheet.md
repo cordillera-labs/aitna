@@ -343,13 +343,22 @@ parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`l
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,
 `I-RESULT-NAME` don't name a binding `result` — it's the block-result keyword,
 `I-CARRY` a part attached onto a joint's moving target but left outside its
-subtree — it won't move with the joint) › **style**
+subtree — it won't move with the joint; `I-MOUNT` two joints whose targets share
+a positional anchor dependency but sit in separate subtrees — authored as
+connected, won't move together) › **style**
 `S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
-the exact rewrite. Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
+the exact rewrite.
+**Comments & suppression:** `-- …` runs to end of line (the only comment form).
+To silence a *false-positive* lint on an intentional design, add an ignore
+directive in a comment: `-- aitna-ignore: I-MOUNT, S-MAGIC` (this line),
+`-- aitna-ignore-next: I-CARRY` (the line below), or `-- aitna-ignore-file: …`
+(whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
+Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
+VALID; fix the program. Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional).
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
 Scalar functions (all return a number, usable in any coordinate/size expression):

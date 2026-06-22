@@ -33,6 +33,45 @@ _GEOM_PRIM_HEADS = {
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
+import re as _re
+_CODE_RE = _re.compile(r"[EWIS]-[A-Z0-9-]+")
+_DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
+
+
+class _Suppressions:
+    """Per-line / per-file lint suppression parsed from `-- aitna-ignore…`
+    comments. Hard errors are NEVER suppressible (checked at the call site)."""
+    def __init__(self):
+        self.file: set = set()           # codes; '*' = all
+        self.line: Dict[int, set] = {}   # line -> codes ('*' = all)
+
+    def covers(self, code: str, ln: int) -> bool:
+        if "*" in self.file or code in self.file:
+            return True
+        s = self.line.get(ln)
+        return bool(s and ("*" in s or code in s))
+
+
+def scan_suppressions(src: str) -> _Suppressions:
+    sup = _Suppressions()
+    for idx, raw in enumerate(src.split("\n"), start=1):
+        p = raw.find("--")                       # '--' always starts a comment
+        if p < 0:
+            continue
+        m = _DIRECTIVE_RE.match(raw[p + 2:].strip())
+        if not m:
+            continue
+        kind = m.group(1) or ""                  # '', '-next', '-file'
+        codes = set(_CODE_RE.findall(m.group(2)))
+        payload = codes if codes else {"*"}      # no codes named ⇒ all
+        if kind == "-file":
+            sup.file |= payload
+        elif kind == "-next":
+            sup.line.setdefault(idx + 1, set()).update(payload)
+        else:
+            sup.line.setdefault(idx, set()).update(payload)
+    return sup
+
 
 @dataclass
 class Diagnostic:
@@ -162,10 +201,11 @@ STYLE_PROFILES = {
 
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
-                 styles=None):
+                 styles=None, suppress=None):
         self.name = name
         self.library = library
         self.improvements = improvements   # surface I-* suggestions?
+        self.suppress = suppress           # _Suppressions (per-line/-file ignores)
         # enabled S-* style rules (opt-in; profiles expand to rule sets; "all")
         expanded = set()
         for r in (styles or ()):
@@ -192,6 +232,10 @@ class Checker:
             if "all" not in self.styles_on and rule not in self.styles_on:
                 return
         ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
+        # `-- aitna-ignore` suppression — never silences a hard error (a program
+        # can't ignore its way to VALID).
+        if code not in HARD and self.suppress is not None and self.suppress.covers(code, ln):
+            return
         self.diags.append(Diagnostic(code, msg, ln, cl))
 
     # -- scope --
@@ -342,6 +386,7 @@ class Checker:
         self.suggest_couplings(sd)
         self.suggest_structure(sd)
         self.suggest_planar_csg(sd)
+        self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
         self.check_style(sd)
         self.pop()
@@ -901,6 +946,42 @@ class Checker:
         if root not in dm:
             return {root}
         return self._ref_closure(sd, dm[root]) | {root}
+
+    def suggest_joint_mounts(self, sd: A.ShapeDef):
+        """I-MOUNT — two joints whose targets share a positional-anchor dependency
+        (authored as a connected/stacked assembly) yet live in separate `of`
+        subtrees. Purely symbolic (shared coordinate lineage, no geometry), so it
+        runs in the checker without a render — which is what catches a numeric
+        OPTIMIZER (or an agent) mutating a `move` to a literal and silently
+        disconnecting parts meant to move together. Naming the shared dependency
+        also points at the fix. The geometric `--check-rig` is the complementary
+        build-time rule for actual spatial seating."""
+        js = [s for s in sd.body if isinstance(s, A.JointStmt)
+              and s.jkind in ("hinge", "slide") and isinstance(s.of, A.Name)]
+        if len(js) < 2:
+            return
+        info = []
+        for j in js:
+            tgt = j.of.id
+            info.append((j, tgt, self._subtree(sd, tgt),
+                         self._ref_closure(sd, j.to) if j.to is not None else set()))
+        for i in range(len(info)):
+            for k in range(i + 1, len(info)):
+                ja, ta, sa, ca = info[i]
+                jb, tb, sb, cb = info[k]
+                if ta in sb or tb in sa:        # already nested one in the other
+                    continue
+                shared = (ca & cb) - {ta, tb}
+                if shared:
+                    via = ", ".join(sorted(shared)[:2])
+                    self.err("I-MOUNT",
+                             f"joints '{ja.name}' (moves '{ta}') and '{jb.name}' "
+                             f"(moves '{tb}') share a positional dependency (via "
+                             f"{via}) but sit in separate subtrees — they were "
+                             f"authored as a connected assembly yet won't move "
+                             f"together. If one rides on the other, nest the upper "
+                             f"into the lower joint's `of` target (then I-CARRY "
+                             f"and --check-rig confirm the rig).", jb)
 
     def suggest_carry(self, sd: A.ShapeDef):
         """I-CARRY — a part attached onto a joint's moving target but left outside
@@ -1992,7 +2073,8 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
         r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
                                         getattr(ex, "line", 0), getattr(ex, "col", 0)))
         return r
-    return Checker(name, library, improvements, styles).run(stmts)
+    return Checker(name, library, improvements, styles,
+                   suppress=scan_suppressions(src)).run(stmts)
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,
