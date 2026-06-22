@@ -147,9 +147,14 @@ class Revolve:
 
 
 @dataclass
+class Path:
+    pts: List[Vec] = field(default_factory=list)   # sampled polyline points
+
+
+@dataclass
 class Sweep:
     profile: "GeoNode" = None
-    rail: list = field(default_factory=list)   # list of points (the path)
+    rail: "Path" = None             # the path to sweep the profile along
 
 
 # A frame pose: position + a Mat4 orientation (for place/ring/radial).

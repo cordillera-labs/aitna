@@ -333,6 +333,82 @@ class Env:
     def _call_point(self, n: A.Call):
         return self._v3(self.eval(n.pos[0]))
 
+    # =================== paths ===================
+    def _call_catmull(self, n: A.Call):
+        ctrl = [self._v3(p) for p in self.eval(n.pos[0])]
+        return G.Path(self._catmull_rom(ctrl))
+
+    def _call_polyline(self, n: A.Call):
+        return G.Path([self._v3(p) for p in self.eval(n.pos[0])])
+
+    @staticmethod
+    def _catmull_rom(P, spp=10):
+        if len(P) < 2:
+            return list(P)
+        ext = [P[0]] + list(P) + [P[-1]]
+        out = []
+        for i in range(1, len(ext) - 2):
+            p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+            for s in range(spp):
+                t = s / spp
+                t2, t3 = t * t, t * t * t
+                out.append(tuple(
+                    0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t
+                           + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2
+                           + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)
+                    for k in range(3)))
+        out.append(tuple(P[-1]))
+        return out
+
+    def _call_sweep(self, n: A.Call):
+        prof = self.eval(n.pos[0])
+        rail = self.eval(n.clause_expr["along"])
+        if not isinstance(rail, G.Path):
+            raise EvalError("sweep needs a Path rail (`along <path>`)")
+        return G.Sweep(prof, rail)
+
+    # =================== connect (truss) ===================
+    @staticmethod
+    def _align_z(d):
+        L = math.sqrt(sum(c * c for c in d)) or 1.0
+        dn = (d[0] / L, d[1] / L, d[2] / L)
+        dot = dn[2]
+        if dot > 0.99999:
+            return G.Mat4()
+        if dot < -0.99999:
+            return G.Mat4.rot("x", math.pi)
+        axis = (-dn[1], dn[0], 0.0)             # z × d
+        return G.Mat4.axis_angle(axis, math.acos(max(-1.0, min(1.0, dot))))
+
+    def _strut(self, p, q, t, shape):
+        d = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
+        L = math.sqrt(sum(c * c for c in d)) or 1e-4
+        mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2)
+        mat = G.Mat4.translate(mid) @ self._align_z(d)
+        if shape == "cyl":
+            prim = G.Prim("cyl", {"r": t / 2, "h": L})
+        else:
+            prim = G.Prim("box", {"min": (-t / 2, -t / 2, -L / 2),
+                                  "max": (t / 2, t / 2, L / 2)})
+        return G.Xf(mat, prim)
+
+    def _call_connect(self, n: A.Call):
+        a = self.eval(n.pos[0])
+        b = self.eval(n.pos[1])
+        if not (isinstance(a, G.FrameSet) and isinstance(b, G.FrameSet)):
+            raise EvalError("connect spans two FrameSets")
+        shape, thick = "box", 0.08
+        w = n.clause_expr.get("with")
+        if isinstance(w, A.Call) and w.head == "strut" and w.pos:
+            spec = w.pos[0]
+            if isinstance(spec, A.Call):
+                shape = spec.head if spec.head in ("box", "cyl") else "box"
+                if spec.pos:
+                    thick = float(self.eval(spec.pos[-1]))
+        items = [self._strut(fa.pos, fb.pos, thick, shape)
+                 for fa, fb in zip(a.frames, b.frames)]
+        return G.Group(items)
+
     # =================== transforms (also via pipe) ===================
     def apply_transform(self, subj, call) -> Any:
         if isinstance(call, A.Name):
@@ -538,14 +614,24 @@ class Env:
         return G.Group([items])
 
     def _call_mirror(self, n: A.Call):
-        subj = self.eval(n.pos[0]) if n.pos else self.eval(n.named["of"])
-        axis = self.named(n, "normal", (1, 0, 0))
-        ax = self._v3(axis)
-        sx = -1 if ax[0] else 1
-        sy = -1 if ax[1] else 1
-        sz = -1 if ax[2] else 1
-        mirrored = self._apply_mat(subj, G.Mat4.scale((sx, sy, sz)))
+        if "of" in n.blocks:
+            subj = self.eval(n.blocks["of"].body)
+        else:
+            subj = self.eval(n.pos[0])
+        scale = self._mirror_scale(n)
+        mirrored = self._apply_mat(subj, G.Mat4.scale(scale))
         return G.Group([subj, mirrored])
+
+    def _mirror_scale(self, n: A.Call):
+        # `mirror axis:x …` (a named x/y/z) or `mirror normal:(v) …` (a vector).
+        if "axis" in n.named:
+            a = n.named["axis"]
+            if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
+                return {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id]
+        if "normal" in n.named:
+            v = self._v3(self.eval(n.named["normal"]))
+            return tuple(-1.0 if abs(c) > 1e-6 else 1.0 for c in v)
+        return (-1, 1, 1)
 
     # =================== smooth / weld ===================
     def _flatten(self, val) -> List[Any]:

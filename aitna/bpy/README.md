@@ -15,9 +15,10 @@ its types, params, functions and combinators actually compose into geometry.
 
 - **`evaluator.py`** — pure Python, no bpy. AST → Geo IR (`geo.py`). Resolves
   params/lets/fns (incl. `{ … result … }` block bodies and closures), combinators
-  (`linear`/`ring`/`radial`/`grid`/`place`/`map`/`mirror`), booleans (`∪ ∩ ∖`,
-  broadcast over groups), `weld`/`smooth`, `extrude`/`revolve`, and the scalar
-  math layer. Runs and is testable outside Blender (see `dump.py`).
+  (`linear`/`ring`/`radial`/`grid`/`place`/`map`/`mirror`, `connect`), booleans
+  (`∪ ∩ ∖`, broadcast over groups), `weld`/`smooth`, `extrude`/`revolve`,
+  `catmull`/`polyline` paths + `sweep … along <path>`, and the scalar math layer.
+  Runs and is testable outside Blender (see `dump.py`).
 - **`geo.py`** — the IR: `Prim / Xf / Bevel / Op / Group / Weld / Smooth /
   Extrude / Revolve / FrameSet`, plus a tiny pure-Python `Mat4` so transforms
   compose without numpy/mathutils (needed because `place` stamps an
@@ -53,8 +54,14 @@ not a beauty shot. Judge geometry, not lighting.
 
 ## Coverage
 
-16/18 of the eval corpus evaluates to geometry. Not yet supported: `connect`
-(strut/truss between anchors) and `sweep`/`catmull` (swept curve profiles) —
-both need path geometry the IR doesn't model yet; those parts are skipped with a
-warning rather than failing the whole asset. `smooth`/`weld` fillets are
-approximated as a boolean union plus a small bevel (not a true metaball blend).
+**18/18 of the eval corpus renders.** `connect` (strut/truss spanning two
+FrameSets) builds one strut per frame-pair; `catmull`/`polyline` sample a path
+and `sweep <quad> along <path>` lofts the cross-section along it (manual
+ring-bridging loft). `mirror axis:x of { … }` is supported.
+
+Remaining approximations (geometry renders, fidelity is loose): `smooth`/`weld`
+fillets are a boolean union + small bevel, not a true metaball blend; joint DOF
+(`hinge`/`slide`) render at rest pose only — `--anim` drives top-level `param`s,
+not joint DOF, so the turbine renders but does not spin under `--anim`. Any part
+that still hits an evaluator gap is skipped with a warning, leaving the rest of
+the asset intact.

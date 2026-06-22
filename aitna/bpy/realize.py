@@ -5,7 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 import bpy
 import bmesh
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 from . import geo as G
 
@@ -109,6 +109,46 @@ def _bm_sector(r, a0, a1, seg=_CYL_SEG):
         rim.append(bm.verts.new((r * math.cos(a), r * math.sin(a), 0)))
     for k in range(n):
         bm.faces.new([center, rim[k], rim[k + 1]])
+    bm.normal_update()
+    return bm
+
+
+def _bm_sweep(prof: G.Prim, rail_pts):
+    """Loft a rectangular cross-section along a polyline rail (a swept bar)."""
+    if prof is not None and getattr(prof, "kind", None) == "quad":
+        w, h = prof.params["w"], prof.params["h"]
+    else:
+        w = h = 0.05
+    pts = [Vector(p) for p in rail_pts]
+    if len(pts) < 2:
+        return _bm_box((-w / 2, -h / 2, 0), (w / 2, h / 2, 0.01))
+    bm = bmesh.new()
+    rings = []
+    n = len(pts)
+    for i, P in enumerate(pts):
+        # tangent (central difference)
+        if i == 0:
+            t = pts[1] - pts[0]
+        elif i == n - 1:
+            t = pts[-1] - pts[-2]
+        else:
+            t = pts[i + 1] - pts[i - 1]
+        t = t.normalized() if t.length > 1e-9 else Vector((0, 0, 1))
+        ref = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
+        u = ref.cross(t).normalized()       # chord axis
+        v = t.cross(u).normalized()          # thickness axis
+        ring = []
+        for cu, cv in ((-w / 2, -h / 2), (w / 2, -h / 2),
+                       (w / 2, h / 2), (-w / 2, h / 2)):
+            ring.append(bm.verts.new(P + u * cu + v * cv))
+        rings.append(ring)
+    for i in range(n - 1):
+        a, b = rings[i], rings[i + 1]
+        for k in range(4):
+            nk = (k + 1) % 4
+            bm.faces.new([a[k], a[nk], b[nk], b[k]])
+    bm.faces.new(rings[0][::-1])             # cap start
+    bm.faces.new(rings[-1])                  # cap end
     bm.normal_update()
     return bm
 
@@ -250,6 +290,14 @@ def realize(g, mat: G.Mat4 = None):
     if t == "Extrude":
         obj = realize(g.profile, mat)
         return _solidify(obj, g.height)
+
+    if t == "Sweep":
+        bm = _bm_sweep(g.profile, g.rail.pts if g.rail else [])
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "sweep")
+
+    if t == "Path":
+        return None  # a bare path is not renderable on its own
 
     if t == "Revolve":
         obj = realize(g.profile, mat)
