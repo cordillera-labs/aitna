@@ -21,7 +21,7 @@ import math as _math
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM"}
+        "E-CONSTR", "E-ANIM", "E-ARG"}
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
@@ -33,6 +33,17 @@ _GEOM_PRIM_HEADS = {
     "hull", "skin", "panelize", "greeble", "inset", "section",
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
+
+# Core solid primitives are POSITIONAL-ONLY with a fixed arity (min, max positional
+# args).  They never take named args — a reserved LABEL word right after one (e.g.
+# `cyl radius 0.14`) is silently read as a named arg by the juxtaposition grammar,
+# dropping a positional dimension; this table lets the checker catch that (E-ARG).
+_PRIM_ARITY = {"cube": (1, 1), "box": (2, 2), "cyl": (2, 2), "cone": (2, 3),
+               "prism": (3, 3), "sphere": (1, 1)}
+_PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
+             "cyl": "cyl radius height",
+             "cone": "cone r_base height | cone r_base r_top height",
+             "prism": "prism sides radius height", "sphere": "sphere radius"}
 
 import re as _re
 _CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
@@ -1549,9 +1560,12 @@ class Checker:
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):
+            self._check_prim_args(e, h)
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD, FACES, EDGES)
         if h in ("sphere", "superfrustum"):
+            if h == "sphere":
+                self._check_prim_args(e, h)
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD)
         if h == "halfspace":
@@ -1981,6 +1995,28 @@ class Checker:
         self.err("E-NAME", f"unknown operator or function '{h}'", e)
         for p in e.pos: self.infer(p)
         return ANY
+
+    def _check_prim_args(self, e: A.Call, h: str):
+        """E-ARG — a core solid primitive is positional-only with a fixed arity.
+        Catches the reserved-label gotcha: in `cyl radius 0.14` the juxtaposition
+        grammar reads `radius` (a reserved LABEL word) as a NAMED arg, not a
+        positional value, so `height` silently goes missing (then realize would
+        IndexError). Also catches a plain wrong positional count."""
+        lo, hi = _PRIM_ARITY[h]
+        bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))
+        if bad:
+            self.err("E-ARG",
+                     f"'{h}' is positional ({_PRIM_SIG[h]}) — it takes no named "
+                     f"args, but got '{bad[0]}:'. A reserved label word "
+                     f"(count/radius/height/width/sides/size/…) right after a "
+                     f"primitive is parsed as a NAMED argument, not a value, so a "
+                     f"positional slot is dropped. Wrap the variable in parens "
+                     f"(`{h} ({bad[0]}) …`) or rename it.", e)
+        elif not (lo <= len(e.pos) <= hi):
+            want = f"{lo}" if lo == hi else f"{lo}–{hi}"
+            self.err("E-ARG",
+                     f"'{h}' needs {want} positional arg(s) ({_PRIM_SIG[h]}); "
+                     f"got {len(e.pos)}.", e)
 
     def _no_named(self, e: A.Call, head: str, hint: str):
         bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))

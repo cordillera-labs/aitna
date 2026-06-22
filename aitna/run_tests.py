@@ -446,6 +446,19 @@ thing = shape {
 }
 """)
 
+NEG["E-ARG label word eaten as named arg (drops dimension)"] = ("E-ARG", """
+thing = shape {
+  fn knuckle(radius: distance): Solid = cyl radius 0.14
+  part p = knuckle(0.3)
+}
+""")
+
+NEG["E-ARG primitive wrong arity"] = ("E-ARG", """
+thing = shape {
+  part p = cyl 0.3
+}
+""")
+
 NEG["aitna-ignore cannot suppress a hard error"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1

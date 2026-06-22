@@ -48,6 +48,12 @@ Argument order is fixed and positional for the first 1–2 args shown above
 (`cyl radius height`, `cone r_base height`, `box min max`); name anything beyond
 that. `cube`/`prism`/`cone`/`cyl`/`box` are full `Solid{Field,Faces,Edges}`;
 `sphere`/`superfrustum` are `Solid{Field}` only (no faces/edges to select).
+**Reserved-label gotcha:** a bare word from the named-arg label set —
+`count radius height width size sides rows cols gap depth offset step at normal …`
+— right after a primitive is parsed as a NAMED arg, not a positional value. So
+`cyl radius 0.14` (with a *variable* named `radius`) becomes `cyl(radius:0.14)` and
+drops `height` (E-ARG). Don't name a positional you pass to a primitive after one
+of those words; wrap it — `cyl (radius) 0.14` — or rename the variable.
 
 ### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
 
