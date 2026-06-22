@@ -622,8 +622,10 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]
         if isinstance(st, A.PartStmt):
             try:
                 parts.append((st.name, env.eval(st.expr)))
-            except EvalError as e:
-                raise EvalError(f"part '{st.name}': {e}") from e
+            except Exception as e:
+                # skip an unsupported part (e.g. connect/sweep) but still build
+                # the rest of the asset.
+                print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
     return parts
 
 
