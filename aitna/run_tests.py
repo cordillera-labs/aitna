@@ -265,6 +265,38 @@ machined = shape {
 }
 """
 
+POS["selector_filters_and_policy"] = """
+fancy = shape {
+  let body: Solid = box (0,0,0) (1, 1, 2)
+  -- directional edge family → selective chamfer with corner/taper policy
+  let verticals = edges body direction:(0,0,1)
+  part b = body |> bevel verticals radius:0.03 corner:mitre taper:0.1
+  -- face family filter, and a provenance set narrowed by axis
+  let caps  = faces body normal:(0,0,1)
+  let notch: Solid = cyl 0.2 0.5 |> move (0.5, 0.5, 1.5)
+  let drilled: Solid = body ∖ notch
+  let cut_walls = faces from notch axis:(0,0,1)
+  part d = drilled
+}
+"""
+
+POS["surface_edge_roles_and_center"] = """
+rigging = shape {
+  -- named boundary edge of a ribbon distinguishes the two parallel rails
+  let rail: Path = catmull [(0,0,0), (1,0,0.3), (2,0,0)]
+  let ribbon: Surface = sweep (segment (0,-0.2,0) (0,0.2,0)) along rail
+  let left:  Path = ribbon.left_rail
+  let right: Path = ribbon.right_rail
+  part deck = ribbon |> thicken 0.02
+  -- @ center derives a parameter-robust anchor to disambiguate a sphere cap
+  let blk:   Solid = cube 2
+  let ball:  Solid = sphere 0.6 |> move (1, 0, 0)
+  let dome:  Solid = blk ∩ ball
+  let cap:   Surface = spherical on dome center:(ball @ center)
+  part p = dome
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 

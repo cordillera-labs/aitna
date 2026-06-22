@@ -163,9 +163,22 @@ faces from X                  : X:Solid → Group(Surface{OneSided,Edges})      
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
                                 (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)
 
-bevel sel? r        : Solid → Solid{Faces}    (chamfer; global needs Edges, OR pass a Path|Group selector)
-round/offset sel? r : Solid|Surface{Planar} → (row unchanged)   (fillet/offset; selective via Path|Group)
+— predicate filters (named-arg, NOT a `where` clause — `where` is the constraint stmt kw):
+edges  s direction:(v)|normal:(v) : → Group(Path{Framed})        (edge family)
+faces  s normal:(v) · faces from X axis:(v) : → Group(Surface…)  (face family / narrowed provenance)
+
+— named boundary edges of a constructed open Surface (field access; §10):
+surf.{left_rail,right_rail,start_cap,end_cap}   (sweep)  : Surface → Path{Framed}
+surf.{rail_a,rail_b,side_start,side_end}        (loft)   :   "      "
+surf.{seam_start,seam_end,rim_0,rim_1}          (revolve):   "      "
+
+— derived anchor (parameter-robust point/frame from a solid):
+s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguating point)
+
+bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
+round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
                       sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
+                      corner:/cap:/ends: take enum literals (mitre/round/sphere/flat)
 ```
 
 The open-profile results of `sweep`/`loft`/`revolve` are `OneSided`, and that

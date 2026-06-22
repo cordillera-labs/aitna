@@ -123,6 +123,17 @@ POSITIONAL_OK = {
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment",
     "deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
 }
+# field-access boundary-edge roles on constructed open Surfaces (sweep/loft/revolve);
+# typed as Paths — which physical edge is the backend's job, like `planar on …` (§10).
+SURFACE_EDGE_ROLES = {
+    "left_rail", "right_rail", "start_cap", "end_cap",       # ribbon (open sweep)
+    "rail_a", "rail_b", "side_start", "side_end",            # loft of two open profiles
+    "seam_start", "seam_end", "rim_0", "rim_1",              # revolve of an open generatrix
+}
+# bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
+POLICY_ENUM_KEYS = {"corner", "cap", "ends"}
+# special `@` coords on a Solid (centre / axis anchors) — keywords, not references
+SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
 STYLE_PROFILES = {
     "art": {"bevel", "smooth"},
@@ -1074,6 +1085,11 @@ class Checker:
             return T(SCALAR)
         if e.name in ("front", "back"):
             return T(SURFACE, ONESIDED)
+        if base.sort == SURFACE and e.name in SURFACE_EDGE_ROLES:
+            # named boundary edge of a constructed (swept/lofted/revolved) surface
+            # — e.g. `ribbon.left_rail` (§10). Distinguishes the two parallel rails
+            # the directional filter can't.
+            return T(PATH, FRAMED)
         return ANY
 
     def _inf_Subscript(self, e: A.Subscript) -> Type:
@@ -1085,6 +1101,12 @@ class Checker:
 
     def _inf_At(self, e: A.At) -> Type:
         base = self.infer(e.base)
+        if (isinstance(e.coord, A.Name) and e.coord.id in SOLID_AT_COORDS
+                and base.sort in (SOLID, "Any", EMPTY)):
+            # `solid @ center` / `@ axis` — a derived anchor (Frame), parameter-robust
+            # (tracks the geometry); usable as a disambiguating point, e.g.
+            # `spherical on s center:(other @ center)` (§10). Not a name reference.
+            return T(FRAME)
         is_range = isinstance(e.coord, A.Range) or (
             isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
         self.infer(e.coord)
@@ -1252,7 +1274,7 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named(e)   # radius:
+            self._infer_named_policy(e)   # radius:, corner:mitre|round|sphere, taper:
             selective = sel is not None and sel.sort in (PATH, GROUP)
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
                 self.err("E-SORT",
@@ -1300,7 +1322,7 @@ class Checker:
             t = parg(0)
             sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            self._infer_named(e)   # radius: (selective form)
+            self._infer_named_policy(e)   # radius:, corner:/taper: policy (selective form)
             # selective `round <edge-selector> radius:r` rounds just those edges
             # (the selector is a Path/Group from ∂/∩/edges); result row unchanged.
             if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
@@ -1396,13 +1418,20 @@ class Checker:
                     self.err("E-SORT",
                              "`faces from X` needs X a Solid — the operand whose "
                              "contributed faces you want (§10)", e)
+                self._infer_named(e)   # normal:/axis: predicate filter on the set
                 return group_of(T(SURFACE, ONESIDED, EDGES))
             t = parg(0)
+            self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES))
         if h == "edges":
             t = parg(0)
+            # `edges s direction:(…)`/`normal:(…)` — a semantic edge-family filter
+            # (§10): edges along a direction, or touching a face with that normal.
+            # Returns the filtered Group. (Spelled with named-arg predicates, not a
+            # `where` clause — `where` is the constraint statement keyword.)
+            self._infer_named(e)
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
             return group_of(T(PATH, FRAMED))
@@ -1584,6 +1613,16 @@ class Checker:
 
     def _infer_named(self, e: A.Call):
         for v in e.named.values():
+            self.infer(v)
+        for v in e.clause_expr.values():
+            self.infer(v)
+
+    def _infer_named_policy(self, e: A.Call):
+        # like _infer_named, but a bare-word value of a policy key (corner:/cap:/ends:)
+        # is an enum literal (mitre/round/sphere/flat), not a name reference (§10).
+        for k, v in e.named.items():
+            if k in POLICY_ENUM_KEYS and isinstance(v, A.Name):
+                continue
             self.infer(v)
         for v in e.clause_expr.values():
             self.infer(v)

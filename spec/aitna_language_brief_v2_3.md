@@ -1182,16 +1182,40 @@ defined on `Path`s — only `∩`.)
 
 **Applying.** `bevel` (chamfer) and `round` (fillet) take either a radius (all
 edges, the global form) or an **edge selector** (a `Path` or `Group(Path)`) plus a
-`radius:`:
+`radius:`, and an optional corner policy:
 ```aitna
-part rail = body |> bevel leading radius:0.06     -- one edge, chamfered
-part nut  = blank |> round (∂ top_face) radius:0.04   -- the whole top rim, filleted
-part box  = body |> bevel 0.02                     -- global (all edges) — unchanged
+part rail = body |> bevel leading radius:0.06              -- one edge, chamfered
+part nut  = blank |> round (∂ top_face) radius:0.04        -- the whole top rim, filleted
+part box  = body |> bevel 0.02                             -- global (all edges)
+part post = body |> bevel verticals radius:0.03 corner:mitre taper:0.1  -- corner/end policy
+```
+`corner:` (`mitre`/`round`/`sphere`/`flat`) and `taper:` are policy enums for how
+coincident bevels meet and how a partial bevel feathers its ends.
+
+**Edge families — a predicate filter.** Select all edges/faces matching a geometric
+predicate via named-arg predicates on `edges`/`faces` (the result is the filtered
+`Group`):
+```aitna
+let verticals = edges s direction:(0,0,1)          -- all edges running along Z
+let touching  = edges s normal:(0,0,1)             -- edges that touch the +Z face
+let caps      = faces s normal:(0,0,1)             -- a face family
+let cut_walls = faces from notch axis:(0,0,1)      -- a provenance set, narrowed
+```
+(Spelled with named-arg predicates, **not** a `where` clause — `where` is the
+constraint-statement keyword, so reusing it as a postfix filter would be
+ambiguous.) A directional filter can't tell two *parallel* edges apart (the two
+rails of a ribbon); for that, constructed open `Surface`s expose **named boundary
+edges** via field access:
+```aitna
+let strip: Surface = sweep (segment …) along rail
+let lhs: Path = strip.left_rail     -- also: right_rail · start_cap · end_cap
+                                    --  (loft: rail_a/rail_b/side_start/side_end ·
+                                    --   revolve: seam_start/seam_end/rim_0/rim_1)
 ```
 
-A directional-family filter (`edges s where direction:(…)` — "all edges along Z")
-and named boundary edges on swept/lofted `Surface`s are the planned next layer;
-today, families are expressed by combining the per-face selectors above.
+**Derived anchors.** `solid @ center` (also `@ axis`) yields a parameter-robust
+`Frame` from a solid — a point that tracks the geometry, the *only* allowed way to
+feed a disambiguating point to a selector: `spherical on s center:(ball @ center)`.
 
 ### Attaching to anchors
 

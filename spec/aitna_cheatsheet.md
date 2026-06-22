@@ -115,12 +115,18 @@ cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
-s |> bevel SEL radius:r           chamfer just SEL (a Path|Group);  bevel r alone = all edges
-s |> round SEL radius:r           fillet just SEL;                   round r alone = all edges
+edges s direction:(0,0,1)         an edge FAMILY by predicate (also normal:) → Group(Path)
+faces s normal:(0,0,1)            a face family (faces from X axis:(…) narrows a provenance set)
+ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
+s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
+s |> bevel SEL radius:r           chamfer just SEL (Path|Group); bevel r alone = all edges
+s |> round SEL radius:r corner:mitre   fillet SEL; corner:/taper: = how bevels meet/feather
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for
-primitive-native curved faces. No positional `[k]` edge picks, no literal points.
+primitive-native curved faces, and named boundary edges to tell two parallel edges
+apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, not
+`where` — `where` is the constraint keyword.)
 
 ### Combinators
 
