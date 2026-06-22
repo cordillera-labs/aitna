@@ -94,7 +94,7 @@ extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
 thicken   panel |> thicken 0.02               Surface→Solid (slab)
 revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
 loft      loft profA profB                     both cappable→Solid (capped); both open Paths→Surface (ruled); mismatch→E-CAP
-sweep     sweep (circle 0.05) along railPath   Closed profile→Solid (tube); open Path→Surface (ribbon)
+sweep     sweep (circle 0.05) along railPath   2-D Surface OR closed Path profile→Solid (tube/bar); only an OPEN Path→Surface (ribbon)
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
 offset    gear2d |> offset -0.02               Solid→Solid / Planar Surface→Surface (NOT field-gated)
 round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
@@ -220,7 +220,11 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
 
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
-fn      fn cap(r: Distance): Surface = disc r     reusable typed function
+fn      fn cap(r: Distance): Surface = disc r     reusable typed function (returns a VALUE)
+        fn arm(p: Frame): Solid = { let a = …  let b = …  in a ∪ b }   block body: `let`/`fn`
+        locals then `in <result>`. A fn/closure denotes a value, never a part — no `part`/
+        `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
+        `with { f: Frame -> let s = stud(f)  in s |> bevel 0.01 }`. Single-expr form needs no braces.
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             independent searchable unknown
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);

@@ -96,6 +96,12 @@ class Closure(Node):
 
 
 @dataclass
+class Block(Node):                 # { let/fn locals … ; result-expr }
+    stmts: List[Node] = field(default_factory=list)   # LetStmt / FnStmt only
+    result: Node = None
+
+
+@dataclass
 class EmptyLit(Node):
     sort: Optional[str] = None
 

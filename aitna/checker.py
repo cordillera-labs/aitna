@@ -1144,6 +1144,23 @@ class Checker:
         self.pop()
         return ty
 
+    def _inf_Block(self, e: A.Block) -> Type:
+        # a fn/closure block: `let`/`fn` locals in their own scope, then the
+        # result expression whose type is the block's type. Parser guarantees
+        # only LetStmt/FnStmt appear in stmts (no emittable nodes).
+        self.push()
+        for st in e.stmts:
+            if isinstance(st, A.LetStmt):
+                ty = self.infer(st.expr)
+                self.scopes[-1][st.name] = ("let", ty)
+                self.check_let_ann(st, ty)
+            elif isinstance(st, A.FnStmt):
+                self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
+                self.check_fn(st)
+        rty = self.infer(e.result)
+        self.pop()
+        return rty
+
     def _inf_Bin(self, e: A.Bin) -> Type:
         if e.op == "bare=":
             return ANY

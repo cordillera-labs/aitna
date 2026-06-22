@@ -245,7 +245,47 @@ class Parser:
         if self.at_sym(":"):
             self.next(); ret = self.parse_ann()
         self.expect_sym("=")
-        return A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=self.parse_expr())
+        if self.at_sym("{"):
+            self.next()                       # {
+            body = self.parse_block_inner()
+            self.expect_sym("}")
+        else:
+            body = self.parse_expr()
+        return A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body)
+
+    # locals (`let`/`fn`) + one result expression, between an already-consumed
+    # `{` … `}` (a fn block body, or a closure body after `->`). The result is
+    # introduced by `in` (ML-style): the grammar is keyword-delimited with
+    # greedy application, so a bare trailing expression is ambiguous against the
+    # previous binding's RHS — `in` is the unambiguous delimiter. Shape-level
+    # statements are rejected: a fn/closure denotes a VALUE, never an output
+    # node, so it can't introduce a `part`/`emit`/etc. (keeps emit purely
+    # shape-scoped). With no locals the body is just the expression (no `in`,
+    # no Block wrapper) so the single-expression form is unchanged.
+    BLOCK_FORBIDDEN = {"part", "param", "anchor", "surface", "joint",
+                       "attach", "emit", "import", "where"}
+    def parse_block_inner(self) -> A.Node:
+        stmts = []
+        while self.at_word("let", "fn"):
+            stmts.append(self.parse_let() if self.at_word("let") else self.parse_fn())
+        pk = self.peek()
+        if self.at_word(*self.BLOCK_FORBIDDEN):
+            raise ParseError(
+                f"a {{}} body allows only `let`/`fn` locals and a result "
+                f"expression; '{pk.val}' is a shape-level statement", pk.line, pk.col)
+        if stmts:
+            if not self.at_word("in"):
+                raise ParseError(
+                    "locals in a {} body must be followed by `in <result-expression>` "
+                    "(the block's result)", pk.line, pk.col)
+            self.next()   # in
+        if self.at_sym("}"):
+            raise ParseError("a {} body must end in a result expression",
+                             pk.line, pk.col)
+        result = self.parse_expr()
+        if not stmts:
+            return result
+        return A.Block(result.line, result.col, stmts=stmts, result=result)
 
     def parse_fn_param(self):
         tk = self.peek()
@@ -479,8 +519,8 @@ class Parser:
                 break
             if t.kind == "EOF":
                 break
-            if t.kind == "IDENT" and t.val in STMT_KW:
-                break
+            if t.kind == "IDENT" and (t.val in STMT_KW or t.val == "in"):
+                break   # `in` delimits a block's result (let … in expr); never an operand
             # positional argument
             if self.starts_arg():
                 call.pos.append(self.parse_postfix())
@@ -630,7 +670,7 @@ class Parser:
                 else:
                     raise ParseError("bad closure parameter", pk.line, pk.col)
             self.expect_sym("->")
-        body = self.parse_expr()
+        body = self.parse_block_inner()
         self.expect_sym("}")
         return A.Closure(t.line, t.col, params=params, body=body)
 

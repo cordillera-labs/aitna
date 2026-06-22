@@ -326,6 +326,28 @@ sunburst = shape {
 }
 """
 
+POS["fn_block_body"] = """
+gizmo = shape {
+  param lift: distance in 0..0.3 = 0.1
+  let hub: Solid = cyl 0.1 0.4
+  -- fn body as a { let/fn locals … in result } block
+  fn blade(pivot: Frame): Solid = {
+    let raw    = cyl 0.05 0.3 |> rotz (tau / 12)
+    let lifted = raw |> move (0, 0, lift)
+    in lifted ∪ hub
+  }
+  let frames: FrameSet = ring count 6 radius 0.4 at:(0, 0, 0)
+  -- closure body with locals too
+  part blades = place frames with { f: Frame ->
+    let body = blade(f)
+    in body |> bevel 0.01
+  }
+  -- brace-less fn still valid (single expression, no `in`)
+  fn cap(r: distance): Surface = disc r
+  part lid = cap(0.5) |> extrude 0.05
+}
+"""
+
 POS["param_no_domain"] = """
 spinner = shape {
   -- omitting `in <domain>` means the full math domain for the kind (brief §12);
@@ -360,6 +382,20 @@ NEG = {}
 NEG["E-BIND bare assignment"] = ("E-BIND", """
 thing = shape {
   body = cube 1
+}
+""")
+
+NEG["E-PARSE fn block needs result"] = ("E-PARSE", """
+thing = shape {
+  fn f(): Solid = { let a = cube 1 in }
+  part p = f()
+}
+""")
+
+NEG["E-PARSE fn block no shape-level"] = ("E-PARSE", """
+thing = shape {
+  fn f(): Solid = { part inner = cube 1 in inner }
+  part p = f()
 }
 """)
 
