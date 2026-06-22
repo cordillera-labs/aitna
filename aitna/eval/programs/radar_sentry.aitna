@@ -50,6 +50,9 @@ radar_sentry = shape {
   -- tilt: dish elevation from -0.52 rad (depressed) to +1.05 rad (elevated)
   joint tilt = hinge of dish      to:tilt_axis -> angle: angle in -0.52..1.05 = 0
 
+  animate yaw  loop                       -- idle: turntable sweeps a full circle
+  animate tilt over -0.52..1.05 pingpong  -- dish rocks through its elevation range
+
   -- placement anchor so the scene can sit this on a skirt truss node
   anchor base_mount = point (0, 0, 0)
 }

@@ -12,6 +12,7 @@ import sys
 import subprocess
 
 import bpy
+from mathutils import Vector, Quaternion
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(os.path.dirname(HERE))   # .../asset-forge
@@ -83,7 +84,8 @@ def build(nodes, params):
         o.data.materials.append(mat)
         for p in o.data.polygons:
             p.use_smooth = False
-    return objs
+    rig = R.build_rig({o.name: o for o in objs}, E.eval_joints(sd, params))
+    return objs, rig
 
 
 def bounds(objs):
@@ -196,7 +198,7 @@ def main():
     setup_render(o["res"])
 
     if not o["anim_flag"]:
-        objs = build(nodes, {})
+        objs, _ = build(nodes, {})
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -205,44 +207,71 @@ def main():
 
     pname, meta = pick_anim_param(sd, o["anim"])
     if not pname:
-        print("no animatable param found; rendering static")
-        objs = build(nodes, {})
+        print("no animatable channel found; rendering static")
+        objs, _ = build(nodes, {})
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
         return
 
     vals = sweep_values(meta, o["frames"])
-    print(f"animating '{pname}' over {len(vals)} frames")
-    # frame the rig once (at default) so the camera is stable across frames
-    objs = build(nodes, {})
+    # build ONCE; the camera frames the rest pose
+    objs, rig = build(nodes, {})
     c, r = bounds(objs)
     setup_camera_lights(c, r)
-
     tmpdir = "/tmp/aitna_frames"
     os.makedirs(tmpdir, exist_ok=True)
     for f in os.listdir(tmpdir):
         os.remove(os.path.join(tmpdir, f))
 
-    frame_paths = []
-    for i, val in enumerate(vals):
-        clear_meshes()
-        build(nodes, {pname: val})
-        fp = os.path.join(tmpdir, f"f{i:03d}.png")
-        render_to(fp)
-        frame_paths.append(fp)
+    if pname in rig:
+        # JOINT channel (A2+B2): keyframe the pivot node, render natively
+        print(f"animating joint '{pname}' over {len(vals)} frames")
+        keyframe_joint(rig[pname], vals)
+        bpy.context.scene.frame_start = 1
+        bpy.context.scene.frame_end = len(vals)
+        bpy.context.scene.render.image_settings.file_format = "PNG"
+        bpy.context.scene.render.filepath = os.path.join(tmpdir, "f")
+        bpy.ops.render.render(animation=True)
+        pattern, start = "f%04d.png", 1
+    else:
+        # PARAM channel: rebuild geometry per frame
+        print(f"animating param '{pname}' over {len(vals)} frames")
+        for i, val in enumerate(vals):
+            clear_meshes()
+            build(nodes, {pname: val})
+            render_to(os.path.join(tmpdir, f"f{i:03d}.png"))
+        pattern, start = "f%03d.png", 0
 
-    # assemble gif with ffmpeg (palette for clean colors)
+    assemble_gif(tmpdir, pattern, start, o["out"], max(8, len(vals) // 2))
+    print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
+
+
+def keyframe_joint(info, vals):
+    empty = info["empty"]
+    axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
+    pivot = info["pivot"]
+    empty.rotation_mode = "QUATERNION"
+    for i, val in enumerate(vals):
+        f = i + 1
+        if info["kind"] == "slide":
+            empty.location = pivot + axis * val
+            empty.keyframe_insert("location", frame=f)
+        else:                                   # hinge
+            empty.rotation_quaternion = Quaternion(axis, val)
+            empty.keyframe_insert("rotation_quaternion", frame=f)
+
+
+def assemble_gif(tmpdir, pattern, start, out, fps):
     pal = os.path.join(tmpdir, "pal.png")
-    fps = max(8, len(vals) // 2)
-    subprocess.run(["ffmpeg", "-y", "-i", os.path.join(tmpdir, "f%03d.png"),
+    src = os.path.join(tmpdir, pattern)
+    subprocess.run(["ffmpeg", "-y", "-start_number", str(start), "-i", src,
                     "-vf", "palettegen", pal], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["ffmpeg", "-y", "-framerate", str(fps),
-                    "-i", os.path.join(tmpdir, "f%03d.png"), "-i", pal,
-                    "-lavfi", "paletteuse", "-loop", "0", o["out"]],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"RENDERED {o['out']}  (anim '{pname}', {len(vals)} frames)")
+    subprocess.run(["ffmpeg", "-y", "-framerate", str(fps), "-start_number",
+                    str(start), "-i", src, "-i", pal, "-lavfi", "paletteuse",
+                    "-loop", "0", out], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

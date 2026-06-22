@@ -361,6 +361,32 @@ def realize(g, mat: G.Mat4 = None):
     raise ValueError(f"cannot realize {t}")
 
 
+def build_rig(objs_by_name, joints):
+    """Wrap each jointed part in an Empty at the joint's pivot and parent the
+    part to it, so the DOF becomes the Empty's local rotation (hinge) or
+    translation (slide).  Returns {channel_name: info} keyed by BOTH the joint
+    name and its DOF name, so `animate <either>` resolves."""
+    rig = {}
+    for j in joints:
+        part = objs_by_name.get(j["part"])
+        if part is None:
+            continue
+        empty = bpy.data.objects.new(j["name"] + "_joint", None)
+        empty.empty_display_size = 0.12
+        bpy.context.scene.collection.objects.link(empty)
+        pivot = Vector(j["pivot"])
+        empty.location = pivot
+        # keep the part where it was authored (empty has only this translation)
+        part.parent = empty
+        part.matrix_parent_inverse = Matrix.Translation(-pivot)
+        info = {"empty": empty, "kind": j["kind"],
+                "pivot": pivot, "axis": Vector(j["axis"])}
+        rig[j["name"]] = info
+        if j.get("dof"):
+            rig[j["dof"]] = info
+    return rig
+
+
 def realize_parts(parts):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly."""
     objs = []

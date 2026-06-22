@@ -70,7 +70,23 @@ denotes; the exact-boolean look (`union |> bevel`) is already authorable in
 Aitna for hard-edged forms, so `smooth` does the genuinely different thing.
 Non-blended parts stay exact CSG (crisp edges).
 
-Remaining approximation: joint DOF (`hinge`/`slide`) render at rest pose only —
-`--anim` drives top-level `param`s, not joint DOF, so the turbine renders but
-does not spin under `--anim`. Any part that hits an evaluator gap is skipped
-with a warning, leaving the rest of the asset intact.
+**Joints animate** (A2 + B2): a `hinge`/`slide` joint lowers to a pivot-node
+hierarchy — the jointed part is parented to an Empty at the joint's pivot
+(from its `axis (segment …)` anchor), so the DOF is the Empty's local rotation
+(hinge) or translation (slide). `--anim` on a joint channel builds the asset
+ONCE, keyframes that node across the frame range, and renders natively
+(no per-frame rebuild); a param channel still rebuilds per frame. The turbine
+rotor spins; the radar dish tilts.
+
+Caveat — the joint only carries what's inside its `of <target>` subtree. If an
+asset models the mounted parts as siblings (radar's arm/dish sit above
+`turntable` but aren't nested), `hinge of turntable` rotates only the base. Fix
+is at the asset level (group the upper assembly into the joint target); a future
+lint could flag "parts sit above a joint target but aren't carried by it."
+
+Roadmap: A3 — armature/skeleton export (bones + skin) for assets that should
+*deform* rather than pivot at rigid segments; not needed for the current
+rigid-machine corpus.
+
+Any part that hits an evaluator gap is skipped with a warning, leaving the rest
+of the asset intact.

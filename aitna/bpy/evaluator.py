@@ -333,6 +333,24 @@ class Env:
     def _call_point(self, n: A.Call):
         return self._v3(self.eval(n.pos[0]))
 
+    def _call_segment(self, n: A.Call):
+        a = self._v3(self.eval(n.pos[0]))
+        b = self._v3(self.eval(n.pos[1]))
+        return ("segment", a, b)
+
+    def _call_axis(self, n: A.Call):
+        s = self.eval(n.pos[0])
+        if isinstance(s, tuple) and s and s[0] == "segment":
+            _, a, b = s
+            d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+            return ("axis", mid, d)
+        v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
+        return ("axis", (0.0, 0.0, 0.0), v)
+
+    def _call_frame(self, n: A.Call):
+        return self._v3(self.eval(n.pos[0])) if n.pos else (0.0, 0.0, 0.0)
+
     # =================== paths ===================
     def _call_catmull(self, n: A.Call):
         ctrl = [self._v3(p) for p in self.eval(n.pos[0])]
@@ -713,6 +731,28 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]
                 # the rest of the asset.
                 print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
     return parts
+
+
+def eval_joints(sd: A.ShapeDef, params: Dict[str, float]) -> List[dict]:
+    """Resolve joints to riggable nodes: [{name, dof, kind, part, pivot, axis}].
+    `kind` is hinge/slide; the anchor gives pivot + axis."""
+    env = Env(sd, params)
+    out = []
+    for st in sd.body:
+        if not isinstance(st, A.JointStmt):
+            continue
+        part = st.of.id if isinstance(st.of, A.Name) else None
+        pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        if st.to is not None:
+            try:
+                av = env.eval(st.to)
+                if isinstance(av, tuple) and av and av[0] == "axis":
+                    pivot, axis = av[1], av[2]
+            except EvalError:
+                pass
+        out.append({"name": st.name, "dof": st.dof_name, "kind": st.jkind,
+                    "part": part, "pivot": pivot, "axis": axis})
+    return out
 
 
 def shape_animations(sd: A.ShapeDef) -> List[dict]:
