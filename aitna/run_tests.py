@@ -309,6 +309,23 @@ arrays = shape {
 }
 """
 
+POS["arc_sector_trig"] = """
+sunburst = shape {
+  param r: distance in 0.3..0.8 = 0.55
+  param slots: count in <8,12,16> = 12
+  param hub: distance in 0.05..0.2 = 0.1
+  -- sector = filled pie slice (Surface{Planar}); minus a disc = annular-sector ray
+  let ray: Surface = sector r 0.0 (tau / 48) ∖ disc hub
+  let fan: FrameSet = ring count slots radius 0 at:(0, 0, 0)
+  let perforations: Surface = weld (place fan of { ray })
+  part plate = (disc r ∖ disc hub ∖ perforations) |> extrude 0.05
+  -- arc = open Path counterpart of sector; trig functions resolve to scalars
+  let rib: Path = arc (0, 0, 0) r 0.0 (tau / 3)
+  let rim_pt = point (r * cos(tau / 8), r * sin(tau / 8), 0.05)
+  let lean = atan2 0.5 1.0
+}
+"""
+
 POS["param_no_domain"] = """
 spinner = shape {
   -- omitting `in <domain>` means the full math domain for the kind (brief §12);

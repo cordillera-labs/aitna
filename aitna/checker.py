@@ -99,7 +99,8 @@ PARAM_KIND_SORT = {
     "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
 }
 PARAM_KINDS = set(PARAM_KIND_SORT)
-SCALAR_FNS = {"deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max"}
+SCALAR_FNS = {"deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2",
+              "sqrt", "abs", "min", "max"}
 TAU = 2.0 * _math.pi
 # named math constants (recognized as values; suggested by S-CONSTS)
 PHI = (1 + 5 ** 0.5) / 2            # golden ratio (2-D proportion)
@@ -119,9 +120,9 @@ NAMED_VALUES = [
 # heads whose positional argument order is canonical/documented (S-NAMEDARGS skips)
 POSITIONAL_OK = {
     "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
-    "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus",
+    "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment",
-    "deg", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
+    "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
 }
 # field-access boundary-edge roles on constructed open Surfaces (sweep/loft/revolve);
 # typed as Paths — which physical edge is the backend's job, like `planar on …` (§10).
@@ -1284,9 +1285,11 @@ class Checker:
         if h == "halfspace":
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD, FACES)
-        if h in ("disc", "quad", "square", "ngon", "polygon", "plane", "annulus"):
+        if h in ("disc", "quad", "square", "ngon", "polygon", "plane", "annulus", "sector"):
             # annulus inner outer — sugar for `disc outer ∖ disc inner` (§9.5);
             # a multi-contour planar region, like any planar CSG result.
+            # sector radius a0 a1 — a filled pie slice (the 2-D planar counterpart
+            # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)

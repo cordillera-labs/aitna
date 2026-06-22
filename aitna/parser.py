@@ -21,7 +21,7 @@ LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach"}
 PRIMS = {"sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum",
-         "halfspace", "disc", "quad", "square", "ngon", "polygon", "plane",
+         "halfspace", "disc", "quad", "square", "ngon", "polygon", "plane", "sector",
          "circle", "rect", "polyline", "catmull", "arc", "elbow", "point",
          "frame", "axis", "segment"}
 # heads that take juxtaposed args / clauses
@@ -32,7 +32,7 @@ APP_HEADS = PRIMS | LABELS | CLAUSE_BLOCK | CLAUSE_EXPR | {
     "boundary", "faces", "edges", "section", "panelize", "greeble", "inset",
     "mesh", "field", "hull", "weld", "bounds", "union", "intersect", "difference", "blend",
     "smooth", "fuse", "on", "planar", "group", "skin", "mate", "hinge", "slide",
-    "double_sided", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
+    "double_sided", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
     "bevel", "round", "offset", "cylindrical", "conical", "spherical",
     "empty", "world", "local"}
 

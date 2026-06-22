@@ -37,7 +37,9 @@ Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · 
               sphere radius · superfrustum … · halfspace plane
 Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
               annulus inner outer   (flat ring; sugar for `disc outer ∖ disc inner`)
+              sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
 Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c to:b
+              arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
 ```
@@ -332,3 +334,10 @@ warn+improve are on by default and never block; improvements off with
 the exact rewrite. Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
 (3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional).
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
+Scalar functions (all return a number, usable in any coordinate/size expression):
+`sin cos tan asin acos atan atan2 sqrt abs min max deg`. Use them to derive
+points/sizes parametrically instead of hand-baking literals — e.g. a point on a
+ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2 dy dx`
+recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`
+converts). For a radial array of N copies, prefer `place (ring n radius 0) of { e }`
+(each copy auto-rotated `k·tau/n`) over emitting per-copy trig.

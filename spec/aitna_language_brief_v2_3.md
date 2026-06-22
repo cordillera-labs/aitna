@@ -347,9 +347,10 @@ Primitives (introduce)
   cube · box · prism · cyl · cone   -> Solid{Field, Faces, Edges}
   sphere · superfrustum             -> Solid{Field}
   halfspace                         -> Solid{Field, Faces}
-  disc · quad · ngon · polygon      -> Surface{Planar, OneSided, Edges}   (open rim, NOT Closed)
+  disc · quad · ngon · polygon
+    · annulus · sector              -> Surface{Planar, OneSided, Edges}   (open rim, NOT Closed)
   circle · rect                     -> Path{Closed, Planar, Framed}
-  catmull · polyline                -> Path{Framed}
+  catmull · polyline · arc · elbow  -> Path{Framed}
 
 Transforms
   move · rotate · uniform scale     -> row unchanged
@@ -1671,8 +1672,10 @@ a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0
 
 ```
 Solid(3)      cube (1,1,1) · cyl 0.3 1 · sphere 0.5 · superfrustum … · halfspace plane
-Surface(2)    disc 0.5 · quad 2 1 · ngon 6 0.4 · polygon [a,b,c]          (filled 2-D)
+Surface(2)    disc 0.5 · quad 2 1 · ngon 6 0.4 · polygon [a,b,c] · annulus 0.3 0.5
+              · sector 0.5 0.0 (tau/6)                                  (filled 2-D)
 Path(1)       circle 0.5 · rect 2 1 · catmull [p,q,r] · elbow from:a via:c to:b
+              · arc (0,0,0) 0.5 0.0 (tau/3)
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
 ```

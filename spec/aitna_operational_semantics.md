@@ -81,7 +81,7 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────  cube/box/cyl/cone/prism : Solid{Field,Faces,Edges}
 ──────────────────────────  sphere/superfrustum     : Solid{Field}
 ──────────────────────────  halfspace                : Solid{Field,Faces}
-──────────────────────────  disc/quad/square/ngon/polygon/plane : Surface{Planar,OneSided,Edges}
+──────────────────────────  disc/quad/square/ngon/polygon/plane/annulus/sector : Surface{Planar,OneSided,Edges}
 ──────────────────────────  circle/rect              : Path{Closed,Planar,Framed}
 ──────────────────────────  polyline/catmull/arc/elbow : Path{Framed}
 ──────────────────────────  point : Point      frame : Frame      ring … : FrameSet
