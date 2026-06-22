@@ -150,6 +150,18 @@ edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
 ```
 
+The open-profile results of `sweep`/`loft`/`revolve` are `OneSided`, and that
+holds: over a non-periodic profile domain a ruled/swept/revolved surface is
+**orientable**, so its normal field is globally coherent. `OneSided` asserts that
+orientation, NOT pointwise normal regularity — the normal degenerates at isolated
+singular points (a `revolve` generatrix meeting the axis, or `loft` profiles
+collapsing to a shared point), exactly as a `cone` apex or `sphere` pole does, and
+those measure-zero singularities don't break the facet. The one construction that
+would be genuinely **non-orientable** is a `sweep` along a *closed* rail whose frame
+twists by an odd multiple of π (a Möbius band); Aitna's `sweep` exposes no
+twist/framing control, so it cannot be built today (see the guard comment at the
+sweep typing rule in the checker).
+
 ### 3.5 Combinators (capability-polymorphic)
 
 `radial/grid/linear/place/connect/mirror` preserve the element row and return a

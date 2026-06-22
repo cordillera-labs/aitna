@@ -1331,6 +1331,12 @@ class Checker:
             # extrude/loft/fill: a CLOSED cross-section (a Surface, or a closed
             # Path) sweeps to a Solid tube; an OPEN Path profile sweeps to a
             # ruled Surface strip (a ribbon) — thicken/shell it for thickness (§9.4).
+            # ORIENTABILITY GUARD: the OneSided tag below is safe ONLY because
+            # sweep has no twist/framing control. A *closed* rail whose frame
+            # twists by an odd multiple of π yields a non-orientable Möbius strip
+            # (no coherent normal). If a twist/frame arg is ever added, this
+            # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
+            # — an open-profile sweep along an open rail is always orientable.
             if pt.sort == PATH and not pt.has(CLOSED):
                 return T(SURFACE, ONESIDED, EDGES)
             return T(SOLID, FIELD)
