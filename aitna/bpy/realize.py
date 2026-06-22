@@ -217,6 +217,60 @@ def _solidify(obj, t):
     return obj
 
 
+def _sdf_blend(obj, radius):
+    """True smooth-min blend via an OpenVDB SDF level set: mesh → SDF grid →
+    morphological close (offset +r then −r, filling concave seams to radius r) →
+    mesh.  This is the field operation `smooth`/`weld fillet:` denote — distinct
+    from the exact-boolean `∪` (which `union |> bevel` already expresses)."""
+    diag = obj.dimensions.length
+    if radius <= 0 or diag <= 0:
+        return obj
+    voxel = max(radius * 0.35, diag / 150.0)
+    band = int(radius / voxel) + 4
+    ng = bpy.data.node_groups.new("aitna_sdf", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nd, lk = ng.nodes, ng.links
+    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
+    m2s = nd.new("GeometryNodeMeshToSDFGrid")
+    m2s.inputs["Voxel Size"].default_value = voxel
+    m2s.inputs["Band Width"].default_value = band
+    off1 = nd.new("GeometryNodeSDFGridOffset"); off1.inputs["Distance"].default_value = radius
+    off2 = nd.new("GeometryNodeSDFGridOffset"); off2.inputs["Distance"].default_value = -radius
+    g2m = nd.new("GeometryNodeGridToMesh")
+    g2m.inputs["Threshold"].default_value = 0.0
+    g2m.inputs["Adaptivity"].default_value = 0.01
+    lk.new(gin.outputs["Geometry"], m2s.inputs["Mesh"])
+    lk.new(m2s.outputs["SDF Grid"], off1.inputs["Grid"])
+    lk.new(off1.outputs["Grid"], off2.inputs["Grid"])
+    lk.new(off2.outputs["Grid"], g2m.inputs["Grid"])
+    lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
+    mod = obj.modifiers.new("sdf", "NODES")
+    mod.node_group = ng
+    try:
+        _apply_mod(obj, mod)
+    finally:
+        bpy.data.node_groups.remove(ng)
+    return obj
+
+
+def _blend_leaves(g, acc, fillets):
+    """Flatten a nested smooth/weld subtree into its operand leaves + fillets,
+    so the whole grown mass blends in ONE SDF pass (a chain of smooth-unions is
+    one smooth-union of all operands)."""
+    t = type(g).__name__
+    if t == "Smooth":
+        fillets.append(g.fillet)
+        _blend_leaves(g.a, acc, fillets)
+        _blend_leaves(g.b, acc, fillets)
+    elif t == "Weld":
+        fillets.append(g.fillet)
+        for it in g.items:
+            _blend_leaves(it, acc, fillets)
+    else:
+        acc.append(g)
+
+
 def _join(objs):
     objs = [o for o in objs if o is not None]
     if not objs:
@@ -263,28 +317,20 @@ def realize(g, mat: G.Mat4 = None):
         objs = [realize(it, mat) for it in g.items]
         return _join(objs)
 
-    if t == "Weld":
-        objs = [realize(it, mat) for it in g.items]
-        objs = [o for o in objs if o is not None]
+    if t in ("Weld", "Smooth"):
+        # flatten the nested smooth/weld region → blend the whole mass at once
+        acc, fillets = [], []
+        _blend_leaves(g, acc, fillets)
+        objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
         if not objs:
             return None
-        base = objs[0]
-        for o in objs[1:]:
-            base = _boolean(base, o, "union")
-        if g.fillet > 0:
-            base = _bevel(base, min(g.fillet, 0.05))
-        return base
-
-    if t == "Smooth":
-        a = realize(g.a, mat)
-        b = realize(g.b, mat)
-        if a is None:
-            return b
-        if b is None:
-            return a
-        base = _boolean(a, b, "union")
-        if g.fillet > 0:
-            base = _bevel(base, min(g.fillet, 0.05))
+        base = _join(objs)                         # cheap union of islands
+        r = max([f for f in fillets if f > 0] or [0.0])
+        if r > 0 and base is not None:
+            try:
+                base = _sdf_blend(base, r)         # true smooth-min field blend
+            except Exception as exc:
+                print(f"  ! sdf blend failed ({exc}); leaving hard union")
         return base
 
     if t == "Extrude":

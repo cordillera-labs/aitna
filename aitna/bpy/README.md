@@ -59,9 +59,15 @@ FrameSets) builds one strut per frame-pair; `catmull`/`polyline` sample a path
 and `sweep <quad> along <path>` lofts the cross-section along it (manual
 ring-bridging loft). `mirror axis:x of { … }` is supported.
 
-Remaining approximations (geometry renders, fidelity is loose): `smooth`/`weld`
-fillets are a boolean union + small bevel, not a true metaball blend; joint DOF
-(`hinge`/`slide`) render at rest pose only — `--anim` drives top-level `param`s,
-not joint DOF, so the turbine renders but does not spin under `--anim`. Any part
-that still hits an evaluator gap is skipped with a warning, leaving the rest of
-the asset intact.
+`smooth`/`weld fillet:` is a **true smooth-min field blend**, not a bevelled
+boolean: the whole nested smooth/weld region flattens to one OpenVDB pass —
+mesh → SDF grid → morphological close (`SDFGridOffset` +r then −r, filling
+concave seams to radius r) → `GridToMesh`. That's the field op the language
+denotes; the exact-boolean look (`union |> bevel`) is already authorable in
+Aitna for hard-edged forms, so `smooth` does the genuinely different thing.
+Non-blended parts stay exact CSG (crisp edges).
+
+Remaining approximation: joint DOF (`hinge`/`slide`) render at rest pose only —
+`--anim` drives top-level `param`s, not joint DOF, so the turbine renders but
+does not spin under `--anim`. Any part that hits an evaluator gap is skipped
+with a warning, leaving the rest of the asset intact.
