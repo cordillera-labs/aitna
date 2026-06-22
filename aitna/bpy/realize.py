@@ -394,13 +394,13 @@ def _world_bbox(o):
     return mn, mx
 
 
-def rig_advisories(objs, joints):
-    """Build-time 'seated but not carried' check (the geometric, accurate version
-    of an implicit-mount lint — lives here because it needs real meshes, NOT in
-    the symbolic type checker).  Flags a part whose footprint sits on a moving
-    target's TOP face yet isn't carried by the joint.  Tight predicate (centroid
-    inside footprint AND min-Z within ε of the target's top) to bound false
-    positives — a gimbal floating with a gap, or a side bracket, won't trip it."""
+def carry_advisories(objs, joints):
+    """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
+    it lives here, NOT in the symbolic type checker).  Flags a part whose
+    footprint sits on a moving target's TOP face yet isn't carried by the joint.
+    Tight predicate (centroid inside footprint AND min-Z within ε of the
+    target's top) to bound false positives — a gimbal floating with a gap, or a
+    side bracket, won't trip it."""
     by = {o.name: o for o in objs}
     out = []
     for j in joints:
@@ -425,13 +425,160 @@ def rig_advisories(objs, joints):
             touching = mn.z <= tmx.z + eps
             if in_foot and above and rises and touching:
                 out.append({
-                    "code": "B-CARRY", "part": o.name, "joint": j["name"],
+                    "code": "B-CARRY", "parts": [o.name], "joint": j["name"],
                     "target": j["part"],
                     "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
                             f"under joint '{j['name']}') but isn't carried by it "
                             f"— it stays put when the joint moves. Nest it into "
                             f"the joint's `of` target so the rig carries it.")})
     return out
+
+
+def _world_faces(o):
+    """Each polygon as (plane-key, world-verts, normal). The key uses the SIGNED
+    normal: only faces that point the SAME way at the same plane bucket together.
+    Two coincident OPPOSITE-facing faces (part A's underside on part B's top — a
+    hidden stacked interface) must NOT match; only co-facing coincidence (a stripe
+    flush on a floor, both visible from +Z) z-fights."""
+    mw = o.matrix_world
+    nm = mw.to_3x3().inverted_safe().transposed()
+    out = []
+    for poly in o.data.polygons:
+        n = (nm @ poly.normal).normalized()
+        vs = [mw @ o.data.vertices[i].co for i in poly.vertices]
+        c = sum(vs, Vector((0, 0, 0))) / len(vs)
+        d = n.dot(c)                                   # signed plane offset
+        key = (round(n.x, 2), round(n.y, 2), round(n.z, 2), round(d, 3))
+        out.append((key, vs, n))
+    return out
+
+
+def _bvh(o):
+    from mathutils.bvhtree import BVHTree
+    return BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
+
+
+def _inside(o, wpt, cache):
+    bvh = cache.get(o.name)
+    if bvh is None:
+        bvh = cache[o.name] = _bvh(o)
+    p = o.matrix_world.inverted() @ wpt
+    d = Vector((0, 0, 1))
+    hits, cur = 0, p.copy()
+    for _ in range(64):
+        loc = bvh.ray_cast(cur, d)[0]
+        if loc is None:
+            break
+        hits += 1
+        cur = loc + d * 1e-4
+    return hits % 2 == 1
+
+
+def zfight_advisories(objs):
+    """B-ZFIGHT — coincident COPLANAR faces from two parts that BOTH look into
+    empty space: a visible render defect (the flicker EDGE_EPS exists to avoid).
+    Buckets faces by SIGNED plane (co-facing only — a stacked back-to-back
+    interface has opposite normals and won't match), checks in-plane overlap,
+    then confirms each face's outward side is air (skips buried interfaces like a
+    part's underside resting on another's top). Only flush, exposed, co-facing
+    coincidence — e.g. a stripe decal on a floor — survives."""
+    by = {o.name: o for o in objs}
+    buckets = {}
+    for o in objs:
+        for key, vs, n in _world_faces(o):
+            buckets.setdefault(key, []).append((o.name, vs, n))
+    out, seen, cache = [], set(), {}
+    for faces in buckets.values():
+        if len({f[0] for f in faces}) < 2:
+            continue                                   # all one part — fine
+        for i in range(len(faces)):
+            for k in range(i + 1, len(faces)):
+                a, b = faces[i], faces[k]
+                if a[0] == b[0]:
+                    continue
+                pair = tuple(sorted((a[0], b[0])))
+                if pair in seen:
+                    continue
+                n = a[2]
+                u = (n.cross(Vector((0, 0, 1))) if abs(n.z) < 0.9
+                     else n.cross(Vector((1, 0, 0)))).normalized()
+                v = n.cross(u).normalized()
+                def bb(vs):
+                    us = [p.dot(u) for p in vs]; ws = [p.dot(v) for p in vs]
+                    return min(us), max(us), min(ws), max(ws)
+                au0, au1, av0, av1 = bb(a[1]); bu0, bu1, bv0, bv1 = bb(b[1])
+                if not (au0 <= bu1 and bu0 <= au1 and av0 <= bv1 and bv0 <= av1):
+                    continue                           # don't overlap in-plane
+                ca = sum(a[1], Vector()) / len(a[1])
+                cb = sum(b[1], Vector()) / len(b[1])
+                # both faces must look into AIR (not buried by the other part)
+                if _inside(by[b[0]], ca + n * 1e-3, cache) or \
+                   _inside(by[a[0]], cb + n * 1e-3, cache):
+                    continue                           # a hidden stacked interface
+                seen.add(pair)
+                out.append({
+                    "code": "B-ZFIGHT", "parts": list(pair),
+                    "msg": (f"parts '{pair[0]}' and '{pair[1]}' have coincident "
+                            f"coplanar faces exposed to view — they will z-fight. "
+                            f"Offset one by a hair, merge them, or trim with a "
+                            f"boolean.")})
+    return out
+
+
+def hidden_advisories(objs):
+    """B-HIDDEN — an emitted part whose every vertex lies inside another solid:
+    invisible, wasted geometry (should be a boolean operand, or removed).
+    Bbox containment pre-filter, then a vertex-inside test via ray parity."""
+    out = []
+    boxes = {o.name: _world_bbox(o) for o in objs}
+    for x in objs:
+        xmn, xmx = boxes[x.name]
+        for y in objs:
+            if y is x:
+                continue
+            ymn, ymx = boxes[y.name]
+            if not (ymn.x <= xmn.x and ymn.y <= xmn.y and ymn.z <= xmn.z and
+                    ymx.x >= xmx.x and ymx.y >= xmx.y and ymx.z >= xmx.z):
+                continue                               # x bbox not inside y bbox
+            if _all_inside(x, y):
+                out.append({
+                    "code": "B-HIDDEN", "parts": [x.name],
+                    "msg": (f"part '{x.name}' is fully enclosed inside "
+                            f"'{y.name}' — invisible, wasted geometry. Remove it "
+                            f"or fold it in with a boolean.")})
+                break
+    return out
+
+
+def _all_inside(x, y):
+    ywi = y.matrix_world.inverted()
+    bvh = _bvh(y)
+    direction = Vector((0, 0, 1))
+    for v in x.data.vertices:
+        p = ywi @ (x.matrix_world @ v.co)              # x vertex in y local space
+        hits, cur = 0, p.copy()                        # +Z ray parity ⇒ inside if odd
+        for _ in range(64):
+            loc = bvh.ray_cast(cur, direction)[0]
+            if loc is None:
+                break
+            hits += 1
+            cur = loc + direction * 1e-4
+        if hits % 2 == 0:
+            return False
+    return True
+
+
+def overlap_metric(objs):
+    """Intensive-tier informational metric (not a per-pair warning): how many
+    emitted part-pairs interpenetrate. High counts hint at trim/anchor cleanup."""
+    trees = {o.name: _bvh(o) for o in objs}
+    pairs = 0
+    names = list(trees)
+    for i in range(len(names)):
+        for k in range(i + 1, len(names)):
+            if trees[names[i]].overlap(trees[names[k]]):
+                pairs += 1
+    return pairs
 
 
 def realize_parts(parts):

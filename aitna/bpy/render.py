@@ -35,12 +35,12 @@ def _args():
               "[--anim [param]] [--frames N] [--res N]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "frames": 24, "res": 720, "rig": "animated"}   # off | animated | intensive
+            "frames": 24, "res": 720, "geo": "standard"}   # off | standard | intensive
     i = 2
     while i < len(argv):
         a = argv[i]
-        if a == "--rig-check":
-            opts["rig"] = argv[i + 1]; i += 1
+        if a == "--geo-check":
+            opts["geo"] = argv[i + 1]; i += 1
         elif a == "--anim":
             opts["anim_flag"] = True
             if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
@@ -203,7 +203,7 @@ def main():
 
     if not o["anim_flag"]:
         objs, _ = build(nodes, {})
-        maybe_check_rig(sd, src, objs, o["rig"])
+        geo_review(sd, src, objs, o["geo"])
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -222,7 +222,7 @@ def main():
     vals = sweep_values(meta, o["frames"])
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
-    maybe_check_rig(sd, src, objs, o["rig"], anim_target=pname)
+    geo_review(sd, src, objs, o["geo"], anim_target=pname)
     c, r = bounds(objs)
     setup_camera_lights(c, r)
     tmpdir = "/tmp/aitna_frames"
@@ -262,31 +262,44 @@ def _part_lines(src):
     return out
 
 
-def maybe_check_rig(sd, src, objs, mode, anim_target=None):
-    """Geometric B-CARRY review. Three tiers:
-       off       — skip (e.g. a purely static export).
-       animated  — DEFAULT: only joints that are animation channels (where a
-                   miss actually changes the moving output). Cheap.
-       intensive — every joint (flags organizational misses whose render is
-                   unchanged); opt-in because it's noisy + O(joints×parts)."""
+def geo_review(sd, src, objs, mode, anim_target=None):
+    """Build-time geometry review (B-* rules). Three tiers:
+       off       — skip.
+       standard  — DEFAULT, cheap quality checks: B-CARRY on animated joints
+                   (where a miss changes the moving output) + B-ZFIGHT
+                   (coincident coplanar faces — a visible defect, motion or not).
+       intensive — full audit: B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN
+                   (enclosed/wasted parts, an optimization concern) + the
+                   interpenetration metric. Opt-in (noisier + O(parts²))."""
     if mode == "off":
         return
+    sup = scan_suppressions(src)
+    plines = _part_lines(src)
+
+    def report(advs):
+        for a in advs:
+            ln = next((plines[p] for p in a["parts"] if p in plines), 0)
+            other = any(sup.covers(a["code"], plines[p])
+                        for p in a["parts"] if p in plines)
+            if sup.covers(a["code"], ln) or other:    # -- aitna-ignore: B-…
+                continue
+            print(f"{a['code']}: {a['msg']}")
+
     joints = E.eval_joints(sd, {})
-    if mode != "intensive":                        # 'animated' (default)
+    if mode != "intensive":                           # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd)}
         if anim_target:
             chan.add(anim_target)
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
-    if not joints:
-        return
-    sup = scan_suppressions(src)
-    plines = _part_lines(src)
-    for a in R.rig_advisories(objs, joints):
-        ln = plines.get(a["part"], 0)
-        if sup.covers(a["code"], ln):              # -- aitna-ignore: B-CARRY
-            continue
-        print(f"{a['code']}: {a['msg']}")
+    report(R.carry_advisories(objs, joints))
+    report(R.zfight_advisories(objs))                 # both tiers
+    if mode == "intensive":
+        report(R.hidden_advisories(objs))
+        n = R.overlap_metric(objs)
+        if n:
+            print(f"B-OVERLAP: {n} interpenetrating part-pair(s) — high counts "
+                  f"hint at anchors/booleans that could trim redundant volume.")
 
 
 def keyframe_joint(info, vals):

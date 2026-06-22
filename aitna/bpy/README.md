@@ -47,9 +47,9 @@ python -m aitna.bpy.transpile aitna/eval/programs/iris_hatch.aitna --anim apertu
 # render every program in the eval corpus → bpy/renders/
 python -m aitna.bpy.transpile --all
 
-# geometric rig review (default 'animated'); escalate or silence:
-python -m aitna.bpy.transpile <file> --rig-check intensive   # every joint
-python -m aitna.bpy.transpile <file> --rig-check off         # skip
+# build-time geometry review (default 'standard'); escalate or silence:
+python -m aitna.bpy.transpile <file> --geo-check intensive   # full audit
+python -m aitna.bpy.transpile <file> --geo-check off         # skip
 
 # coverage probe WITHOUT Blender (what evaluates, what's missing)
 python -m aitna.bpy.dump 'aitna/eval/programs/*.aitna'
@@ -90,30 +90,35 @@ split by layer:
 - **`I-CARRY`** (symbolic, in the checker, default-on improve): a part *attached*
   onto a joint's moving target but left outside its subtree. Verifies a DECLARED
   mount; zero geometry, zero false positives; runs without Blender.
-- **`B-CARRY`** (geometric, build-tier, `--rig-check`): the detector for
-  UNDECLARED misses — a part whose footprint is centred on a moving target,
-  rising above its top and vertically touching it (not floating → not a gimbal;
-  centred → not a side bracket), yet not carried. Needs real meshes, so it lives
-  here, not in the type checker (hence the `B-` build prefix, distinct from the
-  checker's `E-/W-/I-/S-`). Three tiers via `--rig-check off|animated|intensive`:
-  - **`animated`** (DEFAULT) — only joints that are animation channels (declared
-    `animate`, or the `--anim` target), where a miss actually changes the moving
-    output. Cheap: O(animated-joints × parts), and skips entirely on a model with
-    no animation. Flags radar's `arm`.
-  - **`intensive`** — every joint, including non-animated ones. Catches
-    organizational misses whose *rendered output is unchanged* (e.g. loader_arm's
-    `gripper_palm` on a non-animated elbow), so it's opt-in + noisier.
-  - **`off`** — no geometric check.
-  Suppress a false positive with `-- aitna-ignore: B-CARRY` on the part's line
-  (or `-- aitna-ignore-file: B-CARRY`). It is **gravity-oriented (Z-up)** by
-  design — the "above + seated" prior keeps FPs low (excludes the supporting base
-  below) but won't catch sideways/hanging mounts; orientation-free contact
-  over-flags because geometry can't tell the moving side from the support side.
-  Orientation-free coverage is the symbolic layer's job — `I-CARRY`/`I-MOUNT` key
-  off declared/authored connection, not gravity.
+- the **`B-*` build-tier geometry review** (needs real meshes, so it lives here,
+  not in the type checker — hence `B-`, distinct from the checker's `E-/W-/I-/S-`),
+  selected by **`--geo-check off|standard|intensive`** (default `standard`). All
+  `B-*` codes are suppressible with `-- aitna-ignore: B-…` on the relevant part's
+  line (or `-file`).
+  - **`standard`** (DEFAULT): cheap quality checks —
+    - **`B-CARRY`** — UNDECLARED carry miss: a part centred on a moving target,
+      rising above its top and vertically touching it (not floating → not a
+      gimbal; centred → not a side bracket), yet not carried. **Scoped to
+      animated joints** (declared `animate` / the `--anim` target), so it skips
+      entirely on a static model and costs O(animated-joints × parts). Gravity-
+      oriented (Z-up) — the "above + seated" prior keeps FPs low but won't catch
+      sideways/hanging mounts; that orientation-free coverage is the symbolic
+      layer's job (`I-CARRY`/`I-MOUNT` key off authored connection, not gravity).
+    - **`B-ZFIGHT`** — coincident COPLANAR faces from two parts that BOTH face
+      into air (a stripe flush on a floor): a visible flicker. Signed-normal
+      buckets (so a hidden back-to-back interface doesn't match) + an exterior
+      test (so a part's underside resting on another's top doesn't either). On
+      the corpus: 3 genuine flags, no false positives.
+  - **`intensive`**: full audit — `B-CARRY` on EVERY joint (catches
+    organizational misses whose *rendered output is unchanged*, e.g. loader_arm's
+    `gripper_palm` on a non-animated elbow) **+** `B-HIDDEN` (a part fully
+    enclosed in another solid — invisible, wasted geometry) **+** `B-OVERLAP`
+    (an informational count of interpenetrating part-pairs, not a per-pair
+    warning). Opt-in: noisier and O(parts²).
+  - **`off`** — no geometric review.
 
-The escalation: `--check-rig` surfaces an undeclared miss → author nests/attaches
-the part → `I-CARRY` then guards it cheaply in the checker thereafter.
+The escalation: `--geo-check` surfaces an undeclared carry miss → author
+nests/attaches the part → `I-CARRY` then guards it cheaply in the checker.
 
 Roadmap: A3 — armature/skeleton export (bones + skin) for assets that should
 *deform* rather than pivot at rigid segments; not needed for the current
