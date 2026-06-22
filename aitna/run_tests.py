@@ -334,17 +334,20 @@ gizmo = shape {
   fn blade(pivot: Frame): Solid = {
     let raw    = cyl 0.05 0.3 |> rotz (tau / 12)
     let lifted = raw |> move (0, 0, lift)
-    in lifted ∪ hub
+    result lifted ∪ hub
   }
   let frames: FrameSet = ring count 6 radius 0.4 at:(0, 0, 0)
   -- closure body with locals too
   part blades = place frames with { f: Frame ->
     let body = blade(f)
-    in body |> bevel 0.01
+    result body |> bevel 0.01
   }
-  -- brace-less fn still valid (single expression, no `in`)
+  -- brace-less fn still valid (single expression, no result keyword)
   fn cap(r: distance): Surface = disc r
   part lid = cap(0.5) |> extrude 0.05
+  -- `result` is reserved ONLY inside a {} body — a free identifier elsewhere
+  let result: angle = tau / 4
+  part spun = cube 1 |> rotz result
 }
 """
 
@@ -387,14 +390,14 @@ thing = shape {
 
 NEG["E-PARSE fn block needs result"] = ("E-PARSE", """
 thing = shape {
-  fn f(): Solid = { let a = cube 1 in }
+  fn f(): Solid = { let a = cube 1 result }
   part p = f()
 }
 """)
 
 NEG["E-PARSE fn block no shape-level"] = ("E-PARSE", """
 thing = shape {
-  fn f(): Solid = { part inner = cube 1 in inner }
+  fn f(): Solid = { part inner = cube 1 result inner }
   part p = f()
 }
 """)

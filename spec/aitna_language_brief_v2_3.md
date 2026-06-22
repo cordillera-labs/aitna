@@ -1752,11 +1752,12 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
 fn      fn cap(r: Distance): Surface = disc r     reusable typed function (returns a VALUE)
-        fn arm(p: Frame): Solid = { let a = …  let b = …  in a ∪ b }   block body =
-        `let`/`fn` locals then `in <result>` (multiline; no `;`). A fn/closure denotes a
+        fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body =
+        `let`/`fn` locals then `result <expr>` (multiline; no `;`). A fn/closure denotes a
         value, never an output node, so `part`/`emit`/`anchor`/`surface`/`joint` are not
         allowed inside — emit stays shape-scoped. Closures take blocks too:
-        `with { f: Frame -> let s = stud(f)  in s }`. Single-expression form needs no braces.
+        `with { f: Frame -> let s = stud(f)  result s }`. Single-expression form needs no braces.
+        (`result` is reserved only inside a `{}` body — a free identifier everywhere else.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             independent searchable unknown
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)

@@ -44,6 +44,8 @@ class Parser:
     def __init__(self, toks: List[Tok]):
         self.toks = toks
         self.i = 0
+        self._block_depth = 0   # >0 while inside a {} block body → `result` is the
+                                # result keyword there (and only there)
 
     # -- token helpers --
     def peek(self, k=0) -> Tok:
@@ -255,34 +257,41 @@ class Parser:
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is
-    # introduced by `in` (ML-style): the grammar is keyword-delimited with
+    # introduced by the `result` keyword: the grammar is keyword-delimited with
     # greedy application, so a bare trailing expression is ambiguous against the
-    # previous binding's RHS — `in` is the unambiguous delimiter. Shape-level
-    # statements are rejected: a fn/closure denotes a VALUE, never an output
-    # node, so it can't introduce a `part`/`emit`/etc. (keeps emit purely
-    # shape-scoped). With no locals the body is just the expression (no `in`,
-    # no Block wrapper) so the single-expression form is unchanged.
+    # previous binding's RHS — `result` is the unambiguous delimiter (and reads
+    # as what it is, a function's result). It is reserved ONLY inside a block
+    # body (self._block_depth), so elsewhere `result` is a free identifier.
+    # Shape-level statements are rejected: a fn/closure denotes a VALUE, never
+    # an output node, so it can't introduce a `part`/`emit`/etc. (keeps emit
+    # purely shape-scoped). With no locals the body is just the expression (no
+    # `result` keyword, no Block wrapper) so the single-expression form is
+    # unchanged.
     BLOCK_FORBIDDEN = {"part", "param", "anchor", "surface", "joint",
                        "attach", "emit", "import", "where"}
     def parse_block_inner(self) -> A.Node:
-        stmts = []
-        while self.at_word("let", "fn"):
-            stmts.append(self.parse_let() if self.at_word("let") else self.parse_fn())
-        pk = self.peek()
-        if self.at_word(*self.BLOCK_FORBIDDEN):
-            raise ParseError(
-                f"a {{}} body allows only `let`/`fn` locals and a result "
-                f"expression; '{pk.val}' is a shape-level statement", pk.line, pk.col)
-        if stmts:
-            if not self.at_word("in"):
+        self._block_depth += 1
+        try:
+            stmts = []
+            while self.at_word("let", "fn"):
+                stmts.append(self.parse_let() if self.at_word("let") else self.parse_fn())
+            pk = self.peek()
+            if self.at_word(*self.BLOCK_FORBIDDEN):
                 raise ParseError(
-                    "locals in a {} body must be followed by `in <result-expression>` "
-                    "(the block's result)", pk.line, pk.col)
-            self.next()   # in
-        if self.at_sym("}"):
-            raise ParseError("a {} body must end in a result expression",
-                             pk.line, pk.col)
-        result = self.parse_expr()
+                    f"a {{}} body allows only `let`/`fn` locals and a result "
+                    f"expression; '{pk.val}' is a shape-level statement", pk.line, pk.col)
+            if stmts:
+                if not self.at_word("result"):
+                    raise ParseError(
+                        "locals in a {} body must be followed by `result <expression>` "
+                        "(the block's result)", pk.line, pk.col)
+                self.next()   # result
+            if self.at_sym("}"):
+                raise ParseError("a {} body must end in a result expression",
+                                 pk.line, pk.col)
+            result = self.parse_expr()
+        finally:
+            self._block_depth -= 1
         if not stmts:
             return result
         return A.Block(result.line, result.col, stmts=stmts, result=result)
@@ -519,8 +528,9 @@ class Parser:
                 break
             if t.kind == "EOF":
                 break
-            if t.kind == "IDENT" and (t.val in STMT_KW or t.val == "in"):
-                break   # `in` delimits a block's result (let … in expr); never an operand
+            if t.kind == "IDENT" and (t.val in STMT_KW
+                                      or (self._block_depth > 0 and t.val == "result")):
+                break   # inside a {} body, `result` delimits the block's result expression
             # positional argument
             if self.starts_arg():
                 call.pos.append(self.parse_postfix())
