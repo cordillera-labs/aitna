@@ -218,6 +218,41 @@ def test_on_validation():
        not any(d.code == "I-MOUNT" for d in dg), str([d.code for d in dg]))
 
 
+def test_coupled_dof():
+    # one driver param feeds TWO joints' coupled DOF (a gripper); animating the
+    # driver must resolve to both joints, and the DOF expr evaluates per value.
+    src = """t = shape {
+      param grip: length in 0..0.12 = 0.03
+      part claw_l = cube 1 |> move (-0.12,0,0)
+      part claw_r = cube 1 |> move ( 0.12,0,0)
+      anchor rl = axis (segment (-0.12,0,0) ( 0.12,0,0))
+      anchor rr = axis (segment ( 0.12,0,0) (-0.12,0,0))
+      joint slide_l = slide of claw_l to:rl -> s = grip
+      joint slide_r = slide of claw_r to:rr -> s = grip
+      animate grip over 0..0.1 pingpong
+    }"""
+    sd = _shape(src)
+    drv = E.coupled_drivers(sd)
+    ok("coupled: driver maps to both joints",
+       sorted(j for j, _ in drv.get("grip", [])) == ["slide_l", "slide_r"],
+       str({k: [j for j, _ in v] for k, v in drv.items()}))
+    # the coupled DOF expr (`s = grip`) evaluates to the driver value
+    _, node = E.joint_dof_exprs(sd)[0]
+    ok("coupled: dof expr evaluates at a driver value",
+       abs(E.eval_expr(sd, node, {"grip": 0.1}) - 0.1) < 1e-9)
+
+    # a scaled coupling (`a = grip * 1.5`) evaluates through the expr
+    src2 = """t = shape {
+      param grip: ratio in 0..1 = 0
+      part fin = cube 1
+      anchor ax = axis (segment (0,-1,0) (0,1,0))
+      joint hinge_j = hinge of fin to:ax -> a = grip * 1.5
+    }"""
+    _, n2 = E.joint_dof_exprs(_shape(src2))[0]
+    ok("coupled: scaled dof expr",
+       abs(E.eval_expr(_shape(src2), n2, {"grip": 0.4}) - 0.6) < 1e-9)
+
+
 def main():
     test_parser()
     test_eval()
@@ -225,6 +260,7 @@ def main():
     test_suppressions()
     test_rig_tree()
     test_on_validation()
+    test_coupled_dof()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

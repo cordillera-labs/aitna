@@ -309,6 +309,25 @@ arm = shape {
 slide/hinge channels an explicit `over <range>` (the joint's DOF domain isn't read
 by the driver). Declare an `animate` per channel; all of them play simultaneously.
 
+**(c) Coupled DOF — `animate` the DRIVER, many joints move in lockstep.** When
+several joints derive one DOF from a shared param (`-> s = grip`), animate the
+driver param: each joint's expr is evaluated per frame and keyframed. This is the
+synchronized-motion idiom (a gripper's two claws, a four-bar linkage).
+
+```
+gripper = shape {
+  param grip: length in 0..0.12 = 0.03            -- one knob for the whole jaw
+  part claw_l = … |> move (-0.12,0,0.08)
+  part claw_r = … |> move ( 0.12,0,0.08)
+  joint slide_l = slide of claw_l to:rail_l -> s = grip   -- both derive the SAME
+  joint slide_r = slide of claw_r to:rail_r -> s = grip   -- driver (rails point in)
+  animate grip over 0..0.1 pingpong               -- moves both claws together
+}
+```
+
+A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
+*geometry* (a, the rebuild path) can't compose with the rig in one pass.
+
 ### Conventions — agent-generated code follows all of these
 
 The parser is permissive (infers types, accepts positional args); agent-generated

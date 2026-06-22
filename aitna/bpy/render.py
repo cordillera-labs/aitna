@@ -172,12 +172,20 @@ def pick_anim_param(sd, requested):
 
 
 def resolve_channels(sd, rig, requested):
-    """Split the animation channels into (joint_chans, param_chans), each a list
-    of (name, meta).  Joint channels (a name in the rig) keyframe pivot nodes and
-    compose; param channels rebuild geometry.  An explicit `--anim NAME` selects
-    one; otherwise EVERY declared `animate` channel runs (so a chained rig — e.g.
-    a gantry slide plus shoulder + elbow hinges — animates all at once).  Falls
-    back to the type heuristic only when nothing is declared."""
+    """Classify the animation channels into three kinds:
+      * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
+        its pivot node directly with the channel's sweep values.
+      * coupled     — (driver, meta, [(joint, dof_expr)]): the name is a DRIVER
+        PARAM feeding one or more joints' coupled DOF (`-> a = driver`); per frame
+        we evaluate dof_expr at the driver value and keyframe those joints. One
+        driver can move several joints in lockstep (a gripper's two claws).
+      * geom        — (name, meta): a param that feeds geometry (a rigid transform
+        baked at eval time); animated by rebuilding the mesh per frame.
+    joint_keyed + coupled render natively in ONE pass and compose through the rig
+    tree; geom needs a rebuild (so it can't compose with a built-once rig).
+
+    An explicit `--anim NAME` selects one channel; otherwise EVERY declared
+    `animate` runs.  Falls back to the type heuristic when nothing is declared."""
     anims = E.shape_animations(sd)
     params = E.shape_params(sd)
     chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
@@ -190,9 +198,18 @@ def resolve_channels(sd, rig, requested):
     elif not chans:
         nm, meta = pick_anim_param(sd, None)
         chans = [(nm, meta)] if nm else []
-    joint_chans = [(n, m) for (n, m) in chans if n in rig]
-    param_chans = [(n, m) for (n, m) in chans if n not in rig]
-    return joint_chans, param_chans
+    drivers = E.coupled_drivers(sd)
+    joint_keyed, coupled, geom = [], [], []
+    for name, meta in chans:
+        if name in rig:
+            joint_keyed.append((name, meta))
+        elif name in drivers:
+            targets = [(jn, node) for (jn, node) in drivers[name] if jn in rig]
+            (coupled if targets else geom).append(
+                (name, meta, targets) if targets else (name, meta))
+        else:
+            geom.append((name, meta))
+    return joint_keyed, coupled, geom
 
 
 def sweep_values(meta, frames):
@@ -238,16 +255,17 @@ def main():
 
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
-    joint_chans, param_chans = resolve_channels(sd, rig, o["anim"])
-    if not joint_chans and not param_chans:
+    joint_keyed, coupled, geom = resolve_channels(sd, rig, o["anim"])
+    if not (joint_keyed or coupled or geom):
         print("no animatable channel found; rendering static")
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
         return
 
+    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn, _ in ts}
     for a in geo_review(sd, src, objs, o["geo"],
-                        anim_target={n for n, _ in joint_chans + param_chans}):
+                        anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
     c, r = bounds(objs)
     setup_camera_lights(c, r)
@@ -257,19 +275,26 @@ def main():
         os.remove(os.path.join(tmpdir, f))
 
     nframes = o["frames"]
-    if joint_chans:
-        # JOINT channels (A2+B2): keyframe EVERY joint pivot node simultaneously
-        # and render natively — the whole rig (chains, gantry+arm, spin·slide)
-        # moves in one pass.  A geometry-rebuilding param channel can't compose
-        # with a built-once rig, so it's reported and skipped here.
-        if param_chans:
-            print(f"note: param channel(s) {[n for n, _ in param_chans]} drive "
-                  f"geometry rebuilds and can't compose with joints — animating "
-                  f"joints only")
-        names = ", ".join(n for n, _ in joint_chans)
-        print(f"animating joint channel(s) [{names}] over {nframes} frames")
-        for nm, meta in joint_chans:
+    if joint_keyed or coupled:
+        # NATIVE rig animation (A2+B2): keyframe every pivot node and render in one
+        # pass — direct joint channels AND coupled drivers (a driver param fed
+        # into joints' derived DOF, evaluated per frame). The whole rig tree
+        # (chains, gantry+arm, a gripper's synced claws) moves at once. A
+        # geometry-rebuilding param channel can't compose with a built-once rig.
+        if geom:
+            print(f"note: geometry param channel(s) {[n for n, _ in geom]} need a "
+                  f"per-frame rebuild and can't compose with the rig — skipped")
+        labels = [n for n, _ in joint_keyed] + \
+                 [f"{p}→{'+'.join(jn for jn, _ in ts)}" for p, _, ts in coupled]
+        print(f"animating [{', '.join(labels)}] over {nframes} frames")
+        for nm, meta in joint_keyed:
             keyframe_joint(rig[nm], sweep_values(meta, nframes))
+        for pname, meta, targets in coupled:
+            sweep = sweep_values(meta, nframes)
+            for jn, node in targets:
+                # turn the driver sweep into this joint's DOF trajectory
+                dofvals = [float(E.eval_expr(sd, node, {pname: s})) for s in sweep]
+                keyframe_joint(rig[jn], dofvals)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
@@ -277,8 +302,8 @@ def main():
         bpy.ops.render.render(animation=True)
         pattern, start, count = "f%04d.png", 1, nframes
     else:
-        # PARAM channel: rebuild geometry per frame (single channel)
-        pname, meta = param_chans[0]
+        # GEOMETRY param channel: rebuild the mesh per frame (single channel)
+        pname, meta = geom[0]
         vals = sweep_values(meta, nframes)
         print(f"animating param '{pname}' over {len(vals)} frames")
         for i, val in enumerate(vals):

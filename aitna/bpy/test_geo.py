@@ -140,8 +140,51 @@ def test_chain_composition():
         FAIL.append(f"chain composition: raised {type(exc).__name__}: {exc}")
 
 
+# --- coupled DOF: ONE driver param feeds two joints; both move in lockstep.
+GRIPPER = """t = shape {
+  param grip: length in 0..0.12 = 0
+  part claw_l = box (-0.03,-0.03,0) (0.03,0.03,0.22) |> move (-0.12,0,0.08)
+  part claw_r = box (-0.03,-0.03,0) (0.03,0.03,0.22) |> move ( 0.12,0,0.08)
+  anchor rl = axis (segment (-0.12,0,0.12) ( 0.12,0,0.12))
+  anchor rr = axis (segment ( 0.12,0,0.12) (-0.12,0,0.12))
+  joint slide_l = slide of claw_l to:rl -> s = grip
+  joint slide_r = slide of claw_r to:rr -> s = grip
+  animate grip over 0..0.1 pingpong
+}"""
+
+
+def test_coupled_composition():
+    import bpy
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+    try:
+        Rnd.clear_scene()
+        sd = next(n for n in _parse(GRIPPER) if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(_parse(GRIPPER), {})
+        rest_l, rest_r = _world_center("claw_l"), _world_center("claw_r")
+        # drive the coupled channel the way render.py does: eval the dof expr at a
+        # driver value and keyframe each joint.
+        drv = _E.coupled_drivers(sd)["grip"]
+        for jn, node in drv:
+            v = float(_E.eval_expr(sd, node, {"grip": 0.1}))
+            Rnd.keyframe_joint(rig[jn], [v, v])
+        bpy.context.scene.frame_set(1)
+        ml, mr = _world_center("claw_l"), _world_center("claw_r")
+        # both fingers travelled, and toward the centreline (x→0) symmetrically.
+        dl, dr = (ml - rest_l).length, (mr - rest_r).length
+        toward = ml.x > rest_l.x and mr.x < rest_r.x
+        if dl > 0.05 and dr > 0.05 and toward:
+            PASS.append("coupled: one driver closes both gripper claws in lockstep")
+        else:
+            FAIL.append(f"coupled: claws didn't track the driver (dl={dl:.3f} "
+                        f"dr={dr:.3f} toward={toward})")
+    except Exception as exc:
+        FAIL.append(f"coupled composition: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
+    test_coupled_composition()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

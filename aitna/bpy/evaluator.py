@@ -815,6 +815,31 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float]):
     return joints, part_owner
 
 
+def joint_dof_exprs(sd: A.ShapeDef):
+    """[(joint_name, dof_expr_node)] for joints with a DERIVED (coupled) DOF
+    (`-> name = expr`).  The expr is a function of driver params/lets; animating a
+    driver evaluates this per frame to get the joint's DOF magnitude."""
+    return [(st.name, st.dof_expr) for st in sd.body
+            if isinstance(st, A.JointStmt) and st.dof_expr is not None]
+
+
+def coupled_drivers(sd: A.ShapeDef):
+    """param_name -> [(joint_name, dof_expr_node)] : which joints each param drives
+    through a coupled DOF.  One driver may drive several joints (a gripper whose
+    claws share `-> s = grip`), so animating the driver moves them in lockstep."""
+    out: Dict[str, list] = {}
+    for jname, node in joint_dof_exprs(sd):
+        for dep in refgraph.ref_closure(sd, node):
+            out.setdefault(dep, []).append((jname, node))
+    return out
+
+
+def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float]):
+    """Evaluate a single expression node in the shape's scope with `params` bound
+    (used to turn a coupled DOF expr into a scalar at each driver value)."""
+    return Env(sd, params).eval(node)
+
+
 def shape_animations(sd: A.ShapeDef) -> List[dict]:
     """The explicit `animate` channels: [{name, domain:(lo,hi)|None, mode}]."""
     env = Env(sd, {})
