@@ -1198,6 +1198,18 @@ is no operand to key on. A literal-point selector is deliberately *not* offered 
 a point on an axis is inside the solid, and a point on the wall needs the radius
 you're trying to stay independent of.
 
+**`normal:` resolution (the realizer's contract).** `planar on s normal:(v)`
+selects the face whose outward normal aligns with `v` *within a tolerance*. If `v`
+matches **no** face, or matches **two** — a normal pointed *between* faces (a
+bisector, e.g. `(1,1,0)` on a box) or a near-tie at a face boundary — that is a
+**build-time ambiguity error**, never a silent "nearest face." Silent-nearest
+would be parameter-fragile: a searched normal drifting 44°→46° would flip the
+selected face with no warning; failing loudly keeps selection deterministic.
+(A normal between two faces is *not* how you name the edge between them — that's
+`(∂ a) ∩ (∂ b)` below.) The static checker can't see this — face geometry isn't in
+the type — so it's a build-time side-condition like coplanarity; the realizer must
+reject ties rather than pick arbitrarily.
+
 **Edges** — an edge *is* the intersection of its two bordering faces, so name it
 that way:
 ```aitna

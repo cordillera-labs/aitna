@@ -165,6 +165,10 @@ checker types/sorts them; whether the named feature exists is the backend's job,
 as with `planar on …`):
 ```
 planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges}   (flat face)
+    † normal: picks the face whose outward normal aligns with v within tolerance.
+      v matching NO face, or TWO (a between-faces bisector / near-tie), is a
+      BUILD-TIME ambiguity error — never silent-nearest (that would be param-fragile).
+      Not statically checkable (face geometry isn't in the type); realizer rejects ties.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
 cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
                                 (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)

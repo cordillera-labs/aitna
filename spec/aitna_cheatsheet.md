@@ -109,7 +109,8 @@ fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Sol
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
 
 ```
-planar on s normal:(0,0,1)        a flat face, by outward normal
+planar on s normal:(0,0,1)        a flat face, by outward normal (between two faces, e.g.
+                                  (1,1,0) on a box → build-time ambiguity error, not nearest)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
