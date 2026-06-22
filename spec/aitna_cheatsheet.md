@@ -249,6 +249,17 @@ anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Pa
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
         joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
+chains  `on <joint>` nests one joint INSIDE another's motion (the child rides the parent), so a
+        kinematic chain composes — sliding/spinning the parent carries the whole subtree:
+          joint rail     = slide of carriage to:track                -> shift: length in 0..1.4 = 0
+          joint shoulder = hinge of upper on rail     to:sax         -> swing: angle in -.8..0.8 = 0
+          joint elbow    = hinge of fore  on shoulder to:eax         -> bend:  angle in 0..2 = .4
+        Now rail·shoulder·elbow accumulate: the rail carries the arm, the shoulder carries the
+        elbow+forearm, the elbow bends the forearm on top. Without `on`, nesting is INFERRED when
+        a part is positioned relative to another (forearm `|> move (upper @ center)` → forearm
+        rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
+        lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
+        the linkage explicit with `on` (robust to an optimizer mutating a `move`).
 joints-in-a-group (instancing a jointed sub-shape — DOF-sharing follows uniformity):
   1 uniform   place (ring 8 …) of { leg }                    all share leg's ONE DOF (auto, instanced)
   2 per-inst  map count 8 with { i -> leg(lift: drive + i*…) }  one driver, derived per-instance (gait)
@@ -258,6 +269,45 @@ scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…}
 import  import "lib/parts" as p      →     place fs of { p.tank }
 naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
+
+### Animation, end to end (two ways — they don't mix in one channel)
+
+Two distinct mechanisms. Pick by what moves:
+
+**(a) Whole-part / sub-assembly spin or shift — a `param` + transform channel.**
+The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives it.
+
+```
+spinner = shape {
+  param spin: angle in 0..tau = 0          -- a channel, not a build knob
+  part rotor = ngon 6 0.5 |> extrude 0.1 |> rotz spin   -- spin feeds a rotation
+  animate spin loop                        -- 0→tau, wraps (a full turn)
+}
+```
+
+`animate spin loop` is the override; `over 0..tau` is implied for an angle.
+E-ANIM if `spin` ever reaches a geometry arg (`cyl spin …`) — you can't resize a
+baked mesh at runtime.
+
+**(b) Articulated joint(s) — `hinge`/`slide` with a freed DOF, driven by name.**
+The renderer pivots the part natively; chains compose via `on` (see `joint` above).
+
+```
+arm = shape {
+  part upper = box (-.05,-.05,0) (.05,.05,.6) |> move (0,0,.1)
+  part fore  = box (-.04,-.04,0) (.04,.04,.5) |> move (0,0,.7)
+  anchor sax = axis (segment (0,-.1,.1) (0,.1,.1))
+  anchor eax = axis (segment (0,-.06,.7) (0,.06,.7))
+  joint shoulder = hinge of upper to:sax              -> swing: angle in -.8..0.8 = 0
+  joint elbow    = hinge of fore on shoulder to:eax   -> bend:  angle in 0..2 = .4
+  animate shoulder over -.7..0.7 pingpong    -- drive the JOINT by name
+  animate elbow    over .3..1.6 pingpong   -- both run at once, elbow rides shoulder
+}
+```
+
+`animate <joint>` references the JOINT name (or its DOF name) — both resolve. Give
+slide/hinge channels an explicit `over <range>` (the joint's DOF domain isn't read
+by the driver). Declare an `animate` per channel; all of them play simultaneously.
 
 ### Conventions — agent-generated code follows all of these
 
