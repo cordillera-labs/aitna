@@ -55,6 +55,21 @@ python -m aitna.bpy.transpile <file> --geo-check off         # skip
 python -m aitna.bpy.dump 'aitna/eval/programs/*.aitna'
 ```
 
+## Tests
+
+```bash
+python -m aitna.tests              # everything (checker + eval + Blender geometry)
+python -m aitna.tests --no-geo     # skip the Blender suite (pure-Python only)
+```
+Three layers: **`aitna.run_tests`** (type checker / diagnostics / parse — incl.
+suppression and the `E-ANIM`/`I-CARRY`/`I-MOUNT` edge cases); **`aitna.bpy
+.test_eval`** (AST→Geo IR, the tricky parse cases like `a - b` vs `a(-b)` and
+`-deg(20)`, and `aitna-ignore` scoping — pure Python, no Blender); **`aitna.bpy
+.test_geo`** (RUNS IN BLENDER: asserts `B-CARRY`/`B-ZFIGHT`/`B-HIDDEN` fire on
+the right synthetic cases, the tier scoping, and suppression). These caught
+three real bugs on first run — an evaluator name-shadow, a suppression-code regex
+gap, and inward box normals — so keep them green.
+
 `transpile.py` shells out to `blender -b -P render.py -- …` (set `$BLENDER` to
 override the binary). Renders use Workbench: a fast low-poly preview, GPU-free —
 not a beauty shot. Judge geometry, not lighting.

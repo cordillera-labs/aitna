@@ -45,9 +45,11 @@ class Env:
         self.params = dict(params)
         self.defs: Dict[str, A.Node] = {}
         for st in sd.body:
-            nm = getattr(st, "name", None)
-            if nm:
-                self.defs[nm] = st
+            # only VALUE-producing bindings; an `animate`/`joint`/etc. shares a
+            # param's name but isn't resolvable to a value (and must not shadow it)
+            if isinstance(st, (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
+                               A.AnchorStmt, A.SurfaceStmt)):
+                self.defs[st.name] = st
         self.cache: Dict[str, Any] = {}
         self.locals: List[Dict[str, Any]] = []
         self._resolving: set = set()

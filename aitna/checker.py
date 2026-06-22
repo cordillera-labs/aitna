@@ -34,7 +34,7 @@ _GEOM_PRIM_HEADS = {
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 import re as _re
-_CODE_RE = _re.compile(r"[EWIS]-[A-Z0-9-]+")
+_CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 

@@ -44,6 +44,7 @@ def _bm_box(lo, hi):
              (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
     for f in faces:
         bm.faces.new([verts[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)   # outward, not inward
     bm.normal_update()
     return bm
 
@@ -149,6 +150,7 @@ def _bm_sweep(prof: G.Prim, rail_pts):
             bm.faces.new([a[k], a[nk], b[nk], b[k]])
     bm.faces.new(rings[0][::-1])             # cap start
     bm.faces.new(rings[-1])                  # cap end
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
 

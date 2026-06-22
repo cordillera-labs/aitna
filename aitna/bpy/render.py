@@ -203,7 +203,8 @@ def main():
 
     if not o["anim_flag"]:
         objs, _ = build(nodes, {})
-        geo_review(sd, src, objs, o["geo"])
+        for a in geo_review(sd, src, objs, o["geo"]):
+            print(f"{a['code']}: {a['msg']}")
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -222,7 +223,8 @@ def main():
     vals = sweep_values(meta, o["frames"])
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
-    geo_review(sd, src, objs, o["geo"], anim_target=pname)
+    for a in geo_review(sd, src, objs, o["geo"], anim_target=pname):
+        print(f"{a['code']}: {a['msg']}")
     c, r = bounds(objs)
     setup_camera_lights(c, r)
     tmpdir = "/tmp/aitna_frames"
@@ -271,19 +273,18 @@ def geo_review(sd, src, objs, mode, anim_target=None):
        intensive — full audit: B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN
                    (enclosed/wasted parts, an optimization concern) + the
                    interpenetration metric. Opt-in (noisier + O(parts²))."""
+    out = []
     if mode == "off":
-        return
+        return out
     sup = scan_suppressions(src)
     plines = _part_lines(src)
 
-    def report(advs):
+    def keep(advs):
         for a in advs:
-            ln = next((plines[p] for p in a["parts"] if p in plines), 0)
-            other = any(sup.covers(a["code"], plines[p])
-                        for p in a["parts"] if p in plines)
-            if sup.covers(a["code"], ln) or other:    # -- aitna-ignore: B-…
+            lns = [plines[p] for p in a["parts"] if p in plines] or [0]
+            if any(sup.covers(a["code"], ln) for ln in lns):   # -- aitna-ignore
                 continue
-            print(f"{a['code']}: {a['msg']}")
+            out.append(a)
 
     joints = E.eval_joints(sd, {})
     if mode != "intensive":                           # standard: animated joints
@@ -292,14 +293,16 @@ def geo_review(sd, src, objs, mode, anim_target=None):
             chan.add(anim_target)
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
-    report(R.carry_advisories(objs, joints))
-    report(R.zfight_advisories(objs))                 # both tiers
+    keep(R.carry_advisories(objs, joints))
+    keep(R.zfight_advisories(objs))                   # both tiers
     if mode == "intensive":
-        report(R.hidden_advisories(objs))
+        keep(R.hidden_advisories(objs))
         n = R.overlap_metric(objs)
         if n:
-            print(f"B-OVERLAP: {n} interpenetrating part-pair(s) — high counts "
-                  f"hint at anchors/booleans that could trim redundant volume.")
+            out.append({"code": "B-OVERLAP", "parts": [], "msg":
+                        (f"{n} interpenetrating part-pair(s) — high counts hint "
+                         f"at anchors/booleans that could trim redundant volume.")})
+    return out
 
 
 def keyframe_joint(info, vals):
