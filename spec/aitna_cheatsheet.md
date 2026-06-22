@@ -40,6 +40,7 @@ Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon
               sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
 Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c to:b
               arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
+              segment a b   (a straight 2-point edge — the 1-D handle `axis (segment a b)` wants)
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
 ```
