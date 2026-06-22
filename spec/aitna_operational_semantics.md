@@ -113,6 +113,10 @@ table is brief §3.3; this section states the ones the checker decides):
     plane). Operand sort selects the rule: mixing Surface and Solid ⇒ E-SORT; a
     non-Planar (curved) Surface operand ⇒ E-CAP.
 
+Γ ⊢ a : Path   Γ ⊢ b : Path
+────────────────────────────  a ∩ b   (§10; only ∩ on Paths — ∪/∖ ⇒ E-SORT)
+Γ ⊢ a ∩ b : Path{Framed}     (the edge two face rims share: `(∂ x) ∩ (∂ y)`)
+
 Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
 ────────────────────────────────────────────────  smooth(a,b,k:_)  (Field-gated)
 Γ ⊢ smooth(a,b) : Solid{Field}                     (DROP Faces, Edges)
@@ -148,6 +152,20 @@ fill     : Path{Closed,Planar} → Surface{Planar,OneSided,Edges}
 faces  : Solid{Faces}        → Group(Surface{OneSided,Edges})   (+Planar per flat face)
 edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
+```
+
+Semantic selectors (§10) — name a feature by meaning, parameter-robust (the
+checker types/sorts them; whether the named feature exists is the backend's job,
+as with `planar on …`):
+```
+planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges}   (flat face)
+faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
+cylindrical|conical|spherical on s axis:(v) : s:Solid → Surface{OneSided,Edges} (curved face; NON-Planar)
+                                (no `on` ⇒ E-SORT; non-Solid host ⇒ E-SORT)
+
+bevel sel? r        : Solid → Solid{Faces}    (chamfer; global needs Edges, OR pass a Path|Group selector)
+round/offset sel? r : Solid|Surface{Planar} → (row unchanged)   (fillet/offset; selective via Path|Group)
+                      sel ∈ Path | Group(Path) | radius-number; other sort ⇒ E-SORT
 ```
 
 The open-profile results of `sweep`/`loft`/`revolve` are `OneSided`, and that

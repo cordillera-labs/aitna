@@ -232,6 +232,39 @@ lathe = shape {
 }
 """
 
+POS["edge_selectors"] = """
+brackets = shape {
+  let body: Solid = box (0,0,0) (1.2, 0.8, 0.4)
+  -- edge identity: the one edge shared by two flat faces (∂ rim ∩ ∂ rim)
+  let top:     Surface = planar on body normal:(0,  0, 1)
+  let front:   Surface = planar on body normal:(0, -1, 0)
+  let leading: Path = (∂ top) ∩ (∂ front)
+  part b1 = body |> bevel leading radius:0.06        -- selective chamfer of one edge
+  part b2 = body |> round (∂ top) radius:0.03         -- a whole face rim, filleted
+  part b3 = body |> bevel (leading @ 0.3..0.7) radius:0.04   -- partial edge via @
+  part b4 = body |> bevel 0.02                        -- global form still works
+}
+"""
+
+POS["curved_face_selectors"] = """
+machined = shape {
+  let slab:  Solid = cube (2, 1, 0.3)
+  let notch: Solid = cyl 0.3 0.3 |> move (1, 0, 0.15)
+  let plate: Solid = slab ∖ notch
+  -- native curved-face selector names the single cylindrical notch wall
+  let wall: Surface = cylindrical on plate axis:(0,0,1)
+  let top:  Surface = planar on plate normal:(0,0,1)
+  part p = plate |> round ((∂ wall) ∩ (∂ top)) radius:0.02
+  -- provenance: the faces the cut tool contributed (a group; parameter-robust)
+  part cut_faces = faces from notch
+  -- a sphere-cap selector and a cone side, both curved
+  let dome: Surface = spherical on plate
+  let drum: Solid = cyl 0.4 1.0
+  let side: Surface = cylindrical on drum axis:(0,0,1)
+  part d = drum
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
@@ -376,6 +409,36 @@ thing = shape {
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
   part p = skin (cone 0.25 0.4) |> round 0.05
+}
+""")
+
+NEG["E-SORT path union (only ∩ on paths)"] = ("E-SORT", """
+thing = shape {
+  let body: Solid = cube 1
+  let top:   Surface = planar on body normal:(0,0,1)
+  let front: Surface = planar on body normal:(0,1,0)
+  part p = body |> bevel ((∂ top) ∪ (∂ front)) radius:0.05
+}
+""")
+
+NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
+thing = shape {
+  part p = faces from (disc 0.5)
+}
+""")
+
+NEG["E-SORT curved selector needs on <solid>"] = ("E-SORT", """
+thing = shape {
+  let s: Surface = cylindrical axis:(0,0,1)
+  part p = cube 1
+}
+""")
+
+NEG["E-SORT bevel selector must be a Path"] = ("E-SORT", """
+thing = shape {
+  let body: Solid = cube 1
+  let face: Surface = planar on body normal:(0,0,1)
+  part p = body |> bevel face radius:0.05
 }
 """)
 

@@ -12,7 +12,7 @@ class ParseError(Exception):
 
 
 CLAUSE_BLOCK = {"of", "with"}
-CLAUSE_EXPR = {"along"}
+CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
 # space-form named-argument labels (also accepted in `name:` colon form)
 LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
           "step", "seed", "size", "x", "y", "normal", "at", "face_out", "sides",
@@ -33,6 +33,7 @@ APP_HEADS = PRIMS | LABELS | CLAUSE_BLOCK | CLAUSE_EXPR | {
     "mesh", "field", "hull", "union", "intersect", "difference", "blend",
     "smooth", "fuse", "on", "planar", "group", "skin", "mate", "hinge", "slide",
     "double_sided", "cos", "sin", "tan", "sqrt", "abs", "min", "max",
+    "bevel", "round", "offset", "cylindrical", "conical", "spherical",
     "empty", "world", "local"}
 
 BINOPS_OR = {"∪", "∖", "•"}

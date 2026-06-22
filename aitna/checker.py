@@ -1112,7 +1112,19 @@ class Checker:
             return ANY
         lt = self.infer(e.left); rt = self.infer(e.right)
         if e.op in ("∪", "∖", "∩"):
-            # overloaded on two sorts (§3.3 Solid³, §9.5 coplanar Surface{Planar}²).
+            # overloaded on sorts (§3.3 Solid³, §9.5 coplanar Surface{Planar}², §10 Path∩Path).
+            if lt.sort == PATH or rt.sort == PATH:
+                # `(∂ a) ∩ (∂ b)` — the edge where two face rims meet (§10). Only ∩
+                # is defined on Paths; it names an edge by its two bordering faces.
+                if e.op != "∩":
+                    self.err("E-SORT",
+                             f"'{e.op}' isn't defined on Paths — only ∩ (the shared edge "
+                             f"where two face boundaries meet) (§10)", e)
+                elif lt.sort not in (PATH, "Any", EMPTY) or rt.sort not in (PATH, "Any", EMPTY):
+                    self.err("E-SORT",
+                             "∩ on a Path needs both operands Paths — the two face rims "
+                             "(e.g. `(∂ top) ∩ (∂ front)`) (§10)", e)
+                return T(PATH, FRAMED)
             a_surf, b_surf = lt.sort == SURFACE, rt.sort == SURFACE
             a_sol, b_sol = lt.sort == SOLID, rt.sort == SOLID
             if (a_surf and b_sol) or (a_sol and b_surf):
@@ -1233,12 +1245,23 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SCALAR)
 
-        # bevel
+        # bevel (chamfer). Global `bevel r` (all edges) OR selective
+        # `bevel <edge-selector> radius:r` where the selector is a Path or a
+        # Group of Paths from `∂`/`∩`/`edges`/`faces` (§10).
         if h == "bevel":
             t = parg(0)
+            sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
-            if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any":
-                self.err("E-CAP", "bevel needs Edges (a smoothed/field solid has none) (§3.3)", e)
+            self._infer_named(e)   # radius:
+            selective = sel is not None and sel.sort in (PATH, GROUP)
+            if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
+                self.err("E-SORT",
+                         "bevel's edge selector must be a Path or a Group of Paths "
+                         "(e.g. `(∂ top) ∩ (∂ front)`), or a radius number (§10)", e)
+            if t.sort == SOLID and not t.has(EDGES) and t.sort != "Any" and not selective:
+                self.err("E-CAP",
+                         "bevel needs Edges (a smoothed/field solid has none) — or pass "
+                         "an explicit edge selector (§3.3/§10)", e)
             return T(SOLID, FACES)
 
         # build up
@@ -1275,7 +1298,15 @@ class Checker:
             # offset a single shape, so gating on Field would reject portable
             # programs. Preserves the operand's row (§5).
             t = parg(0)
+            sel = parg(1) if len(e.pos) > 1 else None
             for p in e.pos[1:]: self.infer(p)
+            self._infer_named(e)   # radius: (selective form)
+            # selective `round <edge-selector> radius:r` rounds just those edges
+            # (the selector is a Path/Group from ∂/∩/edges); result row unchanged.
+            if sel is not None and sel.sort not in (PATH, GROUP, SCALAR, "Any", EMPTY, *NUMERIC):
+                self.err("E-SORT",
+                         f"{h}'s edge selector must be a Path or a Group of Paths, "
+                         f"or a radius number (§10)", e)
             if t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP",
                          f"{h} of a Surface needs it Planar — an in-plane contour "
@@ -1355,6 +1386,17 @@ class Checker:
 
         # extract down
         if h == "faces":
+            # provenance form `faces from X` (§10): the faces (possibly curved) that
+            # operand X contributed to a boolean — parameter-robust, keys on the
+            # named operand, not geometry. The faces may be non-Planar.
+            src = e.clause_expr.get("from")
+            if src is not None:
+                st = self.infer(src)
+                if st.sort not in (SOLID, "Any", EMPTY):
+                    self.err("E-SORT",
+                             "`faces from X` needs X a Solid — the operand whose "
+                             "contributed faces you want (§10)", e)
+                return group_of(T(SURFACE, ONESIDED, EDGES))
             t = parg(0)
             if t.sort == SOLID and not t.has(FACES):
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
@@ -1364,6 +1406,20 @@ class Checker:
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
             return group_of(T(PATH, FRAMED))
+        if h in ("cylindrical", "conical", "spherical"):
+            # curved-face selector (§10) — the curved analog of `planar on … normal:`.
+            # Selects a native curved face of a Solid by its generating shape + axis
+            # (axis is a direction, parameter-robust). Result is NON-Planar.
+            host = e.clause_expr.get("on")
+            self._infer_named(e)   # axis: / center:
+            for p in e.pos: self.infer(p)
+            if host is not None:
+                ht = self.infer(host)
+                if ht.sort not in (SOLID, "Any", EMPTY):
+                    self.err("E-SORT", f"`{h} on …` selects a curved face of a Solid (§10)", e)
+            else:
+                self.err("E-SORT", f"`{h}` needs `on <solid>` (§10)", e)
+            return T(SURFACE, ONESIDED, EDGES)
         if h == "section":
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED)

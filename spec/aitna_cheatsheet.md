@@ -106,6 +106,22 @@ works on a plain `cube` or a 2-D profile, not just field solids. (Only `smooth`/
 is field-gated: a blend of *two* fields is genuinely implicit-only.) `round r`
 fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Solid.
 
+### Selecting faces & edges (by meaning — never an index or a literal coordinate)
+
+```
+planar on s normal:(0,0,1)        a flat face, by outward normal
+faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
+cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
+(∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
+∂ top                             a whole face's rim loop
+edge @ 0.3..0.7                   a partial edge (sub-path)
+s |> bevel SEL radius:r           chamfer just SEL (a Path|Group);  bevel r alone = all edges
+s |> round SEL radius:r           fillet just SEL;                   round r alone = all edges
+```
+Selectors must survive parameterization: prefer `faces from <operand>` for
+boolean-made faces (it alone tells two equal cuts apart), the shape selectors for
+primitive-native curved faces. No positional `[k]` edge picks, no literal points.
+
 ### Combinators
 
 ```

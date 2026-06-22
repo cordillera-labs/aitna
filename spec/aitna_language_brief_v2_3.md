@@ -1148,6 +1148,51 @@ declaration system. Material *assignment* (which palette key) stays in tooling;
 the language only supplies the names (part names and these surface names map to
 MAT_DEFS keys; a `TwoSided` surface lowers to two per-side material slots).
 
+### Selecting faces and edges (semantic, not positional)
+
+Edge treatments (`bevel`/`round`) and per-feature materials need to name a
+*specific* face or edge. The rule throughout: **selectors are by meaning and must
+survive parameterization** — never a positional index into an unordered list, and
+never a literal world coordinate (both move when a dimension becomes a search
+`param`). Three layers, in order of preference:
+
+**Faces.**
+| Want | Form | Notes |
+|---|---|---|
+| a flat face | `planar on s normal:(nx,ny,nz)` | by outward normal (robust to resize) |
+| a curved face that a boolean operand made | `faces from X` | **provenance** — keys on the named operand `X`, so it disambiguates even two identical-shape cut faces, and is parameter-free. Yields a `Group(Surface)` (the faces `X` contributed); may be non-`Planar`. |
+| a native curved face of a primitive | `cylindrical \| conical \| spherical on s axis:(…)` | the curved analog of `planar on …`, by generating shape + axis (a direction, not a coord). `spherical` needs no axis; pass `center:(p)` only to disambiguate, and only as a *derived* point. Result is a single non-`Planar` `Surface`. |
+
+Prefer **provenance** for anything a boolean built (it alone separates two equal
+cuts); use the **shape selectors** for primitive-native curved faces, where there
+is no operand to key on. A literal-point selector is deliberately *not* offered —
+a point on an axis is inside the solid, and a point on the wall needs the radius
+you're trying to stay independent of.
+
+**Edges** — an edge *is* the intersection of its two bordering faces, so name it
+that way:
+```aitna
+let leading: Path = (∂ top) ∩ (∂ front)   -- the one edge top & front share (Path ∩ Path → Path)
+let rim:     Path = ∂ top                   -- a whole face's boundary loop
+let mid:     Path = leading @ 0.3..0.7      -- a sub-edge (the @ sub-path operator)
+```
+`(∂ a) ∩ (∂ b)` pins an edge by its two faces — the most stable identity an edge
+has. `∂ face` is the full rim. `@` carves a partial edge. (`∪`/`∖` are *not*
+defined on `Path`s — only `∩`.)
+
+**Applying.** `bevel` (chamfer) and `round` (fillet) take either a radius (all
+edges, the global form) or an **edge selector** (a `Path` or `Group(Path)`) plus a
+`radius:`:
+```aitna
+part rail = body |> bevel leading radius:0.06     -- one edge, chamfered
+part nut  = blank |> round (∂ top_face) radius:0.04   -- the whole top rim, filleted
+part box  = body |> bevel 0.02                     -- global (all edges) — unchanged
+```
+
+A directional-family filter (`edges s where direction:(…)` — "all edges along Z")
+and named boundary edges on swept/lofted `Surface`s are the planned next layer;
+today, families are expressed by combining the per-face selectors above.
+
 ### Attaching to anchors
 
 `attach` is the consume side: it aligns one shape's anchor frame onto a target
@@ -1691,9 +1736,11 @@ elsewhere?* If not, annotate or restructure.
 | Surface orientation | `double_sided`, `front`, `back` |
 | Detail | `panelize`, `greeble`, `inset` |
 | Coercions | `mesh`, `field`, `hull` |
-| Closure helpers | `of`, `with`, `along` |
+| Closure helpers | `of`, `with`, `along`, `from` |
+| Edge treatments | `bevel` (chamfer), `round` (fillet) |
 | Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
 | Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
+| Curved-face selectors | `cylindrical`, `conical`, `spherical` (`on s axis:…`), `faces from X` |
 
 | Assembly / joints | `attach`, `by`, `to`, `roll`, `flip`, `hinge`, `slide` |
 
