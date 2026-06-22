@@ -285,12 +285,23 @@ class Checker:
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
 
+    def flag_result_name(self, st):
+        # I-RESULT-NAME: `result` is the block-result keyword inside `{}` bodies;
+        # it stays a free identifier elsewhere (legal), but a binding named
+        # `result` reads as that keyword and muddies the corpus even when valid.
+        if getattr(st, "name", None) == "result":
+            self.err("I-RESULT-NAME",
+                     "'result' is the block-result keyword inside `{}` bodies — "
+                     "using it as a binding name reads as that keyword even where it's "
+                     "legal; rename it (e.g. `out`, or name what it is).", st)
+
     # ===================== shapes =====================
     def check_shape(self, sd: A.ShapeDef):
         self.push()
         # pre-bind all named members so declaration order is irrelevant (§12)
         for st in sd.body:
             nm = getattr(st, "name", None)
+            self.flag_result_name(st)
             if isinstance(st, A.ParamStmt):
                 self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
             elif isinstance(st, A.LetStmt):
@@ -1150,6 +1161,7 @@ class Checker:
         # only LetStmt/FnStmt appear in stmts (no emittable nodes).
         self.push()
         for st in e.stmts:
+            self.flag_result_name(st)
             if isinstance(st, A.LetStmt):
                 ty = self.infer(st.expr)
                 self.scopes[-1][st.name] = ("let", ty)

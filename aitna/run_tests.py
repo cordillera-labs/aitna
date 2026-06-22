@@ -712,6 +712,21 @@ hub = shape {
   part ring = cyl 0.5 0.04 ∖ cyl 0.3 0.04
 }
 """)
+IMPROVE["binding named result is flagged"] = ("I-RESULT-NAME", """
+thing = shape {
+  let result: distance = 0.5
+  part b = cyl result 0.1
+}
+""")
+IMPROVE["block-local named result is flagged"] = ("I-RESULT-NAME", """
+thing = shape {
+  fn stack(h: distance): Solid = {
+    let result = cyl 0.1 h
+    result result |> move (0,0,h)
+  }
+  part b = stack 0.5
+}
+""")
 
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
 bot = shape {
