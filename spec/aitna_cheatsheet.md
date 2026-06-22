@@ -227,10 +227,19 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         `with { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
-param   param n: count in <3,4,6> = 4             independent searchable unknown
+param   param n: count in <3,4,6> = 4             independent searchable unknown (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
         Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
+        A bare `param` is a BUILD/search DOF (optimizer varies it; baked at build) — NOT animated.
+animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
+        marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
+        over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
+        angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
+        Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) — never a
+        geometry arg (you can't drive a baked mesh dimension at runtime). Build DOF vs channel are
+        near-disjoint by nature: a transform-only param is pointless to optimize, a geometry param
+        can't be a channel.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint
@@ -326,7 +335,8 @@ service_arm = shape {
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 
-Diagnostics have **four tiers**: **error** (blocks; fix it) › **warn** `W-*`
+Diagnostics have **four tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
+`E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param) ›
 **improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
 parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,

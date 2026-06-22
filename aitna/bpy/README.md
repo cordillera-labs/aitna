@@ -27,9 +27,12 @@ its types, params, functions and combinators actually compose into geometry.
   world transform baked into the verts (so boolean modifiers compose in shared
   space). bmesh primitives; EXACT boolean / bevel / solidify / screw modifiers.
 - **`render.py`** — Blender entry: build, auto-frame camera + sun, Workbench
-  render. For `--anim` it picks a driver param (an `angle` sweeps a full turn; a
-  bounded param ping-pongs), rebuilds the scene per frame, and `ffmpeg`-assembles
-  a looping GIF.
+  render. For `--anim` it drives the channel declared by an `animate` statement
+  (name + range + loop/pingpong/once); with no `animate` decl it falls back to a
+  type heuristic (angle → full turn, bounded → ping-pong). It rebuilds the scene
+  per frame and `ffmpeg`-assembles a looping GIF. `--anim <name>` overrides which
+  channel. NB: a param channel rebuilds geometry per frame (a preview technique);
+  the checker's `E-ANIM` guarantees such a param feeds only rigid transforms.
 
 ## Usage
 

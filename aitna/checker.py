@@ -19,7 +19,19 @@ import math as _math
 
 ANY = T("Any")
 
-HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF", "E-CONSTR"}
+HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-CONSTR", "E-ANIM"}
+
+# heads whose positional args (or topology labels) GENERATE geometry — a value
+# feeding one of these is baked at build time, so it can't be a runtime channel.
+_GEOM_PRIM_HEADS = {
+    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace",
+    "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
+    "rect", "polyline", "catmull", "arc", "elbow",
+    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "fill",
+    "hull", "skin", "panelize", "greeble", "inset", "section",
+}
+_GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 
 @dataclass
@@ -297,6 +309,7 @@ class Checker:
 
     # ===================== shapes =====================
     def check_shape(self, sd: A.ShapeDef):
+        self._sd = sd
         self.push()
         # pre-bind all named members so declaration order is irrelevant (§12)
         for st in sd.body:
@@ -735,6 +748,8 @@ class Checker:
             if ty.sort not in (SURFACE, GROUP, "Any", EMPTY):
                 self.err("E-SORT",
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
+        elif isinstance(st, A.AnimateStmt):
+            self.check_animate(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -746,6 +761,100 @@ class Checker:
             self.infer(st.expr)
         else:
             self.infer(st)
+
+    # ---- animation channels (`animate`) -------------------------------------
+    def check_animate(self, st: A.AnimateStmt):
+        sd = self._sd
+        params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        joint_chan = set()
+        for s in sd.body:
+            if isinstance(s, A.JointStmt):
+                joint_chan.add(s.name)            # the joint itself
+                if s.dof_name:
+                    joint_chan.add(s.dof_name)    # and its DOF
+        if st.mode and st.mode not in ("loop", "pingpong", "once"):
+            self.err("E-DELIM",
+                     f"animate '{st.name}': mode must be loop/pingpong/once", st)
+        if st.name in joint_chan:
+            return   # a joint DOF is a kinematic channel — animatable by default
+        if st.name not in params:
+            self.err("E-NAME",
+                     f"animate '{st.name}' — no such param or joint DOF to drive "
+                     f"(declare `param {st.name}: …` or a joint with that DOF)", st)
+            return
+        # a param channel must feed ONLY rigid transforms, never geometry: it is
+        # driven at runtime over already-built meshes (§ animation). Trace the
+        # param (through `let`s) and reject any geometry-argument use.
+        tainted = self._taint_set(sd, st.name)
+        bad = self._first_geom_use(sd, tainted)
+        if bad is not None:
+            self.err("E-ANIM",
+                     f"animate '{st.name}' — it feeds geometry (`{bad}`); a runtime "
+                     f"animation channel may drive only rigid transforms "
+                     f"(rotx/roty/rotz/rotate/move/scale), never a geometry "
+                     f"argument. Drive a transform with it, or leave it an "
+                     f"un-animated build `param` (open to the optimizer only).", st)
+
+    def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
+        tainted = {seed}
+        lets = [s for s in sd.body if isinstance(s, A.LetStmt)]
+        changed = True
+        while changed:
+            changed = False
+            for s in lets:
+                if s.name not in tainted and self._refs_any(s.expr, tainted):
+                    tainted.add(s.name)
+                    changed = True
+        return tainted
+
+    def _child_nodes(self, n):
+        import dataclasses
+        for f in dataclasses.fields(n):
+            v = getattr(n, f.name)
+            if isinstance(v, A.Node):
+                yield v
+            elif isinstance(v, list):
+                for x in v:
+                    if isinstance(x, A.Node):
+                        yield x
+            elif isinstance(v, dict):
+                for x in v.values():
+                    if isinstance(x, A.Node):
+                        yield x
+
+    def _refs_any(self, node, names: set) -> bool:
+        if node is None:
+            return False
+        if isinstance(node, A.Name):
+            return node.id in names
+        return any(self._refs_any(c, names) for c in self._child_nodes(node))
+
+    def _walk_calls(self, node):
+        if node is None:
+            return
+        if isinstance(node, A.Call):
+            yield node
+        for c in self._child_nodes(node):
+            yield from self._walk_calls(c)
+
+    def _first_geom_use(self, sd: A.ShapeDef, tainted: set):
+        roots = []
+        for s in sd.body:
+            if isinstance(s, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
+                roots.append(s.expr)
+            elif isinstance(s, A.JointStmt) and s.dof_expr is not None:
+                roots.append(s.dof_expr)
+        for root in roots:
+            for call in self._walk_calls(root):
+                geom = []
+                if call.head in _GEOM_PRIM_HEADS:
+                    geom += call.pos
+                for k in _GEOM_TOPO_LABELS:
+                    if k in call.named:
+                        geom.append(call.named[k])
+                if any(self._refs_any(g, tainted) for g in geom):
+                    return call.head
+        return None
 
     def check_param(self, st: A.ParamStmt):
         if st.kind not in PARAM_KINDS:

@@ -17,6 +17,8 @@ octopod_strider = shape {
   param step_lift:  distance in 0.0..0.2 = 0.12  -- peak foot lift during the swing half
   param step_swing: angle    in 0.0..0.6 = 0.35  -- fore/aft swing amplitude at the hip (radians)
 
+  animate phase loop                              -- phase is the runtime gait channel; others are build DOF
+
   -- ---- chassis (~1.2 units across) --------------------------------------
   -- Low, chunky beveled octagonal hull with a raised sensor turret + optic.
   let hull:   Solid = prism 8 0.42 0.20 |> bevel 0.03

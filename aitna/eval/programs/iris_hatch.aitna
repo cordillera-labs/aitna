@@ -8,6 +8,8 @@ iris_hatch = shape {
   param aperture: ratio    in 0..1        = 0      -- THE single driver: 0 sealed, 1 open
   param tile:     distance in 0.9..1.1    = 1.0    -- floor-tile footprint (~1 unit)
 
+  animate aperture over 0..1 pingpong              -- runtime channel: open ↔ sealed loop
+
   let bore:        distance = 0.42                 -- radius of the shaft the iris covers
   let rim_inner:   distance = bore + 0.04
   let rim_outer:   distance = bore + 0.12

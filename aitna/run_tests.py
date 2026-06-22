@@ -361,6 +361,26 @@ spinner = shape {
 }
 """
 
+POS["animate_transform_channel"] = """
+spinner = shape {
+  -- a runtime channel: drives ONLY a rigid transform, so it's animatable.
+  param spin: angle = 0
+  param aperture: ratio in 0..1 = 0
+  animate spin loop
+  animate aperture over 0..1 pingpong
+  part rotor = cyl 0.3 0.1 |> rotz spin |> scale (1, 1, aperture)
+}
+"""
+
+POS["animate_joint_default"] = """
+turntable = shape {
+  anchor ax = axis (segment (0, 0, -0.2) (0, 0, 0.2))
+  part rotor = cyl 0.3 0.1
+  joint spin = hinge of rotor to:ax -> angle: angle in 0..tau = 0
+  animate spin loop
+}
+"""
+
 POS["unary_minus_binds_call"] = """
 hinge = shape {
   -- unary minus must negate the WHOLE glued call, not just the head:
@@ -407,6 +427,22 @@ NEG["E-PARSE fn block no shape-level"] = ("E-PARSE", """
 thing = shape {
   fn f(): Solid = { part inner = cube 1 result inner }
   part p = f()
+}
+""")
+
+NEG["E-ANIM channel feeds geometry"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  let h: distance = k * 0.4
+  part p = cyl 0.1 h
+}
+""")
+
+NEG["E-NAME animate unknown channel"] = ("E-NAME", """
+thing = shape {
+  animate ghost loop
+  part p = cube 1
 }
 """)
 

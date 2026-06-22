@@ -19,7 +19,8 @@ LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
           "height", "width"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach"}
+           "import", "param", "where", "attach", "animate"}
+ANIM_MODES = {"loop", "pingpong", "once"}
 PRIMS = {"sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum",
          "halfspace", "disc", "quad", "square", "ngon", "polygon", "plane", "sector",
          "circle", "rect", "polyline", "catmull", "arc", "elbow", "point",
@@ -154,6 +155,8 @@ class Parser:
         if self.at_word("where"):
             self.next()
             return A.WhereStmt(t.line, t.col, expr=self.parse_expr())
+        if self.at_word("animate"):
+            return self.parse_animate()
         if self.at_word("let"):
             return self.parse_let()
         if self.at_word("fn"):
@@ -197,6 +200,23 @@ class Parser:
             self.next()
             default = self.parse_expr()
         return A.ParamStmt(t.line, t.col, name=nm, kind=kind, domain=domain, default=default)
+
+    def parse_animate(self) -> A.Node:
+        # animate <name> [over] [<range>] [loop|pingpong|once]
+        t = self.next()  # animate
+        nm = self.expect_kind("IDENT").val
+        if self.at_word("over"):
+            self.next()
+        domain = None
+        # a range bound starts with a number, '(', '√' or unary '-'; a bare mode
+        # word or the next statement keyword ends the declaration.
+        pk = self.peek()
+        if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
+            domain = self.parse_expr()
+        mode = ""
+        if self.at_word(*ANIM_MODES):
+            mode = self.next().val
+        return A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode)
 
     def parse_domain(self) -> A.Node:
         t = self.peek()

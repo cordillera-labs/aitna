@@ -715,6 +715,19 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]
     return parts
 
 
+def shape_animations(sd: A.ShapeDef) -> List[dict]:
+    """The explicit `animate` channels: [{name, domain:(lo,hi)|None, mode}]."""
+    env = Env(sd, {})
+    out = []
+    for st in sd.body:
+        if isinstance(st, A.AnimateStmt):
+            dom = None
+            if isinstance(st.domain, A.Range):
+                dom = (env.eval(st.domain.lo), env.eval(st.domain.hi))
+            out.append({"name": st.name, "domain": dom, "mode": st.mode or ""})
+    return out
+
+
 def shape_params(sd: A.ShapeDef) -> Dict[str, dict]:
     """Map param name → {kind, domain:(lo,hi)|list, default} for animation."""
     out = {}

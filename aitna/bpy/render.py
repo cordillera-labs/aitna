@@ -141,10 +141,20 @@ def render_to(path):
 
 
 def pick_anim_param(sd, requested):
+    """Resolve which channel to drive. Explicit `animate` declarations win; the
+    type heuristic is only a fallback for programs that predate the keyword."""
+    anims = E.shape_animations(sd)
     params = E.shape_params(sd)
+    by_name = {a["name"]: a for a in anims}
     if requested:
+        if requested in by_name:
+            a = by_name[requested]
+            return requested, {**params.get(requested, {}), **a, "declared": True}
         return requested, params.get(requested, {})
-    # prefer an angle param (spin/phase), else the first ranged param
+    if anims:                                  # first declared channel
+        a = anims[0]
+        return a["name"], {**params.get(a["name"], {}), **a, "declared": True}
+    # --- fallback heuristic (no `animate` decl): angle param, else ranged param
     for nm, v in params.items():
         if v["kind"] == "angle":
             return nm, v
@@ -157,19 +167,23 @@ def pick_anim_param(sd, requested):
 def sweep_values(meta, frames):
     dom = meta.get("domain")
     kind = meta.get("kind")
-    # an angle sweeps FORWARD through a full turn — wraps seamlessly into a loop.
-    if kind == "angle":
-        lo, hi = dom if isinstance(dom, tuple) else (0.0, 2 * math.pi)
-        if hi - lo < 1e-6:
-            lo, hi = 0.0, 2 * math.pi
-        return [lo + (hi - lo) * i / frames for i in range(frames)]
-    # a bounded non-angle param (aperture, etc.) ping-pongs so it loops.
-    if isinstance(dom, tuple):
-        lo, hi = dom
+    mode = meta.get("mode", "")
+    if dom is None and kind == "angle":
+        dom = (0.0, 2 * math.pi)
+    if isinstance(dom, tuple) and dom[1] - dom[0] < 1e-9:
+        dom = (0.0, 2 * math.pi)
+    # explicit mode wins; else angle loops forward, a bounded param ping-pongs.
+    if not mode:
+        mode = "loop" if kind == "angle" else ("pingpong" if isinstance(dom, tuple) else "once")
+    if not isinstance(dom, tuple):
+        dom = (0.0, 2 * math.pi)
+    lo, hi = dom
+    if mode == "pingpong":
         half = max(1, frames // 2)
         up = [lo + (hi - lo) * i / half for i in range(half)]
         return up + up[::-1]
-    return [0.0]
+    # loop (forward, wraps) or once (forward, no implicit return)
+    return [lo + (hi - lo) * i / frames for i in range(frames)]
 
 
 def main():

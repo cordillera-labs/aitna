@@ -142,6 +142,13 @@ class WhereStmt(Node):
 
 
 @dataclass
+class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingpong|once]
+    name: str = ""
+    domain: Node = None            # Range | None (defaults to the channel's domain)
+    mode: str = ""                 # loop / pingpong / once / "" (renderer default)
+
+
+@dataclass
 class PartStmt(Node):
     name: str = ""
     expr: Node = None
