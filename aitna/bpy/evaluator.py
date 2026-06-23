@@ -17,6 +17,7 @@ from .. import refgraph
 from .. import modules as _modules
 from .. import easing as _easing
 from .. import instancing as _instancing
+from .. import vocab as _vocab
 from . import geo as G
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
@@ -24,16 +25,11 @@ from . import geo as G
 VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
               A.AnchorStmt, A.SurfaceStmt)
 
-TAU = 2 * math.pi
-CONSTS = {"pi": math.pi, "tau": TAU, "e": math.e, "phi": (1 + 5 ** 0.5) / 2,
-          "true": 1.0, "false": 0.0}
-
-MATH1 = {
-    "cos": math.cos, "sin": math.sin, "tan": math.tan,
-    "asin": math.asin, "acos": math.acos, "atan": math.atan,
-    "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
-}
-MATH2 = {"atan2": math.atan2, "min": min, "max": max}
+# constants + math fns come from the shared lexicon (vocab.py), so the evaluator
+# can run exactly the names the checker validates (they had diverged: `plastic`).
+TAU = _vocab.TAU
+CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
+MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
 
 
 class EvalError(Exception):

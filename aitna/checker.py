@@ -10,6 +10,7 @@ from typing import List, Dict, Optional, Tuple
 from . import ast as A
 from . import refgraph
 from . import instancing
+from . import vocab
 from . import modules as _modules
 from . import easing as _easing
 from .lexer import LexError
@@ -27,8 +28,9 @@ ANY = T("Any")
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE"}
 
-# combinators that lay down frames and stamp a closure body per copy
-_STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid"}
+# combinators that lay down frames and stamp a closure body per copy — the shared
+# lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
+_STAMP_HEADS = vocab.STAMP_HEADS
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
@@ -44,7 +46,7 @@ _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 # Rigid-body transforms a `joint` could express (a joint hinges/slides — it never
 # scales, so `scale` is deliberately NOT here: an animated scale is a legitimate
 # geom channel, not articulation that wants a rig).
-_RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
+_RIGID_HEADS = vocab.RIGID_HEADS
 # Replication combinators: they stamp a sub-assembly out around a hub, so an
 # animated transform reached THROUGH one is almost always an attached limb (a
 # strong, low-false-positive proxy for "this is articulation, not a free body").
@@ -191,17 +193,12 @@ PARAM_KIND_SORT = {
     "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
 }
 PARAM_KINDS = set(PARAM_KIND_SORT)
-SCALAR_FNS = {"deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2",
-              "sqrt", "abs", "min", "max"}
-TAU = 2.0 * _math.pi
-# named math constants (recognized as values; suggested by S-CONSTS)
-PHI = (1 + 5 ** 0.5) / 2            # golden ratio (2-D proportion)
-PLASTIC = 1.3247179572447460        # plastic number — x³ = x + 1 (3-D proportion)
-SUPERGOLDEN = 1.4655712318767680    # supergolden ratio — x³ = x² + 1
-LEMNISCATE = 2.6220575542921198     # lemniscate constant ϖ — "π of the lemniscate"
-CONSTS = {"pi": _math.pi, "tau": TAU, "e": _math.e, "phi": PHI,
-          "plastic": PLASTIC, "supergolden": SUPERGOLDEN,
-          "varpi": LEMNISCATE, "ϖ": LEMNISCATE}   # ϖ lexes as a letter → a name alias
+# scalar fns + math constants come from the shared lexicon (vocab.py), so the
+# checker validates exactly the names the evaluator can run.
+SCALAR_FNS = vocab.SCALAR_FNS
+TAU, PHI = vocab.TAU, vocab.PHI
+PLASTIC, SUPERGOLDEN, LEMNISCATE = vocab.PLASTIC, vocab.SUPERGOLDEN, vocab.LEMNISCATE
+CONSTS = vocab.CONSTS
 # values worth suggesting a named form for (readability), most-specific first
 NAMED_VALUES = [
     (TAU, "tau"), (_math.pi, "pi"), (_math.pi / 2, "pi/2"), (3 * _math.pi / 2, "3*pi/2"),
@@ -1428,7 +1425,7 @@ class Checker:
         if isinstance(n, A.Name):
             if n.id in CONSTS:
                 return CONSTS[n.id]
-            return {"true": 1.0, "false": 0.0}.get(n.id)
+            return vocab.BOOLS.get(n.id)
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
@@ -1645,8 +1642,8 @@ class Checker:
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
     def _inf_Name(self, e: A.Name) -> Type:
-        if e.id in CONSTS or e.id in ("true", "false"):
-            return T(BOOL) if e.id in ("true", "false") else T(SCALAR)
+        if e.id in CONSTS or e.id in vocab.BOOLS:
+            return T(BOOL) if e.id in vocab.BOOLS else T(SCALAR)
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         b = self.lookup(e.id)

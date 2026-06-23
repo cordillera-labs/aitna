@@ -482,6 +482,25 @@ def test_easing():
        all(ch(i / 20) <= ch((i + 1) / 20) + 1e-9 for i in range(20)))
 
 
+def test_vocab_single_source():
+    # checker + evaluator draw constants / math fns / heads from ONE lexicon
+    # (vocab.py), so the checker can't bless a name the evaluator can't run — the
+    # `plastic` drift bug (checker VALID, eval "unbound name").
+    from .. import vocab
+    for name in list(vocab.CONSTS) + list(vocab.BOOLS):
+        ok(f"vocab: '{name}' the checker accepts is evaluable", name in E.CONSTS, name)
+    for h in vocab.STAMP_HEADS:
+        ok(f"vocab: stamp '{h}' has evaluator _call_{h}",
+           hasattr(E.Env, f"_call_{h}"), h)
+    for h in vocab.RIGID_HEADS:
+        ok(f"vocab: rigid '{h}' has evaluator _xf_{h}",
+           hasattr(E.Env, f"_xf_{h}"), h)
+    ok("vocab: evaluator math tables ARE the lexicon's",
+       E.MATH1 is vocab.MATH1 and E.MATH2 is vocab.MATH2)
+    ok("vocab: 'plastic' now evaluates (regression)",
+       abs(E.CONSTS["plastic"] - 1.3247179572447460) < 1e-9)
+
+
 def main():
     test_parser()
     test_eval()
@@ -495,6 +514,7 @@ def main():
     test_rig_teeth()
     test_nested_instancing()
     test_imported_rig()
+    test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)
