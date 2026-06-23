@@ -1,6 +1,6 @@
 """Aitna parser — tokens -> AST (operational semantics §1, §4)."""
 from __future__ import annotations
-from typing import List, Optional
+from typing import List
 from .lexer import Tok, lex
 from . import ast as A
 
@@ -13,32 +13,13 @@ class ParseError(Exception):
 
 CLAUSE_BLOCK = {"of", "with"}
 CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
-# Common argument-label words. There is NO space-form named-arg syntax: a named
-# argument ALWAYS uses the colon form (`radius:0.3`); a bare word is a positional
-# value. This set only lets such words also be recognised as application heads
-# (e.g. used as a variable). (Was: space-form labels — removed for one uniform rule.)
-LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
-          "step", "seed", "size", "x", "y", "normal", "at", "face_out", "sides",
-          "height", "width"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate"}
 ANIM_MODES = {"loop", "pingpong", "once"}
-PRIMS = {"sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum",
-         "halfspace", "disc", "quad", "square", "ngon", "polygon", "plane", "sector",
-         "circle", "rect", "polyline", "catmull", "arc", "elbow", "point",
-         "frame", "axis", "segment"}
-# heads that take juxtaposed args / clauses
-APP_HEADS = PRIMS | LABELS | CLAUSE_BLOCK | CLAUSE_EXPR | {
-    "move", "scale", "rotx", "roty", "rotz", "rotate", "deg",
-    "radial", "grid", "linear", "map", "ring", "place", "connect", "strut",
-    "mirror", "sweep", "loft", "extrude", "thicken", "shell", "revolve", "fill",
-    "boundary", "faces", "edges", "section", "panelize", "greeble", "inset",
-    "mesh", "field", "hull", "weld", "bounds", "union", "intersect", "difference", "blend",
-    "smooth", "fuse", "on", "planar", "group", "skin", "mate", "hinge", "slide",
-    "double_sided", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
-    "bevel", "round", "offset", "cylindrical", "conical", "spherical",
-    "empty", "world", "local"}
+# (No head registry: ANY Name head may take juxtaposed args — primitives,
+#  combinators, and user fns alike. A head with no args collapses back to a bare
+#  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
 
 BINOPS_OR = {"∪", "∖", "•"}
 CMP = {"<", ">", "<=", ">=", "==", "!="}
@@ -117,22 +98,13 @@ class Parser:
                 return self.parse_shape(name, t)
             expr = self.parse_expr()
             return A.LetStmt(t.line, t.col, name=name, ann=None, expr=expr)
-        if t.kind == "KEYARG" and self.peek(1).kind != "EOF":
-            # `name = shape` lexed name as KEYARG only if 'name:' — not the case here
-            pass
         # bare top-level expression
         return A.ExprStmt(t.line, t.col, expr=self.parse_expr())
 
     def parse_import(self) -> A.Node:
         t = self.next()  # import
-        pth = self.peek()
-        if pth.kind == "IDENT" or pth.kind == "SORT":
-            # quoted strings aren't lexed specially; accept bare or treat next as path token
-            path = pth.val
-            self.next()
-        else:
-            path = pth.val
-            self.next()
+        # quoted strings aren't lexed specially; accept any next token as the path
+        path = self.next().val
         alias = ""
         if self.at_word("as"):
             self.next()
@@ -489,8 +461,9 @@ class Parser:
 
     def parse_app(self) -> A.Node:
         head = self.parse_postfix()
-        # only Names/heads can take juxtaposed args
-        if isinstance(head, A.Name) and (head.id in APP_HEADS or self._is_callish(head.id)):
+        # any Name head may take juxtaposed args; with none gathered it collapses
+        # back to the bare Name (so a plain variable reference stays a Name).
+        if isinstance(head, A.Name):
             call = A.Call(head.line, head.col, head=head.id)
             self._gather_args(call)
             node = call if (call.pos or call.named or call.blocks or call.clause_expr) else head
@@ -502,10 +475,6 @@ class Parser:
             coord = self.parse_at_coord()
             node = A.At(node.line, node.col, base=node, coord=coord)
         return node
-
-    def _is_callish(self, name: str) -> bool:
-        # any lowercase identifier may be a user fn call if followed by an arg
-        return True
 
     def _gather_args(self, call: A.Call):
         while True:
