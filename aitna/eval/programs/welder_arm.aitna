@@ -37,8 +37,8 @@ welder_arm = shape {
 
   -- A hinge housing (knuckle): a short chamfered barrel lying along +Y so it
   -- reads as the swing pin across the articulation axis.
-  fn knuckle(barrel_radius: distance): Solid =
-    cyl barrel_radius 0.14 |> rotx (pi/2) |> bevel 0.02
+  fn knuckle(radius: distance): Solid =
+    cyl radius 0.14 |> rotx (pi/2) |> bevel 0.02
 
   -- Welding tip welded to the forearm tip: nozzle + the one emissive
   -- electrode. Lives at the far end of the forearm beam.

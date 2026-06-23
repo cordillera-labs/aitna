@@ -131,6 +131,19 @@ gripper = shape {
 }
 """
 
+POS["prim_named_args"] = """
+shapes = shape {
+  -- primitives take args positionally OR by colon-name (compact vs clear), and a
+  -- variable named like a label is just a positional value (no gotcha).
+  let r: distance = 0.3
+  part a = cyl 0.3 1                              -- positional (compact)
+  part b = cyl radius:0.3 height:1 |> move (1,0,0)   -- colon-named (clear)
+  part c = cyl r 1 |> move (2,0,0)               -- variable `r`, positional
+  part d = cone r_base:0.5 r_top:0.2 height:1.2 |> move (3,0,0)
+  part e = box min:(-0.1,-0.1,0) max:(0.1,0.1,0.4) |> move (4,0,0)
+}
+"""
+
 POS["thick_sign"] = """
 sign = shape {
   part post  = cyl 0.05 1.4
@@ -446,16 +459,21 @@ thing = shape {
 }
 """)
 
-NEG["E-ARG label word eaten as named arg (drops dimension)"] = ("E-ARG", """
-thing = shape {
-  fn knuckle(radius: distance): Solid = cyl radius 0.14
-  part p = knuckle(0.3)
-}
-""")
-
 NEG["E-ARG primitive wrong arity"] = ("E-ARG", """
 thing = shape {
   part p = cyl 0.3
+}
+""")
+
+NEG["E-ARG unknown named arg on primitive"] = ("E-ARG", """
+thing = shape {
+  part p = cyl radius:0.3 bogus:1
+}
+""")
+
+NEG["E-ARG primitive slot filled twice"] = ("E-ARG", """
+thing = shape {
+  part p = cyl 0.3 radius:0.4
 }
 """)
 

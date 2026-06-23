@@ -44,16 +44,16 @@ Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
 ```
-Argument order is fixed and positional for the first 1–2 args shown above
-(`cyl radius height`, `cone r_base height`, `box min max`); name anything beyond
-that. `cube`/`prism`/`cone`/`cyl`/`box` are full `Solid{Field,Faces,Edges}`;
-`sphere`/`superfrustum` are `Solid{Field}` only (no faces/edges to select).
-**Reserved-label gotcha:** a bare word from the named-arg label set —
-`count radius height width size sides rows cols gap depth offset step at normal …`
-— right after a primitive is parsed as a NAMED arg, not a positional value. So
-`cyl radius 0.14` (with a *variable* named `radius`) becomes `cyl(radius:0.14)` and
-drops `height` (E-ARG). Don't name a positional you pass to a primitive after one
-of those words; wrap it — `cyl (radius) 0.14` — or rename the variable.
+Argument order is fixed and positional (`cyl radius height`, `cone r_base height`,
+`box min max`). `cube`/`prism`/`cone`/`cyl`/`box` are full
+`Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
+faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
+take **colon-named** args for clarity — `cyl radius:0.3 height:1`,
+`cone r_base:0.5 r_top:0.2 height:1.2`, `box min:(…) max:(…)` — equivalent to the
+positional form (E-ARG on an unknown name, a doubly-filled slot, or wrong count).
+A bare word after a primitive is always a POSITIONAL value, so `cyl r 1` passes the
+variable `r` — only the colon makes a named arg. (Combinators like `ring count 6
+radius 2` use the space-form label; primitives need the colon.)
 
 ### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
 

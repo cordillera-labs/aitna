@@ -34,12 +34,17 @@ _GEOM_PRIM_HEADS = {
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
-# Core solid primitives are POSITIONAL-ONLY with a fixed arity (min, max positional
-# args).  They never take named args — a reserved LABEL word right after one (e.g.
-# `cyl radius 0.14`) is silently read as a named arg by the juxtaposition grammar,
-# dropping a positional dimension; this table lets the checker catch that (E-ARG).
+# Core solid primitives: fixed arity (min, max args) + ordered parameter names, so
+# the checker can take args POSITIONALLY (`cyl 0.3 1`) or by COLON-NAMED arg
+# (`cyl radius:0.3 height:1`) — compactness or clarity, author's choice. Bare
+# space-form labels are NOT named here (the parser keeps them positional), so the
+# reserved-label gotcha can't fire; named args must use the colon form.
 _PRIM_ARITY = {"cube": (1, 1), "box": (2, 2), "cyl": (2, 2), "cone": (2, 3),
                "prism": (3, 3), "sphere": (1, 1)}
+_PRIM_PARAMS = {"cube": ["size"], "box": ["min", "max"],
+                "cyl": ["radius", "height"],
+                "cone": ["r_base", "r_top", "height"],   # r_top optional (2-arg form)
+                "prism": ["sides", "radius", "height"], "sphere": ["radius"]}
 _PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
              "cyl": "cyl radius height",
              "cone": "cone r_base height | cone r_base r_top height",
@@ -1562,10 +1567,12 @@ class Checker:
         if h in ("cube", "box", "cyl", "cone", "prism"):
             self._check_prim_args(e, h)
             for p in e.pos: self.infer(p)
+            self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
                 self._check_prim_args(e, h)
+                self._infer_named(e)
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD)
         if h == "halfspace":
@@ -1997,26 +2004,36 @@ class Checker:
         return ANY
 
     def _check_prim_args(self, e: A.Call, h: str):
-        """E-ARG — a core solid primitive is positional-only with a fixed arity.
-        Catches the reserved-label gotcha: in `cyl radius 0.14` the juxtaposition
-        grammar reads `radius` (a reserved LABEL word) as a NAMED arg, not a
-        positional value, so `height` silently goes missing (then realize would
-        IndexError). Also catches a plain wrong positional count."""
+        """E-ARG — a core solid primitive takes its args positionally OR by
+        colon-named arg, but: every named arg must be a real parameter, no slot
+        may be filled twice, and the total count must match the signature."""
         lo, hi = _PRIM_ARITY[h]
-        bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))
-        if bad:
+        params = _PRIM_PARAMS[h]
+        named = set(e.named)
+        clauses = sorted(set(e.clause_expr) | set(e.blocks))
+        if clauses:
+            self.err("E-ARG", f"'{h}' ({_PRIM_SIG[h]}) takes no clauses "
+                     f"(got {clauses[0]}).", e)
+            return
+        unknown = sorted(named - set(params))
+        if unknown:
             self.err("E-ARG",
-                     f"'{h}' is positional ({_PRIM_SIG[h]}) — it takes no named "
-                     f"args, but got '{bad[0]}:'. A reserved label word "
-                     f"(count/radius/height/width/sides/size/…) right after a "
-                     f"primitive is parsed as a NAMED argument, not a value, so a "
-                     f"positional slot is dropped. Wrap the variable in parens "
-                     f"(`{h} ({bad[0]}) …`) or rename it.", e)
-        elif not (lo <= len(e.pos) <= hi):
+                     f"'{h}' has no argument '{unknown[0]}' ({_PRIM_SIG[h]}; named "
+                     f"args: {', '.join(params)}).", e)
+            return
+        # a positional fills params[0..len(pos)-1]; a named arg for one of those
+        # double-fills that slot.
+        dup = sorted(n for i, n in enumerate(params) if i < len(e.pos) and n in named)
+        if dup:
+            self.err("E-ARG",
+                     f"'{h}': '{dup[0]}' is given both positionally and by name "
+                     f"({_PRIM_SIG[h]}).", e)
+            return
+        total = len(e.pos) + len(named)
+        if not (lo <= total <= hi):
             want = f"{lo}" if lo == hi else f"{lo}–{hi}"
             self.err("E-ARG",
-                     f"'{h}' needs {want} positional arg(s) ({_PRIM_SIG[h]}); "
-                     f"got {len(e.pos)}.", e)
+                     f"'{h}' needs {want} arg(s) ({_PRIM_SIG[h]}); got {total}.", e)
 
     def _no_named(self, e: A.Call, head: str, hint: str):
         bad = sorted(set(e.named) | set(e.clause_expr) | set(e.blocks))

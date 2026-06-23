@@ -253,8 +253,19 @@ class Env:
         return (float(val), float(val), float(val))
 
     # =================== primitives ===================
+    def _parg(self, n: A.Call, i: int, name: str, default=None):
+        """A primitive argument by position OR colon-name (`cyl 0.3 1` or
+        `cyl radius:0.3 height:1`). Positional wins for its slot."""
+        if i < len(n.pos):
+            return self.eval(n.pos[i])
+        if name in n.named:
+            return self.eval(n.named[name])
+        if default is not None:
+            return default
+        raise EvalError(f"'{n.head}' missing argument '{name}'")
+
     def _call_cube(self, n: A.Call):
-        a = self.eval(n.pos[0])
+        a = self.eval(n.pos[0]) if n.pos else self.eval(n.named["size"])
         if isinstance(a, tuple):
             dx, dy, dz = self._v3(a)
         else:
@@ -263,8 +274,8 @@ class Env:
                               "max": (dx / 2, dy / 2, dz / 2)})
 
     def _call_box(self, n: A.Call):
-        lo = self._v3(self.eval(n.pos[0]))
-        hi = self._v3(self.eval(n.pos[1]))
+        lo = self._v3(self._parg(n, 0, "min"))
+        hi = self._v3(self._parg(n, 1, "max"))
         return G.Prim("box", {"min": lo, "max": hi})
 
     def _call_square(self, n: A.Call):
@@ -272,17 +283,20 @@ class Env:
         return G.Prim("quad", {"w": s, "h": s})
 
     def _call_cyl(self, n: A.Call):
-        r, h = float(self.eval(n.pos[0])), float(self.eval(n.pos[1]))
+        r = float(self._parg(n, 0, "radius"))
+        h = float(self._parg(n, 1, "height"))
         return G.Prim("cyl", {"r": r, "h": h})
 
     def _call_cone(self, n: A.Call):
-        if len(n.pos) == 2:                       # cone radius height (pointed)
-            r0 = float(self.eval(n.pos[0]))
-            h = float(self.eval(n.pos[1]))
+        # 2-arg = pointed (r_base, height); 3-arg = frustum (r_base, r_top, height).
+        # `r_top` may be omitted positionally OR by name → defaults to 0 (pointed).
+        if len(n.pos) + len(n.named) == 2 and "r_top" not in n.named:
+            r0 = float(self._parg(n, 0, "r_base"))
+            h = float(self._parg(n, 1, "height"))
             return G.Prim("cone", {"r0": r0, "r1": 0.0, "h": h})
-        r0 = float(self.eval(n.pos[0]))           # cone r_base r_top height
-        r1 = float(self.eval(n.pos[1]))
-        h = float(self.eval(n.pos[2]))
+        r0 = float(self._parg(n, 0, "r_base"))
+        r1 = float(self._parg(n, 1, "r_top"))
+        h = float(self._parg(n, 2, "height"))
         return G.Prim("cone", {"r0": r0, "r1": r1, "h": h})
 
     def _call_double_sided(self, n: A.Call):
@@ -293,12 +307,12 @@ class Env:
         return subj
 
     def _call_sphere(self, n: A.Call):
-        return G.Prim("sphere", {"r": float(self.eval(n.pos[0]))})
+        return G.Prim("sphere", {"r": float(self._parg(n, 0, "radius"))})
 
     def _call_prism(self, n: A.Call):
-        sides = int(round(self.eval(n.pos[0])))
-        r = float(self.eval(n.pos[1]))
-        h = float(self.eval(n.pos[2]))
+        sides = int(round(self._parg(n, 0, "sides")))
+        r = float(self._parg(n, 1, "radius"))
+        h = float(self._parg(n, 2, "height"))
         return G.Prim("prism", {"sides": sides, "r": r, "h": h})
 
     def _call_disc(self, n: A.Call):
