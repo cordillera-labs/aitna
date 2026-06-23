@@ -22,7 +22,7 @@ deco_relay_pylon = shape {
 
   -- The stepped base: a setback ziggurat assembled from the tier function.
   -- map over a count gives a uniform group of stacked, narrowing blocks.
-  part base = map count tiers with { level: index -> tier(level) }
+  part base = map count:tiers with { level: index -> tier(level) }
 
   -- Shaft above the base: a slender tapered frustum (deco streamlining).
   let base_top: length = tier_height * tiers          -- z where the base ends
@@ -39,7 +39,7 @@ deco_relay_pylon = shape {
 
   -- Radial array of flutes around the shaft. The ring frames face outward,
   -- so each slab is auto-turned to stand radially — no per-copy rotation.
-  let flute_ring: FrameSet = ring count fins radius (shaft_half * 0.8) at:(0, 0, base_top)
+  let flute_ring: FrameSet = ring count:fins radius:(shaft_half * 0.8) at:(0, 0, base_top)
   part flutes = place flute_ring of { flute }
 
   -- Crowning finial: a stepped collar + a tapered spire + a slender antenna mast.

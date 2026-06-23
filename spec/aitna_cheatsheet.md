@@ -42,7 +42,7 @@ Path(1)       circle radius · rect w h · catmull [p,q,r] · elbow from:a via:c
               arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
               segment a b   (a straight 2-point edge — the 1-D handle `axis (segment a b)` wants)
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
-FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
+FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empty Solid
 ```
 Argument order is fixed and positional (`cyl radius height`, `cone r_base height`,
 `box min max`). `cube`/`prism`/`cone`/`cyl`/`box` are full
@@ -52,9 +52,11 @@ take **colon-named** args for clarity, in any order — `cyl radius:0.3 height:1
 `cone r_base:0.5 height:1.2 r_top:0.2` (taper optional), `box min:(…) max:(…)` —
 equivalent to the positional form (E-ARG on an unknown name, a doubly-filled slot,
 or wrong count).
-A bare word after a primitive is always a POSITIONAL value, so `cyl r 1` passes the
-variable `r` — only the colon makes a named arg. (Combinators like `ring count 6
-radius 2` use the space-form label; primitives need the colon.)
+ONE uniform rule across the whole language: **a named argument always uses a colon
+(`name:value`); a bare word is a positional value.** This holds for primitives AND
+combinators — `cyl r 1` passes the variable `r` positionally; `ring count:6 radius:2`
+and `ring 6 2` are equivalent. (There is no space-form `name value` named-arg
+syntax.) `of`/`with` introduce element blocks.
 
 ### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
 
@@ -147,14 +149,14 @@ solid — from `edges`/`∂`/`∩` of a solid or its faces; facet `Incident`). A
 ### Combinators
 
 ```
-radial    radial count 6 radius 2 of { bolt }
-grid      grid x 4 y 3 step (2,2,0) of { tile }
-linear    linear count 8 offset (1,0,0) of { rung }
-ring      ring count 6 radius 2 at:(0,0,1)              → FrameSet
+radial    radial count:6 radius:2 of { bolt }
+grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
+linear    linear count:8 offset:(1,0,0) of { rung }
+ring      ring count:6 radius:2 at:(0,0,1)              → FrameSet  (or positional: ring 6 2)
 place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
-detail    panelize on face rows 3 cols 3 gap 0.08  ·  greeble on face count 9  ·  inset on face size (.7,.4)
+detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 
@@ -176,13 +178,13 @@ g @ center               group centroid → Frame (animation pivot; also solid @
 ```
 
 Placement semantics (so positions are predictable):
-- `ring count n radius r at:(cx,cy,cz)` puts the n frame **origins** on a circle
+- `ring count:n radius:r at:(cx,cy,cz)` puts the n frame **origins** on a circle
   of radius `r` centred at `(cx,cy,cz)`. `place fs of { e }` stamps `e` so **e's
   own local origin lands on each frame origin** — so model the element around its
   own `(0,0,0)` and let `at:`/`radius` do the placing (don't also `move` it).
   A `Frame` is a full **pose**: `place` also applies each frame's **orientation**,
   so a ring frame *turns the element to face outward* — don't pre-rotate it. (This
-  is also how you make a pure rotational fan: `place (ring n radius 0) of { e }`
+  is also how you make a pure rotational fan: `place (ring count:n radius:0) of { e }`
   stamps n copies at the origin, each rotated by `k·tau/n` — slots, blades, spokes.)
 - `connect ringA ringB with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
@@ -269,7 +271,7 @@ chains  `on <joint>` nests one joint INSIDE another's motion (the child rides th
         the linkage explicit with `on` (robust to an optimizer mutating a `move`).
 joints-in-a-group (instancing a jointed sub-shape — DOF-sharing follows uniformity):
   1 uniform   place (ring 8 …) of { leg }                    all share leg's ONE DOF (auto, instanced)
-  2 per-inst  map count 8 with { i -> leg(lift: drive + i*…) }  one driver, derived per-instance (gait)
+  2 per-inst  map count:8 with { i -> leg(lift: drive + i*…) }  one driver, derived per-instance (gait)
   3 explicit  separate parts/joints, each its own param       fully independent (n DOF)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
@@ -374,7 +376,7 @@ coolant_stack = shape {
   param tank_r: distance in 0.3..0.6 = 0.42
 
   let tank: Solid    = cyl tank_r 1.1 |> bevel 0.03
-  let ring_t: FrameSet = ring count tanks radius 0.9 at:(0, 0, 0.55)
+  let ring_t: FrameSet = ring count:tanks radius:0.9 at:(0, 0, 0.55)
 
   part base = cube (2.2, 2.2, 0.2) |> bevel 0.04
   part bank = place ring_t of { tank }
@@ -444,5 +446,5 @@ Scalar functions (all return a number, usable in any coordinate/size expression)
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2 dy dx`
 recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`
-converts). For a radial array of N copies, prefer `place (ring n radius 0) of { e }`
+converts). For a radial array of N copies, prefer `place (ring count:n radius:0) of { e }`
 (each copy auto-rotated `k·tau/n`) over emitting per-copy trig.

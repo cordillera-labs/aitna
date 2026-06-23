@@ -13,7 +13,7 @@ coolant_cluster = shape {
   let tank: Solid = tank_body ∪ tank_dome
 
   -- ring of frames for tank placement, centered so tanks sit on the base plate
-  let tank_ring: FrameSet = ring count tank_count radius ring_radius at:(0, 0, 0.42)
+  let tank_ring: FrameSet = ring count:tank_count radius:ring_radius at:(0, 0, 0.42)
 
   -- central manifold column: chunky beveled cylinder connecting all tanks
   let manifold_height: distance = 0.90

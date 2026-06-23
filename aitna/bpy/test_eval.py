@@ -89,18 +89,18 @@ def test_eval():
     cn = E.eval_shape(_shape("t = shape { part p = cone r_top:0.1 height:0.5 r_base:0.3 }"), {})[0][1]
     ok("eval: cone named any order", cn.params == c3.params)
 
-    # radial/ring count (label form) ⇒ a Group of N
+    # radial/ring args by COLON name ⇒ a Group of N
     grp = E.eval_shape(_shape(
-        "t = shape { part p = radial count 3 radius 1 of { cube 0.2 } }"), {})[0][1]
-    ok("eval: radial count 3 ⇒ 3 items",
+        "t = shape { part p = radial count:3 radius:1 of { cube 0.2 } }"), {})[0][1]
+    ok("eval: radial count:3 ⇒ 3 items",
        isinstance(grp, G.Group) and len(grp.items) == 3,
        f"{type(grp).__name__} n={len(getattr(grp,'items',[]))}")
 
-    # ring count given POSITIONALLY (place (ring n radius 0)) also works
+    # combinator args also work POSITIONALLY (ring count radius) — `ring 4 0`
     fan = E.eval_shape(_shape(
         "t = shape { let n: count = 4\n"
-        " part p = place (ring n radius 0) of { cube 0.1 } }"), {})[0][1]
-    ok("eval: ring positional count", isinstance(fan, G.Group) and len(fan.items) == 4)
+        " part p = place (ring n 0) of { cube 0.1 } }"), {})[0][1]
+    ok("eval: ring positional count+radius", isinstance(fan, G.Group) and len(fan.items) == 4)
 
     # a param override flows into geometry
     ov = E.eval_shape(_shape(

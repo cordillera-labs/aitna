@@ -63,8 +63,8 @@ octopod_strider = shape {
   -- ---- radial assembly: two interleaved tetrapod groups ------------------
   -- Ring frames face outward, so a leg modelled around its own +Y reaches
   -- radially; let the ring pose place + orient it (no pre-rotate).
-  let ring_a: FrameSet = ring count 4 radius 0.38 at:(0, 0, 0.0)
-  let ring_b: FrameSet = ring count 4 radius 0.38 at:(0, 0, 0.0) |> rotz (tau/8)
+  let ring_a: FrameSet = ring count:4 radius:0.38 at:(0, 0, 0.0)
+  let ring_b: FrameSet = ring count:4 radius:0.38 at:(0, 0, 0.0) |> rotz (tau/8)
 
   -- Group A — driven by the bare phase.
   part legs_a = place ring_a of { leg(phase) }

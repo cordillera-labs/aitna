@@ -42,7 +42,7 @@ vent_tile = shape {
   -- slat_count slats evenly spaced across grille_depth; step in Y.
   let slat_step: Distance = grille_depth / (slat_count + 1)
 
-  part slats = linear count slat_count offset (0, slat_step, 0) of {
+  part slats = linear count:slat_count offset:(0, slat_step, 0) of {
     slat |> move (0, -(grille_depth / 2), 0)
   }
 

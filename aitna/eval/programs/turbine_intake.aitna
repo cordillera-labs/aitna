@@ -31,7 +31,7 @@ turbine_intake = shape {
 
   -- ---- Rotor = hub + blades, modelled around its own origin on the axis ----
   let hub: Solid = sphere 0.14 |> scale (1, 1, 1.4)        -- smooth nose hub
-  let blades: Group = place (ring blade_count radius 0) of { blade() }
+  let blades: Group = place (ring count:blade_count radius:0) of { blade() }
 
   part lip   = duct
   part rotor = group [hub, blades]

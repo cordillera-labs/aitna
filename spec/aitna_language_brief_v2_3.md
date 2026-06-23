@@ -54,7 +54,7 @@ early.
 
 - **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
   Uniform `place`/`radial`/`ring` ⇒ **one shared DOF** (automatic, instanced);
-  `map count n with { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
+  `map count:n with { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
   off one driver (a phased octopod gait); explicit parts ⇒ **independent** DOF.
   Cross-shape references now resolve; a sub-shape's drivable params/DOF can be bound
   by name at the instancing site (unknown name = error). New `I-UNIFORM` improvement
@@ -448,7 +448,7 @@ state.** Beyond that, three provenances behave differently:
   its parameters; these are search DOF.
 - **Constructed** — a combinator/operator over inputs (`radial`, `ring`,
   `connect`, `sweep`, `loft`, transforms, booleans) — *builds new* geometry and
-  exposes **its own typed params** as DOF. `radial count n radius r` adds `{n, r}`;
+  exposes **its own typed params** as DOF. `radial count:n radius:r` adds `{n, r}`;
   combinators are *not* zero-DOF. What they guarantee instead is **structure by
   construction**: the internal multiplicity can't drift — `radial`'s `n` copies
   share `{n, r}` so they stay a symmetric set; `connect`'s struts are derived from
@@ -754,7 +754,7 @@ plane / winding. Orientation and one-vs-two-sidedness are covered in §9.5. Note
 Curves used as sweep profiles and loft rails:
 
 ```aitna
-circle radius                 -- closed ring (sweep profile)
+circle radius:-- closed ring (sweep profile)
 rect w h
 polyline [p0, p1, …]
 catmull [p0, p1, …]   arc center radius a0 a1   elbow a c b fillet:r
@@ -789,7 +789,7 @@ core. Only the leaf-touching ones (`loft`, detail generators) carry constraints.
 **A per-element shape op maps over a `Group{Uniform}`.** Because every element of a
 uniform array is the same form, `bevel`/`round`/`offset`/`extrude`/`thicken`/
 `shell`/`revolve`/`double_sided` distribute element-wise and yield a
-`Group{Uniform}` of the result — `radial count 6 of { cube 1 } |> bevel 0.02`
+`Group{Uniform}` of the result — `radial count:6 of { cube 1 } |> bevel 0.02`
 bevels each cube. Transforms (`move`/`rot*`/`scale`) are *container* ops instead —
 they move/turn the whole assembly, not each element in place. A **heterogeneous**
 `group [a, b]` does *not* auto-distribute (the element type is unknown, so the op
@@ -814,11 +814,11 @@ directly is an error pointing you at `weld`. **`weld`** is the `∪`-fold (merge
 ### 9.1 Arrays
 
 ```aitna
-radial count 12 radius 2 of { sphere 0.5 }          -- spacing DERIVED from count
-radial count 6 radius 2 start (pi/6) of { … }        -- `start` = phase offset (optional)
-grid x 4 y 3 step (2, 2, 0) of { cube 0.5 }
-linear count 8 offset (1, 0, 0) of { cyl 0.2 1 }
-map count 8 with { i -> sphere (0.2 + i*0.05) |> move (i, 0, 0) }
+radial count:12 radius:2 of { sphere 0.5 }          -- spacing DERIVED from count
+radial count:6 radius:2 start:(pi/6) of { … }        -- `start` = phase offset (optional)
+grid x:4 y:3 step:(2, 2, 0) of { cube 0.5 }
+linear count:8 offset:(1, 0, 0) of { cyl 0.2 1 }
+map count:8 with { i -> sphere (0.2 + i*0.05) |> move (i, 0, 0) }
 ```
 
 ### 9.2 Pose algebra (frames first-class)
@@ -827,7 +827,7 @@ A `Frame` is a geometry-free pose; it unifies with anchors (§10). `ring` emits
 poses; `place` instances an element at each; `connect` bridges two pose sets.
 
 ```
-ring    count radius (opts: at, normal, start, face_out) -> FrameSet
+ring    count radius (opts: at, normal, start, face_out) -> FrameSet   -- args positional or colon-named
 place   : FrameSet -> (Frame -> a) -> Group a
 connect : FrameSet -> FrameSet -> (Frame -> Frame -> a) -> Group a
 strut   : profile -> (Frame -> Frame -> Solid)        -- aimed bar element
@@ -839,12 +839,12 @@ continuous skin); a half-step index offset on one ring makes it lattice bracing.
 
 ```aitna
 -- splayed gantry legs: a frustum truss between two rings
-part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
-                    (ring count 4 radius 1.70 at (0, 0, -1.0) start (pi/4))
+part legs = connect (ring count:4 radius:1.25 at:(0, 0, 0.35) start:(pi/4))
+                    (ring count:4 radius:1.70 at:(0, 0, -1.0) start:(pi/4))
                     with strut box 0.16
 
 -- bolts around a wheel's X axle: an off-axis ring, no manual reorientation
-part bolts = place (ring count 5 radius 0.1 at (0.16, 0, 0.34) normal (1, 0, 0))
+part bolts = place (ring count:5 radius:0.1 at:(0.16, 0, 0.34) normal:(1, 0, 0))
                    of { cyl 0.03 0.06 }
 ```
 
@@ -865,7 +865,7 @@ coordinate-locality rule (§4), `Frame`-as-pose (§9.2), and transform stacking 
 - **`radial`/`linear`/`grid`** start at the closure origin and extend by
   `offset`/`step` (they are **not** auto-centred); an inner `move` positions
   *within* the element and the per-instance `offset·i`/`step` is added on top —
-  `linear count 8 offset (1,0,0) of { rung |> move (0,0,h) }` is `rung` lifted by
+  `linear count:8 offset:(1,0,0) of { rung |> move (0,0,h) }` is `rung` lifted by
   `h` and then strung along x. Centre with a final `|> move`.
 - **`connect ringA ringB`** pairs frames **index-matched** (`i`↔`i`); give both
   rings the same `count`/`start`.
@@ -1115,9 +1115,9 @@ disambiguation, which is exactly the naming benefit, made non-optional.
 #### Surface detail
 
 ```aitna
-panelize on deck rows 3 cols 3 gap 0.08 depth 0.04
-greeble on tower_face count 11 seed 3 size 0.05..0.14
-inset on panel size (0.7, 0.4) depth 0.08 sunk:true
+panelize on deck rows:3 cols:3 gap:0.08 depth:0.04
+greeble on tower_face count:11 seed:3 size:0.05..0.14
+inset on panel size:(0.7, 0.4) depth:0.08 sunk:true
 ```
 
 These target a `Surface{Planar}` (a face or a standalone planar surface) and lay
@@ -1385,17 +1385,17 @@ tiers, picked by which construct you use:
    (`InstancedMesh`). For a radially-symmetric octopod that clamps/breathes in
    sync:
    ```aitna
-   part legs = place (ring count 8 radius 0.7 at:(0, 0, 0.15)) of { leg }  -- 8 legs, ONE lift
+   part legs = place (ring count:8 radius:0.7 at:(0, 0, 0.15)) of { leg }  -- 8 legs, ONE lift
    ```
 
 2. **`map` + index → per-instance derived DOF (one driver).** To make instances
-   move *differently* you leave Uniform: `map count n with { i -> … }` and **drive
+   move *differently* you leave Uniform: `map count:n with { i -> … }` and **drive
    the instance's DOF from a driver `param` and the index `i`** (coupled DOF,
    indexed). Still one search/rig knob; the per-instance spread is a *derivation*,
    not n free variables — a phased walking gait:
    ```aitna
    param gait_phase: angle in 0.0..tau = 0
-   part legs = map count 8 with { i -> leg(lift: gait_phase + i * (tau / 8)) }
+   part legs = map count:8 with { i -> leg(lift: gait_phase + i * (tau / 8)) }
    ```
    (Instancing a sub-shape may **bind its drivable params/DOF by name** —
    `leg(lift: …)` — the per-instance form. Binding a name that isn't one of the
@@ -1414,7 +1414,7 @@ The **distribution** analog of `ring` runs over a curve — sample frames along 
 rail):
 
 ```aitna
-place (along weld_seam count 12) of { rivet }
+place (along weld_seam count:12) of { rivet }
 ```
 
 Boundary: the joint and its DOF `param` are **in the language** (structure +
@@ -1548,7 +1548,7 @@ lamp = shape {
 
   part base  = cyl 0.3 0.1
   let  arm   = cyl 0.04 arm_length |> rotx arm_angle   -- template for radial; not itself emitted
-  part arms  = radial count arm_count radius 0.2 of { arm }
+  part arms  = radial count:arm_count radius:0.2 of { arm }
   part shade = cone 0.25 0.4
 
   anchor bulb  = point (0, 0, arm_length)
@@ -1563,8 +1563,8 @@ lamp = shape {
 ```aitna
 rig_legs = shape {
   param feet_radius: distance in 1.4..2.0 = 1.7
-  part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
-                      (ring count 4 radius feet_radius at (0, 0, -1.0) start (pi/4))
+  part legs = connect (ring count:4 radius:1.25 at:(0, 0, 0.35) start:(pi/4))
+                      (ring count:4 radius:feet_radius at:(0, 0, -1.0) start:(pi/4))
                       with strut box 0.16
 }
 ```
@@ -1618,11 +1618,11 @@ asteroid_rig = shape {
     elbow from:f.origin via:(f.origin.x, f.origin.y, manifold_z) to:(0, 0.42, manifold_z) fillet:0.1
 
   let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
-  let ring_t: FrameSet = ring count tanks radius 1.05 at:(0, 0, 1.13)
+  let ring_t: FrameSet = ring count:tanks radius:1.05 at:(0, 0, 1.13)
 
   part deck = cube (3, 3, 0.32) |> bevel 0.05 |> move (0, 0, 0.5)
-  part legs = connect (ring count 4 radius 1.25  at:(0, 0, 0.35))
-                      (ring count 4 radius feet_radius at:(0, 0, -1.0)) with strut box 0.16
+  part legs = connect (ring count:4 radius:1.25  at:(0, 0, 0.35))
+                      (ring count:4 radius:feet_radius at:(0, 0, -1.0)) with strut box 0.16
   part tank_bank = place ring_t of { tank }
   part pipes     = place ring_t with { f: Frame ->
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
@@ -1677,7 +1677,7 @@ Surface(2)    disc 0.5 · quad 2 1 · ngon 6 0.4 · polygon [a,b,c] · annulus 0
 Path(1)       circle 0.5 · rect 2 1 · catmull [p,q,r] · elbow from:a via:c to:b
               · arc (0,0,0) 0.5 0.0 (tau/3)
 Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
-FrameSet      ring count 6 radius 2          Group   group [a,b]      ∅   empty Solid
+FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empty Solid
 ```
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
@@ -1724,14 +1724,14 @@ faces     faces plate → [Surface]    edges plate → [Path]    section solid p
 ### Combinators
 
 ```
-radial    radial count 6 radius 2 of { bolt }
-grid      grid x 4 y 3 step (2,2,0) of { tile }
-linear    linear count 8 offset (1,0,0) of { rung }
-ring      ring count 6 radius 2 at:(0,0,1)              → FrameSet
+radial    radial count:6 radius:2 of { bolt }
+grid      grid x:4 y:3 step:(2,2,0) of { tile }
+linear    linear count:8 offset:(1,0,0) of { rung }
+ring      ring count:6 radius:2 at:(0,0,1)              → FrameSet
 place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
-detail    panelize on face rows 3 cols 3 gap 0.08  ·  greeble on face count 9  ·  inset on face size (.7,.4)
+detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
 ```

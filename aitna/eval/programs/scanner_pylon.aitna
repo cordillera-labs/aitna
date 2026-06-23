@@ -26,7 +26,7 @@ scanner_pylon = shape {
   -- vane_count copies, each auto-rotated k*tau/n. These are the neon sweep
   -- blades (emissive = gameplay: this beacon is "scanning").
   let vane: Solid = box (head_radius, -0.012, -0.05) (head_radius + 0.10, 0.012, 0.05)
-  let vanes: Group = place (ring vane_count radius 0) of { vane }
+  let vanes: Group = place (ring count:vane_count radius:0) of { vane }
 
   -- Drum body the vanes ride on, plus a small cap lens on top.
   let drum: Solid = cyl head_radius 0.14 |> bevel 0.02

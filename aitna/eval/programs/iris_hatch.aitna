@@ -35,11 +35,11 @@ iris_hatch = shape {
     result leaf |> rotz turn
   }
 
-  -- The fan: place (ring n radius 0) stamps n copies at the centre, each
+  -- The fan: place (ring count:n radius:0) stamps n copies at the centre, each
   -- auto-rotated by k·tau/n, so they overlap like camera blades. The blade's
   -- aperture swing is already inside `blade(blade_turn)`, shared by every copy.
   let leaf_open: Solid    = blade(blade_turn)
-  let fan:       FrameSet  = ring count blades radius 0 at:(0, 0, 0)
+  let fan:       FrameSet  = ring count:blades radius:0 at:(0, 0, 0)
 
   part blade_ring = place fan of { leaf_open }
 

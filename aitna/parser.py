@@ -13,16 +13,13 @@ class ParseError(Exception):
 
 CLAUSE_BLOCK = {"of", "with"}
 CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
-# space-form named-argument labels (also accepted in `name:` colon form)
+# Common argument-label words. There is NO space-form named-arg syntax: a named
+# argument ALWAYS uses the colon form (`radius:0.3`); a bare word is a positional
+# value. This set only lets such words also be recognised as application heads
+# (e.g. used as a variable). (Was: space-form labels — removed for one uniform rule.)
 LABELS = {"count", "radius", "start", "rows", "cols", "gap", "depth", "offset",
           "step", "seed", "size", "x", "y", "normal", "at", "face_out", "sides",
           "height", "width"}
-# Positional primitives: a bare label word after one is a POSITIONAL value, not a
-# space-form named arg — so `cyl radius 0.14` (a variable `radius`) is two
-# positional args, never `cyl(radius:0.14)`. Named args on these need the explicit
-# colon form (`cyl radius:0.3 height:1`), which is unambiguous. Combinators keep
-# space-form labels (they have no positional args to confuse them with).
-POSITIONAL_PRIMS = {"cube", "box", "cyl", "cone", "prism", "sphere"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate"}
@@ -535,13 +532,8 @@ class Parser:
                 self.next()
                 call.named[t.val] = self.parse_postfix_or_block()
                 continue
-            # space-form label — but NOT for a positional primitive, where a bare
-            # label word is a positional value (named args there need a colon).
-            if (t.kind == "IDENT" and t.val in LABELS
-                    and call.head not in POSITIONAL_PRIMS):
-                self.next()
-                call.named[t.val] = self.parse_postfix()
-                continue
+            # (No space-form named args: a named argument is always `name:value`,
+            #  handled by the KEYARG branch above; a bare word is positional.)
             # parenthesised argument list:  f(a, b, k:v)  or  cube (a,b,c) vector
             if t.kind == "SYM" and t.val == "(":
                 pos, named = self.parse_call_parens()

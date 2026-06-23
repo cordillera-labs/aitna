@@ -597,15 +597,17 @@ class Env:
             return int(round(self.eval(n.pos[0])))
         raise EvalError(f"'{n.head}' needs a count")
 
+    # Combinator core args are positional OR colon-named (`ring 6 2` ≡
+    # `ring count:6 radius:2`); options like `at`/`face_out` stay colon-only.
     def _call_linear(self, n: A.Call):
-        count = self._count(n)
-        offset = self._v3(self.named(n, "offset", (0, 0, 0)))
+        count = int(round(self._parg(n, 0, "count")))
+        offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
         fs = self._frames_linear(count, offset)
         return self._stamp(fs, self._closure_arg(n))
 
     def _call_ring(self, n: A.Call):
-        count = self._count(n)
-        radius = float(self.named(n, "radius", 0.0))
+        count = int(round(self._parg(n, 0, "count")))
+        radius = float(self._parg(n, 1, "radius", 0.0))
         at = self._v3(self.named(n, "at", (0, 0, 0)))
         fs = self._frames_ring(count, radius, at)
         if "of" in n.blocks or "with" in n.blocks:
@@ -613,22 +615,22 @@ class Env:
         return fs  # bare ring → a FrameSet (for `place (ring ...)`)
 
     def _call_radial(self, n: A.Call):
-        count = self._count(n)
-        radius = float(self.named(n, "radius", 0.0))
+        count = int(round(self._parg(n, 0, "count")))
+        radius = float(self._parg(n, 1, "radius", 0.0))
         at = self._v3(self.named(n, "at", (0, 0, 0)))
         fs = self._frames_ring(count, radius, at)
         return self._stamp(fs, self._closure_arg(n))
 
     def _call_grid(self, n: A.Call):
-        rows = int(round(self.named(n, "rows", 1)))
-        cols = int(round(self.named(n, "cols", 1)))
-        gap = self.named(n, "gap", 1.0)
+        rows = int(round(self._parg(n, 0, "rows", 1)))
+        cols = int(round(self._parg(n, 1, "cols", 1)))
+        gap = self._parg(n, 2, "gap", 1.0)
         gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
         fs = self._frames_grid(rows, cols, gap)
         return self._stamp(fs, self._closure_arg(n))
 
     def _call_map(self, n: A.Call):
-        count = self._count(n)
+        count = int(round(self._parg(n, 0, "count")))
         fs = G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         return self._stamp(fs, self._closure_arg(n))
 

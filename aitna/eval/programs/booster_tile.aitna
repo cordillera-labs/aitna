@@ -42,7 +42,7 @@ booster_tile = shape {
   -- linear starts at closure origin; 3 chevrons spaced 0.22 apart, row total = 0.44
   -- pre-shift body by -0.22 so centring move of +0.22 lands row at Y=0
   let chevron_spacing: Distance = 0.22
-  part chevrons = linear count 3 offset (0.0, chevron_spacing, 0.0) of {
+  part chevrons = linear count:3 offset:(0.0, chevron_spacing, 0.0) of {
     single_chevron |> move (0.0, -chevron_spacing, chevron_z)
   }
 

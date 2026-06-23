@@ -19,7 +19,7 @@ lamp = shape {
 
   part base  = cyl 0.3 0.1
   let  arm   = cyl 0.04 arm_length |> rotx arm_angle
-  part arms  = radial count arm_count radius 0.2 of { arm }
+  part arms  = radial count:arm_count radius:0.2 of { arm }
   part shade = cone 0.25 0.4
 
   anchor bulb  = point (0, 0, arm_length)
@@ -31,8 +31,8 @@ lamp = shape {
 POS["rig_legs"] = """
 rig_legs = shape {
   param feet_radius: distance in 1.4..2.0 = 1.7
-  part legs = connect (ring count 4 radius 1.25 at (0, 0, 0.35) start (pi/4))
-                      (ring count 4 radius feet_radius at (0, 0, -1.0) start (pi/4))
+  part legs = connect (ring count:4 radius:1.25 at:(0, 0, 0.35) start:(pi/4))
+                      (ring count:4 radius:feet_radius at:(0, 0, -1.0) start:(pi/4))
                       with strut box 0.16
 }
 """
@@ -71,11 +71,11 @@ asteroid_rig = shape {
     elbow from:f.origin via:(f.origin.x, f.origin.y, manifold_z) to:(0, 0.42, manifold_z) fillet:0.1
 
   let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
-  let ring_t: FrameSet = ring count tanks radius 1.05 at:(0, 0, 1.13)
+  let ring_t: FrameSet = ring count:tanks radius:1.05 at:(0, 0, 1.13)
 
   part deck = cube (3, 3, 0.32) |> bevel 0.05 |> move (0, 0, 0.5)
-  part legs = connect (ring count 4 radius 1.25  at:(0, 0, 0.35))
-                      (ring count 4 radius feet_radius at:(0, 0, -1.0)) with strut box 0.16
+  part legs = connect (ring count:4 radius:1.25  at:(0, 0, 0.35))
+                      (ring count:4 radius:feet_radius at:(0, 0, -1.0)) with strut box 0.16
   part tank_bank = place ring_t of { tank }
   part pipes     = place ring_t with { f: Frame ->
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
@@ -99,7 +99,7 @@ leg = shape {
 octopod = shape {
   part body = cyl 0.6 0.3
   -- TIER 1: uniform radial instancing — all 8 legs share leg's one DOF (shared)
-  part legs = place (ring count 8 radius 0.7 at:(0,0,0.15)) of { leg }
+  part legs = place (ring count:8 radius:0.7 at:(0,0,0.15)) of { leg }
 }
 """
 
@@ -114,7 +114,7 @@ octopod = shape {
   param gait_phase: angle in 0.0..6.28 = 0
   part body = cyl 0.6 0.3
   -- TIER 2: per-instance derived DOF off one driver + the index i (non-uniform)
-  part legs = map count 8 with { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
+  part legs = map count:8 with { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
 }
 """
 
@@ -313,10 +313,10 @@ rigging = shape {
 POS["uniform_group_distributes"] = """
 arrays = shape {
   -- a per-element shape op maps over a Group{Uniform} from a combinator (§3.5)
-  let bolts = radial count 6 radius 2 of { cube 1 }
+  let bolts = radial count:6 radius:2 of { cube 1 }
   part b = bolts |> bevel 0.02            -- → Group{Uniform}(Solid), each beveled
   part r = bolts |> round 0.03
-  let discs = grid x 3 y 3 step (1,1,0) of { disc 0.4 }
+  let discs = grid rows:3 cols:3 gap:(1,1,0) of { disc 0.4 }
   part tiles = discs |> extrude 0.1        -- each surface raised → group of prisms
   part moved = bolts |> move (0,0,1)       -- transforms still act on the whole array
 }
@@ -329,7 +329,7 @@ sunburst = shape {
   param hub: distance in 0.05..0.2 = 0.1
   -- sector = filled pie slice (Surface{Planar}); minus a disc = annular-sector ray
   let ray: Surface = sector r 0.0 (tau / 48) ∖ disc hub
-  let fan: FrameSet = ring count slots radius 0 at:(0, 0, 0)
+  let fan: FrameSet = ring count:slots radius:0 at:(0, 0, 0)
   let perforations: Surface = weld (place fan of { ray })
   part plate = (disc r ∖ disc hub ∖ perforations) |> extrude 0.05
   -- arc = open Path counterpart of sector; trig functions resolve to scalars
@@ -349,7 +349,7 @@ gizmo = shape {
     let lifted = raw |> move (0, 0, lift)
     result lifted ∪ hub
   }
-  let frames: FrameSet = ring count 6 radius 0.4 at:(0, 0, 0)
+  let frames: FrameSet = ring count:6 radius:0.4 at:(0, 0, 0)
   -- closure body with locals too
   part blades = place frames with { f: Frame ->
     let body = blade(f)
@@ -404,15 +404,15 @@ hinge = shape {
 
 POS["boolean_over_groups"] = """
 machining = shape {
-  let bolts = radial count 6 radius 2 of { cube 1 }
+  let bolts = radial count:6 radius:2 of { cube 1 }
   let cutter: Solid = cyl 0.3 5
   part each_cut = bolts ∖ cutter             -- map: each element cut → Group{Uniform}
   -- fold: aggregate a hole pattern with weld, then subtract → one solid
-  let holes = radial count 4 radius 1 of { cyl 0.1 1 }
+  let holes = radial count:4 radius:1 of { cyl 0.1 1 }
   part plate = cube (3,3,0.2) ∖ weld(holes)
   part merged = weld(bolts)                   -- plain ∪-fold → one solid
   -- rounded weld (smooth union) via fillet:, needs Field elements
-  let blobs = radial count 3 radius 1 of { sphere 0.5 }
+  let blobs = radial count:3 radius:1 of { sphere 0.5 }
   part organic = weld blobs fillet:0.2
   -- bounds + group centroid as animation anchors
   part fit = bounds bolts
@@ -503,7 +503,7 @@ thing = shape {
 
 NEG["E-CAP extrude open path-ish"] = ("E-CAP", """
 thing = shape {
-  part p = arc center (0,0,0) radius 1 0.0 1.0 |> fill
+  part p = arc (0,0,0) 1 0.0 1.0 |> fill
 }
 """)
 
@@ -562,14 +562,14 @@ thing = shape {
 }
 """)
 
-NEG["E-CONSTR count negative"] = ("E-CONSTR", """
+NEG["E-CONSTR count:negative"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 0..5 = -2
   part p = cube 1
 }
 """)
 
-NEG["E-CONSTR count fractional"] = ("E-CONSTR", """
+NEG["E-CONSTR count:fractional"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 1..4 = 2.5
   part p = cube 1
@@ -595,7 +595,7 @@ leg = shape {
 }
 bot = shape {
   param g: angle in 0.0..6.28 = 0
-  part legs = map count 4 with { i -> leg(nope: g + i) }
+  part legs = map count:4 with { i -> leg(nope: g + i) }
   part body = cyl 0.5 0.3
 }
 """)
@@ -626,14 +626,14 @@ thing = shape {
 
 NEG["E-SORT boolean fold needs weld (group on the right)"] = ("E-SORT", """
 thing = shape {
-  let holes = radial count 4 radius 1 of { cyl 0.1 1 }
+  let holes = radial count:4 radius:1 of { cyl 0.1 1 }
   part p = cube (3,3,0.2) ∖ holes
 }
 """)
 
 NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
 thing = shape {
-  let plates = radial count 3 radius 1 of { cube (1,1,0.1) |> bevel 0.02 }
+  let plates = radial count:3 radius:1 of { cube (1,1,0.1) |> bevel 0.02 }
   part p = weld plates fillet:0.1
 }
 """)
@@ -764,7 +764,7 @@ thing = shape {
 """)
 IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
-  let blobs = radial count 3 radius 1 of { sphere 0.5 }
+  let blobs = radial count:3 radius:1 of { sphere 0.5 }
   part b = weld blobs k:0.2
 }
 """)
@@ -838,7 +838,7 @@ thing = shape {
 
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
 bot = shape {
-  part studs = map count 6 with { i -> cyl 0.05 0.1 }
+  part studs = map count:6 with { i -> cyl 0.05 0.1 }
   part body  = cyl 0.5 0.3
 }
 """)

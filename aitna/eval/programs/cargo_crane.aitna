@@ -8,10 +8,10 @@ cargo_crane = shape {
   let post: Solid = cyl post_radius post_height |> bevel 0.02
 
   -- Upper ring of post tops: four anchor frames at the boom level
-  let ring_top: FrameSet = ring count 4 radius 0.5 at:(0, 0, post_height)
+  let ring_top: FrameSet = ring count:4 radius:0.5 at:(0, 0, post_height)
 
   -- Lower ring of post bases: same count, splayed wider
-  let ring_bot: FrameSet = ring count 4 radius splay_offset at:(0, 0, 0)
+  let ring_bot: FrameSet = ring count:4 radius:splay_offset at:(0, 0, 0)
 
   -- Leg posts placed at the top ring positions, hanging down to the base ring
   -- The connect combinator spans one strut per pair between top and bottom rings

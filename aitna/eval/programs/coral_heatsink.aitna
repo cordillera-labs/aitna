@@ -31,7 +31,7 @@ coral_heatsink = shape {
   let trunk: Solid = cone trunk_base 0.9 (trunk_base * 0.55)
 
   -- the branch arms, splayed around the trunk on a ring, each turned outward
-  let arm_frames: FrameSet = ring count arms radius 0.16 at:(0, 0, 0.32)
+  let arm_frames: FrameSet = ring count:arms radius:0.16 at:(0, 0, 0.32)
   let branch: Solid = arm(lift: trunk_base * 0.7, len: 0.7, lean: 0.12)
   let branches: Group = place arm_frames of { branch }
 
