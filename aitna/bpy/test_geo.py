@@ -133,12 +133,31 @@ def _save_render(name, res=420):
         print(f"  (render-test image '{name}' skipped: {type(exc).__name__}: {exc})")
 
 
+def _best_frame(part, nframes):
+    """After the rig is driven over [1..nframes], find the frame where `part` is
+    farthest from its frame-1 (rest) pose.  Returns (rest_center, max_disp, frame)
+    — robust to the channel's sweep mode/range, so a test asserts on a genuinely
+    deflected frame without hard-coding a value."""
+    import bpy
+    bpy.context.scene.frame_set(1)
+    rest = _world_center(part)
+    best, bf = 0.0, 1
+    for f in range(2, nframes + 1):
+        bpy.context.scene.frame_set(f)
+        d = (_world_center(part) - rest).length
+        if d > best:
+            best, bf = d, f
+    return rest, best, bf
+
+
 def test_chain_composition():
     import bpy
     from aitna.parser import parse as _parse
     try:
         Rnd.clear_scene()
-        objs, rig = Rnd.build(_parse(CHAIN), {})
+        nodes = _parse(CHAIN)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
         # the rig is a TREE: elbow empty nests under shoulder empty; fore mesh
         # parents under the elbow empty.
         if rig["elbow"]["empty"].parent is not rig["shoulder"]["empty"]:
@@ -147,17 +166,16 @@ def test_chain_composition():
         if bpy.data.objects["fore"].parent is not rig["elbow"]["empty"]:
             FAIL.append("chain: fore mesh not parented under elbow empty")
             return
-        rest = _world_center("fore")
-        # rotate ONLY the parent (shoulder); the forearm must ride it.
-        Rnd.keyframe_joint(rig["shoulder"], [1.4, 1.4])
-        bpy.context.scene.frame_set(1)
-        _save_render("chain_arm")
-        moved = _world_center("fore")
-        d = (moved - rest).length
+        # drive ONLY the shoulder through the REAL pipeline (resolve_channels +
+        # drive_rig); the forearm must ride the parent joint.
+        Rnd.pose_rig(sd, rig, nodes, None, requested="shoulder", nframes=8)
+        _, d, bf = _best_frame("fore", 8)
         if d < 0.2:
             FAIL.append(f"chain: forearm did not ride the shoulder (moved {d:.3f})")
         else:
             PASS.append("chain: forearm rides the parent shoulder joint")
+        bpy.context.scene.frame_set(bf)
+        _save_render("chain_arm")
     except Exception as exc:
         FAIL.append(f"chain composition: raised {type(exc).__name__}: {exc}")
 
@@ -178,20 +196,18 @@ GRIPPER = """t = shape {
 def test_coupled_composition():
     import bpy
     from aitna.parser import parse as _parse
-    from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
-        sd = next(n for n in _parse(GRIPPER) if n.__class__.__name__ == "ShapeDef")
-        objs, rig = Rnd.build(_parse(GRIPPER), {})
-        rest_l, rest_r = _world_center("claw_l"), _world_center("claw_r")
-        # drive the coupled channel the way render.py does: eval the dof expr at a
-        # driver value and keyframe each joint.
-        drv = _E.coupled_drivers(sd)["grip"]
-        for jn, node in drv:
-            v = float(_E.eval_expr(sd, node, {"grip": 0.1}))
-            Rnd.keyframe_joint(rig[jn], [v, v])
+        nodes = _parse(GRIPPER)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
+        # drive the coupled `grip` channel through the REAL pipeline; both claws
+        # ride the one driver.  Find the most-deflected frame off the left claw.
+        Rnd.pose_rig(sd, rig, nodes, None, requested="grip", nframes=8)
+        rest_l, _, bf = _best_frame("claw_l", 8)
         bpy.context.scene.frame_set(1)
-        _save_render("gripper")
+        rest_r = _world_center("claw_r")
+        bpy.context.scene.frame_set(bf)
         ml, mr = _world_center("claw_l"), _world_center("claw_r")
         # both fingers travelled, and toward the centreline (x→0) symmetrically.
         dl, dr = (ml - rest_l).length, (mr - rest_r).length
@@ -201,6 +217,7 @@ def test_coupled_composition():
         else:
             FAIL.append(f"coupled: claws didn't track the driver (dl={dl:.3f} "
                         f"dr={dr:.3f} toward={toward})")
+        _save_render("gripper")
     except Exception as exc:
         FAIL.append(f"coupled composition: raised {type(exc).__name__}: {exc}")
 
@@ -337,20 +354,15 @@ def test_instanced_rig_animates():
         if len(drv) != 8:
             FAIL.append(f"instanced: phase should drive 8 DOFs, got {len(drv)}")
             return
-        rest = _world_center(legs[0])
-        # drive the rig like render.py: re-assemble at the driver value and read
-        # each joint's DOF magnitude off the value-level rig.
-        dv = _E.dof_values(sd, {"phase": 1.2}, program=nodes)
-        for jn in drv:
-            if jn in rig:
-                Rnd.keyframe_joint(rig[jn], [dv[jn], dv[jn]])
-        bpy.context.scene.frame_set(1)
-        _save_render("instanced_strider")
-        moved = (_world_center(legs[0]) - rest).length
+        # drive `phase` through the REAL pipeline; a replicated leg must ride it.
+        Rnd.pose_rig(sd, rig, nodes, None, requested="phase", nframes=8)
+        _, moved, bf = _best_frame(legs[0], 8)
         if moved > 0.05:
             PASS.append("instanced: a replicated leg rides the shared rig driver")
         else:
             FAIL.append(f"instanced: leg did not ride the rig (moved {moved:.3f})")
+        bpy.context.scene.frame_set(bf)
+        _save_render("instanced_strider")
     except Exception as exc:
         FAIL.append(f"instanced rig: raised {type(exc).__name__}: {exc}")
 
@@ -361,7 +373,6 @@ def test_imported_rig_renders():
     # render-tier guard for the import→mount→animate path (eval-tier coverage is
     # test_eval.test_imported_rig; this proves it survives realize + keyframe).
     import bpy
-    from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
         path = os.path.join(SKILL, "aitna", "eval", "programs",
@@ -379,22 +390,22 @@ def test_imported_rig_renders():
         if "dish__azimuth" not in rig or "gun__traverse" not in rig:
             FAIL.append("imported: mounted sub-shape joints not in the built rig")
             return
-        # the imported radar dish must ride its azimuth when the host drives `scan`
-        rest = _world_center("dish__dish")
-        dv = _E.dof_values(sd, {"scan": 1.4}, program=nodes, base_dir=Rnd.BASE_DIR)
-        Rnd.keyframe_joint(rig["dish__azimuth"],
-                           [dv["dish__azimuth"], dv["dish__azimuth"]])
-        # also pose the turret traverse so the saved image shows both subsystems
-        if "gun__traverse" in rig:
-            Rnd.keyframe_joint(rig["gun__traverse"],
-                               [dv.get("gun__traverse", 0.0)] * 2)
-        bpy.context.scene.frame_set(1)
-        _save_render("spaceship_patrol")
-        moved = (_world_center("dish__dish") - rest).length
+        # drive the host `scan` through the REAL pipeline (channel discovery must
+        # find BOTH imported subsystems across the import boundary); the mounted
+        # radar dish must ride its azimuth.
+        jk, coupled, _ = Rnd.pose_rig(sd, rig, nodes, Rnd.BASE_DIR,
+                                      requested="scan", nframes=8)
+        driven = {jn for _, _, ts in coupled for jn in ts}
+        if not ({"dish__azimuth", "gun__traverse"} <= driven):
+            FAIL.append(f"imported: `scan` didn't resolve both subsystems — {driven}")
+            return
+        _, moved, bf = _best_frame("dish__dish", 8)
         if moved > 0.05:
             PASS.append("imported: a mounted radar rides the host `scan` clock")
         else:
             FAIL.append(f"imported: radar did not ride scan (moved {moved:.3f})")
+        bpy.context.scene.frame_set(bf)
+        _save_render("spaceship_patrol")
     except Exception as exc:
         FAIL.append(f"imported rig render: raised {type(exc).__name__}: {exc}")
 

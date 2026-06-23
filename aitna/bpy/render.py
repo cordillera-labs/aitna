@@ -187,7 +187,37 @@ def pick_anim_param(sd, requested):
     return None, {}
 
 
-def resolve_channels(sd, rig, requested):
+def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None):
+    """Keyframe the native rig over `nframes` — the shared drive core used by both
+    render.main() and the geo tests, so both exercise the SAME path (not a
+    re-implementation).  Direct joint channels follow their own sweep; coupled
+    drivers re-assemble at each driver value and read every target joint's DOF
+    magnitude off the value-level rig (works through nesting + imports)."""
+    nodes = nodes if nodes is not None else PROGRAM
+    base_dir = base_dir if base_dir is not None else BASE_DIR
+    for nm, meta in joint_keyed:
+        keyframe_joint(rig[nm], sweep_values(meta, nframes))
+    for pname, meta, targets in coupled:
+        sweep = sweep_values(meta, nframes)
+        tracks = {jn: [] for jn in targets}
+        for s in sweep:
+            dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)
+            for jn in targets:
+                tracks[jn].append(dv.get(jn, 0.0))
+        for jn in targets:
+            keyframe_joint(rig[jn], tracks[jn])
+
+
+def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
+    """Resolve channels AND keyframe the rig in one call — the test-facing entry to
+    the real render-drive path (resolve_channels + drive_rig).  Returns
+    (joint_keyed, coupled, geom) so a caller can inspect / pick a posed frame."""
+    joint_keyed, coupled, geom = resolve_channels(sd, rig, requested, nodes, base_dir)
+    drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, base_dir)
+    return joint_keyed, coupled, geom
+
+
+def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     """Classify the animation channels into three kinds:
       * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
         its pivot node directly with the channel's sweep values.
@@ -203,8 +233,13 @@ def resolve_channels(sd, rig, requested):
     tree; geom needs a rebuild (so it can't compose with a built-once rig).
 
     An explicit `--anim NAME` selects one channel; otherwise EVERY declared
-    `animate` runs.  Falls back to the type heuristic when nothing is declared."""
-    anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
+    `animate` runs.  Falls back to the type heuristic when nothing is declared.
+
+    `nodes`/`base_dir` default to the module globals (set by main) but are passed
+    explicitly by the test harness so channel discovery resolves imports."""
+    nodes = nodes if nodes is not None else PROGRAM
+    base_dir = base_dir if base_dir is not None else BASE_DIR
+    anims = E.shape_animations(sd, nodes, base_dir)
     params = E.shape_params(sd)
     chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
              for a in anims]
@@ -216,7 +251,7 @@ def resolve_channels(sd, rig, requested):
     elif not chans:
         nm, meta = pick_anim_param(sd, None)
         chans = [(nm, meta)] if nm else []
-    drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
+    drivers = E.assembly_drivers(sd, {}, nodes, base_dir)
     joint_keyed, coupled, geom = [], [], []
     for name, meta in chans:
         if name in rig:
@@ -317,19 +352,7 @@ def main():
         labels = [n for n, _ in joint_keyed] + \
                  [f"{p}→{'+'.join(ts)}" for p, _, ts in coupled]
         print(f"animating [{', '.join(labels)}] over {nframes} frames")
-        for nm, meta in joint_keyed:
-            keyframe_joint(rig[nm], sweep_values(meta, nframes))
-        for pname, meta, targets in coupled:
-            sweep = sweep_values(meta, nframes)
-            # re-assemble at each driver value and read every target joint's DOF
-            # magnitude off the value-level rig (works through nesting + imports).
-            tracks = {jn: [] for jn in targets}
-            for s in sweep:
-                dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=BASE_DIR)
-                for jn in targets:
-                    tracks[jn].append(dv.get(jn, 0.0))
-            for jn in targets:
-                keyframe_joint(rig[jn], tracks[jn])
+        drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
