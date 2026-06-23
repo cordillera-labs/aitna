@@ -316,14 +316,14 @@ class Parser:
         if self.at_word("on"):
             self.next(); on_expr = self.parse_postfix()
         to_expr = None
-        # to: anchor
+        # `to:` anchor — colon-only (like `attach to:`); a bare `to` is an error.
         if self.peek().kind == "KEYARG" and self.peek().val == "to":
             self.next(); to_expr = self.parse_postfix()
         elif self.at_word("to"):
-            self.next()
-            if self.at_sym(":"):
-                self.next()
-            to_expr = self.parse_postfix()
+            tk = self.peek()
+            raise ParseError("joint anchor uses the colon form `to:<anchor>` "
+                             "(e.g. `hinge of door to:hinge_axis`), not a bare `to`",
+                             tk.line, tk.col)
         # -> freed DOF, either:
         #   param   form:  -> name: kind in domain = default   (independent search/rig knob)
         #   derived form:  -> name = expr                       (coupled: a let of driver params)

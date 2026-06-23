@@ -429,6 +429,14 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE joint anchor needs colon to:"] = ("E-PARSE", """
+thing = shape {
+  part a = cube 1
+  anchor ax = axis (segment (0,0,0) (0,1,0))
+  joint j = hinge of a to ax -> u: angle in -1..1 = 0
+}
+""")
+
 NEG["E-BIND bare assignment"] = ("E-BIND", """
 thing = shape {
   body = cube 1
