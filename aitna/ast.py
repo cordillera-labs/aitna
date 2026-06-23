@@ -143,9 +143,12 @@ class WhereStmt(Node):
 
 @dataclass
 class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingpong|once]
-    name: str = ""
+    name: str = ""                 #   [period:_ | rate:_] [ease:_]
     domain: Node = None            # Range | None (defaults to the channel's domain)
     mode: str = ""                 # loop / pingpong / once / "" (renderer default)
+    period: Node = None            # seconds per cycle (timebase) — excl. with rate
+    rate: Node = None              # cycles per second — excl. with period
+    ease: Node = None              # Ease value shaping normalized progress (§9)
 
 
 @dataclass

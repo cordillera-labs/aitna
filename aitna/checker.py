@@ -10,11 +10,12 @@ from typing import List, Dict, Optional, Tuple
 from . import ast as A
 from . import refgraph
 from . import modules as _modules
+from . import easing as _easing
 from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
-                    SCALAR, VEC, BOOL, NUMERIC,
+                    SCALAR, VEC, BOOL, NUMERIC, EASE,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT)
@@ -23,7 +24,10 @@ import math as _math
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT"}
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE"}
+
+# combinators that lay down frames and stamp a closure body per copy
+_STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid"}
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
@@ -176,7 +180,7 @@ ANN_SORT = {
     "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
     "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
-    "Bool": BOOL, "Anchor": "Anchor",
+    "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
     "Length": LENGTH, "Count": COUNT, "Index": INDEX,
 }
@@ -267,6 +271,7 @@ class Checker:
         self.scopes: List[Dict[str, Tuple[str, Type]]] = [{}]
         self.imports: set = set()
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
+        self.shape_defs: Dict[str, A.ShapeDef] = {}   # shape name -> def (instance lints)
         self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
 
     # -- diagnostics --
@@ -321,6 +326,7 @@ class Checker:
                     elif isinstance(m, A.JointStmt) and m.dof_name and m.dof_domain is not None:
                         drivable.add(m.dof_name)
                 self.shape_sigs[st.name] = drivable
+                self.shape_defs[st.name] = st     # full def, for instance lints
                 self.bind(st.name, "shape", group_of(ANY))
         for st in stmts:
             if isinstance(st, A.ShapeDef):
@@ -482,8 +488,88 @@ class Checker:
         self.suggest_planar_csg(sd)
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
+        self.check_instances(sd)
         self.check_style(sd)
         self.pop()
+
+    # ---- sub-shape rig instancing (E-INSTANCE / I-INERT) --------------------
+    def _instanced_subshape(self, node):
+        """Unwrap pipes/blocks to the head reference and, if it names a sibling
+        shape that owns joints, return (name, shapedef, the_call_or_None)."""
+        n = node
+        while True:
+            if isinstance(n, A.Pipe):
+                n = n.left
+            elif isinstance(n, A.Block):
+                n = n.result
+            else:
+                break
+        name = (n.head if isinstance(n, A.Call)
+                else n.id if isinstance(n, A.Name) else None)
+        sub = self.shape_defs.get(name) if name else None
+        if sub is not None and any(isinstance(m, A.JointStmt) for m in sub.body):
+            return name, sub, (n if isinstance(n, A.Call) else None)
+        return None, None, None
+
+    def check_instances(self, sd: A.ShapeDef):
+        """Replicating a JOINTED sub-shape through a combinator only expands when
+        the closure body is a BARE `S`/`S(args)` (expand.py keys on that). Block
+        bodies, piped transforms, and feeding `map` a FrameSet pass every other
+        check but silently drop the part / fall back to a mesh rebuild at render —
+        so they are hard errors here. Also flag an instance whose driver can't
+        reach a joint (an inert rig)."""
+        animated = {m.name for m in sd.body if isinstance(m, A.AnimateStmt)}
+        for st in sd.body:
+            if not isinstance(st, A.PartStmt):
+                continue
+            root = st.expr
+            call = root
+            while isinstance(call, A.Pipe):       # the stamping call under any pipe
+                call = call.left
+            if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
+                continue
+            block = call.blocks.get("of") or call.blocks.get("with")
+            if block is None:
+                continue
+            sname, sub, scall = self._instanced_subshape(block.body)
+            if sub is None:
+                continue                          # not a jointed instance → fine
+
+            if isinstance(root, A.Pipe):
+                self.err("E-INSTANCE",
+                         f"part '{st.name}': a transform is piped onto a rigged "
+                         f"instance of '{sname}' — the rig can't replicate through a "
+                         f"`|>`. Position the copies via the combinator frames "
+                         f"(ring/radial `at:`/`radius:`, linear `offset:`), not a "
+                         f"trailing transform.", st)
+            elif not isinstance(block.body, (A.Name, A.Call)):
+                self.err("E-INSTANCE",
+                         f"part '{st.name}': the closure body of a rigged instance "
+                         f"must be a bare `{sname}` or `{sname}(args)` — a `let`/"
+                         f"`result` block or piped transform stops the rig from "
+                         f"replicating. Move any positioning into the combinator "
+                         f"frames.", st)
+
+            if call.head == "map" and call.pos and isinstance(call.pos[0], A.Call) \
+                    and call.pos[0].head in _STAMP_HEADS:
+                src = call.pos[0].head
+                self.err("E-INSTANCE",
+                         f"part '{st.name}': `map` takes a count, not a FrameSet — "
+                         f"to place rigged copies on `{src}`, write "
+                         f"`place ({src} …) with {{ i -> {sname}(…) }}`.", st)
+
+            # inert rig: an animated driver is passed in, but the sub-shape has no
+            # COUPLED joint DOF (`-> dof = expr`) for any arg to reach.
+            coupled = any(isinstance(m, A.JointStmt) and m.dof_expr is not None
+                          for m in sub.body)
+            if scall and not coupled and animated and \
+                    any(self._refs_any(v, animated) for v in scall.named.values()):
+                self.err("I-INERT",
+                         f"part '{st.name}': '{sname}' is driven by an animated "
+                         f"param but none of its joints couple to one (every DOF is "
+                         f"independent, `-> dof: kind …`). The instances won't "
+                         f"move — couple a joint with `-> dof = <expr using the "
+                         f"param>`.", st)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
     def check_style(self, sd: A.ShapeDef):
@@ -900,6 +986,87 @@ class Checker:
             self.infer(st)
 
     # ---- animation channels (`animate`) -------------------------------------
+    def _check_timebase(self, st: A.AnimateStmt):
+        """period:/rate: set the playback timebase; ease: shapes progress (§9).
+        period and rate are mutually exclusive (rate = 1/period); both must be a
+        positive number; ease: must be an Ease value."""
+        if st.period is not None and st.rate is not None:
+            self.err("E-ANIM",
+                     f"animate '{st.name}': give period: OR rate:, not both "
+                     f"(rate = 1/period)", st)
+        for label, node in (("period", st.period), ("rate", st.rate)):
+            if node is None:
+                continue
+            ty = self.infer(node)
+            if ty.sort != "Any" and ty.sort not in NUMERIC:
+                self.err("E-SORT",
+                         f"animate '{st.name}': {label}: must be a number "
+                         f"({'seconds' if label == 'period' else 'cycles/sec'}), "
+                         f"got {ty.sort}", node)
+            lit = (node.val if isinstance(node, A.Num) else
+                   -node.operand.val if (isinstance(node, A.Unary) and node.op == "neg"
+                                         and isinstance(node.operand, A.Num)) else None)
+            if lit is not None and lit <= 0:
+                self.err("E-CONSTR",
+                         f"animate '{st.name}': {label}: must be positive", node)
+        if st.ease is not None:
+            ety = self.infer(st.ease)
+            if ety.sort not in ("Any", EASE):
+                self.err("E-SORT",
+                         f"animate '{st.name}': ease: must be an Ease curve "
+                         f"(e.g. sine.inOut, bezier(…)), got {ety.sort}", st.ease)
+
+    def _channel_domain(self, name: str):
+        """The DECLARED domain (lo, hi) for an animate channel `name`: a param's
+        range, or a joint's DOF range (by joint name or DOF name). None if not a
+        constant range."""
+        for s in self._sd.body:
+            if isinstance(s, A.ParamStmt) and s.name == name \
+                    and isinstance(s.domain, A.Range):
+                return (self._const(s.domain.lo), self._const(s.domain.hi))
+            if isinstance(s, A.JointStmt) and name in (s.name, s.dof_name) \
+                    and isinstance(s.dof_domain, A.Range):
+                return (self._const(s.dof_domain.lo), self._const(s.dof_domain.hi))
+        return None
+
+    def _is_animated(self, name: str) -> bool:
+        return any(isinstance(s, A.AnimateStmt) and s.name == name
+                   for s in self._sd.body)
+
+    def _anim_reaches_output(self, name: str) -> bool:
+        """Does an animated param actually flow into the emitted asset? True if
+        it is referenced (transitively) by any part/anchor/surface expression, or
+        by a joint's coupled DOF expr / target / anchor. False ⇒ the channel is a
+        silent no-op (W-ANIM-DEAD)."""
+        sd = self._sd
+        dm = refgraph.defmap(sd)
+        used: set = set()
+        for s in sd.body:
+            if isinstance(s, (A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
+                used |= refgraph.ref_closure(sd, s.expr, dm)
+            elif isinstance(s, A.JointStmt):
+                for nd in (s.dof_expr, s.of, s.to, s.on):
+                    if nd is not None:
+                        used |= refgraph.ref_closure(sd, nd, dm)
+        return name in used
+
+    def _redundant_over(self, st: A.AnimateStmt):
+        """`over A..B` that merely repeats the channel's own declared domain is
+        noise — the driver already defaults to it. Suggest dropping it (a real
+        `over` should name a SUB-range). One uniform rule for params AND joints,
+        now that a joint's DOF domain backfills too (§9)."""
+        if not isinstance(st.domain, A.Range):
+            return
+        lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
+        decl = self._channel_domain(st.name)
+        if (lo is not None and hi is not None and decl
+                and decl[0] is not None and decl[1] is not None
+                and abs(decl[0] - lo) < 1e-9 and abs(decl[1] - hi) < 1e-9):
+            self.err("I-ANIM-OVER",
+                     f"animate '{st.name}': `over {lo}..{hi}` repeats the channel's "
+                     f"declared domain — drop `over …` (it defaults to that range; "
+                     f"use `over` only to animate a SUB-range).", st)
+
     def check_animate(self, st: A.AnimateStmt):
         sd = self._sd
         params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
@@ -912,12 +1079,24 @@ class Checker:
         if st.mode and st.mode not in ("loop", "pingpong", "once"):
             self.err("E-DELIM",
                      f"animate '{st.name}': mode must be loop/pingpong/once", st)
+        self._check_timebase(st)
+        self._redundant_over(st)
         if st.name in joint_chan:
             return   # a joint DOF is a kinematic channel — animatable by default
         if st.name not in params:
             self.err("E-NAME",
                      f"animate '{st.name}' — no such param or joint DOF to drive "
                      f"(declare `param {st.name}: …` or a joint with that DOF)", st)
+            return
+        # a param channel that reaches NO output (no transform on a part, no
+        # joint's coupled DOF) animates nothing — a silent no-op. Flag it.
+        if not self._anim_reaches_output(st.name):
+            self.err("W-ANIM-DEAD",
+                     f"animate '{st.name}' drives nothing — the param is never "
+                     f"referenced by a part, anchor, joint, or transform, so the "
+                     f"animation has no visible effect. Feed it into a transform "
+                     f"(rotz/move/scale on a part) or a joint's coupled DOF "
+                     f"(`-> d = {st.name}`).", st)
             return
         # a param channel must feed ONLY rigid transforms, never geometry: it is
         # driven at runtime over already-built meshes (§ animation). Trace the
@@ -1247,6 +1426,10 @@ class Checker:
                      f"param '{st.name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects; "
                      f"intended? (§6)", st)
         elif kind in ("count", "length") and abs(v) < 1e-9:
+            # an ANIMATED length is a displacement channel — 0 is its rest
+            # position, not a degenerate size; don't flag it.
+            if kind == "length" and self._is_animated(st.name):
+                return
             self.err("W-RANGE",
                      f"param '{st.name}': {kind} {label} 0 is degenerate (empty / zero-size) (§6)", st)
 
@@ -1481,10 +1664,14 @@ class Checker:
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         b = self.lookup(e.id)
-        if b is None:
-            self.err("E-NAME", f"unresolved name '{e.id}'", e)
-            return ANY
-        return b[1]
+        if b is not None:
+            return b[1]
+        # a bare easing-family name (sine, back, …) is an Ease value == its .inOut
+        # view (§9); a user binding of the same name would have won above.
+        if e.id in _easing.FAMILIES:
+            return T(EASE)
+        self.err("E-NAME", f"unresolved name '{e.id}'", e)
+        return ANY
 
     def _inf_VecLit(self, e):
         for it in e.items:
@@ -1540,6 +1727,9 @@ class Checker:
                      f"(exports: {avail})", e)
             return ANY
         base = self.infer(e.base)
+        # easing variant view: sine.in / quad.out / back.inOut (§9)
+        if base.sort == EASE and e.name in _easing.VARIANTS:
+            return T(EASE)
         if e.name in ("origin",):
             return T(VEC)
         if e.name in ("normal", "up", "right"):
@@ -1737,6 +1927,38 @@ class Checker:
                          f"Group{{Uniform}} (from radial/grid/linear/place) maps element-wise. "
                          f"Apply '{h}' to each part before grouping (§3.5)", e)
                 return p0
+
+        # Ease constructors + pure curve algebra (§9) — the value sort Ease.
+        if h == "bezier":
+            if len(e.pos) != 4:
+                self.err("E-ARG", "bezier(x1, y1, x2, y2) takes 4 numbers", e)
+            for p in e.pos:
+                pt = self.infer(p)
+                if pt.sort != "Any" and pt.sort not in NUMERIC:
+                    self.err("E-SORT", "bezier control points must be numbers", p)
+            for ix in (0, 2):   # control-point TIME (x) should stay monotonic
+                if ix < len(e.pos) and isinstance(e.pos[ix], A.Num) \
+                        and not (0.0 <= e.pos[ix].val <= 1.0):
+                    self.err("W-EASE",
+                             f"bezier x{ix // 2 + 1}={e.pos[ix].val} is outside "
+                             f"[0,1] — control-point time should be monotonic", e.pos[ix])
+            return T(EASE)
+        if h in ("steps", "stops"):
+            if h == "steps" and len(e.pos) != 1:
+                self.err("E-ARG", "steps(n) takes one count", e)
+            for p in e.pos:
+                self.infer(p)
+            return T(EASE)
+        if h in ("reverse", "remap", "chain"):
+            for ix, p in enumerate(e.pos):
+                pt = self.infer(p)
+                # arg 0 (and both of chain) must be an Ease; remap's lo/hi are numbers
+                ease_arg = (h == "chain") or ix == 0
+                if ease_arg and pt.sort not in ("Any", EASE):
+                    self.err("E-SORT",
+                             f"'{h}' takes an Ease curve"
+                             + (" then lo hi" if h == "remap" else ""), p)
+            return T(EASE)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

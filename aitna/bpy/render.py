@@ -80,10 +80,21 @@ def make_material():
 
 
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
+PROGRAM = None    # the file's top-level nodes (set in main; lets ease: see imports)
+MAIN_SHAPE = None  # entry-point shape name (filename stem), set in main
+
+
+def main_shape(nodes, name=None):
+    """The entry-point shape: the one named like the file (others are reusable
+    sub-shape modules it instances), falling back to the LAST shape defined
+    (modules come first, the assembled shape last)."""
+    shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
+    name = name if name is not None else MAIN_SHAPE
+    return next((s for s in shapes if s.name == name), shapes[-1])
 
 
 def build(nodes, params):
-    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    sd = main_shape(nodes)
     parts = E.eval_shape(sd, params, program=nodes, base_dir=BASE_DIR)
     objs = R.realize_parts(parts)
     mat = make_material()
@@ -153,7 +164,7 @@ def render_to(path):
 def pick_anim_param(sd, requested):
     """Resolve which channel to drive. Explicit `animate` declarations win; the
     type heuristic is only a fallback for programs that predate the keyword."""
-    anims = E.shape_animations(sd)
+    anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
     params = E.shape_params(sd)
     by_name = {a["name"]: a for a in anims}
     if requested:
@@ -189,7 +200,7 @@ def resolve_channels(sd, rig, requested):
 
     An explicit `--anim NAME` selects one channel; otherwise EVERY declared
     `animate` runs.  Falls back to the type heuristic when nothing is declared."""
-    anims = E.shape_animations(sd)
+    anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
     params = E.shape_params(sd)
     chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
              for a in anims]
@@ -219,6 +230,7 @@ def sweep_values(meta, frames):
     dom = meta.get("domain")
     kind = meta.get("kind")
     mode = meta.get("mode", "")
+    ease = meta.get("ease")            # an Ease callable [0,1]→ℝ, or None (linear)
     if dom is None and kind == "angle":
         dom = (0.0, 2 * math.pi)
     if isinstance(dom, tuple) and dom[1] - dom[0] < 1e-9:
@@ -229,21 +241,30 @@ def sweep_values(meta, frames):
     if not isinstance(dom, tuple):
         dom = (0.0, 2 * math.pi)
     lo, hi = dom
+
+    def shape(p):                      # ease shapes normalized progress p∈[0,1]
+        return ease(p) if callable(ease) else p
+
     if mode == "pingpong":
         half = max(1, frames // 2)
-        up = [lo + (hi - lo) * i / half for i in range(half)]
+        up = [lo + (hi - lo) * shape(i / half) for i in range(half)]
         return up + up[::-1]
     # loop (forward, wraps) or once (forward, no implicit return)
-    return [lo + (hi - lo) * i / frames for i in range(frames)]
+    return [lo + (hi - lo) * shape(i / frames) for i in range(frames)]
 
 
 def main():
-    global BASE_DIR
+    global BASE_DIR, PROGRAM, MAIN_SHAPE
     o = _args()
     BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
+    MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()
     nodes = parse(src)
-    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    PROGRAM = nodes
+    sd = main_shape(nodes)
+    # expand replicated sub-shape rigs so resolve_channels/coupled_drivers see
+    # the per-copy joints (build() re-derives + expands the same way internally).
+    sd = E.expand_instances(sd, nodes, BASE_DIR)
 
     clear_scene()
     setup_render(o["res"])
@@ -322,8 +343,14 @@ def main():
             render_to(os.path.join(tmpdir, f"f{i:03d}.png"))
         pattern, start, count = "f%03d.png", 0, len(vals)
 
-    assemble_gif(tmpdir, pattern, start, o["out"], max(8, count // 2))
-    print(f"RENDERED {o['out']}  ({count} frames)")
+    # timebase: a declared period:/rate: sets GIF duration (one cycle = `count`
+    # frames over `period` seconds → fps = count/period); else the legacy default.
+    period = next((a["period"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)
+                   if a.get("period")), None)
+    fps = max(1, round(count / period)) if period else max(8, count // 2)
+    assemble_gif(tmpdir, pattern, start, o["out"], fps)
+    print(f"RENDERED {o['out']}  ({count} frames"
+          + (f", {period}s/cycle @ {fps}fps)" if period else ")"))
 
 
 def _part_lines(src):
@@ -359,7 +386,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
 
     joints = E.eval_joints(sd, {})
     if mode != "intensive":                           # standard: animated joints
-        chan = {a["name"] for a in E.shape_animations(sd)}
+        chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
         joints = [j for j in joints

@@ -273,9 +273,65 @@ def test_sweep_respects_distance_domain():
         FAIL.append(f"sweep domain: raised {type(exc).__name__}: {exc}")
 
 
+# --- instanced rig: a jointed sub-shape replicated by `place (ring …)` animates
+# through the NATIVE rig (each copy's hip rides the shared driver), not a rebuild.
+INSTANCED = """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box (-0.04,-0.04,0) (0.04,0.04,0.5) |> move (0,0.1,0)
+  anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
+  anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
+  joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.6 * max(0, sin(phase))
+  joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.4 * cos(phase)
+}
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part hub  = cyl 0.3 0.12
+  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) }
+}"""
+
+
+def test_instanced_rig_animates():
+    import bpy
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(INSTANCED)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "strider")
+        # build the (expanded) strider directly so the sub-shape rig is realized
+        Rnd.MAIN_SHAPE = "strider"
+        objs, rig = Rnd.build(nodes, {})
+        legs = [o.name for o in objs if "limb" in o.name]
+        if len(legs) != 4:
+            FAIL.append(f"instanced: expected 4 leg meshes, got {legs}")
+            return
+        # one driver `phase` must reach every copy's coupled hip DOFs (8 joints)
+        drv = _E.coupled_drivers(_E.expand_instances(sd, nodes))["phase"]
+        if len(drv) != 8:
+            FAIL.append(f"instanced: phase should drive 8 DOFs, got {len(drv)}")
+            return
+        rest = _world_center(legs[0])
+        for jn, node in drv:                       # drive the rig like render.py
+            v = float(_E.eval_expr(sd, node, {"phase": 1.2}))
+            if jn in rig:
+                Rnd.keyframe_joint(rig[jn], [v, v])
+        bpy.context.scene.frame_set(1)
+        moved = (_world_center(legs[0]) - rest).length
+        if moved > 0.05:
+            PASS.append("instanced: a replicated leg rides the shared rig driver")
+        else:
+            FAIL.append(f"instanced: leg did not ride the rig (moved {moved:.3f})")
+    except Exception as exc:
+        FAIL.append(f"instanced rig: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
+    test_instanced_rig_animates()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()

@@ -284,6 +284,48 @@ def test_coupled_dof():
        abs(E.eval_expr(_shape(src2), n2, {"grip": 0.4}) - 0.6) < 1e-9)
 
 
+def test_instanced_rig():
+    # A jointed sub-shape instanced through a combinator (place/ring) expands into
+    # one namespaced parts+anchors+joints set PER COPY, frame-transformed, with the
+    # instance's args bound — so a sub-shape's rig becomes the parent's, replicated.
+    src = """
+    leg = shape {
+      param phase: angle in 0..tau = 0
+      part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+      anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
+      anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
+      joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.4 * max(0, sin(phase))
+      joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.35 * cos(phase)
+    }
+    strider = shape {
+      param phase: angle in 0..tau = 0
+      animate phase loop
+      part body = cyl 0.4 0.2
+      part legs = place (ring count:4 radius:0.5) of { leg(phase: phase) }
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "strider")
+
+    parts = E.eval_shape(sd, {}, program=nodes)
+    names = [nm for nm, _ in parts]
+    ok("instance: body + 4 namespaced limbs emitted",
+       names == ["body"] + [f"legs__{i}__limb" for i in range(4)], str(names))
+
+    joints, owner = E.eval_rig(sd, {}, program=nodes)
+    ok("instance: 4 copies × 2-DOF hip = 8 joints", len(joints) == 8, str(len(joints)))
+    # pivots sit on the ring (radius 0.5), not stacked at the origin
+    xs = sorted(round(j["pivot"][0], 2) for j in joints)
+    ok("instance: hips placed around the ring", xs[0] < -0.4 and xs[-1] > 0.4, str(xs))
+    # the leaf hinge (hip_swing) owns each limb, so BOTH DOFs move it
+    ok("instance: limb owned by the leaf hip_swing",
+       all("hip_swing" in v for v in owner.values()) and len(owner) == 4, str(owner))
+    # the parent's `phase` drives every copy's coupled DOFs (8 joints)
+    ex = E.expand_instances(sd, nodes)
+    drv = E.coupled_drivers(ex)
+    ok("instance: one driver `phase` feeds all 8 instanced DOFs",
+       len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -307,14 +349,62 @@ def test_animate_domain_preserved():
        meta("a").get("domain") == (0.0, math.pi), str(meta("a").get("domain")))
 
 
+def test_easing():
+    # ease: shapes the normalized progress; period: sets the GIF timebase. The
+    # eased sweep is monotone but NOT evenly spaced (that's the whole point).
+    src = """h = shape {
+      param lift: distance in 0..0.3 = 0
+      part body = cyl 0.3 0.2 |> move (0, 0, lift)
+      animate lift over 0..0.2 loop period: 3 ease: sine.inOut
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    anims = E.shape_animations(sd, nodes, None)
+    a = anims[0]
+    ok("ease: period stored (s/cycle)", a.get("period") == 3.0, str(a.get("period")))
+    ease = a.get("ease")
+    ok("ease: sine.inOut resolves to a callable", callable(ease))
+    ok("ease: endpoints pinned 0→1",
+       abs(ease(0)) < 1e-6 and abs(ease(1) - 1) < 1e-6, f"{ease(0)},{ease(1)}")
+    ok("ease: sine.inOut is S-shaped (slow start)", ease(0.25) < 0.25, str(ease(0.25)))
+
+    # rate: is the reciprocal of period
+    r = """h = shape {
+      param spin: angle in 0..tau = 0
+      part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+      animate spin loop rate: 0.5
+    }"""
+    rn = parse(r)
+    rsd = next(n for n in rn if isinstance(n, A.ShapeDef))
+    ok("ease: rate 0.5 ⇒ period 2.0",
+       abs(E.shape_animations(rsd, rn, None)[0]["period"] - 2.0) < 1e-9)
+
+    # constructors + algebra evaluate to callables with the right shape
+    from .. import easing as ez
+    ok("ease: bezier callable", callable(ez.bezier(0.3, 0, 0.2, 1)))
+    ok("ease: steps quantizes", ez.steps(4)(0.1) == 0.0 and ez.steps(4)(0.99) == 1.0)
+    ok("ease: reverse flips", abs(ez.reverse(ez.family("quad", "in"))(0.0) - 1.0) < 1e-9)
+    ok("ease: remap rescales output",
+       abs(ez.remap(ez.family("linear"), 2, 4)(0.5) - 3.0) < 1e-9)
+    # chain is CONTINUOUS: a over first output half, b over second; meets at 0.5,
+    # endpoints 0 and 1 (no midpoint jump).
+    ch = ez.chain(ez.family("sine", "in"), ez.family("sine", "out"))
+    ok("ease: chain endpoints 0→1", abs(ch(0)) < 1e-9 and abs(ch(1) - 1) < 1e-9)
+    ok("ease: chain continuous at midpoint", abs(ch(0.5) - 0.5) < 1e-9, str(ch(0.5)))
+    ok("ease: chain monotone non-decreasing",
+       all(ch(i / 20) <= ch((i + 1) / 20) + 1e-9 for i in range(20)))
+
+
 def main():
     test_parser()
     test_eval()
+    test_easing()
     test_corpus_smoke()
     test_suppressions()
     test_rig_tree()
     test_on_validation()
     test_coupled_dof()
+    test_instanced_rig()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)

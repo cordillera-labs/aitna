@@ -271,10 +271,20 @@ chains  `on <joint>` nests one joint INSIDE another's motion (the child rides th
         rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
         lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
         the linkage explicit with `on` (robust to an optimizer mutating a `move`).
-joints-in-a-group (instancing a jointed sub-shape — DOF-sharing follows uniformity):
-  1 uniform   place (ring 8 …) of { leg }                    all share leg's ONE DOF (auto, instanced)
-  2 per-inst  map count:8 with { i -> leg(lift: drive + i*…) }  one driver, derived per-instance (gait)
-  3 explicit  separate parts/joints, each its own param       fully independent (n DOF)
+instancing a JOINTED sub-shape (its rig replicates per copy, frame-posed, animated natively):
+  1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×
+  2 per-inst  place (ring count:8 radius:r) with { i: index -> leg(phase: drive + i*…) }  wave/gait
+  3 explicit  separate parts/joints, each its own param            fully independent (n DOF)
+  · the closure body MUST be a bare `leg`/`leg(args)` — a `let`/`result` block, a piped
+    transform (`leg(…) |> move`), or a transform on the part all break replication → E-INSTANCE.
+    Position copies through the combinator frames (ring `at:`/`radius:`, linear `offset:`), not `|>`.
+  · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
+    `map (ring …)` is an error: map takes a count, not a FrameSet.
+  · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
+    independent DOF (`-> dof: angle in …`) can't be driven and the rig stays inert → I-INERT.
+  · a 2-DOF joint = two hinges on the SAME part, the 2nd `on` the 1st (`hip_swing … on hip_lift`).
+  · copies are mutually independent (each rides the world or its own internal chain); there is no
+    cross-copy chaining — a tentacle where segment i rides i-1 needs explicit `on`-nesting, no combinator.
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place fs of { p.tank }
@@ -344,9 +354,11 @@ arm = shape {
 }
 ```
 
-`animate <joint>` references the JOINT name (or its DOF name) — both resolve. Give
-slide/hinge channels an explicit `over <range>` (the joint's DOF domain isn't read
-by the driver). Declare an `animate` per channel; all of them play simultaneously.
+`animate <joint>` references the JOINT name (or its DOF name) — both resolve.
+Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
+is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
+param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
+SUB-range; repeating the declared domain earns `I-ANIM-OVER` (drop it).
 
 **(c) Coupled DOF — `animate` the DRIVER, many joints move in lockstep.** When
 several joints derive one DOF from a shared param (`-> s = grip`), animate the
@@ -366,6 +378,51 @@ gripper = shape {
 
 A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
 *geometry* (a, the rebuild path) can't compose with the rig in one pass.
+
+**(d) Timing & easing — shape the MOTION, on any channel above.** Two optional
+colon args on `animate`, in any order after the mode:
+
+```
+animate spin loop          period: 2.4   ease: sine.inOut   -- 2.4 s per cycle, soft
+animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   -- 0.5 cycles/sec, overshoot
+```
+
+- **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
+  give ONE, not both. Omit for the renderer default.
+- **`ease:` an Ease curve** shapes the normalized progress (default `linear`).
+  Timebase and shape are orthogonal: `period` sets *how fast*, `ease` *how it
+  accelerates*. An `Ease` is a value, so bind/import it like any other.
+
+```
+Ease families (bare name = .inOut; .in / .out select):
+  linear  sine  quad  cubic  quart  quint  expo  circ  back  elastic  bounce  spring
+  sine.inOut   quad.out   back.in            -- all three variants exist for every family
+Constructors:
+  bezier(x1,y1,x2,y2)   -- CSS cubic-bezier; control TIME x1,x2 ∈ [0,1] (else W-EASE)
+  steps(n)              -- n discrete stages (servo snap)
+  stops([v0, v1, …])    -- piecewise-linear through these output values, EVENLY spaced
+                        --   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
+Curve algebra (Ease → Ease):
+  reverse e             -- e(1−t) (mirror in time)
+  remap e lo hi         -- rescale the OUTPUT range to [lo,hi]
+  chain e1 e2           -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
+                        --   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
+                        --   NOT an out-and-back). chain sine.in sine.out = smooth S.
+Bind it like any value:  let punch: Ease = bezier(0.9, 0, 1, 0.3)
+Presets:  import "lib/idles" as fx  →  ease: fx.breathe   -- a preset IS an imported Ease let
+```
+(Ease shapes a channel's PROGRESS; with `pingpong` the eased forward stroke is
+mirrored for the return. For an animated *scale factor* use the `scale` kind, not
+`ratio` — a squash/stretch legitimately exceeds 1.)
+
+Defaults that read well: `sine.inOut` for organic/breathing, `back.out`/light
+`elastic` only on secondary/settle accents (too much bounce reads comedic),
+`steps`/`bezier` for mechanical servo motion. A symmetric there-and-back is one
+ease under `pingpong` (the forward stroke is mirrored) — `chain` is for a
+two-phase forward progression, not an out-and-back. Mistakes the checker catches:
+`ease:` given a number (E-SORT), `period:`+`rate:` together (E-ANIM), a bezier
+whose x control is outside [0,1] (W-EASE), and animating a param that never
+reaches a part/joint (W-ANIM-DEAD — a silent no-op).
 
 ### Conventions — agent-generated code follows all of these
 
@@ -452,8 +509,12 @@ Diagnostics have **four tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
-**improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
-parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
+`E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
+(block/piped body, transform on the part, or `map` fed a FrameSet) — would silently
+drop the part at render) › **improve** `I-*` (a *suggestion* of an op you might want
+— `I-ARRAY` repeated parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
+`I-INERT` an animated driver passed to a rig instance whose joints are all independent
+(uncoupled) — the copies can't move; couple a DOF to the param,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,
 `I-RESULT-NAME` don't name a binding `result` — it's the block-result keyword,
 `I-CARRY` a part attached onto a joint's moving target but left outside its

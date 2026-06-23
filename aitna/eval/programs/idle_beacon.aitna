@@ -1,0 +1,25 @@
+-- An ambient beacon that breathes: the lamp bobs up and down on a soft sine
+-- idle imported from the shared easing-preset library. Demonstrates ease: with
+-- an IMPORTED preset (fx.breathe) plus a period: timebase, and a second channel
+-- with an inline ease.
+
+import "lib/idles" as fx
+
+idle_beacon = shape {
+  param bob:  distance in 0..0.2  = 0      -- vertical breathing of the lamp
+  param turn: angle    in 0..tau  = 0      -- slow scan of the cowl
+
+  let rise: distance = 0.6 + bob            -- the breathing height of the head
+  let post: Solid = cyl 0.05 0.6
+  let lamp: Solid = sphere 0.12 |> move (0, 0, rise)
+  let cowl: Solid = cone 0.18 0.12 0.0 |> rotz turn |> move (0, 0, rise)
+
+  part stem = post
+  part head = lamp ∪ cowl
+
+  -- breathe up the soft imported curve; scan turns on its own timebase
+  animate bob  over 0..0.18 pingpong period: 2.4 ease: fx.breathe
+  animate turn loop                   period: 6.0 ease: sine.inOut
+
+  anchor top = point (0, 0, 0.9)
+}

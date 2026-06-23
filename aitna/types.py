@@ -8,6 +8,9 @@ POINT, PATH, SURFACE, SOLID = "Point", "Path", "Surface", "Solid"
 FRAME, FRAMESET, GROUP, EMPTY = "Frame", "FrameSet", "Group", "Empty"
 # Non-geometry value sorts used for arithmetic / params / predicates.
 SCALAR, VEC, BOOL, ANCHORV = "Scalar", "Vec", "Bool", "Anchor"
+# Ease = an animation easing curve: a pure total function [0,1]→ℝ (§9). A VALUE
+# sort, not geometry and not Numeric — it shapes a channel's normalized progress.
+EASE = "Ease"
 
 # Param kinds are DISTINCT numeric types (local info explicit at the binding).
 ANGLE, DISTANCE, LENGTH = "Angle", "Distance", "Length"

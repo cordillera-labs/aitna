@@ -15,7 +15,9 @@ from typing import Any, Dict, List, Tuple
 from .. import ast as A
 from .. import refgraph
 from .. import modules as _modules
+from .. import easing as _easing
 from . import geo as G
+from .expand import expand_instances
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -152,7 +154,14 @@ class Env:
         return float(n.val)
 
     def _ev_Name(self, n: A.Name):
-        return self.lookup(n.id)
+        try:
+            return self.lookup(n.id)
+        except EvalError:
+            # a bare easing-family name is an Ease value (its .inOut view, §9);
+            # a user binding of the same name would have resolved above.
+            if n.id in _easing.FAMILIES:
+                return _easing.family(n.id)
+            raise
 
     def _ev_FieldAcc(self, n: A.FieldAcc):
         # qualified module member: `p.boltcyl` -> the imported binding's value
@@ -161,6 +170,10 @@ class Env:
             menv = self._find_module(n.base.id)
             if menv is not None:
                 return menv.lookup(n.name)
+        # easing variant view: `sine.inOut`, `quad.out` (§9)
+        base = self.eval(n.base)
+        if isinstance(base, _easing.Ease) and base.family and n.name in _easing.VARIANTS:
+            return _easing.family(base.family, n.name)
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
     def _ev_VecLit(self, n: A.VecLit):
@@ -268,6 +281,22 @@ class Env:
             return MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
         if h == "sqrt":
             return math.sqrt(self.eval(n.pos[0]))
+        # Ease constructors + curve algebra (§9) — value sort Ease
+        if h == "bezier":
+            return _easing.bezier(*[float(self.eval(p)) for p in n.pos[:4]])
+        if h == "steps":
+            return _easing.steps(int(self.eval(n.pos[0])))
+        if h == "stops":
+            v0 = self.eval(n.pos[0]) if n.pos else None
+            vals = v0 if isinstance(v0, list) else [self.eval(p) for p in n.pos]
+            return _easing.stops(vals)
+        if h == "reverse":
+            return _easing.reverse(self.eval(n.pos[0]))
+        if h == "remap":
+            return _easing.remap(self.eval(n.pos[0]),
+                                 float(self.eval(n.pos[1])), float(self.eval(n.pos[2])))
+        if h == "chain":
+            return _easing.chain(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:
@@ -538,6 +567,16 @@ class Env:
                                for f in subj.frames])
         if isinstance(subj, list):
             return [self._apply_mat(s, mat) for s in subj]
+        # an anchor value (tagged ("axis", pivot, dir)) rides a transform too, so
+        # a replicated/posed limb's hinge axis moves with its geometry. Pivot is a
+        # point (full transform); direction is a free vector (rotation only — no
+        # translation). Bare 3-tuples (plain vectors) are left alone.
+        if isinstance(subj, tuple) and len(subj) == 3 and subj[0] == "axis":
+            o = mat.xform_point((0.0, 0.0, 0.0))
+            pivot = mat.xform_point(subj[1])
+            tip = mat.xform_point(subj[2])
+            d = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            return ("axis", pivot, d)
         return G.Xf(mat, subj)
 
     def _xf_move(self, subj, call):
@@ -669,46 +708,60 @@ class Env:
 
     # Combinator core args are positional OR colon-named (`ring 6 2` ≡
     # `ring count:6 radius:2`); options like `at`/`face_out` stay colon-only.
+    def _frames_for(self, n: A.Call) -> G.FrameSet:
+        """The FrameSet a stamping combinator lays down — the one source of truth
+        for ring/radial/linear/grid/map/place, shared by the _call_* stampers and
+        the instance-expansion pass (expand.py)."""
+        h = n.head
+        if h == "place":
+            fs = self.eval(n.pos[0])
+            if not isinstance(fs, G.FrameSet):
+                raise EvalError("place expects a FrameSet")
+            return fs
+        if h == "map":
+            c0 = self._parg(n, 0, "count")
+            if not isinstance(c0, (int, float)):
+                raise EvalError("`map` takes a count, not a FrameSet — to place "
+                                "copies on a ring use `place (ring …) with {…}`")
+            count = int(round(c0))
+            return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
+        if h in ("ring", "radial"):
+            count = int(round(self._parg(n, 0, "count")))
+            radius = float(self._parg(n, 1, "radius", 0.0))
+            at = self._v3(self.named(n, "at", (0, 0, 0)))
+            return self._frames_ring(count, radius, at)
+        if h == "linear":
+            count = int(round(self._parg(n, 0, "count")))
+            offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
+            return self._frames_linear(count, offset)
+        if h == "grid":
+            rows = int(round(self._parg(n, 0, "rows", 1)))
+            cols = int(round(self._parg(n, 1, "cols", 1)))
+            gap = self._parg(n, 2, "gap", 1.0)
+            gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
+            return self._frames_grid(rows, cols, gap)
+        raise EvalError(f"'{h}' is not a frame combinator")
+
     def _call_linear(self, n: A.Call):
-        count = int(round(self._parg(n, 0, "count")))
-        offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
-        fs = self._frames_linear(count, offset)
-        return self._stamp(fs, self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     def _call_ring(self, n: A.Call):
-        count = int(round(self._parg(n, 0, "count")))
-        radius = float(self._parg(n, 1, "radius", 0.0))
-        at = self._v3(self.named(n, "at", (0, 0, 0)))
-        fs = self._frames_ring(count, radius, at)
+        fs = self._frames_for(n)
         if "of" in n.blocks or "with" in n.blocks:
             return self._stamp(fs, self._closure_arg(n))
         return fs  # bare ring → a FrameSet (for `place (ring ...)`)
 
     def _call_radial(self, n: A.Call):
-        count = int(round(self._parg(n, 0, "count")))
-        radius = float(self._parg(n, 1, "radius", 0.0))
-        at = self._v3(self.named(n, "at", (0, 0, 0)))
-        fs = self._frames_ring(count, radius, at)
-        return self._stamp(fs, self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     def _call_grid(self, n: A.Call):
-        rows = int(round(self._parg(n, 0, "rows", 1)))
-        cols = int(round(self._parg(n, 1, "cols", 1)))
-        gap = self._parg(n, 2, "gap", 1.0)
-        gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
-        fs = self._frames_grid(rows, cols, gap)
-        return self._stamp(fs, self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     def _call_map(self, n: A.Call):
-        count = int(round(self._parg(n, 0, "count")))
-        fs = G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
-        return self._stamp(fs, self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     def _call_place(self, n: A.Call):
-        fs = self.eval(n.pos[0])
-        if not isinstance(fs, G.FrameSet):
-            raise EvalError("place expects a FrameSet")
-        return self._stamp(fs, self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     def _call_group(self, n: A.Call):
         items = self.eval(n.pos[0]) if n.pos else []
@@ -813,6 +866,7 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
 
     `program` (the file's top-level nodes) + `base_dir` enable cross-file
     `import`s and file-scope bindings; omit them for a self-contained shape."""
+    sd = expand_instances(sd, program, base_dir)
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     parts: List[Tuple[str, Any]] = []
@@ -835,6 +889,7 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 program=None, base_dir=None) -> List[dict]:
     """Resolve joints to riggable nodes: [{name, dof, kind, part, pivot, axis}].
     `kind` is hinge/slide; the anchor gives pivot + axis."""
+    sd = expand_instances(sd, program, base_dir)
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     out = []
@@ -873,6 +928,7 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
     Chains compose because a child joint's empty is parented under its parent
     joint's empty: spin·spin, slide(path)·hinge, gantry·arm all accumulate.
     """
+    sd = expand_instances(sd, program, base_dir)
     joints = eval_joints(sd, params, program, base_dir)
     dm = refgraph.defmap(sd)
 
@@ -900,6 +956,16 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
         j["parent"] = (max(cand, key=lambda k: len(closures[k["name"]]))["name"]
                        if cand else None)
 
+    def tree_depth(name):
+        """How far a joint sits below the world in the resolved parent chain.
+        Breaks the owner tie when several joints move the SAME part (a multi-DOF
+        joint, e.g. a 2-hinge hip): the LEAF must own the mesh, else the inner
+        DOF carries it and the outer DOF moves nothing."""
+        d, cur, seen = 0, jby[name].get("parent"), set()
+        while cur and cur in jby and cur not in seen:
+            seen.add(cur); d += 1; cur = jby[cur].get("parent")
+        return d
+
     part_owner: Dict[str, str] = {}
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
@@ -908,7 +974,9 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
         owners = [k for k in joints if k["part"] and k["part"] in qclo]
         if owners:
             part_owner[st.name] = max(
-                owners, key=lambda k: len(closures[k["name"]]))["name"]
+                owners,
+                key=lambda k: (len(closures[k["name"]]), tree_depth(k["name"]))
+            )["name"]
     return joints, part_owner
 
 
@@ -939,22 +1007,55 @@ def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float],
                outer=_file_scope(program, base_dir)).eval(node)
 
 
-def shape_animations(sd: A.ShapeDef) -> List[dict]:
-    """The explicit `animate` channels: [{name, mode, domain:(lo,hi)?}].
+def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
+    """The explicit `animate` channels: [{name, mode, domain:(lo,hi)?, period?,
+    ease?}]. `ease` is the evaluated Ease CALLABLE (a function [0,1]→ℝ).
 
     `domain` is present ONLY when the animate line carries its own range
     (`animate x over lo..hi`). A bare `animate x` omits the key, so when callers
     merge this over the param's meta ({**shape_params[name], **anim}) the param's
-    declared domain survives instead of being clobbered with None."""
-    env = Env(sd, {})
+    declared domain survives instead of being clobbered with None.
+
+    `program`/`base_dir` let an ease: reference an imported preset (`fx.calm`)."""
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    # a joint's declared DOF domain, keyed by BOTH the joint name and its DOF name
+    # — so a joint channel can omit `over` and still get its range (parity with a
+    # param channel, whose domain backfills from shape_params).
+    jdom: Dict[str, tuple] = {}
+    for st in sd.body:
+        if isinstance(st, A.JointStmt) and isinstance(st.dof_domain, A.Range):
+            d = (env.eval(st.dof_domain.lo), env.eval(st.dof_domain.hi))
+            jdom[st.name] = d
+            if st.dof_name:
+                jdom[st.dof_name] = d
     out = []
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
             entry = {"name": st.name, "mode": st.mode or ""}
             if isinstance(st.domain, A.Range):
                 entry["domain"] = (env.eval(st.domain.lo), env.eval(st.domain.hi))
+            elif st.name in jdom:                 # backfill a joint's DOF domain
+                entry["domain"] = jdom[st.name]
+            # timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
+            if st.period is not None:
+                entry["period"] = float(env.eval(st.period))
+            elif st.rate is not None:
+                r = float(env.eval(st.rate))
+                entry["period"] = 1.0 / r if r else None
+            # shaping curve: evaluate the Ease expr to a callable applied per-frame
+            if st.ease is not None:
+                try:
+                    entry["ease"] = env.eval(st.ease)
+                except EvalError:
+                    pass
             out.append(entry)
     return out
+
+
+def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
+    """Evaluate an Ease expression to its callable [0,1]→ℝ (standalone helper)."""
+    return Env(sd, {}, base_dir=base_dir,
+               outer=_file_scope(program, base_dir)).eval(node)
 
 
 def shape_params(sd: A.ShapeDef) -> Dict[str, dict]:

@@ -484,11 +484,13 @@ declared domain (`E-CONSTR`).
 
 ---
 
-## 9. Animation channels & the `Ease` value sort (DESIGN SKETCH — not yet implemented)
+## 9. Animation channels & the `Ease` value sort
 
-This section specifies the planned animation-shaping surface; like §8.1 Phase B,
-it DEFINES the contract before the checker implements it. Two pieces: a `period:`/
-`rate:` timebase, and a first-class `Ease` value.
+The animation-shaping surface: a `period:`/`rate:` timebase and a first-class
+`Ease` value, both optional colon args on `animate` (in any order after the
+mode). IMPLEMENTED — checker (types `Ease`, validates the timebase), evaluator
+(`easing.py` curves), and renderer (ease shapes the per-frame sweep; period sets
+GIF fps).
 
 ### 9.1 The discipline (what keeps animation declarative)
 
@@ -535,7 +537,9 @@ of `t`, so they compose freely):
 reverse e          : Ease → Ease         e(1−t)
 mirror  e          : Ease → Ease         play forward then back (curve symmetry, NOT loop mode)
 remap   e lo hi    : Ease → Ease         rescale the OUTPUT range to [lo,hi]
-chain   e1 e2      : Ease,Ease → Ease     e1 on [0,½], e2 on [½,1]
+chain   e1 e2      : Ease,Ease → Ease     CONTINUOUS: e1 maps output 0→½ over
+                                          progress [0,½], e2 maps ½→1 over [½,1]
+                                          (meets at ½; monotone 0→1, accel-decel)
 ```
 
 `pingpong` stays an `animate` **mode** (about the timeline); `mirror` is about the
@@ -547,13 +551,15 @@ curve — the two are kept distinct to avoid overloading one concept.
 uniform arg rule, §1 — a named arg is always `name:value`):
 
 ```
-animate spin  loop          period: 2.8s  ease: sine.inOut
-animate elbow over -0.7..0.7 pingpong     ease: bezier(0.3, 0, 0.2, 1)
+animate spin  loop          period: 2.8  ease: sine.inOut
+animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
-- `period:` (seconds per cycle) or `rate:` (cycles per second) sets the timebase;
-  absent ⇒ the renderer default. They are mutually exclusive (`period:` = 1/`rate:`).
+- `period:` (seconds per cycle, a bare number) or `rate:` (cycles per second)
+  sets the timebase; absent ⇒ the renderer default. They are mutually exclusive
+  (`period:` = 1/`rate:`) — both is `E-ANIM`; a non-positive literal is
+  `E-CONSTR`. (Aitna has no unit suffixes; seconds is a plain Scalar.)
 - The channel's value at wall-clock time `τ` is `lerp(domain, ease(phase(τ)))`,
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
@@ -571,19 +577,30 @@ let calm: Ease = sine.inOut
 fn breathe(amp: distance): … = { … animate … ease: calm … }
 -- asset.aitna
 import "lib/idles" as fx
-animate hover loop period: 3s ease: fx.calm
+animate hover loop period: 3 ease: fx.calm
 ```
 
 The broader `signal → ease → map → blend` algebra is already expressible: coupled
 DOF is `signal → map`, additive `dof_expr` arithmetic is `blend`. The `Ease` value
 is the one missing shaper; `period:`/`rate:` is the one missing timebase.
 
-### 9.5 New diagnostics (planned)
+### 9.5 Diagnostics
 
 ```
 E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+E-ANIM       period: and rate: given together (mutually exclusive)
+E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error
+W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
+             anchor / surface / joint coupled-DOF) — the channel is a silent
+             no-op; feed it into a transform or a joint DOF
+I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
+             `over` only for a SUB-range). Applies to param AND joint channels,
+             since a joint's DOF domain backfills when `over` is omitted.
 ```
+A param that is an `animate` target is a displacement CHANNEL, so the
+degenerate-zero `W-RANGE` (a length resting at 0) is suppressed for it — 0 is the
+rest position, not a zero-size geometry.
 
 ### 9.6 Out of scope (engine layer, per the §9.1 invariant)
 

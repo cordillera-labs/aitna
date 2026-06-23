@@ -120,6 +120,23 @@ octopod = shape {
 }
 """
 
+POS["instanced_rig"] = """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
+  anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
+  joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.3 * max(0, sin(phase))
+  joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.3 * cos(phase)
+}
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part body = cyl 0.4 0.2
+  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) }
+}
+"""
+
 POS["coupled_gripper"] = """
 gripper = shape {
   param grip: distance in 0.0..0.4 = 0.1          -- ONE driver knob (search + rig)
@@ -484,6 +501,38 @@ thing = shape {
 }
 """)
 
+NEG["E-SORT ease: is not an Ease"] = ("E-SORT", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop ease: 0.5
+}
+""")
+
+NEG["E-ANIM period and rate together"] = ("E-ANIM", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop period: 2 rate: 0.5
+}
+""")
+
+NEG["E-CONSTR period must be positive"] = ("E-CONSTR", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop period: -1
+}
+""")
+
+NEG["E-SORT reverse takes an Ease"] = ("E-SORT", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop ease: reverse(0.4)
+}
+""")
+
 NEG["E-ARG primitive wrong arity"] = ("E-ARG", """
 thing = shape {
   part p = cyl 0.3
@@ -742,6 +791,40 @@ thing = shape {
 }
 """)
 
+# ---- E-INSTANCE: a jointed sub-shape instance that won't replicate its rig.
+# These pass every other check but silently drop the part / fall back at render,
+# so they must be hard errors. (A bare `S`/`S(args)` body is the only valid form.)
+_LEG = """
+leg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+  joint h = hinge of limb to:ax -> e = 0.3 * sin(phase)
+}
+"""
+NEG["E-INSTANCE block body around a rig instance"] = ("E-INSTANCE", _LEG + """
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = place (ring count:4 radius:0.4) with { i -> let q: angle = i*0.1
+              result leg(phase: phase) |> move (0,0,q) }
+}
+""")
+NEG["E-INSTANCE transform piped onto a rig instance"] = ("E-INSTANCE", _LEG + """
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) } |> move (0,0,0.1)
+}
+""")
+NEG["E-INSTANCE map fed a FrameSet not a count"] = ("E-INSTANCE", _LEG + """
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = map (ring count:4 radius:0.4) with { i -> leg(phase: phase) }
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -755,6 +838,22 @@ thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
 """)
 LINT["single-value param (W-CONST)"] = ("W-CONST", """
 thing = shape { param x: distance in 0.5..0.5 = 0.5   part p = cube 1 }
+""")
+LINT["animate drives an unreferenced param (W-ANIM-DEAD)"] = ("W-ANIM-DEAD", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  param ghost: angle in 0..tau = 0
+  part rotor = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop
+  animate ghost loop
+}
+""")
+LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
+thing = shape {
+  param spin: angle in 0..tau = 0
+  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  animate spin loop ease: bezier(1.4, 0, 0.2, 1)
+}
 """)
 # an animated param that TRANSLATES a replicated limb (interprocedurally, through
 # the fn) slides its mount off the body — the detach defect, caught symbolically.
@@ -838,6 +937,13 @@ IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
   let blobs = radial count:3 radius:1 of { sphere 0.5 }
   part b = weld blobs k:0.2
+}
+""")
+IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
+thing = shape {
+  param lift: distance in 0..0.2 = 0
+  part p = cyl 0.3 0.2 |> move (0, 0, lift)
+  animate lift over 0..0.2 pingpong ease: sine.inOut
 }
 """)
 IMPROVE["repeated parts suggest a combinator"] = ("I-ARRAY", """
@@ -925,6 +1031,23 @@ gripper = shape {
   anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
   joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
   joint jr = slide of fr to:rr -> s: ratio in 0.0..1.0 = 0
+}
+""")
+
+# I-INERT: an animated driver passed into a rig whose joints are all INDEPENDENT
+# (no `-> dof = …driver…`), so the instances can't move — a valid-but-dead rig.
+IMPROVE["inert driver into an uncoupled rig instance"] = ("I-INERT", """
+ileg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0
+}
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part body = cyl 0.3 0.1
+  part legs = place (ring count:4 radius:0.4) of { ileg(phase: phase) }
 }
 """)
 
@@ -1073,6 +1196,18 @@ def main():
     fails = []
     ip, ifl, ifails = _import_tests()
     npass += ip; nfail += ifl; fails += ifails
+    # an ANIMATED length channel resting at 0 must NOT raise the degenerate-zero
+    # W-RANGE (0 is the rest position, not a zero-size geometry).
+    _anim0 = check_text("""t = shape {
+      param lift: length in 0..0.2 = 0
+      part p = cyl 0.3 0.2 |> move (0, 0, lift)
+      animate lift pingpong ease: sine.inOut
+    }""", "anim-zero-rest")
+    if not any("degenerate" in d.msg for d in _anim0.lints):
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("ANIM length=0 must not warn degenerate", _anim0.report()))
     for name, src in POS.items():
         r = check_text(src, name)
         if r.valid:

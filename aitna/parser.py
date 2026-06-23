@@ -17,6 +17,7 @@ CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces fr
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate"}
 ANIM_MODES = {"loop", "pingpong", "once"}
+ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
 #  combinators, and user fns alike. A head with no args collapses back to a bare
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
@@ -197,10 +198,28 @@ class Parser:
         pk = self.peek()
         if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
             domain = self.parse_expr()
+        # the mode word (loop/pingpong/once) and the colon args (period:/rate:/
+        # ease:, §9) may appear in ANY order after the range — agents shouldn't
+        # have to remember a fixed slot order.
         mode = ""
-        if self.at_word(*ANIM_MODES):
-            mode = self.next().val
-        return A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode)
+        period = rate = ease = None
+        while True:
+            pk = self.peek()
+            if pk.kind == "IDENT" and pk.val in ANIM_MODES:
+                mode = self.next().val
+            elif pk.kind == "KEYARG" and pk.val in ANIM_KEYARGS:
+                key = self.next().val
+                val = self.parse_postfix_or_block()
+                if key == "period":
+                    period = val
+                elif key == "rate":
+                    rate = val
+                else:
+                    ease = val
+            else:
+                break
+        return A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
+                             period=period, rate=rate, ease=ease)
 
     def parse_domain(self) -> A.Node:
         t = self.peek()

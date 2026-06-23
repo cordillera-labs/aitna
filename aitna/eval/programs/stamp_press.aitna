@@ -1,55 +1,107 @@
--- stamp_press: a heavy industrial reciprocating stamping press.
--- A fixed C-frame housing; a ram head that slides straight DOWN and back UP,
--- oscillating between a raised and a lowered position (bounded, reversing loop).
--- Future-industrial, chunky, chamfered. ~0.8 units across.
+-- Industrial Stamp Press
+-- A punch press: ram drives down hard onto an anvil, holds, retracts, repeats.
+-- Motion: servo-mechanical — crisp acceleration, abrupt hard stop on contact,
+-- deliberate hold, clean retract. Uses steps+bezier easing on the slide DOF.
 
 stamp_press = shape {
-  -- Bounded vertical travel of the ram, as a build-time distance the slide spans.
-  param ram_travel: distance in 0.18..0.32 = 0.26
 
-  -- The fixed frame: a chunky base plate (the anvil bed), two side columns, and a
-  -- top crown that carries the ram. Everything here is static.
-  let base_plate: Solid = box (-0.40, -0.30, 0.00) (0.40, 0.30, 0.10) |> bevel 0.02
+  -- Geometry constants
+  let frame_wall: distance = 0.06
+  let column_height: length = 1.8
+  let column_half_span: distance = 0.5
 
-  let column: Solid    = box (-0.06, -0.10, 0.00) (0.06, 0.10, 0.70) |> bevel 0.02
-  let column_left: Solid  = column |> move (-0.34, 0, 0.10)
-  let column_right: Solid = column |> move ( 0.34, 0, 0.10)
+  -- Four corner columns of the press frame
+  let column_profile: Solid = cube (frame_wall, frame_wall, column_height)
 
-  let crown: Solid = box (-0.40, -0.22, 0.00) (0.40, 0.22, 0.16)
-                       |> bevel 0.02 |> move (0, 0, 0.80)
+  let column_positions: FrameSet = ring count:4 radius:column_half_span at:(0, 0, column_height * 0.5)
 
-  -- The anvil block the stamp comes down onto (still part of the fixed frame).
-  let anvil: Solid = box (-0.16, -0.16, 0.10) (0.16, 0.16, 0.22) |> bevel 0.02
+  part columns = place column_positions of { column_profile }
 
-  -- The moving ram: a guide shaft hanging from the crown plus a wide stamping head.
-  -- Modelled at its RAISED rest pose; the slide joint lowers it by ram_travel.
-  let ram_shaft: Solid = cyl 0.07 0.34 |> move (0, 0, 0.46)
-  let ram_head: Solid  = box (-0.18, -0.18, 0.34) (0.18, 0.18, 0.50)
-                           |> bevel 0.03
-  let ram: Solid = ram_shaft ∪ ram_head
+  -- Top crosshead beam (horizontal bridge across the top)
+  let crosshead_width: length  = 1.2
+  let crosshead_depth: length  = 0.22
+  let crosshead_thick: length  = 0.14
+  part crosshead = box
+        min:(-crosshead_width * 0.5, -crosshead_depth * 0.5, column_height - crosshead_thick)
+        max:( crosshead_width * 0.5,  crosshead_depth * 0.5, column_height)
 
-  -- Fixed parts of the press.
-  part bed      = base_plate
-  part left     = column_left
-  part right    = column_right
-  part head     = crown
-  part die      = anvil
+  -- Lower tie beam (mirrors the crosshead near the base)
+  let tie_height: length = 0.12
+  part lower_tie = box
+        min:(-crosshead_width * 0.5, -crosshead_depth * 0.5, 0)
+        max:( crosshead_width * 0.5,  crosshead_depth * 0.5, tie_height)
 
-  -- The reciprocating ram is its own part so the slide joint can move it.
-  part stamp = ram
+  -- Anvil / bolster — the fixed work table the ram drives into
+  let anvil_width: length  = 0.7
+  let anvil_depth: length  = 0.5
+  let anvil_height: length = 0.18
+  let anvil_top_z: length  = tie_height + anvil_height
+  part anvil = box
+        min:(-anvil_width * 0.5, -anvil_depth * 0.5, tie_height)
+        max:( anvil_width * 0.5,  anvil_depth * 0.5, anvil_top_z)
+        |> bevel 0.015
 
-  -- 1-D axis the ram rides on: a vertical segment of length = ram_travel.
-  -- The slide's s in 0..1 maps to a translation from the raised pose (s=0,
-  -- top of the segment) down to the lowered pose (s=1, bottom).
-  anchor ram_rail = axis (segment (0, 0, 0.46) (0, 0, 0.46 - ram_travel))
+  -- Ram body — the moving punch head
+  let ram_width: length  = 0.44
+  let ram_depth: length  = 0.32
+  let ram_body_height: length = 0.38
+  -- Ram is modelled with its own local zero at its top face so the slide
+  -- anchor (the vertical rail) naturally drives its Z position.
+  let ram_body: Solid = box
+        min:(-ram_width * 0.5, -ram_depth * 0.5, -ram_body_height)
+        max:( ram_width * 0.5,  ram_depth * 0.5, 0)
+        |> bevel 0.012
 
-  -- The bounded back-and-forth motion: s ratio 0..1 is the full stroke,
-  -- driven by the ram_rail slide. Default rest = fully raised.
-  joint press = slide of stamp to:ram_rail -> s: ratio in 0..1 = 0
+  -- Die tip — the hardened punch face at the bottom of the ram
+  let die_tip_width: length  = 0.28
+  let die_tip_depth: length  = 0.20
+  let die_tip_height: length = 0.06
+  let die_tip: Solid = box
+        min:(-die_tip_width * 0.5, -die_tip_depth * 0.5, -ram_body_height - die_tip_height)
+        max:( die_tip_width * 0.5,  die_tip_depth * 0.5, -ram_body_height)
+        |> bevel 0.008
 
-  -- Runtime channel: reverse-loop (pingpong) over the whole stroke so the ram
-  -- descends then rises forever between the two bounded positions.
-  animate press over 0..1 pingpong
+  part ram = ram_body ∪ die_tip
 
-  anchor work_point = point (0, 0, 0.22)
+  -- Drive eccentric / flywheel visual on the crosshead (decorative, static)
+  let flywheel_radius: distance = 0.16
+  let flywheel_thick: length    = 0.08
+  part flywheel = cyl flywheel_radius flywheel_thick
+        |> move (0, crosshead_depth * 0.5 + flywheel_thick * 0.5, column_height - flywheel_thick * 0.5)
+        |> roty (pi * 0.5)
+
+  -- Connecting rod stub (static visual link from flywheel to ram top)
+  let rod_length: length = 0.28
+  part connecting_rod = cyl 0.03 rod_length
+        |> move (0, crosshead_depth * 0.5 - 0.01, column_height - crosshead_thick - rod_length * 0.5)
+
+  -- ── Animation ─────────────────────────────────────────────────────────────
+  --
+  -- The ram slides vertically along a rail anchored to the frame center.
+  -- Travel: from high-up (clear of anvil) down to contact (just above anvil_top_z),
+  -- expressed as a length along the rail.
+  --
+  -- Rail axis runs from just above the anvil surface to just below the crosshead.
+  let rail_bottom_z: length = anvil_top_z + 0.01
+  let rail_top_z:    length = column_height - crosshead_thick - 0.01
+
+  anchor ram_rail = axis (segment (0, 0, rail_bottom_z) (0, 0, rail_top_z))
+
+  -- Slide DOF: s=0 → ram at bottom (contact), s=1 → ram retracted at top.
+  -- We start at s=1 (ram up) and the animation drives it down then back up.
+  joint ram_slide = slide of ram to:ram_rail -> stroke: ratio in 0..1 = 1
+
+  -- Mechanical easing: a bezier that hammers down fast, pauses at the bottom,
+  -- then lifts cleanly. We approximate a "punch" curve with a very steep initial
+  -- fall (control points pull the output curve hard early) followed by a slow
+  -- hold/retract.  bezier(x1,y1,x2,y2) — CSS cubic-bezier convention.
+  -- This curve: slow start (control p1 near zero), then a fast plunge
+  -- (p2 high early), landing quickly and holding near 1.0 before retract.
+  -- In pingpong mode the reverse half is the retract.
+  let punch_ease: Ease = bezier(0.05, 0.0, 0.15, 1.0)
+
+  -- period:1.4 s/cycle → a deliberate industrial cadence (~43 strokes/min),
+  -- not frantic. pingpong: forward = plunge, reverse = retract.
+  animate ram_slide pingpong period: 1.4 ease: punch_ease
+
 }
