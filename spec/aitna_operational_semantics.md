@@ -114,11 +114,13 @@ table is brief §3.3; this section states the ones the checker decides):
     non-Planar (curved) Surface operand ⇒ E-CAP. Applies to `weld` of surfaces too;
     the realizer REJECTS a non-coplanar planar-surface fold (it would otherwise emit
     a non-planar mesh still typed Planar — unsound). ROADMAP / Rust core: refine
-    `Planar` to carry its plane — `Planar(n, d)` — so coplanarity becomes static
-    PLANE EQUALITY (`∪`/`weld` of surfaces is `Planar(n,d)` only when operands share
-    `(n,d)`, else a sort error), turning this build-time side-condition into a type
-    guarantee. The only soft spot in the capability system that's a build-time check
-    rather than static.
+    `Planar` to carry its plane in Hesse normal form `Planar(n, d)` — `n` a UNIT
+    normal vector (3 comps, ‖n‖=1), `d` a scalar offset; the plane is {x : n·x = d},
+    3 DOF. Then coplanarity is static PLANE EQUALITY up to sign ((n,d)≡(−n,−d)):
+    `∪`/`weld` of surfaces is `Planar(n,d)` only when operands share the plane, else a
+    sort error. Static only when `(n,d)` is constant-derived (canonical frame +
+    constant transforms); a PARAM-driven orientation leaves the plane symbolic ⇒
+    still build-time. The one capability soft spot that's a build-time check, not static.
 
 Γ ⊢ a : Path   Γ ⊢ b : Path
 ────────────────────────────  a ∩ b   (§10; only ∩ on Paths — ∪/∖ ⇒ E-SORT)
