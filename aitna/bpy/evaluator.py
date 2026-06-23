@@ -698,8 +698,7 @@ class Env:
     def _call_weld_value(self, subj, call):
         fillet = float(self.named(call, "fillet", 0.0) or 0.0)
         return G.Weld(self._flatten(subj), fillet)
-    _call_fuse = _call_weld
-    _call_union = _call_weld
+    _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
     def _call_smooth(self, n: A.Call):
         a = self.eval(n.pos[0])

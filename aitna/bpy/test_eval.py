@@ -60,6 +60,16 @@ def test_parser():
        and isinstance(arg.operand, A.Call) and arg.operand.head == "deg",
        type(arg).__name__)
 
+    # boolean word operators are infix, mapped to the canonical symbols
+    for word, sym in (("union", "∪"), ("intersect", "∩"), ("difference", "∖")):
+        b = _part(f"t = shape {{ part p = sphere 1 {word} cube 1 }}").expr
+        ok(f"parse: '{word}' is infix {sym}",
+           isinstance(b, A.Bin) and b.op == sym, f"{type(b).__name__} op={getattr(b,'op','?')}")
+    # precedence: intersect binds tighter than union (a union b intersect c)
+    pe = _part("t = shape { part p = cube 2 union sphere 1 intersect cube 1 }").expr
+    ok("parse: intersect binds tighter than union",
+       isinstance(pe, A.Bin) and pe.op == "∪" and isinstance(pe.right, A.Bin) and pe.right.op == "∩")
+
     # animate forms
     sd = _shape("t = shape {\n param spin: angle = 0\n animate spin loop\n"
                 " animate spin over 0..1 pingpong\n part p = cube 1 |> rotz spin }")

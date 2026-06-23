@@ -90,6 +90,7 @@ with a `name:` argument is an error.
 
 ```
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
+        ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
 •       smooth(blob, knob, fillet:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪

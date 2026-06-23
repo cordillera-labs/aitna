@@ -1884,11 +1884,8 @@ class Checker:
             return T(SOLID, FIELD, FACES, EDGES)
 
         # boolean keyword forms
-        if h in ("union", "intersect", "difference"):
-            a, b = parg(0), parg(1)
-            field = a.has(FIELD) and b.has(FIELD)
-            facets = [FACES, EDGES] + ([FIELD] if field else [])
-            return T(SOLID, *facets)
+        # (union/intersect/difference are INFIX boolean operators — `a union b` —
+        #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
         if h in ("smooth", "blend"):
             a, b = parg(0), parg(1)
             self._infer_named(e)

@@ -22,6 +22,10 @@ ANIM_MODES = {"loop", "pingpong", "once"}
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
 
 BINOPS_OR = {"∪", "∖", "•"}
+# ASCII word aliases for the boolean infix operators (easier to type than the
+# symbols); the parser maps them to the canonical symbol so the rest of the
+# pipeline only ever sees `∪`/`∩`/`∖`.
+BOOL_WORDS = {"union": "∪", "difference": "∖", "intersect": "∩"}
 CMP = {"<", ">", "<=", ">=", "==", "!="}
 
 
@@ -398,16 +402,28 @@ class Parser:
 
     def parse_or(self) -> A.Node:
         left = self.parse_and()
-        while self.peek().kind == "SYM" and self.peek().val in BINOPS_OR:
-            op = self.next().val
+        while True:
+            t = self.peek()
+            if t.kind == "SYM" and t.val in BINOPS_OR:
+                op = self.next().val
+            elif t.kind == "IDENT" and t.val in ("union", "difference"):
+                op = BOOL_WORDS[self.next().val]      # word → canonical symbol
+            else:
+                break
             right = self.parse_and()
             left = A.Bin(left.line, left.col, op=op, left=left, right=right)
         return left
 
     def parse_and(self) -> A.Node:
         left = self.parse_cmp()
-        while self.at_sym("∩"):
-            op = self.next().val
+        while True:
+            t = self.peek()
+            if t.kind == "SYM" and t.val == "∩":
+                op = self.next().val
+            elif t.kind == "IDENT" and t.val == "intersect":
+                op = BOOL_WORDS[self.next().val]      # → "∩"
+            else:
+                break
             right = self.parse_cmp()
             left = A.Bin(left.line, left.col, op=op, left=left, right=right)
         return left
@@ -526,9 +542,10 @@ class Parser:
                 break
             if t.kind == "EOF":
                 break
-            if t.kind == "IDENT" and (t.val in STMT_KW
+            if t.kind == "IDENT" and (t.val in STMT_KW or t.val in BOOL_WORDS
                                       or (self._block_depth > 0 and t.val == "result")):
-                break   # inside a {} body, `result` delimits the block's result expression
+                break   # stop at statement keywords, infix boolean words, and (in a
+                        # {} body) the `result` delimiter — don't eat them as args
             # positional argument
             if self.starts_arg():
                 call.pos.append(self.parse_postfix())
