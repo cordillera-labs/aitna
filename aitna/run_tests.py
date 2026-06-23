@@ -423,6 +423,12 @@ machining = shape {
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
+NEG["E-PARSE named-arg label in value position"] = ("E-PARSE", """
+thing = shape {
+  part p = foo:
+}
+""")
+
 NEG["E-BIND bare assignment"] = ("E-BIND", """
 thing = shape {
   body = cube 1

@@ -633,10 +633,14 @@ class Parser:
             self.next()
             return A.Name(t.line, t.col, id=t.val)
         if t.kind == "KEYARG":
-            # stray keyarg used as a value head (e.g. as path) — treat name
-            self.next()
-            # put back the colon meaning: this is actually `name :` ; treat as Name
-            return A.Name(t.line, t.col, id=t.val)
+            # `name:` is a named-argument LABEL; here it sits where a value is
+            # expected, with nothing to label. Fail loud with the fix rather than
+            # silently dropping the colon.
+            raise ParseError(
+                f"'{t.val}:' is a named-argument label but appears where a value is "
+                f"expected — there is nothing for it to label. Write '{t.val}' for the "
+                f"bare value, or place the `{t.val}: <value>` named argument after a "
+                f"call head (e.g. `ring {t.val}:6`).", t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}'", t.line, t.col)
 
     def parse_paren(self) -> A.Node:
