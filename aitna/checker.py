@@ -1949,11 +1949,11 @@ class Checker:
             for p in e.pos:
                 self.infer(p)
             return T(EASE)
-        if h in ("reverse", "remap", "chain"):
+        if h in ("reverse", "remap", "then"):
             for ix, p in enumerate(e.pos):
                 pt = self.infer(p)
-                # arg 0 (and both of chain) must be an Ease; remap's lo/hi are numbers
-                ease_arg = (h == "chain") or ix == 0
+                # arg 0 (and both of then) must be an Ease; remap's lo/hi are numbers
+                ease_arg = (h == "then") or ix == 0
                 if ease_arg and pt.sort not in ("Any", EASE):
                     self.err("E-SORT",
                              f"'{h}' takes an Ease curve"

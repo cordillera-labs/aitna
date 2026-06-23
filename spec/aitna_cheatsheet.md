@@ -405,9 +405,10 @@ Constructors:
 Curve algebra (Ease → Ease):
   reverse e             -- e(1−t) (mirror in time)
   remap e lo hi         -- rescale the OUTPUT range to [lo,hi]
-  chain e1 e2           -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
+  then e1 e2            -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
                         --   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
-                        --   NOT an out-and-back). chain sine.in sine.out = smooth S.
+                        --   NOT an out-and-back). then sine.in sine.out = smooth S.
+                        --   (named `then`, not `chain` — `chain` is geometry.)
 Bind it like any value:  let punch: Ease = bezier(0.9, 0, 1, 0.3)
 Presets:  import "lib/idles" as fx  →  ease: fx.breathe   -- a preset IS an imported Ease let
 ```
@@ -415,10 +416,35 @@ Presets:  import "lib/idles" as fx  →  ease: fx.breathe   -- a preset IS an im
 mirrored for the return. For an animated *scale factor* use the `scale` kind, not
 `ratio` — a squash/stretch legitimately exceeds 1.)
 
+**(e) Follow-through / traveling wave — ONE gait fn, each joint phase-shifted.**
+A whip, a walking gait, a tentacle curl: the same motion runs down a chain of
+joints, each lagging the one above. Write the motion ONCE as an `fn` of phase,
+then drive each successively-deeper joint with the same phase minus a per-depth
+lag (`phase − depth·lag`). One driver param, a coherent wave — no per-joint
+animation, no new feature (this works today; it is just an authoring idiom).
+
+```
+limb = shape {
+  param phase: angle in 0..tau = 0
+  fn gait(p: angle): angle = sin(p) * 0.5          -- the motion, written once
+
+  -- three segments, each riding the one above (`on`), each lagging by `lag`:
+  joint j0 = hinge of seg0          to:a0 -> bend = gait(phase)
+  joint j1 = hinge of seg1 on j0    to:a1 -> bend = gait(phase - 0.6)
+  joint j2 = hinge of seg2 on j1    to:a2 -> bend = gait(phase - 1.2)
+  animate phase loop period: 1.8                    -- one clock; the wave emerges
+}
+```
+
+Same idiom INSIDE an instanced leg gives a coherent stride: the body passes
+`phase` per copy (`leg(phase: drive + i*step)`), and within each leg the deeper
+joints lag — gait across the ring AND follow-through down each limb, all from one
+`fn gait`. (Depth lag is a derivation of one driver, not extra DOFs — §10 tier 2.)
+
 Defaults that read well: `sine.inOut` for organic/breathing, `back.out`/light
 `elastic` only on secondary/settle accents (too much bounce reads comedic),
 `steps`/`bezier` for mechanical servo motion. A symmetric there-and-back is one
-ease under `pingpong` (the forward stroke is mirrored) — `chain` is for a
+ease under `pingpong` (the forward stroke is mirrored) — `then` is for a
 two-phase forward progression, not an out-and-back. Mistakes the checker catches:
 `ease:` given a number (E-SORT), `period:`+`rate:` together (E-ANIM), a bezier
 whose x control is outside [0,1] (W-EASE), and animating a param that never

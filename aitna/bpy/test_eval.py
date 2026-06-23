@@ -386,12 +386,12 @@ def test_easing():
     ok("ease: reverse flips", abs(ez.reverse(ez.family("quad", "in"))(0.0) - 1.0) < 1e-9)
     ok("ease: remap rescales output",
        abs(ez.remap(ez.family("linear"), 2, 4)(0.5) - 3.0) < 1e-9)
-    # chain is CONTINUOUS: a over first output half, b over second; meets at 0.5,
+    # `then` is CONTINUOUS: a over first output half, b over second; meets at 0.5,
     # endpoints 0 and 1 (no midpoint jump).
-    ch = ez.chain(ez.family("sine", "in"), ez.family("sine", "out"))
-    ok("ease: chain endpoints 0→1", abs(ch(0)) < 1e-9 and abs(ch(1) - 1) < 1e-9)
-    ok("ease: chain continuous at midpoint", abs(ch(0.5) - 0.5) < 1e-9, str(ch(0.5)))
-    ok("ease: chain monotone non-decreasing",
+    ch = ez.then(ez.family("sine", "in"), ez.family("sine", "out"))
+    ok("ease: then endpoints 0→1", abs(ch(0)) < 1e-9 and abs(ch(1) - 1) < 1e-9)
+    ok("ease: then continuous at midpoint", abs(ch(0.5) - 0.5) < 1e-9, str(ch(0.5)))
+    ok("ease: then monotone non-decreasing",
        all(ch(i / 20) <= ch((i + 1) / 20) + 1e-9 for i in range(20)))
 
 

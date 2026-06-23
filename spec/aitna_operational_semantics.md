@@ -534,12 +534,13 @@ linear(s0, s1@p1, …, sk)                : stops → Ease    piecewise multi-st
 of `t`, so they compose freely):
 
 ```
-reverse e          : Ease → Ease         e(1−t)
-mirror  e          : Ease → Ease         play forward then back (curve symmetry, NOT loop mode)
+reverse e          : Ease → Ease         e(1−t)  (a forward-then-back curve is `then e (reverse e)`)
 remap   e lo hi    : Ease → Ease         rescale the OUTPUT range to [lo,hi]
-chain   e1 e2      : Ease,Ease → Ease     CONTINUOUS: e1 maps output 0→½ over
+then    e1 e2      : Ease,Ease → Ease     CONTINUOUS: e1 maps output 0→½ over
                                           progress [0,½], e2 maps ½→1 over [½,1]
-                                          (meets at ½; monotone 0→1, accel-decel)
+                                          (meets at ½; monotone 0→1, accel-decel).
+                                          NB: named `then`, not `chain` — `chain`
+                                          is the geometry chain combinator.
 ```
 
 `pingpong` stays an `animate` **mode** (about the timeline); `mirror` is about the

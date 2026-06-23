@@ -295,8 +295,8 @@ class Env:
         if h == "remap":
             return _easing.remap(self.eval(n.pos[0]),
                                  float(self.eval(n.pos[1])), float(self.eval(n.pos[2])))
-        if h == "chain":
-            return _easing.chain(self.eval(n.pos[0]), self.eval(n.pos[1]))
+        if h == "then":
+            return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
         meth = getattr(self, "_call_" + h, None)
         if meth is not None:

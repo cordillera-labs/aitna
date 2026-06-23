@@ -24,9 +24,10 @@ FAMILIES = {
 VARIANTS = {"in", "out", "inOut"}
 # call-head constructors and the pure curve algebra (Ease → Ease).
 # NB: no `mirror` here — that head is the geometry mirror combinator; a
-# forward-then-back curve is `chain e (reverse e)`.
+# forward-then-back curve is `then e (reverse e)`.  The two-curve concat is
+# `then` (not `chain` — that head is reserved for the geometry chain combinator).
 CONSTRUCTORS = {"bezier", "steps", "stops"}
-ALGEBRA = {"reverse", "remap", "chain"}
+ALGEBRA = {"reverse", "remap", "then"}
 
 
 # ----- the `in` form of each family on t∈[0,1] -----------------------------
@@ -159,12 +160,12 @@ def remap(e: Ease, lo: float, hi: float) -> Ease:
     return Ease(lambda t: lo + (hi - lo) * e(t))
 
 
-def chain(a: Ease, b: Ease) -> Ease:
+def then(a: Ease, b: Ease) -> Ease:
     """Compose two curves into one CONTINUOUS progression: `a` shapes the first
     half of the OUTPUT (0→0.5) over the first half of progress, `b` the second
     half (0.5→1). Continuous at the midpoint (both hit 0.5), endpoints 0 and 1 —
-    so `chain sine.in sine.out` is a smooth accel-then-decel, and an
-    accel-cruise-decel is `chain (a) (b)` with the right pair. (NOT an
+    so `then sine.in sine.out` is a smooth accel-then-decel, and an
+    accel-cruise-decel is `then (a) (b)` with the right pair. (NOT an
     out-and-back — a symmetric there-and-back is one ease under `pingpong`.)"""
     return Ease(lambda t: 0.5 * a(2 * t) if t < 0.5
                 else 0.5 + 0.5 * b(2 * t - 1))
