@@ -95,14 +95,16 @@ def main_shape(nodes, name=None):
 
 def build(nodes, params):
     sd = main_shape(nodes)
-    parts = E.eval_shape(sd, params, program=nodes, base_dir=BASE_DIR)
+    # one pass: geometry + rig are harvested together off the evaluated value
+    # (instanced sub-shape rigs ride their Group{rig}; folds drop them).
+    parts, joints, part_owner = E.eval_assembly(
+        sd, params, program=nodes, base_dir=BASE_DIR)
     objs = R.realize_parts(parts)
     mat = make_material()
     for o in objs:
         o.data.materials.append(mat)
         for p in o.data.polygons:
             p.use_smooth = False
-    joints, part_owner = E.eval_rig(sd, params, program=nodes, base_dir=BASE_DIR)
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 

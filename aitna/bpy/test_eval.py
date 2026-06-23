@@ -326,6 +326,68 @@ def test_instanced_rig():
        len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
 
 
+def test_rig_teeth():
+    # Rig rides the VALUE: folding an instanced jointed sub-shape (weld) collapses
+    # its Group{rig} to a Solid, so the rig is GONE by sort change — no joints, no
+    # namespaced limbs, just the one fused part.  (With a statement-scan rig the
+    # joints would survive the fold — the decorative-drop bug this fixes.)
+    src = """
+    leg = shape {
+      param phase: angle in 0..tau = 0
+      part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+      anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+      joint hip = hinge of limb to:ax -> e = 0.4 * sin(phase)
+    }
+    welded = shape {
+      param phase: angle in 0..tau = 0
+      part fused = weld (place (ring count:3 radius:0.5) of { leg(phase: phase) })
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "welded")
+    parts = E.eval_shape(sd, {}, program=nodes)
+    ok("teeth: weld of an instanced rig yields ONE fused part (no limbs)",
+       [nm for nm, _ in parts] == ["fused"], str([nm for nm, _ in parts]))
+    joints, owner = E.eval_rig(sd, {}, program=nodes)
+    ok("teeth: the fold dropped the rig (no joints survive the weld)",
+       joints == [] and owner == {}, str((len(joints), owner)))
+
+
+def test_nested_instancing():
+    # Nested instancing expands to a FIXPOINT by recursion: a sub-shape that itself
+    # instances a jointed sub-shape replicates the WHOLE subtree per copy, names
+    # composing (body__i__legs__j__limb).  expand.py did only one level (the
+    # centipede blocker); the value path recurses through eval_shape.
+    src = """
+    leg = shape {
+      param phase: angle in 0..tau = 0
+      part limb = box (-0.04,-0.04,0) (0.04,0.04,0.4)
+      anchor ax = axis (segment (-0.05,0,0) (0.05,0,0))
+      joint hip = hinge of limb to:ax -> e = 0.3 * sin(phase)
+    }
+    seg = shape {
+      param phase: angle in 0..tau = 0
+      part legs = place (ring count:2 radius:0.3) of { leg(phase: phase) }
+    }
+    bug = shape {
+      param phase: angle in 0..tau = 0
+      part body = linear count:2 offset:(0,0.5,0) of { seg(phase: phase) }
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "bug")
+    names = sorted(nm for nm, _ in E.eval_shape(sd, {}, program=nodes))
+    ok("nested: 2 segments × 2 legs = 4 limbs, names compose through both levels",
+       names == ["body__0__legs__0__limb", "body__0__legs__1__limb",
+                 "body__1__legs__0__limb", "body__1__legs__1__limb"], str(names))
+    joints, owner = E.eval_rig(sd, {}, program=nodes)
+    ok("nested: 4 hips harvested through two instancing levels",
+       len(joints) == 4, str(len(joints)))
+    # the hip pivots are individuated by BOTH frames (two ring positions × two
+    # segment offsets), not stacked — proof the full subtree posed per copy.
+    ys = sorted(round(j["pivot"][1], 2) for j in joints)
+    ok("nested: inner-ring pivots offset by the outer linear frame",
+       ys[0] < 0.1 and ys[-1] > 0.4, str(ys))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -405,6 +467,8 @@ def main():
     test_on_validation()
     test_coupled_dof()
     test_instanced_rig()
+    test_rig_teeth()
+    test_nested_instancing()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)

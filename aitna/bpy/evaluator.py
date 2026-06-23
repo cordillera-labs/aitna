@@ -57,6 +57,7 @@ class Env:
         # them from `outer` (the file scope), since imports live at file level.
         body = scope.body if hasattr(scope, "body") else scope
         self.sd = scope if hasattr(scope, "body") else None
+        self.nodes = list(body)       # raw scope nodes (a file scope's = the program)
         self.params = dict(params)
         self.base_dir = base_dir
         self.outer = outer            # enclosing file scope (None at file level)
@@ -701,7 +702,14 @@ class Env:
         return G.FrameSet(fr)
 
     def _stamp(self, fs: G.FrameSet, closure: A.Closure) -> G.Group:
+        # If the closure body is a JOINTED sub-shape, each copy is evaluated to a
+        # Group{rig} (value-level instancing): the sub-shape's rig replicates,
+        # namespaced + frame-posed per copy, and the stamp yields one Group{rig}.
+        # This is the value-lift path that supersedes expand.py's flat-statement
+        # pre-pass (nested instances expand by recursion through eval_shape).
+        sub = self._resolve_subshape(closure.body)
         items = []
+        rig_parts, rig_joints, rig_owner = [], [], {}
         for idx, f in enumerate(fs.frames):
             scope = {}
             if closure.params:
@@ -710,11 +718,78 @@ class Env:
                 scope[pname] = float(idx)
             self.push(scope)
             try:
-                body = self.eval(closure.body)
+                if sub is not None:
+                    copy = self._namespace_rig(
+                        self._eval_subshape_value(sub, closure.body), idx)
+                    posed = self._apply_mat(copy, f.mat())
+                    items.append(posed)
+                    rig_parts += posed.rig.parts
+                    rig_joints += posed.rig.joints
+                    rig_owner.update(posed.rig.part_owner)
+                else:
+                    items.append(self._apply_mat(self.eval(closure.body), f.mat()))
             finally:
                 self.pop()
-            items.append(self._apply_mat(body, f.mat()))
+        if sub is not None:
+            return G.Group(items=[g for _, g in rig_parts],
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner))
         return G.Group(items)
+
+    def _resolve_subshape(self, body):
+        """The same-file sub-shape a stamp closure body names (`leg` / `leg(args)`),
+        or None if the body isn't a same-file shape (a plain geometry stamp like
+        `of { box 0.1 }` names a builtin, not a shape, and takes the normal path).
+        Any shape qualifies — its rig may come from its own joints OR from its own
+        instances (a nested centipede segment), so we don't require direct joints;
+        eval_assembly determines the rig (empty for a pure-geometry sub-shape)."""
+        name = (body.head if isinstance(body, A.Call)
+                else body.id if isinstance(body, A.Name) else None)
+        if not name:
+            return None
+        return next((n for n in self._file_nodes()
+                     if isinstance(n, A.ShapeDef) and n.name == name), None)
+
+    def _file_nodes(self):
+        """The outermost (file) scope's nodes — where sibling shapes live."""
+        e = self
+        while e.outer is not None:
+            e = e.outer
+        return e.nodes
+
+    def _eval_subshape_value(self, sub: A.ShapeDef, body) -> G.Group:
+        """Evaluate a jointed sub-shape to a Group{rig}: its parts + resolved rig,
+        with the instance's args bound (evaluated in the current scope, so a
+        `with { i -> leg(phase: drive + i*…) }` closure's index is in scope)."""
+        prog = self._file_nodes()
+        arg_exprs = dict(body.named) if isinstance(body, A.Call) else {}
+        params: Dict[str, float] = {}
+        for pst in (s for s in sub.body if isinstance(s, A.ParamStmt)):
+            ae = arg_exprs.get(pst.name, pst.default)
+            params[pst.name] = self.eval(ae) if ae is not None else 0.0
+        parts = eval_shape(sub, params, program=prog, base_dir=self.base_dir)
+        joints, owner = eval_rig(sub, params, program=prog, base_dir=self.base_dir)
+        return G.Group(items=[g for _, g in parts],
+                       rig=G.Rig(parts, joints, owner))
+
+    def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
+        """Prefix a copy's rig names with `<idx>__` so copies don't collide.
+        The enclosing part name is prepended later at harvest (eval_assembly), so
+        the final name is `<part>__<idx>__<subname>` — matching the old expand.py
+        scheme exactly."""
+        pfx = f"{idx}__"
+        ns = lambda s: pfx + s if s else s          # noqa: E731
+        parts = [(pfx + n, g) for n, g in grp.rig.parts]
+        joints = []
+        for j in grp.rig.joints:
+            nj = dict(j)
+            nj["name"] = pfx + j["name"]
+            nj["part"] = ns(j.get("part"))
+            nj["parent"] = ns(j.get("parent"))
+            if j.get("dof"):
+                nj["dof"] = pfx + j["dof"]
+            joints.append(nj)
+        owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
+        return G.Group(items=[g for _, g in parts], rig=G.Rig(parts, joints, owner))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -891,30 +966,64 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
 
     `program` (the file's top-level nodes) + `base_dir` enable cross-file
     `import`s and file-scope bindings; omit them for a self-contained shape."""
-    sd = expand_instances(sd, program, base_dir)
+    parts, _, _ = eval_assembly(sd, params, program, base_dir)
+    return parts
+
+
+def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
+                  program=None, base_dir=None):
+    """Evaluate a shape to (parts, joints, part_owner) in one pass.
+
+    Instancing rides the VALUE: a part whose evaluated value is a `Group{rig}`
+    (a stamp of a jointed sub-shape) is HARVESTED — its namespaced parts/joints/
+    part_owner fold into the assembly under the instancing part's name, giving the
+    old expand.py names (`legs__0__limb`) without a flat-statement pre-pass, and
+    nested instances expand by recursion (eval_shape → _stamp → eval_shape).  A
+    fold (`weld`/boolean/`hull`/`smin`) yields a non-Group value, so its rig is
+    gone by sort change — the structural teeth.  The shape's OWN (direct) joints
+    resolve via _direct_rig over its declared parts."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     parts: List[Tuple[str, Any]] = []
-    emitted = False
+    hjoints: List[dict] = []
+    howner: Dict[str, str] = {}
     for st in sd.body:
-        if isinstance(st, A.EmitStmt):
-            emitted = True
-    for st in sd.body:
-        if isinstance(st, A.PartStmt):
-            try:
-                parts.append((st.name, env.eval(st.expr)))
-            except Exception as e:
-                # skip an unsupported part (e.g. connect/sweep) but still build
-                # the rest of the asset.
-                print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
-    return parts
+        if not isinstance(st, A.PartStmt):
+            continue
+        try:
+            val = env.eval(st.expr)
+        except Exception as e:
+            # skip an unsupported part (e.g. connect/sweep) but still build
+            # the rest of the asset.
+            print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
+            continue
+        if isinstance(val, G.Group) and val.rig is not None:
+            pfx = st.name + "__"
+            for n, g in val.rig.parts:
+                parts.append((pfx + n, g))
+            for j in val.rig.joints:
+                nj = dict(j)
+                nj["name"] = pfx + j["name"]
+                pt, par = j.get("part"), j.get("parent")
+                nj["part"] = pfx + pt if pt else pt
+                nj["parent"] = pfx + par if par else par
+                if j.get("dof"):
+                    nj["dof"] = pfx + j["dof"]
+                hjoints.append(nj)
+            for p, o in val.rig.part_owner.items():
+                howner[pfx + p] = pfx + o
+        else:
+            parts.append((st.name, val))
+    djoints, downer = _direct_rig(sd, params, program, base_dir)
+    return parts, djoints + hjoints, {**downer, **howner}
 
 
 def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 program=None, base_dir=None) -> List[dict]:
-    """Resolve joints to riggable nodes: [{name, dof, kind, part, pivot, axis}].
-    `kind` is hinge/slide; the anchor gives pivot + axis."""
-    sd = expand_instances(sd, program, base_dir)
+    """Resolve the shape's DIRECT joints to riggable nodes:
+    [{name, dof, kind, part, pivot, axis}].  `kind` is hinge/slide; the anchor
+    gives pivot + axis.  Instanced sub-shape joints are NOT here — they ride the
+    Group{rig} value and are harvested in eval_assembly."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     out = []
@@ -936,24 +1045,23 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
 
 
 def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=None):
-    """Resolve the joint TREE and part ownership for chained/mounted rigs.
+    """Resolve the joint TREE and part ownership for the whole assembly.
 
-    Returns (joints, part_owner):
-      * joints — eval_joints() entries, each with an added `parent` field: the
-        joint it rides (None if it rides the world). Parent is taken from an
-        explicit `on <joint>` clause; failing that it is INFERRED as the deepest
-        other joint whose moving target sits in this joint's coordinate lineage
-        (ref-closure). Explicit wins — it is robust to an optimizer mutating a
-        `move` that would silently break an inferred linkage (which I-MOUNT flags).
-      * part_owner — {part_name: joint_name}: the deepest joint that moves each
-        emitted part (its own target, or the joint moving something it is
-        anchored to). The rig parents the part's mesh under that joint; ancestor
-        joints carry it transitively through the empty hierarchy.
+    Returns (joints, part_owner) — the shape's direct rig (_direct_rig) merged
+    with the rigs harvested off instanced Group{rig} values (eval_assembly).
+    Each joint carries a `parent` field (the joint it rides, None = world) and
+    part_owner maps part name → the deepest joint that moves it.  Chains compose
+    because a child joint's empty parents under its parent joint's empty."""
+    _, joints, part_owner = eval_assembly(sd, params, program, base_dir)
+    return joints, part_owner
 
-    Chains compose because a child joint's empty is parented under its parent
-    joint's empty: spin·spin, slide(path)·hinge, gantry·arm all accumulate.
-    """
-    sd = expand_instances(sd, program, base_dir)
+
+def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],
+                program=None, base_dir=None):
+    """The joint tree + part ownership for the shape's OWN declared joints/parts
+    (explicit `on` wins; else parent is INFERRED as the deepest other joint whose
+    target sits in this joint's coordinate lineage).  Instanced sub-shape rigs are
+    resolved separately (inside the sub-shape) and harvested by eval_assembly."""
     joints = eval_joints(sd, params, program, base_dir)
     dm = refgraph.defmap(sd)
 
