@@ -736,6 +736,46 @@ def overlap_metric(objs):
     return pairs
 
 
+def _bbox_gap(a, b):
+    """Axis-aligned gap between two parts' world bboxes (0 if they overlap)."""
+    amn, amx = _world_bbox(a)
+    bmn, bmx = _world_bbox(b)
+    dx = max(bmn.x - amx.x, amn.x - bmx.x, 0.0)
+    dy = max(bmn.y - amx.y, amn.y - bmx.y, 0.0)
+    dz = max(bmn.z - amx.z, amn.z - bmx.z, 0.0)
+    return (dx * dx + dy * dy + dz * dz) ** 0.5
+
+
+def attached_pairs(objs, min_overlap=2):
+    """Part-pairs whose meshes interpenetrate at the (rest) pose — presumed
+    mechanically joined. The detach check uses this as the baseline: a pair that
+    starts joined should stay joined through the motion. `min_overlap` triangle
+    -pairs filters a bare tangential graze from a real seated interface."""
+    trees = {o.name: _bvh(o) for o in objs}
+    names = list(trees)
+    pairs = []
+    for i in range(len(names)):
+        for k in range(i + 1, len(names)):
+            if len(trees[names[i]].overlap(trees[names[k]])) >= min_overlap:
+                pairs.append((names[i], names[k]))
+    return pairs
+
+
+def pair_contact(objs, pairs):
+    """For each requested pair present in `objs`: (still_overlapping?, bbox_gap).
+    Used by the motion-aware detach check to compare a posed frame against the
+    rest-pose `attached_pairs` baseline."""
+    by = {o.name: o for o in objs}
+    trees, res = {}, {}
+    for a, b in pairs:
+        if a not in by or b not in by:
+            continue
+        ta = trees.setdefault(a, _bvh(by[a]))
+        tb = trees.setdefault(b, _bvh(by[b]))
+        res[(a, b)] = (bool(ta.overlap(tb)), _bbox_gap(by[a], by[b]))
+    return res
+
+
 def realize_parts(parts):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly."""
     objs = []

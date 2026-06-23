@@ -304,6 +304,9 @@ def main():
     else:
         # GEOMETRY param channel: rebuild the mesh per frame (single channel)
         pname, meta = geom[0]
+        if o["geo"] == "intensive":          # motion-aware detach check (rest objs still live)
+            for a in detach_advisories(nodes, pname, meta, objs, r):
+                print(f"{a['code']}: {a['msg']}")
         vals = sweep_values(meta, nframes)
         print(f"animating param '{pname}' over {len(vals)} frames")
         for i, val in enumerate(vals):
@@ -363,6 +366,60 @@ def geo_review(sd, src, objs, mode, anim_target=None):
             out.append({"code": "B-OVERLAP", "parts": [], "msg":
                         (f"{n} interpenetrating part-pair(s) — high counts hint "
                          f"at anchors/booleans that could trim redundant volume.")})
+    return out
+
+
+def detach_advisories(nodes, pname, meta, rest_objs, r, samples=8):
+    """B-DETACH (intensive, GEOM channels) — the motion-aware counterpart to the
+    rest-pose B-* rules. Parts that interpenetrate at rest are presumed
+    mechanically joined; if sweeping the animated param drives such a pair fully
+    apart (BVH contact lost), the moving part is sliding OFF its mount instead of
+    pivoting ON it — the limb-detaches-from-body defect.
+
+    Rebuilds the mesh at a few sweep samples; a geom channel rebuilds per frame
+    anyway, so this only adds `samples` extra builds. It can't run against a
+    native rig (whose meshes must stay seated for the keyframed render), so the
+    caller gates it to the geom-rebuild path."""
+    pairs = R.attached_pairs(rest_objs)
+    if not pairs:
+        return []
+    vals = sweep_values(meta, samples)
+    rest_c = {o.name: bounds([o])[0] for o in rest_objs}
+
+    # A pair only "detaches" if ONE part is sliding off a (relatively) fixed
+    # mount. Two parts that BOTH move (e.g. the two antiphase leg groups, which
+    # merely overlap at rest without being joined) are not an attachment — drop
+    # them, else the correct antiphase gait reads as a false detach.
+    moving = set()
+    lost = {}                                # pair -> [frames_lost, max_gap]
+    for v in vals:
+        clear_meshes()
+        objs, _ = build(nodes, {pname: v})
+        for o in objs:
+            c = bounds([o])[0]
+            if any(abs(c[k] - rest_c.get(o.name, c)[k]) > 1e-3 for k in range(3)):
+                moving.add(o.name)
+        for pr, (touching, gap) in R.pair_contact(objs, pairs).items():
+            if not touching:
+                rec = lost.setdefault(pr, [0, 0.0])
+                rec[0] += 1
+                rec[1] = max(rec[1], gap)
+    lost = {(a, b): v for (a, b), v in lost.items()
+            if (a in moving) != (b in moving)}      # exactly one side moves
+    tol = max(2e-3, 0.01 * r)
+    out = []
+    for (a, b), (cnt, gap) in sorted(lost.items()):
+        # a single tangential frame with no real gap is graze, not a detach
+        if cnt < 2 and gap < tol:
+            continue
+        mag = f", drifting up to {gap:.3f} apart" if gap >= tol else ""
+        out.append({
+            "code": "B-DETACH", "parts": [a, b],
+            "msg": (f"parts '{a}' and '{b}' touch at rest but lose contact in "
+                    f"{cnt}/{len(vals)} sampled frames of '{pname}'{mag} — the "
+                    f"moving part slides off its mount. If they're meant to stay "
+                    f"joined, pivot the limb about its hip/joint (rotate) rather "
+                    f"than translating it.")})
     return out
 
 

@@ -113,14 +113,13 @@ table is brief §3.3; this section states the ones the checker decides):
     plane). Operand sort selects the rule: mixing Surface and Solid ⇒ E-SORT; a
     non-Planar (curved) Surface operand ⇒ E-CAP. Applies to `weld` of surfaces too;
     the realizer REJECTS a non-coplanar planar-surface fold (it would otherwise emit
-    a non-planar mesh still typed Planar — unsound). ROADMAP / Rust core: refine
-    `Planar` to carry its plane in Hesse normal form `Planar(n, d)` — `n` a UNIT
-    normal vector (3 comps, ‖n‖=1), `d` a scalar offset; the plane is {x : n·x = d},
-    3 DOF. Then coplanarity is static PLANE EQUALITY up to sign ((n,d)≡(−n,−d)):
-    `∪`/`weld` of surfaces is `Planar(n,d)` only when operands share the plane, else a
-    sort error. Static only when `(n,d)` is constant-derived (canonical frame +
-    constant transforms); a PARAM-driven orientation leaves the plane symbolic ⇒
-    still build-time. The one capability soft spot that's a build-time check, not static.
+    a non-planar mesh still typed Planar — unsound). This build-time check is the
+    INTENDED PERMANENT design: coplanarity depends on coordinates, which are inherently
+    build-time in a parametric DSL. (A static refinement carrying the plane as
+    `Planar(n,d)` was considered and DEPRIORITIZED — it can't eliminate the runtime
+    check anyway since param-driven orientations stay symbolic, so it's a large
+    type-system cost for the all-constant subset only. Principle: capability ROW
+    static, coordinate witnesses build-time.)
 
 Γ ⊢ a : Path   Γ ⊢ b : Path
 ────────────────────────────  a ∩ b   (§10; only ∩ on Paths — ∪/∖ ⇒ E-SORT)

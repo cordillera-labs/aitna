@@ -36,9 +36,17 @@ octopod_strider = shape {
   --   swing = step_swing * cos(leg_phase)           → hip rocks fore/aft.
   -- Group A passes `phase`; group B passes `phase + pi`, so when A is mid
   -- swing, B is planted — and vice versa (true antiphase tetrapod gait).
+  --
+  -- BOTH gait DOF are rotations ABOUT THE HIP (the frame origin), never a
+  -- translation of the whole limb — so the coxa stays bolted to the chassis
+  -- while only the distal leg/foot moves. Elevation pitches the foot up about
+  -- the hip's X axis; protraction rocks it fore/aft about the vertical Z axis.
   fn leg(leg_phase: angle): Solid = {
     let lift:  distance = step_lift  * max(0, sin(leg_phase))
     let swing: angle    = step_swing * cos(leg_phase)
+    -- foot reaches ~(leg_span*0.55) out in Y; convert its lift HEIGHT into the
+    -- hip elevation ANGLE that raises the foot by that much (small-angle).
+    let lift_ang: angle = lift / (leg_span * 0.55)
 
     -- Coxa (hip stub) → femur (upper, angled out) → tibia (down to foot).
     let coxa:  Solid = box (-0.05, -0.05, -0.04) (0.05, 0.10, 0.04)
@@ -53,11 +61,12 @@ octopod_strider = shape {
 
     let limb: Solid = (coxa ∪ femur ∪ tibia ∪ foot) |> bevel 0.012
 
-    -- Apply the gait: swing rocks the whole limb fore/aft about the hip
-    -- (local X), lift raises it on the swing half. Pure fn of leg_phase.
+    -- Apply the gait as two hip rotations (both through the frame origin, so
+    -- the coxa never leaves the chassis): elevation lifts the foot, then
+    -- protraction rocks it fore/aft. Pure fn of leg_phase.
     result limb
-      |> rotx swing
-      |> move (0, 0, lift)
+      |> rotx lift_ang
+      |> rotz swing
   }
 
   -- ---- radial assembly: two interleaved tetrapod groups ------------------
