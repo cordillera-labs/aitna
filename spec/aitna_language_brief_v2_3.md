@@ -707,7 +707,7 @@ cube size                 -- scalar => uniform cube
 cube (x, y, z)              -- vector => non-uniform, lowered to APPLIED geometry (no live scale)
 cyl radius height
 cone r_base height            -- apex cone
-cone r_base r_top height      -- truncated cone == a frustum (r_top default 0)
+cone r_base height r_top       -- truncated cone == a frustum (r_top optional & trailing, default 0)
 box min_vec max_vec
 prism sides radius height     -- a real faceted solid (use this; do NOT facet a cyl)
 superfrustum a b eps1 eps2 r_top height [taper]   -- SuperFit superquadric frustum
