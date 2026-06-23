@@ -512,12 +512,12 @@ class Checker:
         return None, None, None
 
     def check_instances(self, sd: A.ShapeDef):
-        """Replicating a JOINTED sub-shape through a combinator only expands when
-        the closure body is a BARE `S`/`S(args)` (expand.py keys on that). Block
-        bodies, piped transforms, and feeding `map` a FrameSet pass every other
-        check but silently drop the part / fall back to a mesh rebuild at render —
-        so they are hard errors here. Also flag an instance whose driver can't
-        reach a joint (an inert rig)."""
+        """Replicating a JOINTED sub-shape through a combinator only works when the
+        closure body is a BARE `S`/`S(args)` (the value-level instancer keys on
+        that). Block bodies, piped transforms, and feeding `map` a FrameSet pass
+        every other check but silently drop the part / fall back to a mesh rebuild
+        at render — so they are hard errors here. Also flag an instance whose driver
+        can't reach a joint (an inert rig)."""
         animated = {m.name for m in sd.body if isinstance(m, A.AnimateStmt)}
         for st in sd.body:
             if not isinstance(st, A.PartStmt):

@@ -308,16 +308,19 @@ def test_instanced_rig_animates():
         if len(legs) != 4:
             FAIL.append(f"instanced: expected 4 leg meshes, got {legs}")
             return
-        # one driver `phase` must reach every copy's coupled hip DOFs (8 joints)
-        drv = _E.coupled_drivers(_E.expand_instances(sd, nodes))["phase"]
+        # one driver `phase` must reach every copy's coupled hip DOFs (8 joints),
+        # discovered off the value-level rig (assembly_drivers)
+        drv = _E.assembly_drivers(sd, {}, program=nodes)["phase"]
         if len(drv) != 8:
             FAIL.append(f"instanced: phase should drive 8 DOFs, got {len(drv)}")
             return
         rest = _world_center(legs[0])
-        for jn, node in drv:                       # drive the rig like render.py
-            v = float(_E.eval_expr(sd, node, {"phase": 1.2}))
+        # drive the rig like render.py: re-assemble at the driver value and read
+        # each joint's DOF magnitude off the value-level rig.
+        dv = _E.dof_values(sd, {"phase": 1.2}, program=nodes)
+        for jn in drv:
             if jn in rig:
-                Rnd.keyframe_joint(rig[jn], [v, v])
+                Rnd.keyframe_joint(rig[jn], [dv[jn], dv[jn]])
         bpy.context.scene.frame_set(1)
         moved = (_world_center(legs[0]) - rest).length
         if moved > 0.05:

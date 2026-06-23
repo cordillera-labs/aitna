@@ -319,9 +319,9 @@ def test_instanced_rig():
     # the leaf hinge (hip_swing) owns each limb, so BOTH DOFs move it
     ok("instance: limb owned by the leaf hip_swing",
        all("hip_swing" in v for v in owner.values()) and len(owner) == 4, str(owner))
-    # the parent's `phase` drives every copy's coupled DOFs (8 joints)
-    ex = E.expand_instances(sd, nodes)
-    drv = E.coupled_drivers(ex)
+    # the parent's `phase` drives every copy's coupled DOFs (8 joints) — read off
+    # the value-level rig by assembly_drivers (the channel-discovery path)
+    drv = E.assembly_drivers(sd, {}, program=nodes)
     ok("instance: one driver `phase` feeds all 8 instanced DOFs",
        len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
 
@@ -386,6 +386,31 @@ def test_nested_instancing():
     ys = sorted(round(j["pivot"][1], 2) for j in joints)
     ok("nested: inner-ring pivots offset by the outer linear frame",
        ys[0] < 0.1 and ys[-1] > 0.4, str(ys))
+
+
+def test_imported_rig():
+    # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
+    # and binds their coupled DOFs to the HOST's animated param — channel discovery
+    # (assembly_drivers) finds the driver across the import boundary, and per-frame
+    # dof_values tracks each subsystem's motion.
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.abspath(os.path.join(here, "..", "eval", "programs",
+                                        "spaceship_patrol.aitna"))
+    bdir = os.path.dirname(path)
+    nodes = parse(open(path).read())
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+              and n.name == "spaceship_patrol")
+    names = [n for n, _ in E.eval_shape(sd, {}, program=nodes, base_dir=bdir)]
+    ok("import: imported radar + turret parts are mounted + namespaced",
+       "dish__head" in names and "gun__guns" in names, str(names))
+    drv = E.assembly_drivers(sd, {}, program=nodes, base_dir=bdir)
+    ok("import: host `scan` drives BOTH imported rigs across files",
+       sorted(drv.get("scan", [])) == ["dish__azimuth", "gun__traverse"], str(drv))
+    d1 = E.dof_values(sd, {"scan": 1.0}, program=nodes, base_dir=bdir)
+    ok("import: radar azimuth tracks +scan, turret traverse tracks -scan",
+       abs(d1["dish__azimuth"] - 1.0) < 1e-9 and abs(d1["gun__traverse"] + 1.0) < 1e-9,
+       str(d1))
 
 
 def test_animate_domain_preserved():
@@ -469,6 +494,7 @@ def main():
     test_instanced_rig()
     test_rig_teeth()
     test_nested_instancing()
+    test_imported_rig()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)

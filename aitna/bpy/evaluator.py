@@ -17,7 +17,6 @@ from .. import refgraph
 from .. import modules as _modules
 from .. import easing as _easing
 from . import geo as G
-from .expand import expand_instances
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -162,9 +161,17 @@ class Env:
             # a user binding of the same name would have resolved above.
             if n.id in _easing.FAMILIES:
                 return _easing.family(n.id)
+            # a bare same-file sub-shape name (`of { leg }`) → its Group{rig}
+            tgt = self._local_shape(n.id)
+            if tgt is not None and tgt[0] is not None:
+                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [])
             raise
 
     def _ev_FieldAcc(self, n: A.FieldAcc):
+        # a bare imported sub-shape reference (`alias.shape`, no args) → its Group{rig}
+        tgt = self._imported_shape(n)
+        if tgt is not None and tgt[0] is not None:
+            return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [])
         # qualified module member: `p.boltcyl` -> the imported binding's value
         # (resolved in the module's own scope, so a fn closes over its siblings).
         if isinstance(n.base, A.Name):
@@ -263,6 +270,13 @@ class Env:
 
     def call(self, n: A.Call) -> Any:
         h = n.head
+        # a SHAPE call (local sibling `leg(phase: x)` or imported `radar.scanner(...)`)
+        # evaluates to a Group{rig} — value-level instancing / mounting.  Checked
+        # before fn/@apply so an imported shape member isn't mistaken for a fn.
+        tgt = self._subshape_target(n)
+        if tgt is not None and tgt[0] is not None:
+            named, pos = self._call_args(n)
+            return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos)
         # applying a non-Name callee, e.g. a module member `p.boltcyl(0.12)`
         # (parsed as @apply with the callee as pos[0]).
         if h == "@apply":
@@ -702,52 +716,37 @@ class Env:
         return G.FrameSet(fr)
 
     def _stamp(self, fs: G.FrameSet, closure: A.Closure) -> G.Group:
-        # If the closure body is a JOINTED sub-shape, each copy is evaluated to a
-        # Group{rig} (value-level instancing): the sub-shape's rig replicates,
-        # namespaced + frame-posed per copy, and the stamp yields one Group{rig}.
-        # This is the value-lift path that supersedes expand.py's flat-statement
-        # pre-pass (nested instances expand by recursion through eval_shape).
-        sub = self._resolve_subshape(closure.body)
+        # Each copy evaluates the body; a sub-shape body evaluates to a Group{rig}
+        # (value-level instancing — call()/_ev_Name/_ev_FieldAcc resolve a local or
+        # IMPORTED sub-shape to its parts+rig), which is namespaced + frame-posed
+        # per copy so the stamp yields one Group{rig}.  This supersedes expand.py's
+        # flat-statement pre-pass; nested instances expand by recursion.
         items = []
         rig_parts, rig_joints, rig_owner = [], [], {}
+        rigged = False
         for idx, f in enumerate(fs.frames):
             scope = {}
             if closure.params:
-                pname = closure.params[0][0]
-                # pass the frame index (closures over `i: index`) or frame
-                scope[pname] = float(idx)
+                # pass the frame index (closures over `i: index`)
+                scope[closure.params[0][0]] = float(idx)
             self.push(scope)
             try:
-                if sub is not None:
-                    copy = self._namespace_rig(
-                        self._eval_subshape_value(sub, closure.body), idx)
-                    posed = self._apply_mat(copy, f.mat())
-                    items.append(posed)
-                    rig_parts += posed.rig.parts
-                    rig_joints += posed.rig.joints
-                    rig_owner.update(posed.rig.part_owner)
-                else:
-                    items.append(self._apply_mat(self.eval(closure.body), f.mat()))
+                val = self.eval(closure.body)
             finally:
                 self.pop()
-        if sub is not None:
+            if isinstance(val, G.Group) and val.rig is not None:
+                rigged = True
+                posed = self._apply_mat(self._namespace_rig(val, idx), f.mat())
+                items.append(posed)
+                rig_parts += posed.rig.parts
+                rig_joints += posed.rig.joints
+                rig_owner.update(posed.rig.part_owner)
+            else:
+                items.append(self._apply_mat(val, f.mat()))
+        if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner))
         return G.Group(items)
-
-    def _resolve_subshape(self, body):
-        """The same-file sub-shape a stamp closure body names (`leg` / `leg(args)`),
-        or None if the body isn't a same-file shape (a plain geometry stamp like
-        `of { box 0.1 }` names a builtin, not a shape, and takes the normal path).
-        Any shape qualifies — its rig may come from its own joints OR from its own
-        instances (a nested centipede segment), so we don't require direct joints;
-        eval_assembly determines the rig (empty for a pure-geometry sub-shape)."""
-        name = (body.head if isinstance(body, A.Call)
-                else body.id if isinstance(body, A.Name) else None)
-        if not name:
-            return None
-        return next((n for n in self._file_nodes()
-                     if isinstance(n, A.ShapeDef) and n.name == name), None)
 
     def _file_nodes(self):
         """The outermost (file) scope's nodes — where sibling shapes live."""
@@ -756,18 +755,78 @@ class Env:
             e = e.outer
         return e.nodes
 
-    def _eval_subshape_value(self, sub: A.ShapeDef, body) -> G.Group:
-        """Evaluate a jointed sub-shape to a Group{rig}: its parts + resolved rig,
-        with the instance's args bound (evaluated in the current scope, so a
-        `with { i -> leg(phase: drive + i*…) }` closure's index is in scope)."""
-        prog = self._file_nodes()
-        arg_exprs = dict(body.named) if isinstance(body, A.Call) else {}
+    def _subshape_target(self, node):
+        """If `node` is a call/reference to a SHAPE (a local sibling or an imported
+        `alias.shape`), return (shape_def, program_nodes, base_dir) — the program +
+        dir to evaluate it against (the module's, for an import; the file's, for a
+        local).  Otherwise None (a builtin/fn/primitive)."""
+        if isinstance(node, A.Name):
+            return self._local_shape(node.id)
+        if isinstance(node, A.FieldAcc):
+            return self._imported_shape(node)
+        if isinstance(node, A.Call):
+            if node.head == "@apply" and node.pos and isinstance(node.pos[0], A.FieldAcc):
+                return self._imported_shape(node.pos[0])
+            if node.head not in ("@apply",):
+                return self._local_shape(node.head)
+        return None
+
+    def _local_shape(self, name):
+        sub = next((n for n in self._file_nodes()
+                    if isinstance(n, A.ShapeDef) and n.name == name), None)
+        return (sub, self._file_nodes(), self.base_dir) if sub else None
+
+    def _imported_shape(self, facc: A.FieldAcc):
+        if not isinstance(facc.base, A.Name):
+            return None
+        menv = self._find_module(facc.base.id)
+        if menv is None:
+            return None
+        sub = next((n for n in menv.nodes
+                    if isinstance(n, A.ShapeDef) and n.name == facc.name), None)
+        return (sub, menv.nodes, menv.base_dir) if sub else None
+
+    @staticmethod
+    def _call_args(node):
+        """(named, pos) arg-expression nodes of a shape call (`s(a: x)` / `alias.s x`
+        / bare `s`)."""
+        if isinstance(node, A.Call):
+            if node.head == "@apply":
+                return dict(node.named), list(node.pos[1:])
+            return dict(node.named), list(node.pos)
+        return {}, []
+
+    def _eval_subshape_value(self, sub: A.ShapeDef, prog, bdir,
+                             named, pos) -> G.Group:
+        """Evaluate a sub-shape (local or imported) to a Group{rig}: its parts +
+        resolved rig, with the instance's args bound.  Args evaluate in the CURRENT
+        scope (so a `with { i -> leg(phase: drive + i*…) }` index is in scope, and a
+        mounted `radar.scanner(az: scan)` sees the parent's `scan`).  Each joint's
+        `drivers` set is remapped from the sub-shape's params to the PARENT params
+        the args reference, so channel discovery (assembly_drivers) sees that the
+        parent's animated param drives these instanced/imported DOFs."""
+        sparams = [s for s in sub.body if isinstance(s, A.ParamStmt)]
+        pnames = ({s.name for s in self.sd.body if isinstance(s, A.ParamStmt)}
+                  if self.sd else set())
         params: Dict[str, float] = {}
-        for pst in (s for s in sub.body if isinstance(s, A.ParamStmt)):
-            ae = arg_exprs.get(pst.name, pst.default)
+        parent_refs: Dict[str, set] = {}
+        for i, pst in enumerate(sparams):
+            ae = named.get(pst.name)
+            if ae is None and i < len(pos):
+                ae = pos[i]
+            if ae is None:
+                ae = pst.default
             params[pst.name] = self.eval(ae) if ae is not None else 0.0
-        parts = eval_shape(sub, params, program=prog, base_dir=self.base_dir)
-        joints, owner = eval_rig(sub, params, program=prog, base_dir=self.base_dir)
+            refs = (refgraph.ref_closure(self.sd, ae)
+                    if (ae is not None and self.sd is not None) else set())
+            parent_refs[pst.name] = refs & pnames
+        parts = eval_shape(sub, params, program=prog, base_dir=bdir)
+        joints, owner = eval_rig(sub, params, program=prog, base_dir=bdir)
+        for j in joints:
+            pd = set()
+            for k in j.get("drivers", ()):
+                pd |= parent_refs.get(k, set())
+            j["drivers"] = pd
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner))
 
@@ -1021,11 +1080,16 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
 def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 program=None, base_dir=None) -> List[dict]:
     """Resolve the shape's DIRECT joints to riggable nodes:
-    [{name, dof, kind, part, pivot, axis}].  `kind` is hinge/slide; the anchor
-    gives pivot + axis.  Instanced sub-shape joints are NOT here — they ride the
-    Group{rig} value and are harvested in eval_assembly."""
+    [{name, dof, kind, part, pivot, axis, dof_value, drivers}].  `kind` is
+    hinge/slide; the anchor gives pivot + axis.  `dof_value` is the joint's actuated
+    magnitude AT `params` (the coupled expr or DOF default, evaluated in this
+    shape's scope — so it is correct even when the expr calls this shape's own
+    fns); `drivers` is the set of this shape's params that drive it (a coupled
+    DOF's free params), used for channel discovery.  Instanced sub-shape joints are
+    NOT here — they ride the Group{rig} value and are harvested in eval_assembly."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
+    pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out = []
     for st in sd.body:
         if not isinstance(st, A.JointStmt):
@@ -1039,8 +1103,18 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                     pivot, axis = av[1], av[2]
             except EvalError:
                 pass
+        dof_value, drivers = 0.0, set()
+        dof_node = st.dof_expr if st.dof_expr is not None else st.dof_default
+        if dof_node is not None:
+            try:
+                dof_value = float(env.eval(dof_node))
+            except EvalError:
+                pass
+        if st.dof_expr is not None:   # coupled DOF — its free params are drivers
+            drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
         out.append({"name": st.name, "dof": st.dof_name, "kind": st.jkind,
-                    "part": part, "pivot": pivot, "axis": axis})
+                    "part": part, "pivot": pivot, "axis": axis,
+                    "dof_value": dof_value, "drivers": drivers})
     return out
 
 
@@ -1054,6 +1128,32 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
     because a child joint's empty parents under its parent joint's empty."""
     _, joints, part_owner = eval_assembly(sd, params, program, base_dir)
     return joints, part_owner
+
+
+def assembly_drivers(sd: A.ShapeDef, params: Dict[str, float],
+                     program=None, base_dir=None) -> Dict[str, list]:
+    """{param_name: [joint_name, …]} — which animation-driver params actuate which
+    joints across the WHOLE assembly (direct + instanced + imported), read off the
+    value-level rig.  This is the value-path replacement for coupled_drivers (which
+    scanned flat statements and only saw a one-level expand).  A nested/imported
+    instanced rig surfaces here because each level remaps its joints' `drivers` to
+    the parent params the instance args reference."""
+    _, joints, _ = eval_assembly(sd, params, program, base_dir)
+    out: Dict[str, list] = {}
+    for j in joints:
+        for d in j.get("drivers", ()):
+            out.setdefault(d, []).append(j["name"])
+    return out
+
+
+def dof_values(sd: A.ShapeDef, params: Dict[str, float],
+               program=None, base_dir=None) -> Dict[str, float]:
+    """{joint_name: actuated DOF magnitude at `params`} across the whole assembly.
+    Animation re-assembles at each frame's driver value and reads these — every
+    coupled DOF (however deeply nested/imported) is evaluated in its own scope, so
+    a sub-shape's `gait(phase)` resolves against the sub-shape, not the caller."""
+    _, joints, _ = eval_assembly(sd, params, program, base_dir)
+    return {j["name"]: float(j.get("dof_value", 0.0)) for j in joints}
 
 
 def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],

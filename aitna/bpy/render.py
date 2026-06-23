@@ -191,10 +191,12 @@ def resolve_channels(sd, rig, requested):
     """Classify the animation channels into three kinds:
       * joint_keyed — (name, meta): the name IS a joint/DOF in the rig; keyframe
         its pivot node directly with the channel's sweep values.
-      * coupled     — (driver, meta, [(joint, dof_expr)]): the name is a DRIVER
-        PARAM feeding one or more joints' coupled DOF (`-> a = driver`); per frame
-        we evaluate dof_expr at the driver value and keyframe those joints. One
-        driver can move several joints in lockstep (a gripper's two claws).
+      * coupled     — (driver, meta, [joint, …]): the name is a DRIVER PARAM that
+        actuates one or more joints' coupled DOF, ANYWHERE in the assembly (direct,
+        instanced, nested, or imported — discovered off the value-level rig by
+        E.assembly_drivers). Per frame we re-assemble at the driver value and read
+        each joint's DOF magnitude (E.dof_values), so a sub-shape's `gait(phase)`
+        resolves in its own scope.
       * geom        — (name, meta): a param that feeds geometry (a rigid transform
         baked at eval time); animated by rebuilding the mesh per frame.
     joint_keyed + coupled render natively in ONE pass and compose through the rig
@@ -214,13 +216,13 @@ def resolve_channels(sd, rig, requested):
     elif not chans:
         nm, meta = pick_anim_param(sd, None)
         chans = [(nm, meta)] if nm else []
-    drivers = E.coupled_drivers(sd)
+    drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
     joint_keyed, coupled, geom = [], [], []
     for name, meta in chans:
         if name in rig:
             joint_keyed.append((name, meta))
         elif name in drivers:
-            targets = [(jn, node) for (jn, node) in drivers[name] if jn in rig]
+            targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
                 (name, meta, targets) if targets else (name, meta))
         else:
@@ -264,9 +266,9 @@ def main():
     nodes = parse(src)
     PROGRAM = nodes
     sd = main_shape(nodes)
-    # expand replicated sub-shape rigs so resolve_channels/coupled_drivers see
-    # the per-copy joints (build() re-derives + expands the same way internally).
-    sd = E.expand_instances(sd, nodes, BASE_DIR)
+    # No pre-pass: instanced/imported sub-shape rigs ride the evaluated VALUE, so
+    # build() and channel discovery (assembly_drivers/dof_values) see every per-copy
+    # joint — at any nesting depth and across imports — off the same assembly.
 
     clear_scene()
     setup_render(o["res"])
@@ -291,7 +293,7 @@ def main():
         render_to(o["out"])
         return
 
-    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn, _ in ts}
+    moving = {n for n, _ in joint_keyed} | {jn for _, _, ts in coupled for jn in ts}
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
@@ -313,18 +315,21 @@ def main():
             print(f"note: geometry param channel(s) {[n for n, _ in geom]} need a "
                   f"per-frame rebuild and can't compose with the rig — skipped")
         labels = [n for n, _ in joint_keyed] + \
-                 [f"{p}→{'+'.join(jn for jn, _ in ts)}" for p, _, ts in coupled]
+                 [f"{p}→{'+'.join(ts)}" for p, _, ts in coupled]
         print(f"animating [{', '.join(labels)}] over {nframes} frames")
         for nm, meta in joint_keyed:
             keyframe_joint(rig[nm], sweep_values(meta, nframes))
         for pname, meta, targets in coupled:
             sweep = sweep_values(meta, nframes)
-            for jn, node in targets:
-                # turn the driver sweep into this joint's DOF trajectory
-                dofvals = [float(E.eval_expr(sd, node, {pname: s},
-                                             program=nodes, base_dir=BASE_DIR))
-                           for s in sweep]
-                keyframe_joint(rig[jn], dofvals)
+            # re-assemble at each driver value and read every target joint's DOF
+            # magnitude off the value-level rig (works through nesting + imports).
+            tracks = {jn: [] for jn in targets}
+            for s in sweep:
+                dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=BASE_DIR)
+                for jn in targets:
+                    tracks[jn].append(dv.get(jn, 0.0))
+            for jn in targets:
+                keyframe_joint(rig[jn], tracks[jn])
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
