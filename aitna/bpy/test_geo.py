@@ -331,10 +331,50 @@ def test_instanced_rig_animates():
         FAIL.append(f"instanced rig: raised {type(exc).__name__}: {exc}")
 
 
+def test_imported_rig_renders():
+    # The IMPORTED radar + turret in spaceship_patrol.aitna must REALIZE (meshes +
+    # rig empties) and the host's `scan` must drive them through the build — the
+    # render-tier guard for the import→mount→animate path (eval-tier coverage is
+    # test_eval.test_imported_rig; this proves it survives realize + keyframe).
+    import bpy
+    from aitna.bpy import evaluator as _E
+    try:
+        Rnd.clear_scene()
+        path = os.path.join(SKILL, "aitna", "eval", "programs",
+                            "spaceship_patrol.aitna")
+        nodes = parse(open(path).read())
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "spaceship_patrol")
+        Rnd.BASE_DIR = os.path.dirname(path)        # so `import "lib/…"` resolves
+        Rnd.MAIN_SHAPE = "spaceship_patrol"
+        objs, rig = Rnd.build(nodes, {})
+        names = {o.name for o in objs}
+        if not ({"dish__head", "gun__guns"} <= names):
+            FAIL.append(f"imported: radar/turret meshes missing — {sorted(names)}")
+            return
+        if "dish__azimuth" not in rig or "gun__traverse" not in rig:
+            FAIL.append("imported: mounted sub-shape joints not in the built rig")
+            return
+        # the imported radar dish must ride its azimuth when the host drives `scan`
+        rest = _world_center("dish__dish")
+        dv = _E.dof_values(sd, {"scan": 1.4}, program=nodes, base_dir=Rnd.BASE_DIR)
+        Rnd.keyframe_joint(rig["dish__azimuth"],
+                           [dv["dish__azimuth"], dv["dish__azimuth"]])
+        bpy.context.scene.frame_set(1)
+        moved = (_world_center("dish__dish") - rest).length
+        if moved > 0.05:
+            PASS.append("imported: a mounted radar rides the host `scan` clock")
+        else:
+            FAIL.append(f"imported: radar did not ride scan (moved {moved:.3f})")
+    except Exception as exc:
+        FAIL.append(f"imported rig render: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
     test_instanced_rig_animates()
+    test_imported_rig_renders()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
