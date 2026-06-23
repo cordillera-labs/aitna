@@ -763,6 +763,18 @@ thing = shape {
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+IMPROVE["binding named like an arg label suggests rename"] = ("I-LABEL-NAME", """
+thing = shape {
+  let radius: distance = 0.3
+  part p = cyl radius 1
+}
+""")
+IMPROVE["fn param named like an arg label suggests rename"] = ("I-LABEL-NAME", """
+thing = shape {
+  fn knuckle(count: distance): Solid = cyl count 0.1
+  part p = knuckle(0.2)
+}
+""")
 IMPROVE["smooth k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
   part b = smooth(sphere 0.6, sphere 0.5, k:0.2)

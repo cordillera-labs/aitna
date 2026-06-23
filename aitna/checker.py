@@ -50,6 +50,14 @@ _PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
              "cone": "cone r_base height [r_top]",
              "prism": "prism sides radius height", "sphere": "sphere radius"}
 
+# Conventional argument-label words (primitive/combinator/anchor params). Naming a
+# binding exactly one of these reads as the label even where it's legal — ambiguous
+# next to colon-named calls (`cyl radius:…`), so I-LABEL-NAME nudges a rename.
+_ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
+               "rows", "cols", "gap", "offset", "step", "seed", "start",
+               "r_base", "r_top", "inner", "outer", "min", "max",
+               "at", "normal", "up", "origin", "fillet", "axis", "roll", "face_out"}
+
 import re as _re
 _CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes
 _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
@@ -368,6 +376,16 @@ class Checker:
                      "using it as a binding name reads as that keyword even where it's "
                      "legal; rename it (e.g. `out`, or name what it is).", st)
 
+    def flag_label_name(self, name, node):
+        # I-LABEL-NAME: a binding named exactly a conventional argument label (e.g.
+        # `radius`, `count`, `fillet`) reads as that label next to colon-named calls
+        # (`cyl radius:…`) — ambiguous even when legal; rename it.
+        if name in _ARG_LABELS:
+            self.err("I-LABEL-NAME",
+                     f"'{name}' is a conventional argument label (e.g. `…{name}:…`) — "
+                     f"using it as a binding name reads as that label even where it's "
+                     f"legal; rename it (e.g. `{name}_value`, or name what it is).", node)
+
     # ===================== shapes =====================
     def check_shape(self, sd: A.ShapeDef):
         self._sd = sd
@@ -376,6 +394,8 @@ class Checker:
         for st in sd.body:
             nm = getattr(st, "name", None)
             self.flag_result_name(st)
+            if nm is not None:
+                self.flag_label_name(nm, st)
             if isinstance(st, A.ParamStmt):
                 self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
             elif isinstance(st, A.LetStmt):
@@ -1113,6 +1133,7 @@ class Checker:
             if pann is None:
                 self.err("E-BIND",
                          f"fn '{st.name}' parameter '{pn}' must be annotated (§16.1)", st)
+            self.flag_label_name(pn, st)
             self.bind(pn, "arg", self.ann_type(pann))
         ty = self.infer(st.body)
         self.pop()

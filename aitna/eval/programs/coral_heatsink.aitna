@@ -5,7 +5,7 @@ coral_heatsink = shape {
 
   param arms:       count    in <3,4,5>   = 4
   param trunk_base: distance in 0.10..0.18 = 0.14
-  param fillet:     distance in 0.04..0.10 = 0.07   -- the "grown" blend radius
+  param seam:       distance in 0.04..0.10 = 0.07   -- the "grown" blend radius
 
   -- A single tapering branch arm, grown around its own local origin and pointing
   -- up (+Z). Thicker at the base, thinner at the tip; itself a smooth blend of a
@@ -23,8 +23,8 @@ coral_heatsink = shape {
       |> roty (deg(-32))
       |> move (-lean, 0, len * 0.82)
     -- smooth blends: each fork grows seamlessly out of the stalk
-    let forked: Solid = smooth(stalk, fork_a, fillet:fillet)
-    result smooth(forked, fork_b, fillet:fillet)
+    let forked: Solid = smooth(stalk, fork_a, fillet:seam)
+    result smooth(forked, fork_b, fillet:seam)
   }
 
   -- central trunk the whole coral grows from
@@ -36,7 +36,7 @@ coral_heatsink = shape {
   let branches: Group = place arm_frames of { branch }
 
   -- rounded (smooth-union) weld of the arm array → one grown field solid
-  let arm_mass: Solid = weld branches fillet:fillet
+  let arm_mass: Solid = weld branches fillet:seam
 
   -- crisp machined base plate (cold industrial contrast) with a beveled rim
   part base = box (-0.5, -0.5, 0) (0.5, 0.5, 0.12) |> bevel 0.02
@@ -45,7 +45,7 @@ coral_heatsink = shape {
   part collar = cyl 0.22 0.06 |> move (0, 0, 0.12) |> bevel 0.015
 
   -- the grown coral mass: trunk + arm array, smooth-blended into one organic body
-  part coral = smooth(trunk, arm_mass, fillet:fillet) |> move (0, 0, 0.16)
+  part coral = smooth(trunk, arm_mass, fillet:seam) |> move (0, 0, 0.16)
 
   anchor top   = point (0, 0, 1.3)
   surface mount = planar on base normal:(0, 0, 1)
