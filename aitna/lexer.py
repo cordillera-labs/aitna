@@ -49,6 +49,16 @@ def lex(src: str) -> List[Tok]:
             while i < n and src[i] != "\n":
                 i += 1
             pending_ws = True; continue
+        # string literal "…" or '…' (used for import paths) — no escapes needed
+        if c == '"' or c == "'":
+            q = c
+            j = i + 1
+            while j < n and src[j] != q and src[j] != "\n":
+                j += 1
+            if j >= n or src[j] != q:
+                raise LexError("unterminated string", line, col)
+            emit("STR", src[i + 1:j], line, col)
+            col += (j - i + 1); i = j + 1; continue
         # number (incl leading dot like .5)
         if c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
             # but not the .. range operator

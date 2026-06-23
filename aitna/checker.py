@@ -3,11 +3,13 @@
 A program is VALID iff it raises zero hard-error diagnostics.
 """
 from __future__ import annotations
+import os
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple
 
 from . import ast as A
 from . import refgraph
+from . import modules as _modules
 from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
@@ -21,7 +23,7 @@ import math as _math
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM", "E-ARG"}
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT"}
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
@@ -33,6 +35,15 @@ _GEOM_PRIM_HEADS = {
     "hull", "skin", "panelize", "greeble", "inset", "section",
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
+
+# Rigid-body transforms a `joint` could express (a joint hinges/slides — it never
+# scales, so `scale` is deliberately NOT here: an animated scale is a legitimate
+# geom channel, not articulation that wants a rig).
+_RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
+# Replication combinators: they stamp a sub-assembly out around a hub, so an
+# animated transform reached THROUGH one is almost always an attached limb (a
+# strong, low-false-positive proxy for "this is articulation, not a free body").
+_REPL_HEADS = {"place", "ring", "radial", "radial_array", "mirror", "grid"}
 
 # Core solid primitives: fixed arity (min, max args) + ordered parameter names, so
 # the checker can take args POSITIONALLY (`cyl 0.3 1`) or by COLON-NAMED arg
@@ -226,9 +237,19 @@ STYLE_PROFILES = {
 
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
-                 styles=None, suppress=None):
+                 styles=None, suppress=None, base_dir=None,
+                 _imp_cache=None, _imp_stack=None, _modtypes=None):
         self.name = name
         self.library = library
+        # import resolution: base_dir locates relative paths; the caches are
+        # shared down the recursion so a diamond import loads/checks once and
+        # cycles are caught. modules[alias] -> {member_name: Type} (export types).
+        self.base_dir = base_dir
+        self._imp_cache = _imp_cache if _imp_cache is not None else {}
+        self._imp_stack = _imp_stack if _imp_stack is not None else []
+        self._modtypes = _modtypes if _modtypes is not None else {}
+        self.modules: Dict[str, Dict[str, Type]] = {}
+        self.export_types: Dict[str, Type] = {}
         self.improvements = improvements   # surface I-* suggestions?
         self.suppress = suppress           # _Suppressions (per-line/-file ignores)
         # enabled S-* style rules (opt-in; profiles expand to rule sets; "all")
@@ -282,9 +303,10 @@ class Checker:
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             if isinstance(st, A.ImportStmt):
-                alias = st.alias or st.path.split("/")[-1]
+                alias = _modules.alias_of(st)
                 self.imports.add(alias)
                 self.bind(alias, "import", ANY)
+                self.modules[alias] = self._resolve_import(st)
             elif isinstance(st, A.FnStmt):
                 self.bind(st.name, "fn", self.ann_type(st.ret))
             elif isinstance(st, A.LetStmt):
@@ -315,8 +337,43 @@ class Checker:
             elif isinstance(st, A.ExprStmt):
                 self.check_bare(st)
                 self.infer(st.expr)
+        # record this file's own export surface (top-level let/fn/shape types) so
+        # an importer can type its qualified member accesses.
+        for st in stmts:
+            if isinstance(st, _modules.EXPORTABLE):
+                b = self.scopes[0].get(st.name)
+                if b is not None:
+                    self.export_types[st.name] = b[1]
         res.diagnostics = self.diags
         return res
+
+    def _resolve_import(self, st: A.ImportStmt) -> Dict[str, Type]:
+        """Load + check the imported module and return its {member: Type} export
+        map. Errors (missing file, cycle, parse, or the module being invalid)
+        surface as E-IMPORT at the import statement; an empty map is returned so
+        downstream member accesses degrade to a single unknown-member error
+        rather than cascading."""
+        try:
+            path = _modules.resolve_path(st.path, self.base_dir)
+            mod = _modules.load(path, self._imp_cache, self._imp_stack, st)
+        except _modules.ImportFailure as ex:
+            self.err("E-IMPORT", ex.msg, st)
+            return {}
+        if mod.path in self._modtypes:
+            return self._modtypes[mod.path]
+        self._modtypes[mod.path] = {}        # break diamonds / re-entry
+        sub = Checker(mod.path, library=True, improvements=False, styles=set(),
+                      base_dir=os.path.dirname(mod.path),
+                      _imp_cache=self._imp_cache, _imp_stack=self._imp_stack,
+                      _modtypes=self._modtypes)
+        sub_res = sub.run(mod.nodes)
+        self._modtypes[mod.path] = sub.export_types
+        bad = [d for d in sub_res.diagnostics if d.code in HARD]
+        if bad:
+            self.err("E-IMPORT",
+                     f"imported module '{os.path.basename(mod.path)}' has errors "
+                     f"(first: {bad[0].code} line {bad[0].line}: {bad[0].msg})", st)
+        return sub.export_types
 
     def ann_type(self, ann: Optional[str]) -> Type:
         # An annotation erases the precise capability row, so we return an
@@ -874,6 +931,34 @@ class Checker:
                      f"(rotx/roty/rotz/rotate/move/scale), never a geometry "
                      f"argument. Drive a transform with it, or leave it an "
                      f"un-animated build `param` (open to the optimizer only).", st)
+            return
+        # Past E-ANIM the channel only drives rigid transforms — but it's a PARAM,
+        # so NO joint carries it: it's HAND-ROLLED articulation, animated by
+        # rebuilding the mesh per frame. When the param drives transforms on a
+        # REPLICATED assembly (place/ring/radial — limbs stamped around a hub, so
+        # almost certainly attached) it wants the rig. A `move` is the dangerous
+        # case: it slides the whole limb, mount and all, off the body (the detach
+        # defect); rotations merely leave the attachment unverifiable.
+        drives = self._param_rigid_drives(sd, st.name)
+        if (drives["move"] or drives["rot"]) and self._taints_replication(sd, tainted):
+            if drives["move"]:
+                self.err("W-DETACH",
+                         f"animate '{st.name}' translates a replicated assembly "
+                         f"(`move`): the whole limb — including where it seats onto "
+                         f"the body — slides with the channel, so a mounted part "
+                         f"detaches. Pivot it about an `anchor` with a `joint` "
+                         f"(hinge) so it rotates in place and stays attached; a "
+                         f"`move` channel is only right for a part that floats "
+                         f"free.", st)
+            else:
+                self.err("I-RIG",
+                         f"animate '{st.name}' hand-drives rigid transforms on a "
+                         f"replicated assembly rather than a joint DOF. It renders, "
+                         f"but the attachment is implicit — nothing verifies the "
+                         f"limbs stay seated and the rig can't carry them. Express "
+                         f"the motion as a `joint` (hinge/slide) about an `anchor`; "
+                         f"the channel then drives the rig natively (and this "
+                         f"notice goes away).", st)
 
     def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
         tainted = {seed}
@@ -923,6 +1008,70 @@ class Checker:
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
+
+    def _stmts_taint(self, stmts, seed: set) -> set:
+        """Closure of `seed` over the `let`s of one block/body (like _taint_set,
+        but scoped to a function body rather than the shape's top level)."""
+        t = set(seed)
+        lets = [s for s in stmts if isinstance(s, A.LetStmt)]
+        changed = True
+        while changed:
+            changed = False
+            for s in lets:
+                if s.name not in t and self._refs_any(s.expr, t):
+                    t.add(s.name); changed = True
+        return t
+
+    @staticmethod
+    def _fn_param_names(fn) -> list:
+        return [p[0] if isinstance(p, (tuple, list)) else getattr(p, "name", p)
+                for p in fn.params]
+
+    def _param_rigid_drives(self, sd: A.ShapeDef, seed: str) -> dict:
+        """Which rigid transforms the animated param drives — INTERPROCEDURALLY.
+        The gait flows `phase -> leg(phase) -> rotx/move` across a fn boundary, so
+        a top-level taint isn't enough; when a tainted value is passed into a fn,
+        we taint the matching parameter and follow it into the body. Returns
+        {move, rot}: did the channel reach a translation / a rotation?"""
+        fns = {s.name: s for s in sd.body if isinstance(s, A.FnStmt)}
+        found = {"move": False, "rot": False}
+
+        def scan(node, tainted, stack):
+            if node is None:
+                return
+            if isinstance(node, A.Call):
+                if node.head in _RIGID_HEADS:
+                    args = list(node.pos) + list(node.named.values())
+                    if any(self._refs_any(a, tainted) for a in args):
+                        found["move" if node.head == "move" else "rot"] = True
+                fn = fns.get(node.head)
+                if fn is not None and node.head not in stack and isinstance(fn.body, A.Block):
+                    names = self._fn_param_names(fn)
+                    seed2 = {names[i] for i in range(min(len(names), len(node.pos)))
+                             if self._refs_any(node.pos[i], tainted)}
+                    if seed2:
+                        inner = self._stmts_taint(fn.body.stmts, seed2)
+                        for s in fn.body.stmts:
+                            scan(getattr(s, "expr", None), inner, stack | {node.head})
+                        scan(fn.body.result, inner, stack | {node.head})
+            for c in self._child_nodes(node):
+                scan(c, tainted, stack)
+
+        top = self._taint_set(sd, seed)
+        for s in sd.body:
+            if isinstance(s, (A.LetStmt, A.PartStmt)):
+                scan(s.expr, top, frozenset())
+        return found
+
+    def _taints_replication(self, sd: A.ShapeDef, tainted: set) -> bool:
+        """Does the animated param flow through a replication combinator (a limb
+        stamped around a hub)? That's the proxy for 'an attached assembly'."""
+        for s in sd.body:
+            if isinstance(s, (A.LetStmt, A.PartStmt)):
+                for call in self._walk_calls(s.expr):
+                    if call.head in _REPL_HEADS and self._refs_any(call, tainted):
+                        return True
+        return False
 
     # ---- rig structure suggestions (I-MOUNT / I-CARRY) ----------------------
     # Coordinate-lineage queries delegate to refgraph (one source of truth, shared
@@ -1378,6 +1527,18 @@ class Checker:
         return ANY
 
     def _inf_FieldAcc(self, e: A.FieldAcc) -> Type:
+        # qualified module member: `p.tank` where `p` is an import alias. The
+        # member must be one of the imported file's exports (top-level let/fn/
+        # shape); anything else is a hard unknown-member error.
+        if isinstance(e.base, A.Name) and e.base.id in self.modules:
+            members = self.modules[e.base.id]
+            if e.name in members:
+                return members[e.name]
+            avail = ", ".join(sorted(members)) or "(none)"
+            self.err("E-NAME",
+                     f"module '{e.base.id}' has no member '{e.name}' "
+                     f"(exports: {avail})", e)
+            return ANY
         base = self.infer(e.base)
         if e.name in ("origin",):
             return T(VEC)
@@ -2139,7 +2300,7 @@ class Checker:
 
 
 def check_text(src: str, name: str = "<src>", library: bool = False,
-               improvements: bool = True, styles=None) -> CheckResult:
+               improvements: bool = True, styles=None, base_dir=None) -> CheckResult:
     try:
         stmts = parse(src)
     except (ParseError, LexError) as ex:
@@ -2148,12 +2309,17 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
         r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
                                         getattr(ex, "line", 0), getattr(ex, "col", 0)))
         return r
+    # imports resolve relative to the source file's directory (cwd for a bare
+    # string with no path).
+    if base_dir is None and os.path.dirname(name):
+        base_dir = os.path.dirname(os.path.abspath(name))
     return Checker(name, library, improvements, styles,
-                   suppress=scan_suppressions(src)).run(stmts)
+                   suppress=scan_suppressions(src), base_dir=base_dir).run(stmts)
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,
                styles=None) -> CheckResult:
     with open(path) as f:
         src = f.read()
-    return check_text(src, name=path, library=library, improvements=improvements, styles=styles)
+    return check_text(src, name=path, library=library, improvements=improvements,
+                      styles=styles, base_dir=os.path.dirname(os.path.abspath(path)))

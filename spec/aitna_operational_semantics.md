@@ -306,6 +306,43 @@ A **bare assignment** `x = e` (no `let`/`fn`/`part`/role keyword) is an error
 (brief §16.3). `group […]` typed as `Solid` is an error (§6); `union`/`∪` typed as
 `Group` is an error.
 
+### 4.1 Modules (`import`)
+
+A source **file is a module**. Its EXPORT surface is exactly its own top-level
+bindings of an exportable form — `let`, `fn`, `shape` (the `EXPORTABLE` set);
+nothing else, and nothing transitive.
+
+```
+import "P" as a            -- bind module-alias `a`
+```
+
+- **Resolution.** `P` is a path RELATIVE to the importing file's directory; a
+  missing `.aitna` suffix is implied. `load(P)` parses the target and
+  recursively resolves ITS imports. The load is memoised by absolute path (a
+  diamond loads once) and guarded by the active resolution chain (a cycle is
+  rejected, not diverged).
+- **Member access.** `a.m` is well-typed iff `m ∈ exports(P)`; its type is the
+  exported binding's type (`fn` → its arrow, `shape` → instanceable `Group`,
+  `let` → its value sort). `a.m` may be CALLED both with parens (`a.m(x,y)`) and
+  by juxtaposition (`a.m x y`), identically to a local `fn`. A bare `a.m` with
+  no args is the member's value.
+- **No re-export.** `exports(P)` is P's own top-level bindings only; an alias
+  bound by P's own `import` is private to P. The module surface is therefore
+  decidable from P alone.
+- **Closure semantics.** An imported `fn`'s body evaluates in ITS module's
+  scope (it closes over its own siblings), not the importer's — arguments are
+  still evaluated at the call site. (This is the general closure rule; for a
+  same-file fn the two scopes coincide.)
+- **Errors.** Unknown member → `E-NAME` (names the export surface). Missing
+  file, parse failure of the target, or an import cycle → `E-IMPORT`. An
+  imported module that is itself invalid surfaces one `E-IMPORT` at the import
+  site (transitive validity).
+
+`import` resolution is a pure source→source operation (parse + path math only),
+shared by the checker and the evaluator so both agree on resolution and cycles.
+It makes ZERO semantic decisions about geometry — it only binds names — so it is
+a candidate for the trusted-but-tested layer, not the proof core.
+
 ---
 
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
@@ -374,6 +411,7 @@ E-DOF        attach/joint residual DOF unaccounted (or hinge on non-Path)
 E-CONSTR     where not boolean / let cycle / param defined by let /
              param value outside its kind's math domain or its declared domain
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
+E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (§4.1)
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`

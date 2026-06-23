@@ -108,7 +108,11 @@ class Parser:
 
     def parse_import(self) -> A.Node:
         t = self.next()  # import
-        # quoted strings aren't lexed specially; accept any next token as the path
+        # the path is a quoted string literal: import "lib/parts" as p
+        pt = self.peek()
+        if pt.kind != "STR":
+            raise ParseError("import path must be a quoted string, "
+                             'e.g. import "lib/parts" as p', pt.line, pt.col)
         path = self.next().val
         alias = ""
         if self.at_word("as"):
@@ -484,6 +488,15 @@ class Parser:
             call = A.Call(head.line, head.col, head=head.id)
             self._gather_args(call)
             node = call if (call.pos or call.named or call.blocks or call.clause_expr) else head
+        elif isinstance(head, A.FieldAcc):
+            # a qualified member may be CALLED by juxtaposition too (`hw.bolt 0.06
+            # 0.12`), exactly like a local fn — represented as @apply with the
+            # member as pos[0]. With no args gathered it stays a bare member value
+            # (`p.tank`).
+            call = A.Call(head.line, head.col, head="@apply", pos=[head])
+            self._gather_args(call)
+            node = call if (len(call.pos) > 1 or call.named or call.blocks
+                            or call.clause_expr) else head
         else:
             node = head
         # postfix @ coord (evaluation) binds after application
@@ -547,6 +560,13 @@ class Parser:
                                       or (self._block_depth > 0 and t.val == "result")):
                 break   # stop at statement keywords, infix boolean words, and (in a
                         # {} body) the `result` delimiter — don't eat them as args
+            # an identifier that is the target of `=` begins the NEXT binding
+            # (`… expr⏎  next = …`) — never absorb it as a juxtaposed argument.
+            # This is what lets a file hold several top-level definitions after an
+            # expression-bodied one (e.g. a lib of `fn`s + `shape`s).
+            nx = self.peek(1)
+            if (t.kind == "IDENT" and nx.kind == "SYM" and nx.val == "="):
+                break
             # positional argument
             if self.starts_arg():
                 call.pos.append(self.parse_postfix())

@@ -138,8 +138,12 @@ def test_corpus_smoke():
     for p in progs:
         name = os.path.basename(p)
         try:
-            sd = _shape(open(p).read())
-            parts = E.eval_shape(sd, {})
+            from ..parser import parse
+            nodes = parse(open(p).read())
+            sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+            # pass the program + dir so any `import`s resolve cross-file
+            parts = E.eval_shape(sd, {}, program=nodes,
+                                 base_dir=os.path.dirname(p))
             ok(f"corpus eval: {name}", len(parts) >= 1, "0 parts")
         except Exception as exc:
             ok(f"corpus eval: {name}", False, f"{type(exc).__name__}: {exc}")

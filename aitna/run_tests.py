@@ -5,7 +5,9 @@ POSITIVE cases are the canonical worked examples from the language brief §15
 diagnostic code.  Run:  python -m aitna.run_tests
 """
 import sys
-from .checker import check_text
+import os
+import tempfile
+from .checker import check_text, check_file
 
 # ---------------- POSITIVE (must be valid) ----------------
 POS = {}
@@ -754,6 +756,20 @@ thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
 LINT["single-value param (W-CONST)"] = ("W-CONST", """
 thing = shape { param x: distance in 0.5..0.5 = 0.5   part p = cube 1 }
 """)
+# an animated param that TRANSLATES a replicated limb (interprocedurally, through
+# the fn) slides its mount off the body — the detach defect, caught symbolically.
+LINT["animated translate detaches a replicated limb (W-DETACH)"] = ("W-DETACH", """
+walker = shape {
+  param ph: angle in 0..tau = 0
+  animate ph loop
+  fn limb(t: angle): Solid = {
+    let lift: distance = 0.1 * sin(t)
+    result (box (-0.04,-0.04,0) (0.04,0.04,0.4)) |> move (0, 0, lift)
+  }
+  part legs = place (ring count:4 radius:0.3) of { limb(ph) }
+  part body = cyl 0.3 0.1
+}
+""")
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}
@@ -792,6 +808,20 @@ thing = shape {
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+# an animated param that ROTATES a replicated limb works, but is hand-rolled
+# articulation with no joint carrying it — nudge toward the rig.
+IMPROVE["animated rotate on a replicated limb wants the rig (I-RIG)"] = ("I-RIG", """
+spinner = shape {
+  param ph: angle in 0..tau = 0
+  animate ph loop
+  fn vane(t: angle): Solid = {
+    let leaf: Solid = box (-0.04,-0.04,0) (0.04,0.04,0.4)
+    result leaf |> rotz t
+  }
+  part vanes = place (ring count:4 radius:0.3) of { vane(ph) }
+  part hub = cyl 0.3 0.1
+}
+""")
 IMPROVE["binding named like an arg label suggests rename"] = ("I-LABEL-NAME", """
 thing = shape {
   let radius: distance = 0.3
@@ -900,6 +930,25 @@ gripper = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+# I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
+NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
+strider = shape {
+  part base  = cyl 0.3 0.1
+  part upper = box (-0.05,-0.05,0) (0.05,0.05,0.6) |> move (0,0,0.1)
+  anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
+  joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
+  animate shoulder loop
+}
+""")
+# … nor when a lone (non-replicated) primitive just spins — that's a fine geom
+# channel, not articulation that wants a rig.
+NO_IMPROVE["single spinner is not flagged I-RIG"] = ("I-RIG", """
+fan = shape {
+  param spin: angle in 0..tau = 0
+  animate spin loop
+  part dish = cyl 0.3 0.05 |> rotz spin
+}
+""")
 NO_IMPROVE["aitna-ignore suppresses I-MOUNT on its line"] = ("I-MOUNT", """
 turret = shape {
   param base_h: distance in 0.3..0.6 = 0.4
@@ -948,9 +997,82 @@ g = shape {
 """)
 
 
+def _import_tests():
+    """`import` resolution needs files on disk, so these run check_file in a
+    temp dir rather than check_text on a string. Covers: valid cross-file
+    resolution + member typing, unknown member, missing file, and cycles."""
+    npass = nfail = 0
+    fails = []
+
+    def want(label, ok, rep=""):
+        nonlocal npass, nfail
+        if ok:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("IMPORT " + label, rep))
+
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "lib"))
+        with open(os.path.join(d, "lib", "parts.aitna"), "w") as f:
+            f.write("fn boltcyl(r: distance): Solid = cyl r 0.1\n"
+                    "tank = shape { part body = cyl 0.3 0.5 }\n")
+        # valid: alias.member resolves (fn call) + a bare member value
+        good = os.path.join(d, "good.aitna")
+        with open(good, "w") as f:
+            f.write('import "lib/parts" as p\n'
+                    "widget = shape { part body = p.boltcyl(0.12) |> move (0,0,0.2) }\n")
+        r = check_file(good)
+        want("valid resolution", r.valid, r.report())
+
+        # unknown member -> hard E-NAME naming the export surface
+        bad = os.path.join(d, "bad.aitna")
+        with open(bad, "w") as f:
+            f.write('import "lib/parts" as p\n'
+                    "widget = shape { part body = p.nope(0.1) }\n")
+        r = check_file(bad)
+        want("unknown member -> E-NAME",
+             "E-NAME" in {x.code for x in r.errors}, r.report())
+
+        # missing file -> E-IMPORT
+        miss = os.path.join(d, "miss.aitna")
+        with open(miss, "w") as f:
+            f.write('import "lib/ghost" as p\n'
+                    "widget = shape { part body = cyl 0.3 0.5 }\n")
+        r = check_file(miss)
+        want("missing file -> E-IMPORT",
+             "E-IMPORT" in {x.code for x in r.errors}, r.report())
+
+        # cycle -> E-IMPORT
+        with open(os.path.join(d, "a.aitna"), "w") as f:
+            f.write('import "b" as b\nfn fa(): Solid = b.fb()\n')
+        with open(os.path.join(d, "b.aitna"), "w") as f:
+            f.write('import "a" as a\nfn fb(): Solid = a.fa()\n')
+        r = check_file(os.path.join(d, "a.aitna"))
+        want("cycle -> E-IMPORT",
+             "E-IMPORT" in {x.code for x in r.errors}, r.report())
+
+        # the imported fn actually EVALUATES (geometry resolves cross-file)
+        try:
+            from .parser import parse
+            from .bpy import evaluator as E
+            nodes = parse(open(good).read())
+            sd = next(n for n in nodes if hasattr(n, "body"))
+            parts = E.eval_shape(sd, {}, program=nodes, base_dir=d)
+            want("imported fn evaluates to geometry",
+                 len(parts) == 1 and parts[0][0] == "body",
+                 str(parts))
+        except Exception as ex:                       # pragma: no cover
+            want("imported fn evaluates to geometry", False, repr(ex))
+
+    return npass, nfail, fails
+
+
 def main():
     npass = nfail = 0
     fails = []
+    ip, ifl, ifails = _import_tests()
+    npass += ip; nfail += ifl; fails += ifails
     for name, src in POS.items():
         r = check_text(src, name)
         if r.valid:

@@ -277,9 +277,37 @@ joints-in-a-group (instancing a jointed sub-shape — DOF-sharing follows unifor
   3 explicit  separate parts/joints, each its own param       fully independent (n DOF)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
-import  import "lib/parts" as p      →     place fs of { p.tank }
+import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place fs of { p.tank }
 naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
+
+### Modules — `import` (sharing parts/presets across files)
+
+A file is a module. Its **top-level** bindings (`let` / `fn` / `shape`) are its
+exports; whatever you declare at file scope is what an importer can reach. A
+"preset library" is nothing special — it's a file of named closures you import
+instead of pasting inline.
+
+```
+-- lib/fasteners.aitna  (a library: just top-level fns/lets, no shape needed)
+let wall: distance = 0.02
+fn bolt(head_r: distance, grip: distance): Solid = { … }
+
+-- asset.aitna
+import "lib/fasteners" as hw          -- path is RELATIVE to this file; .aitna implied
+widget = shape {
+  let a: Solid = hw.bolt(0.06, 0.12)  -- qualified member, paren call …
+  let b: Solid = hw.bolt 0.06 0.12    -- … or juxtaposed, like any fn
+  let t: distance = hw.wall           -- members can be values too
+  part body = a ∪ (cyl hw.wall 0.3)
+}
+```
+
+- **Resolution** is relative to the importing file (`"lib/x"` → `lib/x.aitna`).
+- **`alias.member`** must be one of the imported file's exports — an unknown
+  member is a hard `E-NAME` that lists what IS exported.
+- **No re-export**: a module's surface is exactly its own top-level bindings;
+  imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 
@@ -421,7 +449,9 @@ service_arm = shape {
 
 Diagnostics have **four tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
 `E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
-(legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param) ›
+(legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
+`W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
+limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
 **improve** `I-*` (a *suggestion* of an op you might want — `I-ARRAY` repeated
 parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,
@@ -429,7 +459,9 @@ parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`l
 `I-CARRY` a part attached onto a joint's moving target but left outside its
 subtree — it won't move with the joint; `I-MOUNT` two joints whose targets share
 a positional anchor dependency but sit in separate subtrees — authored as
-connected, won't move together) › **style**
+connected, won't move together; `I-RIG` an animated param hand-drives transforms
+on a replicated limb instead of a joint DOF — works, but the attachment is
+implicit; express it as a `joint` about an `anchor`) › **style**
 `S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve are on by default and never block; improvements off with

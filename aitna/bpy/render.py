@@ -79,16 +79,19 @@ def make_material():
     return mat
 
 
+BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
+
+
 def build(nodes, params):
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
-    parts = E.eval_shape(sd, params)
+    parts = E.eval_shape(sd, params, program=nodes, base_dir=BASE_DIR)
     objs = R.realize_parts(parts)
     mat = make_material()
     for o in objs:
         o.data.materials.append(mat)
         for p in o.data.polygons:
             p.use_smooth = False
-    joints, part_owner = E.eval_rig(sd, params)
+    joints, part_owner = E.eval_rig(sd, params, program=nodes, base_dir=BASE_DIR)
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 
@@ -235,7 +238,9 @@ def sweep_values(meta, frames):
 
 
 def main():
+    global BASE_DIR
     o = _args()
+    BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     src = open(o["file"]).read()
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
@@ -293,7 +298,9 @@ def main():
             sweep = sweep_values(meta, nframes)
             for jn, node in targets:
                 # turn the driver sweep into this joint's DOF trajectory
-                dofvals = [float(E.eval_expr(sd, node, {pname: s})) for s in sweep]
+                dofvals = [float(E.eval_expr(sd, node, {pname: s},
+                                             program=nodes, base_dir=BASE_DIR))
+                           for s in sweep]
                 keyframe_joint(rig[jn], dofvals)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes

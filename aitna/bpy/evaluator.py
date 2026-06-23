@@ -9,11 +9,18 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
 import math
+import os
 from typing import Any, Dict, List, Tuple
 
 from .. import ast as A
 from .. import refgraph
+from .. import modules as _modules
 from . import geo as G
+
+# bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
+# share a name with a param but aren't value-resolvable and must not shadow it.
+VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
+              A.AnchorStmt, A.SurfaceStmt)
 
 TAU = 2 * math.pi
 CONSTS = {"pi": math.pi, "tau": TAU, "e": math.e, "phi": (1 + 5 ** 0.5) / 2,
@@ -41,19 +48,48 @@ class Env:
     """A shape's evaluation environment: top-level defs + a stack of local scopes
     (fn-call frames, closure bodies, block locals)."""
 
-    def __init__(self, sd: A.ShapeDef, params: Dict[str, float]):
-        self.sd = sd
+    def __init__(self, scope, params: Dict[str, float], base_dir=None,
+                 outer: "Env" = None, _loadcache=None):
+        # `scope` is a ShapeDef (a shape's body) OR a list of top-level nodes (a
+        # file/module scope). A module scope owns its imports; a shape scope gets
+        # them from `outer` (the file scope), since imports live at file level.
+        body = scope.body if hasattr(scope, "body") else scope
+        self.sd = scope if hasattr(scope, "body") else None
         self.params = dict(params)
+        self.base_dir = base_dir
+        self.outer = outer            # enclosing file scope (None at file level)
+        self._loadcache = _loadcache if _loadcache is not None else {}
         self.defs: Dict[str, A.Node] = {}
-        for st in sd.body:
-            # only VALUE-producing bindings; an `animate`/`joint`/etc. shares a
-            # param's name but isn't resolvable to a value (and must not shadow it)
-            if isinstance(st, (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
-                               A.AnchorStmt, A.SurfaceStmt)):
+        for st in body:
+            if isinstance(st, VALUE_DEFS):
                 self.defs[st.name] = st
+        # imported modules in THIS scope, alias -> module Env (lazy file load)
+        self.modules: Dict[str, "Env"] = {}
+        for st in body:
+            if isinstance(st, A.ImportStmt):
+                self._load_module(st)
         self.cache: Dict[str, Any] = {}
         self.locals: List[Dict[str, Any]] = []
         self._resolving: set = set()
+
+    def _load_module(self, st: A.ImportStmt):
+        """Resolve an `import` to a module Env over the imported file's top level.
+        Failures are silent here — the checker already reports E-IMPORT; the
+        evaluator simply leaves the alias unbound (member access then errors,
+        and eval_shape skips the affected part)."""
+        try:
+            path = _modules.resolve_path(st.path, self.base_dir)
+            mod = _modules.load(path, self._loadcache)
+        except _modules.ImportFailure:
+            return
+        self.modules[_modules.alias_of(st)] = Env(
+            mod.nodes, {}, base_dir=os.path.dirname(mod.path),
+            _loadcache=self._loadcache)
+
+    def _find_module(self, alias: str) -> "Env":
+        if alias in self.modules:
+            return self.modules[alias]
+        return self.outer._find_module(alias) if self.outer is not None else None
 
     # -- scope helpers --
     def push(self, scope: Dict[str, Any]):
@@ -74,6 +110,8 @@ class Env:
             return self.cache[name]
         if name in self.defs:
             return self._resolve_def(name)
+        if self.outer is not None:          # fall through to file-scope defs
+            return self.outer.lookup(name)
         raise EvalError(f"unbound name '{name}'")
 
     def _resolve_def(self, name: str):
@@ -115,6 +153,15 @@ class Env:
 
     def _ev_Name(self, n: A.Name):
         return self.lookup(n.id)
+
+    def _ev_FieldAcc(self, n: A.FieldAcc):
+        # qualified module member: `p.boltcyl` -> the imported binding's value
+        # (resolved in the module's own scope, so a fn closes over its siblings).
+        if isinstance(n.base, A.Name):
+            menv = self._find_module(n.base.id)
+            if menv is not None:
+                return menv.lookup(n.name)
+        raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
     def _ev_VecLit(self, n: A.VecLit):
         return tuple(self.eval(it) for it in n.items)
@@ -202,6 +249,14 @@ class Env:
 
     def call(self, n: A.Call) -> Any:
         h = n.head
+        # applying a non-Name callee, e.g. a module member `p.boltcyl(0.12)`
+        # (parsed as @apply with the callee as pos[0]).
+        if h == "@apply":
+            callee = self.eval(n.pos[0])
+            if not isinstance(callee, FnVal):
+                raise EvalError("call target is not a function")
+            return self.call_fn(callee, A.Call(n.line, n.col, head="",
+                                               pos=n.pos[1:], named=n.named))
         # user function?
         fn = self._maybe_fn(h)
         if fn is not None:
@@ -233,17 +288,22 @@ class Env:
         scope: Dict[str, Any] = {}
         params = fn.stmt.params
         for i, (pname, _ann) in enumerate(params):
+            # arguments evaluate in the CALLER's scope (self) …
             if pname in n.named:
                 scope[pname] = self.eval(n.named[pname])
             elif i < len(n.pos):
                 scope[pname] = self.eval(n.pos[i])
             else:
                 raise EvalError(f"fn '{fn.stmt.name}' missing arg '{pname}'")
-        self.push(scope)
+        # … but the BODY evaluates in the fn's defining scope (its closure env),
+        # so an imported fn resolves its own module's siblings, not the caller's.
+        # For a same-scope fn this `env` is `self`, so behaviour is unchanged.
+        env = fn.env
+        env.push(scope)
         try:
-            return self.eval(fn.stmt.body)
+            return env.eval(fn.stmt.body)
         finally:
-            self.pop()
+            env.pop()
 
     # -- scalars/vectors -------------------------------------------------
     def _v3(self, val, fill=0.0) -> G.Vec:
@@ -739,9 +799,22 @@ Env._ev__Lit = _ev_Lit  # register handler for the synthetic node
 # --------------------------------------------------------------------------- #
 #  top-level entry                                                             #
 # --------------------------------------------------------------------------- #
-def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]]:
-    """Evaluate a shape into a list of (part_name, Geo)."""
-    env = Env(sd, params)
+def _file_scope(program, base_dir):
+    """The enclosing file scope (top-level defs + imports) a shape resolves
+    against, or None when a shape is evaluated standalone (no imports)."""
+    if program is None:
+        return None
+    return Env(program, {}, base_dir=base_dir)
+
+
+def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
+               program=None, base_dir=None) -> List[Tuple[str, Any]]:
+    """Evaluate a shape into a list of (part_name, Geo).
+
+    `program` (the file's top-level nodes) + `base_dir` enable cross-file
+    `import`s and file-scope bindings; omit them for a self-contained shape."""
+    env = Env(sd, params, base_dir=base_dir,
+              outer=_file_scope(program, base_dir))
     parts: List[Tuple[str, Any]] = []
     emitted = False
     for st in sd.body:
@@ -758,10 +831,12 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float]) -> List[Tuple[str, Any]
     return parts
 
 
-def eval_joints(sd: A.ShapeDef, params: Dict[str, float]) -> List[dict]:
+def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
+                program=None, base_dir=None) -> List[dict]:
     """Resolve joints to riggable nodes: [{name, dof, kind, part, pivot, axis}].
     `kind` is hinge/slide; the anchor gives pivot + axis."""
-    env = Env(sd, params)
+    env = Env(sd, params, base_dir=base_dir,
+              outer=_file_scope(program, base_dir))
     out = []
     for st in sd.body:
         if not isinstance(st, A.JointStmt):
@@ -780,7 +855,7 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float]) -> List[dict]:
     return out
 
 
-def eval_rig(sd: A.ShapeDef, params: Dict[str, float]):
+def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=None):
     """Resolve the joint TREE and part ownership for chained/mounted rigs.
 
     Returns (joints, part_owner):
@@ -798,7 +873,7 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float]):
     Chains compose because a child joint's empty is parented under its parent
     joint's empty: spin·spin, slide(path)·hinge, gantry·arm all accumulate.
     """
-    joints = eval_joints(sd, params)
+    joints = eval_joints(sd, params, program, base_dir)
     dm = refgraph.defmap(sd)
 
     def clo(part):
@@ -856,10 +931,12 @@ def coupled_drivers(sd: A.ShapeDef):
     return out
 
 
-def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float]):
+def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float],
+              program=None, base_dir=None):
     """Evaluate a single expression node in the shape's scope with `params` bound
     (used to turn a coupled DOF expr into a scalar at each driver value)."""
-    return Env(sd, params).eval(node)
+    return Env(sd, params, base_dir=base_dir,
+               outer=_file_scope(program, base_dir)).eval(node)
 
 
 def shape_animations(sd: A.ShapeDef) -> List[dict]:
