@@ -199,6 +199,15 @@ hub = shape {
 }
 """
 
+POS["weld_variadic"] = """
+welds = shape {
+  -- weld folds a Group/list OR loose operands (uniform solids)
+  part a = weld (radial count:3 radius:1 of { sphere 0.5 })   -- group
+  part b = weld [sphere 0.5, cube 1] |> move (3,0,0)          -- list
+  part c = weld (sphere 0.5) (cube 1) |> move (6,0,0)         -- loose variadic
+}
+"""
+
 POS["offset_round"] = """
 metric = shape {
   -- offset/round are representation-general (NOT Field-gated): a Solid, a
@@ -681,6 +690,18 @@ thing = shape {
   let top:   Surface = planar on body normal:(0,0,1)
   let front: Surface = planar on body normal:(0,1,0)
   part p = body |> bevel ((∂ top) ∪ (∂ front)) radius:0.05
+}
+""")
+
+NEG["E-SORT weld of paths"] = ("E-SORT", """
+thing = shape {
+  part p = weld [circle 0.2, circle 0.3]
+}
+""")
+
+NEG["E-SORT weld of mixed sorts"] = ("E-SORT", """
+thing = shape {
+  part p = weld [sphere 1, disc 0.3]
 }
 """)
 

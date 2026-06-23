@@ -225,11 +225,34 @@ def test_smoothmin_bulges():
         FAIL.append(f"smoothmin: raised {type(exc).__name__}: {exc}")
 
 
+def test_weld_coplanarity():
+    # coplanar planar surfaces weld fine; non-coplanar ones are rejected at build
+    # (the type says Planar but can't verify it — realize must enforce).
+    from aitna.parser import parse as _parse
+    COP = "t = shape { part p = weld [quad 1 1, disc 0.3 |> move (0.2,0,0)] }"
+    NON = "t = shape { part p = weld [quad 1 1, disc 0.3 |> rotx 0.8 |> move (0,0,0.3)] }"
+    try:
+        Rnd.clear_scene()
+        co = Rnd.build(_parse(COP), {})[0]
+        ok_co = len(co) >= 1 and len(co[0].data.vertices) > 0
+        Rnd.clear_scene()
+        nb = Rnd.build(_parse(NON), {})[0]
+        # non-coplanar weld must be rejected → the part is skipped (no object emitted)
+        rejected = not any(o.name == "p" for o in nb)
+        if ok_co and rejected:
+            PASS.append("weld: coplanar surfaces ok; non-coplanar rejected at build")
+        else:
+            FAIL.append(f"weld coplanarity: coplanar_ok={ok_co} noncoplanar_rejected={rejected}")
+    except Exception as exc:
+        FAIL.append(f"weld coplanarity: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
     test_polygon_realizes()
     test_smoothmin_bulges()
+    test_weld_coplanarity()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

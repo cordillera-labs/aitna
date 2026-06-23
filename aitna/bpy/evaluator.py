@@ -692,9 +692,12 @@ class Env:
         return out
 
     def _call_weld(self, n: A.Call):
-        grp = self.eval(n.pos[0])
+        # variadic: a Group/list, loose operands (`weld a b`), or one of each
+        items = []
+        for p in n.pos:
+            items += self._flatten(self.eval(p))
         fillet = float(self.named(n, "fillet", 0.0) or 0.0)
-        return G.Weld(self._flatten(grp), fillet)
+        return G.Weld(items, fillet)
 
     def _call_weld_value(self, subj, call):
         fillet = float(self.named(call, "fillet", 0.0) or 0.0)

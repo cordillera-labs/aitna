@@ -111,7 +111,14 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a ⊕ b : Surface{Planar, OneSided, Edges}            (§9.5, multi-contour)
   † coplanarity is a build-time side-condition (the facet can't carry the concrete
     plane). Operand sort selects the rule: mixing Surface and Solid ⇒ E-SORT; a
-    non-Planar (curved) Surface operand ⇒ E-CAP.
+    non-Planar (curved) Surface operand ⇒ E-CAP. Applies to `weld` of surfaces too;
+    the realizer REJECTS a non-coplanar planar-surface fold (it would otherwise emit
+    a non-planar mesh still typed Planar — unsound). ROADMAP / Rust core: refine
+    `Planar` to carry its plane — `Planar(n, d)` — so coplanarity becomes static
+    PLANE EQUALITY (`∪`/`weld` of surfaces is `Planar(n,d)` only when operands share
+    `(n,d)`, else a sort error), turning this build-time side-condition into a type
+    guarantee. The only soft spot in the capability system that's a build-time check
+    rather than static.
 
 Γ ⊢ a : Path   Γ ⊢ b : Path
 ────────────────────────────  a ∩ b   (§10; only ∩ on Paths — ∪/∖ ⇒ E-SORT)

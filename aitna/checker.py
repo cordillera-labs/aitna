@@ -1847,28 +1847,40 @@ class Checker:
             t = parg(0)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "weld":
-            # ∪-FOLD over a Group → one shape (the aggregator the boolean-on-groups
-            # story needs: `plate ∖ weld(holes)`). `fillet:` (optional) is the rounded
-            # smooth-union seam radius — the smooth(•)-fold variant. (§3.5/§6)
-            t = parg(0)
+            # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
+            # `weld [a,b]`, `weld grp`). Folds a UNIFORM collection of solids, or of
+            # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
+            # closing). Paths/mixed → E-SORT; curved surfaces → E-CAP. (§3.5/§6/§9.5)
             self._infer_named(e)
             self._suggest_fillet(e, h)
             rounded = "fillet" in e.named or "k" in e.named   # k: kept as a deprecated alias
-            if t.sort not in (GROUP, "Any", EMPTY):
-                self.err("E-SORT",
-                         f"weld reduces a Group of solids (or coplanar planar surfaces) "
-                         f"into one — got {t.sort} (§6)", e)
+            ops = self._weld_operands(e)
+            sorts = {o.sort for o in ops if o is not None and o.sort not in ("Any", EMPTY)}
+            if not sorts:                                     # unresolved/empty → tolerate
                 return T(SOLID, FIELD, FACES, EDGES)
-            elem = t.elem if t.sort == GROUP else None
-            if elem is not None and elem.sort == SURFACE:
-                return T(SURFACE, PLANAR, ONESIDED, EDGES)   # planar-CSG ∪-fold
-            if rounded:
-                if elem is not None and elem.sort == SOLID and not elem.has(FIELD):
+            if len(sorts) > 1:
+                self.err("E-SORT",
+                         f"weld needs a UNIFORM group — got a mix of "
+                         f"{', '.join(sorted(sorts))} (§6)", e)
+                return T(SOLID, FIELD, FACES, EDGES)
+            s = sorts.pop()
+            if s == SURFACE:
+                if any(o is not None and not o.has(PLANAR) for o in ops):
                     self.err("E-CAP",
-                             "a rounded weld (`fillet:`) is a smooth union — it needs Field "
-                             "elements (§5)", e)
-                return T(SOLID, FIELD)                        # smooth union drops Faces/Edges
-            field = elem is not None and elem.has(FIELD)
+                             "weld of surfaces folds coplanar PLANAR surfaces — a curved "
+                             "surface can't ∪-fold (§9.5; coplanarity is build-time)", e)
+                return T(SURFACE, PLANAR, ONESIDED, EDGES)    # planar-CSG ∪-fold
+            if s != SOLID:
+                self.err("E-SORT",
+                         f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
+                         f"(∪ is undefined on {s}) (§6)", e)
+                return T(SOLID, FIELD, FACES, EDGES)
+            if rounded:
+                if any(o is not None and not o.has(FIELD) for o in ops):
+                    self.err("E-CAP",
+                             "a rounded weld (`fillet:`) needs Field elements (§5)", e)
+                return T(SOLID, FIELD)                        # rounded fold drops Faces/Edges
+            field = all(o is not None and o.has(FIELD) for o in ops)
             return T(SOLID, *([FACES, EDGES] + ([FIELD] if field else [])))
         if h == "bounds":
             # axis-aligned bounding box of a Group/shape → a box Solid (a fit/extent
@@ -2077,6 +2089,20 @@ class Checker:
                      f"`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the "
                      f"canonical `fillet:{v}` (the name `weld`/`elbow` use). "
                      f"Rewrite `k:{v}` → `fillet:{v}`.", e)
+
+    def _weld_operands(self, e: A.Call):
+        """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items
+        inspected so heterogeneity is caught), a Group's uniform elem, a single
+        loose operand (fold of one = identity), or loose variadic operands."""
+        if len(e.pos) == 1:
+            arg = e.pos[0]
+            if isinstance(arg, A.ListLit):
+                return [self.infer(it) for it in arg.items]
+            t0 = self.infer(arg)
+            if t0.sort == GROUP:
+                return [t0.elem] if t0.elem is not None else []
+            return [t0]
+        return [self.infer(p) for p in e.pos]
 
     def _infer_named_policy(self, e: A.Call):
         # like _infer_named, but a bare-word value of a policy key (corner:/cap:/ends:)

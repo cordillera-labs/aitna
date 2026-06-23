@@ -337,6 +337,39 @@ def _sdf_smin(a, b, k):
     return a
 
 
+def _planar_normal(o):
+    """If o's mesh is flat (all verts in one plane), return (unit normal, offset);
+    else None. A surface realizes flat; a solid does not."""
+    vs = [o.matrix_world @ v.co for v in o.data.vertices]
+    if len(vs) < 3:
+        return None
+    p0 = vs[0]
+    n = None
+    for i in range(1, len(vs) - 1):
+        c = (vs[i] - p0).cross(vs[i + 1] - p0)
+        if c.length > 1e-6:
+            n = c.normalized(); break
+    if n is None:
+        return None
+    d = n.dot(p0)
+    return (n, d) if all(abs(n.dot(v) - d) < 1e-4 for v in vs) else None
+
+
+def _weld_coplanar_ok(objs):
+    """False only when the operands are ALL flat surfaces lying in DIFFERENT planes
+    — a non-coplanar planar-surface weld, which is not a planar region (the result
+    would be silently non-Planar though the type says Planar). A solid weld (any
+    non-flat operand) is unconstrained."""
+    planes = [_planar_normal(o) for o in objs]
+    if len(planes) < 2 or any(p is None for p in planes):
+        return True
+    n0, d0 = planes[0]
+    for n, d in planes[1:]:
+        if abs(abs(n0.dot(n)) - 1.0) > 1e-3 or min(abs(d - d0), abs(d + d0)) > 1e-3:
+            return False
+    return True
+
+
 def _weld_leaves(g, acc, fillets):
     """Flatten nested `weld` folds into operand leaves + fillet radii (one
     closing pass for the whole fold). smin is NOT flattened — it's binary and
@@ -402,6 +435,11 @@ def realize(g, mat: G.Mat4 = None):
         objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
         if not objs:
             return None
+        if not _weld_coplanar_ok(objs):            # build-time coplanarity (the type
+            for o in objs:                         # says Planar but can't verify it)
+                bpy.data.objects.remove(o, do_unlink=True)
+            raise ValueError("weld of non-coplanar planar surfaces — a planar ∪-fold "
+                             "needs every surface in one plane; orient them coplanar first")
         base = _join(objs)                         # exact union of islands
         r = max([f for f in fillets if f > 0] or [0.0])
         if r > 0 and base is not None:
