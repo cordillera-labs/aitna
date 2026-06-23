@@ -139,7 +139,7 @@ shapes = shape {
   part a = cyl 0.3 1                              -- positional (compact)
   part b = cyl radius:0.3 height:1 |> move (1,0,0)   -- colon-named (clear)
   part c = cyl r 1 |> move (2,0,0)               -- variable `r`, positional
-  part d = cone r_base:0.5 r_top:0.2 height:1.2 |> move (3,0,0)
+  part d = cone r_base:0.5 height:1.2 r_top:0.2 |> move (3,0,0)   -- named, any order
   part e = box min:(-0.1,-0.1,0) max:(0.1,0.1,0.4) |> move (4,0,0)
 }
 """

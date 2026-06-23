@@ -48,9 +48,10 @@ Argument order is fixed and positional (`cyl radius height`, `cone r_base height
 `box min max`). `cube`/`prism`/`cone`/`cyl`/`box` are full
 `Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
-take **colon-named** args for clarity — `cyl radius:0.3 height:1`,
-`cone r_base:0.5 r_top:0.2 height:1.2`, `box min:(…) max:(…)` — equivalent to the
-positional form (E-ARG on an unknown name, a doubly-filled slot, or wrong count).
+take **colon-named** args for clarity, in any order — `cyl radius:0.3 height:1`,
+`cone r_base:0.5 height:1.2 r_top:0.2` (taper optional), `box min:(…) max:(…)` —
+equivalent to the positional form (E-ARG on an unknown name, a doubly-filled slot,
+or wrong count).
 A bare word after a primitive is always a POSITIONAL value, so `cyl r 1` passes the
 variable `r` — only the colon makes a named arg. (Combinators like `ring count 6
 radius 2` use the space-form label; primitives need the colon.)
