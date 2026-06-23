@@ -5,7 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 import bpy
 import bmesh
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, Quaternion
 
 from . import geo as G
 
@@ -494,30 +494,43 @@ def build_rig(objs_by_name, joints, part_owner=None):
     (hinge) or translation (slide) AND chains compose.
 
     Each joint's pivot is in WORLD space (from its anchor); parts are realized
-    with their transform baked into the verts (matrix_world == identity).  The
-    transform algebra (all rest poses are pure translations, so set analytically
-    — no depsgraph round-trips needed):
+    with their transform baked into the verts (matrix_world == identity).
 
-      * empty E_j : location = pivot_j ; if it rides parent P,
-        E_j.parent = E_P and matrix_parent_inverse = T(-pivot_P), so at rest
-        E_j.world = T(pivot_j) and when P rotates R about pivot_P, E_j's pivot
-        ORBITS pivot_P and its frame carries R — the chain accumulates.
-      * part M owned by E_j : M.parent = E_j,
-        matrix_parent_inverse = T(-pivot_j) → at rest M.world = I (geometry
-        stays put) and E_j's motion is about pivot_j.
+      * empty E_j : at REST it carries the joint's resolved DOF (`dof_value` — the
+        coupled expr or DOF default evaluated at the build params) as its local
+        transform: a hinge rests rotated `dof` about its axis, a slide rests
+        translated `dof` along it.  So a constant/default DOF poses the still (a
+        dish tilted to `el`), exactly as a geometry param's value shapes the mesh;
+        an ANIMATED channel's keyframes (keyframe_joint) then override per frame.
+      * if E_j rides parent P, E_j.parent = E_P and matrix_parent_inverse =
+        T(-pivot_P) (the rest PIVOT, translation only — NOT the DOF offset), so the
+        parent's baked motion R/T propagates: E_j's pivot orbits/rides P and the
+        chain accumulates.
+      * part M owned by E_j : M.parent = E_j, matrix_parent_inverse = T(-pivot_j)
+        → M rides E_j's motion about pivot_j (at zero DOF, M.world = I).
 
-    `joints` entries carry `parent` (immediate parent joint name | None) from
+    `joints` entries carry `parent`, `dof_value` and `kind`/`axis` from
     evaluator.eval_rig; `part_owner` maps part name → owning joint name.
     Returns {channel_name: info} keyed by BOTH the joint name and its DOF name."""
     part_owner = part_owner or {}
     rig, empties, pivots = {}, {}, {}
-    # 1. create every joint empty at its pivot (flat — parent wiring is next)
+    # 1. create every joint empty at its pivot, posed to its REST dof (parent
+    #    wiring is next).  `pivots[name]` keeps the bare pivot for the child/mesh
+    #    parent-inverse; only the empty's own transform carries the dof.
     for j in joints:
         empty = bpy.data.objects.new(j["name"] + "_joint", None)
         empty.empty_display_size = 0.12
         bpy.context.scene.collection.objects.link(empty)
         pivot = Vector(j["pivot"])
-        empty.location = pivot
+        axis = Vector(j["axis"])
+        axis = axis.normalized() if axis.length > 1e-9 else Vector((0, 0, 1))
+        dof = float(j.get("dof_value", 0.0) or 0.0)
+        if j["kind"] == "slide":
+            empty.location = pivot + axis * dof
+        else:                                   # hinge: rest-rotate about the pivot
+            empty.location = pivot
+            empty.rotation_mode = "QUATERNION"
+            empty.rotation_quaternion = Quaternion(axis, dof)
         empties[j["name"]] = empty
         pivots[j["name"]] = pivot
         info = {"empty": empty, "kind": j["kind"], "pivot": pivot,

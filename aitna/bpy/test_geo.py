@@ -410,11 +410,36 @@ def test_imported_rig_renders():
         FAIL.append(f"imported rig render: raised {type(exc).__name__}: {exc}")
 
 
+def test_rest_pose_dof_baked():
+    # A constant/default DOF must pose the REST (static) build — no animation. The
+    # radar's `elevate` (el default 0.35) rest-rotates its empty, so a still shows
+    # the dish tilted (parity with how a geometry param's value shapes the mesh).
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        path = os.path.join(SKILL, "aitna", "eval", "programs", "lib", "radar.aitna")
+        Rnd.BASE_DIR = os.path.dirname(path)
+        Rnd.MAIN_SHAPE = "scanner"
+        nodes = _parse(open(path).read())
+        objs, rig = Rnd.build(nodes, {})          # build ONLY — never driven
+        bpy.context.scene.frame_set(1)
+        q = rig["elevate"]["empty"].rotation_quaternion
+        if abs(q.angle - 0.35) > 1e-3:
+            FAIL.append(f"rest-pose: elevate not baked to el default 0.35 "
+                        f"(empty angle {q.angle:.3f})")
+        else:
+            PASS.append("rest-pose: a constant DOF poses the rig at rest (no anim)")
+    except Exception as exc:
+        FAIL.append(f"rest-pose dof: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()
+    test_rest_pose_dof_baked()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
