@@ -481,3 +481,113 @@ Param kinds (§6 of the brief) are distinct numeric types. The checker types eac
 (freely interconvertible with `Scalar` for arithmetic). The hard math domain is an
 `E-CONSTR`; the natural band is a `W-RANGE` lint; the default must lie in the
 declared domain (`E-CONSTR`).
+
+---
+
+## 9. Animation channels & the `Ease` value sort (DESIGN SKETCH — not yet implemented)
+
+This section specifies the planned animation-shaping surface; like §8.1 Phase B,
+it DEFINES the contract before the checker implements it. Two pieces: a `period:`/
+`rate:` timebase, and a first-class `Ease` value.
+
+### 9.1 The discipline (what keeps animation declarative)
+
+An animation channel denotes a **pure total function of normalized time**
+`f : [0,1] → value`. The existing surface already obeys this: a `param`+transform
+channel is `t ↦ transform(lerp(domain, t))`; a coupled DOF is `t ↦ dof_expr(driver(t))`.
+The shaping additions below stay inside that contract:
+
+> **INVARIANT.** Everything the animation surface adds is a pure, closed-form,
+> total function of `t`. A feature that would require runtime STATE, an EVENT/
+> trigger, or an unbounded INTEGRATOR is out of scope — it belongs to the engine
+> that consumes Aitna's output, not to Aitna. (This is why a "spring" is admissible
+> only as the analytic critically-damped step *response* `Ease`, never as a stateful
+> integrator; and "noise" only as a deterministic seeded *periodic* function.)
+
+### 9.2 `Ease` — a value sort
+
+`Ease` is a VALUE sort (peer to `Scalar`/`Vec`/`Bool`; member of neither the
+geometry sorts nor `Numeric`). Its denotation is total:
+
+```
+denote : Ease → (ℝ → ℝ)        canonical on t∈[0,1], typically valued in [0,1]
+```
+
+No new evaluation machinery — an `Ease` evaluates to a Python closure over a float,
+exactly as a coupled `dof_expr` already does.
+
+**Constructors** (all denote closed-form `f(t)`):
+
+```
+linear                                  : Ease           identity
+sine | quad | cubic | back | bounce
+   | elastic | spring                   : Ease           named family (base = .inOut)
+e.in | e.out | e.inOut                  : Ease → Ease    family view (reflection/composition of a base)
+bezier(x1, y1, x2, y2)                  : 4×Scalar → Ease  cubic-Bézier easing (control x's SHOULD lie in [0,1])
+steps(n)                                : Count → Ease    n discrete stages
+linear(s0, s1@p1, …, sk)                : stops → Ease    piecewise multi-stop (CSS linear()): value sk at time pk
+```
+
+**Curve algebra** (pure combinators, `Ease → Ease` — the output is again a function
+of `t`, so they compose freely):
+
+```
+reverse e          : Ease → Ease         e(1−t)
+mirror  e          : Ease → Ease         play forward then back (curve symmetry, NOT loop mode)
+remap   e lo hi    : Ease → Ease         rescale the OUTPUT range to [lo,hi]
+chain   e1 e2      : Ease,Ease → Ease     e1 on [0,½], e2 on [½,1]
+```
+
+`pingpong` stays an `animate` **mode** (about the timeline); `mirror` is about the
+curve — the two are kept distinct to avoid overloading one concept.
+
+### 9.3 Attachment to `animate`
+
+`ease:` and `period:`/`rate:` are optional colon-named args on `animate` (one
+uniform arg rule, §1 — a named arg is always `name:value`):
+
+```
+animate spin  loop          period: 2.8s  ease: sine.inOut
+animate elbow over -0.7..0.7 pingpong     ease: bezier(0.3, 0, 0.2, 1)
+```
+
+- `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
+- `period:` (seconds per cycle) or `rate:` (cycles per second) sets the timebase;
+  absent ⇒ the renderer default. They are mutually exclusive (`period:` = 1/`rate:`).
+- The channel's value at wall-clock time `τ` is `lerp(domain, ease(phase(τ)))`,
+  where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
+  triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
+  sees `period`, so timebase and shape are orthogonal.
+
+### 9.4 Presets are modules, not a feature
+
+There is no preset system: a preset is a named `Ease` value or an animation `fn`
+bound in a library and IMPORTED (§4.1). An "idle/emotion library" is just `Ease`
+values + `fn`s returning eased `animate` blocks:
+
+```
+-- lib/idles.aitna
+let calm: Ease = sine.inOut
+fn breathe(amp: distance): … = { … animate … ease: calm … }
+-- asset.aitna
+import "lib/idles" as fx
+animate hover loop period: 3s ease: fx.calm
+```
+
+The broader `signal → ease → map → blend` algebra is already expressible: coupled
+DOF is `signal → map`, additive `dof_expr` arithmetic is `blend`. The `Ease` value
+is the one missing shaper; `period:`/`rate:` is the one missing timebase.
+
+### 9.5 New diagnostics (planned)
+
+```
+E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
+W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error
+```
+
+### 9.6 Out of scope (engine layer, per the §9.1 invariant)
+
+Triggers/events, stateful spring INTEGRATORS, true non-repeating noise, runtime
+"emotion-bias" graphs, an imperative channel mixer. Each either has a pure reframe
+already covered (spring → analytic response `Ease`; noise → seeded-periodic) or
+stays behind the invariant line.
