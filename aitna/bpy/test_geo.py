@@ -112,6 +112,27 @@ def _world_center(name):
     return c
 
 
+# Render-test output: a visual record of each rig test's built+posed asset, written
+# to aitna/bpy/renders/tests/ (gitignored) so a reviewer can eyeball what the rig
+# tests actually produced.  Best-effort — a render failure never fails the test.
+RENDER_DIR = os.path.join(HERE, "renders", "tests")
+
+
+def _save_render(name, res=420):
+    import bpy
+    try:
+        os.makedirs(RENDER_DIR, exist_ok=True)
+        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+        if not meshes:
+            return
+        Rnd.setup_render(res)
+        c, r = Rnd.bounds(meshes)
+        Rnd.setup_camera_lights(c, r)
+        Rnd.render_to(os.path.join(RENDER_DIR, name + ".png"))
+    except Exception as exc:                      # never let a render break a test
+        print(f"  (render-test image '{name}' skipped: {type(exc).__name__}: {exc})")
+
+
 def test_chain_composition():
     import bpy
     from aitna.parser import parse as _parse
@@ -130,6 +151,7 @@ def test_chain_composition():
         # rotate ONLY the parent (shoulder); the forearm must ride it.
         Rnd.keyframe_joint(rig["shoulder"], [1.4, 1.4])
         bpy.context.scene.frame_set(1)
+        _save_render("chain_arm")
         moved = _world_center("fore")
         d = (moved - rest).length
         if d < 0.2:
@@ -169,6 +191,7 @@ def test_coupled_composition():
             v = float(_E.eval_expr(sd, node, {"grip": 0.1}))
             Rnd.keyframe_joint(rig[jn], [v, v])
         bpy.context.scene.frame_set(1)
+        _save_render("gripper")
         ml, mr = _world_center("claw_l"), _world_center("claw_r")
         # both fingers travelled, and toward the centreline (x→0) symmetrically.
         dl, dr = (ml - rest_l).length, (mr - rest_r).length
@@ -322,6 +345,7 @@ def test_instanced_rig_animates():
             if jn in rig:
                 Rnd.keyframe_joint(rig[jn], [dv[jn], dv[jn]])
         bpy.context.scene.frame_set(1)
+        _save_render("instanced_strider")
         moved = (_world_center(legs[0]) - rest).length
         if moved > 0.05:
             PASS.append("instanced: a replicated leg rides the shared rig driver")
@@ -360,7 +384,12 @@ def test_imported_rig_renders():
         dv = _E.dof_values(sd, {"scan": 1.4}, program=nodes, base_dir=Rnd.BASE_DIR)
         Rnd.keyframe_joint(rig["dish__azimuth"],
                            [dv["dish__azimuth"], dv["dish__azimuth"]])
+        # also pose the turret traverse so the saved image shows both subsystems
+        if "gun__traverse" in rig:
+            Rnd.keyframe_joint(rig["gun__traverse"],
+                               [dv.get("gun__traverse", 0.0)] * 2)
         bpy.context.scene.frame_set(1)
+        _save_render("spaceship_patrol")
         moved = (_world_center("dish__dish") - rest).length
         if moved > 0.05:
             PASS.append("imported: a mounted radar rides the host `scan` clock")
