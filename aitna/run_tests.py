@@ -429,6 +429,13 @@ thing = shape {
 }
 """)
 
+NEG["E-LABEL-STUTTER label repeated as its value"] = ("E-LABEL-STUTTER", """
+thing = shape {
+  let radius: distance = 0.3
+  part p = cyl radius:radius height:1
+}
+""")
+
 NEG["E-BIND bare assignment"] = ("E-BIND", """
 thing = shape {
   body = cube 1

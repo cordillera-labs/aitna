@@ -360,7 +360,9 @@ Aitna is not — these keep every line readable in isolation (§1, local reasoni
    match against, so their names are house style, not throwaway. Don't name a
    binding after a conventional argument label (`radius`, `count`, `height`,
    `fillet`, …) — it reads as that label next to colon-named calls (`cyl radius:…`);
-   qualify it (`barrel_radius`, `tank_count`). Lint: `I-LABEL-NAME`.
+   qualify it (`barrel_radius`, `tank_count`). Lint: `I-LABEL-NAME`. And never
+   write the stutter `radius:radius` (label repeated as its own value) — pass it
+   positionally instead; that's a hard `E-LABEL-STUTTER`.
 
 The test for any line: *can its kind, frame, and effect be read without looking
 elsewhere?* If not, annotate or restructure.
