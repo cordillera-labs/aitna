@@ -565,6 +565,16 @@ class Env:
         if isinstance(subj, G.FrameSet):
             return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
                                for f in subj.frames])
+        # A RIGGED group poses in place: the matrix is pushed through both the
+        # geometry items AND the rig payload (part geo, joint pivots/axes), and it
+        # stays a Group{rig} so the rig survives the pose (a fold would instead
+        # return a non-Group, dropping the rig by sort change).  Non-rigged groups
+        # keep the old behaviour (wrap whole-Group in one Xf) below.
+        if isinstance(subj, G.Group) and subj.rig is not None:
+            return G.Group(
+                items=[self._apply_mat(it, mat) for it in subj.items],
+                rig=self._pose_rig(subj.rig, mat),
+            )
         if isinstance(subj, list):
             return [self._apply_mat(s, mat) for s in subj]
         # an anchor value (tagged ("axis", pivot, dir)) rides a transform too, so
@@ -578,6 +588,21 @@ class Env:
             d = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
             return ("axis", pivot, d)
         return G.Xf(mat, subj)
+
+    def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
+        """Push a transform through a rig payload: pivots are points (full
+        transform), axes are free directions (rotation only — the linear part of
+        `mat`), part geo rides the matrix.  Part/joint NAMES are unchanged."""
+        o = mat.xform_point((0.0, 0.0, 0.0))
+        posed = []
+        for j in rig.joints:
+            nj = dict(j)
+            nj["pivot"] = mat.xform_point(j["pivot"])
+            tip = mat.xform_point(j["axis"])
+            nj["axis"] = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            posed.append(nj)
+        parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
+        return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner))
 
     def _xf_move(self, subj, call):
         v = self._v3(self.eval(call.pos[0]))

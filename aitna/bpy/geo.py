@@ -116,8 +116,28 @@ class Op:                            # boolean
 
 
 @dataclass
+class Rig:
+    """The rig payload a `Group` carries when it is `Rigged` (a jointed shape, or
+    a stamp of jointed sub-shapes).  This is the value-level rig — the joints ride
+    the VALUE, so a fold (`weld`/boolean/`hull`/`smin`) that turns the Group into a
+    Solid drops the rig by sort change (no special rule needed), and `eval_rig`
+    harvests it off the value instead of re-scanning statements.
+
+    - `parts`     — namespaced (name, Geo) for the actuated meshes, aligned with the
+                    owning Group's `items` (one entry per item, same order).
+    - `joints`    — eval_joints-shaped dicts (name, dof, kind, part, pivot, axis,
+                    parent); part/parent names are namespaced to match `parts`.
+    - `part_owner`— {part_name: joint_name}: deepest joint that moves each part.
+    """
+    parts: List[Tuple[str, "GeoNode"]] = field(default_factory=list)
+    joints: List[dict] = field(default_factory=list)
+    part_owner: dict = field(default_factory=dict)
+
+
+@dataclass
 class Group:
     items: List["GeoNode"] = field(default_factory=list)
+    rig: Optional["Rig"] = None
 
 
 @dataclass
