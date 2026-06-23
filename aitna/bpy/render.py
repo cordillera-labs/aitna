@@ -33,10 +33,10 @@ def _args():
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     if len(argv) < 2:
         print("usage: blender -b -P render.py -- FILE.aitna OUT[.png|.gif] "
-              "[--anim [param]] [--frames N] [--res N]")
+              "[--anim [param]] [--static] [--frames N] [--res N]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "frames": 24, "res": 720, "geo": "standard"}   # off | standard | intensive
+            "static": False, "frames": 24, "res": 720, "geo": "standard"}
     i = 2
     while i < len(argv):
         a = argv[i]
@@ -47,6 +47,8 @@ def _args():
             if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
                 opts["anim"] = argv[i + 1]
                 i += 1
+        elif a == "--static":          # intentional still — silences the anim hint
+            opts["static"] = True
         elif a == "--frames":
             opts["frames"] = int(argv[i + 1]); i += 1
         elif a == "--res":
@@ -347,6 +349,16 @@ def main():
         setup_camera_lights(c, r)
         render_to(o["out"])
         print(f"RENDERED {o['out']}  ({len(objs)} parts)")
+        # discoverability: a rigged/animated asset rendered as a still is easy to
+        # mistake for "the animation doesn't work" — point at the missing flag
+        # (unless --static says the still was intentional).
+        anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
+        if anims and not o["static"]:
+            chans = ", ".join(a["name"] for a in anims)
+            print(f"\n  ┌ note: '{MAIN_SHAPE}' declares animation ({chans}) but was "
+                  f"rendered as a STILL.\n"
+                  f"  └ re-run with --anim for the animated GIF "
+                  f"(or --anim {anims[0]['name']} for one channel).")
         return
 
     # build ONCE; the camera frames the rest pose
