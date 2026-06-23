@@ -334,7 +334,16 @@ class Env:
         sides = int(round(self.eval(n.pos[0])))
         r = float(self.eval(n.pos[1]))
         return G.Prim("ngon", {"sides": sides, "r": r})
-    _call_polygon = _call_ngon
+
+    def _call_polygon(self, n: A.Call):
+        # filled 2-D polygon from an explicit point list (the irregular sibling of
+        # `ngon`). Points are 2-D in the canonical XY plane → coplanar by
+        # construction (z forced to 0); orient with transforms like any 2-D prim.
+        pts = self.eval(n.pos[0])
+        if not isinstance(pts, list):
+            raise EvalError("polygon needs a point list: polygon [p0, p1, …]")
+        ring = [(float(p[0]), float(p[1]), 0.0) for p in pts]
+        return G.Prim("polygon", {"pts": ring})
 
     def _call_circle(self, n: A.Call):
         return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})

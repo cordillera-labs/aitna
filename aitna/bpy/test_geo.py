@@ -182,9 +182,28 @@ def test_coupled_composition():
         FAIL.append(f"coupled composition: raised {type(exc).__name__}: {exc}")
 
 
+def test_polygon_realizes():
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        # an L-shaped (non-convex, 6-point) polygon extruded to a solid
+        src = ("t = shape { part p = polygon "
+               "[(0,0),(0.6,0),(0.6,0.2),(0.2,0.2),(0.2,0.6),(0,0.6)] |> extrude 0.1 }")
+        objs, _ = Rnd.build(_parse(src), {})
+        o = next((x for x in objs if x.name == "p"), None)
+        if o is None or len(o.data.polygons) == 0 or len(o.data.vertices) < 12:
+            FAIL.append(f"polygon: did not realize a solid "
+                        f"(verts={len(o.data.vertices) if o else 0})")
+        else:
+            PASS.append("polygon: explicit point list → extruded solid")
+    except Exception as exc:
+        FAIL.append(f"polygon realize: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
+    test_polygon_realizes()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

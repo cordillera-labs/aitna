@@ -84,6 +84,20 @@ def _bm_ngon(sides, r):
     return bm
 
 
+def _bm_polygon(pts):
+    """A filled n-gon face from an explicit (coplanar, XY) point list. Normal is
+    forced to +Z to match the other 2-D prims regardless of author winding."""
+    bm = bmesh.new()
+    vs = [bm.verts.new(p) for p in pts]
+    if len(vs) >= 3:
+        f = bm.faces.new(vs)
+        bm.normal_update()
+        if f.normal.z < 0:
+            f.normal_flip()
+    bm.normal_update()
+    return bm
+
+
 def _bm_annulus(inner, outer, seg=_CYL_SEG):
     bm = bmesh.new()
     inner_v, outer_v = [], []
@@ -173,6 +187,8 @@ def _bm_prim(p: G.Prim):
         return _bm_quad(q["w"], q["h"])
     if k == "ngon":
         return _bm_ngon(q["sides"], q["r"])
+    if k == "polygon":
+        return _bm_polygon(q["pts"])
     if k == "annulus":
         return _bm_annulus(q["inner"], q["outer"])
     if k == "sector":

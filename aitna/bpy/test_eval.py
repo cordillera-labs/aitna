@@ -89,6 +89,18 @@ def test_eval():
     cn = E.eval_shape(_shape("t = shape { part p = cone r_top:0.1 height:0.5 r_base:0.3 }"), {})[0][1]
     ok("eval: cone named any order", cn.params == c3.params)
 
+    # polygon = explicit point list (its own prim, NOT aliased to ngon); points
+    # are forced into the XY plane (z=0), coplanar by construction.
+    poly = E.eval_shape(_shape(
+        "t = shape { part p = polygon [(-0.5,0),(0.5,0),(0.5,0.3),(-0.5,0.3)] }"), {})[0][1]
+    ok("eval: polygon is its own prim with the point list",
+       poly.kind == "polygon" and poly.params["pts"] ==
+       [(-0.5, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 0.3, 0.0), (-0.5, 0.3, 0.0)],
+       f"{poly.kind} {poly.params}")
+    ng = E.eval_shape(_shape("t = shape { part p = ngon 6 0.5 }"), {})[0][1]
+    ok("eval: ngon stays the regular-polygon generator",
+       ng.kind == "ngon" and ng.params == {"sides": 6, "r": 0.5})
+
     # radial/ring args by COLON name ⇒ a Group of N
     grp = E.eval_shape(_shape(
         "t = shape { part p = radial count:3 radius:1 of { cube 0.2 } }"), {})[0][1]
