@@ -247,12 +247,39 @@ def test_weld_coplanarity():
         FAIL.append(f"weld coplanarity: raised {type(exc).__name__}: {exc}")
 
 
+# --- sweep: a non-angle animated channel must honour its declared domain
+SWEEP_DIST = """t = shape {
+  param h: distance in 0.0..0.5 = 0.0
+  animate h loop
+  part body = box (-0.1, -0.1, 0) (0.1, 0.1, 0.1) |> move (0, 0, h)
+}"""
+
+
+def test_sweep_respects_distance_domain():
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+    try:
+        sd = next(n for n in _parse(SWEEP_DIST) if n.__class__.__name__ == "ShapeDef")
+        a = next(x for x in _E.shape_animations(sd) if x["name"] == "h")
+        meta = {**_E.shape_params(sd)["h"], **a}      # as render.py builds it
+        vals = Rnd.sweep_values(meta, 8)
+        hi = max(vals) if vals else None
+        if hi is not None and hi <= 0.5 + 1e-9:
+            PASS.append("sweep: distance channel stays within its declared domain")
+        else:
+            FAIL.append(f"sweep: distance channel overshot its 0..0.5 domain "
+                        f"(max={hi}, expected <=0.5 — clobbered to 0..2π?)")
+    except Exception as exc:
+        FAIL.append(f"sweep domain: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
+    test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

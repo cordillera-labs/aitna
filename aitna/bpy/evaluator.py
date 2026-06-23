@@ -863,15 +863,20 @@ def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float]):
 
 
 def shape_animations(sd: A.ShapeDef) -> List[dict]:
-    """The explicit `animate` channels: [{name, domain:(lo,hi)|None, mode}]."""
+    """The explicit `animate` channels: [{name, mode, domain:(lo,hi)?}].
+
+    `domain` is present ONLY when the animate line carries its own range
+    (`animate x over lo..hi`). A bare `animate x` omits the key, so when callers
+    merge this over the param's meta ({**shape_params[name], **anim}) the param's
+    declared domain survives instead of being clobbered with None."""
     env = Env(sd, {})
     out = []
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
-            dom = None
+            entry = {"name": st.name, "mode": st.mode or ""}
             if isinstance(st.domain, A.Range):
-                dom = (env.eval(st.domain.lo), env.eval(st.domain.hi))
-            out.append({"name": st.name, "domain": dom, "mode": st.mode or ""})
+                entry["domain"] = (env.eval(st.domain.lo), env.eval(st.domain.hi))
+            out.append(entry)
     return out
 
 

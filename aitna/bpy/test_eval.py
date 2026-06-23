@@ -280,6 +280,29 @@ def test_coupled_dof():
        abs(E.eval_expr(_shape(src2), n2, {"grip": 0.4}) - 0.6) < 1e-9)
 
 
+def test_animate_domain_preserved():
+    # A bare `animate` (no explicit range) must NOT wipe out the param's declared
+    # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
+    # if shape_animations emits domain=None for a rangeless animate, that None
+    # clobbers the param's real domain — invisible for `angle in 0..tau` (it gets
+    # backfilled to 0..2π and happens to match) but wrong for everything else.
+    src = """t = shape {
+      param h: distance in 0.1..0.5 = 0.2
+      param a: angle in 0..pi = 0
+      animate h loop
+      animate a loop
+      part body = box (-0.1, -0.1, 0) (0.1, 0.1, h) |> rotz a
+    }"""
+    sd = _shape(src)
+    params = E.shape_params(sd)
+    anims = {x["name"]: x for x in E.shape_animations(sd)}
+    meta = lambda nm: {**params.get(nm, {}), **anims[nm]}
+    ok("animate: bare loop keeps a distance param's domain",
+       meta("h").get("domain") == (0.1, 0.5), str(meta("h").get("domain")))
+    ok("animate: bare loop keeps an angle sub-range domain",
+       meta("a").get("domain") == (0.0, math.pi), str(meta("a").get("domain")))
+
+
 def main():
     test_parser()
     test_eval()
@@ -288,6 +311,7 @@ def main():
     test_rig_tree()
     test_on_validation()
     test_coupled_dof()
+    test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)
