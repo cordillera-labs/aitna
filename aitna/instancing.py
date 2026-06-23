@@ -11,12 +11,14 @@ Pure AST — NO bpy, NO evaluation (the checker must stay geometry-free)."""
 from __future__ import annotations
 
 from . import ast as A
+from . import vocab
 
 # Pipe heads that pose a value through a matrix and PRESERVE a Group{rig}
-# (evaluator._apply_mat handles all of them).  Folds/builds (weld/hull/∪/extrude/…)
-# are deliberately absent: they collapse the Group, so the rig is gone and the
-# body is no longer a rigged instance — peeling stops at them, matching eval.
-RIG_PRESERVING_PIPES = {"move", "rotx", "roty", "rotz", "rotate", "scale"}
+# (evaluator._apply_mat handles all of them): the rigid isometries (the shared
+# RIGID_HEADS) plus `scale` (a scaled Group{rig} stays a Group{rig} at eval).
+# Folds/builds (weld/hull/∪/extrude/…) are deliberately absent: they collapse the
+# Group, so the rig is gone — peeling stops at them, matching eval.
+RIG_PRESERVING_PIPES = vocab.RIGID_HEADS | {"scale"}
 
 
 def _pipe_head(rhs) -> str | None:
