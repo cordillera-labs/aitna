@@ -21,7 +21,7 @@ import math as _math
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-LABEL-STUTTER"}
+        "E-CONSTR", "E-ANIM", "E-ARG"}
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
@@ -425,22 +425,8 @@ class Checker:
         self.suggest_planar_csg(sd)
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
-        self.check_label_stutter(sd)
         self.check_style(sd)
         self.pop()
-
-    def check_label_stutter(self, sd: A.ShapeDef):
-        # E-LABEL-STUTTER: a colon-named argument whose value is the bare name
-        # identical to the label (`radius:radius`, `fillet:fillet`) — pure
-        # redundancy with no legitimate use; always avoidable. Hard error.
-        for st in sd.body:
-            for call in self._walk_calls(st):
-                for k, v in call.named.items():
-                    if isinstance(v, A.Name) and v.id == k:
-                        self.err("E-LABEL-STUTTER",
-                                 f"`{k}:{k}` repeats the label as its own value — "
-                                 f"redundant. Pass it positionally (`{k}` alone) or, "
-                                 f"if the slot needs a label, rename the variable.", call)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
     def check_style(self, sd: A.ShapeDef):
