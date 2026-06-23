@@ -288,15 +288,11 @@ class Env:
         return G.Prim("cyl", {"r": r, "h": h})
 
     def _call_cone(self, n: A.Call):
-        # 2-arg = pointed (r_base, height); 3-arg = frustum (r_base, r_top, height).
-        # `r_top` may be omitted positionally OR by name → defaults to 0 (pointed).
-        if len(n.pos) + len(n.named) == 2 and "r_top" not in n.named:
-            r0 = float(self._parg(n, 0, "r_base"))
-            h = float(self._parg(n, 1, "height"))
-            return G.Prim("cone", {"r0": r0, "r1": 0.0, "h": h})
+        # `cone r_base height [r_top]` — r_top is optional & TRAILING (default 0 =
+        # pointed), so adding a tip radius just appends an arg, never shifts height.
         r0 = float(self._parg(n, 0, "r_base"))
-        r1 = float(self._parg(n, 1, "r_top"))
-        h = float(self._parg(n, 2, "height"))
+        h = float(self._parg(n, 1, "height"))
+        r1 = float(self._parg(n, 2, "r_top", default=0.0))
         return G.Prim("cone", {"r0": r0, "r1": r1, "h": h})
 
     def _call_double_sided(self, n: A.Call):

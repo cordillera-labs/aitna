@@ -14,12 +14,12 @@ coral_heatsink = shape {
   -- `len` the reach, `lean` how far it splays outward.
   fn arm(lift: distance, len: length, lean: distance): Solid = {
     -- main tapering stalk: a frustum (cone with a top radius) = thick base, thin tip
-    let stalk: Solid = cone lift (lift * 0.45) len
+    let stalk: Solid = cone lift len (lift * 0.45)
     -- two smaller forked tips splaying out near the top
-    let fork_a: Solid = cone (lift * 0.5) (lift * 0.2) (len * 0.55)
+    let fork_a: Solid = cone (lift * 0.5) (len * 0.55) (lift * 0.2)
       |> roty (deg(32))
       |> move (lean, 0, len * 0.82)
-    let fork_b: Solid = cone (lift * 0.5) (lift * 0.2) (len * 0.55)
+    let fork_b: Solid = cone (lift * 0.5) (len * 0.55) (lift * 0.2)
       |> roty (deg(-32))
       |> move (-lean, 0, len * 0.82)
     -- smooth blends: each fork grows seamlessly out of the stalk
@@ -28,7 +28,7 @@ coral_heatsink = shape {
   }
 
   -- central trunk the whole coral grows from
-  let trunk: Solid = cone trunk_base (trunk_base * 0.55) 0.9
+  let trunk: Solid = cone trunk_base 0.9 (trunk_base * 0.55)
 
   -- the branch arms, splayed around the trunk on a ring, each turned outward
   let arm_frames: FrameSet = ring count arms radius 0.16 at:(0, 0, 0.32)

@@ -55,7 +55,7 @@ fuel_depot = shape {
 
   -- Small output nozzle at the base front of the riser
   let nozzle_body: Solid = cyl 0.045 0.18 |> roty (pi / 2)
-  let nozzle_tip: Solid  = cone 0.045 0.03 0.09 |> roty (pi / 2) |> move (-0.09, 0, 0)
+  let nozzle_tip: Solid  = cone 0.045 0.09 0.03 |> roty (pi / 2) |> move (-0.09, 0, 0)
 
   part nozzle = (nozzle_body ∪ nozzle_tip) |> move (0.34, 0, 0.16)
 }

@@ -78,11 +78,16 @@ def test_eval():
     dx = box.params["max"][0] - box.params["min"][0]
     ok("eval: subtraction value", abs(dx - 0.6) < 1e-9, f"dx={dx}")
 
-    # cone 2-arg (pointed) vs 3-arg (frustum)
+    # cone r_base height [r_top]: r_top is optional & TRAILING — `cone 0.3 0.5`
+    # (pointed) and `cone 0.3 0.5 0.1` (frustum) share base+height, differ only by
+    # the appended tip radius. Named args resolve in any order.
     c2 = E.eval_shape(_shape("t = shape { part p = cone 0.3 0.5 }"), {})[0][1]
     ok("eval: cone 2-arg ⇒ r1=0", c2.params["r1"] == 0.0 and c2.params["h"] == 0.5)
-    c3 = E.eval_shape(_shape("t = shape { part p = cone 0.3 0.1 0.5 }"), {})[0][1]
-    ok("eval: cone 3-arg frustum", c3.params["r1"] == 0.1)
+    c3 = E.eval_shape(_shape("t = shape { part p = cone 0.3 0.5 0.1 }"), {})[0][1]
+    ok("eval: cone 3-arg trailing r_top",
+       c3.params["r0"] == 0.3 and c3.params["h"] == 0.5 and c3.params["r1"] == 0.1)
+    cn = E.eval_shape(_shape("t = shape { part p = cone r_top:0.1 height:0.5 r_base:0.3 }"), {})[0][1]
+    ok("eval: cone named any order", cn.params == c3.params)
 
     # radial/ring count (label form) ⇒ a Group of N
     grp = E.eval_shape(_shape(

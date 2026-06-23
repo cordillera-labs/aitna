@@ -43,11 +43,11 @@ _PRIM_ARITY = {"cube": (1, 1), "box": (2, 2), "cyl": (2, 2), "cone": (2, 3),
                "prism": (3, 3), "sphere": (1, 1)}
 _PRIM_PARAMS = {"cube": ["size"], "box": ["min", "max"],
                 "cyl": ["radius", "height"],
-                "cone": ["r_base", "r_top", "height"],   # r_top optional (2-arg form)
+                "cone": ["r_base", "height", "r_top"],   # r_top optional & TRAILING
                 "prism": ["sides", "radius", "height"], "sphere": ["radius"]}
 _PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
              "cyl": "cyl radius height",
-             "cone": "cone r_base height | cone r_base r_top height",
+             "cone": "cone r_base height [r_top]",
              "prism": "prism sides radius height", "sphere": "sphere radius"}
 
 import re as _re
