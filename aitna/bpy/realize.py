@@ -235,17 +235,25 @@ def _solidify(obj, t):
     return obj
 
 
-def _sdf_blend(obj, radius):
-    """True smooth-min blend via an OpenVDB SDF level set: mesh → SDF grid →
-    morphological close (offset +r then −r, filling concave seams to radius r) →
-    mesh.  This is the field operation `smooth`/`weld fillet:` denote — distinct
-    from the exact-boolean `∪` (which `union |> bevel` already expresses)."""
+def _math(nd, lk, op, x=None, y=None, clamp=False):
+    n = nd.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
+    for i, v in ((0, x), (1, y)):
+        if v is None: continue
+        if isinstance(v, (int, float)): n.inputs[i].default_value = float(v)
+        else: lk.new(v, n.inputs[i])
+    return n.outputs[0]
+
+
+def _sdf_close(obj, radius):
+    """`weld … fillet:r` — a rolling-ball fillet of the union's concave seams via
+    morphological closing of one mesh's SDF (offset +r then −r). `r` is a true
+    geometric radius. NOT a smooth-min (see _sdf_smin)."""
     diag = obj.dimensions.length
     if radius <= 0 or diag <= 0:
         return obj
     voxel = max(radius * 0.35, diag / 150.0)
     band = int(radius / voxel) + 4
-    ng = bpy.data.node_groups.new("aitna_sdf", "GeometryNodeTree")
+    ng = bpy.data.node_groups.new("aitna_close", "GeometryNodeTree")
     ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     nd, lk = ng.nodes, ng.links
@@ -263,8 +271,7 @@ def _sdf_blend(obj, radius):
     lk.new(off1.outputs["Grid"], off2.inputs["Grid"])
     lk.new(off2.outputs["Grid"], g2m.inputs["Grid"])
     lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
-    mod = obj.modifiers.new("sdf", "NODES")
-    mod.node_group = ng
+    mod = obj.modifiers.new("close", "NODES"); mod.node_group = ng
     try:
         _apply_mod(obj, mod)
     finally:
@@ -272,19 +279,72 @@ def _sdf_blend(obj, radius):
     return obj
 
 
-def _blend_leaves(g, acc, fillets):
-    """Flatten a nested smooth/weld subtree into its operand leaves + fillets,
-    so the whole grown mass blends in ONE SDF pass (a chain of smooth-unions is
-    one smooth-union of all operands)."""
-    t = type(g).__name__
-    if t == "Smooth":
-        fillets.append(g.fillet)
-        _blend_leaves(g.a, acc, fillets)
-        _blend_leaves(g.b, acc, fillets)
-    elif t == "Weld":
+def _sdf_smin(a, b, k):
+    """`smoothmin(a, b, k:)` — a TRUE SDF smooth-minimum: the two solids blend
+    organically (the join bulges), distinct from weld's closing fillet. Two SDF
+    grids → per-voxel smin = min(da,db) − h²k/4 (h=max(k−|da−db|,0)/k), gated to
+    the near-field so the narrow-band background can't balloon it, baked back with
+    FieldToGrid + a positive background so there's no spurious band-edge shell."""
+    if k <= 0:
+        return _join([a, b])
+    diag = max(a.dimensions.length, b.dimensions.length, 1e-4)
+    voxel = max(k * 0.18, diag / 200.0)
+    band = int(3 * k / voxel) + 8                     # band ≫ k → bulge stays inside
+    ng = bpy.data.node_groups.new("aitna_smin", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nd, lk = ng.nodes, ng.links
+    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
+    oi = nd.new("GeometryNodeObjectInfo"); oi.inputs["Object"].default_value = b
+
+    def grid(mesh_sock):
+        m2s = nd.new("GeometryNodeMeshToSDFGrid")
+        m2s.inputs["Voxel Size"].default_value = voxel
+        m2s.inputs["Band Width"].default_value = band
+        lk.new(mesh_sock, m2s.inputs["Mesh"]); return m2s.outputs["SDF Grid"]
+
+    ga, gb = grid(gin.outputs["Geometry"]), grid(oi.outputs["Geometry"])
+    dom = nd.new("GeometryNodeSDFGridBoolean"); dom.operation = "UNION"
+    lk.new(ga, dom.inputs[0]); lk.new(gb, dom.inputs[1])
+    pos = nd.new("GeometryNodeInputPosition")
+
+    def samp(g):
+        s = nd.new("GeometryNodeSampleGrid")
+        lk.new(g, s.inputs["Grid"]); lk.new(pos.outputs["Position"], s.inputs["Position"])
+        return s.outputs["Value"]
+
+    da, db = samp(ga), samp(gb)
+    minab = _math(nd, lk, "MINIMUM", da, db)
+    adiff = _math(nd, lk, "ABSOLUTE", _math(nd, lk, "SUBTRACT", da, db))
+    h = _math(nd, lk, "DIVIDE", _math(nd, lk, "MAXIMUM", _math(nd, lk, "SUBTRACT", k, adiff), 0.0), k)
+    corr = _math(nd, lk, "MULTIPLY", _math(nd, lk, "MULTIPLY", _math(nd, lk, "MULTIPLY", h, h), k), 0.25)
+    gate = _math(nd, lk, "DIVIDE", _math(nd, lk, "SUBTRACT", k, minab), k, clamp=True)
+    smin = _math(nd, lk, "SUBTRACT", minab, _math(nd, lk, "MULTIPLY", corr, gate))
+    fg = nd.new("GeometryNodeFieldToGrid"); fg.grid_items.new("FLOAT", "smin")
+    lk.new(dom.outputs[0], fg.inputs[0]); lk.new(smin, fg.inputs[1])
+    sbg = nd.new("GeometryNodeSetGridBackground")
+    lk.new(fg.outputs[0], sbg.inputs[0]); sbg.inputs[1].default_value = band * voxel
+    g2m = nd.new("GeometryNodeGridToMesh")
+    g2m.inputs["Threshold"].default_value = 0.0
+    g2m.inputs["Adaptivity"].default_value = 0.01
+    lk.new(sbg.outputs[0], g2m.inputs["Grid"]); lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
+    mod = a.modifiers.new("smin", "NODES"); mod.node_group = ng
+    try:
+        _apply_mod(a, mod)
+    finally:
+        bpy.data.node_groups.remove(ng)
+    bpy.data.objects.remove(b, do_unlink=True)
+    return a
+
+
+def _weld_leaves(g, acc, fillets):
+    """Flatten nested `weld` folds into operand leaves + fillet radii (one
+    closing pass for the whole fold). smin is NOT flattened — it's binary and
+    realized recursively, so per-pair k is honoured."""
+    if type(g).__name__ == "Weld":
         fillets.append(g.fillet)
         for it in g.items:
-            _blend_leaves(it, acc, fillets)
+            _weld_leaves(it, acc, fillets)
     else:
         acc.append(g)
 
@@ -335,21 +395,32 @@ def realize(g, mat: G.Mat4 = None):
         objs = [realize(it, mat) for it in g.items]
         return _join(objs)
 
-    if t in ("Weld", "Smooth"):
-        # flatten the nested smooth/weld region → blend the whole mass at once
+    if t == "Weld":
+        # ∪-fold of the group; fillet:r rounds the seam via morphological closing
         acc, fillets = [], []
-        _blend_leaves(g, acc, fillets)
+        _weld_leaves(g, acc, fillets)
         objs = [o for o in (realize(x, mat) for x in acc) if o is not None]
         if not objs:
             return None
-        base = _join(objs)                         # cheap union of islands
+        base = _join(objs)                         # exact union of islands
         r = max([f for f in fillets if f > 0] or [0.0])
         if r > 0 and base is not None:
             try:
-                base = _sdf_blend(base, r)         # true smooth-min field blend
+                base = _sdf_close(base, r)         # rolling-ball fillet (closing)
             except Exception as exc:
-                print(f"  ! sdf blend failed ({exc}); leaving hard union")
+                print(f"  ! weld fillet (close) failed ({exc}); leaving hard union")
         return base
+
+    if t == "Smin":
+        # binary smooth-min — recursive so nested smin keeps per-pair k
+        a = realize(g.a, mat); b = realize(g.b, mat)
+        if a is None: return b
+        if b is None: return a
+        try:
+            return _sdf_smin(a, b, g.k)            # true SDF smooth-minimum
+        except Exception as exc:
+            print(f"  ! smoothmin failed ({exc}); leaving hard union")
+            return _join([a, b])
 
     if t == "Extrude":
         obj = realize(g.profile, mat)

@@ -77,8 +77,8 @@ with a `name:` argument is an error.
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smooth(a,b,fillet:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
+| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Faces` | `surface`/`loft`/`faces s` need it · `smoothmin`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; `loft`/`sweep`/`revolve` switch on it (Closed→Solid, open→Surface) · `∂ closed = ∅` |
@@ -91,7 +91,6 @@ with a `name:` argument is an error.
 ```
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
         ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
-•       smooth(blob, knob, fillet:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
@@ -115,8 +114,8 @@ faces     faces plate → [Surface]    edges plate → [Path]    section solid p
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
 (B-rep Minkowski / 2-D contour / SDF `f(x)−d`) is native to every backend, so it
-works on a plain `cube` or a 2-D profile, not just field solids. (Only `smooth`/`•`
-is field-gated: a blend of *two* fields is genuinely implicit-only.) `round r`
+works on a plain `cube` or a 2-D profile, not just field solids. (Only `smoothmin`
+is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round r`
 fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Solid.
 
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
@@ -173,7 +172,9 @@ bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each 
 plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
 weld parts               ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
-weld blobs fillet:0.2    rounded (smooth-union) weld → field solid
+weld blobs fillet:0.2    ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
+smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
+                         (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
 bounds g                 AABB box of a group → Solid (a fit/anchor handle)
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
@@ -412,8 +413,8 @@ service_arm = shape {
 
 - bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
 - `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
-- `surface f = planar on blob …` where `blob = smooth(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
-- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smooth` on non-`Field` solids → capability errors.
+- `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
+- `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
 - `joint j = hinge of a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.

@@ -468,7 +468,7 @@ class Env:
         # build ops that read as transforms
         bld = getattr(self, "_call_" + h, None)
         if bld is not None and h in ("extrude", "revolve", "thicken", "shell",
-                                     "sweep", "loft", "fill", "weld", "smooth"):
+                                     "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
 
@@ -527,8 +527,9 @@ class Env:
             return subj
         if h == "weld":
             return self._call_weld_value(subj, call)
-        if h == "smooth":
-            return subj
+        if h == "smoothmin":
+            k = float(self.named(call, "k", 0.05) or 0.05)
+            return G.Smin(subj, self.eval(call.pos[0]), k)
         if h in ("sweep", "loft"):
             return subj  # best-effort: leave profile (unsupported sweep)
         return subj
@@ -700,14 +701,12 @@ class Env:
         return G.Weld(self._flatten(subj), fillet)
     _call_fuse = _call_weld   # `union` is NOT a weld alias — it's the infix ∪
 
-    def _call_smooth(self, n: A.Call):
+    def _call_smoothmin(self, n: A.Call):
+        # binary smooth-minimum (organic field blend); `k:` = smoothness amount.
         a = self.eval(n.pos[0])
         b = self.eval(n.pos[1])
-        fillet = float(self.named(n, "fillet", 0.05) or 0.05)
-        return G.Smooth(a, b, fillet)
-
-    def _call_blend(self, n: A.Call):
-        return self._call_smooth(n)
+        k = float(self.named(n, "k", 0.05) or 0.05)
+        return G.Smin(a, b, k)
 
     # =================== booleans ===================
     def _boolean(self, op, a, b):

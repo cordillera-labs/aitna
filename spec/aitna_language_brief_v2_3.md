@@ -120,7 +120,7 @@ early.
 - Semantics recast as **denotational with per-target interpreters** (§2). The
   canonical denotation is a *labeled structure tree*; SDF is one interpreter, not
   the core.
-- `smooth` / `•` **demoted** from precedence-privilege to a capability-gated
+- `smoothmin` **demoted** from precedence-privilege to a capability-gated
   (`Field`) operator (§5).
 - Fixes: **radians everywhere** (+ `deg()` sugar); `radial` spacing **derived
   from count**; `cube (x, y, z)` vector form lowering to *applied* geometry;
@@ -308,7 +308,7 @@ Orientation is one concept applied per dimension: `Frame` is an oriented `Point`
 
 A primitive `cube` is `Solid{Field, Faces, Edges}` — you can pull off its 6
 face-`Surface`s and 12 edge-`Path`s. Composition *transforms* the row (see
-grading): `smooth(a, b)` is `Solid{Field}` — it **drops** `Faces` and `Edges`
+grading): `smoothmin(a, b)` is `Solid{Field}` — it **drops** `Faces` and `Edges`
 (a blended blob has no extractable nameable face), and `superfrustum` is likewise
 `Solid{Field}` (its boundary structure is parameter-dependent, §7). Subtyping is
 subset, so `Solid{Field,Faces,Edges} <: Solid{Faces}` and
@@ -333,7 +333,7 @@ Five patterns govern the table:
 2. **Non-uniform `scale` keeps boundary caps, degrades `Field`** — `Faces` /
    `Edges` / `Planar` / `Closed` survive (affine maps keep planarity & topology);
    the signed-distance metric does not, so `Field` drops.
-3. **Curvature-introducing ops yield `{Field}` only** — `smooth`, `sweep`, `loft`,
+3. **Curvature-introducing ops yield `{Field}` only** — `smoothmin`, `sweep`, `loft`,
    `revolve`, `superfrustum` make a curved boundary with no nameable flat face, so
    they **drop** `Faces` / `Edges`.
 4. **Coercions swap representation caps explicitly** (their whole purpose).
@@ -360,7 +360,7 @@ Transforms
 Booleans
   a ∪ b · a ∩ b · a ∖ b            -> Solid{ Field iff both inputs Field, Faces, Edges }
        (overloaded: coplanar Surface{Planar}² -> Surface{Planar,OneSided,Edges}; §9.5)
-  smooth(a, b, k)  Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
+  smoothmin(a,b,k) Solid{Field}²    -> Solid{Field}              (DROP Faces, Edges)
 
 Metric offset (NOT field-gated — single-shape offset is native to every target)
   offset d · round r   Solid        -> Solid                     (row unchanged)
@@ -582,19 +582,20 @@ part bank = place ring_t of { p.tank }    -- `p.tank` says exactly where it came
 | `∪` | boolean union | `union(a,b)`; neutral core |
 | `∩` | boolean intersection | `intersect(a,b)`; neutral core |
 | `∖` | boolean difference | `difference(a,b)`; neutral core |
-| `•` | smooth blend | `blend(a,b)` / `smooth(a,b,k:…)`; **`Field`-capability-gated** |
 | `∂` | boundary (unary, dim −1) | `boundary(x)`; §9.5 |
 | `∅` | empty (nullary literal) | `empty`; the lattice bottom `⊥` |
 | `@` | evaluate at a coord (a spot, or a sub-piece for a range) | `at`; §9.5 |
 | `->` | closure arrow | inside closures only |
 
-Booleans are the neutral core (realizable on every target). `•`/`smooth` is a
-*field* operation — it typechecks only where `Field` is available (or via an
-explicit `mesh(…)` coercion on a remesh-capable target). Parameterized variants
-use keyword form: `smooth(a, b, fillet:0.2)`, `difference(a, b, mode:keep_outer)`.
-The smooth-blend radius is **`fillet:`** — the same name `weld` and `elbow` use for
-a rounded seam. (`k:` is a kept alias; the checker suggests migrating it →
-`fillet:` via `I-FILLET`.)
+Booleans are the neutral core (realizable on every target). The smooth-minimum
+blend is the prefix **`smoothmin(a, b, k:…)`** (no infix symbol — `•` is reserved,
+e.g. for a future dot product) — a *field* operation that typechecks only where
+`Field` is available (or via an explicit `mesh(…)` coercion on a remesh-capable
+target). Its parameter **`k:`** is a smoothness amount, **not** a geometric radius:
+`smoothmin` blends two fields so the join *bulges* (organic merge). This is
+DISTINCT from `weld … fillet:r`, where `fillet:` is a true rolling-ball radius that
+rounds the union's concave seams (morphological closing). (`weld` keeps `k:` as a
+deprecated alias for its `fillet:`, via `I-FILLET`; `smoothmin` uses `k:` natively.)
 
 **`offset` / `round` are NOT field-gated.** Unlike `smooth` — a binary blend of
 two distance fields, which is genuinely implicit-only — offsetting a *single*
@@ -1534,7 +1535,7 @@ left implicit (both are transpiler concerns, **not** language semantics):
 ```aitna
 solid = sphere 2 ∪ cube 1
 shell = outer ∖ inner
-joint = smooth(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), fillet:0.2)   -- Field-gated
+joint = smoothmin(sphere 0.6, cyl 0.2 1.5 |> move (0, 0, 0.4), k:0.2)   -- Field-gated
 ```
 
 ### Structured authored object (radians, frames, group emit)
@@ -1686,8 +1687,8 @@ FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empt
 
 | facet | example — needs / adds / drops |
 |---|---|
-| `Field` | `smooth(a,b,fillet:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces s` need it · `smooth`, `superfrustum` have none |
+| `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
+| `Faces` | `surface`/`loft`/`faces s` need it · `smoothmin`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; `loft`/`sweep`/`revolve` switch on it (Closed→Solid, open→Surface) · `∂ closed = ∅` |
@@ -1699,7 +1700,6 @@ FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empt
 
 ```
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — Solid² → Solid, or coplanar Surface{Planar}² → Surface
-•       smooth(blob, knob, fillet:0.2)        smooth blend — Field-gated
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
@@ -1829,7 +1829,7 @@ elsewhere?* If not, annotate or restructure.
 | Group aggregators | `weld` (∪-fold, `fillet:` for rounded), `bounds` (AABB), `g @ center` (centroid) |
 | Closure helpers | `of`, `with`, `along`, `from` |
 | Edge treatments | `bevel` (chamfer), `round` (fillet) |
-| Boolean / blend keyword forms | `union`, `intersect`, `difference`, `blend`, `smooth`, `fuse` |
+| Boolean (infix or word) / blend | `∪`/`union`, `∩`/`intersect`, `∖`/`difference`, `weld`, `smoothmin` |
 | Anchor / surface constructors | `point`, `on`, `planar`, `group`, `skin`, `mate`, `axis`, `segment` |
 | Curved-face selectors | `cylindrical`, `conical`, `spherical` (`on s axis:…`), `faces from X` |
 
@@ -1844,7 +1844,7 @@ geometry algebra whose programs *denote forms* and whose backends are
 interpreters (Blender / Three.js / SDF). Sorts are dimensions (`Point` / `Path` /
 `Surface` / `Solid`) and capabilities track which lower-dimensional structure a
 value exposes plus field-ness, so the language can be maximally expressive —
-keeping field primitives (`superfrustum`, `smooth`) **and** boundary structure
+keeping field primitives (`superfrustum`, `smoothmin`) **and** boundary structure
 (faces, edges, planar surfaces) both — while the compiler rejects incoherent or
 unrealizable combinations and reports portability. Structure (parts, frames,
 anchors, surfaces, instancing) survives lowering. Search procedure and equational

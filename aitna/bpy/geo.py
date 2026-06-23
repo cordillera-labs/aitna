@@ -121,16 +121,16 @@ class Group:
 
 
 @dataclass
-class Weld:                          # smooth-union fold of a group
-    items: List["GeoNode"] = field(default_factory=list)
+class Weld:                          # ∪-fold of a group; fillet:r = rolling-ball
+    items: List["GeoNode"] = field(default_factory=list)   # (morphological-closing) seam
     fillet: float = 0.0
 
 
 @dataclass
-class Smooth:                        # binary smooth blend
+class Smin:                          # binary smooth-minimum (organic field blend)
     a: "GeoNode" = None
     b: "GeoNode" = None
-    fillet: float = 0.0
+    k: float = 0.0                   # smoothness amount (NOT a geometric radius)
 
 
 @dataclass

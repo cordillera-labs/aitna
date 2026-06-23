@@ -472,18 +472,15 @@ class Checker:
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)
-            if n.head in ("smooth", "blend"):
+            if n.head == "smoothmin":
                 self.err("S-SMOOTH",
-                         "smooth/field blends conflict with the flat-shaded low-poly look — "
+                         "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
                          "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
             if n.head not in POSITIONAL_OK and len(n.pos) >= 3:
                 self.err("S-NAMEDARGS",
                          f"'{n.head}' is called with {len(n.pos)} positional args — name them "
                          f"(`from:`/`via:`/…); argument-order slips are the #1 generation bug "
                          f"(§16.2).", n)
-        if isinstance(n, A.Bin) and n.op == "•":
-            self.err("S-SMOOTH",
-                     "smooth/field blends conflict with the flat-shaded low-poly look (DESIGN.md).", n)
         if isinstance(n, A.Num):
             for v, name in NAMED_VALUES:
                 if abs(n.val - v) < 5e-3:
@@ -1516,10 +1513,6 @@ class Checker:
             field = lt.has(FIELD) and rt.has(FIELD)
             facets = [FACES, EDGES] + ([FIELD] if field else [])
             return T(SOLID, *facets)
-        if e.op == "•":
-            if lt.sort == SOLID and not lt.has(FIELD):
-                self.err("E-CAP", "smooth/• needs Field on both operands (§5)", e)
-            return T(SOLID, FIELD)
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
         if e.op in ("+", "-", "*", "/"):
@@ -1886,13 +1879,13 @@ class Checker:
         # boolean keyword forms
         # (union/intersect/difference are INFIX boolean operators — `a union b` —
         #  parsed to ∪/∩/∖ and handled by the Bin boolean rule, not prefix heads.)
-        if h in ("smooth", "blend"):
+        if h == "smoothmin":
             a, b = parg(0), parg(1)
-            self._infer_named(e)
-            self._suggest_fillet(e, h)
+            self._infer_named(e)              # `k:` smoothness (NOT fillet: — a smin
+                                              # has no geometric radius, so no I-FILLET)
             if a.sort == SOLID and not a.has(FIELD):
-                self.err("E-CAP", "smooth/blend needs Field operands (§5)", e)
-            return T(SOLID, FIELD)
+                self.err("E-CAP", "smoothmin needs Field operands (§5)", e)
+            return T(SOLID, FIELD)            # smooth-min drops Faces/Edges
         if h == "fuse":
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)

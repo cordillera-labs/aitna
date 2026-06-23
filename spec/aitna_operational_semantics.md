@@ -124,8 +124,8 @@ table is brief §3.3; this section states the ones the checker decides):
   · a heterogeneous (non-Uniform) group ⇒ E-SORT
 
 Γ ⊢ a : Solid{…,Field}   Γ ⊢ b : Solid{…,Field}
-────────────────────────────────────────────────  smooth(a,b,k:_)  (Field-gated)
-Γ ⊢ smooth(a,b) : Solid{Field}                     (DROP Faces, Edges)
+────────────────────────────────────────────────  smoothmin(a,b,k:_)  (Field-gated)
+Γ ⊢ smoothmin(a,b) : Solid{Field}                  (DROP Faces, Edges; k = smoothness)
 
 bevel : Solid{…,Edges} → Solid{Faces}              (CONSUMES Edges; error if no Edges)
 
@@ -260,8 +260,10 @@ Group aggregators (reduce a Group to one value — the fold side of §3.5):
 ```
 weld g            : Group(Solid)          → Solid{Faces,Edges, Field iff elem Field}   (∪-fold)
                   | Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}            (planar ∪-fold)
-weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (•-fold, smooth union; needs Field ⇒ else E-CAP)
-                    (fillet: is the rounded-seam radius — canonical smoothness name; k: is a kept alias)
+weld g            : Group(Solid)          → Solid          (∪-fold; exact union of the group)
+weld g fillet:r   : Group(Solid{Field})   → Solid{Field}    (fillet:r rounds seams via a
+                    rolling-ball morphological closing — a true radius; needs Field ⇒ else E-CAP.
+                    k: is a kept alias for fillet: on weld. DISTINCT from smoothmin's k smoothness.)
 bounds g          : Group | shape         → Solid{Field,Faces,Edges}   (AABB box; fit/extent handle)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```

@@ -21,7 +21,8 @@ ANIM_MODES = {"loop", "pingpong", "once"}
 #  combinators, and user fns alike. A head with no args collapses back to a bare
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
 
-BINOPS_OR = {"∪", "∖", "•"}
+BINOPS_OR = {"∪", "∖"}   # `•` is intentionally NOT an operator (reserved, e.g. for a
+                          # future dot product); smooth-min is the prefix `smoothmin(a,b,k:)`
 # ASCII word aliases for the boolean infix operators (easier to type than the
 # symbols); the parser maps them to the canonical symbol so the rest of the
 # pipeline only ever sees `∪`/`∩`/`∖`.

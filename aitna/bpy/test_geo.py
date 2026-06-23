@@ -200,10 +200,36 @@ def test_polygon_realizes():
         FAIL.append(f"polygon realize: raised {type(exc).__name__}: {exc}")
 
 
+def _neck(o):
+    import bpy
+    zs = [(o.matrix_world @ v.co).z for v in o.data.vertices
+          if abs((o.matrix_world @ v.co).x) < 0.02]
+    return (max(zs) - min(zs)) if zs else 0.0
+
+def test_smoothmin_bulges():
+    from aitna.parser import parse as _parse
+    SPH = "sphere 0.5 |> move ({0}0.35,0,0)"
+    try:
+        Rnd.clear_scene()
+        u = Rnd.build(_parse(f"t = shape {{ part p = ({SPH.format('-')}) ∪ ({SPH.format('')}) }}"), {})[0][0]
+        un = _neck(u)
+        Rnd.clear_scene()
+        s = Rnd.build(_parse(f"t = shape {{ part p = smoothmin({SPH.format('-')}, {SPH.format('')}, k:0.25) }}"), {})[0][0]
+        sn = _neck(s)
+        # real smin bulges the join: neck wider than the hard union, mesh clean
+        if len(s.data.vertices) > 100 and sn > un + 0.05:
+            PASS.append(f"smoothmin: organic bulge (neck {sn:.2f} > union {un:.2f})")
+        else:
+            FAIL.append(f"smoothmin: no bulge (smin neck {sn:.2f} vs union {un:.2f}, verts {len(s.data.vertices)})")
+    except Exception as exc:
+        FAIL.append(f"smoothmin: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_chain_composition()
     test_coupled_composition()
     test_polygon_realizes()
+    test_smoothmin_bulges()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["B-ZFIGHT"])
     check("zfight ignores a buried stacked interface", ZF_STACK, "standard",

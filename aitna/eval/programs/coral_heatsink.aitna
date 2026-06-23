@@ -23,8 +23,8 @@ coral_heatsink = shape {
       |> roty (deg(-32))
       |> move (-lean, 0, len * 0.82)
     -- smooth blends: each fork grows seamlessly out of the stalk
-    let forked: Solid = smooth(stalk, fork_a, fillet:seam)
-    result smooth(forked, fork_b, fillet:seam)
+    let forked: Solid = smoothmin(stalk, fork_a, k:seam)
+    result smoothmin(forked, fork_b, k:seam)
   }
 
   -- central trunk the whole coral grows from
@@ -45,7 +45,7 @@ coral_heatsink = shape {
   part collar = cyl 0.22 0.06 |> move (0, 0, 0.12) |> bevel 0.015
 
   -- the grown coral mass: trunk + arm array, smooth-blended into one organic body
-  part coral = smooth(trunk, arm_mass, fillet:seam) |> move (0, 0, 0.16)
+  part coral = smoothmin(trunk, arm_mass, k:seam) |> move (0, 0, 0.16)
 
   anchor top   = point (0, 0, 1.3)
   surface mount = planar on base normal:(0, 0, 1)
