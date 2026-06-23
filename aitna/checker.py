@@ -9,6 +9,7 @@ from typing import List, Dict, Optional, Tuple
 
 from . import ast as A
 from . import refgraph
+from . import instancing
 from . import modules as _modules
 from . import easing as _easing
 from .lexer import LexError
@@ -494,36 +495,36 @@ class Checker:
 
     # ---- sub-shape rig instancing (E-INSTANCE / I-INERT) --------------------
     def _instanced_subshape(self, node):
-        """Unwrap pipes/blocks to the head reference and, if it names a sibling
-        shape that owns joints, return (name, shapedef, the_call_or_None)."""
-        n = node
-        while True:
-            if isinstance(n, A.Pipe):
-                n = n.left
-            elif isinstance(n, A.Block):
-                n = n.result
-            else:
-                break
-        name = (n.head if isinstance(n, A.Call)
-                else n.id if isinstance(n, A.Name) else None)
-        sub = self.shape_defs.get(name) if name else None
+        """The local jointed sub-shape a stamp body instances, via the SHARED
+        structural read (instancing.peel_transforms + shape_ref — the same the
+        evaluator uses), or (None, None, None).  Peels rig-preserving transforms,
+        so a piped/blocked body that the value path accepts resolves here too.
+        Resolves only SAME-FILE shapes with direct joints (the I-INERT check needs
+        the sub's coupled joints); imported instances aren't validated here."""
+        inner = instancing.peel_transforms(node)
+        ref = instancing.shape_ref(inner)
+        if ref is None or ref[0] is not None:     # not a ref, or imported (skip)
+            return None, None, None
+        name = ref[1]
+        sub = self.shape_defs.get(name)
         if sub is not None and any(isinstance(m, A.JointStmt) for m in sub.body):
-            return name, sub, (n if isinstance(n, A.Call) else None)
+            return name, sub, (inner if isinstance(inner, A.Call) else None)
         return None, None, None
 
     def check_instances(self, sd: A.ShapeDef):
-        """Replicating a JOINTED sub-shape through a combinator only works when the
-        closure body is a BARE `S`/`S(args)` (the value-level instancer keys on
-        that). Block bodies, piped transforms, and feeding `map` a FrameSet pass
-        every other check but silently drop the part / fall back to a mesh rebuild
-        at render — so they are hard errors here. Also flag an instance whose driver
-        can't reach a joint (an inert rig)."""
+        """Validate rigged sub-shape instancing.  The value path carries rig on the
+        evaluated value, so a body that resolves to a `Group{rig}` replicates fine —
+        including one posed by rig-preserving pipes (`leg(a) |> move`) or wrapped in
+        a block — which the old syntactic gate wrongly rejected.  So E-INSTANCE no
+        longer fires on piped/blocked bodies; it remains only for a form the
+        evaluator genuinely can't run (`map` fed a FrameSet — map takes a count).
+        I-INERT (improve) flags a separate thing: a driver that reaches no coupled
+        DOF, so the instances can't move."""
         animated = {m.name for m in sd.body if isinstance(m, A.AnimateStmt)}
         for st in sd.body:
             if not isinstance(st, A.PartStmt):
                 continue
-            root = st.expr
-            call = root
+            call = st.expr
             while isinstance(call, A.Pipe):       # the stamping call under any pipe
                 call = call.left
             if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
@@ -534,21 +535,6 @@ class Checker:
             sname, sub, scall = self._instanced_subshape(block.body)
             if sub is None:
                 continue                          # not a jointed instance → fine
-
-            if isinstance(root, A.Pipe):
-                self.err("E-INSTANCE",
-                         f"part '{st.name}': a transform is piped onto a rigged "
-                         f"instance of '{sname}' — the rig can't replicate through a "
-                         f"`|>`. Position the copies via the combinator frames "
-                         f"(ring/radial `at:`/`radius:`, linear `offset:`), not a "
-                         f"trailing transform.", st)
-            elif not isinstance(block.body, (A.Name, A.Call)):
-                self.err("E-INSTANCE",
-                         f"part '{st.name}': the closure body of a rigged instance "
-                         f"must be a bare `{sname}` or `{sname}(args)` — a `let`/"
-                         f"`result` block or piped transform stops the rig from "
-                         f"replicating. Move any positioning into the combinator "
-                         f"frames.", st)
 
             if call.head == "map" and call.pos and isinstance(call.pos[0], A.Call) \
                     and call.pos[0].head in _STAMP_HEADS:

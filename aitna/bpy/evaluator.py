@@ -16,6 +16,7 @@ from .. import ast as A
 from .. import refgraph
 from .. import modules as _modules
 from .. import easing as _easing
+from .. import instancing as _instancing
 from . import geo as G
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
@@ -169,7 +170,7 @@ class Env:
 
     def _ev_FieldAcc(self, n: A.FieldAcc):
         # a bare imported sub-shape reference (`alias.shape`, no args) → its Group{rig}
-        tgt = self._imported_shape(n)
+        tgt = self._subshape_target(n)
         if tgt is not None and tgt[0] is not None:
             return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [])
         # qualified module member: `p.boltcyl` -> the imported binding's value
@@ -756,35 +757,29 @@ class Env:
         return e.nodes
 
     def _subshape_target(self, node):
-        """If `node` is a call/reference to a SHAPE (a local sibling or an imported
+        """If `node` references a SHAPE (a local sibling or an imported
         `alias.shape`), return (shape_def, program_nodes, base_dir) — the program +
         dir to evaluate it against (the module's, for an import; the file's, for a
-        local).  Otherwise None (a builtin/fn/primitive)."""
-        if isinstance(node, A.Name):
-            return self._local_shape(node.id)
-        if isinstance(node, A.FieldAcc):
-            return self._imported_shape(node)
-        if isinstance(node, A.Call):
-            if node.head == "@apply" and node.pos and isinstance(node.pos[0], A.FieldAcc):
-                return self._imported_shape(node.pos[0])
-            if node.head not in ("@apply",):
-                return self._local_shape(node.head)
-        return None
+        local).  Otherwise None (a builtin/fn/primitive).  The syntactic read is
+        the SHARED `instancing.shape_ref`, so the checker and evaluator agree on
+        what counts as a shape reference."""
+        ref = _instancing.shape_ref(node)
+        if ref is None:
+            return None
+        alias, name = ref
+        if alias is None:
+            return self._local_shape(name)
+        menv = self._find_module(alias)
+        if menv is None:
+            return None
+        sub = next((n for n in menv.nodes
+                    if isinstance(n, A.ShapeDef) and n.name == name), None)
+        return (sub, menv.nodes, menv.base_dir) if sub else None
 
     def _local_shape(self, name):
         sub = next((n for n in self._file_nodes()
                     if isinstance(n, A.ShapeDef) and n.name == name), None)
         return (sub, self._file_nodes(), self.base_dir) if sub else None
-
-    def _imported_shape(self, facc: A.FieldAcc):
-        if not isinstance(facc.base, A.Name):
-            return None
-        menv = self._find_module(facc.base.id)
-        if menv is None:
-            return None
-        sub = next((n for n in menv.nodes
-                    if isinstance(n, A.ShapeDef) and n.name == facc.name), None)
-        return (sub, menv.nodes, menv.base_dir) if sub else None
 
     @staticmethod
     def _call_args(node):

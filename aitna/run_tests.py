@@ -792,8 +792,10 @@ thing = shape {
 """)
 
 # ---- E-INSTANCE: a jointed sub-shape instance that won't replicate its rig.
-# These pass every other check but silently drop the part / fall back at render,
-# so they must be hard errors. (A bare `S`/`S(args)` body is the only valid form.)
+# Only a form the evaluator genuinely can't run is a hard error here: `map` fed a
+# FrameSet (map takes a count).  Rig-preserving piped/blocked bodies that the value
+# path replicates fine are VALID (see POS["instanced_piped_*"]) — the checker no
+# longer rejects them (it shares the structural read with the evaluator).
 _LEG = """
 leg = shape {
   param phase: angle in 0..tau = 0
@@ -802,21 +804,6 @@ leg = shape {
   joint h = hinge of limb to:ax -> e = 0.3 * sin(phase)
 }
 """
-NEG["E-INSTANCE block body around a rig instance"] = ("E-INSTANCE", _LEG + """
-strider = shape {
-  param phase: angle in 0..tau = 0
-  animate phase loop
-  part legs = place (ring count:4 radius:0.4) with { i -> let q: angle = i*0.1
-              result leg(phase: phase) |> move (0,0,q) }
-}
-""")
-NEG["E-INSTANCE transform piped onto a rig instance"] = ("E-INSTANCE", _LEG + """
-strider = shape {
-  param phase: angle in 0..tau = 0
-  animate phase loop
-  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) } |> move (0,0,0.1)
-}
-""")
 NEG["E-INSTANCE map fed a FrameSet not a count"] = ("E-INSTANCE", _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
@@ -824,6 +811,23 @@ strider = shape {
   part legs = map (ring count:4 radius:0.4) with { i -> leg(phase: phase) }
 }
 """)
+# The value path carries rig on the value, so these replicate fine — the rig
+# survives a per-copy pose (block/pipe) and a whole-group pose; both VALID.
+POS["instanced_piped_block_body"] = _LEG + """
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = place (ring count:4 radius:0.4) with { i -> let q: angle = i*0.1
+              result leg(phase: phase) |> move (0,0,q) }
+}
+"""
+POS["instanced_whole_group_pose"] = _LEG + """
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) } |> move (0,0,0.1)
+}
+"""
 
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
