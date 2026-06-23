@@ -388,7 +388,11 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   -- 0.5 cycles/sec, 
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
-  give ONE, not both. Omit for the renderer default.
+  give ONE, not both. Omit for the renderer default. With SEVERAL animated
+  channels the loop spans the lcm of their periods, so channels at different
+  periods run at their real relative rates and PRECESS against each other (a slow
+  azimuth + a faster nod that lands at a different spot each turn) while still
+  seaming — pick non-integer-ratio periods for a non-repeating idle.
 - **`ease:` an Ease curve** shapes the normalized progress (default `linear`).
   Timebase and shape are orthogonal: `period` sets *how fast*, `ease` *how it
   accelerates*. An `Ease` is a value, so bind/import it like any other.

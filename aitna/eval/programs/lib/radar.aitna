@@ -8,9 +8,20 @@
 --
 -- Modelled base-up from z = 0.  cyl/cone/prism are CENTRED on the origin, so each
 -- is placed by its centre (base_z + height/2); boxes take explicit corners.
+import "idles" as fx                      -- shared easing presets (same dir)
+
 scanner = shape {
   param az: angle in 0..tau = 0          -- azimuth sweep around the mast
   param el: angle in 0..0.8 = 0.35       -- dish elevation (tilt up from +Y)
+
+  -- SELF-ANIMATING idle: the head rotates continuously while the dish nods
+  -- through a restricted altitude band, dwelling at the top and bottom of the
+  -- nod (the `fx.scan` dwell-sweep-dwell shaper).  The periods are coprime over
+  -- the loop (az 4s, el 3s → 12s loop: 3 rotations against 4 nods), so the dwell
+  -- lands at a different azimuth each rotation instead of repeating.  A host that
+  -- mounts this can override by driving `az`/`el` through the binding instead.
+  animate az loop period: 4.0
+  animate el over 0.18..0.52 pingpong period: 3.0 ease: fx.scan
 
   -- fixed pedestal: a base plate (z 0..0.05) + a mast (z 0.05..0.39), no motion.
   let plate: Solid = cyl 0.18 0.05 |> move (0, 0, 0.025)

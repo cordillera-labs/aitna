@@ -10,6 +10,7 @@ import math
 import os
 import sys
 import subprocess
+from fractions import Fraction
 
 import bpy
 from mathutils import Vector, Quaternion
@@ -192,13 +193,21 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None)
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
     drivers re-assemble at each driver value and read every target joint's DOF
-    magnitude off the value-level rig (works through nesting + imports)."""
+    magnitude off the value-level rig (works through nesting + imports).
+
+    Channels run at their RELATIVE rates inside one seamless loop: the GIF spans
+    the loop duration T (lcm of the channel periods); a channel of period p runs
+    T/p cycles, so a slow azimuth and a faster nod precess against each other.
+    Returns T (loop seconds, or None when no channel declared a period)."""
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
+    metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
+    T = _loop_timebase([m.get("period") for m in metas])
+    cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
     for nm, meta in joint_keyed:
-        keyframe_joint(rig[nm], sweep_values(meta, nframes))
+        keyframe_joint(rig[nm], sweep_values(meta, nframes, cyc(meta)))
     for pname, meta, targets in coupled:
-        sweep = sweep_values(meta, nframes)
+        sweep = sweep_values(meta, nframes, cyc(meta))
         tracks = {jn: [] for jn in targets}
         for s in sweep:
             dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)
@@ -206,6 +215,7 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None)
                 tracks[jn].append(dv.get(jn, 0.0))
         for jn in targets:
             keyframe_joint(rig[jn], tracks[jn])
+    return T
 
 
 def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
@@ -265,7 +275,26 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     return joint_keyed, coupled, geom
 
 
-def sweep_values(meta, frames):
+def _loop_timebase(periods):
+    """Smallest duration T (seconds) in which EVERY period completes a whole number
+    of cycles — so a GIF of length T loops seamlessly while channels at different
+    periods precess against each other.  T = lcm of the periods (as rationals:
+    lcm(numerators)/gcd(denominators)).  Returns None if no periods given."""
+    fr = [Fraction(p).limit_denominator(1000) for p in periods if p]
+    if not fr:
+        return None
+    num, den = 1, 0
+    for f in fr:
+        num = math.lcm(num, f.numerator)
+        den = math.gcd(den, f.denominator)
+    return float(Fraction(num, den or 1))
+
+
+def sweep_values(meta, frames, cycles=1):
+    """The driver's value at each of `frames` frames, running `cycles` cycles over
+    the frame range (so multiple channels can turn at different rates within one
+    seamless loop).  Ease shapes each cycle's progress; pingpong is a there-and-
+    back per cycle."""
     dom = meta.get("domain")
     kind = meta.get("kind")
     mode = meta.get("mode", "")
@@ -280,16 +309,18 @@ def sweep_values(meta, frames):
     if not isinstance(dom, tuple):
         dom = (0.0, 2 * math.pi)
     lo, hi = dom
+    cycles = max(1, cycles)
 
     def shape(p):                      # ease shapes normalized progress p∈[0,1]
         return ease(p) if callable(ease) else p
 
-    if mode == "pingpong":
-        half = max(1, frames // 2)
-        up = [lo + (hi - lo) * shape(i / half) for i in range(half)]
-        return up + up[::-1]
-    # loop (forward, wraps) or once (forward, no implicit return)
-    return [lo + (hi - lo) * shape(i / frames) for i in range(frames)]
+    out = []
+    for i in range(frames):
+        ph = (i / frames) * cycles     # total phase in [0, cycles)
+        t = ph - math.floor(ph)        # position within the current cycle [0,1)
+        u = (1.0 - abs(2.0 * t - 1.0)) if mode == "pingpong" else t   # there-and-back vs forward
+        out.append(lo + (hi - lo) * shape(u))
+    return out
 
 
 def main():
@@ -352,7 +383,9 @@ def main():
         labels = [n for n, _ in joint_keyed] + \
                  [f"{p}→{'+'.join(ts)}" for p, _, ts in coupled]
         print(f"animating [{', '.join(labels)}] over {nframes} frames")
-        drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR)
+        # drive_rig returns the loop duration (lcm of channel periods); the GIF
+        # spans it so multi-rate channels precess yet still seam.
+        loop_secs = drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
@@ -372,15 +405,15 @@ def main():
             build(nodes, {pname: val})
             render_to(os.path.join(tmpdir, f"f{i:03d}.png"))
         pattern, start, count = "f%03d.png", 0, len(vals)
+        loop_secs = meta.get("period")
 
-    # timebase: a declared period:/rate: sets GIF duration (one cycle = `count`
-    # frames over `period` seconds → fps = count/period); else the legacy default.
-    period = next((a["period"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)
-                   if a.get("period")), None)
-    fps = max(1, round(count / period)) if period else max(8, count // 2)
+    # timebase: the loop spans `count` frames over `loop_secs` seconds (lcm of the
+    # channel periods, native; the single param's period, geom) → fps = count/loop;
+    # else the legacy default.
+    fps = max(1, round(count / loop_secs)) if loop_secs else max(8, count // 2)
     assemble_gif(tmpdir, pattern, start, o["out"], fps)
     print(f"RENDERED {o['out']}  ({count} frames"
-          + (f", {period}s/cycle @ {fps}fps)" if period else ")"))
+          + (f", {loop_secs}s loop @ {fps}fps)" if loop_secs else ")"))
 
 
 def _part_lines(src):
