@@ -775,6 +775,46 @@ def test_planar_csg_dispatch():
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
 
 
+def test_annulus_subsumed_by_csg():
+    # The `annulus i o` primitive is redundant with `disc o ∖ disc i` under the
+    # planar-CSG dispatch (DEFERRED: kept deliberately as the ergonomic, checker-
+    # recommended profile form, NOT deleted). This pins the claim that the dispatch
+    # SUBSUMES it: an extruded annulus and an extruded disc-minus-disc are the same
+    # washer (equal volume, both have a through-hole). If this ever diverges, the
+    # "annulus is just sugar" rationale is broken and the deferral must be revisited.
+    import bmesh
+    from aitna.parser import parse as _parse
+    i, o, h = 0.15, 0.30, 0.20
+
+    def washer(src):
+        Rnd.clear_scene()
+        obj = Rnd.build(_parse(f"t = shape {{ part p = {src} }}"), {})[0][0]
+        bm = bmesh.new(); bm.from_mesh(obj.data)
+        vol = bm.calc_volume(signed=False)
+        nb_loops = sum(1 for e in bm.edges if len(e.link_faces) == 1)   # >0 ⇒ open? no:
+        # a closed solid washer is watertight (0 boundary edges); the hole shows as
+        # genus, not a boundary. Detect the hole via Euler characteristic V−E+F=2−2g.
+        V, E, F = len(bm.verts), len(bm.edges), len(bm.faces)
+        genus = (2 - (V - E + F)) // 2
+        bm.free()
+        return vol, genus
+    try:
+        v_prim, g_prim = washer(f"annulus {i} {o} |> extrude {h}")
+        v_csg,  g_csg  = washer(f"(disc {o} ∖ disc {i}) |> extrude {h}")
+        import math as _m
+        v_ideal = _m.pi * (o * o - i * i) * h
+        vol_match = abs(v_prim - v_csg) / v_ideal < 0.02      # same washer to <2%
+        ideal_ok = abs(v_prim - v_ideal) / v_ideal < 0.05     # both ≈ analytic washer
+        holed = g_prim == 1 and g_csg == 1                    # genus-1 (a through-hole)
+        if vol_match and ideal_ok and holed:
+            PASS.append("annulus ≡ disc∖disc: dispatch subsumes the primitive (equal washer)")
+        else:
+            FAIL.append(f"annulus subsumption: v_prim={v_prim:.4f} v_csg={v_csg:.4f} "
+                        f"ideal={v_ideal:.4f} genus=({g_prim},{g_csg})")
+    except Exception as exc:
+        FAIL.append(f"annulus subsumed by csg: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -822,6 +862,7 @@ def main():
     test_sweep_frame_no_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
+    test_annulus_subsumed_by_csg()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

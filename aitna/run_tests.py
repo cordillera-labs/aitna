@@ -701,6 +701,25 @@ thing = shape {
 }
 """)
 
+# A part named like a param it references SHADOWS the param, so the reference
+# resolves to the part itself — a self-cycle the evaluator rejects as "cyclic
+# definition". The checker must catch it (and name the shadow) at check time.
+NEG["E-CONSTR part shadows param self-cycle"] = ("E-CONSTR", """
+thing = shape {
+  param rail_r: distance in 0.03..0.09 = 0.05
+  part rail_r = sweep (circle rail_r) along (segment (0,0,0) (1,0,0))
+}
+""")
+
+# A part and a let that reference each other are a mutual cycle across binding
+# kinds (not just let↔let).
+NEG["E-CONSTR part/let mutual cycle"] = ("E-CONSTR", """
+thing = shape {
+  let a = p
+  part p = a |> move (0,0,1)
+}
+""")
+
 NEG["E-CONSTR count:negative"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 0..5 = -2

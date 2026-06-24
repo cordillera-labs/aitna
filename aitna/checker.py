@@ -502,7 +502,7 @@ class Checker:
         # type each member, recompute bindings
         for st in sd.body:
             self.check_member(st)
-        self.check_let_cycles(sd)
+        self.check_binding_cycles(sd)
         self.suggest_couplings(sd)
         self.suggest_unused_params(sd)
         self.suggest_structure(sd)
@@ -1786,13 +1786,26 @@ class Checker:
                          "attach over a 2-D (Surface) anchor must account for 3 DOF: "
                          "`at:(u,v) roll:θ` (pin each or declare a param, §10)", st)
 
-    # ---- let cycle detection ----
-    def check_let_cycles(self, sd: A.ShapeDef):
-        lets = {}
+    # ---- value-binding cycle detection ----
+    def check_binding_cycles(self, sd: A.ShapeDef):
+        # All value-producing bindings share one namespace in the evaluator's defmap
+        # (§11/§12): let / part / surface. A reference resolves to the binding of that
+        # name regardless of kind, so a member that references its own name is a
+        # self-cycle — including a `part X` that SHADOWS a `param X` and reads X (the
+        # reference lands on the part, not the param, → eval "cyclic definition").
+        # Detect cycles across all these kinds, not just let↔let.
+        binds = {}      # name -> expr
         for st in sd.body:
-            if isinstance(st, A.LetStmt):
-                lets[st.name] = st.expr
-        graph = {n: self._names_in(e) & set(lets) for n, e in lets.items()}
+            if isinstance(st, (A.LetStmt, A.PartStmt, A.SurfaceStmt)):
+                binds[st.name] = st.expr
+        # A param is a leaf input, never an edge target — UNLESS a value binding
+        # shadows it; then that name lives in `binds` and the self-edge is caught.
+        params = {st.name for st in sd.body if isinstance(st, A.ParamStmt)}
+        # `double_sided front:X back:Y` INTRODUCES X/Y as side-handle names; those
+        # A.Names are binding sites, not references, so they aren't out-edges (the
+        # `surface X = part.front` bindings legitimately point back at the part).
+        graph = {n: (self._names_in(e) & set(binds)) - set(self._double_sided_names(e))
+                 for n, e in binds.items()}
         WHITE, GRAY, BLACK = 0, 1, 2
         color = {n: WHITE for n in graph}
 
@@ -1811,9 +1824,22 @@ class Checker:
             if color[n] == WHITE:
                 cyc = dfs(n)
                 if cyc:
-                    st = next(s for s in sd.body if isinstance(s, A.LetStmt) and s.name == n)
-                    self.err("E-CONSTR",
-                             f"`let` cycle through '{n}' — the let graph must be acyclic (§11)", st)
+                    name = cyc[-1]
+                    st = next(s for s in sd.body
+                              if isinstance(s, (A.LetStmt, A.PartStmt, A.SurfaceStmt))
+                              and s.name == name)
+                    kind = {A.PartStmt: "part", A.SurfaceStmt: "surface"}.get(type(st), "let")
+                    if name in params and name in graph.get(name, set()):
+                        # self-reference onto a shadowed param: the actionable fix is
+                        # to rename, since the param value is now unreachable.
+                        self.err("E-CONSTR",
+                                 f"`{kind} {name}` shadows `param {name}` and references "
+                                 f"`{name}`, so it refers to itself (a cycle) — rename the "
+                                 f"{kind} (e.g. `{name}_geo`) to read the param (§11)", st)
+                    else:
+                        self.err("E-CONSTR",
+                                 f"binding cycle through '{name}' — the let/part/surface "
+                                 f"graph must be acyclic (§11)", st)
                     return
 
     def _double_sided_names(self, e: A.Node) -> list:
