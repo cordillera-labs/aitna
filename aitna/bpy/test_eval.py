@@ -507,6 +507,14 @@ def test_rig_interface():
        str(seg))
     ok("rig-iface: a plain shape has no rig interface", "prop" not in r.rigs,
        str(list(r.rigs)))
+    # a MOUNTED IMPORTED rig (direct mount + import) is detected across the boundary
+    import os
+    sp = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "eval",
+                                      "programs", "spaceship_patrol.aitna"))
+    si = check_text(open(sp).read(), name=sp).rigs.get("spaceship_patrol", {})
+    ok("rig-iface: mounted imported rigs surface (direct mount + import)",
+       si.get("rigged") and sorted(si.get("instances", [])) ==
+       ["radar.scanner", "turret.cannon"], str(si))
 
 
 def test_vocab_single_source():

@@ -248,7 +248,7 @@ STYLE_PROFILES = {
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
                  styles=None, suppress=None, base_dir=None,
-                 _imp_cache=None, _imp_stack=None, _modtypes=None):
+                 _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None):
         self.name = name
         self.library = library
         # import resolution: base_dir locates relative paths; the caches are
@@ -258,6 +258,8 @@ class Checker:
         self._imp_cache = _imp_cache if _imp_cache is not None else {}
         self._imp_stack = _imp_stack if _imp_stack is not None else []
         self._modtypes = _modtypes if _modtypes is not None else {}
+        self._modrigs = _modrigs if _modrigs is not None else {}   # path -> {shape: rig iface}
+        self.module_rigs: Dict[str, dict] = {}    # alias -> {shape: rig iface}
         self.modules: Dict[str, Dict[str, Type]] = {}
         self.export_types: Dict[str, Type] = {}
         self.improvements = improvements   # surface I-* suggestions?
@@ -375,14 +377,17 @@ class Checker:
             self.err("E-IMPORT", ex.msg, st)
             return {}
         if mod.path in self._modtypes:
+            self.module_rigs[_modules.alias_of(st)] = self._modrigs.get(mod.path, {})
             return self._modtypes[mod.path]
         self._modtypes[mod.path] = {}        # break diamonds / re-entry
         sub = Checker(mod.path, library=True, improvements=False, styles=set(),
                       base_dir=os.path.dirname(mod.path),
                       _imp_cache=self._imp_cache, _imp_stack=self._imp_stack,
-                      _modtypes=self._modtypes)
+                      _modtypes=self._modtypes, _modrigs=self._modrigs)
         sub_res = sub.run(mod.nodes)
         self._modtypes[mod.path] = sub.export_types
+        self._modrigs[mod.path] = sub_res.rigs
+        self.module_rigs[_modules.alias_of(st)] = sub_res.rigs
         bad = [d for d in sub_res.diagnostics if d.code in HARD]
         if bad:
             self.err("E-IMPORT",
@@ -506,8 +511,9 @@ class Checker:
     def _rig_interface(self, shape: A.ShapeDef):
         """The shape's `Rigged` interface (§4.1), or None if not rigged: presence +
         the intrinsic DOF HANDLES (name, kind, coupled/independent bit) it declares,
-        plus the rigged sub-shapes it instances.  Per-copy names are NOT here (not a
-        source concern, §3.5) — this is the template the §4.10 manifest serializes."""
+        plus the rigged sub-shapes it instances/mounts (qualified `alias.name` for
+        an import).  Per-copy names are NOT here (not a source concern, §3.5) — this
+        is the template the §4.10 manifest serializes."""
         if not self._shape_rigged(shape):
             return None
         handles = [{"name": s.dof_name or s.name, "kind": s.jkind,
@@ -516,15 +522,17 @@ class Checker:
         instances = []
         for s in shape.body:
             if isinstance(s, A.PartStmt):
-                sub = self._stamp_subshape(s.expr)
-                if sub is not None and self._shape_rigged(sub):
-                    instances.append(sub.name)
+                ref = self._part_subshape_ref(s.expr)
+                if self._ref_rigged(ref):
+                    alias, name = ref
+                    instances.append(f"{alias}.{name}" if alias else name)
         return {"rigged": True, "handles": handles, "instances": instances}
 
     def _shape_rigged(self, shape: A.ShapeDef, _seen=None) -> bool:
-        """Is this shape `Rigged` (§4.1)? — it owns joints, OR it instances a rigged
-        sub-shape (TRANSITIVELY: a centipede segment is rigged via its legs even
-        with no joints of its own).  Same-file resolution; cycle-guarded."""
+        """Is this shape `Rigged` (§4.1)? — it owns joints, OR it instances/mounts a
+        rigged sub-shape (TRANSITIVELY: a centipede segment is rigged via its legs;
+        a spaceship via its mounted imported radar), local OR imported.  Cycle-
+        guarded."""
         if _seen is None:
             _seen = set()
         if shape.name in _seen:
@@ -532,28 +540,33 @@ class Checker:
         _seen.add(shape.name)
         if any(isinstance(s, A.JointStmt) for s in shape.body):
             return True
-        for s in shape.body:
-            if isinstance(s, A.PartStmt):
-                sub = self._stamp_subshape(s.expr)
-                if sub is not None and self._shape_rigged(sub, _seen):
-                    return True
-        return False
+        return any(isinstance(s, A.PartStmt)
+                   and self._ref_rigged(self._part_subshape_ref(s.expr), _seen)
+                   for s in shape.body)
 
-    def _stamp_subshape(self, expr):
-        """The local sub-shape a part's stamp body references (peeling the pipe to
-        the stamp call, then the shared instance read), or None."""
+    def _part_subshape_ref(self, expr):
+        """The (alias, name) of the sub-shape a part instances or mounts — a stamp
+        body (`place … of { leg }`) OR a direct mount (`radar.scanner(…) |> move`,
+        peeling rig-preserving transforms).  None if the part isn't a sub-shape
+        instance.  alias is None for a local sibling, the import alias otherwise."""
         call = expr
         while isinstance(call, A.Pipe):
             call = call.left
-        if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
-            return None
-        blk = call.blocks.get("of") or call.blocks.get("with")
-        if not isinstance(blk, A.Closure):
-            return None
-        ref = instancing.instance_ref(blk.body)
-        if ref is None or ref[0] is not None:        # not a ref, or imported
-            return None
-        return self.shape_defs.get(ref[1])
+        if isinstance(call, A.Call) and call.head in _STAMP_HEADS:
+            blk = call.blocks.get("of") or call.blocks.get("with")
+            return instancing.instance_ref(blk.body) if isinstance(blk, A.Closure) else None
+        return instancing.instance_ref(call)        # direct mount / bare ref
+
+    def _ref_rigged(self, ref, _seen=None) -> bool:
+        """Does (alias, name) resolve to a rigged shape? — local via shape_defs
+        (recurse), imported via the module's surfaced rig interface."""
+        if ref is None:
+            return False
+        alias, name = ref
+        if alias is None:
+            sub = self.shape_defs.get(name)
+            return sub is not None and self._shape_rigged(sub, _seen)
+        return self.module_rigs.get(alias, {}).get(name) is not None
 
     def _stamp_is_rigged(self, e: A.Call) -> bool:
         """Does this stamp call (place/ring/…) replicate a RIGGED sub-shape? Used to
@@ -561,11 +574,7 @@ class Checker:
         blk = e.blocks.get("of") or e.blocks.get("with")
         if not isinstance(blk, A.Closure):
             return False
-        ref = instancing.instance_ref(blk.body)
-        if ref is None or ref[0] is not None:
-            return False
-        sub = self.shape_defs.get(ref[1])
-        return sub is not None and self._shape_rigged(sub)
+        return self._ref_rigged(instancing.instance_ref(blk.body))
 
     def _instanced_subshape(self, node):
         """The local jointed sub-shape a stamp body instances, via the SHARED
