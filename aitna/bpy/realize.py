@@ -5,6 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 import bpy
 import bmesh
+import mathutils
 from mathutils import Matrix, Vector, Quaternion
 
 from . import geo as G
@@ -257,6 +258,75 @@ def _apply_mod(obj, mod):
         bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+def _mesh_plane(obj):
+    """(point, unit normal) of a FLAT mesh — None if the mesh isn't planar. Verts
+    are already world coords (realize bakes the transform), so this is the world
+    plane the surface lies in."""
+    me = obj.data
+    if not me.polygons:
+        return None
+    n = Vector((0, 0, 0))
+    for p in me.polygons:
+        n += p.normal
+    if n.length < 1e-9:
+        return None
+    n = n.normalized()
+    p0 = me.vertices[0].co.copy()
+    if any(abs((v.co - p0).dot(n)) > 1e-4 for v in me.vertices):
+        return None                         # not flat → a real 3-D solid
+    return p0, n
+
+
+def _planar_boolean(a, b, op):
+    """2-D set operation for two COPLANAR flat surfaces — the robust route the type
+    system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
+    boolean is degenerate (coincident faces, no volume). Instead give both a hair of
+    thickness so the EXACT solver runs in GENERAL POSITION, take the planar cross-
+    section of the result, and re-fill it in 2-D (holes handled). Returns the flat
+    object, or None when the operands aren't coplanar (→ fall back to the 3-D path)."""
+    pa = _mesh_plane(a)
+    if pa is None:
+        return None
+    p0, n = pa
+    if any(abs((v.co - p0).dot(n)) > 1e-4 for v in b.data.vertices):
+        return None                         # not coplanar → 3-D boolean is correct
+    t = 0.02
+    for obj, th in ((a, t), (b, 3 * t)):     # different thicknesses → no coincident faces
+        m = obj.modifiers.new("slab", "SOLIDIFY")
+        m.thickness = th
+        m.offset = 0                         # centred on the plane (both straddle p0)
+        _apply_mod(obj, m)
+    res = _boolean(a, b, op)                 # EXACT, now in general position
+    bm = bmesh.new()
+    bm.from_mesh(res.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+                           plane_co=p0, plane_no=n, clear_outer=True)
+    bm.verts.ensure_lookup_table()
+    bm.edges.ensure_lookup_table()
+    on_plane = [L for L in _boundary_loops(bm)
+                if all(abs((bm.verts[i].co - p0).dot(n)) < 1e-3 for i in L)]
+    contours = [[bm.verts[i].co.copy() for i in L] for L in on_plane]
+    bpy.data.objects.remove(res, do_unlink=True)
+    # past this point a and b are CONSUMED (the boolean ate b, res was a) — so we
+    # must always return an object, never None (None means "fall back", but the
+    # operands are gone). An empty section = a legitimately empty result.
+    if not contours:
+        bm.free()
+        return _obj_from_bm(bmesh.new(), "planar_csg")
+    tris = mathutils.geometry.tessellate_polygon(contours)
+    flat = [p for c in contours for p in c]
+    bm.free()
+    nb = bmesh.new()
+    verts = [nb.verts.new(p) for p in flat]
+    for tri in tris:
+        try:
+            nb.faces.new([verts[i] for i in tri])
+        except ValueError:
+            pass                             # skip a degenerate/duplicate triangle
+    nb.normal_update()
+    return _obj_from_bm(nb, "planar_csg")
+
+
 def _boolean(a, b, op):
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
@@ -473,6 +543,13 @@ def realize(g, mat: G.Mat4 = None):
             return b
         if b is None:
             return a
+        # type-directed dispatch: two COPLANAR planar surfaces (`disc ∖ disc` etc.)
+        # go through the robust 2-D path, NOT the degenerate coplanar 3-D boolean.
+        # _planar_boolean returns None when they aren't coplanar → 3-D boolean (the
+        # correct route for real solids like `cyl ∖ cyl`).
+        planar = _planar_boolean(a, b, g.op)
+        if planar is not None:
+            return planar
         return _boolean(a, b, g.op)
 
     if t == "Group":

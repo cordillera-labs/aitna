@@ -619,6 +619,54 @@ def test_sweep_arbitrary_profile():
         FAIL.append(f"sweep arbitrary profile: raised {type(exc).__name__}: {exc}")
 
 
+def test_planar_csg_dispatch():
+    # `disc ∖ disc` is two COPLANAR flat surfaces — the type system types it
+    # Surface{Planar}, so the realizer routes it through the robust 2-D path (a
+    # clean annular ring: flat, with a hole) instead of the degenerate coplanar 3-D
+    # boolean. `cyl ∖ cyl` is a real solid → it stays on the 3-D boolean path.
+    import bmesh
+    from aitna.parser import parse as _parse
+
+    def loops_and_flat(o):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        nb = len({e.index for e in bm.edges if len(e.link_faces) == 1})
+        # count boundary loops by walking
+        from collections import defaultdict
+        be = [e for e in bm.edges if len(e.link_faces) == 1]
+        adj = defaultdict(list)
+        for e in be:
+            adj[e.verts[0]].append(e); adj[e.verts[1]].append(e)
+        seen, nloops = set(), 0
+        for e0 in be:
+            if e0 in seen: continue
+            nloops += 1; e, v = e0, e0.verts[0]
+            while e is not None and e not in seen:
+                seen.add(e); v = e.other_vert(v)
+                e = next((x for x in adj[v] if x not in seen and x is not e), None)
+        flat = max(abs(v.co.z) for v in bm.verts) < 1e-3
+        bm.free()
+        return nloops, flat
+    try:
+        Rnd.clear_scene()
+        ring = Rnd.build(_parse("t = shape { part p = disc 0.3 ∖ disc 0.15 }"), {})[0][0]
+        nloops, flat = loops_and_flat(ring)
+        Rnd.clear_scene()
+        cut = Rnd.build(_parse("t = shape { part p = quad 0.6 0.6 ∖ disc 0.15 }"), {})[0][0]
+        nl2, flat2 = loops_and_flat(cut)
+        Rnd.clear_scene()
+        solid = Rnd.build(_parse("t = shape { part p = cyl 0.3 0.5 ∖ cyl 0.15 0.5 }"), {})[0][0]
+        sbm = bmesh.new(); sbm.from_mesh(solid.data)
+        solid_3d = (max(v.co.z for v in sbm.verts) - min(v.co.z for v in sbm.verts)) > 0.2
+        sbm.free()
+        if nloops == 2 and flat and nl2 == 2 and flat2 and solid_3d:
+            PASS.append("planar CSG: coplanar diff → flat holed ring (2-D path); solid diff stays 3-D")
+        else:
+            FAIL.append(f"planar CSG: ring(loops={nloops} flat={flat}) cut(loops={nl2} "
+                        f"flat={flat2}) solid3d={solid_3d}")
+    except Exception as exc:
+        FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -662,6 +710,7 @@ def main():
     test_travel_follows_curve()
     test_chain_circulates()
     test_sweep_arbitrary_profile()
+    test_planar_csg_dispatch()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()
