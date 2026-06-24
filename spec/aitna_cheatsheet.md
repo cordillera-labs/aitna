@@ -402,13 +402,18 @@ let painted: Material = material base_color:rust roughness:0.6 normal:grid
 asset = shape {
   part hull   = cube 1 |> bevel 0.03      -- geometry: compact, unchanged
   part canopy = sphere 0.4
+  let peg: Solid = cyl 0.12 1.4           -- a NAMED operand (provenance needs a name)
+  part tank  = (cyl 0.4 1.2) ∪ peg
 
   finish hull   with:steel                 -- whole part
   finish canopy with:glass uv:box          -- uv: box | triplanar | generated (texture projection)
   finish hull.front with:painted           -- a named double_sided side
   finish (planar on hull normal:(0,0,1)) with:steel       -- a flat face, by normal
-  finish (cylindrical on shaft axis:(0,0,1)) with:brass   -- a cylinder/cone WALL (curved face)
-  finish (faces from peg) with:neon        -- the faces a boolean shares with operand `peg`
+  -- TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):
+  finish (cylindrical on tank axis:(0,0,1)) with:brass    -- the curved WALL only …
+  finish (planar on tank normal:(0,0,1))    with:steel    -- … and its flat top cap (caps are
+  finish (planar on tank normal:(0,0,-1))   with:steel    --     reached one normal each)
+  finish (faces from peg) with:neon        -- the faces the boolean shares with operand `peg`
 }
 ```
 
@@ -443,6 +448,18 @@ asset = shape {
   `.front`/`.back` of a thickened `double_sided` slab. Each paints ONLY its faces; the
   rest keep the next-less-specific finish. (A bare un-thickened `double_sided` is one
   face shown both ways — `.back` needs a `thicken`/`extrude` to have its own geometry.)
+  These selectors resolve against the *realized mesh*, so they work on `sphere`/`cone`/
+  `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
+  type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
+  surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
+- **`faces from <operand>` needs a NAMED operand** — a `let`/`part` binding (`let peg:
+  Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
+  tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
+  resolves when `pipe` was unioned several ops before a later cut.
+- **`double_sided front:X back:Y`**: `X`/`Y` are required side-HANDLE labels (NOT
+  materials, and not the selectors). You select the faces with the fixed side words
+  `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the
+  two faces physically exist.
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 

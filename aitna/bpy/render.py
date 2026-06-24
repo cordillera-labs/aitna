@@ -315,7 +315,13 @@ def apply_finishes(objs, finishes, bdir=None):
                     p.material_index = si
             continue
         if kind == "part":                # whole-object recolour
-            for ob in owned(f.target[1]):
+            objs_for = owned(f.target[1])
+            if not objs_for:
+                # a `finish <name>` whose name is no realized part — usually a
+                # double_sided side-handle (use `<part>.front`/`.back`) or a typo.
+                print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
+                      f"(a double_sided side is `part.front`/`part.back`, not its handle)")
+            for ob in objs_for:
                 ob.data.materials.clear()
                 ob.data.materials.append(mat)
                 for p in ob.data.polygons:
