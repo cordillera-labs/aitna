@@ -271,15 +271,17 @@ chains  `on <joint>` nests one joint INSIDE another's motion (the child rides th
         rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
         lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
         the linkage explicit with `on` (robust to an optimizer mutating a `move`).
-instancing a JOINTED sub-shape (its rig replicates per copy, frame-posed, animated natively):
+instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `fn`;
+  a fn can't declare joints. Its rig replicates per copy, frame-posed, animated natively):
   1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×
   2 per-inst  place (ring count:8 radius:r) with { i: index -> leg(phase: drive + i*…) }  wave/gait
   3 explicit  separate parts/joints, each its own param            fully independent (n DOF)
-  · the closure body MUST be a bare `leg`/`leg(args)` — a `let`/`result` block, a piped
-    transform (`leg(…) |> move`), or a transform on the part all break replication → E-INSTANCE.
-    Position copies through the combinator frames (ring `at:`/`radius:`, linear `offset:`), not `|>`.
+  · the closure body resolves to the sub-shape: a bare `leg`/`leg(args)`, optionally posed by
+    rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
+    combinator frames (ring `at:`/`radius:`, linear `offset:`) for placement; `|>` is for an extra
+    per-copy offset. (A FOLD like `weld` drops the rig — then it's plain geometry, not a rig.)
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
-    `map (ring …)` is an error: map takes a count, not a FrameSet.
+    `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
     independent DOF (`-> dof: angle in …`) can't be driven and the rig stays inert → I-INERT.
   · a 2-DOF joint = two hinges on the SAME part, the 2nd `on` the 1st (`hip_swing … on hip_lift`).
@@ -322,6 +324,16 @@ widget = shape {
 ### Animation, end to end (two ways — they don't mix in one channel)
 
 Two distinct mechanisms. Pick by what moves:
+
+**DECIDE FIRST — transform channel vs JOINT.** A `param`+transform channel (a)
+animates ONE axis of ONE part by rebuilding the mesh per frame — so **only one
+such channel renders at a time** (two transform channels don't compose; the rest
+silently don't animate — W-ANIM-MULTI). Reach for a **`joint`** (b) for anything
+articulated: **multi-axis** motion (a head that pans AND tilts), an **instanced**
+limb (`place … of { leg }`), or a **mountable/importable** module — the rig drives
+any number of joints at once and replicates/mounts. A reusable articulated module
+MUST be a `shape` with joints, **not a `fn`** (a `fn` can't declare joints, and
+only a `shape` instances/mounts as a rig). Use (a) only for a lone rigid spin/shift.
 
 **(a) Whole-part / sub-assembly spin or shift — a `param` + transform channel.**
 The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives it.

@@ -873,6 +873,15 @@ walker = shape {
   part body = cyl 0.3 0.1
 }
 """)
+LINT["two transform channels — only one renders (W-ANIM-MULTI)"] = ("W-ANIM-MULTI", """
+scanner = shape {
+  param spin: angle in 0..tau = 0
+  param tilt: angle in -0.4..0.4 = 0
+  animate spin loop
+  animate tilt pingpong
+  part head = box (-0.1,-0.1,0) (0.1,0.1,0.2) |> rotx tilt |> rotz spin
+}
+""")
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}

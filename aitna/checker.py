@@ -487,6 +487,7 @@ class Checker:
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
         self.check_instances(sd)
+        self.check_anim_composition(sd)
         self.check_style(sd)
         self.pop()
 
@@ -1121,6 +1122,42 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    def check_anim_composition(self, sd: A.ShapeDef):
+        """W-ANIM-MULTI — two or more animated params that each drive a rigid
+        TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the
+        renderer composes only ONE per pass (a per-frame mesh rebuild can't layer);
+        the extra channels silently don't animate.  Joints don't have this limit —
+        the rig drives any number at once — so multi-axis motion (a head that pans
+        AND tilts) wants joints.  (A single transform channel is fine; this fires
+        only at 2+.)  Found cold in the eval: a self-animating scanner used
+        `rotz spin` + `rotx tilt` and only the spin rendered."""
+        joint_chan, coupled = set(), set()
+        for s in sd.body:
+            if isinstance(s, A.JointStmt):
+                joint_chan.add(s.name)
+                if s.dof_name:
+                    joint_chan.add(s.dof_name)
+                if s.dof_expr is not None:
+                    coupled |= refgraph.ref_closure(sd, s.dof_expr)
+        geom = []
+        for s in sd.body:
+            if not isinstance(s, A.AnimateStmt):
+                continue
+            if s.name in joint_chan or s.name in coupled:
+                continue                          # a native (joint) channel — fine
+            d = self._param_rigid_drives(sd, s.name)
+            if d["move"] or d["rot"]:
+                geom.append((s.name, s))
+        if len(geom) >= 2:
+            names = ", ".join(n for n, _ in geom)
+            self.err("W-ANIM-MULTI",
+                     f"{len(geom)} animated params ({names}) each drive a rigid "
+                     f"transform, not a joint — only ONE animates per render (a "
+                     f"transform channel rebuilds the mesh per frame and they can't "
+                     f"compose). For multi-axis motion drive JOINTS (hinge/slide "
+                     f"about anchors): the rig animates them all at once.",
+                     geom[1][1])
 
     def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
         tainted = {seed}

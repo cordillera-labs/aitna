@@ -1,0 +1,62 @@
+-- sensor_tower.aitna
+-- Tall watchtower with two imported sensor heads mounted at different heights.
+-- The single `alert` param drives both sensors' pan angle together.
+
+import "lib/sensor" as sensor_lib
+
+sensor_tower = shape {
+  -- Single driver: sweeps both sensor heads together when animated
+  param alert: angle in -0.6..0.6 = 0.0
+
+  -- Tower shaft: tall octagonal prism
+  let shaft_solid: Solid = prism 8 0.28 4.2
+
+  -- Foundation plinth
+  let plinth_solid: Solid = cube (0.9, 0.9, 0.18) |> bevel 0.04
+
+  -- Mid-level platform ring (at height ~1.8)
+  let mid_platform: Solid = (annulus 0.28 0.55) |> extrude 0.06
+                              |> move (0.0, 0.0, 1.8)
+
+  -- Top platform ring (at height ~3.6)
+  let top_platform: Solid = (annulus 0.28 0.50) |> extrude 0.06
+                              |> move (0.0, 0.0, 3.6)
+
+  -- Bracing struts: four thin boxes around shaft at mid height
+  let strut_frames: FrameSet = ring count:4 radius:0.38 at:(0.0, 0.0, 0.9)
+  let strut_element: Solid   = box (-0.03, -0.03, 0.0) (0.03, 0.03, 0.9)
+  let bracing_struts: Solid  = weld (place strut_frames of { strut_element })
+
+  -- Sensor mount bracket at mid level (height ~1.86 = platform top + small riser)
+  let mid_mount_offset = (0.0, 0.0, 1.92)
+
+  -- Sensor mount bracket at top level
+  let top_mount_offset = (0.0, 0.0, 3.72)
+
+  -- Two sensor heads: both panned by `alert`, tilt held at a slight upward angle
+  let mid_sensor_head: Solid  = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-15))
+                                  |> move mid_mount_offset
+  let top_sensor_head: Solid  = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-10))
+                                  |> move top_mount_offset
+
+  -- Antenna rod at the very top
+  let antenna_rod: Solid = cyl radius:0.018 height:0.55
+                             |> move (0.0, 0.0, 4.26)
+  let antenna_tip: Solid = sphere 0.032 |> move (0.0, 0.0, 4.81)
+
+  -- All parts
+  part foundation   = plinth_solid
+  part shaft        = shaft_solid |> move (0.0, 0.0, 0.18)
+  part mid_ring     = mid_platform
+  part top_ring     = top_platform
+  part struts       = bracing_struts
+  part sensor_low   = mid_sensor_head
+  part sensor_high  = top_sensor_head
+  part antenna      = antenna_rod ∪ antenna_tip
+
+  -- Mounting anchor for external callers to attach onto the tower
+  anchor top_point = point (0.0, 0.0, 4.85)
+
+  -- Animate both sensors sweeping back and forth on the alert channel
+  animate alert pingpong period: 4.0 ease: sine.inOut
+}
