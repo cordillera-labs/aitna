@@ -13,7 +13,9 @@ import subprocess
 from fractions import Fraction
 
 import bpy
+import bmesh
 from mathutils import Vector, Quaternion
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(os.path.dirname(HERE))   # .../asset-forge
@@ -187,11 +189,98 @@ def build_finish_material(mdef, bdir=None):
     return mat
 
 
+def _polys_by_normal(obj, normal, tol_deg=33.0):
+    """Polygon indices whose outward normal points (within `tol_deg`) along `normal`
+    — one flat face (planar) or a coplanar family (faces). Mesh space == world here
+    (realize bakes the transform), so the authored normal compares directly."""
+    n = Vector(normal)
+    if n.length < 1e-9:
+        return set()
+    n.normalize()
+    c = math.cos(math.radians(tol_deg))
+    return {p.index for p in obj.data.polygons
+            if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
+
+
+def _polys_lateral(obj, axis, shape, tol_deg=30.0):
+    """The CURVED native face of a primitive, by axis: a cylinder/cone wall is every
+    face NOT lying on a flat cap (|n·axis| small); a sphere is its whole surface."""
+    a = Vector(axis)
+    if a.length < 1e-9:
+        return set()
+    a.normalize()
+    if shape == "spherical":
+        return {p.index for p in obj.data.polygons}
+    cap = math.cos(math.radians(tol_deg))    # |n·axis| > cap ⇒ a flat end-cap → skip
+    return {p.index for p in obj.data.polygons
+            if p.normal.length > 1e-9 and abs(p.normal.normalized().dot(a)) < cap}
+
+
+def _polys_from_geo(obj, geo, bdir=None):
+    """Boolean PROVENANCE: faces of `obj` that lie on the surface of `geo` (the
+    named operand a union/diff/intersect consumed). Realizes the operand to a probe
+    mesh and keeps result faces whose centre sits on the probe surface — so
+    `faces from notch` paints exactly the faces the cut introduced, in either part."""
+    if geo is None:
+        return set()
+    try:
+        probe = R.realize(geo, G.Mat4())
+    except Exception:
+        probe = None
+    if probe is None:
+        return set()
+    bm = bmesh.new()
+    bm.from_mesh(probe.data)
+    out = set()
+    try:
+        tree = BVHTree.FromBMesh(bm)
+        dims = probe.dimensions
+        tol = max(1e-3, 0.015 * max(dims.x, dims.y, dims.z, 1e-3))
+        for p in obj.data.polygons:
+            loc, nrm, idx, dist = tree.find_nearest(p.center)
+            if loc is not None and dist <= tol:
+                out.add(p.index)
+    finally:
+        bm.free()
+        bpy.data.objects.remove(probe, do_unlink=True)
+    return out
+
+
+def _polys_side(obj, which):
+    """A `double_sided`/slab front or back face group. The slab is thin along one
+    axis; split its broad faces by sign on that axis (front = +, back = −). An
+    approximation (no provenance from Solidify), but stable for flat panels. A bare
+    (un-thickened) double_sided is a SINGLE face shown both ways — if the requested
+    side has no distinct geometry, fall back to that one face so it still paints."""
+    sums = [sum(p.area * abs(p.normal[k]) for p in obj.data.polygons) for k in range(3)]
+    ax = sums.index(max(sums)) if any(sums) else 2
+    want_pos = which == "front"
+    sel = {p.index for p in obj.data.polygons
+           if abs(p.normal[ax]) > 0.5 and (p.normal[ax] >= 0) == want_pos}
+    if sel:
+        return sel
+    # no faces on this side → a thin sheet with one face; paint the broad face(s).
+    return {p.index for p in obj.data.polygons if abs(p.normal[ax]) > 0.5}
+
+
+def _select_polys(obj, sel, bdir=None):
+    """A region selector descriptor → the set of matching polygon indices on `obj`."""
+    kind = sel.get("kind")
+    if kind == "normal":
+        return _polys_by_normal(obj, sel["normal"])
+    if kind == "lateral":
+        return _polys_lateral(obj, sel["axis"], sel["shape"])
+    if kind == "provenance":
+        return _polys_from_geo(obj, sel.get("geo"), bdir)
+    return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
+
+
 def apply_finishes(objs, finishes, bdir=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
-    specificity order (part < side < region) so a more-specific finish wins. v1 renders
-    WHOLE-PART assignment; a side/region finish renders as a whole-part fallback only
-    when its part has no part-level finish (precise face resolution is a fast-follow)."""
+    specificity order (all < part < side < region) so a more-specific finish wins on
+    its faces. Part-level finishes recolour the whole object; side/region finishes
+    resolve to a face set (normal / curved-face / boolean-provenance / slab-side) and
+    paint only those polygons via an extra material slot."""
     _FINISH_MAT_CACHE.clear()
     by_name = {o.name: o for o in objs}
     clay = make_material()
@@ -200,40 +289,59 @@ def apply_finishes(objs, finishes, bdir=None):
         o.data.materials.append(clay)
         for p in o.data.polygons:
             p.use_smooth = False
+            p.material_index = 0
 
-    def owned(part):       # an object, or instanced copies namespaced part__sub
+    def owned(part):       # an object, or instanced copies namespaced part__sub,
+        if part is None:   #   or — for provenance with no host — every part
+            return list(objs)
         if part in by_name:
             return [by_name[part]]
         return [ob for n, ob in by_name.items() if n.startswith(part + "__")]
 
-    part_finished = {f.target[1] for f in finishes if f.target[0] == "part"}
+    def slot_for(ob, mat):     # index of `mat` in the object's slots (append if new)
+        for i, m in enumerate(ob.data.materials):
+            if m is mat:
+                return i
+        ob.data.materials.append(mat)
+        return len(ob.data.materials) - 1
+
     for f in sorted(finishes, key=lambda x: x.specificity):
-        if f.target[0] == "all":            # shape-wide base coat (lowest specificity)
-            mat = build_finish_material(f.material, bdir)
+        mat = build_finish_material(f.material, bdir)
+        kind = f.target[0]
+        if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
+                si = slot_for(ob, mat)
+                for p in ob.data.polygons:
+                    p.material_index = si
+            continue
+        if kind == "part":                # whole-object recolour
+            for ob in owned(f.target[1]):
                 ob.data.materials.clear()
                 ob.data.materials.append(mat)
                 for p in ob.data.polygons:
                     p.material_index = 0
             continue
+        # side / region — paint only the resolved faces
         owner = f.target[1]
-        objs_for = owned(owner)
-        if not objs_for:
+        targets = owned(owner)
+        if not targets:
             print(f"  ! finish: no part '{owner}' to finish (skipped)")
             continue
-        if f.target[0] != "part" and owner in part_finished:
-            print(f"  · finish on {f.target[0]} of '{owner}' deferred "
-                  f"(whole-part finish present; precise region render is a fast-follow)")
-            continue
-        if f.target[0] != "part":
-            print(f"  · finish on {f.target[0]} of '{owner}' rendered as whole-part "
-                  f"(v1 fallback; precise region render is a fast-follow)")
-        mat = build_finish_material(f.material, bdir)
-        for ob in objs_for:
-            ob.data.materials.clear()
-            ob.data.materials.append(mat)
-            for p in ob.data.polygons:
-                p.material_index = 0
+        painted = 0
+        for ob in targets:
+            idxs = (_polys_side(ob, f.target[2]) if kind == "side"
+                    else _select_polys(ob, f.target[2], bdir))
+            if not idxs:
+                continue
+            si = slot_for(ob, mat)
+            polys = ob.data.polygons
+            for i in idxs:
+                polys[i].material_index = si
+            painted += len(idxs)
+        if not painted:
+            where = owner if owner else "any part"
+            print(f"  · finish on {kind} of '{where}' matched no faces "
+                  f"(selector resolved to nothing) — left unpainted")
 
 
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)

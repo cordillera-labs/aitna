@@ -406,7 +406,9 @@ asset = shape {
   finish hull   with:steel                 -- whole part
   finish canopy with:glass uv:box          -- uv: box | triplanar | generated (texture projection)
   finish hull.front with:painted           -- a named double_sided side
-  finish (planar on hull normal:(0,0,1)) with:steel   -- a region selector (parenthesised)
+  finish (planar on hull normal:(0,0,1)) with:steel       -- a flat face, by normal
+  finish (cylindrical on shaft axis:(0,0,1)) with:brass   -- a cylinder/cone WALL (curved face)
+  finish (faces from peg) with:neon        -- the faces a boolean shares with operand `peg`
 }
 ```
 
@@ -434,8 +436,13 @@ asset = shape {
   (`E-SORT`), a `texture` with no `image:`/`pattern:` source (`E-ARG`), a bad `uv:`
   mode (`E-DELIM`); a unit channel (metallic/roughness/…) or rgb outside 0..1 is
   `W-RANGE`.
-- v1 backend renders **whole-part** colours; precise per-side/per-region face shading
-  is in progress (the finish is type-checked and recorded either way).
+- **Region selectors resolve to real faces** at render: `planar … normal:N` (a flat
+  face/cap by normal), `cylindrical|conical|spherical … axis:A` (a primitive's curved
+  wall, leaving its flat caps untouched), `faces from <operand>` (the faces a
+  boolean union/diff shares with that named operand — paints exactly the cut), and
+  `.front`/`.back` of a thickened `double_sided` slab. Each paints ONLY its faces; the
+  rest keep the next-less-specific finish. (A bare un-thickened `double_sided` is one
+  face shown both ways — `.back` needs a `thicken`/`extrude` to have its own geometry.)
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 

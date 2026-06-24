@@ -1724,23 +1724,61 @@ def _first_name(node):
     return found
 
 
-def _finish_target(node, parts: set, surfaces: dict) -> tuple:
-    """Classify a `finish` target AST into a backend region descriptor:
+def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
+    """Evaluate a selector's normal:/axis: argument to a concrete 3-vector (so the
+    backend gets a predicate, not AST). Falls back to `default` if it can't."""
+    try:
+        v = env._v3(env.eval(node))
+        return (float(v[0]), float(v[1]), float(v[2]))
+    except Exception:
+        return default
+
+
+def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
+    """Classify a `finish` target AST into a backend region descriptor. Selector
+    geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
+    resolves real faces, not whole-part fallbacks:
       all                       → ("all", None)               shape-wide base coat
       <part name>               → ("part", name)
-      <surface binding name>    → ("region", owning_part, name)  a `surface X = …` handle
+      <surface binding>         → resolved as its own `planar on …` selector
       part.front / part.back    → ("side", part, "front"|"back")
-      selector (planar/faces/…) → ("region", owning_part, repr)  (the first Name owns it)"""
+      planar/faces … normal:N   → ("region", part, {kind:normal, normal:N, family})
+      cylindrical/conical/
+        spherical … axis:A      → ("region", part, {kind:lateral, axis:A, shape})
+      faces from <operand>      → ("region", None,  {kind:provenance, geo:<Geo>})
+      anything else             → ("region", part, {kind:whole})   whole-part fallback"""
     if isinstance(node, A.Name):
         if node.id == "all":
             return ("all", None)
-        if node.id in surfaces:               # a `surface X = planar on P …` handle
-            return ("region", surfaces[node.id], node.id)
+        if node.id in surfaces:               # a `surface X = <selector>` handle
+            return _finish_target(surfaces[node.id], parts, surfaces, env)
         return ("part", node.id)
     if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name) \
             and node.name in ("front", "back"):
         return ("side", node.base.id, node.name)
-    return ("region", _first_name(node), getattr(node, "head", "selector"))
+    if isinstance(node, A.Call):
+        h = node.head
+        on = node.clause_expr.get("on")
+        owner = _first_name(on) if on is not None else None
+        if h in ("planar", "faces") and "normal" in node.named:
+            sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
+                   "family": h == "faces"}
+            return ("region", owner if owner else _first_name(node), sel)
+        if h in ("cylindrical", "conical", "spherical"):
+            ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
+            sel = {"kind": "lateral", "axis": ax, "shape": h}
+            return ("region", owner if owner else _first_name(node), sel)
+        if h == "faces" and "from" in node.clause_expr:
+            geo = None
+            if env is not None:
+                try:
+                    geo = env.eval(node.clause_expr["from"])
+                except EvalError:
+                    geo = None
+            # provenance owner is unknown (the faces may live in whichever part
+            # absorbed the operand) → None means "search every part".
+            return ("region", owner, {"kind": "provenance", "geo": geo})
+    return ("region", _first_name(node), {"kind": "whole"})
 
 
 def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
@@ -1754,7 +1792,9 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
               outer=_file_scope(program, base_dir))
     SPEC = {"all": -1, "part": 0, "side": 1, "region": 2}
     parts = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
-    surfaces = {s.name: _first_name(s.expr)
+    # surface handles keep their full selector AST so `finish <handle>` resolves to
+    # the same face predicate as the inline selector would.
+    surfaces = {s.name: s.expr
                 for s in sd.body if isinstance(s, A.SurfaceStmt)}
     out: List[G.Finish] = []
     for st in sd.body:
@@ -1769,7 +1809,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             mat = G.MaterialDef(base_color=mat)
         if not isinstance(mat, G.MaterialDef):
             continue
-        tgt = _finish_target(st.target, parts, surfaces)
+        tgt = _finish_target(st.target, parts, surfaces, env)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0)))
     return out

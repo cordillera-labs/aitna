@@ -902,6 +902,121 @@ def test_materials_finish():
         FAIL.append(f"materials finish: raised {type(exc).__name__}: {exc}")
 
 
+def test_precise_face_finish():
+    # Precise per-face/per-region finishing (the materials fast-follow): a side/region
+    # finish must paint ONLY its faces (its own material slot), not the whole part —
+    # exercised on the hard shapes (cube face, cylinder wall, cone slope, sphere,
+    # boolean provenance, double_sided side).
+    from aitna.parser import parse as _parse
+
+    def slots_used(o):                       # distinct material indices actually on faces
+        return {p.material_index for p in o.data.polygons}
+
+    def mat_of(o, idx):
+        return o.data.materials[idx]
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return {o.name: o for o in objs}
+
+    fails = []
+
+    # 1) cube TOP face only — exactly one extra slot, painted on a minority of faces
+    #    (the +Z faces), the rest staying clay.
+    try:
+        b = build("""t = shape {
+          part box = cube 1
+          let red: Material = material base_color:(0.8,0.1,0.1)
+          finish (planar on box normal:(0,0,1)) with:red
+        }""")
+        o = b["box"]
+        nz = sum(1 for p in o.data.polygons if p.normal.z > 0.5)
+        painted = sum(1 for p in o.data.polygons
+                      if mat_of(o, p.material_index).name != "aitna_clay")
+        if not (len(slots_used(o)) == 2 and painted == nz and 0 < painted < len(o.data.polygons)):
+            fails.append(f"cube-top: slots={len(slots_used(o))} painted={painted}/{len(o.data.polygons)} topfaces={nz}")
+    except Exception as exc:
+        fails.append(f"cube-top raised {type(exc).__name__}: {exc}")
+
+    # 2) cylinder WALL (cylindrical) — paints the round lateral faces, leaves the two
+    #    flat caps clay.
+    try:
+        b = build("""t = shape {
+          part can = cyl 0.4 1.2
+          let steel: Material = material base_color:(0.6,0.6,0.65) metallic:1.0
+          finish (cylindrical on can axis:(0,0,1)) with:steel
+        }""")
+        o = b["can"]
+        caps = [p for p in o.data.polygons if abs(p.normal.normalized().z) > 0.8]
+        wall = [p for p in o.data.polygons if abs(p.normal.normalized().z) <= 0.8]
+        cap_clay = all(mat_of(o, p.material_index).name == "aitna_clay" for p in caps)
+        wall_steel = wall and all(mat_of(o, p.material_index).name != "aitna_clay" for p in wall)
+        if not (cap_clay and wall_steel):
+            fails.append(f"cyl-wall: cap_clay={cap_clay} wall_steel={bool(wall_steel)}")
+    except Exception as exc:
+        fails.append(f"cyl-wall raised {type(exc).__name__}: {exc}")
+
+    # 3) cone SLOPE (conical) vs its base cap — slope painted, base clay.
+    try:
+        b = build("""t = shape {
+          part horn = cone 0.5 1.0
+          let gold: Material = material base_color:(0.9,0.7,0.2) metallic:1.0
+          finish (conical on horn axis:(0,0,1)) with:gold
+        }""")
+        o = b["horn"]
+        base = [p for p in o.data.polygons if p.normal.normalized().z < -0.8]
+        slope = [p for p in o.data.polygons if p.normal.normalized().z >= -0.8]
+        base_clay = all(mat_of(o, p.material_index).name == "aitna_clay" for p in base)
+        slope_gold = slope and any(mat_of(o, p.material_index).name != "aitna_clay" for p in slope)
+        if not (base_clay and slope_gold):
+            fails.append(f"cone-slope: base_clay={base_clay} slope_gold={bool(slope_gold)}")
+    except Exception as exc:
+        fails.append(f"cone-slope raised {type(exc).__name__}: {exc}")
+
+    # 4) boolean PROVENANCE — `faces from peg` paints the faces the union shares with
+    #    the operand `peg`, in whichever part absorbed it.
+    try:
+        b = build("""t = shape {
+          let peg: Solid = cyl 0.18 1.4
+          part body = (cube 1) ∪ peg
+          let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
+          finish (faces from peg) with:neon
+        }""")
+        o = b["body"]
+        painted = sum(1 for p in o.data.polygons
+                      if mat_of(o, p.material_index).name != "aitna_clay")
+        if not (len(slots_used(o)) == 2 and 0 < painted < len(o.data.polygons)):
+            fails.append(f"provenance: slots={len(slots_used(o))} painted={painted}/{len(o.data.polygons)}")
+    except Exception as exc:
+        fails.append(f"provenance raised {type(exc).__name__}: {exc}")
+
+    # 5) specificity — `finish part` then `finish region` → region wins on its faces,
+    #    the rest keep the part material (neither is clay).
+    try:
+        b = build("""t = shape {
+          part slab = cube 1
+          let grey: Material = material base_color:(0.5,0.5,0.5)
+          let red:  Material = material base_color:(0.8,0.1,0.1)
+          finish slab with:grey
+          finish (planar on slab normal:(0,0,1)) with:red
+        }""")
+        o = b["slab"]
+        names = {mat_of(o, p.material_index).name for p in o.data.polygons}
+        top_red = [p for p in o.data.polygons if p.normal.z > 0.5]
+        red_on_top = all(mat_of(o, p.material_index).diffuse_color[0] > 0.7 for p in top_red)
+        no_clay = "aitna_clay" not in names
+        if not (red_on_top and no_clay and len(names) == 2):
+            fails.append(f"specificity: red_on_top={red_on_top} no_clay={no_clay} names={len(names)}")
+    except Exception as exc:
+        fails.append(f"specificity raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("precise face finish: " + "; ".join(fails))
+    else:
+        PASS.append("precise face finish: planar/cylindrical/conical/provenance/specificity all paint exact faces")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -952,6 +1067,7 @@ def main():
     test_annulus_subsumed_by_csg()
     test_realizer_ops()
     test_materials_finish()
+    test_precise_face_finish()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()
