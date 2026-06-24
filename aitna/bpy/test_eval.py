@@ -679,6 +679,44 @@ def test_path_constructors():
        str([n for n, _ in parts]))
 
 
+def test_manifest():
+    # The rig manifest (§4.10): per-copy EXPANDED joints, driver fan-out, cyclic +
+    # domain + channels — a consuming engine's serializable view of the rig.
+    import json
+    src = """leg = shape {
+      param lift: angle in 0.0..1.2 = 0.2
+      part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+      anchor hip = axis (segment (0,0,0) (0.2,0,0))
+      joint h = hinge of thigh to:hip -> a = lift
+    }
+    crawler = shape {
+      param drive: angle in 0.0..6.28 = 0
+      part body = cyl 0.6 0.3
+      part rotor = prism 6 0.3 0.08 |> move (0,0,0.3)
+      part legs = map count:4 with { i -> leg(lift: drive + i * 1.57) }
+      joint hub = spin of rotor to:(rotor @ axis)
+      animate drive loop period: 2.0 ease: sine.inOut
+    }"""
+    nodes = parse(src)
+    sd = [n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "crawler"][0]
+    m = E.build_manifest(sd, {}, program=nodes)
+    ok("manifest: JSON-serializable", json.dumps(m) is not None)
+    jn = [j["name"] for j in m["joints"]]
+    ok("manifest: per-copy expanded joint names",
+       "legs__0__h" in jn and "legs__3__h" in jn, str(jn))
+    ok("manifest: driver fan-out maps a param to all its joints",
+       len(m["drivers"].get("drive", [])) == 4, str(m["drivers"]))
+    hub = next(j for j in m["joints"] if j["name"] == "hub")
+    ok("manifest: a spin reads as cyclic with a full-turn domain",
+       hub["cyclic"] is True and abs(hub["domain"][1] - 6.283185) < 1e-3, str(hub))
+    ok("manifest: hub pivot tracks the rotor (@axis, z=0.3)",
+       _close(hub["pivot"], (0, 0, 0.3)), str(hub["pivot"]))
+    ch = {c["name"]: c for c in m["channels"]}
+    ok("manifest: channel carries mode/period/ease label",
+       ch["drive"]["mode"] == "loop" and ch["drive"]["ease"] == "sine.inOut",
+       str(ch.get("drive")))
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -719,6 +757,7 @@ def main():
     test_frame_joint()
     test_derived_anchor()
     test_path_constructors()
+    test_manifest()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:

@@ -10,7 +10,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 from __future__ import annotations
 import math
 import os
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
 from .. import refgraph
@@ -1402,9 +1402,28 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 pass
         if st.dof_expr is not None:   # coupled DOF — its free params are drivers
             drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
+        # DOF metadata for the manifest: kind + numeric domain + cyclic bit. The
+        # domain is the joint's own (independent DOF) or, for a coupled DOF bound to
+        # a bare driver param, that param's domain (mirrors checker._handle_cyclic).
+        dof_kind, dom = st.dof_kind or None, st.dof_domain
+        if isinstance(st.dof_expr, A.Name):
+            p = next((m for m in sd.body if isinstance(m, A.ParamStmt)
+                      and m.name == st.dof_expr.id), None)
+            if p is not None:
+                dof_kind = dof_kind or p.kind
+                dom = dom if dom is not None else p.domain
+        domain = None
+        if isinstance(dom, A.Range):
+            try:
+                domain = (float(env.eval(dom.lo)), float(env.eval(dom.hi)))
+            except EvalError:
+                domain = None
+        cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
+                  and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6)
         out.append({"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                     "part": part, "pivot": pivot, "axis": axis,
-                    "dof_value": dof_value, "drivers": drivers})
+                    "dof_value": dof_value, "drivers": drivers,
+                    "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic})
     return out
 
 
@@ -1595,3 +1614,76 @@ def shape_params(sd: A.ShapeDef) -> Dict[str, dict]:
             default = env.eval(st.default) if st.default is not None else None
             out[st.name] = {"kind": st.kind, "domain": dom, "default": default}
     return out
+
+
+def _ease_label(node) -> Optional[str]:
+    """A short identity for an ease expr (`sine.inOut`, `fx.calm`, `bezier`) — the
+    serializable name a manifest carries instead of the evaluated callable."""
+    if node is None:
+        return None
+    if isinstance(node, A.Name):
+        return node.id
+    if isinstance(node, A.FieldAcc):
+        base = _ease_label(node.base)
+        return f"{base}.{node.name}" if base else node.name
+    if isinstance(node, A.Call):
+        return node.head
+    return None
+
+
+def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
+                   program=None, base_dir=None) -> dict:
+    """A serializable rig manifest for a consuming engine (§4.10) — pure JSON-ready
+    data, the value-level rig's payoff.  Carries:
+      - the per-copy EXPANDED joint tree (instanced/imported names included, e.g.
+        `legs__0__hip`), each joint's kind, DOF domain, cyclic bit, pivot, axis,
+        parent, owned part, and rest magnitude;
+      - the build/animation params (kind, domain, default) and `animate` channels
+        (mode, domain, period, ease label);
+      - the driver fan-out {param → [joints it actuates]} across the whole assembly.
+    So a runtime can drive every DOF without re-deriving the rig."""
+    params = params or {}
+    _, joints, _ = eval_assembly(sd, params, program, base_dir)
+    drivers = assembly_drivers(sd, params, program, base_dir)
+    elabel = {st.name: _ease_label(st.ease)
+              for st in sd.body if isinstance(st, A.AnimateStmt)}
+    channels = []
+    for a in shape_animations(sd, program, base_dir):
+        c = {"name": a["name"], "mode": a.get("mode", "")}
+        if a.get("domain") is not None:
+            c["domain"] = [float(x) for x in a["domain"]]
+        if a.get("period") is not None:
+            c["period"] = a["period"]
+        lbl = elabel.get(a["name"])
+        if lbl:
+            c["ease"] = lbl
+        channels.append(c)
+
+    def _jrow(j):
+        r = {"name": j["name"], "kind": j["kind"], "dof": j.get("dof") or None,
+             "part": j.get("part"), "parent": j.get("parent"),
+             "pivot": [round(float(x), 6) for x in j["pivot"]],
+             "axis": [round(float(x), 6) for x in j["axis"]],
+             "rest": round(float(j.get("dof_value", 0.0)), 6),
+             "cyclic": bool(j.get("cyclic")),
+             "drivers": sorted(j.get("drivers", ()))}
+        if j.get("dof_kind"):
+            r["dof_kind"] = j["dof_kind"]
+        if j.get("domain") is not None:
+            r["domain"] = [float(x) for x in j["domain"]]
+        return r
+
+    def _pmeta(m):
+        dom = m["domain"]
+        return {"kind": m["kind"],
+                "domain": list(dom) if isinstance(dom, (tuple, list)) else dom,
+                "default": m["default"]}
+
+    return {
+        "shape": sd.name,
+        "rigged": len(joints) > 0,
+        "params": {n: _pmeta(m) for n, m in shape_params(sd).items()},
+        "channels": channels,
+        "drivers": {p: sorted(js) for p, js in drivers.items()},
+        "joints": [_jrow(j) for j in joints],
+    }

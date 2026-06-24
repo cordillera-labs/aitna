@@ -420,6 +420,15 @@ it certifies the tree is well-formed and well-typed so any conformant backend
 (Blender / Three.js / SDF) can interpret it. Joint DOF `param`s survive as
 named rig handles (riggable; §10/§14).
 
+**Rig manifest (§4.10).** `--manifest` (evaluator `build_manifest`) serializes the
+value-level rig for a consuming engine: the PER-COPY expanded joint tree (instancing
+is resolved, so an instanced leg ×6 yields `legs__0__hip` … `legs__5__hip`), each
+joint's kind / DOF domain / `cyclic` bit / pivot / axis / parent / owned part / rest
+magnitude; the build+animation params and `animate` channels (mode, domain, period,
+ease label); and the driver fan-out (`{param → [joints it actuates]}`). It is pure
+JSON data — the runtime drives every DOF without re-deriving the rig. (The checker's
+`rigs` is the STATIC interface: declared DOF handles, no per-copy expansion.)
+
 ---
 
 ## 8. Diagnostics contract

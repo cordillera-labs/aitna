@@ -1,5 +1,9 @@
 """Aitna checker CLI:
-    python -m aitna.cli FILE [FILE…] [--library] [--json] [--no-improve] [--style=RULES]
+    python -m aitna.cli FILE [FILE…] [--library] [--json] [--manifest] [--no-improve] [--style=RULES]
+
+- --manifest emits the serializable RIG manifest per shape (the per-copy expanded
+  joint tree, DOF domains + cyclic bits, driver fan-out, and animation channels) —
+  a consuming engine's view of the rig, not a validity check.
 
 Severity tiers: error > warn > improve > style.
 - errors block; a file with zero errors is VALID.
@@ -12,13 +16,33 @@ Severity tiers: error > warn > improve > style.
 """
 import sys
 import json
+import os
 from .checker import check_file
+
+
+def _manifests(files):
+    """`--manifest`: emit the serializable rig manifest (per-copy joint tree, DOF
+    domains/cyclic, driver fan-out, channels) for every shape — a consuming
+    engine's view of the rig (§4.10)."""
+    from .parser import parse
+    from . import ast as A
+    from .bpy.evaluator import build_manifest
+    out = []
+    for f in files:
+        with open(f) as fh:
+            nodes = parse(fh.read())
+        bdir = os.path.dirname(os.path.abspath(f))
+        for n in nodes:
+            if isinstance(n, A.ShapeDef):
+                out.append(build_manifest(n, {}, program=nodes, base_dir=bdir))
+    return out
 
 
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     library = "--library" in argv
     as_json = "--json" in argv
+    manifest = "--manifest" in argv
     improve = "--no-improve" not in argv
     styles = set()
     for a in argv:
@@ -27,8 +51,11 @@ def main(argv=None):
     files = [a for a in argv if not a.startswith("--")]
     if not files:
         print("usage: python -m aitna.cli FILE [FILE…] [--library] [--json] "
-              "[--no-improve] [--style=bevel,…|all]")
+              "[--manifest] [--no-improve] [--style=bevel,…|all]")
         return 2
+    if manifest:
+        print(json.dumps(_manifests(files), indent=2))
+        return 0
     results = [check_file(f, library=library, improvements=improve, styles=styles) for f in files]
     if as_json:
         out = [{"file": r.name, "valid": r.valid,
