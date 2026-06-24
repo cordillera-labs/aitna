@@ -2125,7 +2125,7 @@ class Checker:
         if h in ("circle", "rect"):
             for p in e.pos: self.infer(p)
             return T(PATH, CLOSED, PLANAR, FRAMED)
-        if h in ("polyline", "catmull", "arc", "elbow"):
+        if h in vocab.PATH_HEADS:
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)

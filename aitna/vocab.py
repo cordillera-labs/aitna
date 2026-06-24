@@ -40,3 +40,8 @@ STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid"}
 
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
 RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
+
+# free-curve constructors: heads the checker types Path{Framed}; the evaluator
+# dispatches each to a `_call_<head>`.  (test_vocab_single_source guards the match —
+# this set caught the `arc`/`elbow` drift: checker-VALID but no evaluator builder.)
+PATH_HEADS = {"polyline", "catmull", "arc", "elbow"}

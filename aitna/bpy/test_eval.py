@@ -660,6 +660,25 @@ def test_derived_anchor():
        _close(js4["k"]["pivot"], (0, 0, 2)), str(js4["k"]["pivot"]))
 
 
+def test_path_constructors():
+    # `elbow` / `arc` are checker-VALID path heads that the evaluator must build
+    # (they were phantom — VALID but EvalError — until r8). A 3-point elbow's
+    # arc-length midpoint is its corner; `@ 0.5` lands there.
+    src = """t = shape {
+      let p: Path = elbow from:(-2,0,0) via:(0,0,0) to:(2,0,0)
+      part rod = sweep (circle 0.1) along p
+      joint j = hinge of rod to:(p @ 0.5) -> a: angle in 0..1 = 0
+    }"""
+    j = E.eval_joints(_shape(src), {})[0]
+    ok("elbow: builds a path; `@ 0.5` is the corner", _close(j["pivot"], (0, 0, 0)),
+       str(j["pivot"]))
+    # arc builds a sweepable path (no EvalError) — the other phantom head.
+    arc_src = "t = shape { part a = sweep (circle 0.1) along (arc (0,0,0) 1.0 0.0 3.14159) }"
+    parts = E.eval_shape(_shape(arc_src), {})
+    ok("arc: builds a sweepable path", any(name == "a" for name, _ in parts),
+       str([n for n, _ in parts]))
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -669,6 +688,9 @@ def test_vocab_single_source():
         ok(f"vocab: '{name}' the checker accepts is evaluable", name in E.CONSTS, name)
     for h in vocab.STAMP_HEADS:
         ok(f"vocab: stamp '{h}' has evaluator _call_{h}",
+           hasattr(E.Env, f"_call_{h}"), h)
+    for h in vocab.PATH_HEADS:
+        ok(f"vocab: path '{h}' has evaluator _call_{h}",
            hasattr(E.Env, f"_call_{h}"), h)
     for h in vocab.RIGID_HEADS:
         ok(f"vocab: rigid '{h}' has evaluator _xf_{h}",
@@ -696,6 +718,7 @@ def main():
     test_spin_sugar()
     test_frame_joint()
     test_derived_anchor()
+    test_path_constructors()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:

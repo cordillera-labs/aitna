@@ -733,6 +733,42 @@ class Env:
     def _call_polyline(self, n: A.Call):
         return G.Path([self._v3(p) for p in self.eval(n.pos[0])])
 
+    def _call_arc(self, n: A.Call):
+        # `arc (cx,cy,cz) radius a0 a1` — open circular arc in the XY plane (the 1-D
+        # counterpart of `sector`), sampled as a polyline.
+        c = self._v3(self.eval(n.pos[0]))
+        r = float(self.eval(n.pos[1]))
+        a0 = float(self.eval(n.pos[2]))
+        a1 = float(self.eval(n.pos[3]))
+        steps = 24
+        pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / steps),
+                c[1] + r * math.sin(a0 + (a1 - a0) * i / steps),
+                c[2]) for i in range(steps + 1)]
+        return G.Path(pts)
+
+    def _call_elbow(self, n: A.Call):
+        # `elbow from:a via:c to:b [fillet:r]` — a 3-point corner path; `fillet`
+        # rounds the corner (a quadratic-bezier blend between the trimmed legs).
+        a = self._v3(self.named(n, "from", (0.0, 0.0, 0.0)))
+        b = self._v3(self.named(n, "via", (0.0, 0.0, 0.0)))
+        c = self._v3(self.named(n, "to", (0.0, 0.0, 0.0)))
+        fillet = float(self.named(n, "fillet", 0.0) or 0.0)
+        if fillet <= 0.0:
+            return G.Path([a, b, c])
+
+        def _trim(p):
+            d = (p[0] - b[0], p[1] - b[1], p[2] - b[2])
+            L = math.sqrt(sum(x * x for x in d)) or 1.0
+            t = min(fillet, L * 0.5) / L
+            return (b[0] + d[0] * t, b[1] + d[1] * t, b[2] + d[2] * t)
+
+        p1, p2 = _trim(a), _trim(c)
+        steps = 8
+        corner = [tuple((1 - t) * (1 - t) * p1[k] + 2 * (1 - t) * t * b[k] + t * t * p2[k]
+                        for k in range(3))
+                  for t in (i / steps for i in range(steps + 1))]
+        return G.Path([a] + corner + [c])
+
     @staticmethod
     def _catmull_rom(P, spp=10):
         if len(P) < 2:
