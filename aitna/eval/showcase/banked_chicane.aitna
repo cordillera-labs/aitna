@@ -1,0 +1,40 @@
+-- banked_chicane — an S-curve banked hover-race straightaway (skyway prop).
+-- The user's literal motivating case: "a cambered racetrack by sweeping an angled
+-- line or curve." The deck is an OPEN angled profile swept along a smooth catmull
+-- S-bend; the camber is baked into the profile so the banking flows through the
+-- chicane. Neon edge rails trace both sides; pylons drop at the control points.
+
+banked_chicane = shape {
+  param span:    distance in 3.0..6.0 = 4.5     -- end-to-end length (X)
+  param swerve:  distance in 0.6..1.6 = 1.1      -- lateral S amplitude (Y)
+  param track_w: distance in 0.8..1.6 = 1.2      -- deck width
+  param bank:    distance in 0.0..0.4 = 0.2      -- camber rise across the deck
+  param rail_r:  distance in 0.03..0.09 = 0.055  -- neon edge-tube radius
+
+  let half:  distance = track_w / 2.0
+  let hx:    distance = span / 2.0
+
+  -- Smooth S-bend centreline through five control points (catmull = smooth spline).
+  let spine: Path = catmull [
+    (-hx,        0,       0),
+    (-hx * 0.45, swerve,  0.1),
+    (0,          0,       0.18),
+    (hx * 0.45, -swerve,  0.1),
+    (hx,         0,       0)
+  ]
+
+  -- Banked deck: open angled cross-section (inner low → outer raised) along the S.
+  part deck = sweep (polyline [(-half, 0, 0), (half, 0, bank)]) along spine
+
+  -- Edge rails: thin tubes along the deck edges (the spine shifted ±half in Y, and
+  -- the outer rail lifted by the camber so it rides the raised lip).
+  part edge_l = sweep (circle rail_r) along (catmull [
+    (-hx, -half, 0), (-hx * 0.45, swerve - half, 0.1), (0, -half, 0.18),
+    (hx * 0.45, -swerve - half, 0.1), (hx, -half, 0) ])
+  part edge_r = sweep (circle rail_r) along (catmull [
+    (-hx, half, bank), (-hx * 0.45, swerve + half, 0.1 + bank), (0, half, 0.18 + bank),
+    (hx * 0.45, -swerve + half, 0.1 + bank), (hx, half, bank) ])
+
+  -- Support pylons under the three midline control points.
+  part pylons = linear count:3 offset:(hx, 0, 0) of { cyl 0.09 0.7 |> move (-hx, 0, -0.7) }
+}
