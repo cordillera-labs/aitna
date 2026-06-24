@@ -721,11 +721,14 @@ class Env:
 
     def _call_arc(self, n: A.Call):
         # `arc (cx,cy,cz) radius a0 a1` — open circular arc in the XY plane (the 1-D
-        # counterpart of `sector`), sampled as a polyline.
+        # counterpart of `sector`), sampled as a polyline.  radius/a0/a1 take the
+        # positional OR colon-named form (`arc c radius:0.09 a0:0 a1:4`) via _parg —
+        # without this, named args left n.pos short and indexing it IndexError'd
+        # (a degenerate path the downstream sweep then choked on).
         c = self._v3(self.eval(n.pos[0]))
-        r = float(self.eval(n.pos[1]))
-        a0 = float(self.eval(n.pos[2]))
-        a1 = float(self.eval(n.pos[3]))
+        r = float(self._parg(n, 1, "radius"))
+        a0 = float(self._parg(n, 2, "a0"))
+        a1 = float(self._parg(n, 3, "a1"))
         steps = 24
         pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / steps),
                 c[1] + r * math.sin(a0 + (a1 - a0) * i / steps),

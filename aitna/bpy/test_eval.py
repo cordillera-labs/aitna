@@ -775,6 +775,17 @@ def test_path_constructors():
     parts = E.eval_shape(_shape(arc_src), {})
     ok("arc: builds a sweepable path", any(name == "a" for name, _ in parts),
        str([n for n, _ in parts]))
+    # arc radius/a0/a1 take the COLON-NAMED form too (was positional-only → named
+    # args left n.pos short, IndexError'd into a degenerate path that crashed the
+    # downstream sweep — the block_and_tackle "boolean sweep" red herring).
+    import aitna.bpy.geo as G
+    pos = E.Env(_shape("t = shape { let p: Path = arc (0,0,0) 0.5 0.0 1.5 }"), {})
+    nam = E.Env(_shape("t = shape { let p: Path = arc (0,0,0) radius:0.5 a0:0.0 a1:1.5 }"), {})
+    a_pos = pos.eval(_shape("t = shape { let p: Path = arc (0,0,0) 0.5 0.0 1.5 }").body[0].expr)
+    a_nam = nam.eval(_shape("t = shape { let p: Path = arc (0,0,0) radius:0.5 a0:0.0 a1:1.5 }").body[0].expr)
+    ok("arc: named radius:/a0:/a1: == positional (no degenerate path)",
+       isinstance(a_nam, G.Path) and len(a_nam.pts) == len(a_pos.pts) > 2
+       and _close(a_nam.pts[-1], a_pos.pts[-1]), str(len(a_nam.pts)))
 
 
 def test_uniform_scale_slide_rescale():
