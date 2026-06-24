@@ -591,6 +591,24 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG polyline points not in a list"] = ("E-ARG", """
+asset = shape {
+  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline (0,0,0) (0,0,1))
+}
+""")
+
+NEG["E-SORT polyline of scalars not points"] = ("E-SORT", """
+asset = shape {
+  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline [0, 0.5, 1.0])
+}
+""")
+
+NEG["E-ARG polyline single point (subscript misparse)"] = ("E-ARG", """
+asset = shape {
+  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline [(0,0,0)])
+}
+""")
+
 NEG["E-ARG unknown material channel"] = ("E-ARG", """
 asset = shape {
   part h = cube 1

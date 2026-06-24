@@ -940,11 +940,13 @@ class Checker:
         Levenshtein(≤2) match over the builtin heads, else ''."""
         if name in self._ALIASES:
             return f" — did you mean `{self._ALIASES[name]}`?"
+        if name in self._BUILTIN_HEADS:
+            return ""        # a real head used wrong (not a typo) — don't self-suggest
         if len(name) < 3:
             return ""                          # too short: ≤2 edits matches everything
         best, bd = None, 99
         for h in self._BUILTIN_HEADS:
-            if abs(len(h) - len(name)) > 2:
+            if h == name or abs(len(h) - len(name)) > 2:
                 continue
             d = self._lev(name, h)
             if d < bd or (d == bd and best is not None and h < best):
@@ -2160,6 +2162,16 @@ class Checker:
         return ANY
 
     def _inf_Subscript(self, e: A.Subscript) -> Type:
+        # `polyline [(x,y,z)]` — a single bracketed point right after a path head is
+        # parsed as INDEXING (`polyline[…]`), not a 1-element list arg. Catch it with a
+        # real fix instead of the confusing "unresolved name 'polyline'".
+        if isinstance(e.base, A.Name) and e.base.id in ("polyline", "catmull"):
+            self.err("E-ARG",
+                     f"`{e.base.id} [(x,y,z)]` with ONE point reads as an index — a path "
+                     f"needs ≥2 points in a comma list: "
+                     f"`{e.base.id} [(x,y,z), (x,y,z)]`", e)
+            self.infer(e.index)
+            return T(PATH, FRAMED)
         base = self.infer(e.base)
         self.infer(e.index)
         if base.sort == GROUP and base.elem is not None:
@@ -2507,6 +2519,26 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(PATH, CLOSED, PLANAR, FRAMED)
         if h in vocab.PATH_HEADS:
+            # polyline/catmull take ONE list of points; arc/elbow have their own shapes.
+            if h in ("polyline", "catmull"):
+                if len(e.pos) != 1 or not isinstance(e.pos[0], A.ListLit):
+                    self.err("E-ARG",
+                             f"{h} takes a single LIST of points: "
+                             f"`{h} [(x,y,z), (x,y,z), …]` — got "
+                             f"{len(e.pos)} positional arg(s) (separate point args or a "
+                             f"bare vector won't work; wrap them in `[ … ]`)", e)
+                else:
+                    items = e.pos[0].items
+                    if len(items) < 2:
+                        self.err("E-ARG",
+                                 f"{h} needs at least 2 points, got {len(items)} "
+                                 f"(`{h} [(x,y,z), (x,y,z)]`)", e)
+                    for it in items:
+                        st = self.infer(it)
+                        if st.sort not in (VEC, POINT, "Any", EMPTY):
+                            self.err("E-SORT",
+                                     f"{h} points must be (x,y,z) vectors, got "
+                                     f"{st.sort} (`{h} [(x,y,z), …]`)", it)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)
