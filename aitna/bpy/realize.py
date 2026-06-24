@@ -452,6 +452,137 @@ def _solidify(obj, t):
     return obj
 
 
+def _shell(obj, t):
+    """Hollow a closed Solid to a wall of thickness `t` (Solidify gives the closed
+    mesh an inner skin, so the wall reads from any cut/opening)."""
+    if obj is None:
+        return None
+    mod = obj.modifiers.new("shell", "SOLIDIFY")
+    mod.thickness = abs(t)
+    mod.offset = 1.0                 # wall goes INWARD from the original surface
+    mod.use_even_offset = True
+    _apply_mod(obj, mod)
+    return obj
+
+
+def _sdf_offset(obj, d):
+    """Grow (d>0) or shrink (d<0) a Solid by an SDF offset — the B-rep Minkowski
+    `f(x)−d` every backend can do (cf. _sdf_close, which is offset +r then −r)."""
+    if obj is None or abs(d) < 1e-9:
+        return obj
+    diag = obj.dimensions.length or 1.0
+    voxel = max(abs(d) * 0.3, diag / 160.0)
+    band = int(abs(d) / voxel) + 4
+    ng = bpy.data.node_groups.new("aitna_offset", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    nd, lk = ng.nodes, ng.links
+    gin, gout = nd.new("NodeGroupInput"), nd.new("NodeGroupOutput")
+    m2s = nd.new("GeometryNodeMeshToSDFGrid")
+    m2s.inputs["Voxel Size"].default_value = voxel
+    m2s.inputs["Band Width"].default_value = band
+    off = nd.new("GeometryNodeSDFGridOffset"); off.inputs["Distance"].default_value = d
+    g2m = nd.new("GeometryNodeGridToMesh")
+    g2m.inputs["Threshold"].default_value = 0.0
+    g2m.inputs["Adaptivity"].default_value = 0.01
+    lk.new(gin.outputs["Geometry"], m2s.inputs["Mesh"])
+    lk.new(m2s.outputs["SDF Grid"], off.inputs["Grid"])
+    lk.new(off.outputs["Grid"], g2m.inputs["Grid"])
+    lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
+    mod = obj.modifiers.new("offset", "NODES"); mod.node_group = ng
+    try:
+        _apply_mod(obj, mod)
+    finally:
+        bpy.data.node_groups.remove(ng)
+    return obj
+
+
+def _hull(objs):
+    """Convex hull of a bundle of solids (the tightest convex wrapper — cf. weld,
+    which keeps the concavities)."""
+    objs = [o for o in objs if o is not None]
+    if not objs:
+        return None
+    base = _join(objs)
+    bm = bmesh.new()
+    bm.from_mesh(base.data)
+    res = bmesh.ops.convex_hull(bm, input=bm.verts[:], use_existing_faces=False)
+    drop = set(res.get("geom_interior", [])) | set(res.get("geom_unused", []))
+    bmesh.ops.delete(bm, geom=list(drop), context="VERTS")
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(base.data)
+    bm.free()
+    return base
+
+
+def _profile_loops_3d(geo):
+    """The 3-D boundary vertex loops of a profile (its own transform baked) — a
+    Prim/Surface region via its realized face, a Path via its point chain (realize
+    returns None for a bare Path). Used by loft to skin between two profiles."""
+    obj = realize(geo, G.Mat4()) if geo is not None else None
+    if obj is not None and obj.data.polygons:
+        bm = bmesh.new(); bm.from_mesh(obj.data)
+        bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
+        loops = [[bm.verts[i].co.copy() for i in L] for L in _boundary_loops(bm)]
+        bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
+        return loops
+    if obj is not None:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    base, mat = _unwrap_xf(geo) if geo is not None else (None, G.Mat4())
+    if base is not None and type(base).__name__ == "Path":
+        pts = [Vector(mat.xform_point(p)) for p in base.pts]
+        if len(pts) > 2 and (pts[0] - pts[-1]).length < 1e-6:
+            pts = pts[:-1]
+        return [pts]
+    return []
+
+
+def _bm_loft(a_geo, b_geo):
+    """Skin between two profiles: bridge their boundary loops + cap each end. Closed
+    profiles → a Solid; mismatched vert counts are bridged best-effort."""
+    la, lb = _profile_loops_3d(a_geo), _profile_loops_3d(b_geo)
+    if not la or not lb:
+        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
+    bm = bmesh.new()
+    va = [bm.verts.new(p) for p in la[0]]
+    vb = [bm.verts.new(p) for p in lb[0]]
+    if len(va) < 3 or len(vb) < 3:
+        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
+    bm.faces.new(va)
+    bm.faces.new(list(reversed(vb)))
+    edges = [e for e in bm.edges if e.is_boundary]
+    bmesh.ops.bridge_loops(bm, edges=edges)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return bm
+
+
+def _section(obj, point, normal):
+    """The planar cross-section where a plane cuts a Solid → a flat Surface (bisect
+    the solid, fill the cut loop, keep only that face)."""
+    if obj is None:
+        return None
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+    res = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6,
+                                 plane_co=point, plane_no=normal)
+    cut = [e for e in res["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+    if not cut:
+        bm.free(); bpy.data.objects.remove(obj, do_unlink=True); return None
+    fres = bmesh.ops.edgenet_fill(bm, edges=cut)
+    keep = set(fres.get("faces", []))
+    if not keep:
+        keep = set(bmesh.ops.contextual_create(bm, geom=cut).get("faces", []))
+    for f in list(bm.faces):
+        if f not in keep:
+            bm.faces.remove(f)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    if not bm.faces:
+        bm.free(); bpy.data.objects.remove(obj, do_unlink=True); return None
+    bm.to_mesh(obj.data); bm.free()
+    return obj
+
+
 def _math(nd, lk, op, x=None, y=None, clamp=False):
     n = nd.new("ShaderNodeMath"); n.operation = op; n.use_clamp = clamp
     for i, v in ((0, x), (1, y)):
@@ -695,6 +826,23 @@ def realize(g, mat: G.Mat4 = None):
 
     if t == "Path":
         return None  # a bare path is not renderable on its own
+
+    if t == "Shell":
+        return _shell(realize(g.child, mat), g.thickness)
+
+    if t == "Offset":
+        return _sdf_offset(realize(g.child, mat), g.distance)
+
+    if t == "Hull":
+        return _hull([realize(it, mat) for it in g.items])
+
+    if t == "Loft":
+        bm = _bm_loft(g.a, g.b)
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "loft")
+
+    if t == "Section":
+        return _section(realize(g.solid, mat), Vector(g.point), Vector(g.normal))
 
     if t == "Revolve":
         obj = realize(g.profile, mat)

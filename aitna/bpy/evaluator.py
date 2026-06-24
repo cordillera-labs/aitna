@@ -920,7 +920,7 @@ class Env:
                                            pos=newpos, named=call.named))
         # build ops that read as transforms
         bld = getattr(self, "_call_" + h, None)
-        if bld is not None and h in ("extrude", "revolve", "thicken", "shell",
+        if bld is not None and h in ("extrude", "revolve", "thicken", "shell", "offset",
                                      "sweep", "loft", "fill", "weld", "smoothmin"):
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
@@ -1021,6 +1021,14 @@ class Env:
         return G.Bevel(w, subj)
     _xf_round = _xf_bevel
 
+    def _xf_shell(self, subj, call):
+        t = float(self.eval(call.pos[0])) if call.pos else 0.04
+        return G.Shell(subj, t)
+
+    def _xf_offset(self, subj, call):
+        d = float(self.eval(call.pos[0])) if call.pos else 0.0
+        return G.Offset(subj, d)
+
     def _xf_move_named(self, subj, call):  # placeholder
         return subj
 
@@ -1033,9 +1041,15 @@ class Env:
         if h == "revolve":
             angle = float(self.eval(call.pos[0])) if call.pos else TAU
             return G.Revolve(subj, angle)
-        if h in ("thicken", "shell"):
+        if h == "thicken":
             t = float(self.eval(call.pos[0])) if call.pos else 0.04
-            return G.Extrude(subj, t)  # approximate
+            return G.Extrude(subj, t)
+        if h == "shell":
+            t = float(self.eval(call.pos[0])) if call.pos else 0.04
+            return G.Shell(subj, t)
+        if h == "offset":
+            d = float(self.eval(call.pos[0])) if call.pos else 0.0
+            return G.Offset(subj, d)
         if h == "fill":
             return subj
         if h == "weld":
@@ -1043,8 +1057,10 @@ class Env:
         if h == "smoothmin":
             k = float(self.named(call, "k", 0.05) or 0.05)
             return G.Smin(subj, self.eval(call.pos[0]), k)
-        if h in ("sweep", "loft"):
-            return subj  # best-effort: leave profile (unsupported sweep)
+        if h == "loft":                       # subj is the first profile, arg the second
+            return G.Loft(subj, self.eval(call.pos[0]))
+        if h == "sweep":
+            return subj  # best-effort
         return subj
 
     # =================== build ops (call form) ===================
@@ -1062,6 +1078,42 @@ class Env:
         prof = self.eval(n.pos[0])
         t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
         return G.Extrude(prof, t)
+
+    def _call_shell(self, n: A.Call):
+        t = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.04
+        return G.Shell(self.eval(n.pos[0]), t)
+
+    def _call_offset(self, n: A.Call):
+        d = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.0
+        return G.Offset(self.eval(n.pos[0]), d)
+
+    def _call_hull(self, n: A.Call):
+        v = self.eval(n.pos[0])
+        if isinstance(v, G.Group):
+            items = list(v.items)
+        elif isinstance(v, list):
+            items = v
+        else:
+            items = [v]
+        return G.Hull(items)
+
+    def _call_loft(self, n: A.Call):
+        return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
+
+    def _call_section(self, n: A.Call):
+        solid = self.eval(n.pos[0])
+        plane = n.pos[1] if len(n.pos) > 1 else None
+        point, normal = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        if isinstance(plane, A.Call) and plane.head in ("plane", "halfspace"):
+            if "normal" in plane.named:
+                normal = self._v3(self.eval(plane.named["normal"]))
+            if "at" in plane.named:
+                point = self._v3(self.eval(plane.named["at"]))
+        elif plane is not None:
+            pv = self.eval(plane)            # a Frame anchor → pivot + normal
+            if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
+                point, normal = self._v3(pv[1]), self._v3(pv[2])
+        return G.Section(solid, point, normal)
 
     # =================== combinators ===================
     def _frames_linear(self, count, offset):

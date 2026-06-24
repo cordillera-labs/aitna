@@ -177,6 +177,36 @@ class Sweep:
     rail: "Path" = None             # the path to sweep the profile along
 
 
+@dataclass
+class Shell:                         # hollow a Solid to a wall (Solidify)
+    child: "GeoNode" = None
+    thickness: float = 0.04
+
+
+@dataclass
+class Offset:                        # grow/shrink a Solid (B-rep Minkowski / SDF)
+    child: "GeoNode" = None
+    distance: float = 0.0
+
+
+@dataclass
+class Hull:                          # convex hull of a bundle of solids/points
+    items: List["GeoNode"] = field(default_factory=list)
+
+
+@dataclass
+class Loft:                          # bridge two profiles into a skinned solid/surface
+    a: "GeoNode" = None
+    b: "GeoNode" = None
+
+
+@dataclass
+class Section:                       # the planar cross-section where a plane cuts a solid
+    solid: "GeoNode" = None
+    point: Vec = (0.0, 0.0, 0.0)
+    normal: Vec = (0.0, 0.0, 1.0)
+
+
 # A frame pose: position + a Mat4 orientation (for place/ring/radial).
 @dataclass
 class Frame:

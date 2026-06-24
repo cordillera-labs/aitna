@@ -815,6 +815,52 @@ def test_annulus_subsumed_by_csg():
         FAIL.append(f"annulus subsumed by csg: raised {type(exc).__name__}: {exc}")
 
 
+def test_realizer_ops():
+    # The five ops the broadened fuzzer found had no realizer (checker-accepted, dropped
+    # at build): shell / offset / hull / loft / section. Each must now BUILD non-empty
+    # geometry with the right character.
+    from aitna.parser import parse as _parse
+
+    def build1(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse("t = shape { part p = " + src + " }"), {})
+        return objs[0] if objs else None
+
+    cases = {
+        # shell hollows a closed solid → an inner skin, so MORE faces than the solid
+        "shell":   ("(cube 0.6) |> shell 0.06", lambda o: len(o.data.polygons) > 6),
+        # offset grows a solid → still a closed solid with volume
+        "offset":  ("(cube 0.5) |> offset 0.06", lambda o: len(o.data.vertices) > 8),
+        "offsetn": ("(box (-0.3,-0.3,-0.3) (0.3,0.3,0.3)) |> offset -0.05",
+                    lambda o: len(o.data.vertices) > 8),
+        # hull of two separated spheres → one convex blob spanning both
+        "hull":    ("hull (group [sphere 0.3, (sphere 0.2) |> move (0.7,0,0)])",
+                    lambda o: o.dimensions.x > 0.9),
+        # loft two rings at different Z → a skinned solid taller than either profile
+        "loft":    ("loft (circle 0.35) ((circle 0.18) |> move (0,0,0.6))",
+                    lambda o: len(o.data.polygons) > 4 and o.dimensions.z > 0.4),
+        # section of a sphere by z=0 → a flat (z≈const) disc surface
+        "section": ("section (sphere 0.5) (plane normal:(0,0,1))",
+                    lambda o: len(o.data.polygons) >= 1
+                    and (max(v.co.z for v in o.data.vertices)
+                         - min(v.co.z for v in o.data.vertices)) < 1e-3),
+    }
+    fails = []
+    for nm, (src, ok) in cases.items():
+        try:
+            o = build1(src)
+            if o is None or len(o.data.vertices) == 0:
+                fails.append(f"{nm}=EMPTY")
+            elif not ok(o):
+                fails.append(f"{nm}=badshape({len(o.data.vertices)}v/{len(o.data.polygons)}f)")
+        except Exception as exc:
+            fails.append(f"{nm}=raised {type(exc).__name__}")
+    if fails:
+        FAIL.append("realizer ops: " + ", ".join(fails))
+    else:
+        PASS.append("realizer ops: shell/offset/hull/loft/section all build")
+
+
 def test_materials_finish():
     # End-to-end appearance: `finish <part> with:<material>` binds a backend material
     # onto each part by name (geometry IR untouched). Assert each part carries its own
@@ -904,6 +950,7 @@ def main():
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_annulus_subsumed_by_csg()
+    test_realizer_ops()
     test_materials_finish()
     test_coupled_composition()
     test_instanced_rig_animates()
