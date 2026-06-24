@@ -404,15 +404,30 @@ asset = shape {
 
 - **`finish <region> with:<material> [uv:…]`** is a STATEMENT (own line, like
   `attach`/`joint`), never an attribute on the `part`. The region is a part name,
-  a `.front`/`.back` side, a `surface` binding, or a parenthesised selector
-  (`planar on …`, `faces …`). A more-specific finish overrides a whole-part one.
+  a `.front`/`.back` side, a `surface` binding (`surface deck = planar on body …`
+  then `finish deck with:…`), or a parenthesised selector (`planar on …`, `faces …`).
+- **Precedence is by SPECIFICITY, not statement order**: `all` (base coat) <
+  whole-part < side/region. A more-specific finish wins on its area — so
+  `finish all with:base` then `finish hull with:steel` then `finish hull.front
+  with:decal` layer cleanly regardless of order.
+- **`finish all with:<m>`** sets a shape-wide base coat — the natural way to get a
+  coherent palette without finishing every part. Unfinished parts otherwise get a
+  neutral default material (a `finish` is never required).
+- **A bare Texture is allowed** as `with:` — `finish panel with:grid` is sugar for a
+  plain material carrying that texture as `base_color`.
+- **`uv:`** (image/texture projection) is `box` (the default), `triplanar`, or
+  `generated`; omitting it = `box`. `emission` IS a colour channel, so it can take a
+  Texture (an emissive screen map). 
 - **Presets live in a lib** (like eases): `import "lib/materials" as mat` →
   `finish hull with:mat.brushed_steel` (brushed_steel/chrome/brass/glass/neon_cyan/…).
 - Mistakes the checker catches: `finish` a Path/Point (`E-SORT` — only Solid/Surface
-  regions take a material), `with:` something that isn't a Material (`E-SORT`), an
-  unknown channel like `shininess` (`E-ARG`), a colour given a scalar (`E-SORT`), a
-  `texture` with no `image:`/`pattern:` source (`E-ARG`), a bad `uv:` mode (`E-DELIM`);
-  a unit channel (metallic/roughness/…) or rgb outside 0..1 is `W-RANGE`.
+  regions take a material), `with:` something that's neither Material nor Texture
+  (`E-SORT`), an unknown channel like `shininess` (`E-ARG`), a colour given a scalar
+  (`E-SORT`), a `texture` with no `image:`/`pattern:` source (`E-ARG`), a bad `uv:`
+  mode (`E-DELIM`); a unit channel (metallic/roughness/…) or rgb outside 0..1 is
+  `W-RANGE`.
+- v1 backend renders **whole-part** colours; precise per-side/per-region face shading
+  is in progress (the finish is type-checked and recorded either way).
 
 ### Animation, end to end (two ways — they don't mix in one channel)
 

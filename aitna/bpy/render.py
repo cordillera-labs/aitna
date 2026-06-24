@@ -208,6 +208,14 @@ def apply_finishes(objs, finishes, bdir=None):
 
     part_finished = {f.target[1] for f in finishes if f.target[0] == "part"}
     for f in sorted(finishes, key=lambda x: x.specificity):
+        if f.target[0] == "all":            # shape-wide base coat (lowest specificity)
+            mat = build_finish_material(f.material, bdir)
+            for ob in objs:
+                ob.data.materials.clear()
+                ob.data.materials.append(mat)
+                for p in ob.data.polygons:
+                    p.material_index = 0
+            continue
         owner = f.target[1]
         objs_for = owned(owner)
         if not objs_for:

@@ -2250,16 +2250,21 @@ class Checker:
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
         Material onto a part/region by name (§ materials). Geometry IR is untouched —
-        this is the rig-style by-name application that keeps geometry defs compact."""
-        tt = self.infer(st.target)
-        if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
-            self.err("E-SORT", f"finish target must be a part or surface region "
-                     f"(Solid/Surface), got {tt.sort} — you can't finish a "
-                     f"{tt.sort.lower()}", st.target)
+        this is the rig-style by-name application that keeps geometry defs compact.
+        `finish all with:<m>` sets a shape-wide base coat (lowest specificity)."""
+        if not (isinstance(st.target, A.Name) and st.target.id == "all"):
+            tt = self.infer(st.target)
+            if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
+                self.err("E-SORT", f"finish target must be a part or surface region "
+                         f"(Solid/Surface), got {tt.sort} — you can't finish a "
+                         f"{tt.sort.lower()}", st.target)
+        # `with:` takes a Material, or a Texture (sugar: a bare texture finishes as a
+        # plain material with that texture as base_color — what authors reach for).
         mt = self.infer(st.material)
-        if mt.sort not in (MATERIAL, "Any"):
-            self.err("E-SORT", f"finish `with:` must be a Material (from `material …` "
-                     f"or an imported preset), got {mt.sort}", st.material)
+        if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+            self.err("E-SORT", f"finish `with:` must be a Material or Texture (from "
+                     f"`material …` / `texture …` or an imported preset), got {mt.sort}",
+                     st.material)
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)

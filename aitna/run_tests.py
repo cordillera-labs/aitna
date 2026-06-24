@@ -529,6 +529,21 @@ machining = shape {
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
+POS["materials_sugar_and_default"] = """
+asset = shape {
+  part body = cube 1
+  part lamp = sphere 0.3 |> move (0,0,0.9)
+  surface top = planar on body normal:(0,0,1)
+  let base: Material = material base_color:(0.3,0.3,0.32) roughness:0.6
+  let glow: Material = material base_color:(1,0.5,0.1) emission:(1,0.5,0.1) emission_strength:5
+  let grid: Texture  = texture pattern:checker scale:8
+  finish all with:base            -- shape-wide base coat
+  finish lamp with:glow           -- whole-part override
+  finish body with:grid           -- a bare Texture finishes as sugar (base_color)
+  finish top with:base            -- finish a `surface` binding by name
+}
+"""
+
 NEG["E-SORT finish a path"] = ("E-SORT", """
 asset = shape {
   let edge: Path = circle 0.5

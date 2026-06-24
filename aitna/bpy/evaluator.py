@@ -1646,39 +1646,49 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
     return out
 
 
-def _finish_target(node) -> tuple:
+def _first_name(node):
+    """The first identifier referenced anywhere in an AST node (the part a selector
+    or surface binding ultimately reads faces of)."""
+    found = None
+    def walk(n):
+        nonlocal found
+        if found is not None:
+            return
+        if isinstance(n, A.Name):
+            found = n.id; return
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                walk(v)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    if isinstance(x, A.Node):
+                        walk(x)
+            elif isinstance(v, dict):
+                for x in v.values():
+                    if isinstance(x, A.Node):
+                        walk(x)
+    walk(node)
+    return found
+
+
+def _finish_target(node, parts: set, surfaces: dict) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor:
-      Name                      → ("part", name)
+      all                       → ("all", None)               shape-wide base coat
+      <part name>               → ("part", name)
+      <surface binding name>    → ("region", owning_part, name)  a `surface X = …` handle
       part.front / part.back    → ("side", part, "front"|"back")
-      selector (planar/faces/…) → ("region", owning_part, repr)   (best-effort: the
-                                   first part-like Name in the selector owns it)"""
+      selector (planar/faces/…) → ("region", owning_part, repr)  (the first Name owns it)"""
     if isinstance(node, A.Name):
+        if node.id == "all":
+            return ("all", None)
+        if node.id in surfaces:               # a `surface X = planar on P …` handle
+            return ("region", surfaces[node.id], node.id)
         return ("part", node.id)
     if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name) \
             and node.name in ("front", "back"):
         return ("side", node.base.id, node.name)
-    # a selector: harvest the first Name (the part it selects faces of)
-    owner = None
-    def first_name(n):
-        nonlocal owner
-        if owner is not None:
-            return
-        if isinstance(n, A.Name):
-            owner = n.id; return
-        for f in getattr(n, "__dataclass_fields__", {}):
-            v = getattr(n, f)
-            if isinstance(v, A.Node):
-                first_name(v)
-            elif isinstance(v, (list, tuple)):
-                for x in v:
-                    if isinstance(x, A.Node):
-                        first_name(x)
-            elif isinstance(v, dict):
-                for x in v.values():
-                    if isinstance(x, A.Node):
-                        first_name(x)
-    first_name(node)
-    return ("region", owner, getattr(node, "head", "selector"))
+    return ("region", _first_name(node), getattr(node, "head", "selector"))
 
 
 def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
@@ -1690,7 +1700,10 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     Material values resolve in this shape's scope, so imported presets work."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
-    SPEC = {"part": 0, "side": 1, "region": 2}
+    SPEC = {"all": -1, "part": 0, "side": 1, "region": 2}
+    parts = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
+    surfaces = {s.name: _first_name(s.expr)
+                for s in sd.body if isinstance(s, A.SurfaceStmt)}
     out: List[G.Finish] = []
     for st in sd.body:
         if not isinstance(st, A.FinishStmt):
@@ -1699,9 +1712,12 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             mat = env.eval(st.material)
         except EvalError:
             continue
+        # sugar: a bare Texture finishes as a plain material with it as base_color.
+        if isinstance(mat, G.TextureDef):
+            mat = G.MaterialDef(base_color=mat)
         if not isinstance(mat, G.MaterialDef):
             continue
-        tgt = _finish_target(st.target)
+        tgt = _finish_target(st.target, parts, surfaces)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0)))
     return out
