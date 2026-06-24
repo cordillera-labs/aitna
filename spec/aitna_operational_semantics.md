@@ -194,6 +194,12 @@ surf.{seam_start,seam_end,rim_0,rim_1}          (revolve):   "      "
 
 — derived anchor (parameter-robust point/frame from a solid):
 s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguating point)
+  Realized at eval by MEASURING the Geo IR: `@ center` = bbox centroid, `@ axis` =
+  the generating axis (local +Z of a cyl/cone/prism/disc) pushed through the
+  transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
+  `rotor @ axis` keeps hinging through the rotor after the optimizer resizes/moves it,
+  where a literal pivot would drift off. (Booleans: union/smin = both operands' bounds,
+  diff = the minuend; revolve/sweep are not yet measured → centroid falls back to origin.)
 
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)

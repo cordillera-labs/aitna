@@ -257,7 +257,17 @@ class Env:
         return self.apply_transform(subj, n.right)
 
     def _ev_At(self, n: A.At):
-        # `geo @ coord` — evaluation/sampling; not render-relevant, pass through.
+        # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
+        # (pivot/axis that TRACKS build params — see _geo_centroid/_geo_axis).
+        if isinstance(n.coord, A.Name) and n.coord.id in (
+                "center", "centre", "centroid", "axis"):
+            base = self.eval(n.base)
+            if n.coord.id == "axis":
+                ax = self._geo_axis(base)
+                if ax is not None:
+                    return self._make_frame(ax[0], ax[1])
+            return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
+        # other `@ coord` (path sampling, sub-ranges) — pass the base through.
         return self.eval(n.base)
 
     def _ev_Closure(self, n: A.Closure):
@@ -361,6 +371,10 @@ class Env:
     # -- scalars/vectors -------------------------------------------------
     def _v3(self, val, fill=0.0) -> G.Vec:
         if isinstance(val, tuple):
+            # a Frame / axis anchor used where a POINT is wanted → its origin/pivot
+            # (`move (part @ center)`, `center:(other @ center)`).
+            if val and val[0] in ("frame", "axis"):
+                return self._v3(val[1], fill)
             t = list(val) + [fill] * (3 - len(val))
             return (float(t[0]), float(t[1]), float(t[2]))
         return (float(val), float(val), float(val))
@@ -506,6 +520,129 @@ class Env:
         right = self._norm3(self._cross3(ref, n))
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
+
+    # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
+    # (analytic, no bmesh — a pivot read from the geometry co-varies when the
+    # optimizer moves a build param, instead of drifting off a literal coordinate.)
+    _AXIS_PRIMS = {"cyl", "cone", "prism", "disc", "annulus", "sector", "ngon"}
+
+    @staticmethod
+    def _pts_aabb(pts):
+        xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+        zs = [p[2] if len(p) > 2 else 0.0 for p in pts]
+        return ((min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
+
+    @staticmethod
+    def _aabb_union(a, b):
+        if a is None: return b
+        if b is None: return a
+        return ((min(a[0][0], b[0][0]), min(a[0][1], b[0][1]), min(a[0][2], b[0][2])),
+                (max(a[1][0], b[1][0]), max(a[1][1], b[1][1]), max(a[1][2], b[1][2])))
+
+    def _aabb_xform(self, mat, bb):
+        if bb is None: return None
+        (x0, y0, z0), (x1, y1, z1) = bb
+        corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+        return self._pts_aabb([mat.xform_point(c) for c in corners])
+
+    def _prim_aabb(self, p: G.Prim):
+        k, q = p.kind, p.params
+        if k == "box":
+            return (q["min"], q["max"])
+        if k in ("cyl", "prism"):
+            r, h = q.get("r", 0.5), q.get("h", 1.0)
+            return ((-r, -r, -h / 2), (r, r, h / 2))
+        if k == "cone":
+            r = max(q.get("r0", 0.5), q.get("r1", 0.0)); h = q.get("h", 1.0)
+            return ((-r, -r, -h / 2), (r, r, h / 2))
+        if k == "sphere":
+            r = q.get("r", 0.5); return ((-r, -r, -r), (r, r, r))
+        if k in ("disc", "ngon"):
+            r = q.get("r", 0.5); return ((-r, -r, 0.0), (r, r, 0.0))
+        if k == "annulus":
+            r = q.get("outer", 0.5); return ((-r, -r, 0.0), (r, r, 0.0))
+        if k == "sector":
+            r = q.get("r", 0.5); return ((-r, -r, 0.0), (r, r, 0.0))
+        if k == "quad":
+            w, h = q.get("w", 1.0), q.get("h", 1.0)
+            return ((-w / 2, -h / 2, 0.0), (w / 2, h / 2, 0.0))
+        if k == "polygon" and q.get("pts"):
+            return self._pts_aabb(q["pts"])
+        return None
+
+    def _geo_aabb(self, geo):
+        """Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
+        union = both, diff = the minuend, intersect/smin = both (over-approx)."""
+        if isinstance(geo, G.Prim):
+            return self._prim_aabb(geo)
+        if isinstance(geo, G.Xf):
+            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+        if isinstance(geo, G.Bevel):
+            return self._geo_aabb(geo.child)
+        if isinstance(geo, (G.Group, G.Weld)):
+            bb = None
+            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
+            return bb
+        if isinstance(geo, G.Op):
+            if geo.op == "diff":
+                return self._geo_aabb(geo.a)
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+        if isinstance(geo, G.Smin):
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+        if isinstance(geo, G.Extrude):
+            pb = self._geo_aabb(geo.profile)
+            if pb is None: return None
+            (x0, y0, _), (x1, y1, _) = pb
+            h = geo.height
+            return ((x0, y0, min(0.0, h)), (x1, y1, max(0.0, h)))
+        if isinstance(geo, G.Path):
+            return self._pts_aabb(geo.pts) if geo.pts else None
+        if isinstance(geo, G.FrameSet):
+            return self._pts_aabb([f.pos for f in geo.frames]) if geo.frames else None
+        if isinstance(geo, list):
+            bb = None
+            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it))
+            return bb
+        return None
+
+    def _geo_centroid(self, geo):
+        bb = self._geo_aabb(geo)
+        if bb is None:
+            return (0.0, 0.0, 0.0)
+        (x0, y0, z0), (x1, y1, z1) = bb
+        return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+
+    def _geo_axis(self, geo):
+        """(origin, direction) of a geo's generating axis (local +Z of a cyl/cone/
+        prism/disc/…), pushed through the transform stack; None if none found."""
+        if isinstance(geo, G.Prim):
+            if geo.kind in self._AXIS_PRIMS:
+                return ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+            return None
+        if isinstance(geo, G.Xf):
+            ax = self._geo_axis(geo.child)
+            if ax is None:
+                return None
+            o = geo.mat.xform_point(ax[0])
+            z = geo.mat.xform_point((0.0, 0.0, 0.0))
+            t = geo.mat.xform_point(ax[1])
+            return (o, (t[0] - z[0], t[1] - z[1], t[2] - z[2]))
+        if isinstance(geo, G.Bevel):
+            return self._geo_axis(geo.child)
+        if isinstance(geo, (G.Group, G.Weld)):
+            for it in geo.items:
+                ax = self._geo_axis(it)
+                if ax is not None:
+                    return ax
+            return None
+        if isinstance(geo, (G.Op, G.Smin)):
+            return self._geo_axis(geo.a) or self._geo_axis(geo.b)
+        if isinstance(geo, list):
+            for it in geo:
+                ax = self._geo_axis(it)
+                if ax is not None:
+                    return ax
+        return None
 
     def _call_frame(self, n: A.Call):
         o = (self._v3(self.eval(n.named["origin"])) if "origin" in n.named

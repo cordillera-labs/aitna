@@ -597,6 +597,42 @@ def test_frame_joint():
        f'{js["swing"]["axis"]} ⟂ {js["lift"]["axis"]}')
 
 
+def test_derived_anchor():
+    # `solid @ axis` / `@ center` MEASURE the geometry → a pivot/axis that TRACKS
+    # build params (the optimizer can move a param and the rig follows, instead of
+    # drifting off a literal coordinate). This is the prereq for forging rigs.
+    src = """t = shape {
+      param lift: distance in 0.0..1.5 = 0.5
+      part rotor = cyl 0.3 0.2 |> rotx 1.5708 |> move (0,0,lift)
+      joint hub = hinge of rotor to:(rotor @ axis) -> a: angle in 0.0..6.28 = 0
+    }"""
+    sd = _shape(src)
+    j_lo = E.eval_joints(sd, {"lift": 0.5})[0]
+    j_hi = E.eval_joints(sd, {"lift": 1.2})[0]
+    ok("derived @axis: pivot tracks the param (0.5)", _close(j_lo["pivot"], (0, 0, 0.5)),
+       str(j_lo["pivot"]))
+    ok("derived @axis: pivot tracks the param (1.2)", _close(j_hi["pivot"], (0, 0, 1.2)),
+       str(j_hi["pivot"]))
+    ok("derived @axis: axis follows the rotx (cyl +Z → −Y)",
+       _close(j_lo["axis"], (0, -1, 0), eps=1e-4), str(j_lo["axis"]))
+
+    # `@ center` = the geometry's bbox centroid (a box from (0,0,0) to (2,1,4)).
+    src2 = """t = shape {
+      part slab = box (0,0,0) (2,1,4)
+      part probe = sphere 0.1 |> move (slab @ center)
+      anchor c = slab @ center
+      joint piv = hinge of slab to:c -> a: angle in 0.0..1.0 = 0
+    }"""
+    sd2 = _shape(src2)
+    jc = E.eval_joints(sd2, {})[0]
+    ok("derived @center: pivot is the bbox centroid", _close(jc["pivot"], (1, 0.5, 2)),
+       str(jc["pivot"]))
+    # regression: `move (slab @ center)` used to crash (At returned an Xf, not a point)
+    parts = E.eval_shape(sd2, {})
+    ok("derived @center: usable as a move target (no Xf crash)",
+       any(name == "probe" for name, _ in parts), str([n for n, _ in parts]))
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -632,6 +668,7 @@ def main():
     test_rig_interface()
     test_spin_sugar()
     test_frame_joint()
+    test_derived_anchor()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:

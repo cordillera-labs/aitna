@@ -268,6 +268,9 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
 anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
         joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
+        rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism axis,
+          bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal — prefer
+          these for forged/optimized assets (`hinge of rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
         2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
           let hip: Frame = pivot (0,0,0) about:(1,0,0)
           joint swing = hinge of thigh           to:hip.normal -> a: angle in -.6..6 = 0
