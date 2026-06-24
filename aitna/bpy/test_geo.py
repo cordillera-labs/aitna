@@ -593,6 +593,32 @@ def test_chain_circulates():
         FAIL.append(f"travel chain circulates: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_arbitrary_profile():
+    # `sweep` lofts ANY planar profile (was square-only): a disc → a round tube, a
+    # polygon → that polygon's section, an annulus → a hollow pipe (the hole rides
+    # through). The profile's vert count drives the section, so a disc tube has many
+    # more cross-section verts than a quad bar, and an annulus has TWO boundary loops.
+    from aitna.parser import parse as _parse
+    RAIL = "polyline [(0,0,0),(0.5,0,0),(1,0,0.3)]"
+    try:
+        def sweep_counts(prof):
+            Rnd.clear_scene()
+            o = Rnd.build(_parse(f"t = shape {{ part h = sweep ({prof}) along ({RAIL}) }}"), {})[0][0]
+            return len(o.data.vertices), len(o.data.polygons)   # read NOW (next clear frees it)
+        quad_v, _ = sweep_counts("quad 0.1 0.1")
+        disc_v, disc_f = sweep_counts("disc 0.1")
+        _, ann_f = sweep_counts("annulus 0.05 0.1")
+        round_ok = disc_v > quad_v * 3                  # round section, not a square
+        hollow_ok = ann_f > disc_f                      # annulus pipe is hollow (2 walls)
+        if round_ok and hollow_ok:
+            PASS.append("sweep: arbitrary profile (round disc tube; hollow annulus pipe)")
+        else:
+            FAIL.append(f"sweep profile: round={round_ok} ({disc_v}v vs {quad_v}v) "
+                        f"hollow={hollow_ok} ({ann_f}f vs {disc_f}f)")
+    except Exception as exc:
+        FAIL.append(f"sweep arbitrary profile: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -635,6 +661,7 @@ def main():
     test_chain_tentacle_curls()
     test_travel_follows_curve()
     test_chain_circulates()
+    test_sweep_arbitrary_profile()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

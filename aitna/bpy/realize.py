@@ -128,20 +128,15 @@ def _bm_sector(r, a0, a1, seg=_CYL_SEG):
     return bm
 
 
-def _bm_sweep(prof: G.Prim, rail_pts):
-    """Loft a rectangular cross-section along a polyline rail (a swept bar)."""
-    if prof is not None and getattr(prof, "kind", None) == "quad":
-        w, h = prof.params["w"], prof.params["h"]
-    else:
-        w = h = 0.05
-    pts = [Vector(p) for p in rail_pts]
-    if len(pts) < 2:
-        return _bm_box((-w / 2, -h / 2, 0), (w / 2, h / 2, 0.01))
-    bm = bmesh.new()
-    rings = []
+def _section_frames(pts):
+    """Per-rail-point frames `(origin, u, v)` for the swept cross-section: tangent
+    via central difference, with a world-up reference for the section's u/v axes.
+    NAIVE (not parallel-transport): a rail that turns past ~63° off horizontal flips
+    the reference (z→x) → a section twist. Known limitation, separate from which
+    PROFILE is swept (see _bm_sweep); a future parallel-transport pass fixes it."""
     n = len(pts)
+    out = []
     for i, P in enumerate(pts):
-        # tangent (central difference)
         if i == 0:
             t = pts[1] - pts[0]
         elif i == n - 1:
@@ -150,20 +145,76 @@ def _bm_sweep(prof: G.Prim, rail_pts):
             t = pts[i + 1] - pts[i - 1]
         t = t.normalized() if t.length > 1e-9 else Vector((0, 0, 1))
         ref = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
-        u = ref.cross(t).normalized()       # chord axis
-        v = t.cross(u).normalized()          # thickness axis
-        ring = []
-        for cu, cv in ((-w / 2, -h / 2), (w / 2, -h / 2),
-                       (w / 2, h / 2), (-w / 2, h / 2)):
-            ring.append(bm.verts.new(P + u * cu + v * cv))
-        rings.append(ring)
-    for i in range(n - 1):
+        u = ref.cross(t).normalized()        # section chord axis (= profile +X)
+        v = t.cross(u).normalized()          # section up axis     (= profile +Y)
+        out.append((P, u, v))
+    return out
+
+
+def _boundary_loops(bm):
+    """Ordered vertex-index loops of the mesh boundary (edges on exactly one face).
+    Handles MULTIPLE loops — e.g. an annulus' outer + inner rims — each a cycle."""
+    from collections import defaultdict
+    bedges = [e for e in bm.edges if len(e.link_faces) == 1]
+    adj = defaultdict(list)
+    for e in bedges:
+        adj[e.verts[0].index].append(e)
+        adj[e.verts[1].index].append(e)
+    seen, loops = set(), []
+    for e0 in bedges:
+        if e0.index in seen:
+            continue
+        loop, e, v = [], e0, e0.verts[0]
+        while e is not None and e.index not in seen:
+            seen.add(e.index)
+            loop.append(v.index)
+            v = e.other_vert(v)
+            e = next((x for x in adj[v.index]
+                      if x.index not in seen and x is not e), None)
+        loops.append(loop)
+    return loops
+
+
+def _bm_sweep(prof_geo, rail_pts):
+    """Sweep an ARBITRARY planar profile along a polyline rail. The profile is
+    realized to its flat 2-D mesh, so ANY expressible section sweeps — disc, quad,
+    ngon, polygon, annulus (a hole!), sector, even planar CSG — not just a square.
+    Its boundary loop(s) are lofted along the rail and its own faces cap the ends
+    (holes/concavity handled by the profile's tessellation, not re-derived here)."""
+    pts = [Vector(p) for p in rail_pts]
+    if len(pts) < 2:
+        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
+    prof = realize(prof_geo, G.Mat4()) if prof_geo is not None else None
+    if prof is not None and prof.data.polygons:
+        me = prof.data
+        verts2d = [(v.co.x, v.co.y) for v in me.vertices]
+        faces = [tuple(p.vertices) for p in me.polygons]
+        pbm = bmesh.new()
+        pbm.from_mesh(me)
+        pbm.edges.ensure_lookup_table()
+        loops = _boundary_loops(pbm)
+        pbm.free()
+    else:
+        # profile can't be realized to a planar face → a small square section, so a
+        # sweep still builds rather than crashing the part.
+        verts2d = [(-0.025, -0.025), (0.025, -0.025), (0.025, 0.025), (-0.025, 0.025)]
+        loops, faces = [[0, 1, 2, 3]], [(0, 1, 2, 3)]
+    if prof is not None:
+        bpy.data.objects.remove(prof, do_unlink=True)
+
+    bm = bmesh.new()
+    rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
+             for (P, u, v) in _section_frames(pts)]
+    for i in range(len(rings) - 1):          # side walls: bridge each loop
         a, b = rings[i], rings[i + 1]
-        for k in range(4):
-            nk = (k + 1) % 4
-            bm.faces.new([a[k], a[nk], b[nk], b[k]])
-    bm.faces.new(rings[0][::-1])             # cap start
-    bm.faces.new(rings[-1])                  # cap end
+        for loop in loops:
+            L = len(loop)
+            for k in range(L):
+                p, q = loop[k], loop[(k + 1) % L]
+                bm.faces.new([a[p], a[q], b[q], b[p]])
+    for f in faces:                          # caps: the profile's own faces
+        bm.faces.new([rings[0][vid] for vid in reversed(f)])
+        bm.faces.new([rings[-1][vid] for vid in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
