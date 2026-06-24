@@ -119,7 +119,9 @@ loft      loft profA profB                     two profiles (head form, position
             Move the second to span a height: `loft (circle 0.4) (circle 0.2 |> move (0,0,1))`. NB `circle`/`rect` are
             PATHS, `disc`/`ngon` are SURFACES — annotate the let to match (`let ring: Path = circle r`, not `: Surface`).
 sweep     sweep (circle 0.05) along railPath   ANY planar profile (disc/quad/ngon/polygon/annulus/sector/CSG)
-            lofted along the rail → Solid; an annulus sweeps a HOLLOW pipe (the hole rides through). Open Path→Surface (ribbon)
+            lofted along the rail → Solid; an annulus sweeps a HOLLOW pipe (the hole rides through). An OPEN profile
+            → an open ruled SURFACE (ribbon): a `segment a b` or an open `polyline`/`catmull` swept along a bent rail
+            (e.g. `sweep (segment (-0.5,0,0) (0.5,0,0)) along (catmull […])`) → a curved fin/shroud you can then `offset`.
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
 offset    gear2d |> offset -0.02               Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)

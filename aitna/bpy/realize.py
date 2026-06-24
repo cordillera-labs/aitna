@@ -224,6 +224,13 @@ def _profile_section(prof_geo):
     Anything else (no face, no path) → a small square section so the part still builds.
     """
     base, mat = _unwrap_xf(prof_geo) if prof_geo is not None else (None, G.Mat4())
+    # a `segment a b` value is an OPEN 2-point path — sweeping it gives a one-sided
+    # ruled ribbon, same as `polyline [a, b]` (without this it realizes as a closed
+    # 2-vert loop → a double-sided strip that then slabs under `offset`).
+    if isinstance(base, tuple) and len(base) == 3 and base[0] == "segment":
+        a, b = base[1], base[2]
+        pa, pb = mat.xform_point(a), mat.xform_point(b)
+        return [(pa[0], pa[1]), (pb[0], pb[1])], [([0, 1], False)], []
     if base is not None and type(base).__name__ == "Path":
         pts = [mat.xform_point(p) for p in base.pts]
         closed = len(pts) > 2 and (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6

@@ -947,10 +947,23 @@ def test_surface_offset():
     except Exception as exc:
         fails.append(f"ribbon-parallel raised {type(exc).__name__}: {exc}")
 
+    # 3) a `segment` profile must sweep to an OPEN ribbon (like polyline [a,b]) — not a
+    #    closed 2-vert strip that slabs under offset (the checker accepts it, so realize
+    #    must agree). Guard the drift fix.
+    try:
+        rail = "along (catmull [(0,0,0),(0,0.3,0.5),(0,0,1.0)])"
+        sb, sf, _, _ = stats(build1("sweep (segment (-0.4,0,0) (0.4,0,0)) " + rail))
+        ob, of, _, _ = stats(build1("(sweep (segment (-0.4,0,0) (0.4,0,0)) " + rail
+                                    + ") |> offset 0.1"))
+        if not (sb > 0 and ob > 0 and abs(of - sf) <= max(2, sf * 0.2)):
+            fails.append(f"segment-ribbon: open={sb>0} offset-open={ob>0} f {sf}->{of}")
+    except Exception as exc:
+        fails.append(f"segment-ribbon raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("surface offset: " + "; ".join(fails))
     else:
-        PASS.append("surface offset: flat→contour grow, curved ribbon→parallel shift (both stay open sheets)")
+        PASS.append("surface offset: flat→contour grow, curved/segment ribbon→parallel shift (stay open sheets)")
 
 
 def test_precise_face_finish():
