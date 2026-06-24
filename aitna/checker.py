@@ -215,7 +215,7 @@ NAMED_VALUES = [
 POSITIONAL_OK = {
     "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
     "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
-    "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment",
+    "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
     "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
 }
 # field-access boundary-edge roles on constructed open Surfaces (sweep/loft/revolve);
@@ -1626,6 +1626,10 @@ class Checker:
                 return T(SURFACE, ONESIDED)
             if nm in ("track", "rail", "axis", "seam", "edge", "spine"):
                 return T(PATH, FRAMED)
+            # a frame-basis axis selector — `f.normal`/`f.up`/`f.right` picks one
+            # of the frame's three axes as a 1-D directed line (a joint anchor).
+            if nm in ("normal", "up", "right"):
+                return T(PATH, FRAMED)
             if nm in ("rim",):
                 return T(PATH, CLOSED)
             return T(FRAME)
@@ -1646,10 +1650,13 @@ class Checker:
             elif on_name == st.name:
                 self.err("E-NAME", f"joint '{st.name}' cannot ride itself", st)
         atype = self.anchor_type(st.to)
-        adim = DIM.get(atype.sort) if atype and atype.sort != "Any" else None
-        if adim is not None and adim != 1:
+        # A joint anchors on a 1-D axis (`axis(segment …)`, a `.rail`) OR a Frame
+        # (`frame`/`pivot`/`@axis`/`.up`): the Frame supplies pivot=origin and
+        # axis=normal, so its basis serves both attach and joint (§10).
+        if atype is not None and atype.sort not in ("Any", PATH, FRAME):
             self.err("E-DOF",
-                     f"joint '{st.name}': {st.jkind} needs a 1-D (Path) anchor, "
+                     f"joint '{st.name}': {st.jkind} needs a Path axis "
+                     f"(`axis(segment …)`) or a Frame anchor (`frame`/`pivot`/`@axis`), "
                      f"target is {atype.sort} (§10)", st)
         has_param = st.dof_name and st.dof_domain is not None
         has_derived = st.dof_name and st.dof_expr is not None
@@ -2123,7 +2130,10 @@ class Checker:
         if h == "point":
             for p in e.pos: self.infer(p)
             return T(FRAME)
-        if h == "frame":
+        if h in ("frame", "pivot"):
+            # `frame origin:(p) normal:(v)` / `pivot (p) about:(v)` (sugar) → a Frame
+            # anchor (point + basis): seats an attach OR pivots a joint (§10).
+            for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(FRAME)
         if h == "segment":

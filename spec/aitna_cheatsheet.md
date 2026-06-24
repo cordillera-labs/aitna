@@ -222,6 +222,8 @@ group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into 
 ```
 attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
   Frame   attach panel to:wall.mount                              0 DOF — rigid
+          hinge of barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
+                                                                  pivot=frame.origin, axis=frame.normal
   Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
           slide of car  to:rail       -> s:     ratio in 0..1   = 0
           slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
@@ -263,6 +265,13 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
         joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)
+anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
+        pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
+        joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
+        2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
+          let hip: Frame = pivot (0,0,0) about:(1,0,0)
+          joint swing = hinge of thigh           to:hip.normal -> a: angle in -.6..6 = 0
+          joint lift  = hinge of thigh on swing  to:hip.up     -> b: angle in 0..8   = .2
 chains  `on <joint>` nests one joint INSIDE another's motion (the child rides the parent), so a
         kinematic chain composes — sliding/spinning the parent carries the whole subtree:
           joint rail     = slide of carriage to:track                -> shift: length in 0..1.4 = 0

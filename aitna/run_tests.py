@@ -63,6 +63,32 @@ robot_arm = shape {
 }
 """
 
+POS["frame_joint"] = """
+turret = shape {
+  part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
+  anchor mount = frame origin:(0,0,0.2) normal:(0,1,0)
+  joint pitch = hinge of barrel to:mount -> angle: angle in -0.4..0.8 = 0.2
+}
+"""
+
+POS["pivot_sugar"] = """
+turret = shape {
+  part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
+  let m: Frame = pivot (0,0,0.2) about:(0,1,0)
+  joint pitch = hinge of barrel to:m -> angle: angle in -0.4..0.8 = 0.2
+}
+"""
+
+POS["frame_two_dof"] = """
+leg = shape {
+  -- a 2-DOF hip: both hinges share ONE frame (origin + two basis axes)
+  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  let hip: Frame = pivot (0,0,0) about:(1,0,0)
+  joint swing = hinge of thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
+  joint lift  = hinge of thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
+}
+"""
+
 POS["asteroid_rig"] = """
 asteroid_rig = shape {
   param tanks:       count    in <3,4,6>  = 4
@@ -585,15 +611,6 @@ NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
 thing = shape {
   let plate = cube (1,1,0.1) |> bevel 0.02
   part b = smoothmin(plate, plate, k:0.1)
-}
-""")
-
-NEG["E-DOF hinge on frame"] = ("E-DOF", """
-thing = shape {
-  part a = cube 1
-  part b = cube 1
-  anchor pin = point (0,0,1)
-  joint j = hinge of b to:pin -> angle: angle in 0.0..1.0 = 0
 }
 """)
 

@@ -551,6 +551,52 @@ def test_spin_sugar():
        [a.mode for a in a2 if a.__class__.__name__ == "AnimateStmt"] == ["pingpong"])
 
 
+def _close(a, b, eps=1e-6):
+    return all(abs(x - y) < eps for x, y in zip(a, b))
+
+
+def test_frame_joint():
+    # A Frame anchor drives a joint: pivot = frame.origin, axis = frame.normal.
+    src = """t = shape {
+      part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
+      anchor m = frame origin:(0,0,0.2) normal:(0,1,0)
+      joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.2
+    }"""
+    j = E.eval_joints(_shape(src), {})[0]
+    ok("frame→joint: pivot is the frame origin", _close(j["pivot"], (0, 0, 0.2)),
+       str(j["pivot"]))
+    ok("frame→joint: axis is the (normalized) frame normal",
+       _close(j["axis"], (0, 1, 0)), str(j["axis"]))
+
+    # `pivot (p) about:(v)` is sugar for `frame origin:(p) normal:(v)` — same pivot/axis.
+    src2 = """t = shape {
+      part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
+      let m: Frame = pivot (0,0,0.2) about:(0,2,0)
+      joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.2
+    }"""
+    j2 = E.eval_joints(_shape(src2), {})[0]
+    ok("pivot sugar: same pivot as frame", _close(j2["pivot"], (0, 0, 0.2)), str(j2["pivot"]))
+    ok("pivot sugar: about: normalizes to the joint axis",
+       _close(j2["axis"], (0, 1, 0)), str(j2["axis"]))
+
+    # a 2-DOF hip: both hinges share ONE frame — origin shared, axes = normal/up.
+    src3 = """t = shape {
+      part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+      let hip: Frame = pivot (0.1,0,0.3) about:(1,0,0)
+      joint swing = hinge of thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
+      joint lift  = hinge of thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
+    }"""
+    js = {j["name"]: j for j in E.eval_joints(_shape(src3), {})}
+    ok("2-DOF: both joints share the frame origin",
+       _close(js["swing"]["pivot"], (0.1, 0, 0.3))
+       and _close(js["lift"]["pivot"], (0.1, 0, 0.3)),
+       f'{js["swing"]["pivot"]} / {js["lift"]["pivot"]}')
+    ok("2-DOF: swing rides frame.normal, lift rides frame.up (orthogonal axes)",
+       _close(js["swing"]["axis"], (1, 0, 0))
+       and abs(sum(a * b for a, b in zip(js["swing"]["axis"], js["lift"]["axis"]))) < 1e-6,
+       f'{js["swing"]["axis"]} ⟂ {js["lift"]["axis"]}')
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -585,6 +631,7 @@ def main():
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()
+    test_frame_joint()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:

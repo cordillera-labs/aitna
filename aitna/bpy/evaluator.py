@@ -179,6 +179,18 @@ class Env:
         base = self.eval(n.base)
         if isinstance(base, _easing.Ease) and base.family and n.name in _easing.VARIANTS:
             return _easing.family(base.family, n.name)
+        # frame-basis selector: `f.up`/`f.right`/`f.normal` → that axis through the
+        # frame origin (a joint anchor); `f.origin` → the point.
+        if isinstance(base, tuple) and len(base) == 5 and base[0] == "frame":
+            _, o, nrm, up, right = base
+            if n.name in ("normal", "axis"):
+                return ("axis", o, nrm)
+            if n.name == "up":
+                return ("axis", o, up)
+            if n.name == "right":
+                return ("axis", o, right)
+            if n.name in ("origin", "pos"):
+                return o
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
     def _ev_VecLit(self, n: A.VecLit):
@@ -471,8 +483,47 @@ class Env:
         v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
         return ("axis", (0.0, 0.0, 0.0), v)
 
+    # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
+    # plus an orthonormal basis.  `normal` is the default joint axis (so a joint
+    # `to:` a frame pivots about frame.normal at frame.origin); `up`/`right` are
+    # the other two basis axes a `.up`/`.right` selector picks (a 2-DOF hip shares
+    # ONE frame → shared origin, two axes).  `frame` and `pivot` both build one.
+    @staticmethod
+    def _norm3(v):
+        L = math.sqrt(sum(c * c for c in v)) or 1.0
+        return (v[0] / L, v[1] / L, v[2] / L)
+
+    @staticmethod
+    def _cross3(a, b):
+        return (a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0])
+
+    def _make_frame(self, origin, normal, up=None):
+        n = self._norm3(normal)
+        ref = up if up is not None else (
+            (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
+        right = self._norm3(self._cross3(ref, n))
+        u = self._cross3(n, right)               # completes the right-handed basis
+        return ("frame", origin, n, u, right)
+
     def _call_frame(self, n: A.Call):
-        return self._v3(self.eval(n.pos[0])) if n.pos else (0.0, 0.0, 0.0)
+        o = (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
+             else (self._v3(self.eval(n.pos[0])) if n.pos else (0.0, 0.0, 0.0)))
+        nrm = self._v3(self.eval(n.named["normal"])) if "normal" in n.named \
+            else (0.0, 0.0, 1.0)
+        up = self._v3(self.eval(n.named["up"])) if "up" in n.named else None
+        return self._make_frame(o, nrm, up)
+
+    def _call_pivot(self, n: A.Call):
+        # `pivot (p) about:(v)` — sugar for `frame origin:(p) normal:(v)`.
+        o = (self._v3(self.eval(n.pos[0])) if n.pos
+             else (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
+                   else (0.0, 0.0, 0.0)))
+        nrm = self._v3(self.eval(n.named["about"])) if "about" in n.named \
+            else (self._v3(self.eval(n.named["normal"])) if "normal" in n.named
+                  else (0.0, 0.0, 1.0))
+        return self._make_frame(o, nrm, None)
 
     # =================== paths ===================
     def _call_catmull(self, n: A.Call):
@@ -599,6 +650,15 @@ class Env:
             tip = mat.xform_point(subj[2])
             d = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
             return ("axis", pivot, d)
+        # a frame anchor rides a transform too (`pivot(p) about:(v) |> move …`):
+        # origin is a point, the three basis axes are free directions.
+        if isinstance(subj, tuple) and len(subj) == 5 and subj[0] == "frame":
+            o = mat.xform_point((0.0, 0.0, 0.0))
+            def _dir(v):
+                tip = mat.xform_point(v)
+                return (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            return ("frame", mat.xform_point(subj[1]),
+                    _dir(subj[2]), _dir(subj[3]), _dir(subj[4]))
         return G.Xf(mat, subj)
 
     def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
@@ -1090,8 +1150,11 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
         if st.to is not None:
             try:
                 av = env.eval(st.to)
-                if isinstance(av, tuple) and av and av[0] == "axis":
-                    pivot, axis = av[1], av[2]
+                if isinstance(av, tuple) and av:
+                    if av[0] == "axis":              # axis(segment …) / .up / .right
+                        pivot, axis = av[1], av[2]
+                    elif av[0] == "frame":           # a Frame anchor: pivot=origin,
+                        pivot, axis = av[1], av[2]   # axis=normal (the default DOF axis)
             except EvalError:
                 pass
         dof_value, drivers = 0.0, set()

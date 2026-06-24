@@ -362,12 +362,21 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
 animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
 
+A joint's `to:` anchor is a **1-D Path axis** (`axis (segment a b)` → pivot =
+midpoint, axis = b−a) **or a Frame** (`frame`/`pivot`/`@axis`/`@center`): a Frame
+supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
+`.up`/`.right` select a specific basis axis (each a 1-D directed line through the
+origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**
+(origin auto-shared, two orthogonal axes). `pivot (p) about:(v)` is sugar for
+`frame origin:(p) normal:(v)`. Both build a Frame value — the renderer reads the
+same `(pivot, axis)` from either anchor form.
+
 Every freed DOF is **pinned** (literal/expr) or a **`param`**/derived expr — never
-implicit (brief §3.8/§10). `hinge`/`slide` over a non-`Path` anchor is a sort
-error; a `Path` anchor without a joint is a "missing DOF param" error.
+implicit (brief §3.8/§10). `hinge`/`slide` over a `Surface`/`Solid` anchor is a sort
+error (only `Path`/`Frame`); a `Path` anchor without a joint is a "missing DOF param" error.
 
 **Rest pose (brief §10):** `attach` (0-DOF, Frame) *seats* the part (origin→anchor,
-moving it); a joint (1-DOF, Path) *pivots in place* — the part is authored at its
+moving it); a joint (1-DOF, Path/Frame) *pivots in place* — the part is authored at its
 rest pose and the anchor is the pivot geometry, with the DOF zero at the default.
 This is denotational (lowering), not a static check; the checker only verifies the
 DOF is accounted for.
@@ -411,7 +420,7 @@ E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile)
-E-DOF        attach/joint residual DOF unaccounted (or hinge on non-Path)
+E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
 E-CONSTR     where not boolean / let cycle / param defined by let /
              param value outside its kind's math domain or its declared domain
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)

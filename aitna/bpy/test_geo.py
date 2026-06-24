@@ -434,7 +434,44 @@ def test_rest_pose_dof_baked():
         FAIL.append(f"rest-pose dof: raised {type(exc).__name__}: {exc}")
 
 
+def test_frame_joint_poses():
+    # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
+    # to the Blender empty — its location is the frame origin and its rest rotation
+    # is about the frame normal by the DOF default.
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "turret"
+        src = """turret = shape {
+          part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
+          let m: Frame = pivot (0,0,0.2) about:(0,1,0)
+          joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.3
+        }"""
+        nodes = _parse(src)
+        objs, rig = Rnd.build(nodes, {})
+        bpy.context.scene.frame_set(1)
+        e = rig["pitch"]["empty"]
+        loc_ok = (e.location - bpy.mathutils.Vector((0, 0, 0.2))).length < 1e-4 \
+            if hasattr(bpy, "mathutils") else (
+                abs(e.location.x) < 1e-4 and abs(e.location.y) < 1e-4
+                and abs(e.location.z - 0.2) < 1e-4)
+        ax = e.rotation_quaternion.axis
+        axis_ok = abs(abs(ax.y) - 1) < 1e-3 and abs(ax.x) < 1e-3 and abs(ax.z) < 1e-3
+        ang_ok = abs(e.rotation_quaternion.angle - 0.3) < 1e-3
+        if loc_ok and axis_ok and ang_ok:
+            PASS.append("frame→joint: empty at frame origin, rest-rotated about frame normal")
+        else:
+            FAIL.append(f"frame→joint pose: loc={tuple(e.location)} "
+                        f"axis={tuple(ax)} angle={e.rotation_quaternion.angle:.3f} "
+                        f"(loc={loc_ok} axis={axis_ok} ang={ang_ok})")
+    except Exception as exc:
+        FAIL.append(f"frame→joint pose: raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_frame_joint_poses()
     test_chain_composition()
     test_coupled_composition()
     test_instanced_rig_animates()
