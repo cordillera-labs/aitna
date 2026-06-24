@@ -2480,6 +2480,14 @@ class Checker:
             for p in e.pos: self.infer(p)
             elem = self._block_elem(e)
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
+        if h == "chain":
+            # the sequential accumulating fold (tentacle/spine): a homogeneous run
+            # of segments, each riding the previous via an auto-wired `on`-link, so
+            # the result is a Group{Rigged} when the segment is jointed.
+            for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            elem = self._block_elem(e)
+            return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "connect":
             for p in e.pos: self.infer(p)
             wexpr = e.clause_expr.get("with")

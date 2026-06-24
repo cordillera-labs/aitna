@@ -256,6 +256,18 @@ comment at the sweep typing rule in the checker).
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
+`chain count:n of {e}` (or `with {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
+the **sequential accumulating fold**, the cross-copy sibling of the parallel
+stampers. Where `place`/`ring`/`linear` lay INDEPENDENT copies (each rides the
+world), `chain` lays copy *i* tip-to-tail on copy *i−1*'s measured outlet (a
+left-fold over the count, NOT a fixed offset) AND auto-wires copy *i*'s root joint
+to RIDE copy *i−1*'s leaf — the cross-copy `on`-link the array family omits. The
+straight stack is the bind pose; the curl is the rig (the compounded `on`-chain).
+The segment's own root DOF IS the mate link (no synthesized joint), so the
+coupled-DOF demand is exactly `place`'s (an uncoupled per-copy DOF is inert,
+I-INERT). v1 stacks along +Z by each copy's measured extent (`gap:` adds pitch);
+curved bind poses and imported segments are deferred.
+
 **Functorial map over `Group{Uniform}`.** A per-element shape op `f` distributes
 over a uniform group — every element is the same `T`, so `f` types on all of them:
 ```

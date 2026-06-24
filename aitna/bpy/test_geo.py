@@ -434,6 +434,67 @@ def test_rest_pose_dof_baked():
         FAIL.append(f"rest-pose dof: raised {type(exc).__name__}: {exc}")
 
 
+# --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
+# bind pose) and each rides the previous via an auto-wired `on`-link, so a single
+# `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
+TENTACLE = """
+segment = shape {
+  param bend: angle in -1..1 = 0
+  let pf: Frame = pivot (0,0,0) about:(1,0,0)
+  part link = cyl 0.08 0.5 |> move (0,0,0.25)
+  joint flex = hinge of link to:pf.normal -> a = bend
+}
+tentacle = shape {
+  param phase: angle in 0..tau = 0
+  fn gait(p: angle): angle = sin p * 0.5
+  animate phase loop
+  part arm = chain count:5 with { i: index -> segment(bend: gait(phase - i*0.6)) }
+}"""
+
+
+def test_chain_tentacle_curls():
+    import bpy
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(TENTACLE)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "tentacle")
+        Rnd.MAIN_SHAPE = "tentacle"
+        Rnd.BASE_DIR = None
+        objs, rig = Rnd.build(nodes, {})
+        links = [o.name for o in objs if "link" in o.name]
+        if len(links) != 5:
+            FAIL.append(f"chain: expected 5 segment meshes, got {links}")
+            return
+        # cross-copy `on`-link: copy i's flex empty nests under copy i−1's.
+        nested = all(rig[f"arm__{i}__flex"]["empty"].parent
+                     is rig[f"arm__{i-1}__flex"]["empty"] for i in range(1, 5))
+        if not nested:
+            FAIL.append("chain: segment empties not nested copy-on-copy (no `on`-link)")
+            return
+        # one `phase` drives all 5 segment DOFs (discovered off the value rig).
+        drv = _E.assembly_drivers(sd, {}, program=nodes)["phase"]
+        if len(drv) != 5:
+            FAIL.append(f"chain: phase should drive 5 DOFs, got {len(drv)}")
+            return
+        # drive `phase` through the REAL pipeline; deflection must COMPOUND — the
+        # tip segment rides every parent, so it travels farther than the base.
+        Rnd.pose_rig(sd, rig, nodes, None, requested="phase", nframes=12)
+        _, tip_disp, bf = _best_frame("arm__4__link", 12)
+        _, base_disp, _ = _best_frame("arm__0__link", 12)
+        if tip_disp > base_disp + 0.1 and tip_disp > 0.2:
+            PASS.append("chain: one phase curls the tentacle, tip deflects most")
+        else:
+            FAIL.append(f"chain: deflection didn't compound toward the tip "
+                        f"(tip={tip_disp:.3f} base={base_disp:.3f})")
+        bpy.context.scene.frame_set(bf)
+        _save_render("tentacle")
+    except Exception as exc:
+        FAIL.append(f"chain tentacle: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -473,6 +534,7 @@ def test_frame_joint_poses():
 def main():
     test_frame_joint_poses()
     test_chain_composition()
+    test_chain_tentacle_curls()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

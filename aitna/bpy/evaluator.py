@@ -1223,6 +1223,73 @@ class Env:
     def _call_place(self, n: A.Call):
         return self._stamp(self._frames_for(n), self._closure_arg(n))
 
+    @staticmethod
+    def _leaf_joint(joints):
+        """The deepest joint in a copy's own tree (parent==None is a root).  For a
+        single-joint segment this is that joint; for a multi-joint segment it is the
+        end of the chain — the link the NEXT copy rides via `on`."""
+        jby = {j["name"]: j for j in joints}
+
+        def depth(name, seen=()):
+            cur, d = jby[name].get("parent"), 0
+            while cur and cur in jby and cur not in seen:
+                seen = seen + (cur,); d += 1; cur = jby[cur].get("parent")
+            return d
+        return max(joints, key=lambda j: depth(j["name"]))["name"] if joints else None
+
+    def _call_chain(self, n: A.Call):
+        """Sequential chain — the accumulating left-fold over a count (tentacle /
+        articulated spine), distinct from the parallel stampers (`place`/`ring`).
+
+        Each copy is laid tip-to-tail along +Z (its base measured from the previous
+        copy's measured extent — a genuine fold: placement *i* depends on copy
+        *i−1*'s size, not a fixed offset), and copy *i*'s rig is auto-wired to RIDE
+        copy *i−1*'s leaf joint (the cross-copy `on`-link `place` deliberately omits).
+        So the straight stack is the bind pose and the curl emerges from the
+        `on`-chained per-segment DOFs at animation time (each segment's mating DOF
+        must be coupled to the chain index/driver via `with {i -> seg(bend: …i…)}`
+        — enforced by the checker, the same demand I-INERT makes)."""
+        count = self._count(n)
+        gap = float(self.named(n, "gap", 0.0) or 0.0)
+        closure = self._closure_arg(n)
+        items = []
+        rig_parts, rig_joints, rig_owner = [], [], {}
+        rigged = False
+        acc_z = 0.0          # the running top of the laid-down chain (segment bases)
+        prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
+        for idx in range(count):
+            scope = {}
+            if closure.params:
+                scope[closure.params[0][0]] = float(idx)
+            self.push(scope)
+            try:
+                val = self.eval(closure.body)
+            finally:
+                self.pop()
+            bb = self._geo_aabb(val)
+            zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
+            mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
+            if isinstance(val, G.Group) and val.rig is not None:
+                rigged = True
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
+                leaf = self._leaf_joint(posed.rig.joints)
+                if prev_leaf is not None:                      # ride the prev link
+                    for j in posed.rig.joints:
+                        if j.get("parent") is None:
+                            j["parent"] = prev_leaf
+                prev_leaf = leaf
+                items.append(posed)
+                rig_parts += posed.rig.parts
+                rig_joints += posed.rig.joints
+                rig_owner.update(posed.rig.part_owner)
+            else:
+                items.append(self._apply_mat(val, mat))
+            acc_z += (zmax - zmin) + gap
+        if rigged:
+            return G.Group(items=[g for _, g in rig_parts],
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner))
+        return G.Group(items)
+
     def _call_group(self, n: A.Call):
         items = self.eval(n.pos[0]) if n.pos else []
         if isinstance(items, list):

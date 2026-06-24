@@ -299,7 +299,8 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
   a fn can't declare joints. Its rig replicates per copy, frame-posed, animated natively):
   1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×
   2 per-inst  place (ring count:8 radius:r) with { i: index -> leg(phase: drive + i*…) }  wave/gait
-  3 explicit  separate parts/joints, each its own param            fully independent (n DOF)
+  3 sequential chain count:n with { i: index -> seg(bend: gait(phase - i*lag)) }  tentacle/spine (below)
+  4 explicit  separate parts/joints, each its own param            fully independent (n DOF)
   · the closure body resolves to the sub-shape: a bare `leg`/`leg(args)`, optionally posed by
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
     combinator frames (ring `at:`/`radius:`, linear `offset:`) for placement; `|>` is for an extra
@@ -309,8 +310,21 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
     independent DOF (`-> dof: angle in …`) can't be driven and the rig stays inert → I-INERT.
   · a 2-DOF joint = two hinges on the SAME part, the 2nd `on` the 1st (`hip_swing … on hip_lift`).
-  · copies are mutually independent (each rides the world or its own internal chain); there is no
-    cross-copy chaining — a tentacle where segment i rides i-1 needs explicit `on`-nesting, no combinator.
+  · `place`/`ring`/`radial`/`grid`/`linear` copies are mutually INDEPENDENT (each rides the world or
+    its own internal chain) — a fan/ring of limbs. For a tentacle/spine where segment i rides i-1, use
+    `chain` (below), the cross-copy sequential fold — no hand `on`-nesting.
+chain (sequential fold — tentacle / articulated spine; the cross-copy sibling of `place`):
+  part arm = chain count:5 with { i: index -> segment(bend: gait(phase - i*lag)) }
+  · copies stack TIP-TO-TAIL along +Z (each copy's base seated on the previous copy's measured top —
+    an accumulating fold, not a fixed offset), giving a straight BIND POSE; the curl emerges from the
+    rig, not the static stack.
+  · copy i's root joint is AUTO-WIRED to ride copy i−1's leaf (the cross-copy `on`-link `place` omits),
+    so one driver curls the whole chain and the deflection COMPOUNDS toward the tip.
+  · the segment's mating DOF MUST couple to the index/driver (`with { i -> seg(bend: …i…) }`) — a bare
+    `chain count:n of { seg }` leaves the per-copy DOFs uncoupled → inert (I-INERT). The segment is a
+    `shape` with ONE root joint (its own DOF is the link); `chain` reuses that, it adds no mate joint.
+  · segments lay along the segment's +Z (cyl/cone axis); the tip-to-tail pitch is each copy's measured
+    Z-extent (+ optional `gap:`). v1 is linear/+Z; curved bind poses + imported segments are later.
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place fs of { p.tank }

@@ -388,6 +388,49 @@ def test_nested_instancing():
        ys[0] < 0.1 and ys[-1] > 0.4, str(ys))
 
 
+def test_chain_combinator():
+    # `chain` is the sequential accumulating fold (tentacle/spine): copies stack
+    # tip-to-tail (placement i measured from copy i−1's extent — a fold, not a
+    # fixed offset) and each copy's root joint is auto-wired to RIDE the previous
+    # copy's leaf, the cross-copy `on`-link `place` deliberately omits.
+    src = """
+    segment = shape {
+      param bend: angle in -1..1 = 0
+      let pf: Frame = pivot (0,0,0) about:(1,0,0)
+      part link = cyl 0.08 0.5 |> move (0,0,0.25)
+      joint flex = hinge of link to:pf.normal -> a = bend
+    }
+    tentacle = shape {
+      param phase: angle in 0..tau = 0
+      fn gait(p: angle): angle = sin p * 0.5
+      part arm = chain count:4 with { i: index -> segment(bend: gait(phase - i*0.6)) }
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "tentacle")
+    names = [nm for nm, _ in E.eval_shape(sd, {}, program=nodes)]
+    ok("chain: 4 segments harvested tip-to-tail",
+       names == [f"arm__{i}__link" for i in range(4)], str(names))
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jby = {j["name"]: j for j in joints}
+    ok("chain: copy 0 rides the world (root parent None)",
+       jby["arm__0__flex"]["parent"] is None, str(jby["arm__0__flex"]["parent"]))
+    ok("chain: each copy's flex rides the previous copy's (cross-copy `on`-link)",
+       all(jby[f"arm__{i}__flex"]["parent"] == f"arm__{i-1}__flex"
+           for i in range(1, 4)),
+       str([jby[f"arm__{i}__flex"]["parent"] for i in range(4)]))
+    # genuine accumulating fold: pivots step by the measured segment length (0.5).
+    zs = [round(jby[f"arm__{i}__flex"]["pivot"][2], 3) for i in range(4)]
+    ok("chain: pivots accumulate by the measured segment extent (0,.5,1,1.5)",
+       zs == [0.0, 0.5, 1.0, 1.5], str(zs))
+    drv = E.assembly_drivers(sd, {}, program=nodes)
+    ok("chain: one `phase` drives all 4 segment DOFs",
+       sorted(drv.get("phase", [])) == [f"arm__{i}__flex" for i in range(4)], str(drv))
+    # the per-copy wave: each segment's coupled DOF differs by its index lag.
+    d = E.dof_values(sd, {"phase": 0.5}, program=nodes)
+    ok("chain: the index lag individuates each copy's DOF",
+       len({round(v, 4) for v in d.values()}) == 4, str(d))
+
+
 def test_imported_rig():
     # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
     # and binds their coupled DOFs to the HOST's animated param — channel discovery
@@ -782,6 +825,7 @@ def main():
     test_instanced_rig()
     test_rig_teeth()
     test_nested_instancing()
+    test_chain_combinator()
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()

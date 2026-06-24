@@ -36,7 +36,10 @@ SCALAR_FNS = set(MATH1) | set(MATH2)
 # stamping combinators: lay down a FrameSet and stamp a body per frame.  The
 # evaluator dispatches each to a `_call_<head>` method; the checker keys instance
 # detection on this set.  (test_eval.test_vocab_single_source guards the match.)
-STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid"}
+# `chain` is the odd one out — a sequential accumulating fold, not a frame-set
+# stamp — but it shares the per-copy closure body, so it rides the same instance
+# detection (E-INSTANCE / I-INERT) and rig-harvest path.
+STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain"}
 
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
 RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
