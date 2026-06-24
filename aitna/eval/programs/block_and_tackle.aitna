@@ -1,0 +1,150 @@
+-- block_and_tackle: factory ceiling hoist (block and tackle) background prop
+-- Upper block bolted to an overhead beam; lower hook block hangs on two rope/chain falls.
+-- Chain circulates continuously around a closed loop path.
+-- One driver param `drive` (angle, 0..tau) clocks the whole hoist:
+--   sheave wheels spin, chain links travel around the loop.
+
+-- ── Chain-link sub-shape ─────────────────────────────────────────────────────
+-- A single oval chain link modeled as a swept annular ring,
+-- with a travel joint that positions it along the hoist loop path.
+-- `link_phase` (coupled from the parent's `drive + i/n`) drives arc-fraction.
+
+chain_link = shape {
+  param link_phase: angle in 0..tau = 0
+
+  -- geometry
+  let link_outer_radius: distance = 0.045
+  let link_inner_radius: distance = 0.025
+  let link_thickness: distance    = 0.016
+
+  -- The hoist loop path — a closed catmull approximating the over-and-under route.
+  -- (Closed because the last point connects back to the first.)
+  -- Coordinates: X = lateral, Z = vertical (Y = depth, flat loop).
+  let loop_half_span: distance = 0.18    -- matches sheave_radius in parent
+  let loop_drop: distance      = 1.4     -- matches hoist_drop in parent
+
+  let loop_path: Path = catmull [
+    ( loop_half_span, 0.0,  0.0),
+    ( loop_half_span, 0.0, -(loop_drop * 0.5)),
+    ( loop_half_span, 0.0, -loop_drop),
+    ( 0.0,            0.0, -(loop_drop + loop_half_span)),
+    (-loop_half_span, 0.0, -loop_drop),
+    (-loop_half_span, 0.0, -(loop_drop * 0.5)),
+    (-loop_half_span, 0.0,  0.0),
+    ( 0.0,            0.0,  loop_half_span)
+  ]
+
+  let link_profile: Surface = annulus link_inner_radius link_outer_radius
+  part link_body = link_profile |> extrude link_thickness
+      |> move (0.0, 0.0, -(link_thickness * 0.5))
+
+  -- Travel joint: link_body rides loop_path.
+  -- CLOSED catmull path => arc-fraction wraps (the link circulates).
+  -- link_phase maps 0..tau → ratio 0..1 along the loop.
+  joint ride = travel of link_body to:loop_path -> travel_ratio = link_phase / tau
+}
+
+-- ── Main hoist shape ─────────────────────────────────────────────────────────
+
+block_and_tackle = shape {
+  -- One param drives everything: chain travel + sheave spin.
+  param drive: angle in 0..tau = 0
+
+  -- ── proportions ────────────────────────────────────────────────────────
+  let sheave_radius: distance   = 0.18
+  let sheave_thickness: distance = 0.06
+  let hoist_drop: distance      = 1.4    -- centre-to-centre, upper to lower block
+  let chain_link_count: count   = 28
+
+  -- Upper block housing size
+  let ub_width: distance  = 0.14
+  let ub_height: distance = 0.28
+  let ub_depth: distance  = 0.22
+
+  -- Lower (hook) block housing size
+  let lb_width: distance  = 0.12
+  let lb_height: distance = 0.22
+  let lb_depth: distance  = 0.22
+
+  -- ── upper block ────────────────────────────────────────────────────────
+  -- Outer shell minus a slightly smaller inner box = open housing
+  let ub_outer: Solid = box
+      min: (-(ub_width * 0.5), -(ub_depth * 0.5), -(ub_height * 0.5))
+      max: ( (ub_width * 0.5),  (ub_depth * 0.5),  (ub_height * 0.5))
+  let ub_inner: Solid = box
+      min: (-(ub_width * 0.5 - 0.018), -(ub_depth * 0.5 - 0.018), -(ub_height * 0.5 - 0.018))
+      max: ( (ub_width * 0.5 - 0.018),  (ub_depth * 0.5 - 0.018),  (ub_height * 0.5 - 0.018))
+  let upper_shell: Solid = ub_outer ∖ ub_inner
+
+  -- Mounting lug on top (bolts to overhead beam)
+  let lug_body: Solid = box min: (-0.035, -0.035, 0.0) max: (0.035, 0.035, 0.10)
+  let lug_bolt: Solid = cyl radius:0.015 height:0.11 |> move (0.0, 0.0, 0.055)
+  let mount_lug: Solid = lug_body ∖ lug_bolt
+
+  part upper_block = upper_shell ∪ (mount_lug |> move (0.0, 0.0, ub_height * 0.5))
+
+  -- Upper sheave wheel (flat annular disc = annulus profile extruded)
+  let upper_sheave_profile: Surface = annulus (sheave_radius - 0.045) sheave_radius
+  part upper_sheave = upper_sheave_profile |> extrude sheave_thickness
+      |> move (0.0, 0.0, -(sheave_thickness * 0.5))
+
+  -- Upper sheave axle (lies along Y)
+  part upper_axle = cyl radius:0.022 height:(ub_depth + 0.02) |> roty (pi / 2)
+
+  -- Spin joint: upper sheave rotates about its Y axis, driven by `drive`
+  anchor upper_sheave_pivot = axis (segment
+      (0.0, -(ub_depth * 0.5 + 0.02), 0.0)
+      (0.0,  (ub_depth * 0.5 + 0.02), 0.0))
+  joint upper_wheel_spin = spin of upper_sheave to:upper_sheave_pivot -> wheel_angle = drive
+  animate upper_wheel_spin loop period: 3.0
+
+  -- ── lower hook block ───────────────────────────────────────────────────
+  -- Positioned hoist_drop below upper block centre
+  let lb_z: distance = -hoist_drop
+
+  let lb_outer: Solid = box
+      min: (-(lb_width * 0.5), -(lb_depth * 0.5), -(lb_height * 0.5))
+      max: ( (lb_width * 0.5),  (lb_depth * 0.5),  (lb_height * 0.5))
+  let lb_inner: Solid = box
+      min: (-(lb_width * 0.5 - 0.016), -(lb_depth * 0.5 - 0.016), -(lb_height * 0.5 - 0.016))
+      max: ( (lb_width * 0.5 - 0.016),  (lb_depth * 0.5 - 0.016),  (lb_height * 0.5 - 0.016))
+  let lower_shell: Solid = lb_outer ∖ lb_inner
+
+  -- Lower sheave (slightly smaller)
+  let lower_sheave_radius: distance = sheave_radius * 0.75
+  let lower_sheave_profile: Surface = annulus (lower_sheave_radius - 0.036) lower_sheave_radius
+  part lower_sheave = lower_sheave_profile |> extrude sheave_thickness
+      |> move (0.0, 0.0, lb_z - (sheave_thickness * 0.5))
+
+  part lower_axle = cyl radius:0.018 height:(lb_depth + 0.02) |> roty (pi / 2)
+      |> move (0.0, 0.0, lb_z)
+
+  -- Hook: swept circle along a partial arc (the hook curve)
+  let hook_arc: Path = arc (0.0, 0.0, 0.0) radius:0.09 a0:0.0 a1:(tau * 0.65)
+  let hook_section: Path = circle 0.017
+  let hook_curve: Solid = sweep hook_section along hook_arc
+  -- Shank: short cylinder connecting hook curve to lower block
+  let hook_shank: Solid = cyl radius:0.019 height:0.14
+  part hook = hook_curve ∪ hook_shank
+      |> move (0.0, 0.0, lb_z - lb_height * 0.5 - 0.14)
+
+  part lower_block = lower_shell |> move (0.0, 0.0, lb_z)
+
+  -- Lower sheave spin (coupled to same drive, same period — same surface speed)
+  anchor lower_sheave_pivot = axis (segment
+      (0.0, -(lb_depth * 0.5 + 0.02), lb_z)
+      (0.0,  (lb_depth * 0.5 + 0.02), lb_z))
+  joint lower_wheel_spin = spin of lower_sheave to:lower_sheave_pivot -> wheel_angle = drive
+  animate lower_wheel_spin loop period: 3.0
+
+  -- ── chain: chain_link_count links evenly spaced around the loop ────────
+  -- Each instance gets a phase offset of drive + i*(tau/chain_link_count),
+  -- so all links travel together locked to the same driver.
+  part chain = place (ring count:chain_link_count radius:0) with { idx: index ->
+    chain_link(link_phase: drive + (idx * tau / chain_link_count))
+  }
+
+  -- ── anchors ────────────────────────────────────────────────────────────
+  anchor ceiling_mount = point (0.0, 0.0, ub_height * 0.5 + 0.10)
+  anchor hook_tip      = point (0.0, 0.0, -hoist_drop - lb_height * 0.5 - 0.30)
+}

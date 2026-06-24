@@ -89,6 +89,29 @@ leg = shape {
 }
 """
 
+POS["spin_on_spin"] = """
+gear_rig = shape {
+  -- ride a SPINNING part: a bare spin's DOF defaults to the joint's own name, which
+  -- must NOT shadow the joint binding for `on <that joint>` to resolve.
+  let ax: Frame = pivot (0,0,0) about:(0,0,1)
+  part gear = cyl 0.8 0.12
+  part hub  = cyl 0.2 0.2 |> move (0,0,0.12)
+  joint gear_spin = spin of gear to:ax
+  joint hub_spin  = spin of hub on gear_spin to:ax
+  animate gear_spin loop
+}
+"""
+
+POS["travel_curve"] = """
+cart_rig = shape {
+  param u: ratio in 0..1 = 0
+  let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
+  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
+  joint run = travel of cart to:track -> t = u
+  animate u loop
+}
+"""
+
 POS["spine_sample_anchor"] = """
 pipe = shape {
   let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
@@ -535,6 +558,15 @@ thing = shape {
 }
 """)
 
+NEG["E-DOF travel needs a Path not a Frame"] = ("E-DOF", """
+thing = shape {
+  let f: Frame = pivot (0,0,0) about:(0,0,1)
+  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
+  joint run = travel of cart to:f -> t: ratio in 0..1 = 0
+}
+""")
+
+
 NEG["E-SORT ease: is not an Ease"] = ("E-SORT", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -953,6 +985,15 @@ thing = shape {
 
 # ---- IMPROVE: still VALID, must surface the I-* suggestion ----
 IMPROVE = {}
+# a slide is one straight axis — anchoring it to an inherently curved path won't
+# trace the curve; steer to `travel` (whose DOF is an arc-length fraction).
+IMPROVE["slide on a curved path wants travel (I-TRAVEL)"] = ("I-TRAVEL", """
+thing = shape {
+  param u: length in 0..1 = 0
+  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
+  joint run = slide of cart to:(arc (0,0,0) 1 0 1.57) -> s = u
+}
+""")
 # an animated param that ROTATES a replicated limb works, but is hand-rolled
 # articulation with no joint carrying it — nudge toward the rig.
 IMPROVE["animated rotate on a replicated limb wants the rig (I-RIG)"] = ("I-RIG", """

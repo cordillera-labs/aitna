@@ -467,6 +467,12 @@ class Checker:
     def check_shape(self, sd: A.ShapeDef):
         self._sd = sd
         self.push()
+        # joint NAMES resolved separately from the value bindings — a joint's DOF
+        # param is bound under a name that can COLLIDE with the joint's own name
+        # (a bare `spin`'s DOF defaults to the joint name), which would clobber the
+        # joint binding and break `on <that joint>`.  `on` consults this set.
+        self._joint_names = {st.name for st in sd.body
+                             if isinstance(st, A.JointStmt)}
         # pre-bind all named members so declaration order is irrelevant (§12)
         for st in sd.body:
             nm = getattr(st, "name", None)
@@ -1656,8 +1662,10 @@ class Checker:
             # `on <joint>` — the parent joint this one rides; must be a declared
             # joint (and not itself). Resolves the rig nesting deterministically.
             on_name = st.on.id if isinstance(st.on, A.Name) else None
-            ent = self.lookup(on_name) if on_name else None
-            if on_name is None or ent is None or ent[0] != "joint":
+            # resolve against the joint-NAME set, not `lookup` — a sibling joint's
+            # DOF param (e.g. a bare `spin`'s same-named DOF) may have clobbered the
+            # joint binding in the value table (riding a spinning part must still work).
+            if on_name is None or on_name not in getattr(self, "_joint_names", ()):
                 self.err("E-NAME",
                          f"joint '{st.name}': `on {on_name or st.on}` must name a "
                          f"declared joint it rides", st)

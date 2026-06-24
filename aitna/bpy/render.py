@@ -112,30 +112,79 @@ def build(nodes, params):
     return objs, rig
 
 
-def bounds(objs):
+def _eval_world_pts(objs):
+    """World-space vertices of the EVALUATED meshes — so parenting + rig animation
+    (an empty's keyframed transform) is reflected. Used so the camera frames where
+    parts ACTUALLY are at the current frame, not their authored rest coords."""
+    dg = bpy.context.evaluated_depsgraph_get()
     pts = []
     for o in objs:
-        for v in o.data.vertices:
-            pts.append(o.matrix_world @ v.co)
+        if o.type != "MESH":
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        mw = ev.matrix_world
+        pts.extend(mw @ v.co for v in me.vertices)
+        ev.to_mesh_clear()
+    return pts
+
+
+def _bbox_of(pts):
+    """(center, radius) from the AXIS-ALIGNED bounding box — center = bbox midpoint
+    (NOT the vertex centroid, which a dense cluster skews off-frame), radius = half
+    the bbox diagonal (covers the corners)."""
     if not pts:
         return (0, 0, 0), 1.0
-    cx = sum(p.x for p in pts) / len(pts)
-    cy = sum(p.y for p in pts) / len(pts)
-    cz = sum(p.z for p in pts) / len(pts)
-    r = max(((p.x - cx) ** 2 + (p.y - cy) ** 2 + (p.z - cz) ** 2) ** 0.5
-            for p in pts)
-    return (cx, cy, cz), r
+    mn = [min(p[k] for p in pts) for k in range(3)]
+    mx = [max(p[k] for p in pts) for k in range(3)]
+    center = tuple((mn[k] + mx[k]) / 2 for k in range(3))
+    r = 0.5 * math.sqrt(sum((mx[k] - mn[k]) ** 2 for k in range(3)))
+    return center, max(r, 1e-3)
+
+
+def bounds(objs):
+    return _bbox_of(_eval_world_pts(objs))
+
+
+def animated_bounds(objs, nframes):
+    """The bbox UNION over every animation frame, so the camera frames the whole
+    motion — a part that travels (a cart to the track's far end, a tentacle
+    uncurling, chain links going round) stays in frame across the GIF, not just at
+    the rest pose."""
+    scene = bpy.context.scene
+    pts = []
+    cur = scene.frame_current
+    for f in range(1, nframes + 1):
+        scene.frame_set(f)
+        pts.extend(_eval_world_pts(objs))
+    scene.frame_set(cur)
+    return _bbox_of(pts)
 
 
 def setup_camera_lights(center, r):
     cx, cy, cz = center
-    d = max(1.2, r * 2.6)
+    scene = bpy.context.scene
+    lens, sensor = 52.0, 36.0
+    rx = scene.render.resolution_x or 1
+    ry = scene.render.resolution_y or 1
+    # sensor_fit AUTO maps the sensor width to the LARGER pixel dimension, so the
+    # SHORTER image axis has the tighter FOV — fit to that (else it clips).
+    half_h = math.atan((sensor / 2) / lens)
+    half_v = math.atan((sensor * min(1.0, ry / rx) / 2) / lens)
+    half_fov = min(half_h, half_v)
+    # distance so a bounding sphere of radius r fits inside the FOV, + 12% margin.
+    d = max(1.2, (r / math.sin(half_fov)) * 1.12)
+    # view direction (unit) — a 3/4 down-angle; place the camera d away along it.
+    u = (0.62, -0.58, 0.52)
+    un = math.sqrt(sum(c * c for c in u)) or 1.0
+    u = tuple(c / un for c in u)
     bpy.ops.object.empty_add(location=(cx, cy, cz))
     target = bpy.context.active_object
     bpy.ops.object.camera_add(
-        location=(cx + d * 0.75, cy - d * 0.7, cz + d * 0.6))
+        location=(cx + u[0] * d, cy + u[1] * d, cz + u[2] * d))
     cam = bpy.context.active_object
-    cam.data.lens = 52
+    cam.data.lens = lens
+    cam.data.sensor_width = sensor
     cam.constraints.new("TRACK_TO").target = target
     bpy.context.scene.camera = cam
 
@@ -375,8 +424,8 @@ def main():
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
-    c, r = bounds(objs)
-    setup_camera_lights(c, r)
+    c, r = bounds(objs)            # rest-pose bounds (geom detach check reads r);
+    # the camera is fit per-branch BELOW, once the motion's full extent is known.
     tmpdir = "/tmp/aitna_frames"
     os.makedirs(tmpdir, exist_ok=True)
     for f in os.listdir(tmpdir):
@@ -398,6 +447,10 @@ def main():
         # drive_rig returns the loop duration (lcm of channel periods); the GIF
         # spans it so multi-rate channels precess yet still seam.
         loop_secs = drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR)
+        # fit the camera to the WHOLE motion (union over frames), not the rest pose —
+        # a travelling/curling part leaves a rest-fit frame.
+        c, r = animated_bounds(objs, nframes)
+        setup_camera_lights(c, r)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes
         bpy.context.scene.render.image_settings.file_format = "PNG"
@@ -412,6 +465,13 @@ def main():
                 print(f"{a['code']}: {a['msg']}")
         vals = sweep_values(meta, nframes)
         print(f"animating param '{pname}' over {len(vals)} frames")
+        # fit the camera to the union over the sweep extremes (the rebuilt mesh
+        # grows/shifts per frame; a rest-only fit would clip the larger frames).
+        ext = []
+        for v in (min(vals), max(vals)):
+            clear_meshes()
+            ext.extend(_eval_world_pts(build(nodes, {pname: v})[0]))
+        setup_camera_lights(*_bbox_of(ext))
         for i, val in enumerate(vals):
             clear_meshes()
             build(nodes, {pname: val})

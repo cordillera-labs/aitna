@@ -1,0 +1,133 @@
+-- conveyor_tee: T-merge junction tile — two input lanes (left, right) merge
+-- into one output lane (forward).  All cleat loops are endless, recirculating,
+-- driven by one shared belt_speed param.
+--
+-- Coordinate convention (tile in XY plane, +Z up):
+--   output lane  → cleats travel along +X (from -X edge to +X edge)
+--   left input   → cleats travel inward along -Y (from +Y edge toward centre)
+--   right input  → cleats travel inward along +Y (from -Y edge toward centre)
+-- Tile is 1×1 in XY centred at origin, slab thickness 0.06.
+--
+-- Each lane has a distinct closed-rect travel path baked into its own sub-shape.
+-- The shared `belt_speed` param drives all three sets of cleats via coupled DOFs.
+
+-- ── sub-shape: one cleat riding the OUTPUT lane loop ─────────────────────────
+-- Loop is a rect in the XZ plane: 0.88 long in X, 0.10 tall in Z (return below slab).
+-- Centred at origin, slab top at Z=0.06.
+out_cleat = shape {
+  param phase: ratio in 0..1 = 0
+
+  let out_loop: Path = rect 0.88 0.10
+                       |> rotx (pi * 0.5)       -- XZ plane: belt runs along X
+                       |> move (0.0, 0.0, 0.11) -- seat loop so top face is at Z≈0.16
+
+  part cleat = cube (0.04, 0.22, 0.035)         -- transverse lug (short in X, wide in Y)
+
+  joint run = travel of cleat to:out_loop -> t = phase
+}
+
+-- ── sub-shape: one cleat riding the LEFT input lane loop ─────────────────────
+-- Left lane: belt travels in -Y direction from Y=+0.5 toward centre Y=0.
+-- Loop is a rect in the YZ plane: 0.44 long in Y, 0.10 tall in Z.
+-- Centred at Y=0.25 (mid-span of the left half-tile).
+left_cleat = shape {
+  param phase: ratio in 0..1 = 0
+
+  let left_loop: Path = rect 0.44 0.10
+                        |> roty (pi * 0.5)        -- YZ plane: belt runs along Y
+                        |> move (0.0, 0.25, 0.11) -- centre on left lane span
+
+  part cleat = cube (0.22, 0.04, 0.035)           -- transverse lug (wide in X, short in Y)
+
+  joint run = travel of cleat to:left_loop -> t = phase
+}
+
+-- ── sub-shape: one cleat riding the RIGHT input lane loop ────────────────────
+-- Right lane: belt travels in +Y direction from Y=-0.5 toward centre Y=0.
+-- Loop is a rect in the YZ plane: 0.44 long in Y, 0.10 tall in Z.
+-- Centred at Y=-0.25 (mid-span of the right half-tile).
+right_cleat = shape {
+  param phase: ratio in 0..1 = 0
+
+  let right_loop: Path = rect 0.44 0.10
+                         |> roty (pi * 0.5)         -- YZ plane: belt runs along Y
+                         |> move (0.0, -0.25, 0.11) -- centre on right lane span
+
+  part cleat = cube (0.22, 0.04, 0.035)             -- transverse lug (wide in X, short in Y)
+
+  joint run = travel of cleat to:right_loop -> t = phase
+}
+
+-- ── main shape ───────────────────────────────────────────────────────────────
+conveyor_tee = shape {
+  param belt_speed: ratio in 0..1 = 0   -- single driver; all three loops coupled to this
+
+  let cleat_count: count = 8            -- cleats per lane (evenly distributed around loop)
+  let slab_thick: distance = 0.06       -- base plate height
+  let lane_width: distance = 0.28       -- belt channel clear width
+  let lip_height: distance = 0.04       -- raised side-rail lip
+  let lip_thick: distance = 0.025       -- rail wall thickness
+
+  -- ── base slab ─────────────────────────────────────────────────────────────
+  part base_slab = cube (1.0, 1.0, slab_thick)
+                   |> move (0.0, 0.0, slab_thick * 0.5)
+
+  -- ── output lane side rails (flanking the belt channel, running full X) ────
+  let out_rail_y: distance = lane_width * 0.5 + lip_thick * 0.5
+  part out_rail_a = cube (1.0, lip_thick, lip_height)
+                    |> move (0.0,  out_rail_y, slab_thick + lip_height * 0.5)
+  part out_rail_b = cube (1.0, lip_thick, lip_height)
+                    |> move (0.0, -out_rail_y, slab_thick + lip_height * 0.5)
+
+  -- ── left input lane side rails (running along X, offset to +Y half) ───────
+  -- Left lane is in the +Y half of the tile, centred at Y=0.25.
+  -- Rails run along X for the junction half (X -0.5..0); the output lane
+  -- rails continue the outer pair, so we only need the inner divider rail.
+  let left_centre_y: distance = 0.25
+  let left_rail_y_a: distance = left_centre_y + lane_width * 0.5 + lip_thick * 0.5
+  let left_rail_y_b: distance = left_centre_y - lane_width * 0.5 - lip_thick * 0.5
+  part left_rail_a = cube (0.5, lip_thick, lip_height)
+                     |> move (-0.25,  left_rail_y_a, slab_thick + lip_height * 0.5)
+  part left_rail_b = cube (0.5, lip_thick, lip_height)
+                     |> move (-0.25,  left_rail_y_b, slab_thick + lip_height * 0.5)
+
+  -- ── right input lane side rails (running along X, offset to -Y half) ──────
+  let right_centre_y: distance = -0.25
+  let right_rail_y_a: distance = right_centre_y + lane_width * 0.5 + lip_thick * 0.5
+  let right_rail_y_b: distance = right_centre_y - lane_width * 0.5 - lip_thick * 0.5
+  part right_rail_a = cube (0.5, lip_thick, lip_height)
+                      |> move (-0.25,  right_rail_y_a, slab_thick + lip_height * 0.5)
+  part right_rail_b = cube (0.5, lip_thick, lip_height)
+                      |> move (-0.25,  right_rail_y_b, slab_thick + lip_height * 0.5)
+
+  -- ── cleat instances: output lane ──────────────────────────────────────────
+  -- Evenly distribute cleat_count cleats around the closed output loop.
+  -- Each cleat's phase = belt_speed + i/cleat_count (coupled, not independent).
+  part out_cleats = place (ring count:cleat_count radius:0)
+                    with { i: index ->
+                      out_cleat(phase: belt_speed + i / cleat_count)
+                    }
+
+  -- ── cleat instances: left input lane ──────────────────────────────────────
+  part left_cleats = place (ring count:cleat_count radius:0)
+                     with { i: index ->
+                       left_cleat(phase: belt_speed + i / cleat_count)
+                     }
+
+  -- ── cleat instances: right input lane ─────────────────────────────────────
+  -- Right lane moves in the opposite recirculation sense to the left lane
+  -- (cleats flow from -Y edge toward centre), so we negate the phase offset
+  -- to run the loop in reverse relative to the shared driver.
+  part right_cleats = place (ring count:cleat_count radius:0)
+                      with { i: index ->
+                        right_cleat(phase: 1.0 - belt_speed - i / cleat_count)
+                      }
+
+  -- ── drive ─────────────────────────────────────────────────────────────────
+  animate belt_speed loop period: 2.4 ease: linear
+
+  -- ── junction filler block at T-intersection ───────────────────────────────
+  -- Fills the triangular dead zone where the two input lanes meet the output lane.
+  part junction_cap = cube (lane_width, lane_width, lip_height)
+                      |> move (0.0, 0.0, slab_thick + lip_height * 0.5)
+}

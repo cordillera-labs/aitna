@@ -1,0 +1,91 @@
+-- Board gear-spinner hazard: a large toothed gear that rotates on its hub,
+-- ringed by indicator lights on a SEPARATE carrier that orbits at its own rate.
+-- Two fully independent spin joints: gear_spin and light_spin.
+
+gear_spinner_beacon = shape {
+  -- Proportions
+  let gear_outer_radius: distance  = 0.82
+  let gear_inner_radius: distance  = 0.18   -- hub bore
+  let gear_thickness: distance     = 0.12
+  let tooth_width: distance        = 0.09
+  let tooth_depth: distance        = 0.10   -- how far teeth project beyond gear_outer_radius
+  let tooth_count: count           = 16
+  let hub_height: distance         = 0.22   -- hub post above gear face
+  let hub_radius: distance         = 0.20   -- hub collar radius
+
+  let beacon_radius: distance           = 1.04   -- light ring sits just outside teeth
+  let beacon_light_radius: distance     = 0.055
+  let beacon_count: count               = 12
+  let carrier_thickness: distance       = 0.03
+  let carrier_band_width: distance      = 0.06   -- annular ring radial width
+
+  -- ── Gear body ─────────────────────────────────────────────────────────────
+
+  -- Gear disc blank: extrude an annulus (flat ring profile → solid ring)
+  let gear_blank: Solid = annulus gear_inner_radius gear_outer_radius
+                            |> extrude gear_thickness
+
+  -- One tooth: a short rectangular solid, positioned so its inner face is flush
+  -- with the gear rim (centred at gear_outer_radius + half tooth_depth along +Y)
+  let single_tooth: Solid = cube (tooth_width, tooth_depth, gear_thickness)
+                              |> move (0, gear_outer_radius + tooth_depth * 0.5, 0)
+
+  -- Radial array of all teeth around the rim
+  -- ring at radius:0 stamps each tooth at the origin rotated k*tau/tooth_count,
+  -- so the tooth's +Y offset lands each one on the rim at the right angle
+  let tooth_ring_group = place (ring count:tooth_count radius:0 at:(0, 0, 0))
+                           of { single_tooth }
+
+  -- Weld teeth together into one solid, then union with the blank
+  part gear_body = gear_blank ∪ weld tooth_ring_group
+
+  -- Hub collar: short cylinder sitting atop the gear face, centred on Z
+  part hub_collar = cyl hub_radius hub_height
+                      |> move (0, 0, gear_thickness + hub_height * 0.5)
+
+  -- ── Light-carrier ring ────────────────────────────────────────────────────
+
+  -- Thin annular carrier ring floating above the gear at beacon_radius
+  let carrier_inner: distance = beacon_radius - carrier_band_width * 0.5
+  let carrier_outer: distance = beacon_radius + carrier_band_width * 0.5
+  part light_carrier = annulus carrier_inner carrier_outer
+                         |> extrude carrier_thickness
+                         |> move (0, 0, gear_thickness + carrier_thickness)
+
+  -- Indicator lights: small cylinders seated on the carrier, at beacon_radius
+  -- Each is modelled at the local origin then placed by ring
+  let indicator_nub: Solid = cyl beacon_light_radius (beacon_light_radius * 1.6)
+                               |> move (0, 0,
+                                   gear_thickness + carrier_thickness
+                                   + beacon_light_radius * 0.8)
+  part indicator_lights = place (ring count:beacon_count radius:beacon_radius
+                                  at:(0, 0, 0))
+                            of { indicator_nub }
+
+  -- ── Shared Z-axis anchor (both spins pivot about Z through origin) ─────────
+
+  anchor spin_axis = axis (segment (0, 0, -0.1) (0, 0, gear_thickness + hub_height + 0.2))
+
+  -- ── Joints — two fully independent spin channels ──────────────────────────
+
+  -- Gear body rotates as the main hazard spinner
+  joint gear_spin = spin of gear_body to:spin_axis
+
+  -- Hub collar is rigidly locked to the gear (rides on gear_spin)
+  joint hub_spin = spin of hub_collar on gear_spin to:spin_axis
+
+  -- Light carrier orbits independently at a different rate
+  joint light_spin = spin of light_carrier to:spin_axis
+
+  -- Indicator lights ride the light carrier
+  joint indicator_spin = spin of indicator_lights on light_spin to:spin_axis
+
+  -- ── Animation — two clocks with a non-integer period ratio ────────────────
+
+  -- Gear: one full turn every 3.0 s
+  animate gear_spin loop period: 3.0 ease: linear
+
+  -- Light ring: one orbit every 1.7 s — ratio 3.0/1.7 ≈ 1.76 (irrational-ish),
+  -- so the two channels precess and never lock back into the same phase alignment
+  animate light_spin loop period: 1.7 ease: linear
+}
