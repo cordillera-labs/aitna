@@ -902,6 +902,57 @@ def test_materials_finish():
         FAIL.append(f"materials finish: raised {type(exc).__name__}: {exc}")
 
 
+def test_surface_offset():
+    # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
+    # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
+    # along its normals (parallel surface). Regression — a planar/curved surface used
+    # to inflate into a slab via the solid SDF offset.
+    import bmesh
+    from aitna.parser import parse as _parse
+
+    def stats(o):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        bnd = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+        bm.free()
+        vs = o.data.vertices
+        n = len(vs) or 1
+        c = tuple(sum(v.co[k] for v in vs) / n for k in range(3))
+        return bnd, len(o.data.polygons), tuple(o.dimensions), c
+
+    def build1(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse("t = shape { part p = " + src + " }"), {})
+        return objs[0] if objs else None
+
+    fails = []
+    # 1) flat disc → CONTOUR offset: outline grows ~2d wider, stays an OPEN flat sheet
+    try:
+        _, _, bdim, _ = stats(build1("disc 0.5"))
+        gb, _, gdim, _ = stats(build1("disc 0.5 |> offset 0.12"))
+        if not (gb > 0 and gdim[0] > bdim[0] + 0.15 and gdim[2] < 1e-3):
+            fails.append(f"flat-contour: open={gb>0} dx {bdim[0]:.2f}->{gdim[0]:.2f} z={gdim[2]:.3f}")
+    except Exception as exc:
+        fails.append(f"flat-contour raised {type(exc).__name__}: {exc}")
+
+    # 2) curved ribbon → PARALLEL surface: the sheet shifts along its normals, stays
+    #    OPEN with ~the same face count (a slab would close it and ~double the faces).
+    try:
+        rail = "along (catmull [(0,0,0),(0,0.3,0.5),(0,0,1.0)])"
+        prof = "sweep (polyline [(-0.4,0,0),(0.4,0,0)]) "
+        rb, rf, _, rc = stats(build1(prof + rail))
+        ob, of, _, oc = stats(build1("(" + prof + rail + ") |> offset 0.12"))
+        shift = sum((oc[k] - rc[k]) ** 2 for k in range(3)) ** 0.5
+        if not (rb > 0 and ob > 0 and abs(of - rf) <= max(2, rf * 0.2) and shift > 0.04):
+            fails.append(f"ribbon-parallel: open={ob>0} f {rf}->{of} shift={shift:.3f}")
+    except Exception as exc:
+        fails.append(f"ribbon-parallel raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("surface offset: " + "; ".join(fails))
+    else:
+        PASS.append("surface offset: flat→contour grow, curved ribbon→parallel shift (both stay open sheets)")
+
+
 def test_precise_face_finish():
     # Precise per-face/per-region finishing (the materials fast-follow): a side/region
     # finish must paint ONLY its faces (its own material slot), not the whole part —
@@ -1067,6 +1118,7 @@ def main():
     test_annulus_subsumed_by_csg()
     test_realizer_ops()
     test_materials_finish()
+    test_surface_offset()
     test_precise_face_finish()
     test_coupled_composition()
     test_instanced_rig_animates()

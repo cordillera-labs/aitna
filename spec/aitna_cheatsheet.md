@@ -121,7 +121,8 @@ loft      loft profA profB                     two profiles (head form, position
 sweep     sweep (circle 0.05) along railPath   ANY planar profile (disc/quad/ngon/polygon/annulus/sector/CSG)
             lofted along the rail → Solid; an annulus sweeps a HOLLOW pipe (the hole rides through). Open Path→Surface (ribbon)
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
-offset    gear2d |> offset -0.02               Solid→Solid / Planar Surface→Surface (NOT field-gated)
+offset    gear2d |> offset -0.02               Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
+            flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)
 round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
 shell     cube 1 |> shell 0.04                 hollow a Solid to a wall (or lift a Surface, =thicken)
 faces     faces plate → [Surface]    edges plate → [Path]
@@ -137,6 +138,10 @@ hull      hull (group [a, b, c])                the tightest CONVEX wrapper arou
 works on a plain `cube` or a 2-D profile, not just field solids. (Only `smoothmin`
 is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round r`
 fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Solid.
+**`offset` of a Surface keeps it a SHEET** (never slabs it — that's `thicken`): a flat
+region grows/shrinks its outline in its own plane, and a curved sheet (a swept
+ribbon) shifts one-sided along its normals (a parallel surface). `round` of a Surface
+still needs it Planar (a curved sheet has no in-plane edges to fillet).
 
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
 

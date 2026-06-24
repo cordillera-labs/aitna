@@ -499,6 +499,58 @@ def _sdf_offset(obj, d):
     return obj
 
 
+def _is_open_mesh(obj):
+    """True if the mesh has any boundary edge (used by exactly one face) — an OPEN
+    Surface (ribbon, disc, sheet) rather than a watertight Solid (every edge shared
+    by two faces). Lets `offset` pick the surface path vs the solid SDF path."""
+    if obj is None or not obj.data.polygons:
+        return False
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    open_ = any(len(e.link_faces) == 1 for e in bm.edges)
+    bm.free()
+    return open_
+
+
+def _surface_offset(obj, d):
+    """Offset an OPEN surface by `d`, KEEPING it a single sheet (the solid SDF path
+    would slab it). Two regimes, by curvature:
+      • flat region  → a 2-D CONTOUR offset: boundary verts move in-plane along their
+        outward bisector (the outline grows d>0 / shrinks d<0; interior unchanged).
+      • curved sheet (a ribbon swept along a bending rail) → a PARALLEL SURFACE: every
+        vert rides its own surface normal by d (the sheet shifts one-sided, unlike
+        `thicken`, which grows a two-sided slab)."""
+    if obj is None or abs(d) < 1e-9:
+        return obj
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    fns = [f.normal.copy() for f in bm.faces]
+    flat = bool(fns) and all(n.dot(fns[0]) > 0.999 for n in fns)
+    if flat:
+        pn = fns[0].normalized()
+        moves = {}
+        for v in bm.verts:
+            be = [e for e in v.link_edges if e.is_boundary]
+            if not be:
+                continue                      # interior vert stays put (contour offset)
+            acc = Vector((0.0, 0.0, 0.0))
+            for e in be:
+                acc += (v.co - e.other_vert(v).co).normalized()   # away from neighbours
+            acc -= pn * acc.dot(pn)           # project into the plane
+            if acc.length > 1e-9:
+                moves[v] = acc.normalized() * d
+        for v, mv in moves.items():
+            v.co += mv
+    else:
+        for v in bm.verts:                    # parallel surface along vertex normals
+            if v.normal.length > 1e-9:
+                v.co += v.normal * d
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
 def _hull(objs):
     """Convex hull of a bundle of solids (the tightest convex wrapper — cf. weld,
     which keeps the concavities)."""
@@ -833,7 +885,14 @@ def realize(g, mat: G.Mat4 = None):
         return _shell(realize(g.child, mat), g.thickness)
 
     if t == "Offset":
-        return _sdf_offset(realize(g.child, mat), g.distance)
+        child = realize(g.child, mat)
+        if child is None:
+            return None
+        # an OPEN surface (ribbon/sheet) offsets as a sheet (contour or parallel);
+        # a closed Solid uses the Minkowski SDF offset.
+        if _is_open_mesh(child):
+            return _surface_offset(child, g.distance)
+        return _sdf_offset(child, g.distance)
 
     if t == "Hull":
         return _hull([realize(it, mat) for it in g.items])

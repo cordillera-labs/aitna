@@ -2473,14 +2473,17 @@ class Checker:
                          f"{h}'s edge selector must be a solid edge (from `edges`/`∂`/`∩` of "
                          f"a Solid or its faces) — a free Path or a bare Surface's rim isn't "
                          f"on the solid (§10)", e)
-            if t.sort == SURFACE and not t.has(PLANAR):
+            # `offset` works on ANY Surface: a Planar region offsets its outline
+            # in-plane (2-D contour), a curved sheet (a ribbon) offsets along its
+            # normals (a parallel surface). `round`/fillet still needs a Planar
+            # surface (a curved sheet has no in-plane edges to fillet).
+            if h == "round" and t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP",
-                         f"{h} of a Surface needs it Planar — an in-plane contour "
-                         f"offset; to give a curved sheet thickness use "
-                         f"`thicken`/`shell` (§5)", e)
+                         f"round of a Surface needs it Planar — a curved sheet has no "
+                         f"in-plane edges to fillet; to thicken use `thicken`/`shell` (§5)", e)
             elif t.sort not in (SOLID, SURFACE, "Any", EMPTY):
                 self.err("E-SORT",
-                         f"{h} needs a Solid or Planar Surface, got {t.sort} (§5)", e)
+                         f"{h} needs a Solid or Surface, got {t.sort} (§5)", e)
             return t
         if h == "revolve":
             t = parg(0)
