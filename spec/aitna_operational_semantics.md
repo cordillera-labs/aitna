@@ -429,6 +429,13 @@ ease label); and the driver fan-out (`{param → [joints it actuates]}`). It is 
 JSON data — the runtime drives every DOF without re-deriving the rig. (The checker's
 `rigs` is the STATIC interface: declared DOF handles, no per-copy expansion.)
 
+**Scaling a rig.** A transform pushed through a `Group{Rigged}` poses its payload
+(pivots are points, axes are directions) and keeps it a `Group{Rigged}`. A `scale`
+additionally **rescales a SLIDE's travel** — its DOF is a distance along its axis, so
+both the rest magnitude and the DOF domain stretch with the geometry; a **HINGE's
+angle is scale-invariant** (only its pivot moves). The factor is read off the axis
+(|posed axis| / |axis|), i.e. the stretch along the slide's own direction.
+
 ---
 
 ## 8. Diagnostics contract

@@ -679,6 +679,37 @@ def test_path_constructors():
        str([n for n, _ in parts]))
 
 
+def test_uniform_scale_slide_rescale():
+    # Scaling a rigged instance rescales a SLIDE's travel (a distance along its axis)
+    # AND its domain — the geometry got bigger, so the prismatic travel must too.
+    # A HINGE's angle is scale-invariant (only its pivot moves).
+    src = """piston = shape {
+      part rod = box (-0.05,-0.05,0) (0.05,0.05,0.5)
+      part cap = cyl 0.1 0.05 |> move (0,0,0.6)
+      anchor track = axis (segment (0,0,0) (0,0,1))
+      joint s = slide of rod to:track -> d: length in 0.0..0.4 = 0.2
+      joint h = hinge of cap to:(axis (segment (-.1,0,.6) (.1,0,.6))) -> a: angle in 0..1 = 0.3
+    }
+    %s = shape { part p = piston()%s }"""
+    nodes = parse((src % ("unscaled", "")) + "\n" + (src % ("scaled", " |> scale 2")))
+
+    def jm(name):
+        sd = [n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name][0]
+        _, j, _ = E.eval_assembly(sd, {}, program=nodes)
+        return {x["name"]: x for x in j}
+    u, s = jm("unscaled"), jm("scaled")
+    ok("scale: slide travel rescales ×2",
+       abs(s["p__s"]["dof_value"] - 2 * u["p__s"]["dof_value"]) < 1e-9,
+       f'{u["p__s"]["dof_value"]} -> {s["p__s"]["dof_value"]}')
+    ok("scale: slide domain rescales ×2",
+       _close(s["p__s"]["domain"], (0.0, 0.8)), str(s["p__s"]["domain"]))
+    ok("scale: hinge angle is scale-invariant",
+       abs(s["p__h"]["dof_value"] - u["p__h"]["dof_value"]) < 1e-9,
+       f'{u["p__h"]["dof_value"]} -> {s["p__h"]["dof_value"]}')
+    ok("scale: pivots still move with the geometry (slide z 0.5→1.0)",
+       _close(s["p__s"]["pivot"], (0, 0, 1.0)), str(s["p__s"]["pivot"]))
+
+
 def test_manifest():
     # The rig manifest (§4.10): per-copy EXPANDED joints, driver fan-out, cyclic +
     # domain + channels — a consuming engine's serializable view of the rig.
@@ -757,6 +788,7 @@ def main():
     test_frame_joint()
     test_derived_anchor()
     test_path_constructors()
+    test_uniform_scale_slide_rescale()
     test_manifest()
     test_vocab_single_source()
     test_animate_domain_preserved()

@@ -899,15 +899,29 @@ class Env:
 
     def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
         """Push a transform through a rig payload: pivots are points (full
-        transform), axes are free directions (rotation only — the linear part of
-        `mat`), part geo rides the matrix.  Part/joint NAMES are unchanged."""
+        transform), axes are free directions (the linear part of `mat`), part geo
+        rides the matrix.  Part/joint NAMES are unchanged.  A **scale** rescales a
+        SLIDE's travel (its DOF is a distance along its axis, so it must stretch with
+        the geometry — incl. its domain); a HINGE's angle is scale-invariant.  The
+        stretch is read off the axis (|posed axis| / |axis|), so it is exactly the
+        scale along the slide's own direction (uniform or not)."""
         o = mat.xform_point((0.0, 0.0, 0.0))
         posed = []
         for j in rig.joints:
             nj = dict(j)
             nj["pivot"] = mat.xform_point(j["pivot"])
             tip = mat.xform_point(j["axis"])
-            nj["axis"] = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            new_axis = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            nj["axis"] = new_axis
+            if j.get("kind") == "slide":
+                old_len = math.sqrt(sum(c * c for c in j["axis"]))
+                new_len = math.sqrt(sum(c * c for c in new_axis))
+                if old_len > 1e-12 and abs(new_len - old_len) > 1e-12:
+                    k = new_len / old_len
+                    nj["dof_value"] = float(j.get("dof_value", 0.0)) * k
+                    dom = j.get("domain")
+                    if dom is not None:
+                        nj["domain"] = (dom[0] * k, dom[1] * k)
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner))
