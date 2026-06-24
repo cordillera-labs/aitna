@@ -1103,7 +1103,7 @@ class Env:
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])
         plane = n.pos[1] if len(n.pos) > 1 else None
-        point, normal = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        point, normal = None, (0.0, 0.0, 1.0)   # point None ⇒ cut through the centre
         if isinstance(plane, A.Call) and plane.head in ("plane", "halfspace"):
             if "normal" in plane.named:
                 normal = self._v3(self.eval(plane.named["normal"]))

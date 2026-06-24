@@ -114,14 +114,22 @@ with a `name:` argument is an error.
 extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
 thicken   panel |> thicken 0.02               Surface→Solid (slab)
 revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
-loft      loft profA profB                     both cappable→Solid (capped); both open Paths→Surface (ruled); mismatch→E-CAP
+loft      loft profA profB                     two profiles (head form, positional): both CAPPABLE (a closed
+            Path circle/rect OR a planar Surface disc/ngon) → capped Solid; both open Paths → ruled Surface; mismatch→E-CAP.
+            Move the second to span a height: `loft (circle 0.4) (circle 0.2 |> move (0,0,1))`. NB `circle`/`rect` are
+            PATHS, `disc`/`ngon` are SURFACES — annotate the let to match (`let ring: Path = circle r`, not `: Surface`).
 sweep     sweep (circle 0.05) along railPath   ANY planar profile (disc/quad/ngon/polygon/annulus/sector/CSG)
             lofted along the rail → Solid; an annulus sweeps a HOLLOW pipe (the hole rides through). Open Path→Surface (ribbon)
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
 offset    gear2d |> offset -0.02               Solid→Solid / Planar Surface→Surface (NOT field-gated)
 round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
 shell     cube 1 |> shell 0.04                 hollow a Solid to a wall (or lift a Surface, =thicken)
-faces     faces plate → [Surface]    edges plate → [Path]    section solid plane → Surface
+faces     faces plate → [Surface]    edges plate → [Path]
+section   section solid (plane normal:(0,0,1) at:(px,py,pz))   the flat cross-section where the plane cuts the
+            solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
+            the solid's CENTRE; `plane` carries the cut normal (and optional point).
+hull      hull (group [a, b, c])                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
+            keeps concavities). Takes a `group [...]`.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape

@@ -203,7 +203,7 @@ class Loft:                          # bridge two profiles into a skinned solid/
 @dataclass
 class Section:                       # the planar cross-section where a plane cuts a solid
     solid: "GeoNode" = None
-    point: Vec = (0.0, 0.0, 0.0)
+    point: Optional[Vec] = None     # None = cut through the solid's centre
     normal: Vec = (0.0, 0.0, 1.0)
 
 

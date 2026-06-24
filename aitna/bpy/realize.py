@@ -445,6 +445,8 @@ def _bevel(obj, width):
 
 
 def _solidify(obj, t):
+    if obj is None:                  # an inner op produced nothing (e.g. an empty
+        return None                  # section) — drop cleanly, don't AttributeError
     mod = obj.modifiers.new("solid", "SOLIDIFY")
     mod.thickness = t
     mod.offset = 1.0
@@ -842,7 +844,25 @@ def realize(g, mat: G.Mat4 = None):
         return _obj_from_bm(bm, "loft")
 
     if t == "Section":
-        return _section(realize(g.solid, mat), Vector(g.point), Vector(g.normal))
+        obj = realize(g.solid, mat)
+        if obj is None:
+            return None
+        # the cut plane lives in the solid's frame, so move it through `mat` too (a
+        # `section … |> move` bakes the move into the solid — the plane must follow,
+        # else it misses). No explicit point ⇒ cut through the solid's centre.
+        o0 = mat.xform_point((0.0, 0.0, 0.0))
+        nt = mat.xform_point(g.normal)
+        normal = Vector((nt[0] - o0[0], nt[1] - o0[1], nt[2] - o0[2]))
+        if g.point is not None:
+            point = Vector(mat.xform_point(g.point))
+        else:
+            vs = obj.data.vertices
+            if not vs:
+                bpy.data.objects.remove(obj, do_unlink=True); return None
+            lo = Vector((min(v.co.x for v in vs), min(v.co.y for v in vs), min(v.co.z for v in vs)))
+            hi = Vector((max(v.co.x for v in vs), max(v.co.y for v in vs), max(v.co.z for v in vs)))
+            point = (lo + hi) * 0.5
+        return _section(obj, point, normal)
 
     if t == "Revolve":
         obj = realize(g.profile, mat)
