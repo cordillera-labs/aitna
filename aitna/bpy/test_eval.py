@@ -797,6 +797,20 @@ def test_path_constructors():
     ok("sweep: `along rail |> move` pipes the tube, not the rail",
        len(pp) == 1 and type(pp[0][1]).__name__ == "Xf"
        and type(pp[0][1].child).__name__ == "Sweep", str([type(g).__name__ for _, g in pp]))
+    # `rect` was a phantom head (checker-valid, no evaluator) — fuzzer-found. And a
+    # CLOSED-PATH constructor (circle/rect) used as a sweep RAIL evaluates to a filled
+    # Prim, whose RIM must serve as the rail loop (else 'sweep needs a Path rail').
+    import aitna.bpy.geo as _G
+    rectp = E.eval_shape(_shape("t = shape { part p = rect 0.4 0.2 }"), {})
+    ok("rect: evaluates (not a phantom head)", len(rectp) == 1, str(rectp))
+    crail = E.eval_shape(_shape(
+        "t = shape { part p = sweep (disc 0.04) along (circle 0.4) }"), {})
+    rrail = E.eval_shape(_shape(
+        "t = shape { part p = sweep (disc 0.04) along (rect 0.5 0.3) }"), {})
+    ok("sweep: a circle/rect RIM is a valid rail loop",
+       len(crail) == 1 and isinstance(crail[0][1], _G.Sweep) and len(crail[0][1].rail.pts) > 4
+       and len(rrail) == 1 and isinstance(rrail[0][1], _G.Sweep),
+       str([type(g).__name__ for _, g in crail + rrail]))
 
 
 def test_uniform_scale_slide_rescale():

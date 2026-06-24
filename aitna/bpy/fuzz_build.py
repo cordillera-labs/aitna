@@ -1,0 +1,95 @@
+"""Blender fuzz harness: generate checker-VALID random programs, BUILD them, and
+flag realizer holes — crashes, eval drops, and degenerate geometry. A valid program
+that crashes or drops a part at build time is a checker↔realize divergence (the bug
+class fixed across the sweep cluster). Run:
+
+    blender -b -P aitna/bpy/fuzz_build.py -- 300          # 300 seeds
+    blender -b -P aitna/bpy/fuzz_build.py -- 300 /tmp/fz  # + dump failing programs
+
+Reports counts per failure kind and the seed+source of each, so any hole is a
+one-liner to reproduce.
+"""
+import sys, math, os
+sys.path.insert(0, os.getcwd())
+
+import bpy  # noqa: E402
+from aitna.parser import parse                       # noqa: E402
+from aitna import fuzz as F                           # noqa: E402
+from aitna.bpy import evaluator as E                  # noqa: E402
+from aitna.bpy import realize as R                    # noqa: E402
+from aitna.bpy import render as Rnd                   # noqa: E402
+
+
+def _bad_coords(obj):
+    for v in obj.data.vertices:
+        for c in v.co:
+            if not math.isfinite(c) or abs(c) > 1e4:
+                return True
+    return False
+
+
+def build_one(seed):
+    """Returns (kind, detail) — kind in {ok, empty, crash, drop, degenerate}."""
+    got = F.valid_program(seed)
+    if got is None:
+        return ("no-valid", "")
+    name, src = got
+    nodes = parse(src)
+    Rnd.clear_scene()
+    E.EVAL_SKIPS.clear()
+    try:
+        sd = Rnd.main_shape(nodes)
+        parts, joints, owner = E.eval_assembly(sd, {}, program=nodes)
+    except Exception as exc:
+        return ("crash", f"eval {type(exc).__name__}: {exc}\n{src}")
+    if E.EVAL_SKIPS:
+        drops = "; ".join(f"{p}: {err}" for _, p, err in E.EVAL_SKIPS)
+        return ("drop", f"{drops}\n{src}")
+    try:
+        objs = R.realize_parts(parts)
+    except Exception as exc:
+        return ("crash", f"realize {type(exc).__name__}: {exc}\n{src}")
+    if not objs:
+        return ("empty", src)
+    total_v = sum(len(o.data.vertices) for o in objs)
+    if total_v == 0:
+        return ("empty", src)
+    for o in objs:
+        if _bad_coords(o):
+            return ("degenerate", f"part {o.name}: non-finite/huge coords\n{src}")
+    return ("ok", "")
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    n = int(argv[0]) if argv else 200
+    dump = argv[1] if len(argv) > 1 else None
+    if dump:
+        os.makedirs(dump, exist_ok=True)
+    from collections import Counter
+    tally = Counter()
+    fails = []
+    for s in range(n):
+        kind, detail = build_one(s)
+        tally[kind] += 1
+        if kind in ("crash", "drop", "degenerate"):
+            fails.append((s, kind, detail))
+            if dump:
+                with open(os.path.join(dump, f"seed{s}_{kind}.aitna"), "w") as fh:
+                    fh.write(detail.split("\n", 1)[-1])
+    print("\n" + "=" * 64)
+    print("FUZZ RESULTS over", n, "seeds:", dict(tally))
+    print("=" * 64)
+    for s, kind, detail in fails[:40]:
+        head = detail.split("\n", 1)[0]
+        print(f"\n[seed {s}] {kind.upper()}: {head}")
+        body = detail.split("\n", 1)[1] if "\n" in detail else ""
+        for ln in body.splitlines():
+            print("    " + ln)
+    if not fails:
+        print("\nNo crashes/drops/degenerate output. Realizer held over", n, "random valid programs.")
+    print()
+
+
+if __name__ == "__main__":
+    main()

@@ -487,6 +487,14 @@ class Env:
     def _call_circle(self, n: A.Call):
         return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
 
+    def _call_rect(self, n: A.Call):
+        # `rect w h` — a closed rectangular outline (checker: closed planar Path).
+        # Evaluated like `circle` (a filled Prim) for downstream uniformity; its rim
+        # serves as a closed Path when used as a sweep rail (see _geo_path_pts).
+        w = float(self._parg(n, 0, "w"))
+        h = float(self._parg(n, 1, "h"))
+        return G.Prim("quad", {"w": w, "h": h})
+
     def _call_plane(self, n: A.Call):
         s = float(self.eval(n.pos[0])) if n.pos else 1.0
         return G.Prim("quad", {"w": s, "h": s})
@@ -647,6 +655,13 @@ class Env:
         coords — what `@ t` samples.  None if the value has no spine."""
         if isinstance(geo, G.Path):
             return geo.pts
+        if isinstance(geo, G.Prim):
+            # `circle`/`rect` are closed Paths in the type system but evaluate to a
+            # filled Prim (disc/quad) for downstream uniformity. When one is used as a
+            # spine (a sweep RAIL or `@ t`), its RIM is the curve — sample the closed
+            # boundary loop. (The checker only admits a Path here, so an actual filled
+            # `disc`/`quad` surface never reaches this branch.)
+            return self._prim_rim(geo)
         if isinstance(geo, G.Sweep):
             return geo.rail.pts if geo.rail else None
         if isinstance(geo, G.Xf):
@@ -654,6 +669,24 @@ class Env:
             return [geo.mat.xform_point(p) for p in pts] if pts else None
         if isinstance(geo, G.Bevel):
             return self._geo_path_pts(geo.child)
+        return None
+
+    def _prim_rim(self, p):
+        """Sample the closed boundary loop of a planar Prim (the curve a `circle`/
+        `rect`/`ngon`/`sector` denotes), in local coords — None for a Prim with no
+        planar rim (a sphere/box/cyl is not a curve)."""
+        k, q = p.kind, p.params
+        if k == "disc":
+            r, seg = q["r"], 48
+            return [(r * math.cos(2 * math.pi * i / seg),
+                     r * math.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+        if k == "quad":
+            w, h = q["w"] / 2.0, q["h"] / 2.0
+            return [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
+        if k == "ngon":
+            r, seg = q["r"], max(3, int(q["sides"]))
+            return [(r * math.cos(2 * math.pi * i / seg),
+                     r * math.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
         return None
 
     def _geo_axis(self, geo):
@@ -781,7 +814,12 @@ class Env:
         prof = self.eval(n.pos[0])
         rail = self.eval(n.clause_expr["along"])
         if not isinstance(rail, G.Path):
-            raise EvalError("sweep needs a Path rail (`along <path>`)")
+            # `circle`/`rect` are closed Paths in the type system but evaluate to a
+            # filled Prim — take their rim as the rail loop (handles a transformed one).
+            pts = self._geo_path_pts(rail)
+            if pts is None:
+                raise EvalError("sweep needs a Path rail (`along <path>`)")
+            rail = G.Path(pts)
         return G.Sweep(prof, rail)
 
     # =================== connect (truss) ===================

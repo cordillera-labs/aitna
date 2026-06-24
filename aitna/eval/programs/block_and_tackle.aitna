@@ -49,6 +49,9 @@ chain_link = shape {
 block_and_tackle = shape {
   -- One param drives everything: chain travel + sheave spin.
   param drive: angle in 0..tau = 0
+  -- Animate the SINGLE driver; the sheave spins and chain travel are both coupled
+  -- to `drive`, so the whole hoist runs off this one channel.
+  animate drive loop period: 3.0
 
   -- ── proportions ────────────────────────────────────────────────────────
   let sheave_radius: distance   = 0.18
@@ -96,7 +99,6 @@ block_and_tackle = shape {
       (0.0, -(ub_depth * 0.5 + 0.02), 0.0)
       (0.0,  (ub_depth * 0.5 + 0.02), 0.0))
   joint upper_wheel_spin = spin of upper_sheave to:upper_sheave_pivot -> wheel_angle = drive
-  animate upper_wheel_spin loop period: 3.0
 
   -- ── lower hook block ───────────────────────────────────────────────────
   -- Positioned hoist_drop below upper block centre
@@ -135,7 +137,6 @@ block_and_tackle = shape {
       (0.0, -(lb_depth * 0.5 + 0.02), lb_z)
       (0.0,  (lb_depth * 0.5 + 0.02), lb_z))
   joint lower_wheel_spin = spin of lower_sheave to:lower_sheave_pivot -> wheel_angle = drive
-  animate lower_wheel_spin loop period: 3.0
 
   -- ── chain: chain_link_count links evenly spaced around the loop ────────
   -- Each instance gets a phase offset of drive + i*(tau/chain_link_count),
