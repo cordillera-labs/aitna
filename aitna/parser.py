@@ -15,7 +15,7 @@ CLAUSE_BLOCK = {"of", "with"}
 CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate"}
+           "import", "param", "where", "attach", "animate", "finish"}
 ANIM_MODES = {"loop", "pingpong", "once"}
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
@@ -176,6 +176,8 @@ class Parser:
             return self.parse_joint()
         if self.at_word("attach"):
             return self.parse_attach()
+        if self.at_word("finish"):
+            return self.parse_finish()
         if self.at_word("emit"):
             return self.parse_emit()
         # bare assignment detection: IDENT '=' ...  (this is an E-BIND error, but we
@@ -446,6 +448,29 @@ class Parser:
                 break
         return A.AttachStmt(t.line, t.col, shape=shape, to=to, by=by, at=at, roll=roll, flip=flip)
 
+    def parse_finish(self) -> A.Node:
+        # finish <region> with:<material> [uv:box|triplanar|generated]
+        # Target + material parse as single postfix terms (like `attach`): a part
+        # name, `part.front`/`.back`, `mod.steel`, or a PARENTHESISED selector /
+        # inline constructor — so the `with:`/`uv:` clauses are never swallowed as
+        # juxtaposed args of a greedy call head.
+        t = self.next()  # finish
+        target = self.parse_postfix()
+        material = None
+        uv = ""
+        while True:
+            tk = self.peek()
+            if tk.kind == "KEYARG" and tk.val == "with":
+                self.next(); material = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "uv":
+                self.next(); uv = self.expect_kind("IDENT").val
+            else:
+                break
+        if material is None:
+            raise ParseError("finish needs a material: `finish <region> with:<material>`",
+                             t.line, t.col)
+        return A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv)
+
     def parse_emit(self) -> A.Node:
         t = self.next()  # emit
         if self.at_sym("["):
@@ -700,6 +725,9 @@ class Parser:
         if t.kind == "NUM":
             self.next()
             return A.Num(t.line, t.col, val=float(t.val))
+        if t.kind == "STR":
+            self.next()
+            return A.Str(t.line, t.col, val=t.val)
         if t.kind == "SYM" and t.val == "-":
             self.next()
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,

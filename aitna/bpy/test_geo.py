@@ -815,6 +815,47 @@ def test_annulus_subsumed_by_csg():
         FAIL.append(f"annulus subsumed by csg: raised {type(exc).__name__}: {exc}")
 
 
+def test_materials_finish():
+    # End-to-end appearance: `finish <part> with:<material>` binds a backend material
+    # onto each part by name (geometry IR untouched). Assert each part carries its own
+    # material with the right flat colour + metallic, and that an emissive material
+    # actually sets emission on the Principled node (the EEVEE/PBR path).
+    from aitna.parser import parse as _parse
+    src = """matpart = shape {
+      part hull  = cube 1
+      part lamp  = sphere 0.3 |> move (0,0,0.9)
+      let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
+      let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:5
+      finish hull with:steel
+      finish lamp with:glow
+    }"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "matpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        by = {o.name: o for o in objs}
+        ok = True
+        detail = []
+        # hull = steel: grey-ish, metallic 1, NOT the default clay
+        hm = by["hull"].data.materials[0]
+        steel_ok = (hm.name != "aitna_clay" and hm.metallic > 0.9
+                    and abs(hm.diffuse_color[0] - 0.55) < 0.05)
+        # lamp = glow: distinct material, emission set on the Principled node
+        lm = by["lamp"].data.materials[0]
+        bsdf = next((n for n in lm.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        em = bsdf.inputs.get("Emission Color") or bsdf.inputs.get("Emission") if bsdf else None
+        emit_ok = bool(em) and em.default_value[0] > 0.5
+        distinct = hm.name != lm.name
+        ok = steel_ok and emit_ok and distinct
+        if ok:
+            PASS.append("materials: finish binds per-part material (flat colour + PBR emission)")
+        else:
+            FAIL.append(f"materials finish: steel={steel_ok} emit={emit_ok} distinct={distinct}")
+    except Exception as exc:
+        FAIL.append(f"materials finish: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -863,6 +904,7 @@ def main():
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_annulus_subsumed_by_csg()
+    test_materials_finish()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

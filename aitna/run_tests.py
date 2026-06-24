@@ -275,6 +275,27 @@ hub = shape {
 }
 """
 
+POS["materials"] = """
+asset = shape {
+  part hull   = cube 1 |> double_sided front:outer back:inner
+  part canopy = sphere 0.4
+  part strip  = cyl 0.5 0.1
+
+  let steel:   Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
+  let glass:   Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
+  let glow:    Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
+  let grid:    Texture  = texture pattern:checker scale:8
+  let rust:    Texture  = texture image:"textures/rust.png"
+  let painted: Material = material base_color:rust roughness:0.6 normal:grid
+
+  finish hull   with:steel
+  finish canopy with:glass uv:box
+  finish strip  with:glow
+  finish hull.front with:painted
+  finish (planar on hull normal:(0,0,1)) with:steel
+}
+"""
+
 POS["weld_variadic"] = """
 welds = shape {
   -- weld folds a Group/list OR loose operands (uniform solids)
@@ -507,6 +528,55 @@ machining = shape {
 
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
+
+NEG["E-SORT finish a path"] = ("E-SORT", """
+asset = shape {
+  let edge: Path = circle 0.5
+  let m: Material = material roughness:0.4
+  finish edge with:m
+}
+""")
+
+NEG["E-SORT finish with non-material"] = ("E-SORT", """
+asset = shape {
+  part h = cube 1
+  let notmat: Solid = cube 0.5
+  finish h with:notmat
+}
+""")
+
+NEG["E-ARG unknown material channel"] = ("E-ARG", """
+asset = shape {
+  part h = cube 1
+  let m: Material = material shininess:5
+  finish h with:m
+}
+""")
+
+NEG["E-SORT material color not a vec"] = ("E-SORT", """
+asset = shape {
+  part h = cube 1
+  let m: Material = material base_color:0.5
+  finish h with:m
+}
+""")
+
+NEG["E-ARG texture needs a source"] = ("E-ARG", """
+asset = shape {
+  part h = cube 1
+  let t: Texture = texture scale:4
+  let m: Material = material base_color:t
+  finish h with:m
+}
+""")
+
+NEG["E-DELIM bad uv mode"] = ("E-DELIM", """
+asset = shape {
+  part h = cube 1
+  let m: Material = material roughness:0.4
+  finish h with:m uv:sideways
+}
+""")
 
 NEG["E-PARSE named-arg label in value position"] = ("E-PARSE", """
 thing = shape {

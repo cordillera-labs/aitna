@@ -17,7 +17,7 @@ from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
-                    SCALAR, VEC, BOOL, NUMERIC, EASE,
+                    SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE)
@@ -189,6 +189,7 @@ ANN_SORT = {
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
     "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
     "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
+    "Material": MATERIAL, "Texture": TEXTURE, "String": STRING,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
     "Length": LENGTH, "Count": COUNT, "Index": INDEX,
 }
@@ -198,6 +199,19 @@ PARAM_KIND_SORT = {
     "index": INDEX, "scale": SCALE, "ratio": RATIO, "bool": BOOL, "choice": SCALAR,
 }
 PARAM_KINDS = set(PARAM_KIND_SORT)
+# ---- appearance (§ materials) ----
+# `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
+# UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
+MATERIAL_COLOR_CHANS = {"base_color", "emission"}
+MATERIAL_UNIT_CHANS = {"metallic", "roughness", "transmission", "alpha"}
+MATERIAL_SCALAR_CHANS = {"emission_strength", "ior"}
+MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
+MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
+                  | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
+# `texture` patterns (procedural) — bare enum words, like animate's mode words
+TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots"}
+TEXTURE_CHANS = {"image", "pattern", "scale", "colors"}
+UV_MODES = {"box", "triplanar", "generated"}
 # scalar fns + math constants come from the shared lexicon (vocab.py), so the
 # checker validates exactly the names the evaluator can run.
 SCALAR_FNS = vocab.SCALAR_FNS
@@ -1119,6 +1133,8 @@ class Checker:
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
             self.check_attach(st)
+        elif isinstance(st, A.FinishStmt):
+            self.check_finish(st)
         elif isinstance(st, A.EmitStmt):
             self.check_emit(st)
         elif isinstance(st, A.ExprStmt):
@@ -1900,6 +1916,7 @@ class Checker:
         return m(e)
 
     def _inf_Num(self, e): return T(SCALAR)
+    def _inf_Str(self, e): return T(STRING)
     def _inf_EmptyLit(self, e):
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
@@ -1915,6 +1932,16 @@ class Checker:
         # view (§9); a user binding of the same name would have won above.
         if e.id in _easing.FAMILIES:
             return T(EASE)
+        # `material`/`texture` with no channels collapse to a bare Name (argless head);
+        # they're reserved constructors, not values — guide instead of "unresolved".
+        if e.id == "material":
+            self.err("E-ARG", "material needs at least one channel, e.g. "
+                     "`material base_color:(0.6,0.6,0.65) roughness:0.4`", e)
+            return T(MATERIAL)
+        if e.id == "texture":
+            self.err("E-ARG", "texture needs a source, e.g. "
+                     "`texture image:\"path.png\"` or `texture pattern:checker`", e)
+            return T(TEXTURE)
         self.err("E-NAME", f"unresolved name '{e.id}'", e)
         return ANY
 
@@ -2149,6 +2176,94 @@ class Checker:
         return self.infer(right)
 
     # ---- the big one ----
+    # ---- appearance constructors (§ materials) ------------------------------
+    def _inf_material(self, e: A.Call) -> Type:
+        """`material base_color:(r,g,b) metallic:_ roughness:_ …` → Material.
+        All channels are colon-named & optional; a color channel takes a Vec (rgb in
+        0..1) or a Texture; unit channels are numbers in [0,1]."""
+        if e.pos:
+            self.err("E-ARG", "material takes only named channels "
+                     "(e.g. `material base_color:(r,g,b) roughness:0.4`), not positional "
+                     "values", e)
+        for k, v in e.named.items():
+            if k not in MATERIAL_CHANS:
+                self.err("E-ARG", f"material has no channel '{k}' "
+                         f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
+                continue
+            vt = self.infer(v)
+            if k in MATERIAL_COLOR_CHANS:
+                if vt.sort not in (VEC, TEXTURE, "Any"):
+                    self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
+                             f"Texture, got {vt.sort}", v)
+                self._warn_color_range(v, k)
+            elif k in MATERIAL_TEX_CHANS:
+                if vt.sort not in (TEXTURE, "Any"):
+                    self.err("E-SORT", f"material '{k}' must be a Texture, got {vt.sort}", v)
+            else:   # numeric channels
+                if vt.sort != "Any" and vt.sort not in NUMERIC:
+                    self.err("E-SORT", f"material '{k}' must be a number, got {vt.sort}", v)
+                if k in MATERIAL_UNIT_CHANS and isinstance(v, A.Num) \
+                        and not (-1e-9 <= v.val <= 1.0 + 1e-9):
+                    self.err("W-RANGE", f"material '{k}'={v.val} is outside [0,1] "
+                             f"(metallic/roughness/transmission/alpha are unit ratios)", v)
+        return T(MATERIAL)
+
+    def _warn_color_range(self, v: A.Node, chan: str):
+        if isinstance(v, A.VecLit) and all(isinstance(c, A.Num) for c in v.items):
+            if any(not (-1e-9 <= c.val <= 1.0 + 1e-9) for c in v.items):
+                self.err("W-RANGE", f"material '{chan}' components should be in 0..1 "
+                         f"(linear rgb) — values outside that clip", v)
+
+    def _inf_texture(self, e: A.Call) -> Type:
+        """`texture image:"path.png"` (image map) OR `texture pattern:checker scale:8`
+        (procedural) → Texture. Exactly one source is required."""
+        if e.pos:
+            self.err("E-ARG", "texture takes only named channels "
+                     "(`texture image:\"…\"` or `texture pattern:checker scale:8`)", e)
+        for k in e.named:
+            if k not in TEXTURE_CHANS:
+                self.err("E-ARG", f"texture has no channel '{k}' "
+                         f"(channels: {', '.join(sorted(TEXTURE_CHANS))})", e.named[k])
+        img, pat = e.named.get("image"), e.named.get("pattern")
+        if img is None and pat is None:
+            self.err("E-ARG", "texture needs a source: `image:\"path\"` or "
+                     "`pattern:checker` (one of checker/grid/noise/gradient/dots)", e)
+        if img is not None and pat is not None:
+            self.err("E-ARG", "texture: give image: OR pattern:, not both", e)
+        if img is not None and self.infer(img).sort not in (STRING, "Any"):
+            self.err("E-SORT", "texture image: must be a quoted path string "
+                     "(e.g. `image:\"textures/rust.png\"`)", img)
+        if pat is not None:
+            # the pattern name is an ENUM word (like animate's loop/pingpong), not a
+            # binding — read it literally, don't resolve it.
+            if isinstance(pat, A.Name):
+                if pat.id not in TEXTURE_PATTERNS:
+                    self.err("E-ARG", f"unknown texture pattern '{pat.id}' "
+                             f"(one of {', '.join(sorted(TEXTURE_PATTERNS))})", pat)
+            else:
+                self.err("E-SORT", "texture pattern: must be a bare name "
+                         f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
+        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
+            self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
+        return T(TEXTURE)
+
+    def check_finish(self, st: A.FinishStmt):
+        """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
+        Material onto a part/region by name (§ materials). Geometry IR is untouched —
+        this is the rig-style by-name application that keeps geometry defs compact."""
+        tt = self.infer(st.target)
+        if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
+            self.err("E-SORT", f"finish target must be a part or surface region "
+                     f"(Solid/Surface), got {tt.sort} — you can't finish a "
+                     f"{tt.sort.lower()}", st.target)
+        mt = self.infer(st.material)
+        if mt.sort not in (MATERIAL, "Any"):
+            self.err("E-SORT", f"finish `with:` must be a Material (from `material …` "
+                     f"or an imported preset), got {mt.sort}", st.material)
+        if st.uv and st.uv not in UV_MODES:
+            self.err("E-DELIM", f"finish uv: must be one of "
+                     f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+
     def _inf_Call(self, e: A.Call) -> Type:
         h = e.head
         # evaluate named args / clauses for name resolution
@@ -2209,6 +2324,14 @@ class Checker:
                              f"'{h}' takes an Ease curve"
                              + (" then lo hi" if h == "remap" else ""), p)
             return T(EASE)
+
+        # Appearance constructors (§ materials) — the value sorts Material / Texture.
+        # Backend-agnostic PBR (metallic-roughness); geometry IR carries no appearance,
+        # a `finish` statement binds the result onto a part/region by name.
+        if h == "material":
+            return self._inf_material(e)
+        if h == "texture":
+            return self._inf_texture(e)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

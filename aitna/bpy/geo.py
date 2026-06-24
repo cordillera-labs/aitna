@@ -193,3 +193,45 @@ class FrameSet:
 
 
 GeoNode = object  # union of the above (kept loose for the pure-python evaluator)
+
+
+# --------------------------------------------------------------------------- #
+#  Appearance IR (§ materials) — parallel to geometry, never inside it         #
+# --------------------------------------------------------------------------- #
+@dataclass
+class TextureDef:
+    """An image- or procedure-backed map a material channel can carry. Backend-
+    agnostic: the realizer maps `image` to an image node, `pattern` to a procedural
+    node, `uv` to a projection (box/triplanar/generated)."""
+    image: Optional[str] = None        # asset path (image-backed) …
+    pattern: Optional[str] = None      # … XOR a procedural pattern name
+    scale: float = 1.0
+    colors: List[Vec] = field(default_factory=list)
+
+
+@dataclass
+class MaterialDef:
+    """A backend-agnostic PBR (metallic-roughness) description. A channel that takes
+    a colour holds a Vec (linear rgb); a channel may instead hold a TextureDef. Maps
+    cleanly to glTF / USD Preview Surface / Blender Principled, and degrades to a flat
+    base_color on Workbench."""
+    base_color: object = (0.72, 0.55, 0.40)     # Vec | TextureDef
+    metallic: float = 0.0
+    roughness: float = 0.5
+    emission: object = None                      # Vec | TextureDef | None
+    emission_strength: float = 1.0
+    transmission: float = 0.0
+    ior: float = 1.45
+    alpha: float = 1.0
+    normal: object = None                        # TextureDef | None
+
+
+@dataclass
+class Finish:
+    """One `finish <target> with:<material>` binding. `target` is a region descriptor
+    the backend resolves to faces: ("part", name) | ("side", part, "front"|"back") |
+    ("region", geo) for a selector. `specificity` orders overrides (part < region)."""
+    target: tuple = ("part", "")
+    material: "MaterialDef" = None
+    uv: str = ""
+    specificity: int = 0

@@ -26,6 +26,7 @@ from aitna import ast as A                           # noqa: E402
 from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
+from aitna.bpy import geo as G                       # noqa: E402
 
 
 def _args():
@@ -82,6 +83,151 @@ def make_material():
     return mat
 
 
+# EEVEE PBR preview when True (env AITNA_SHADED=1); else Workbench flat base colors.
+SHADED = os.environ.get("AITNA_SHADED", "") not in ("", "0")
+_FINISH_MAT_CACHE = {}
+
+
+def _set_input(bsdf, names, value):
+    """Set the first Principled-BSDF input that exists from `names` (socket names
+    drift across Blender versions: Emission→Emission Color, Transmission→
+    Transmission Weight, …). Silently skips if none match."""
+    for nm in names:
+        sock = bsdf.inputs.get(nm)
+        if sock is not None:
+            try:
+                sock.default_value = value
+            except Exception:
+                pass
+            return sock
+    return None
+
+
+def _tex_color_socket(nt, tex, bdir):
+    """A node-tree output socket carrying a TextureDef's colour (box-projected image
+    or a procedural pattern), or None if it can't be built (missing image)."""
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    s = max(tex.scale, 1e-4)
+    mapping.inputs["Scale"].default_value = (s, s, s)
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    if tex.image:
+        path = tex.image
+        if bdir and not os.path.isabs(path):
+            path = os.path.join(bdir, path)
+        try:
+            img = bpy.data.images.load(path, check_existing=True)
+        except Exception:
+            print(f"  ! texture image not found: {path} (skipping map)")
+            return None
+        node = nt.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        try:
+            node.projection = "BOX"          # box projection: no UV unwrap needed
+        except Exception:
+            pass
+        nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+        return node.outputs["Color"]
+    pat = tex.pattern or "checker"
+    if pat in ("checker", "grid", "dots"):
+        node = nt.nodes.new("ShaderNodeTexChecker")
+        node.inputs["Scale"].default_value = s
+        if len(tex.colors) >= 2:
+            node.inputs["Color1"].default_value = (*tex.colors[0], 1.0)
+            node.inputs["Color2"].default_value = (*tex.colors[1], 1.0)
+        nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+        return node.outputs["Color"]
+    node = nt.nodes.new("ShaderNodeTexNoise" if pat == "noise"
+                        else "ShaderNodeTexGradient")
+    nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+    return node.outputs.get("Color") or node.outputs[0]
+
+
+def build_finish_material(mdef, bdir=None):
+    """A backend material from a MaterialDef. Sets BOTH a Principled node graph
+    (EEVEE/Cycles true PBR) AND flat viewport/diffuse fields (Workbench), so one
+    material works in either engine."""
+    key = id(mdef)
+    if key in _FINISH_MAT_CACHE:
+        return _FINISH_MAT_CACHE[key]
+    mat = bpy.data.materials.new("aitna_finish")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF") or next(
+        (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    if bsdf is not None:
+        if is_tex:
+            sock = _tex_color_socket(nt, mdef.base_color, bdir)
+            if sock is not None:
+                nt.links.new(sock, bsdf.inputs["Base Color"])
+        else:
+            bc = mdef.base_color
+            _set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0))
+        _set_input(bsdf, ("Metallic",), mdef.metallic)
+        _set_input(bsdf, ("Roughness",), mdef.roughness)
+        _set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission)
+        _set_input(bsdf, ("IOR",), mdef.ior)
+        _set_input(bsdf, ("Alpha",), mdef.alpha)
+        if mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef):
+            em = mdef.emission
+            _set_input(bsdf, ("Emission Color", "Emission"), (em[0], em[1], em[2], 1.0))
+            _set_input(bsdf, ("Emission Strength",), mdef.emission_strength)
+    # Workbench flat fields
+    bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
+    mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
+    mat.metallic = mdef.metallic
+    mat.roughness = mdef.roughness
+    if mdef.alpha < 1.0 or mdef.transmission > 0.0:
+        try:
+            mat.blend_method = "BLEND"
+        except Exception:
+            pass
+    _FINISH_MAT_CACHE[key] = mat
+    return mat
+
+
+def apply_finishes(objs, finishes, bdir=None):
+    """Assign materials per the finish manifest. Default clay first, then finishes in
+    specificity order (part < side < region) so a more-specific finish wins. v1 renders
+    WHOLE-PART assignment; a side/region finish renders as a whole-part fallback only
+    when its part has no part-level finish (precise face resolution is a fast-follow)."""
+    _FINISH_MAT_CACHE.clear()
+    by_name = {o.name: o for o in objs}
+    clay = make_material()
+    for o in objs:
+        o.data.materials.clear()
+        o.data.materials.append(clay)
+        for p in o.data.polygons:
+            p.use_smooth = False
+
+    def owned(part):       # an object, or instanced copies namespaced part__sub
+        if part in by_name:
+            return [by_name[part]]
+        return [ob for n, ob in by_name.items() if n.startswith(part + "__")]
+
+    part_finished = {f.target[1] for f in finishes if f.target[0] == "part"}
+    for f in sorted(finishes, key=lambda x: x.specificity):
+        owner = f.target[1]
+        objs_for = owned(owner)
+        if not objs_for:
+            print(f"  ! finish: no part '{owner}' to finish (skipped)")
+            continue
+        if f.target[0] != "part" and owner in part_finished:
+            print(f"  · finish on {f.target[0]} of '{owner}' deferred "
+                  f"(whole-part finish present; precise region render is a fast-follow)")
+            continue
+        if f.target[0] != "part":
+            print(f"  · finish on {f.target[0]} of '{owner}' rendered as whole-part "
+                  f"(v1 fallback; precise region render is a fast-follow)")
+        mat = build_finish_material(f.material, bdir)
+        for ob in objs_for:
+            ob.data.materials.clear()
+            ob.data.materials.append(mat)
+            for p in ob.data.polygons:
+                p.material_index = 0
+
+
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
 PROGRAM = None    # the file's top-level nodes (set in main; lets ease: see imports)
 MAIN_SHAPE = None  # entry-point shape name (filename stem), set in main
@@ -111,11 +257,10 @@ def build(nodes, params):
         print("  ⚠ a dropped part is usually a real bug (a checker↔eval drift, or an "
               "unsupported construct) — fix it, don't ship the partial model.\n")
     objs = R.realize_parts(parts)
-    mat = make_material()
-    for o in objs:
-        o.data.materials.append(mat)
-        for p in o.data.polygons:
-            p.use_smooth = False
+    # appearance: a parallel manifest (geometry IR untouched) — bind materials onto
+    # parts/regions by name (§ materials). Unfinished parts keep the default clay.
+    finishes = E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR)
+    apply_finishes(objs, finishes, bdir=BASE_DIR)
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 
@@ -205,17 +350,29 @@ def setup_camera_lights(center, r):
 
 def setup_render(res):
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_WORKBENCH"
-    scene.display.shading.light = "STUDIO"
-    scene.display.shading.color_type = "SINGLE"
-    scene.display.shading.single_color = (0.72, 0.45, 0.22)   # warm bronze
-    scene.display.shading.show_cavity = True
-    scene.display.shading.cavity_type = "WORLD"
     scene.render.resolution_x = res
     scene.render.resolution_y = int(res * 0.82)
     scene.render.film_transparent = False
     scene.world = bpy.data.worlds.new("w") if not scene.world else scene.world
     scene.world.color = (0.05, 0.06, 0.08)
+    if SHADED:
+        # true PBR preview — metallic / emission / glass actually shade (slow on
+        # software GL; opt-in via AITNA_SHADED=1).
+        for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+            try:
+                scene.render.engine = eng
+                break
+            except Exception:
+                continue
+        return
+    # default: Workbench, but color by MATERIAL so each finish's flat base colour
+    # shows (was SINGLE — one clay colour for everything).
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.light = "STUDIO"
+    scene.display.shading.color_type = "MATERIAL"
+    scene.display.shading.single_color = (0.72, 0.45, 0.22)
+    scene.display.shading.show_cavity = True
+    scene.display.shading.cavity_type = "WORLD"
 
 
 def render_to(path):

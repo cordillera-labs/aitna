@@ -22,6 +22,11 @@ class Name(Node):
 
 
 @dataclass
+class Str(Node):              # "…" string literal (texture image paths)
+    val: str = ""
+
+
+@dataclass
 class VecLit(Node):           # (a, b, c)  — fixed-arity tuple/vector
     items: List[Node] = field(default_factory=list)
 
@@ -191,6 +196,13 @@ class AttachStmt(Node):
     at: Optional[Node] = None
     roll: Optional[Node] = None
     flip: bool = False
+
+
+@dataclass
+class FinishStmt(Node):             # finish <region> with:<material> [uv:box|triplanar|generated]
+    target: Node = None            # part name / .front/.back / region selector (Solid|Surface)
+    material: Node = None          # an expr of sort Material
+    uv: str = ""                   # texture projection hint ("" = backend default)
 
 
 @dataclass

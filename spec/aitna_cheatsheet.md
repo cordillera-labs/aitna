@@ -372,6 +372,48 @@ widget = shape {
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 
+### Materials & textures — appearance is a SEPARATE layer (never inline on geometry)
+
+Geometry carries no appearance. A **Material** (and a **Texture**) is a VALUE — its
+own sort, like `Ease` — that you `let`-bind or import, then **`finish`** onto a part
+or region BY NAME. So `part` defs stay pure geometry even in a file full of materials,
+and a `finish` block reads as the paint list.
+
+```
+-- Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
+-- and optional: base_color (rgb 0..1) metallic roughness emission emission_strength
+-- transmission ior alpha normal. A colour channel may take a Texture instead of rgb.
+let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
+let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
+let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
+-- Textures: an image file (box-projected, no UV unwrap) OR a procedural pattern.
+let rust: Texture = texture image:"textures/rust.png"
+let grid: Texture = texture pattern:checker scale:8        -- checker/grid/noise/gradient/dots
+let painted: Material = material base_color:rust roughness:0.6 normal:grid
+
+asset = shape {
+  part hull   = cube 1 |> bevel 0.03      -- geometry: compact, unchanged
+  part canopy = sphere 0.4
+
+  finish hull   with:steel                 -- whole part
+  finish canopy with:glass uv:box          -- uv: box | triplanar | generated (texture projection)
+  finish hull.front with:painted           -- a named double_sided side
+  finish (planar on hull normal:(0,0,1)) with:steel   -- a region selector (parenthesised)
+}
+```
+
+- **`finish <region> with:<material> [uv:…]`** is a STATEMENT (own line, like
+  `attach`/`joint`), never an attribute on the `part`. The region is a part name,
+  a `.front`/`.back` side, a `surface` binding, or a parenthesised selector
+  (`planar on …`, `faces …`). A more-specific finish overrides a whole-part one.
+- **Presets live in a lib** (like eases): `import "lib/materials" as mat` →
+  `finish hull with:mat.brushed_steel` (brushed_steel/chrome/brass/glass/neon_cyan/…).
+- Mistakes the checker catches: `finish` a Path/Point (`E-SORT` — only Solid/Surface
+  regions take a material), `with:` something that isn't a Material (`E-SORT`), an
+  unknown channel like `shininess` (`E-ARG`), a colour given a scalar (`E-SORT`), a
+  `texture` with no `image:`/`pattern:` source (`E-ARG`), a bad `uv:` mode (`E-DELIM`);
+  a unit channel (metallic/roughness/…) or rgb outside 0..1 is `W-RANGE`.
+
 ### Animation, end to end (two ways — they don't mix in one channel)
 
 Two distinct mechanisms. Pick by what moves:

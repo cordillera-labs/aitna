@@ -11,6 +11,15 @@ SCALAR, VEC, BOOL, ANCHORV = "Scalar", "Vec", "Bool", "Anchor"
 # Ease = an animation easing curve: a pure total function [0,1]→ℝ (§9). A VALUE
 # sort, not geometry and not Numeric — it shapes a channel's normalized progress.
 EASE = "Ease"
+# Material / Texture = appearance VALUE sorts (like Ease: not geometry, not Numeric).
+# A Material is a backend-agnostic PBR (metallic-roughness) description; a Texture is
+# an image- or procedure-backed map a Material channel can carry. Geometry IR stays
+# free of appearance — a `finish` statement BINDS a Material onto a part/region by
+# name (the rig pattern), so geometry defs stay compact (§ materials).
+MATERIAL, TEXTURE = "Material", "Texture"
+# String = a literal text value. Only an asset-path carrier today (texture images);
+# not geometry, not numeric, no arithmetic.
+STRING = "String"
 
 # Param kinds are DISTINCT numeric types (local info explicit at the binding).
 ANGLE, DISTANCE, LENGTH = "Angle", "Distance", "Length"

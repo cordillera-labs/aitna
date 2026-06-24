@@ -150,6 +150,9 @@ class Env:
     def _ev_Num(self, n: A.Num):
         return float(n.val)
 
+    def _ev_Str(self, n: A.Str):
+        return n.val
+
     def _ev_Name(self, n: A.Name):
         try:
             return self.lookup(n.id)
@@ -440,6 +443,41 @@ class Env:
 
     def _xf_double_sided(self, subj, call):
         return subj
+
+    # =================== appearance (§ materials) ===================
+    def _call_material(self, n: A.Call):
+        def col(key, default):
+            if key not in n.named:
+                return default
+            v = self.eval(n.named[key])
+            return v if isinstance(v, G.TextureDef) else self._v3(v)
+        def num(key, default):
+            return float(self.eval(n.named[key])) if key in n.named else default
+        def tex(key):
+            return self.eval(n.named[key]) if key in n.named else None
+        return G.MaterialDef(
+            base_color=col("base_color", (0.72, 0.55, 0.40)),
+            metallic=num("metallic", 0.0),
+            roughness=num("roughness", 0.5),
+            emission=col("emission", None),
+            emission_strength=num("emission_strength", 1.0),
+            transmission=num("transmission", 0.0),
+            ior=num("ior", 1.45),
+            alpha=num("alpha", 1.0),
+            normal=tex("normal"))
+
+    def _call_texture(self, n: A.Call):
+        # the pattern name is an ENUM word read literally from the AST (like the
+        # checker) — never resolved as a binding.
+        pat = n.named.get("pattern")
+        pattern = pat.id if isinstance(pat, A.Name) else None
+        image = self.eval(n.named["image"]) if "image" in n.named else None
+        scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
+        colors = []
+        if "colors" in n.named:
+            cv = self.eval(n.named["colors"])
+            colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
+        return G.TextureDef(image=image, pattern=pattern, scale=scale, colors=colors)
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._parg(n, 0, "radius"))})
@@ -1605,6 +1643,67 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
         if path is not None:
             row["path"] = path
         out.append(row)
+    return out
+
+
+def _finish_target(node) -> tuple:
+    """Classify a `finish` target AST into a backend region descriptor:
+      Name                      → ("part", name)
+      part.front / part.back    → ("side", part, "front"|"back")
+      selector (planar/faces/…) → ("region", owning_part, repr)   (best-effort: the
+                                   first part-like Name in the selector owns it)"""
+    if isinstance(node, A.Name):
+        return ("part", node.id)
+    if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name) \
+            and node.name in ("front", "back"):
+        return ("side", node.base.id, node.name)
+    # a selector: harvest the first Name (the part it selects faces of)
+    owner = None
+    def first_name(n):
+        nonlocal owner
+        if owner is not None:
+            return
+        if isinstance(n, A.Name):
+            owner = n.id; return
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                first_name(v)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    if isinstance(x, A.Node):
+                        first_name(x)
+            elif isinstance(v, dict):
+                for x in v.values():
+                    if isinstance(x, A.Node):
+                        first_name(x)
+    first_name(node)
+    return ("region", owner, getattr(node, "head", "selector"))
+
+
+def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
+                   program=None, base_dir=None) -> List["G.Finish"]:
+    """Resolve the shape's `finish` statements to a material manifest — a parallel
+    appearance layer (geometry IR is untouched, the rig pattern). Each entry pairs a
+    region descriptor with an evaluated MaterialDef; `specificity` (part < side <
+    region) lets the backend let a more-specific finish override a whole-part one.
+    Material values resolve in this shape's scope, so imported presets work."""
+    env = Env(sd, params, base_dir=base_dir,
+              outer=_file_scope(program, base_dir))
+    SPEC = {"part": 0, "side": 1, "region": 2}
+    out: List[G.Finish] = []
+    for st in sd.body:
+        if not isinstance(st, A.FinishStmt):
+            continue
+        try:
+            mat = env.eval(st.material)
+        except EvalError:
+            continue
+        if not isinstance(mat, G.MaterialDef):
+            continue
+        tgt = _finish_target(st.target)
+        out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
+                            specificity=SPEC.get(tgt[0], 0)))
     return out
 
 
