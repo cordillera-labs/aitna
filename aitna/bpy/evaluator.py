@@ -267,7 +267,19 @@ class Env:
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
             return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
-        # other `@ coord` (path sampling, sub-ranges) — pass the base through.
+        # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
+        # Frame (point + tangent). `@ 0.5` is the midpoint.
+        if not isinstance(n.coord, A.Range):
+            base = self.eval(n.base)
+            pts = self._geo_path_pts(base)
+            if pts:
+                tv = self.eval(n.coord)
+                if isinstance(tv, (int, float)):
+                    s = self._path_sample_at(pts, float(tv))
+                    if s:
+                        return self._make_frame(s[0], s[1])
+            return base
+        # `@ lo..hi` (sub-range / sub-path) — pass the base through.
         return self.eval(n.base)
 
     def _ev_Closure(self, n: A.Closure):
@@ -622,6 +634,41 @@ class Env:
             return (0.0, 0.0, 0.0)
         (x0, y0, z0), (x1, y1, z1) = bb
         return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+
+    def _path_sample_at(self, pts, t):
+        """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline —
+        the value of `path @ t` / `tube @ t` (halfway = `@ 0.5`)."""
+        if not pts:
+            return None
+        if len(pts) == 1:
+            return (pts[0], (0.0, 0.0, 1.0))
+        seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+        total = sum(seglen)
+        target = max(0.0, min(1.0, t)) * total
+        acc = 0.0
+        for (a, b), d in zip(zip(pts, pts[1:]), seglen):
+            if acc + d >= target:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                p = tuple(a[k] + (b[k] - a[k]) * f for k in range(3))
+                tang = (self._norm3(tuple(b[k] - a[k] for k in range(3)))
+                        if d > 1e-12 else (0.0, 0.0, 1.0))
+                return (p, tang)
+            acc += d
+        return (pts[-1], self._norm3(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
+
+    def _geo_path_pts(self, geo):
+        """The 1-D spine of a path-like value (a Path, or a sweep's rail), in world
+        coords — what `@ t` samples.  None if the value has no spine."""
+        if isinstance(geo, G.Path):
+            return geo.pts
+        if isinstance(geo, G.Sweep):
+            return geo.rail.pts if geo.rail else None
+        if isinstance(geo, G.Xf):
+            pts = self._geo_path_pts(geo.child)
+            return [geo.mat.xform_point(p) for p in pts] if pts else None
+        if isinstance(geo, G.Bevel):
+            return self._geo_path_pts(geo.child)
+        return None
 
     def _geo_axis(self, geo):
         """(origin, direction) of a geo's generating axis (local +Z of a cyl/cone/

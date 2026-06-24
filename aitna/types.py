@@ -34,6 +34,10 @@ INCIDENT = "Incident"
 # (move/rot) and a functor-map (bevel/round/offset/double_sided); a sort-raising
 # build (extrude/thicken/revolve/shell) or a fold drops it.
 RIGGED = "Rigged"
+# Spine = a Solid built along a 1-D rail (a sweep), so it can be SAMPLED by
+# `tube @ t` → an oriented Frame at arc-length fraction t (parity with `path @ t`
+# on a Framed Path). The rail is intrinsic to the value; the facet just marks it.
+SPINE = "Spine"
 
 
 @dataclass(frozen=True)

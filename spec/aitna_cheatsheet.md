@@ -94,7 +94,7 @@ with a `name:` argument is an error.
 |>      disc 0.5 |> extrude 0.2          pure value→value pipe
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
-@       circle 1 @ 0.25 → Frame          ·  path @ 0.2..0.6 → sub-Path
+@       circle 1 @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
 ```
 
 ### Build ↑ (raise dim) / extract ↓ (lower dim)
@@ -268,9 +268,11 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
 anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
         joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
-        rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism axis,
-          bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal — prefer
-          these for forged/optimized assets (`hinge of rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
+        rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
+          axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
+          prefer these for forged/optimized assets (`hinge of rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
+        tube @ 0.5  ·  rail @ 0.5            point ALONG a spine (a sweep, or a Framed Path) at arc-fraction
+          t, with the rail tangent — `@ 0.5` = halfway. (`hinge of tube to:(tube @ 0.5) -> a: angle …`)
         2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
           let hip: Frame = pivot (0,0,0) about:(1,0,0)
           joint swing = hinge of thigh           to:hip.normal -> a: angle in -.6..6 = 0

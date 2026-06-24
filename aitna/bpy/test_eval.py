@@ -644,6 +644,21 @@ def test_derived_anchor():
        _close(jr["pivot"], (0, 0, 1.4)) and _close(jr["axis"], (0, 0, 1)),
        f'{jr["pivot"]} / {jr["axis"]}')
 
+    # `@ t` samples ALONG a spine (a sweep's rail OR a Framed Path) → an oriented
+    # Frame; `@ 0.5` is the midpoint. L-rail (len 4) → midpoint at the corner.
+    src4 = """t = shape {
+      let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
+      part tube = sweep (circle 0.1) along rail
+      joint j = hinge of tube to:(tube @ 0.5) -> a: angle in 0.0..1.0 = 0
+      joint k = hinge of tube to:(rail @ 0.5) -> b: angle in 0.0..1.0 = 0
+    }"""
+    js4 = {j["name"]: j for j in E.eval_joints(_shape(src4), {})}
+    ok("@t: `tube @ 0.5` = rail midpoint with tangent",
+       _close(js4["j"]["pivot"], (0, 0, 2)) and _close(js4["j"]["axis"], (0, 0, 1)),
+       f'{js4["j"]["pivot"]} / {js4["j"]["axis"]}')
+    ok("@t: `rail @ 0.5` samples the path the same way",
+       _close(js4["k"]["pivot"], (0, 0, 2)), str(js4["k"]["pivot"]))
+
 
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon

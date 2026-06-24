@@ -20,7 +20,7 @@ from .types import (Type, T, group_of, subtype, accepts, DIM,
                     SCALAR, VEC, BOOL, NUMERIC, EASE,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE)
 import math as _math
 
 ANY = T("Any")
@@ -1903,6 +1903,8 @@ class Checker:
         # single coord -> Frame on oriented source, else Point
         if base.sort == PATH and base.has(FRAMED):
             return T(FRAME)
+        if base.has(SPINE):          # `tube @ t` — sample a swept solid's rail → Frame
+            return T(FRAME)
         if base.sort == SURFACE:
             return T(FRAME)
         if base.sort in (PATH, SOLID):
@@ -2294,8 +2296,8 @@ class Checker:
             # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
             # — an open-profile sweep along an open rail is always orientable.
             if pt.sort == PATH and not pt.has(CLOSED):
-                return T(SURFACE, ONESIDED, EDGES)
-            return T(SOLID, FIELD)
+                return T(SURFACE, ONESIDED, EDGES, SPINE)
+            return T(SOLID, FIELD, SPINE)
         if h == "fill":
             t = parg(0)
             if t.sort == PATH and not (t.has(CLOSED) and t.has(PLANAR)):

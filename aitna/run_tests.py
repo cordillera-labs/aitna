@@ -89,6 +89,14 @@ leg = shape {
 }
 """
 
+POS["spine_sample_anchor"] = """
+pipe = shape {
+  let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
+  part tube = sweep (circle 0.1) along rail
+  joint bend = hinge of tube to:(tube @ 0.5) -> a: angle in -0.5..0.5 = 0
+}
+"""
+
 POS["asteroid_rig"] = """
 asteroid_rig = shape {
   param tanks:       count    in <3,4,6>  = 4

@@ -199,9 +199,15 @@ s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguati
   transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
   `rotor @ axis` keeps hinging through the rotor after the optimizer resizes/moves it,
   where a literal pivot would drift off. A revolve's `@ axis` is the screw axis (Z
-  through origin) and its bounds are the profile's radial extent; a sweep's centroid
-  comes from its rail bounds. (Booleans: union/smin = both operands' bounds, diff = the
-  minuend.)
+  through origin) and its bounds are the profile's radial extent. (Booleans: union/smin
+  = both operands' bounds, diff = the minuend.)
+
+— sample ALONG a spine (a Framed Path, or a sweep Solid which carries `Spine`):
+src @ t        : Path{Framed} | Solid{Spine} → Frame   (arc-length fraction t∈[0,1])
+  `path @ t` / `tube @ t` is the oriented Frame at arc-length fraction t along the rail
+  — origin = the sampled point, normal = the unit tangent there. `@ 0.5` is the midpoint
+  (the honest centre of a bent tube; its bbox centre can fall off the geometry). A sweep
+  Solid is sampled via its intrinsic rail; `@center` stays the bbox centroid for ALL sorts.
 
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
