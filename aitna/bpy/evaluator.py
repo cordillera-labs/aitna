@@ -595,6 +595,17 @@ class Env:
             (x0, y0, _), (x1, y1, _) = pb
             h = geo.height
             return ((x0, y0, min(0.0, h)), (x1, y1, max(0.0, h)))
+        if isinstance(geo, G.Revolve):
+            # solid of revolution about Z (the SCREW axis): radial extent = the
+            # profile's max distance from Z, Z range = the profile's Z range.
+            pb = self._geo_aabb(geo.profile)
+            if pb is None: return None
+            (x0, y0, z0), (x1, y1, z1) = pb
+            r = max(abs(x0), abs(x1), abs(y0), abs(y1))
+            return ((-r, -r, z0), (r, r, z1))
+        if isinstance(geo, G.Sweep):
+            # the swept solid roughly fills the rail's bounds (centroid use only).
+            return self._pts_aabb(geo.rail.pts) if geo.rail and geo.rail.pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.FrameSet):
@@ -629,6 +640,11 @@ class Env:
             return (o, (t[0] - z[0], t[1] - z[1], t[2] - z[2]))
         if isinstance(geo, G.Bevel):
             return self._geo_axis(geo.child)
+        if isinstance(geo, G.Revolve):
+            # the axis of revolution (the SCREW axis: local Z through the origin).
+            d = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0),
+                 "z": (0.0, 0.0, 1.0)}.get(getattr(geo, "axis", "z"), (0.0, 0.0, 1.0))
+            return ((0.0, 0.0, 0.0), d)
         if isinstance(geo, (G.Group, G.Weld)):
             for it in geo.items:
                 ax = self._geo_axis(it)

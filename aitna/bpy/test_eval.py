@@ -632,6 +632,18 @@ def test_derived_anchor():
     ok("derived @center: usable as a move target (no Xf crash)",
        any(name == "probe" for name, _ in parts), str([n for n, _ in parts]))
 
+    # a solid of revolution: @axis = the screw axis (Z through origin), tracked.
+    src3 = """t = shape {
+      param z0: distance in 0.0..2.0 = 0.5
+      part bowl = revolve (quad 0.2 0.4 |> move (0.6,0,0)) |> move (0,0,z0)
+      joint spin = hinge of bowl to:(bowl @ axis) -> a: angle in 0.0..6.28 = 0
+    }"""
+    sd3 = _shape(src3)
+    jr = E.eval_joints(sd3, {"z0": 1.4})[0]
+    ok("derived @axis: revolve axis is Z through origin, lifted by the param",
+       _close(jr["pivot"], (0, 0, 1.4)) and _close(jr["axis"], (0, 0, 1)),
+       f'{jr["pivot"]} / {jr["axis"]}')
+
 
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon

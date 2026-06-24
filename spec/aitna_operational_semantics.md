@@ -198,8 +198,10 @@ s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguati
   the generating axis (local +Z of a cyl/cone/prism/disc) pushed through the
   transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
   `rotor @ axis` keeps hinging through the rotor after the optimizer resizes/moves it,
-  where a literal pivot would drift off. (Booleans: union/smin = both operands' bounds,
-  diff = the minuend; revolve/sweep are not yet measured → centroid falls back to origin.)
+  where a literal pivot would drift off. A revolve's `@ axis` is the screw axis (Z
+  through origin) and its bounds are the profile's radial extent; a sweep's centroid
+  comes from its rail bounds. (Booleans: union/smin = both operands' bounds, diff = the
+  minuend.)
 
 bevel sel? r [corner:e taper:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
 round/offset sel? r [corner: …] : Solid|Surface{Planar} → (row unchanged)  (selective via Path|Group)
