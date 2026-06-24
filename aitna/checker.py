@@ -125,15 +125,18 @@ class Diagnostic:
 
     @property
     def severity(self) -> str:
-        # four tiers: error (wrong) > lint/warn (probably wrong) > improve (an op
-        # you may not know about) > style (taste; opt-in). error/warn/improve are
-        # on by default; style is off unless its rule is enabled.
+        # five tiers: error (wrong) > lint/warn (probably wrong) > improve (a better
+        # op you may not know) > notice (valid, but your declared parts don't line up
+        # the way you probably intended — reconcile against intent; no fix prescribed)
+        # > style (taste; opt-in). All but style are on by default.
         if self.code in HARD:
             return "error"
         if self.code.startswith("S-"):
             return "style"
         if self.code.startswith("I-"):
             return "improve"
+        if self.code.startswith("N-"):
+            return "notice"
         return "lint"
 
     @property
@@ -167,6 +170,10 @@ class CheckResult:
     @property
     def improvements(self) -> List[Diagnostic]:
         return [d for d in self.diagnostics if d.severity == "improve"]
+
+    @property
+    def notices(self) -> List[Diagnostic]:
+        return [d for d in self.diagnostics if d.severity == "notice"]
 
     @property
     def styles(self) -> List[Diagnostic]:
@@ -261,7 +268,7 @@ STYLE_PROFILES = {
 
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
-                 styles=None, suppress=None, base_dir=None,
+                 styles=None, suppress=None, base_dir=None, notices: bool = True,
                  _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None):
         self.name = name
         self.library = library
@@ -277,6 +284,7 @@ class Checker:
         self.modules: Dict[str, Dict[str, Type]] = {}
         self.export_types: Dict[str, Type] = {}
         self.improvements = improvements   # surface I-* suggestions?
+        self.notices = notices             # surface N-* intent-reconciliation notices?
         self.suppress = suppress           # _Suppressions (per-line/-file ignores)
         # enabled S-* style rules (opt-in; profiles expand to rule sets; "all")
         expanded = set()
@@ -300,6 +308,8 @@ class Checker:
     def err(self, code, msg, node):
         if code.startswith("I-") and not self.improvements:
             return                          # improvements suppressed
+        if code.startswith("N-") and not self.notices:
+            return                          # notices suppressed
         if code.startswith("S-"):           # style rules are opt-in, per rule
             rule = code[2:].lower()
             if "all" not in self.styles_on and rule not in self.styles_on:
@@ -523,6 +533,8 @@ class Checker:
         self.suggest_structure(sd)
         self.suggest_planar_csg(sd)
         self.suggest_hollow(sd)
+        self.suggest_finish_override(sd)
+        self.suggest_singleton_array(sd)
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
         self.check_instances(sd)
@@ -952,6 +964,83 @@ class Checker:
             if d < bd or (d == bd and best is not None and h < best):
                 bd, best = d, h
         return f" — did you mean `{best}`?" if best is not None and bd <= 2 else ""
+
+    def suggest_finish_override(self, sd: A.ShapeDef):
+        """N-FINISH-OVERRIDE (notice): two `finish` statements with the IDENTICAL
+        target — the later silently wins, so the earlier has NO effect. Not a defect
+        (you may have meant to override) and no fix to prescribe — reconcile against
+        intent (did you mean to target two different things?)."""
+        groups: dict = {}
+        for st in sd.body:
+            if isinstance(st, A.FinishStmt):
+                groups.setdefault(self._exact_sig(st.target), []).append(st)
+        for sts in groups.values():
+            for dead in sts[:-1]:                     # all but the last are overridden
+                self.err("N-FINISH-OVERRIDE",
+                         f"`finish {self._render(dead.target)}` is overridden by a later "
+                         f"finish on the same target — this one has no effect. Did you mean "
+                         f"to target two different regions, or to drop one?", dead)
+
+    _COUNT_HEADS = {"ring", "radial", "linear", "map"}
+
+    def _count_lit(self, n: A.Call):
+        cn = n.named.get("count")
+        if cn is None and n.pos:
+            cn = n.pos[0]
+        return self._const(cn) if cn is not None else None
+
+    def _count_of_expr(self, expr, dm, _depth=0):
+        """The literal element count an expression replicates (a combinator's count,
+        a place'd frameset's count, grid rows×cols), following names; else None."""
+        if expr is None or _depth > 6:
+            return None
+        base, _ = self._peel_pipe(expr)
+        if isinstance(base, A.Name) and base.id in dm:
+            return self._count_of_expr(dm[base.id], dm, _depth + 1)
+        if isinstance(base, A.Call):
+            if base.head in self._COUNT_HEADS:
+                c = self._count_lit(base)
+                return int(c) if c is not None else None
+            if base.head == "place" and base.pos:
+                return self._count_of_expr(base.pos[0], dm, _depth + 1)
+            if base.head == "grid":
+                r, c = self._const(base.named.get("rows")), self._const(base.named.get("cols"))
+                return int(r) * int(c) if r is not None and c is not None else None
+        return None
+
+    def _finish_count_notice(self, st: A.FinishStmt):
+        """N-MATERIAL-COUNT (notice): a `finish X with:[…]` list LONGER than X's array
+        (more materials than copies) — the trailing materials are unused. A shorter
+        list cycles (intentional); equal length names each element exactly. Only fires
+        when the array's count is a literal we can read."""
+        if not isinstance(st.target, A.Name):
+            return
+        n = len(st.material.items)
+        count = self._count_of_expr(refgraph.defmap(self._sd).get(st.target.id),
+                                    refgraph.defmap(self._sd))
+        if count is not None and n > count:
+            self.err("N-MATERIAL-COUNT",
+                     f"`finish {st.target.id} with:[…]` lists {n} materials but the array "
+                     f"has {count} element(s) — the last {n - count} are unused. Did the "
+                     f"array shrink, or the list grow?", st)
+
+    def suggest_singleton_array(self, sd: A.ShapeDef):
+        """N-SINGLETON-ARRAY (notice): a replication combinator with a LITERAL count:1
+        makes an 'array' of one — probably a leftover from a parameter sweep or a
+        copy-paste, not what you meant. (A parametric `count:n` is fine — only a
+        literal 1 fires.)"""
+        def visit(n):
+            if isinstance(n, A.Call) and n.head in self._COUNT_HEADS:
+                c = self._count_lit(n)
+                if c is not None and abs(c - 1.0) < 1e-9:
+                    self.err("N-SINGLETON-ARRAY",
+                             f"`{n.head} count:1` replicates ONE copy — an array of one. "
+                             f"Drop the `{n.head}` and use the element directly, or make the "
+                             f"count a param if it's meant to vary.", n)
+        for st in sd.body:
+            ex = getattr(st, "expr", None)
+            if ex is not None:
+                self._walk_nodes(ex, visit)
 
     def suggest_hollow(self, sd: A.ShapeDef):
         """I-HOLLOW: `outer ∖ inner` of the SAME primitive kind, with `inner` a
@@ -2412,13 +2501,22 @@ class Checker:
                 self.err("E-SORT", f"finish target must be a part or surface region "
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
                          f"{tt.sort.lower()}", st.target)
-        # `with:` takes a Material, or a Texture (sugar: a bare texture finishes as a
-        # plain material with that texture as base_color — what authors reach for).
-        mt = self.infer(st.material)
-        if mt.sort not in (MATERIAL, TEXTURE, "Any"):
-            self.err("E-SORT", f"finish `with:` must be a Material or Texture (from "
-                     f"`material …` / `texture …` or an imported preset), got {mt.sort}",
-                     st.material)
+        # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
+        # finishes as a plain material with it as base_color). A list CYCLES per element
+        # over an array part (`finish buttons with:[steel, brass]`).
+        if isinstance(st.material, A.ListLit):
+            for m in st.material.items:
+                mt = self.infer(m)
+                if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+                    self.err("E-SORT", f"each entry of a `finish with:[…]` list must be a "
+                             f"Material or Texture, got {mt.sort}", m)
+            self._finish_count_notice(st)
+        else:
+            mt = self.infer(st.material)
+            if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+                self.err("E-SORT", f"finish `with:` must be a Material or Texture (from "
+                         f"`material …` / `texture …` or an imported preset), got {mt.sort}",
+                         st.material)
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
@@ -3103,7 +3201,8 @@ class Checker:
 
 
 def check_text(src: str, name: str = "<src>", library: bool = False,
-               improvements: bool = True, styles=None, base_dir=None) -> CheckResult:
+               improvements: bool = True, styles=None, base_dir=None,
+               notices: bool = True) -> CheckResult:
     try:
         stmts = parse(src)
     except (ParseError, LexError) as ex:
@@ -3117,7 +3216,8 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
     if base_dir is None and os.path.dirname(name):
         base_dir = os.path.dirname(os.path.abspath(name))
     return Checker(name, library, improvements, styles,
-                   suppress=scan_suppressions(src), base_dir=base_dir).run(stmts)
+                   suppress=scan_suppressions(src), base_dir=base_dir,
+                   notices=notices).run(stmts)
 
 
 def check_file(path: str, library: bool = False, improvements: bool = True,

@@ -220,6 +220,15 @@ shapes = shape {
 }
 """
 
+POS["material_cycle"] = """
+panel = shape {
+  let steel: Material = material base_color:(0.6,0.62,0.66) metallic:1.0
+  let amber: Material = material base_color:(0.9,0.6,0.1)
+  part pods = place (ring count:8 radius:1.0) of { cyl 0.18 0.4 }
+  finish pods with:[steel, amber]
+}
+"""
+
 POS["thick_sign"] = """
 sign = shape {
   part post  = cyl 0.05 1.4
@@ -1311,6 +1320,30 @@ strider = shape {
 }
 """)
 
+# ---- NOTICE (N-): valid, on by default, intent-reconciliation, suppressible ----
+NOTICE = {}
+NOTICE["duplicate finish target (N-FINISH-OVERRIDE)"] = ("N-FINISH-OVERRIDE", """
+panel = shape {
+  part p = cube 1
+  let a: Material = material roughness:0.3
+  let b: Material = material roughness:0.6
+  finish p with:a
+  finish p with:b
+}
+""")
+NOTICE["array of one (N-SINGLETON-ARRAY)"] = ("N-SINGLETON-ARRAY", """
+panel = shape {
+  part p = linear count:1 offset:(0.2,0,0) of { cube 0.2 }
+}
+""")
+NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
+panel = shape {
+  let a: Material = material roughness:0.3
+  part buttons = linear count:3 offset:(0.25,0,0) of { cube 0.18 }
+  finish buttons with:[a, a, a, a]
+}
+""")
+
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
@@ -1524,6 +1557,16 @@ def main():
         else:
             nfail += 1
             fails.append(("NO_IMPROVE " + name + f" (must NOT raise {code})", r.report()))
+    for name, (code, src) in NOTICE.items():
+        r = check_text(src, name)                       # notices on (default)
+        rs = check_text(src, name, notices=False)       # suppressed
+        on = code in {d.code for d in r.notices}
+        off = code not in {d.code for d in rs.notices}
+        if r.valid and on and off:                      # valid + fires + suppressible
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("NOTICE " + name + f" (want valid + {code} + suppressible)", r.report()))
     for name, (rule, code, src) in STYLE.items():
         on = check_text(src, name, styles={rule})
         off = check_text(src, name)

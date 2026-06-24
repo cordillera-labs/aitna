@@ -1081,6 +1081,43 @@ def test_precise_face_finish():
         PASS.append("precise face finish: planar/cylindrical/conical/provenance/specificity all paint exact faces")
 
 
+def test_material_cycle():
+    # `finish array with:[m0, m1, …]` cycles materials over the array's COPIES. A plain
+    # array merges to one mesh, so the cycle is applied per-item BEFORE the join — the
+    # merged mesh ends with one slot per distinct material and faces split evenly.
+    from collections import Counter
+    from aitna.parser import parse as _parse
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return {o.name: o for o in objs}
+
+    src = """t = shape {
+      let red:  Material = material base_color:(0.85,0.1,0.1)
+      let blue: Material = material base_color:(0.1,0.2,0.85)
+      part buttons = linear count:6 offset:(0.25,0,0) of { cube 0.18 }
+      finish buttons with:[red, blue]
+    }"""
+    fails = []
+    try:
+        o = build(src)["buttons"]
+        cols = [tuple(round(c, 2) for c in m.diffuse_color[:3]) for m in o.data.materials]
+        cnt = Counter(p.material_index for p in o.data.polygons)
+        # two distinct non-clay slots, faces split 50/50 (3 cubes each), red+blue present
+        two_slots = len(o.data.materials) == 2 and "aitna_clay" not in {m.name for m in o.data.materials}
+        even = len(set(cnt.values())) == 1 and len(cnt) == 2
+        has_both = (0.85, 0.1, 0.1) in cols and (0.1, 0.2, 0.85) in cols
+        if not (two_slots and even and has_both):
+            fails.append(f"2-cycle: slots={len(o.data.materials)} faces={dict(cnt)} cols={cols}")
+    except Exception as exc:
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+    if fails:
+        FAIL.append("material cycle: " + "; ".join(fails))
+    else:
+        PASS.append("material cycle: per-element list cycles over array copies (even split, distinct slots)")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1133,6 +1170,7 @@ def main():
     test_materials_finish()
     test_surface_offset()
     test_precise_face_finish()
+    test_material_cycle()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

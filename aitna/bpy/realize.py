@@ -1262,12 +1262,39 @@ def pair_contact(objs, pairs):
     return res
 
 
-def realize_parts(parts):
-    """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly."""
+def _realize_group_cycled(group, mats, mat_for):
+    """Realize an array Group's items SEPARATELY, assign a cycled material to each
+    (item i → mats[i % len]), then join. Blender's join keeps per-face material_index
+    and merges the slot lists, so the result is one mesh with the cycle baked in — the
+    only place a per-element finish can land, since a plain array merges to one mesh."""
+    bmats = [mat_for(m) for m in mats] or [None]
+    items = []
+    for i, it in enumerate(group.items):
+        oi = realize(it, G.Mat4())
+        if oi is None:
+            continue
+        m = bmats[i % len(bmats)]
+        if m is not None:
+            oi.data.materials.clear()
+            oi.data.materials.append(m)
+            for p in oi.data.polygons:
+                p.material_index = 0
+        items.append(oi)
+    return _join(items)
+
+
+def realize_parts(parts, cycles=None, mat_for=None):
+    """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly.
+    `cycles` {part_name: [MaterialDef,…]} colours an array part's COPIES per-element
+    (cycling) BEFORE they merge; `mat_for(mdef)` builds the backend material (injected
+    so realize doesn't import the render module)."""
     objs = []
     for name, g in parts:
         try:
-            o = realize(g, G.Mat4())
+            if cycles and name in cycles and isinstance(g, G.Group) and mat_for:
+                o = _realize_group_cycled(g, cycles[name], mat_for)
+            else:
+                o = realize(g, G.Mat4())
         except Exception as exc:
             print(f"  ! part '{name}' realize failed: {exc}")
             continue

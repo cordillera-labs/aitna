@@ -260,8 +260,12 @@ class MaterialDef:
 class Finish:
     """One `finish <target> with:<material>` binding. `target` is a region descriptor
     the backend resolves to faces: ("part", name) | ("side", part, "front"|"back") |
-    ("region", geo) for a selector. `specificity` orders overrides (part < region)."""
+    ("region", geo) for a selector. `specificity` orders overrides (part < region).
+    `cycle` (when non-empty) is a per-element material list that CYCLES over the copies
+    of an array part (`finish buttons with:[steel, brass]`); `material` is then its
+    first entry (a sensible fallback for any non-array path)."""
     target: tuple = ("part", "")
     material: "MaterialDef" = None
     uv: str = ""
     specificity: int = 0
+    cycle: list = field(default_factory=list)

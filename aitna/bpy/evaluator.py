@@ -1796,22 +1796,34 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # the same face predicate as the inline selector would.
     surfaces = {s.name: s.expr
                 for s in sd.body if isinstance(s, A.SurfaceStmt)}
+    def _as_material(node):
+        """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
+        m = env.eval(node)
+        if isinstance(m, G.TextureDef):
+            m = G.MaterialDef(base_color=m)
+        return m if isinstance(m, G.MaterialDef) else None
+
     out: List[G.Finish] = []
     for st in sd.body:
         if not isinstance(st, A.FinishStmt):
             continue
         try:
-            mat = env.eval(st.material)
+            if isinstance(st.material, A.ListLit):     # per-element cycle over an array
+                cycle = [_as_material(it) for it in st.material.items]
+                cycle = [m for m in cycle if m is not None]
+                if not cycle:
+                    continue
+                mat = cycle[0]
+            else:
+                cycle = []
+                mat = _as_material(st.material)
+                if mat is None:
+                    continue
         except EvalError:
-            continue
-        # sugar: a bare Texture finishes as a plain material with it as base_color.
-        if isinstance(mat, G.TextureDef):
-            mat = G.MaterialDef(base_color=mat)
-        if not isinstance(mat, G.MaterialDef):
             continue
         tgt = _finish_target(st.target, parts, surfaces, env)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
-                            specificity=SPEC.get(tgt[0], 0)))
+                            specificity=SPEC.get(tgt[0], 0), cycle=cycle))
     return out
 
 

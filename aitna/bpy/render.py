@@ -275,16 +275,20 @@ def _select_polys(obj, sel, bdir=None):
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
 
 
-def apply_finishes(objs, finishes, bdir=None):
+def apply_finishes(objs, finishes, bdir=None, skip=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
     its faces. Part-level finishes recolour the whole object; side/region finishes
     resolve to a face set (normal / curved-face / boolean-provenance / slab-side) and
-    paint only those polygons via an extra material slot."""
+    paint only those polygons via an extra material slot. `skip` names parts already
+    coloured per-element by a cycling list (realize_parts) — leave them untouched."""
     _FINISH_MAT_CACHE.clear()
+    skip = skip or set()
     by_name = {o.name: o for o in objs}
     clay = make_material()
     for o in objs:
+        if o.name in skip:                  # cycled array: keep its per-element slots
+            continue
         o.data.materials.clear()
         o.data.materials.append(clay)
         for p in o.data.polygons:
@@ -310,6 +314,8 @@ def apply_finishes(objs, finishes, bdir=None):
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
+                if ob.name in skip:        # a cycled array keeps its per-element colours
+                    continue
                 si = slot_for(ob, mat)
                 for p in ob.data.polygons:
                     p.material_index = si
@@ -378,11 +384,18 @@ def build(nodes, params):
             print(f"      {s}.{p}: {err}")
         print("  ⚠ a dropped part is usually a real bug (a checker↔eval drift, or an "
               "unsupported construct) — fix it, don't ship the partial model.\n")
-    objs = R.realize_parts(parts)
     # appearance: a parallel manifest (geometry IR untouched) — bind materials onto
     # parts/regions by name (§ materials). Unfinished parts keep the default clay.
     finishes = E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR)
-    apply_finishes(objs, finishes, bdir=BASE_DIR)
+    # a `finish array with:[m0,m1,…]` cycles materials over the array's COPIES — and a
+    # plain array merges to one mesh at realize, so the cycle must be applied per-item
+    # BEFORE the join (realize_parts handles it; apply_finishes then skips those parts).
+    cycles = {f.target[1]: f.cycle for f in finishes
+              if f.cycle and f.target[0] == "part"}
+    objs = R.realize_parts(parts, cycles=cycles,
+                           mat_for=lambda m: build_finish_material(m, BASE_DIR))
+    apply_finishes(objs, [f for f in finishes if not (f.cycle and f.target[0] == "part")],
+                   bdir=BASE_DIR, skip=set(cycles))
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 

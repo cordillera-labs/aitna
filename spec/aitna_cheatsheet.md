@@ -435,8 +435,17 @@ asset = shape {
   finish (planar on tank normal:(0,0,1))    with:steel    -- … and its flat top cap (caps are
   finish (planar on tank normal:(0,0,-1))   with:steel    --     reached one normal each)
   finish (faces from peg) with:neon        -- the faces the boolean shares with operand `peg`
+  finish pods with:[steel, brass]          -- a LIST cycles per element over an array part
 }
 ```
+
+- **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
+  CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
+  `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
+  array** names every element exactly (the "one hero element" case); a **shorter** list
+  is a repeating pattern; a list **longer** than the array leaves trailing materials
+  unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
+  be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
 
 - **`finish <region> with:<material> [uv:…]`** is a STATEMENT (own line, like
   `attach`/`joint`), never an attribute on the `part`. The region is a part name,
@@ -709,7 +718,7 @@ service_arm = shape {
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 
-Diagnostics have **four tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
+Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
 `E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
@@ -727,10 +736,14 @@ subtree — it won't move with the joint; `I-MOUNT` two joints whose targets sha
 a positional anchor dependency but sit in separate subtrees — authored as
 connected, won't move together; `I-RIG` an animated param hand-drives transforms
 on a replicated limb instead of a joint DOF — works, but the attachment is
-implicit; express it as a `joint` about an `anchor`) › **style**
+implicit; express it as a `joint` about an `anchor`) › **notice** `N-*` (VALID, but
+your declared parts don't line up the way you probably intended — *reconcile against
+intent*; no defect asserted, no fix prescribed: `N-MATERIAL-COUNT` a `finish` material
+list longer than its array, `N-FINISH-OVERRIDE` two finishes on the same target (later
+wins), `N-SINGLETON-ARRAY` a combinator `count:1`) › **style**
 `S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
 args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
-warn+improve are on by default and never block; improvements off with
+warn+improve+notice are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
 the exact rewrite.
