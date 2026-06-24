@@ -1411,18 +1411,24 @@ def sample_polyline(pts, t):
     return (tuple(pts[-1]), _norm(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
 
 
+# Parts dropped at eval (non-strict) since the last reset — (shape, part, error).
+# The build/CLI reports these loudly so a drift bug isn't buried in the render log.
+EVAL_SKIPS: List[Tuple[str, str, str]] = []
+
+
 def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
-               program=None, base_dir=None) -> List[Tuple[str, Any]]:
-    """Evaluate a shape into a list of (part_name, Geo).
+               program=None, base_dir=None, strict=False) -> List[Tuple[str, Any]]:
+    """Evaluate a shape into a list of (part_name, Geo).  `strict` re-raises a part
+    that fails to evaluate instead of skipping it (see eval_assembly).
 
     `program` (the file's top-level nodes) + `base_dir` enable cross-file
     `import`s and file-scope bindings; omit them for a self-contained shape."""
-    parts, _, _ = eval_assembly(sd, params, program, base_dir)
+    parts, _, _ = eval_assembly(sd, params, program, base_dir, strict=strict)
     return parts
 
 
 def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
-                  program=None, base_dir=None):
+                  program=None, base_dir=None, strict=False):
     """Evaluate a shape to (parts, joints, part_owner) in one pass.
 
     Instancing rides the VALUE: a part whose evaluated value is a `Group{rig}`
@@ -1444,8 +1450,14 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
         try:
             val = env.eval(st.expr)
         except Exception as e:
-            # skip an unsupported part (e.g. connect/sweep) but still build
-            # the rest of the asset.
+            # A part that fails to evaluate: in STRICT mode re-raise (the corpus
+            # smoke + eval grader use this so a silent drop — a drift bug like the
+            # arc named-arg crash — FAILS the suite instead of rendering a partial
+            # model). Otherwise skip it but still build the rest, recording the skip
+            # so the build can report it loudly (not bury it in the log).
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, st.name, f"{type(e).__name__}: {e}"))
             print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
             continue
         if isinstance(val, G.Group) and val.rig is not None:

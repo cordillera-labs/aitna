@@ -141,9 +141,11 @@ def test_corpus_smoke():
             from ..parser import parse
             nodes = parse(open(p).read())
             sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
-            # pass the program + dir so any `import`s resolve cross-file
+            # STRICT: a part that fails to evaluate re-raises (not a silent skip),
+            # so a drift bug (a corpus asset that drops a part) FAILS here instead
+            # of rendering a partial model — the gap that hid the arc named-arg crash.
             parts = E.eval_shape(sd, {}, program=nodes,
-                                 base_dir=os.path.dirname(p))
+                                 base_dir=os.path.dirname(p), strict=True)
             ok(f"corpus eval: {name}", len(parts) >= 1, "0 parts")
         except Exception as exc:
             ok(f"corpus eval: {name}", False, f"{type(exc).__name__}: {exc}")

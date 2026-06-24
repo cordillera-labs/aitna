@@ -100,8 +100,16 @@ def build(nodes, params):
     sd = main_shape(nodes)
     # one pass: geometry + rig are harvested together off the evaluated value
     # (instanced sub-shape rigs ride their Group{rig}; folds drop them).
+    E.EVAL_SKIPS.clear()
     parts, joints, part_owner = E.eval_assembly(
         sd, params, program=nodes, base_dir=BASE_DIR)
+    if E.EVAL_SKIPS:   # surface dropped parts LOUDLY — a skip is usually a real bug
+        uniq = {(s, p): err for s, p, err in E.EVAL_SKIPS}
+        print(f"\n  ⚠ {len(uniq)} PART(S) DROPPED at eval (the model is INCOMPLETE):")
+        for (s, p), err in uniq.items():
+            print(f"      {s}.{p}: {err}")
+        print("  ⚠ a dropped part is usually a real bug (a checker↔eval drift, or an "
+              "unsupported construct) — fix it, don't ship the partial model.\n")
     objs = R.realize_parts(parts)
     mat = make_material()
     for o in objs:
