@@ -1055,6 +1055,14 @@ thing = shape {
 IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
 thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
 """)
+# a declared param that nothing reads is dead — the author hardcoded the value it
+# should have driven (the parametric-helix-with-literal-knots degradation).
+IMPROVE["dangling param suggests wiring it in (I-UNUSED-PARAM)"] = ("I-UNUSED-PARAM", """
+coil = shape {
+  param r: distance in 0.4..1.2 = 0.7
+  part p = sweep (disc 0.05) along (catmull [(0.7,0,0),(0,0.7,0.3),(-0.7,0,0.6)])
+}
+""")
 
 IMPROVE["I-MOUNT joints share a positional dependency"] = ("I-MOUNT", """
 turret = shape {

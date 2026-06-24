@@ -40,6 +40,10 @@ Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon
               sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
 Path(1)       circle radius · rect w h · polyline [(x,y,z),…] · catmull [p,q,r] · elbow from:a via:c to:b
               arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
+              polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
+              Points may be COMPUTED, not just literals: `catmull [(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …]`
+              builds a parametric helix from a `param r` — wire your params into the point list, don't hardcode.
+              ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
               CLOSED vs open: a path is CLOSED when its last point ≈ its first (return the loop to its
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)

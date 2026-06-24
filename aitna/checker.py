@@ -504,6 +504,7 @@ class Checker:
             self.check_member(st)
         self.check_let_cycles(sd)
         self.suggest_couplings(sd)
+        self.suggest_unused_params(sd)
         self.suggest_structure(sd)
         self.suggest_planar_csg(sd)
         self.suggest_joint_mounts(sd)
@@ -973,6 +974,50 @@ class Checker:
                         self._collect_dups(y, counts)
 
     # ---- improvements (I-*): suggest ops the author may not know about ----
+    def suggest_unused_params(self, sd: A.ShapeDef):
+        """A declared `param` that NOTHING references is dead: it can't reach the
+        geometry or the rig, so it is either a forgotten wire-up (the author meant to
+        compute something from it but hardcoded the value instead) or leftover. Flag
+        I-UNUSED-PARAM so they either use it or drop it. Generalized — catches the
+        common 'declared a knob, then hardcoded the number anyway' degradation (a real
+        eval failure: a parametric helix authored with literal knots, its radius/height
+        params left dangling). A reference is any `Name` use OR an `animate <name>`
+        channel (whose target is a bare string, not a Name node)."""
+        params = {st.name: st for st in sd.body if isinstance(st, A.ParamStmt)}
+        if not params:
+            return
+        referenced: set = set()
+
+        def walk(n):
+            if isinstance(n, A.Name):
+                referenced.add(n.id)
+            if isinstance(n, A.AnimateStmt) and n.name:
+                referenced.add(n.name)          # `animate drive …` — target is a string
+            for f in getattr(n, "__dataclass_fields__", {}):
+                v = getattr(n, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for y in v:
+                        if isinstance(y, A.Node):
+                            walk(y)
+                elif isinstance(v, dict):
+                    for y in v.values():
+                        if isinstance(y, A.Node):
+                            walk(y)
+
+        for st in sd.body:
+            walk(st)
+        for name, st in params.items():
+            if name not in referenced:
+                self.err("I-UNUSED-PARAM",
+                         f"param '{name}' is declared but never referenced — it can't "
+                         f"affect the model. Wire it into the geometry/rig (e.g. compute "
+                         f"a coordinate or size from it: `catmull [({name} * cos t, …)]`) "
+                         f"or drop it; a dangling knob usually means a value was hardcoded "
+                         f"that should have read this param (§11). (--no-improve to silence.)",
+                         st)
+
     def suggest_couplings(self, sd: A.ShapeDef):
         """If several joints drive structurally-parallel geometry with separate
         independent DOF params, suggest coupling them to one driver (§10). Many
