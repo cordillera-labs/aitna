@@ -28,6 +28,12 @@ ONESIDED, TWOSIDED, FRAMED, UNIFORM = "OneSided", "TwoSided", "Framed", "Uniform
 # Incident = a face/edge that lies on a Solid's boundary (a true B-rep feature),
 # as opposed to a free Surface/Path. Required of bevel/round edge selectors (§10).
 INCIDENT = "Incident"
+# Rigged = a Group of separable parts actuated by joints — a jointed shape, or a
+# stamp of jointed sub-shapes (§4.1). GROUP-only: anything that collapses Group→Solid
+# (weld/hull/∪/∩/∖/smoothmin) drops it for free by sort change. Survives a pose
+# (move/rot) and a functor-map (bevel/round/offset/double_sided); a sort-raising
+# build (extrude/thicken/revolve/shell) or a fold drops it.
+RIGGED = "Rigged"
 
 
 @dataclass(frozen=True)

@@ -482,6 +482,33 @@ def test_easing():
        all(ch(i / 20) <= ch((i + 1) / 20) + 1e-9 for i in range(20)))
 
 
+def test_rig_interface():
+    # The Rigged facet (§4.1) is surfaced as a per-shape rig interface in the
+    # checker result: presence + handle names/kinds/coupled bit + instanced rigged
+    # sub-shapes, TRANSITIVELY (a shape rigged only via its instances counts).
+    from ..checker import check_text
+    src = """
+    leg = shape { param phase: angle in 0..tau = 0
+      part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+      anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+      joint hip = hinge of limb to:ax -> e = 0.3 * sin(phase) }
+    seg = shape { param phase: angle in 0..tau = 0
+      part legs = place (ring count:2 radius:0.3) of { leg(phase: phase) } }
+    prop = shape { part body = cyl 0.3 0.2 }
+    """
+    r = check_text(src)
+    leg = r.rigs.get("leg", {})
+    ok("rig-iface: jointed shape is Rigged with a coupled hinge handle",
+       leg.get("rigged") and leg["handles"][0]["kind"] == "hinge"
+       and leg["handles"][0]["coupled"] is True, str(leg))
+    seg = r.rigs.get("seg", {})
+    ok("rig-iface: a shape rigged only via instances is Rigged (transitive)",
+       seg.get("rigged") and seg["instances"] == ["leg"] and seg["handles"] == [],
+       str(seg))
+    ok("rig-iface: a plain shape has no rig interface", "prop" not in r.rigs,
+       str(list(r.rigs)))
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -514,6 +541,7 @@ def main():
     test_rig_teeth()
     test_nested_instancing()
     test_imported_rig()
+    test_rig_interface()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:

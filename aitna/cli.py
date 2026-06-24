@@ -36,7 +36,8 @@ def main(argv=None):
                 "warnings": [str(d) for d in r.lints],
                 "improvements": [str(d) for d in r.improvements],
                 "styles": [str(d) for d in r.styles],
-                "shapes": r.shapes} for r in results]
+                "shapes": r.shapes,
+                "rigs": r.rigs} for r in results]
         print(json.dumps(out, indent=2))
     else:
         for r in results:

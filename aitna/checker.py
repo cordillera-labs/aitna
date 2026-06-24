@@ -20,7 +20,7 @@ from .types import (Type, T, group_of, subtype, accepts, DIM,
                     SCALAR, VEC, BOOL, NUMERIC, EASE,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED)
 import math as _math
 
 ANY = T("Any")
@@ -150,6 +150,11 @@ class CheckResult:
     diagnostics: List[Diagnostic] = field(default_factory=list)
     parsed: bool = False
     shapes: List[str] = field(default_factory=list)
+    # per-shape rig interface (§4.1 Rigged facet, surfaced): {shape: {rigged, handles,
+    # instances}} — `handles` = the shape's own joint DOFs (name, kind, coupled bit),
+    # `instances` = rigged sub-shapes it stamps.  The geometry-free precursor to the
+    # §4.10 backend manifest; only present for rigged shapes.
+    rigs: dict = field(default_factory=dict)
 
     @property
     def errors(self) -> List[Diagnostic]:
@@ -226,6 +231,9 @@ SURFACE_EDGE_ROLES = {
 #  not each element in place. Booleans are binary/aggregating — also excluded.)
 DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
                       "revolve", "double_sided"}
+# of those, the functor-maps that PRESERVE a Rigged group (per-element, no sort
+# raise — §4.2); the rest (extrude/thicken/revolve/shell) raise/fold and drop rig.
+RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
 POLICY_ENUM_KEYS = {"corner", "cap", "ends"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
@@ -329,6 +337,9 @@ class Checker:
         for st in stmts:
             if isinstance(st, A.ShapeDef):
                 res.shapes.append(st.name)
+                iface = self._rig_interface(st)
+                if iface is not None:
+                    res.rigs[st.name] = iface
                 self.check_shape(st)
             elif isinstance(st, A.FnStmt):
                 self.check_fn(st)
@@ -492,6 +503,70 @@ class Checker:
         self.pop()
 
     # ---- sub-shape rig instancing (E-INSTANCE / I-INERT) --------------------
+    def _rig_interface(self, shape: A.ShapeDef):
+        """The shape's `Rigged` interface (§4.1), or None if not rigged: presence +
+        the intrinsic DOF HANDLES (name, kind, coupled/independent bit) it declares,
+        plus the rigged sub-shapes it instances.  Per-copy names are NOT here (not a
+        source concern, §3.5) — this is the template the §4.10 manifest serializes."""
+        if not self._shape_rigged(shape):
+            return None
+        handles = [{"name": s.dof_name or s.name, "kind": s.jkind,
+                    "coupled": s.dof_expr is not None}
+                   for s in shape.body if isinstance(s, A.JointStmt)]
+        instances = []
+        for s in shape.body:
+            if isinstance(s, A.PartStmt):
+                sub = self._stamp_subshape(s.expr)
+                if sub is not None and self._shape_rigged(sub):
+                    instances.append(sub.name)
+        return {"rigged": True, "handles": handles, "instances": instances}
+
+    def _shape_rigged(self, shape: A.ShapeDef, _seen=None) -> bool:
+        """Is this shape `Rigged` (§4.1)? — it owns joints, OR it instances a rigged
+        sub-shape (TRANSITIVELY: a centipede segment is rigged via its legs even
+        with no joints of its own).  Same-file resolution; cycle-guarded."""
+        if _seen is None:
+            _seen = set()
+        if shape.name in _seen:
+            return False
+        _seen.add(shape.name)
+        if any(isinstance(s, A.JointStmt) for s in shape.body):
+            return True
+        for s in shape.body:
+            if isinstance(s, A.PartStmt):
+                sub = self._stamp_subshape(s.expr)
+                if sub is not None and self._shape_rigged(sub, _seen):
+                    return True
+        return False
+
+    def _stamp_subshape(self, expr):
+        """The local sub-shape a part's stamp body references (peeling the pipe to
+        the stamp call, then the shared instance read), or None."""
+        call = expr
+        while isinstance(call, A.Pipe):
+            call = call.left
+        if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
+            return None
+        blk = call.blocks.get("of") or call.blocks.get("with")
+        if not isinstance(blk, A.Closure):
+            return None
+        ref = instancing.instance_ref(blk.body)
+        if ref is None or ref[0] is not None:        # not a ref, or imported
+            return None
+        return self.shape_defs.get(ref[1])
+
+    def _stamp_is_rigged(self, e: A.Call) -> bool:
+        """Does this stamp call (place/ring/…) replicate a RIGGED sub-shape? Used to
+        tag the result `Group{Rigged}`."""
+        blk = e.blocks.get("of") or e.blocks.get("with")
+        if not isinstance(blk, A.Closure):
+            return False
+        ref = instancing.instance_ref(blk.body)
+        if ref is None or ref[0] is not None:
+            return False
+        sub = self.shape_defs.get(ref[1])
+        return sub is not None and self._shape_rigged(sub)
+
     def _instanced_subshape(self, node):
         """The local jointed sub-shape a stamp body instances, via the SHARED
         structural read (instancing.peel_transforms + shape_ref — the same the
@@ -1941,7 +2016,10 @@ class Checker:
                         inner = self._inf_Call(e)
                     finally:
                         self._elem_override.pop(id(e.pos[0]), None)
-                    return group_of(inner, UNIFORM)
+                    # a functor-map (bevel/round/offset/double_sided) preserves the
+                    # rig per §4.2; a sort-raising build (extrude/…) drops it.
+                    keep = (RIGGED,) if (p0.has(RIGGED) and h in RIG_PRESERVING_UNARY) else ()
+                    return group_of(inner, UNIFORM, *keep)
                 self.err("E-SORT",
                          f"'{h}' over a heterogeneous Group isn't automatic — only a "
                          f"Group{{Uniform}} (from radial/grid/linear/place) maps element-wise. "
@@ -2349,7 +2427,7 @@ class Checker:
                                  "Use `radial`/`place` for a Uniform group (one shared DOF, "
                                  "instanced). Use `map`'s index only for per-instance variation "
                                  "like `-> dof = f(driver, i)` (§10 joints-in-groups).", e)
-            return group_of(elem, UNIFORM)
+            return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "ring":
             for p in e.pos: self.infer(p)
             self._infer_named(e)
@@ -2357,7 +2435,7 @@ class Checker:
         if h == "place":
             for p in e.pos: self.infer(p)
             elem = self._block_elem(e)
-            return group_of(elem, UNIFORM)
+            return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "connect":
             for p in e.pos: self.infer(p)
             wexpr = e.clause_expr.get("with")
