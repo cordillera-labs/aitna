@@ -566,6 +566,31 @@ asset = shape {
 }
 """)
 
+NEG["E-SORT circle annotated Surface (suggest disc)"] = ("E-SORT", """
+asset = shape {
+  let ring: Surface = circle 0.5
+  part p = extrude ring 0.1
+}
+""")
+
+NEG["E-SORT thicken a Path profile (suggest disc)"] = ("E-SORT", """
+asset = shape {
+  part p = circle 0.5 |> thicken 0.1
+}
+""")
+
+NEG["E-NAME smin near-miss (suggest smoothmin)"] = ("E-NAME", """
+asset = shape {
+  part p = smin(cube 1, sphere 0.6, k:0.1)
+}
+""")
+
+NEG["E-NAME typo'd head near-miss"] = ("E-NAME", """
+asset = shape {
+  part p = extrud (disc 0.5) 0.1
+}
+""")
+
 NEG["E-ARG unknown material channel"] = ("E-ARG", """
 asset = shape {
   part h = cube 1
@@ -1057,6 +1082,11 @@ scanner = shape {
   part head = box (-0.1,-0.1,0) (0.1,0.1,0.2) |> rotx tilt |> rotz spin
 }
 """)
+LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
+panel = shape {
+  part windows = ring count:6 radius:1.0
+}
+""")
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}
@@ -1420,6 +1450,22 @@ def main():
     else:
         nfail += 1
         fails.append(("ANIM length=0 must not warn degenerate", _anim0.report()))
+    # steering-lint MESSAGES — the actionable hint text IS the feature, so guard it
+    # (the code-level NEG/LINT cases above only check the code fires).
+    _hint_cases = [
+        ("circle-as-Surface suggests disc", "h = shape { let r: Surface = circle 0.5\n part p = extrude r 0.1 }", "disc"),
+        ("thicken Path suggests disc", "h = shape { part p = circle 0.5 |> thicken 0.1 }", "disc"),
+        ("smin suggests smoothmin", "h = shape { part p = smin(cube 1, sphere 0.5, k:0.1) }", "smoothmin"),
+        ("typo'd head did-you-mean", "h = shape { part p = extrud (disc 0.5) 0.1 }", "extrude"),
+        ("FrameSet part suggests place", "h = shape { part w = ring count:6 radius:1 }", "place"),
+    ]
+    for label, src, needle in _hint_cases:
+        r = check_text(src, label)
+        if any(needle in d.msg for d in r.diagnostics):
+            npass += 1
+        else:
+            nfail += 1
+            fails.append((f"HINT {label} (msg must mention '{needle}')", r.report()))
     for name, src in POS.items():
         r = check_text(src, name)
         if r.valid:

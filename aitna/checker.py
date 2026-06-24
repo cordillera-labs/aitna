@@ -452,7 +452,8 @@ class Checker:
         elif want in (SOLID, SURFACE, PATH, FRAME, FRAMESET, GROUP) and \
                 ty.sort not in ("Any", EMPTY) and ty.sort != want:
             self.err("E-SORT",
-                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}"
+                     f"{self._sibling_hint(st.expr, st.ann)}", st)
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
@@ -883,6 +884,73 @@ class Checker:
             return (base if isinstance(base, A.Call) else None), placed
         return None, placed
 
+    # constructor↔sort siblings: an outline Path vs the filled Surface of the same
+    # shape. Used to turn a bare sort mismatch into an actionable fix.
+    _SIBLINGS = {("circle", "Surface"): "disc", ("rect", "Surface"): "quad",
+                 ("disc", "Path"): "circle", ("ngon", "Path"): "circle",
+                 ("quad", "Path"): "rect"}
+
+    def _sibling_hint(self, expr, want_name) -> str:
+        """If `expr` is built by a constructor that produces the WRONG sort but has a
+        sibling for the wanted sort (circle↔disc, rect↔quad), return an actionable
+        hint, else ''. (`want_name` is the annotation/target string, e.g. "Surface".)"""
+        base, _ = self._peel_pipe(expr) if expr is not None else (None, [])
+        head = base.head if isinstance(base, A.Call) else None
+        sib = self._SIBLINGS.get((head, want_name))
+        if not sib:
+            return ""
+        if want_name == "Surface":
+            return (f" — `{head}` is an outline Path; use `{sib} …` for a filled "
+                    f"Surface (or annotate `: Path`)")
+        if want_name == "Path":
+            return (f" — `{head}` is a filled Surface; use `{sib} …` for an outline "
+                    f"Path (or annotate `: Surface`)")
+        return ""
+
+    # near-miss name resolution: known wrong→right aliases + a fuzzy fallback over the
+    # builtin heads, so an unresolved name points at the op the author meant.
+    _ALIASES = {"smin": "smoothmin", "subtract": "difference", "minus": "difference",
+                "sub": "difference", "add": "union", "combine": "union",
+                "chamfer": "bevel", "fillet": "round", "cylinder": "cyl",
+                "rectangle": "rect", "circ": "circle", "rot": "rotate"}
+    _BUILTIN_HEADS = frozenset(
+        {"cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon",
+         "polygon", "annulus", "sector", "plane", "circle", "rect",
+         "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
+         "sweep", "loft", "hull", "section", "fill", "faces", "edges", "double_sided",
+         "union", "intersect", "difference", "weld", "smoothmin",
+         "mirror", "panelize", "greeble", "inset", "connect", "scale",
+         "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
+        | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
+
+    @staticmethod
+    def _lev(a: str, b: str) -> int:
+        m, n = len(a), len(b)
+        prev = list(range(n + 1))
+        for i in range(1, m + 1):
+            cur = [i] + [0] * n
+            for j in range(1, n + 1):
+                cost = 0 if a[i - 1] == b[j - 1] else 1
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            prev = cur
+        return prev[n]
+
+    def _did_you_mean(self, name: str) -> str:
+        """' — did you mean `X`?' for an unresolved head, via an alias table then a
+        Levenshtein(≤2) match over the builtin heads, else ''."""
+        if name in self._ALIASES:
+            return f" — did you mean `{self._ALIASES[name]}`?"
+        if len(name) < 3:
+            return ""                          # too short: ≤2 edits matches everything
+        best, bd = None, 99
+        for h in self._BUILTIN_HEADS:
+            if abs(len(h) - len(name)) > 2:
+                continue
+            d = self._lev(name, h)
+            if d < bd or (d == bd and best is not None and h < best):
+                bd, best = d, h
+        return f" — did you mean `{best}`?" if best is not None and bd <= 2 else ""
+
     def suggest_hollow(self, sd: A.ShapeDef):
         """I-HOLLOW: `outer ∖ inner` of the SAME primitive kind, with `inner` a
         concentric (un-moved) inset, hand-rolls a hollow — `shell t` gives a true
@@ -950,6 +1018,9 @@ class Checker:
             return f"{self._render(n.left)} {n.op} {self._render(n.right)}"
         if isinstance(n, A.FieldAcc):
             return f"{self._render(n.base)}.{n.name}"
+        if isinstance(n, A.Call):
+            args = " ".join(self._render(p) for p in n.pos)
+            return (n.head + (" " + args if args else "")).strip() or "…"
         return "…"
 
     def _is_mirror(self, a, b) -> bool:
@@ -1181,6 +1252,12 @@ class Checker:
         elif isinstance(st, A.PartStmt):
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("part", ty)
+            if ty.sort == FRAMESET:
+                self.err("W-FRAMESET-PART",
+                         f"part '{st.name}' is a FrameSet — `ring`/`grid`/`radial`/"
+                         f"`linear` make POSES (no geometry), so it renders nothing. "
+                         f"Stamp geometry onto it: `place ({self._render(st.expr)}) "
+                         f"of {{ <part> }}` (§7).", st)
         elif isinstance(st, A.AnchorStmt):
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("anchor", ty)
@@ -2007,7 +2084,7 @@ class Checker:
             self.err("E-ARG", "texture needs a source, e.g. "
                      "`texture image:\"path.png\"` or `texture pattern:checker`", e)
             return T(TEXTURE)
-        self.err("E-NAME", f"unresolved name '{e.id}'", e)
+        self.err("E-NAME", f"unresolved name '{e.id}'{self._did_you_mean(e.id)}", e)
         return ANY
 
     def _inf_VecLit(self, e):
@@ -2497,13 +2574,15 @@ class Checker:
             if t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
             elif t.sort not in (SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"extrude needs a Surface, got {t.sort} (§9.5)", e)
+                self.err("E-SORT", f"extrude needs a Surface, got {t.sort} (§9.5)"
+                         f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "thicken":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
             if t.sort not in (SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)", e)
+                self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)"
+                         f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "shell":
             # shell HOLLOWS a Solid into an even-thickness wall — one job, preserving
@@ -2875,7 +2954,7 @@ class Checker:
             for p in e.pos: self.infer(p)
             return ANY
         # unknown head — could be a typo
-        self.err("E-NAME", f"unknown operator or function '{h}'", e)
+        self.err("E-NAME", f"unknown operator or function '{h}'{self._did_you_mean(h)}", e)
         for p in e.pos: self.infer(p)
         return ANY
 
