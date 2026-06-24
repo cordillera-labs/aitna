@@ -260,6 +260,9 @@ anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Pa
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
         joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
+        joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
+          DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
+          Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)
 chains  `on <joint>` nests one joint INSIDE another's motion (the child rides the parent), so a
         kinematic chain composes — sliding/spinning the parent carries the whole subtree:
           joint rail     = slide of carriage to:track                -> shift: length in 0..1.4 = 0
@@ -333,7 +336,9 @@ articulated: **multi-axis** motion (a head that pans AND tilts), an **instanced*
 limb (`place … of { leg }`), or a **mountable/importable** module — the rig drives
 any number of joints at once and replicates/mounts. A reusable articulated module
 MUST be a `shape` with joints, **not a `fn`** (a `fn` can't declare joints, and
-only a `shape` instances/mounts as a rig). Use (a) only for a lone rigid spin/shift.
+only a `shape` instances/mounts as a rig). For a lone SPINNING part (wheel/rotor/
+turntable) use a **`spin` joint** (cyclic, auto-loops — see `joint` above), not a
+`rotz` transform channel. Use (a) only for a one-off non-cyclic shift.
 
 **(a) Whole-part / sub-assembly spin or shift — a `param` + transform channel.**
 The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives it.

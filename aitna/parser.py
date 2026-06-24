@@ -130,7 +130,24 @@ class Parser:
                 raise ParseError("unterminated shape body", t.line, t.col)
             body.append(self.parse_shape_stmt())
         self.expect_sym("}")
+        body = self._desugar_spins(body)
         return A.ShapeDef(t.line, t.col, name=name, body=body)
+
+    def _desugar_spins(self, body):
+        """`spin` joints → `hinge` (downstream sees only hinge/slide).  A spin that
+        nothing animates gets a default `animate <dof> loop` — a bare spin spins on
+        its own; declare your own `animate`/coupled driver to control it.  Coupled
+        spins (`-> name = driver`) are NOT auto-looped (the driver controls them)."""
+        animated = {s.name for s in body if isinstance(s, A.AnimateStmt)}
+        extra = []
+        for st in body:
+            if isinstance(st, A.JointStmt) and st.jkind == "spin":
+                st.jkind = "hinge"
+                if (st.dof_expr is None and st.dof_name
+                        and st.dof_name not in animated and st.name not in animated):
+                    extra.append(A.AnimateStmt(st.line, st.col,
+                                               name=st.dof_name, mode="loop"))
+        return body + extra
 
     # ===================== shape statements =====================
     def parse_shape_stmt(self) -> A.Node:
@@ -334,8 +351,8 @@ class Parser:
         name = self.expect_kind("IDENT").val
         self.expect_sym("=")
         jk = self.peek()
-        if not self.at_word("hinge", "slide"):
-            raise ParseError("joint must be 'hinge' or 'slide'", jk.line, jk.col)
+        if not self.at_word("hinge", "slide", "spin"):
+            raise ParseError("joint must be 'hinge', 'slide' or 'spin'", jk.line, jk.col)
         jkind = self.next().val
         of_expr = None
         if self.at_word("of"):
@@ -377,6 +394,21 @@ class Parser:
                         self.next(); dof_default = self.parse_expr()
                 elif self.at_sym("="):         # derived form: name = expr
                     self.next(); dof_expr = self.parse_expr()
+        # `spin` is a hinge whose DOF defaults to a full-turn (cyclic) angle: a
+        # continuous axle.  An omitted DOF defaults to one named after the joint;
+        # an independent DOF with no domain defaults to 0..tau.  (jkind stays
+        # "spin" here so parse_shape can add the default `loop` animation if none
+        # is given; it is rewritten to "hinge" there — downstream sees a hinge.)
+        if jkind == "spin":
+            if dof_name == "" and dof_expr is None:
+                dof_name = name
+            if dof_expr is None:                       # independent DOF defaults
+                if dof_kind == "":
+                    dof_kind = "angle"
+                if dof_domain is None:
+                    dof_domain = A.Range(t.line, t.col,
+                                         lo=A.Num(t.line, t.col, val=0.0),
+                                         hi=A.Name(t.line, t.col, id="tau"))
         return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
                            on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,

@@ -358,6 +358,10 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
                           or a declared `param`; a missing axis is an ERROR
 ```
 
+`spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
+angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
+animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
+
 Every freed DOF is **pinned** (literal/expr) or a **`param`**/derived expr — never
 implicit (brief §3.8/§10). `hinge`/`slide` over a non-`Path` anchor is a sort
 error; a `Path` anchor without a joint is a "missing DOF param" error.

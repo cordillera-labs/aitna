@@ -525,6 +525,32 @@ def test_rig_interface():
        ["radar.scanner", "turret.cannon"], str(si))
 
 
+def test_spin_sugar():
+    # `spin` is sugar for a hinge with a cyclic (0..tau) DOF that auto-loops — a
+    # bare spin spins on its own.  Desugars at parse (downstream sees a hinge).
+    from ..checker import check_text
+    base = """turbine = shape {
+      part rotor = prism 6 0.3 0.08
+      anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      joint hub = spin of rotor to:ax%s }"""
+    sd = parse(base % "")
+    j = [s for s in sd if s.__class__.__name__ == "ShapeDef"][0].body
+    joints = [s for s in j if s.__class__.__name__ == "JointStmt"]
+    anims = [s for s in j if s.__class__.__name__ == "AnimateStmt"]
+    ok("spin: desugars to a hinge (downstream sees no 'spin')",
+       joints[0].jkind == "hinge", joints[0].jkind)
+    ok("spin: a bare spin auto-loops",
+       any(a.name == "hub" and a.mode == "loop" for a in anims), str(anims))
+    h = check_text(base % "").rigs["turbine"]["handles"][0]
+    ok("spin: the DOF is a cyclic hinge", h["kind"] == "hinge" and h["cyclic"] is True,
+       str(h))
+    # an explicit animate on the spin suppresses the auto-loop
+    sd2 = parse(base % "\n      animate hub pingpong")
+    a2 = [s for s in sd2 if s.__class__.__name__ == "ShapeDef"][0].body
+    ok("spin: explicit animate suppresses the auto-loop",
+       [a.mode for a in a2 if a.__class__.__name__ == "AnimateStmt"] == ["pingpong"])
+
+
 def test_vocab_single_source():
     # checker + evaluator draw constants / math fns / heads from ONE lexicon
     # (vocab.py), so the checker can't bless a name the evaluator can't run — the
@@ -558,6 +584,7 @@ def main():
     test_nested_instancing()
     test_imported_rig()
     test_rig_interface()
+    test_spin_sugar()
     test_vocab_single_source()
     test_animate_domain_preserved()
     for f in FAIL:
