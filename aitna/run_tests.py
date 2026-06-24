@@ -622,6 +622,14 @@ thing = shape {
 }
 """)
 
+NEG["E-NAME attach as expression"] = ("E-NAME", """
+thing = shape {
+  part a = cube 1
+  anchor m = frame origin:(0,0,1) normal:(0,0,1)
+  part b = attach a to:m
+}
+""")
+
 NEG["E-DOF hinge missing param"] = ("E-DOF", """
 thing = shape {
   part a = cube 1

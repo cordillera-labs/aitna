@@ -45,7 +45,11 @@ Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empty Solid
 ```
 Argument order is fixed and positional (`cyl radius height`, `cone r_base height`,
-`box min max`). `cube`/`prism`/`cone`/`cyl`/`box` are full
+`box min max`). `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
+`+Z`; to lay one along `+X` use `|> roty (pi/2)` (NOT `rotz`, which spins it about
+its own axis and leaves it vertical), along `+Y` use `|> rotx (pi/2)`. (A joint
+anchored on `part @ axis` then tracks whichever way the part actually points.)
+`cube`/`prism`/`cone`/`cyl`/`box` are full
 `Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
 take **colon-named** args for clarity, in any order — `cyl radius:0.3 height:1`,
@@ -221,6 +225,9 @@ group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into 
 
 ```
 attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
+  `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
+  expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
+  a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
   Frame   attach panel to:wall.mount                              0 DOF — rigid
           hinge of barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
                                                                   pivot=frame.origin, axis=frame.normal

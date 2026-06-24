@@ -2546,6 +2546,16 @@ class Checker:
                 return group_of(ANY)
             for p in e.pos: self.infer(p)
             return b[1]
+        # a statement keyword used in expression position (`part x = attach …`,
+        # `let f = joint …`) — `attach`/`joint`/`anchor`/`surface`/`emit` are
+        # shape-body STATEMENTS, not value-producing expressions.
+        if h in ("attach", "joint", "anchor", "surface", "emit", "part"):
+            self.err("E-NAME",
+                     f"'{h}' is a shape-body statement, not an expression — write it "
+                     f"on its own line (e.g. `attach part to:anchor`), not as the value "
+                     f"of a `let`/`part` (§10)", e)
+            for p in e.pos: self.infer(p)
+            return ANY
         # unknown head — could be a typo
         self.err("E-NAME", f"unknown operator or function '{h}'", e)
         for p in e.pos: self.infer(p)
