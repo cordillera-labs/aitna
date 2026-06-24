@@ -571,17 +571,21 @@ class Parser:
     def _gather_args(self, call: A.Call):
         while True:
             t = self.peek()
-            # clauses
+            # clauses. A clause operand parses at application level (parse_app), NOT
+            # parse_pipe: a trailing `|>` belongs to the ENCLOSING call, so
+            # `sweep p along rail |> move v` pipes the whole swept tube, not the rail
+            # (matching how `∪`/`+` after a clause already bind outward). A clause
+            # operand that is itself piped must be parenthesised: `along (rail |> r)`.
             if t.kind == "IDENT" and t.val in CLAUSE_BLOCK:
                 self.next()
                 if self.at_sym("{"):
                     call.blocks[t.val] = self.parse_closure()
                 else:
-                    call.clause_expr[t.val] = self.parse_pipe()
+                    call.clause_expr[t.val] = self.parse_app()
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
-                call.clause_expr[t.val] = self.parse_pipe()
+                call.clause_expr[t.val] = self.parse_app()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)
             if t.kind == "IDENT" and t.val == "on":

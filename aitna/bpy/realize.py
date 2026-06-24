@@ -129,26 +129,45 @@ def _bm_sector(r, a0, a1, seg=_CYL_SEG):
     return bm
 
 
-def _section_frames(pts):
-    """Per-rail-point frames `(origin, u, v)` for the swept cross-section: tangent
-    via central difference, with a world-up reference for the section's u/v axes.
-    NAIVE (not parallel-transport): a rail that turns past ~63° off horizontal flips
-    the reference (z→x) → a section twist. Known limitation, separate from which
-    PROFILE is swept (see _bm_sweep); a future parallel-transport pass fixes it."""
+def _rail_tangents(pts):
+    """Unit tangent at each rail point (central difference; one-sided at the ends)."""
     n = len(pts)
-    out = []
-    for i, P in enumerate(pts):
+    ts = []
+    for i in range(n):
         if i == 0:
             t = pts[1] - pts[0]
         elif i == n - 1:
             t = pts[-1] - pts[-2]
         else:
             t = pts[i + 1] - pts[i - 1]
-        t = t.normalized() if t.length > 1e-9 else Vector((0, 0, 1))
-        ref = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
-        u = ref.cross(t).normalized()        # section chord axis (= profile +X)
-        v = t.cross(u).normalized()          # section up axis     (= profile +Y)
-        out.append((P, u, v))
+        ts.append(t.normalized() if t.length > 1e-9 else Vector((0, 0, 1)))
+    return ts
+
+
+def _section_frames(pts):
+    """Per-rail-point frames `(origin, u, v)` for the swept cross-section, using a
+    PARALLEL-TRANSPORT (rotation-minimizing) frame: the first frame is seeded from a
+    world-up reference, then each subsequent frame is the previous one rotated by the
+    minimal rotation that aligns successive tangents. This keeps the section from
+    twisting — the old per-point world-up reference flipped (z→x) the instant the
+    tangent passed ~63° off horizontal, snapping the section ~90°. For a straight rail
+    every rotation is identity, so straight sweeps are byte-identical to before.
+    (A CLOSED rail can still carry a small holonomy mismatch at the seam — the Möbius
+    caveat the checker notes — which a global twist-correction pass would close.)"""
+    tangents = _rail_tangents(pts)
+    t0 = tangents[0]
+    ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
+    u = ref.cross(t0).normalized()           # section chord axis (= profile +X)
+    v = t0.cross(u).normalized()             # section up axis     (= profile +Y)
+    out = [(pts[0], u, v)]
+    for i in range(1, len(pts)):
+        tp, tc = tangents[i - 1], tangents[i]
+        axis = tp.cross(tc)
+        if axis.length > 1e-9:               # rotate the frame to track the bend
+            q = Quaternion(axis.normalized(), tp.angle(tc))
+            u = (q @ u).normalized()
+            v = (q @ v).normalized()
+        out.append((pts[i], u, v))
     return out
 
 
@@ -176,15 +195,44 @@ def _boundary_loops(bm):
     return loops
 
 
-def _bm_sweep(prof_geo, rail_pts):
-    """Sweep an ARBITRARY planar profile along a polyline rail. The profile is
-    realized to its flat 2-D mesh, so ANY expressible section sweeps — disc, quad,
-    ngon, polygon, annulus (a hole!), sector, even planar CSG — not just a square.
-    Its boundary loop(s) are lofted along the rail and its own faces cap the ends
-    (holes/concavity handled by the profile's tessellation, not re-derived here)."""
-    pts = [Vector(p) for p in rail_pts]
-    if len(pts) < 2:
-        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
+def _unwrap_xf(g):
+    """Peel Xf wrappers off a geo node, accumulating their transform (outer→inner,
+    matching realize's `mat @ g.mat` descent). Returns (base_node, baked Mat4)."""
+    mat = G.Mat4()
+    while type(g).__name__ == "Xf":
+        mat = mat @ g.mat
+        g = g.child
+    return g, mat
+
+
+def _profile_section(prof_geo):
+    """Reduce a sweep profile to `(verts2d, loops, faces)` for lofting along a rail.
+      verts2d : 2-D section coords (the profile's X,Y; Z is the section plane)
+      loops   : list of (ordered vert-index list, closed?) to bridge into walls
+      faces   : end-cap polygons (only for a closed section that bounds an area)
+
+    Two kinds of profile, matching the checker's typing exactly:
+      • a Path (circle/rect/polyline/catmull, possibly transformed) — its points ARE
+        the section chain. OPEN (first≠last) → a one-sided ribbon: one open loop, no
+        caps (a `Surface{OneSided,Edges}` strip, e.g. an angled line → cambered band,
+        a catmull → curved fin). CLOSED (first≈last) → a tube: one closed loop + an
+        n-gon cap each end (a `Solid`). `realize` returns None for a bare Path, so we
+        read `.pts` directly instead of going through it.
+      • a Prim/Surface region (disc/quad/ngon/polygon/annulus/sector/planar-CSG) —
+        realized to its flat face; boundary loop(s) (incl. an annulus' inner rim) are
+        the closed loops and the profile's own faces cap the ends.
+    Anything else (no face, no path) → a small square section so the part still builds.
+    """
+    base, mat = _unwrap_xf(prof_geo) if prof_geo is not None else (None, G.Mat4())
+    if base is not None and type(base).__name__ == "Path":
+        pts = [mat.xform_point(p) for p in base.pts]
+        closed = len(pts) > 2 and (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6
+        if closed:
+            pts = pts[:-1]                    # drop the repeated closing point
+        verts2d = [(p[0], p[1]) for p in pts]
+        idx = list(range(len(verts2d)))
+        return verts2d, [(idx, closed)], ([tuple(idx)] if closed else [])
+
     prof = realize(prof_geo, G.Mat4()) if prof_geo is not None else None
     if prof is not None and prof.data.polygons:
         me = prof.data
@@ -193,32 +241,80 @@ def _bm_sweep(prof_geo, rail_pts):
         pbm = bmesh.new()
         pbm.from_mesh(me)
         pbm.edges.ensure_lookup_table()
-        loops = _boundary_loops(pbm)
+        loops = [(L, True) for L in _boundary_loops(pbm)]
         pbm.free()
-    else:
-        # profile can't be realized to a planar face → a small square section, so a
-        # sweep still builds rather than crashing the part.
-        verts2d = [(-0.025, -0.025), (0.025, -0.025), (0.025, 0.025), (-0.025, 0.025)]
-        loops, faces = [[0, 1, 2, 3]], [(0, 1, 2, 3)]
+        bpy.data.objects.remove(prof, do_unlink=True)
+        return verts2d, loops, faces
     if prof is not None:
         bpy.data.objects.remove(prof, do_unlink=True)
+    # neither a face nor a path → small square section so the sweep still builds.
+    return ([(-0.025, -0.025), (0.025, -0.025), (0.025, 0.025), (-0.025, 0.025)],
+            [([0, 1, 2, 3], True)], [(0, 1, 2, 3)])
+
+
+def _bm_sweep(prof_geo, rail_pts):
+    """Sweep a profile along a polyline rail. The profile may be a flat REGION
+    (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
+    a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
+    angled line or curve) → a one-sided ruled ribbon. The section chain is lofted
+    along the rail; closed loops wrap and cap, open chains neither (see
+    _profile_section)."""
+    pts = [Vector(p) for p in rail_pts]
+    if len(pts) < 2:
+        return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
+    verts2d, loops, faces = _profile_section(prof_geo)
 
     bm = bmesh.new()
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in _section_frames(pts)]
     for i in range(len(rings) - 1):          # side walls: bridge each loop
         a, b = rings[i], rings[i + 1]
-        for loop in loops:
+        for loop, closed in loops:
             L = len(loop)
-            for k in range(L):
+            for k in (range(L) if closed else range(L - 1)):
                 p, q = loop[k], loop[(k + 1) % L]
                 bm.faces.new([a[p], a[q], b[q], b[p]])
-    for f in faces:                          # caps: the profile's own faces
+    for f in faces:                          # caps: closed sections only
         bm.faces.new([rings[0][vid] for vid in reversed(f)])
         bm.faces.new([rings[-1][vid] for vid in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
+
+
+def _heal_sweep(obj):
+    """Heal a swept TUBE that folds through itself on a bend tighter than its profile.
+    When the rail's turn radius drops below the profile radius the inner wall sweeps
+    past the centreline, so the single lofted skin self-intersects — the geometrically
+    correct manifold there is the *swept volume*. We detect a genuine crossing (BVH
+    self-overlap between faces that share no vertex) and, only then, rebuild the volume
+    with a voxel remesh. A clean sweep is left untouched (keeps its low-poly topology);
+    an OPEN ribbon (boundary edges) is skipped — it has no volume to remesh."""
+    me = obj.data
+    if not me.polygons:
+        return obj
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    if any(len(e.link_faces) != 2 for e in bm.edges):   # open surface (ribbon) → leave
+        bm.free()
+        return obj
+    bm.faces.ensure_lookup_table()
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
+    fv = [set(f.verts) for f in bm.faces]
+    crossing = any(i < j and not (fv[i] & fv[j]) for (i, j) in tree.overlap(tree))
+    bm.free()
+    if not crossing:
+        return obj
+    # voxel remesh resolves the overlap into a clean outer hull. Voxel ≈ 1/14 of the
+    # smallest cross dimension keeps the tube round without an enormous grid.
+    dims = obj.dimensions
+    vox = max(min(d for d in dims if d > 1e-6) / 14.0, obj.dimensions.length / 400.0)
+    m = obj.modifiers.new("heal", "REMESH")
+    m.mode = "VOXEL"
+    m.voxel_size = vox
+    _apply_mod(obj, m)
+    return obj
 
 
 def _bm_prim(p: G.Prim):
@@ -595,7 +691,7 @@ def realize(g, mat: G.Mat4 = None):
     if t == "Sweep":
         bm = _bm_sweep(g.profile, g.rail.pts if g.rail else [])
         _bake(bm, mat)
-        return _obj_from_bm(bm, "sweep")
+        return _heal_sweep(_obj_from_bm(bm, "sweep"))
 
     if t == "Path":
         return None  # a bare path is not renderable on its own

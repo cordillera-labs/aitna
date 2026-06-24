@@ -619,6 +619,114 @@ def test_sweep_arbitrary_profile():
         FAIL.append(f"sweep arbitrary profile: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_open_profile_ribbon():
+    # A Path profile sweeps per its closedness (matching the checker): an OPEN
+    # polyline (an angled line → a cambered band) lofts to a one-sided ruled RIBBON
+    # — an open strip with boundary all round and NO end caps; a CLOSED path (circle)
+    # lofts to a watertight TUBE (no boundary). Before this, realize(Path)→None sent
+    # every Path profile to the square fallback, ignoring the profile entirely.
+    import bmesh
+    from aitna.parser import parse as _parse
+
+    def boundary_edges(o):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        n = len([e for e in bm.edges if len(e.link_faces) == 1])
+        nf = len(o.data.polygons)
+        span = (max(v.co.x for v in bm.verts) - min(v.co.x for v in bm.verts),
+                max(v.co.y for v in bm.verts) - min(v.co.y for v in bm.verts))
+        bm.free()
+        return n, nf, span
+    try:
+        Rnd.clear_scene()
+        rib = Rnd.build(_parse(
+            "t = shape { part b = sweep (polyline [(-0.5,0,0),(0.5,0.2,0)]) "
+            "along (polyline [(0,0,0),(0,0,1.0)]) }"), {})[0][0]
+        rb, rf, rspan = boundary_edges(rib)
+        Rnd.clear_scene()
+        tube = Rnd.build(_parse(
+            "t = shape { part t = sweep (circle 0.1) along (polyline [(0,0,0),(0,0,0.5)]) }"
+        ), {})[0][0]
+        tb, tf, _ = boundary_edges(tube)
+        # ribbon: an open strip (every edge a boundary on a single quad row), the
+        # profile's 0.5×0.5→ section preserved (NOT the 0.05 square fallback).
+        ribbon_ok = rb > 0 and rf > 0 and max(rspan) > 0.4
+        tube_ok = tb == 0 and tf > 8                       # closed path → watertight tube
+        if ribbon_ok and tube_ok:
+            PASS.append("sweep Path profile: open→ribbon (open strip, profile kept); closed→tube")
+        else:
+            FAIL.append(f"sweep Path profile: ribbon(bedges={rb} f={rf} span={tuple(round(s,2) for s in rspan)}) "
+                        f"tube(bedges={tb} f={tf})")
+    except Exception as exc:
+        FAIL.append(f"sweep open profile ribbon: raised {type(exc).__name__}: {exc}")
+
+
+def test_sweep_frame_no_twist():
+    # The section frame must rotate SMOOTHLY along a curving rail (parallel transport).
+    # The old world-up reference flipped (z→x) the instant the tangent passed ~63° off
+    # horizontal (|t.z|>0.9), snapping the section ~90° — a visible twist. We feed a
+    # quarter-arc rail (+X heading rotating to +Z) and assert no big jump between
+    # consecutive frames' section axes.
+    import math
+    from mathutils import Vector
+    from aitna.bpy.realize import _section_frames
+    try:
+        # quarter arc climbing from a 45°-tilted horizontal heading up to vertical, so
+        # the tangent has X AND Y components when it crosses the |t.z|>0.9 threshold —
+        # exactly where the world-up reference flip diverges the section axis.
+        h = 0.70710678
+        pts = [Vector((math.cos(a) * h, math.cos(a) * h, math.sin(a))) * 0.3
+               for a in [math.radians(d) for d in range(0, 91, 5)]]
+        us = [u for (_, u, _) in _section_frames(pts)]
+        max_jump = max(us[i].angle(us[i + 1]) for i in range(len(us) - 1))
+        if max_jump < math.radians(20):
+            PASS.append("sweep frame: parallel-transport, no twist on a climbing rail")
+        else:
+            FAIL.append(f"sweep frame twist: section axis jumps {math.degrees(max_jump):.0f}° "
+                        f"between consecutive frames (world-up flip)")
+    except Exception as exc:
+        FAIL.append(f"sweep frame no twist: raised {type(exc).__name__}: {exc}")
+
+
+def test_sweep_no_self_intersection():
+    # A tube swept around a bend tighter than the profile radius must NOT fold
+    # through itself: with naive straight section placement the inner wall crosses
+    # the centreline and the mesh self-intersects (non-manifold / inverted faces).
+    # We sweep a disc 0.1 around a 90° corner of radius ~0.12 (≈ the profile radius)
+    # and assert the result has NO self-intersecting face pairs.
+    import bmesh, mathutils
+    from aitna.parser import parse as _parse
+
+    def self_intersections(o):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        bm.faces.ensure_lookup_table()
+        tree = mathutils.bvhtree.BVHTree.FromBMesh(bm, epsilon=1e-6)
+        overlap = tree.overlap(tree)
+        # overlap pairs include adjacent faces sharing an edge; keep only pairs that
+        # share NO vertex (a genuine crossing, not a shared seam).
+        fv = [set(f.verts) for f in bm.faces]
+        crossings = sum(1 for (i, j) in overlap
+                        if i < j and not (fv[i] & fv[j]))
+        bm.free()
+        return crossings
+    try:
+        # tight bend: rail radius (0.05) SMALLER than the disc profile radius (0.1),
+        # so the inner wall sweeps past the centre — the case naive section placement
+        # folds through itself (69 crossings before the fix).
+        import math as _m
+        cx = ["(%.3f,%.3f,0)" % (0.05 * _m.cos(a), 0.05 * _m.sin(a))
+              for a in [_m.radians(d) for d in range(-90, 1, 15)]]
+        rail = "polyline [" + ",".join(cx) + "]"
+        Rnd.clear_scene()
+        bend = Rnd.build(_parse(f"t = shape {{ part h = sweep (disc 0.1) along ({rail}) }}"), {})[0][0]
+        xings = self_intersections(bend)
+        if xings == 0:
+            PASS.append("sweep: tight bend does not self-intersect")
+        else:
+            FAIL.append(f"sweep tight bend: {xings} self-intersecting face pair(s)")
+    except Exception as exc:
+        FAIL.append(f"sweep no self-intersection: raised {type(exc).__name__}: {exc}")
+
+
 def test_planar_csg_dispatch():
     # `disc ∖ disc` is two COPLANAR flat surfaces — the type system types it
     # Surface{Planar}, so the realizer routes it through the robust 2-D path (a
@@ -710,6 +818,9 @@ def main():
     test_travel_follows_curve()
     test_chain_circulates()
     test_sweep_arbitrary_profile()
+    test_sweep_open_profile_ribbon()
+    test_sweep_frame_no_twist()
+    test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_coupled_composition()
     test_instanced_rig_animates()

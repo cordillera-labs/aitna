@@ -788,6 +788,15 @@ def test_path_constructors():
     ok("arc: named radius:/a0:/a1: == positional (no degenerate path)",
        isinstance(a_nam, G.Path) and len(a_nam.pts) == len(a_pos.pts) > 2
        and _close(a_nam.pts[-1], a_pos.pts[-1]), str(len(a_nam.pts)))
+    # `sweep p along rail |> move v` — the trailing pipe binds to the WHOLE sweep,
+    # not the `along` rail (a clause operand parses at app level). Before the fix the
+    # pipe was absorbed into the rail (`arc |> move`) and eval dropped the part with
+    # "sweep needs a Path rail". Top geo must be the Xf (move) wrapping the Sweep.
+    piped = "t = shape { part h = sweep (disc 0.05) along (arc (0,0,0) 0.22 0 6.28) |> move (0,0,0.1) }"
+    pp = E.eval_shape(_shape(piped), {})
+    ok("sweep: `along rail |> move` pipes the tube, not the rail",
+       len(pp) == 1 and type(pp[0][1]).__name__ == "Xf"
+       and type(pp[0][1].child).__name__ == "Sweep", str([type(g).__name__ for _, g in pp]))
 
 
 def test_uniform_scale_slide_rescale():
