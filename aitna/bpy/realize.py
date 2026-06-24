@@ -527,6 +527,13 @@ def build_rig(objs_by_name, joints, part_owner=None):
         dof = float(j.get("dof_value", 0.0) or 0.0)
         if j["kind"] == "slide":
             empty.location = pivot + axis * dof
+        elif j["kind"] == "travel":
+            # follow a curve: seat the empty at the rest sample (point + tangent).
+            # eval_joints already sampled pivot=point, axis=tangent at the rest
+            # fraction; +Z tracks the tangent (the cyl/spine forward convention).
+            empty.location = pivot
+            empty.rotation_mode = "QUATERNION"
+            empty.rotation_quaternion = axis.to_track_quat("Z", "Y")
         else:                                   # hinge: rest-rotate about the pivot
             empty.location = pivot
             empty.rotation_mode = "QUATERNION"
@@ -535,6 +542,8 @@ def build_rig(objs_by_name, joints, part_owner=None):
         pivots[j["name"]] = pivot
         info = {"empty": empty, "kind": j["kind"], "pivot": pivot,
                 "axis": Vector(j["axis"]), "name": j["name"]}
+        if j.get("path") is not None:           # the curve a `travel` rides per frame
+            info["path"] = j["path"]
         rig[j["name"]] = info
         if j.get("dof"):
             rig[j["dof"]] = info
@@ -551,7 +560,13 @@ def build_rig(objs_by_name, joints, part_owner=None):
         jn = part_owner.get(name)
         if jn and jn in empties:
             obj.parent = empties[jn]
-            obj.matrix_parent_inverse = Matrix.Translation(-pivots[jn])
+            if rig[jn]["kind"] == "travel":
+                # a follower is placed ABSOLUTELY onto the curve frame (its local
+                # origin → the sampled point, +Z → tangent), so the parent-inverse is
+                # identity — NOT the T(-pivot) used by hinge/slide (offset-from-rest).
+                obj.matrix_parent_inverse = Matrix()
+            else:
+                obj.matrix_parent_inverse = Matrix.Translation(-pivots[jn])
     return rig
 
 

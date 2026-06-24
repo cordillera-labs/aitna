@@ -1635,6 +1635,20 @@ class Checker:
             return T(FRAME)
         return self.infer(expr)
 
+    def _curved_path_anchor(self, expr) -> bool:
+        """Syntactic check: is this joint anchor an INHERENTLY curved path? —
+        `arc`/`catmull`/`elbow` (curved by construction) or a `polyline` of >2
+        points.  Conservative on purpose (a `.rail` may be straight); used only to
+        STEER a slide toward `travel`, never to hard-error."""
+        if not isinstance(expr, A.Call):
+            return False
+        if expr.head in ("arc", "catmull", "elbow"):
+            return True
+        if expr.head == "polyline" and expr.pos:
+            arg = expr.pos[0]
+            return isinstance(arg, A.ListLit) and len(arg.items) > 2
+        return False
+
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
@@ -1652,12 +1666,30 @@ class Checker:
         atype = self.anchor_type(st.to)
         # A joint anchors on a 1-D axis (`axis(segment …)`, a `.rail`) OR a Frame
         # (`frame`/`pivot`/`@axis`/`.up`): the Frame supplies pivot=origin and
-        # axis=normal, so its basis serves both attach and joint (§10).
-        if atype is not None and atype.sort not in ("Any", PATH, FRAME):
+        # axis=normal, so its basis serves both attach and joint (§10).  `travel` is
+        # the exception — it FOLLOWS a curve, so it wants a Path, never a Frame.
+        if st.jkind == "travel":
+            if atype is not None and atype.sort not in ("Any", PATH):
+                self.err("E-DOF",
+                         f"joint '{st.name}': travel follows a Path "
+                         f"(`polyline`/`catmull`/`arc`/`.rail`); got {atype.sort}. "
+                         f"For a straight axis use `slide` (§10)", st)
+            if st.dof_kind and st.dof_kind != "ratio":
+                self.err("E-DOF",
+                         f"joint '{st.name}': travel's DOF is an arc-length fraction "
+                         f"(a `ratio in 0..1`), not `{st.dof_kind}` (§10)", st)
+        elif atype is not None and atype.sort not in ("Any", PATH, FRAME):
             self.err("E-DOF",
                      f"joint '{st.name}': {st.jkind} needs a Path axis "
                      f"(`axis(segment …)`) or a Frame anchor (`frame`/`pivot`/`@axis`), "
                      f"target is {atype.sort} (§10)", st)
+        # a slide is STRAIGHT (one axis) — if its anchor is an inherently curved path
+        # it silently won't follow it; steer to `travel` (I-TRAVEL).
+        if st.jkind == "slide" and self._curved_path_anchor(st.to):
+            self.err("I-TRAVEL",
+                     f"joint '{st.name}': a slide moves along ONE straight axis, but "
+                     f"its anchor is a curve — it won't trace it. Use `travel` to ride "
+                     f"the path (its DOF is an arc-length fraction) (§10).", st)
         has_param = st.dof_name and st.dof_domain is not None
         has_derived = st.dof_name and st.dof_expr is not None
         if not (has_param or has_derived):

@@ -637,24 +637,10 @@ class Env:
 
     def _path_sample_at(self, pts, t):
         """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline —
-        the value of `path @ t` / `tube @ t` (halfway = `@ 0.5`)."""
-        if not pts:
-            return None
-        if len(pts) == 1:
-            return (pts[0], (0.0, 0.0, 1.0))
-        seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-        total = sum(seglen)
-        target = max(0.0, min(1.0, t)) * total
-        acc = 0.0
-        for (a, b), d in zip(zip(pts, pts[1:]), seglen):
-            if acc + d >= target:
-                f = (target - acc) / d if d > 1e-12 else 0.0
-                p = tuple(a[k] + (b[k] - a[k]) * f for k in range(3))
-                tang = (self._norm3(tuple(b[k] - a[k] for k in range(3)))
-                        if d > 1e-12 else (0.0, 0.0, 1.0))
-                return (p, tang)
-            acc += d
-        return (pts[-1], self._norm3(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
+        the value of `path @ t` / `tube @ t` (halfway = `@ 0.5`).  Delegates to the
+        module-level `sample_polyline` so the realizer (a `travel` joint rides the
+        same curve per frame) and the evaluator can't drift on the parameterization."""
+        return sample_polyline(pts, t)
 
     def _geo_path_pts(self, geo):
         """The 1-D spine of a path-like value (a Path, or a sweep's rail), in world
@@ -913,6 +899,8 @@ class Env:
             tip = mat.xform_point(j["axis"])
             new_axis = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
             nj["axis"] = new_axis
+            if j.get("path") is not None:        # a travel curve rides the pose too
+                nj["path"] = [mat.xform_point(p) for p in j["path"]]
             if j.get("kind") == "slide":
                 old_len = math.sqrt(sum(c * c for c in j["axis"]))
                 new_len = math.sqrt(sum(c * c for c in new_axis))
@@ -1387,6 +1375,39 @@ def _file_scope(program, base_dir):
     return Env(program, {}, base_dir=base_dir)
 
 
+def sample_polyline(pts, t):
+    """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline.  The
+    ONE parameterization shared by `@ t` spine sampling (evaluator) and the `travel`
+    joint's per-frame pose (realizer) — so a `travel` rides exactly the curve `@ t`
+    samples.  Clamps t for an OPEN path; a closed path's wrap is the caller's (the
+    realizer feeds t mod 1 for a cyclic travel)."""
+    if not pts:
+        return None
+    if len(pts) == 1:
+        return (tuple(pts[0]), (0.0, 0.0, 1.0))
+
+    def _norm(v):
+        n = math.sqrt(sum(c * c for c in v)) or 1.0
+        return tuple(c / n for c in v)
+    # a CLOSED path (first≈last) WRAPS the fraction (a loop — a travel circulates
+    # past 1, and per-instance offsets push t>1); an open path CLAMPS at the ends.
+    closed = math.dist(pts[0], pts[-1]) < 1e-9
+    t = (t % 1.0) if closed else max(0.0, min(1.0, t))
+    seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(seglen)
+    target = t * total
+    acc = 0.0
+    for (a, b), d in zip(zip(pts, pts[1:]), seglen):
+        if acc + d >= target:
+            f = (target - acc) / d if d > 1e-12 else 0.0
+            p = tuple(a[k] + (b[k] - a[k]) * f for k in range(3))
+            tang = (_norm(tuple(b[k] - a[k] for k in range(3)))
+                    if d > 1e-12 else (0.0, 0.0, 1.0))
+            return (p, tang)
+        acc += d
+    return (tuple(pts[-1]), _norm(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
+
+
 def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
                program=None, base_dir=None) -> List[Tuple[str, Any]]:
     """Evaluate a shape into a list of (part_name, Geo).
@@ -1464,7 +1485,9 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
             continue
         part = st.of.id if isinstance(st.of, A.Name) else None
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-        if st.to is not None:
+        travel = st.jkind == "travel"
+        path = None
+        if st.to is not None and not travel:
             try:
                 av = env.eval(st.to)
                 if isinstance(av, tuple) and av:
@@ -1481,6 +1504,20 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 dof_value = float(env.eval(dof_node))
             except EvalError:
                 pass
+        # travel: the anchor is a PATH (a curve), not an axis.  Carry its world-space
+        # point list so the realizer can ride it per frame, and sample the REST frame
+        # (point + tangent at the rest fraction) for pivot/axis — what a child or any
+        # pivot-reader expects.  dof_value is the rest arc-length fraction.
+        if travel and st.to is not None:
+            try:
+                pts = env._geo_path_pts(env.eval(st.to))
+            except EvalError:
+                pts = None
+            if pts:
+                path = [tuple(float(c) for c in p) for p in pts]
+                s = env._path_sample_at(path, dof_value)
+                if s is not None:
+                    pivot, axis = s[0], s[1]
         if st.dof_expr is not None:   # coupled DOF — its free params are drivers
             drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
         # DOF metadata for the manifest: kind + numeric domain + cyclic bit. The
@@ -1499,12 +1536,22 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 domain = (float(env.eval(dom.lo)), float(env.eval(dom.hi)))
             except EvalError:
                 domain = None
+        # cyclic = "wraps": a hinge spanning a full turn (a free axle), OR a travel
+        # over a CLOSED path spanning the full 0..1 fraction (a conveyor/chain loop
+        # that circulates) — the travel analogue of `spin`.
+        closed = (path is not None and len(path) >= 2
+                  and math.dist(path[0], path[-1]) < 1e-6)
         cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
-                  and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6)
-        out.append({"name": st.name, "dof": st.dof_name, "kind": st.jkind,
-                    "part": part, "pivot": pivot, "axis": axis,
-                    "dof_value": dof_value, "drivers": drivers,
-                    "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic})
+                  and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
+            or (travel and closed and domain is not None
+                and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
+        row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
+               "part": part, "pivot": pivot, "axis": axis,
+               "dof_value": dof_value, "drivers": drivers,
+               "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic}
+        if path is not None:
+            row["path"] = path
+        out.append(row)
     return out
 
 
@@ -1752,6 +1799,8 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
             r["dof_kind"] = j["dof_kind"]
         if j.get("domain") is not None:
             r["domain"] = [float(x) for x in j["domain"]]
+        if j.get("path") is not None:           # travel: the curve to ride (arc-frac)
+            r["path"] = [[round(float(c), 6) for c in p] for p in j["path"]]
         return r
 
     def _pmeta(m):

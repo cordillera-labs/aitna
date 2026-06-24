@@ -431,6 +431,61 @@ def test_chain_combinator():
        len({round(v, 4) for v in d.values()}) == 4, str(d))
 
 
+def test_travel_joint():
+    # `travel` moves a part ALONG a path, the DOF an arc-length fraction (a `ratio`),
+    # the realizer riding the same curve `@ t` samples. Open path clamps; a CLOSED
+    # path is cyclic (wraps) — so an instanced chain circulates off one driver.
+    from aitna.bpy.evaluator import sample_polyline
+    # an L-track: the cart traces the corner, NOT a straight line.
+    src = """
+    rig = shape {
+      param u: ratio in 0..1 = 0
+      let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
+      part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
+      joint run = travel of cart to:track -> t = u
+      animate u loop
+    }"""
+    sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "rig")
+    nodes = parse(src)
+    j = E.eval_joints(sd, {"u": 0.0}, program=nodes)[0]
+    ok("travel: kind + path carried, open path not cyclic",
+       j["kind"] == "travel" and j.get("path") and not j["cyclic"], str(j.get("kind")))
+    pos = {u: tuple(round(c, 3) for c in
+                    sample_polyline(j["path"], E.dof_values(sd, {"u": u}, program=nodes)["run"])[0])
+           for u in (0.0, 0.5, 1.0)}
+    ok("travel: the cart traces the L-corner (not a chord)",
+       pos[0.0] == (0.0, 0.0, 0.0) and pos[0.5] == (1.0, 0.0, 0.0)
+       and pos[1.0] == (1.0, 1.0, 0.0), str(pos))
+    # a closed loop + instancing → a circulating chain: 8 links, one `phase`.
+    src2 = """
+    link = shape {
+      param u: ratio in 0..1 = 0
+      let loop: Path = polyline [(0,0,0),(1,0,0),(1,-1,0),(0,-1,0),(0,0,0)]
+      part body = box (-0.06,-0.06,-0.06) (0.06,0.06,0.06)
+      joint ride = travel of body to:loop -> t = u
+    }
+    chain_drive = shape {
+      param phase: ratio in 0..1 = 0
+      part links = map count:8 with { i: index -> link(u: phase + i/8) }
+      animate phase loop
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "chain_drive")
+    js = E.eval_assembly(sd2, {"phase": 0.0}, program=nodes2)[1]
+    ok("travel: closed-loop travel is cyclic (wraps)", all(j["cyclic"] for j in js), str(len(js)))
+    drv = E.assembly_drivers(sd2, {}, program=nodes2)
+    ok("travel: one `phase` circulates all 8 instanced links",
+       len(drv.get("phase", [])) == 8, str(drv))
+    # links spread evenly around the loop at rest (t = i/8), and t>1 WRAPS.
+    spread = sorted(round(j["dof_value"], 3) for j in js)
+    ok("travel: links spaced by 1/8 around the loop",
+       spread == [round(i / 8, 3) for i in range(8)], str(spread))
+    p_wrap = tuple(round(c, 3) for c in sample_polyline(js[0]["path"], 1.25)[0])
+    p_quarter = tuple(round(c, 3) for c in sample_polyline(js[0]["path"], 0.25)[0])
+    ok("travel: a fraction past 1 wraps on a closed loop", p_wrap == p_quarter,
+       f"{p_wrap} vs {p_quarter}")
+
+
 def test_imported_rig():
     # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
     # and binds their coupled DOFs to the HOST's animated param — channel discovery
@@ -826,6 +881,7 @@ def main():
     test_rig_teeth()
     test_nested_instancing()
     test_chain_combinator()
+    test_travel_joint()
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()

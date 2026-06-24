@@ -351,8 +351,9 @@ class Parser:
         name = self.expect_kind("IDENT").val
         self.expect_sym("=")
         jk = self.peek()
-        if not self.at_word("hinge", "slide", "spin"):
-            raise ParseError("joint must be 'hinge', 'slide' or 'spin'", jk.line, jk.col)
+        if not self.at_word("hinge", "slide", "spin", "travel"):
+            raise ParseError("joint must be 'hinge', 'slide', 'spin' or 'travel'",
+                             jk.line, jk.col)
         jkind = self.next().val
         of_expr = None
         if self.at_word("of"):
@@ -409,6 +410,16 @@ class Parser:
                     dof_domain = A.Range(t.line, t.col,
                                          lo=A.Num(t.line, t.col, val=0.0),
                                          hi=A.Name(t.line, t.col, id="tau"))
+        # `travel` moves a part ALONG a path; its DOF is an arc-length fraction, so
+        # an independent DOF defaults to `ratio in 0..1` (the existing [0,1] kind —
+        # reparam-robust, matches `@t`).  A coupled `-> name = expr` stays as-is.
+        if jkind == "travel" and dof_expr is None:
+            if dof_kind == "":
+                dof_kind = "ratio"
+            if dof_domain is None:
+                dof_domain = A.Range(t.line, t.col,
+                                     lo=A.Num(t.line, t.col, val=0.0),
+                                     hi=A.Num(t.line, t.col, val=1.0))
         return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
                            on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,

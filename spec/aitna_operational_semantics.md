@@ -388,6 +388,26 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
 animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.
 
+`travel` is a fourth joint kind: a part moves **along a curve**. Its `to:` anchor
+is a **Path** (`polyline`/`catmull`/`arc`/`elbow`, a `.rail`/`.spine`, any Framed
+Path) — NOT a Frame/axis (E-DOF; for a straight axis use `slide`). Its DOF is an
+**arc-length fraction** — a `ratio in 0..1` (0 = path start, 1 = end), the existing
+[0,1] kind reused (no new vocabulary). Reparameterization-robust: resize the path
+and the domain stays `0..1` (the path-DOF analogue of the derived `@`-anchors —
+this is why it's a fraction, not a distance). At fraction t the part is posed onto
+`sample_polyline(path, t)` → point + tangent (the SAME parameterization `@ t`
+samples — one module-level function), local **+Z aligned to the tangent**
+(cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
+path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
+analogue of `spin`, so an instanced chain on a closed loop circulates off one
+driver: `map count:n with { i -> link(t: phase + i/n) }`. The realizer places a
+travel follower **absolutely** on the curve (mesh parent-inverse = identity, not
+the `T(-pivot)` offset-from-rest hinge/slide use), so its local origin rides the
+sampled point. A `slide` whose anchor is an inherently curved path is steered to
+`travel` (I-TRAVEL; a slide is one straight axis and won't trace a curve).
+`cyclic`-for-travel is a GEOMETRY fact (is the path closed?), so only the
+evaluator/manifest reports it — the geometry-free checker leaves it to eval.
+
 A joint's `to:` anchor is a **1-D Path axis** (`axis (segment a b)` → pivot =
 midpoint, axis = b−a) **or a Frame** (`frame`/`pivot`/`@axis`/`@center`): a Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/

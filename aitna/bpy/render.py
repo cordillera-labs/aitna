@@ -537,9 +537,21 @@ def keyframe_joint(info, vals):
     axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
     pivot = info["pivot"]
     empty.rotation_mode = "QUATERNION"
+    pts = info.get("path")
     for i, val in enumerate(vals):
         f = i + 1
-        if info["kind"] == "slide":
+        if info["kind"] == "travel":
+            # ride the curve: sample point + tangent at arc-fraction `val` (a cyclic
+            # travel's wrap is already applied to `val` by the sweep), seat the empty
+            # there with +Z along the tangent — the same curve `@ t` samples.
+            s = E.sample_polyline(pts or [], val)
+            if s is not None:
+                pt, tang = s
+                empty.location = Vector(pt)
+                empty.rotation_quaternion = Vector(tang).to_track_quat("Z", "Y")
+                empty.keyframe_insert("location", frame=f)
+                empty.keyframe_insert("rotation_quaternion", frame=f)
+        elif info["kind"] == "slide":
             empty.location = pivot + axis * val
             empty.keyframe_insert("location", frame=f)
         else:                                   # hinge

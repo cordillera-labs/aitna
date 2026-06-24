@@ -495,6 +495,104 @@ def test_chain_tentacle_curls():
         FAIL.append(f"chain tentacle: raised {type(exc).__name__}: {exc}")
 
 
+# --- travel: a part follows a PATH (the DOF an arc-length fraction), orienting to
+# the tangent. The cart must trace the L-corner, not cut the chord.
+LTRACK = """
+rig = shape {
+  param u: ratio in 0..1 = 0
+  let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
+  part cart = box (-0.08,-0.08,0) (0.08,0.08,0.08)
+  joint run = travel of cart to:track -> t = u
+  animate u loop
+}"""
+
+
+def test_travel_follows_curve():
+    import bpy
+    from mathutils import Vector
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(LTRACK)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        Rnd.MAIN_SHAPE = "rig"
+        Rnd.BASE_DIR = None
+        objs, rig = Rnd.build(nodes, {})
+        if rig["run"]["kind"] != "travel":
+            FAIL.append(f"travel: joint kind not travel ({rig['run']['kind']})")
+            return
+        Rnd.pose_rig(sd, rig, nodes, None, requested="u", nframes=12)
+        centers = []
+        for f in range(1, 13):
+            bpy.context.scene.frame_set(f)
+            centers.append(_world_center("cart"))
+        mid = centers[len(centers) // 2]
+        # the L-corner is (1,0,0); the straight chord's midpoint would be (.5,.5,0).
+        # tracing the path puts the mid-trajectory point NEAR the corner, far from
+        # the chord — the discriminating test between travel and a straight slide.
+        d_corner = (mid - Vector((1, 0, 0))).length
+        d_chord = (mid - Vector((0.5, 0.5, 0))).length
+        moved = (centers[-1] - centers[0]).length
+        if d_corner < d_chord and moved > 0.5:
+            PASS.append("travel: the cart traces the L-corner (not the chord)")
+        else:
+            FAIL.append(f"travel: didn't corner (mid={tuple(round(c,2) for c in mid)} "
+                        f"d_corner={d_corner:.2f} d_chord={d_chord:.2f} moved={moved:.2f})")
+        bpy.context.scene.frame_set(7)
+        _save_render("travel_ltrack")
+    except Exception as exc:
+        FAIL.append(f"travel follows curve: raised {type(exc).__name__}: {exc}")
+
+
+# --- travel × instancing: a chain of links on a CLOSED loop circulates off ONE
+# `phase` (each link cyclic, offset i/n around the loop).
+PULLEY = """
+link = shape {
+  param u: ratio in 0..1 = 0
+  let loop: Path = polyline [(0,0,0.6),(0.5,0,0.6),(0.5,0,-0.6),(0,0,-0.6),(0,0,0.6)]
+  part body = box (-0.05,-0.05,-0.05) (0.05,0.05,0.05)
+  joint ride = travel of body to:loop -> t = u
+}
+chain_loop = shape {
+  param phase: ratio in 0..1 = 0
+  part links = map count:8 with { i: index -> link(u: phase + i/8) }
+  animate phase loop
+}"""
+
+
+def test_chain_circulates():
+    import bpy
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(PULLEY)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "chain_loop")
+        Rnd.MAIN_SHAPE = "chain_loop"
+        Rnd.BASE_DIR = None
+        objs, rig = Rnd.build(nodes, {})
+        bodies = [o.name for o in objs if "body" in o.name]
+        if len(bodies) != 8:
+            FAIL.append(f"travel chain: expected 8 links, got {bodies}")
+            return
+        # at rest the 8 links sit at 8 DISTINCT points around the loop.
+        bpy.context.scene.frame_set(1)
+        centers = [_world_center(b) for b in bodies]
+        spread = max((a - b).length for a in centers for b in centers)
+        drv = _E.assembly_drivers(sd, {}, program=nodes).get("phase", [])
+        # one `phase` drives all 8; driving it circulates each link around the loop.
+        Rnd.pose_rig(sd, rig, nodes, None, requested="phase", nframes=10)
+        _, moved, _ = _best_frame(bodies[0], 10)
+        if len(drv) == 8 and spread > 0.5 and moved > 0.2:
+            PASS.append("travel chain: 8 links spread around the loop, one phase circulates them")
+        else:
+            FAIL.append(f"travel chain: drv={len(drv)} spread={spread:.2f} moved={moved:.2f}")
+        _save_render("travel_pulley")
+    except Exception as exc:
+        FAIL.append(f"travel chain circulates: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -535,6 +633,8 @@ def main():
     test_frame_joint_poses()
     test_chain_composition()
     test_chain_tentacle_curls()
+    test_travel_follows_curve()
+    test_chain_circulates()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

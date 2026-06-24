@@ -272,6 +272,11 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
         joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)
+        joint run = travel of cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
+          PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
+          orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
+          circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
+          → I-TRAVEL). Followers on one curve = `map count:n with { i -> cart(t: drive + i/n) }` (see instancing).)
 anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
         joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
