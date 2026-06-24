@@ -521,6 +521,7 @@ class Checker:
         self.suggest_unused_params(sd)
         self.suggest_structure(sd)
         self.suggest_planar_csg(sd)
+        self.suggest_hollow(sd)
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
         self.check_instances(sd)
@@ -848,6 +849,70 @@ class Checker:
                              f"planar profile: `extrude (annulus {self._render(i)} "
                              f"{self._render(o)}) {self._render(lh)}` (§9.5). "
                              f"(A genuine 3-D cut is fine; --no-improve to silence.)", n)
+
+        for st in sd.body:
+            ex = getattr(st, "expr", None)
+            if ex is not None:
+                self._walk_nodes(ex, visit)
+
+    _HOLLOW_PRIMS = {"cube", "box", "cyl", "prism", "sphere", "cone"}
+    _PLACE_OPS = {"move", "rotate", "rotx", "roty", "rotz", "scale", "place"}
+
+    def _peel_pipe(self, n):
+        """(base_node, [op_heads]) — strip the outer `|> op` chain to the base expr."""
+        ops = []
+        while isinstance(n, A.Pipe) and isinstance(n.right, A.Call):
+            ops.append(n.right.head)
+            n = n.left
+        return n, ops
+
+    def _deref_prim(self, n, dm, _depth=0):
+        """Follow Name→definition and peel `|> op` layers to the underlying primitive
+        Call. Returns (prim_Call|None, placed?) — placed is True if a positioning op
+        (move/rotate/scale) sits in the chain (a placed subtrahend is a notch, not a
+        concentric hollow)."""
+        placed = False
+        while _depth < 8:
+            if isinstance(n, A.Name) and n.id in dm:
+                n = dm[n.id]; _depth += 1; continue
+            base, ops = self._peel_pipe(n)
+            if any(o in self._PLACE_OPS for o in ops):
+                placed = True
+            if isinstance(base, A.Name) and base.id in dm:
+                n = base; _depth += 1; continue
+            return (base if isinstance(base, A.Call) else None), placed
+        return None, placed
+
+    def suggest_hollow(self, sd: A.ShapeDef):
+        """I-HOLLOW: `outer ∖ inner` of the SAME primitive kind, with `inner` a
+        concentric (un-moved) inset, hand-rolls a hollow — `shell t` gives a true
+        even-thickness wall (and stays even on angled faces, which a boolean inset
+        doesn't). Fires only when the subtrahend is the same shape kind AND not placed
+        off-centre (a moved or different-kind cut is a genuine notch, left alone). The
+        equal-height coaxial `cyl ∖ cyl` is the flat-ring idiom (I-PLANAR-CSG owns it)."""
+        dm = refgraph.defmap(sd)
+        seen = []
+
+        def visit(n):
+            if not (isinstance(n, A.Bin) and n.op == "∖") or n in seen:
+                return
+            lc, _ = self._deref_prim(n.left, dm)
+            rc, placed = self._deref_prim(n.right, dm)
+            if lc is None or rc is None or lc.head != rc.head:
+                return
+            if lc.head not in self._HOLLOW_PRIMS or placed:
+                return
+            # equal-height coaxial cylinders are the flat washer profile, not a hollow
+            if lc.head == "cyl" and len(lc.pos) >= 2 and len(rc.pos) >= 2 \
+                    and self._exact_sig(lc.pos[1]) == self._exact_sig(rc.pos[1]):
+                return
+            seen.append(n)
+            self.err("I-HOLLOW",
+                     f"`outer ∖ inner` of two {lc.head}s hand-rolls a hollow — prefer "
+                     f"`<outer> |> shell t` for a true even-thickness wall (even on "
+                     f"angled faces; a boolean inset is uneven if it differs per axis). "
+                     f"(A placed/off-centre cut is a genuine notch — this only fires on a "
+                     f"concentric same-shape inset; --no-improve to silence.)", n)
 
         for st in sd.body:
             ex = getattr(st, "expr", None)
@@ -2441,17 +2506,20 @@ class Checker:
                 self.err("E-SORT", f"thicken needs a Surface, got {t.sort} (§9.5)", e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "shell":
-            # overloaded: lift a Surface into a slab (like thicken), OR hollow a
-            # Solid to a wall of the given thickness (preserving its row) (§9.5).
+            # shell HOLLOWS a Solid into an even-thickness wall — one job, preserving
+            # its row (§9.5). A Surface has no interior to hollow: `thicken` gives a
+            # sheet solid thickness, `offset` makes a parallel second wall.
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
-            if t.sort == SOLID:
-                return t
-            if t.sort not in (SURFACE, "Any", EMPTY):
+            if t.sort == SURFACE:
                 self.err("E-SORT",
-                         f"shell needs a Surface (lift to a slab) or a Solid "
-                         f"(hollow to a wall), got {t.sort} (§9.5)", e)
-            return T(SOLID, FIELD, FACES, EDGES)
+                         f"shell hollows a Solid into an even-thickness wall; a Surface "
+                         f"has no interior — to give a sheet thickness use `thicken`, or "
+                         f"`offset` for a parallel second wall (§9.5)", e)
+            elif t.sort not in (SOLID, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"shell needs a Solid (to hollow), got {t.sort} (§9.5)", e)
+            return t
         if h in ("offset", "round"):
             # representation-general metric op — a B-rep Minkowski offset, a 2-D
             # contour inset/outset, or an SDF f(x)-d. NOT Field-gated (unlike

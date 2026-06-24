@@ -560,6 +560,12 @@ asset = shape {
 }
 """)
 
+NEG["E-SORT shell of a surface (use thicken)"] = ("E-SORT", """
+asset = shape {
+  part panel = quad 1.2 0.8 |> shell 0.04
+}
+""")
+
 NEG["E-ARG unknown material channel"] = ("E-ARG", """
 asset = shape {
   part h = cube 1
@@ -1195,6 +1201,13 @@ turret = shape {
 IMPROVE["thin-solid ring suggests planar profile"] = ("I-PLANAR-CSG", """
 hub = shape {
   part ring = cyl 0.5 0.04 ∖ cyl 0.3 0.04
+}
+""")
+IMPROVE["concentric same-shape difference suggests shell"] = ("I-HOLLOW", """
+housing = shape {
+  let outer: Solid = box (-0.5,-0.4,-0.3) (0.5,0.4,0.3)
+  let inner: Solid = box (-0.46,-0.36,-0.26) (0.46,0.36,0.26)
+  part case = outer ∖ inner
 }
 """)
 IMPROVE["binding named result is flagged"] = ("I-RESULT-NAME", """

@@ -112,7 +112,7 @@ with a `name:` argument is an error.
 
 ```
 extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
-thicken   panel |> thicken 0.02               Surface→Solid (slab)
+thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
 revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
 loft      loft profA profB                     two profiles (head form, positional): both CAPPABLE (a closed
             Path circle/rect OR a planar Surface disc/ngon) → capped Solid; both open Paths → ruled Surface; mismatch→E-CAP.
@@ -126,7 +126,8 @@ fill      fill (∂ shell)                       Closed→ the thing it bounds (
 offset    gear2d |> offset -0.02               Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)
 round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
-shell     cube 1 |> shell 0.04                 hollow a Solid to a wall (or lift a Surface, =thicken)
+shell     cube 1 |> shell 0.04                 hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
+            interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces plate → [Surface]    edges plate → [Path]
 section   section solid (plane normal:(0,0,1) at:(px,py,pz))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
@@ -144,6 +145,19 @@ fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Sol
 region grows/shrinks its outline in its own plane, and a curved sheet (a swept
 ribbon) shifts one-sided along its normals (a parallel surface). `round` of a Surface
 still needs it Planar (a curved sheet has no in-plane edges to fillet).
+
+**Thickness ops — one job each (don't confuse them):**
+
+| want | op | sorts |
+|---|---|---|
+| give a thin sheet solid thickness | `thicken t` | Surface → Solid (slab) |
+| hollow a solid to an even-thickness wall | `shell t` | Solid → Solid |
+| shift a sheet to a parallel copy / grow a solid | `offset d` | Surface or Solid |
+
+`thicken`/`shell` both FILL the thickness solid; only `offset` leaves a parallel GAP
+(a second wall). For a hollow, reach for `shell` — don't hand-roll `outer ∖ inner` of
+the same shape (that's an uneven wall on angled faces and triggers **I-HOLLOW**, which
+points you back to `shell`).
 
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
 
