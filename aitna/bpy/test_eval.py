@@ -494,6 +494,11 @@ def test_rig_interface():
       joint hip = hinge of limb to:ax -> e = 0.3 * sin(phase) }
     seg = shape { param phase: angle in 0..tau = 0
       part legs = place (ring count:2 radius:0.3) of { leg(phase: phase) } }
+    spinner = shape { param turn: angle in 0..tau = 0
+      part w = cyl 0.3 0.1
+      anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      joint hub = hinge of w to:ax -> r = turn
+      animate turn loop }
     prop = shape { part body = cyl 0.3 0.2 }
     """
     r = check_text(src)
@@ -501,6 +506,9 @@ def test_rig_interface():
     ok("rig-iface: jointed shape is Rigged with a coupled hinge handle",
        leg.get("rigged") and leg["handles"][0]["kind"] == "hinge"
        and leg["handles"][0]["coupled"] is True, str(leg))
+    ok("rig-iface: cyclic — a full-turn hinge is cyclic, a bounded one isn't",
+       r.rigs["spinner"]["handles"][0]["cyclic"] is True
+       and leg["handles"][0]["cyclic"] is False, str(r.rigs["spinner"]["handles"]))
     seg = r.rigs.get("seg", {})
     ok("rig-iface: a shape rigged only via instances is Rigged (transitive)",
        seg.get("rigged") and seg["instances"] == ["leg"] and seg["handles"] == [],

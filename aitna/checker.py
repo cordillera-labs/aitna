@@ -517,7 +517,8 @@ class Checker:
         if not self._shape_rigged(shape):
             return None
         handles = [{"name": s.dof_name or s.name, "kind": s.jkind,
-                    "coupled": s.dof_expr is not None}
+                    "coupled": s.dof_expr is not None,
+                    "cyclic": self._handle_cyclic(shape, s)}
                    for s in shape.body if isinstance(s, A.JointStmt)]
         instances = []
         for s in shape.body:
@@ -527,6 +528,28 @@ class Checker:
                     alias, name = ref
                     instances.append(f"{alias}.{name}" if alias else name)
         return {"rigged": True, "handles": handles, "instances": instances}
+
+    def _handle_cyclic(self, shape: A.ShapeDef, st: A.JointStmt) -> bool:
+        """Is this DOF CYCLIC — a hinge whose angle wraps a full turn (a continuous
+        spin / free axle, no limits), vs a bounded sweep?  A property of the DOF
+        DOMAIN, not a separate joint kind: an angle DOF spanning 0..tau.  The domain
+        is the joint's own (independent `-> a: angle in …`) or, for a coupled DOF
+        bound to a bare driver param (`-> a = az`), that param's domain.  A consuming
+        engine reads this to treat the DOF as a free axle rather than a limited hinge."""
+        if st.jkind != "hinge":
+            return False
+        kind, dom = None, None
+        if st.dof_expr is None:                       # independent DOF
+            kind, dom = st.dof_kind, st.dof_domain
+        elif isinstance(st.dof_expr, A.Name):         # coupled to a bare param
+            p = next((m for m in shape.body if isinstance(m, A.ParamStmt)
+                      and m.name == st.dof_expr.id), None)
+            if p is not None:
+                kind, dom = p.kind, p.domain
+        if kind != "angle" or not isinstance(dom, A.Range):
+            return False
+        lo, hi = self._const(dom.lo), self._const(dom.hi)
+        return lo is not None and hi is not None and abs((hi - lo) - 2 * _math.pi) < 1e-6
 
     def _shape_rigged(self, shape: A.ShapeDef, _seen=None) -> bool:
         """Is this shape `Rigged` (§4.1)? — it owns joints, OR it instances/mounts a
