@@ -456,6 +456,11 @@ asset = shape {
   always wins over the inherited default (it's strictly more specific). `finish bank
   with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
   (a slide-depress on the cap) composes for free.
+  - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
+    them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
+    `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
+    are NOT visible to the sub-shape (a `shape {}` is its own scope) → `E-NAME`. So a
+    reusable library part carries its own material `let`s (or shares file-level ones).
 
 - **`finish <region> with:<material> [uv:…]`** is a STATEMENT (own line, like
   `attach`/`joint`), never an attribute on the `part`. The region is a part name,
