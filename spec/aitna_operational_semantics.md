@@ -378,11 +378,21 @@ ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, 
 
 *Polar* (`ring`/`radial`) — spacing is ALREADY fixed by `radius` + `count` (N frames
 equally spaced on the circle), so `gap`/`spread` do **not** apply. The only thing `on S`
-changes is that `radius:` is a chart **arc-length** mapped into `(u,v)` by `χ_S`: on a
-plane it's a true circle, on a cylinder it *wraps* once the circumference is spanned, on a
-cone it curves — the developable chart carries it isometrically. `radius:` keeps its
-length / ratio (normalized to `min(E_u,E_v)/2`) / range forms; passing `gap`/`spread` to a
-polar combinator is `E-SORT`.
+changes is that `radius:` is a chart **arc-length** mapped into `(u,v)` by `χ_S`: a true
+circle on a plane, a circle in the developed *patch* on a cone/cylinder (curved in 3-D),
+carried isometrically by the developable chart. It is a **bounded patch — it never
+wraps**: a ring that exceeds the chart is `W-LAYOUT`, even on a cylinder's circumference
+(see below for why). `radius:` keeps its length / ratio (normalized to `min(E_u,E_v)/2`) /
+range forms; passing `gap`/`spread` to a polar combinator is `E-SORT`.
+
+**Mounting is for bounded patches, not for going around.** `on <S>` lays a layout on a
+*region* of a face — a badge of rivets, a button bank. To arrange items **around** a
+cylinder/cone (its intrinsic circular symmetry), do NOT chart-mount and rely on wrap —
+use a plain **world-space** `ring`/`radial` at the surface's own radius (§3.5;
+`place (ring count:n radius:r_cyl at:(0,0,h)) of {e}`). The two are kept distinct on
+purpose: a chart-mounted layout is bounded and local; going-around is the surface's own
+symmetry. This keeps `… on S` locally reasonable — its extent is the patch, never a
+wrap that self-overlaps.
 
 **Anchor.** A scalar/bare Cartesian layout — and every polar layout — centres on
 `S @ (½,½)`; `at:(u,v)` re-anchors (`at:(½,0.9)` pins a row near the top edge); a Cartesian
@@ -401,10 +411,11 @@ W-LAYOUT   grid/linear  spread: (C−1)·σu > 1   or (R−1)·σv > 1     (coun
            repair: shrink the spacing/radius, lower the count, or — to "fill the face" —
                    use the Cartesian RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`).
 ```
-A **periodic chart axis** (a cylinder's circumference `u`) *wraps* rather than overflows
-— `W-LAYOUT` applies only to bounded axes (height `v`, both axes of a planar face). A
-ring whose `radius` spans more than the circumference is the wrap-around case, not an
-error.
+The check applies on **every** axis — a chart-mounted layout is a bounded patch, so even
+a cylinder's circumference `u` overflows rather than wrapping (a layout that spans more
+than the circumference is the mistake `W-LAYOUT` names; *around* the cylinder is a
+world-space `ring`/`radial`, above). The developable chart is used for its local isometry
+(true metric spacing on the patch), not its periodicity.
 
 So the same check that catches an overflow also catches "you wrote a scalar where you
 meant an extent." `gap` (metric) on a non-developable `Surface` ⇒ `E-CAP` (no isometric
