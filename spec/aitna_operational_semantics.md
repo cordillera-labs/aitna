@@ -312,6 +312,89 @@ p @ lo..hi : Path             surf @ (a..b, c..d) : Surface   (range → same-so
 ```
 On a non-`Framed`/non-oriented source `@ coord` yields `Point`.
 
+### 3.8 Surface placement (`@` charts, `on`-mounting, `gap`/`spread` regimes)
+
+A `Surface` is a **2-parameter placement domain** — the codimension-1 sibling of the
+`Path` (`@ t`) and the `Solid` `@`-anchors. For placement it carries a **chart**
+`χ_S : [0,1]² → Frame` and an **extent** `ext_S = (E_u, E_v)` (the arc-lengths the
+unit u,v axes span). `(½,½)` is the face centre; `+Z` of every chart frame is the
+outward normal `n̂` (the convention `place`/`travel` already use), `(t̂_u, t̂_v)` its
+in-surface tangent basis. The chart by kind:
+
+```
+planar  (disc/quad/ngon, `planar on S …`)   χ(u,v) = c + (u−½)E_u t̂_u + (v−½)E_v t̂_v ;  n̂ const
+                                            E_u,E_v = the face's tangent-aligned bbox sides — EUCLIDEAN
+cylindrical (`cylindrical on S axis:â`)     u = angle θ=2π(u−½), v along â ; n̂ radial, t̂_u circumferential,
+                                            t̂_v = â ; E_u = 2πr, E_v = height
+conical                                     as cylindrical, r linear in v (developed = an annular sector)
+```
+
+**Developability invariant.** Plane / cylinder / cone have **zero Gaussian curvature**
+— `χ` is an *isometry* from a flat developed rectangle, so arc-length (metric) tangent
+distance is exact on all three. A **doubly-curved** surface (sphere, …) has no
+distance-preserving chart; `@ (u,v)` is still defined (normalized spherical coords) but
+only the *normalized* regime is well-typed there — see `gap` below.
+
+**`@` denotation** (typed §3.7).  `surf @ (u,v) ⟶ χ_S(u,v) : Frame`;
+`surf @ (a..b, c..d) ⟶` the sub-surface `χ_S|_{[a,b]×[c,d]}`, a `Surface` with extent
+`((b−a)E_u, (d−c)E_v)` (range → same-sort sub-piece). This is the single keystone:
+once a surface samples to a Frame, `move`, `attach to:(S@…)`, and a joint `to:(S@…)`
+(Frame ⇒ pivot=origin, axis=`n̂`, §5) all work on faces with no new machinery.
+
+**`on <S>` — mounting a placement combinator.** The host clause that already gates the
+detail ops (`panelize/greeble/inset on face`, §3.5) extends to the array stampers:
+
+```
+Γ ⊢ S : Surface{…}      C ∈ {grid, ring, radial, linear, place}
+──────────────────────────────────────────────────────────────────────
+Γ ⊢ (C … on S of {e}) : Group(τ_e){Uniform[,Rigged]}     (lay C's frames in S's chart)
+```
+
+C computes its frameset in chart coordinates, then every node is pushed through `χ_S`:
+a layout node at chart `(u,v)` becomes world frame `χ_S(u,v)`. So each element seats on
+the face, `+Z` along `n̂`. **Rigging rides for free**: a `Group{rig}` element poses
+through the same frame (§5 rest pose), so its joints' pivots/axes map by `χ_S` — a
+button's slide-depress now runs along `n̂` (depresses *into* the deck). A developable
+chart makes `ring`/`radial` a true circle in the unrolled face (it *wraps* on a cylinder
+once its circumference is spanned).
+
+**Layout regimes (spacing).** Two keywords; the **keyword fixes the unit**, the
+**value-form fixes pinned-gap vs filled-extent** (the language's scalar-pins / range-frees
+convention, §6):
+
+```
+gap:(δu,δv[,0])    δ : LENGTH        metric inter-frame pitch (arc-length in the developed chart)
+spread:(σu,σv)     σ : RATIO         normalized inter-frame pitch (fraction of E_u,E_v)
+gap:(a..b, …)      LENGTH range      → fill that metric extent, even-spaced (pitch derived)
+spread:(a..b, …)   RATIO range       → fill that normalized band, even-spaced (pitch derived)
+```
+
+A **scalar is always the GAP**; a **range is always the EXTENT** to fill — decided
+locally by the value's form, never by context (this is why `spread:(0.8,0.8)` is
+unambiguously an 0.8 gap, while "fill 80%" is the range `spread:(0.1..0.9,…)`). Bare
+`C … on S of {e}` ≡ `spread:(0..1,0..1)` (auto-fill, even). **Anchor:** a scalar/bare
+layout centres on `S @ (½,½)`; `at:(u,v)` re-anchors (`at:(½,0.9)` pins a row near the
+top edge); a range positions absolutely within its band. Lowering of `grid rows:R cols:C`:
+a scalar gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (in `gap`'s length
+units divided by `E`, or `spread`'s ratio directly); a range `[a,b]` gives pitch
+`(b−a)/(C−1)` (`C=1` ⇒ centre). The resulting chart `FrameSet` maps to world by `χ_S`
+and is then stamped exactly as §3.5.
+
+**Diagnostics.** A *pinned* (scalar) gap whose span exceeds the face overflows — frames
+fall off the surface:
+
+```
+W-LAYOUT   spread:  (C−1)·σu > 1   or (R−1)·σv > 1        (count×pitch leaves [0,1]; geometry-free, phase-1)
+           gap:     (C−1)·δu > E_u or (R−1)·δv > E_v       (leaves the face; needs ext_S, phase-2 §8.1)
+           repair: shrink the gap, lower the count, or — to "fill the face" — use the
+                   RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`) instead of a scalar.
+```
+
+So the same check that catches an overflow also catches "you wrote a scalar where you
+meant an extent." `gap` (metric) on a non-developable `Surface` ⇒ `E-CAP` (no isometric
+chart — use `spread`, or place explicit `@ (u,v)` frames); `on`/`gap`/`spread` on a
+non-`Surface` host ⇒ `E-SORT`.
+
 ---
 
 ## 4. Binding-form contract (decided structurally, not by type)
@@ -490,6 +573,9 @@ E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (�
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
+W-LAYOUT     a pinned `gap:`/`spread:` × the count overflows the face it is `on`
+             (frames leave the surface) — shrink the gap, lower the count, or use
+             the RANGE form to fill (§3.8). spread = phase-1 (count-only); gap = phase-2.
 I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/place
 I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
 I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
@@ -498,6 +584,9 @@ I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinato
 I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
 I-SWEEP      a chain of segments that is a `sweep` along a path   [post-optimizer]
 I-HULL       a group only used as one blob that is a `hull`        [post-optimizer]
+N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing entries unused
+N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
+N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
 S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
 S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
@@ -512,19 +601,25 @@ Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 constants: `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias;
 provisional — tracked for usage, may be cut).
 
-**Four severity tiers** (wrong > probably-wrong > an-op-you-may-not-know > taste):
+**Five severity tiers** (wrong > probably-wrong > a-better-op > reconcile-intent > taste):
 
 - **error** — the `E-*` set above. Blocks; a program with zero errors is **valid**.
 - **warn** (`W-*`; `E-TARGET` outside a library) — legal, but usually a mistake.
 - **improve** (`I-*`) — a *suggestion*: a valid program could use an operation the
   author may not know about. Many flagged cases are perfectly fine as-is, so it is
   never a warning. Suppressible as a group (`--no-improve`).
+- **notice** (`N-*`) — VALID, but two declared parts don't line up the way the author
+  probably intended: *reconcile against intent*. No defect is asserted and no fix is
+  prescribed (unlike `warn`/`improve`), so a tool MUST NOT auto-rewrite it — it asks
+  "is this what you meant?" (a material list longer than its array, a finish silently
+  overridden, an array of one). Best-effort and explicitly non-exhaustive. Suppressible
+  as a group (`--no-notice`).
 - **style** (`S-*`) — taste/house-style. **Off by default; opt-in per rule**
   (`--style=bevel,…` or `--style=all`). Lets the art-direction rules (DESIGN.md
   chamfers) live in the same machinery without crying wolf.
 
-warn and improve are on by default; style is off. None of warn/improve/style
-affect validity. Improvement detectors are conservative — they fire only on a
+warn, improve, and notice are on by default; style is off. None of
+warn/improve/notice/style affect validity. Improvement detectors are conservative — they fire only on a
 strong, specific signal, carry the *exact* rewrite, and disappear once applied
 (`I-COUPLE` only while joints are independent; `I-UNIFORM` only while the index is
 unused; never when a deliberate asymmetry like shoulder-vs-elbow differs in domain).
