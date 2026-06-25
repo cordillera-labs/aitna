@@ -319,21 +319,32 @@ A `Surface` is a **2-parameter placement domain** — the codimension-1 sibling 
 `χ_S : [0,1]² → Frame` and an **extent** `ext_S = (E_u, E_v)` (the arc-lengths the
 unit u,v axes span). `(½,½)` is the face centre; `+Z` of every chart frame is the
 outward normal `n̂` (the convention `place`/`travel` already use), `(t̂_u, t̂_v)` its
-in-surface tangent basis. The chart by kind:
+in-surface tangent basis. The basis is **fixed by the construction's own local frame, not
+by a world bbox** — so it has no backend discretion and co-varies with the transform stack
+exactly like `@ axis`/`@ center` (a `rotz` on the host re-aims the chart predictably).
+The chart by kind:
 
 ```
-planar  (disc/quad/ngon, `planar on S …`)   χ(u,v) = c + (u−½)E_u t̂_u + (v−½)E_v t̂_v ;  n̂ const
-                                            E_u,E_v = the face's tangent-aligned bbox sides — EUCLIDEAN
-cylindrical (`cylindrical on S axis:â`)     u = angle θ=2π(u−½), v along â ; n̂ radial, t̂_u circumferential,
-                                            t̂_v = â ; E_u = 2πr, E_v = height
-conical                                     as cylindrical, r linear in v (developed = an annular sector)
+flat face (disc/quad/ngon, a cube/box face,   χ(u,v) = c + (u−½)E_u t̂_u + (v−½)E_v t̂_v ;  n̂ const
+  any `planar on S …`)                        t̂_u = host-local +X projected into the face, t̂_v = n̂ × t̂_u ;
+                                              E_u,E_v = the face's tangent extents — EUCLIDEAN (metric)
+cylindrical (`cylindrical on S axis:â`)       u = angle θ=2π(u−½) from local +X about â, v along â ;
+                                              n̂ radial, t̂_u circumferential, t̂_v = â ;
+                                              E_u = 2πr (CONSTANT in v), E_v = height — EUCLIDEAN (metric)
+conical    (`conical on S axis:â`)            as cylindrical, but r linear in v ⇒ E_u = 2πr(v) VARIES with v ;
+                                              developed = an annular wedge, not a rectangle — NORMALIZED only
 ```
 
-**Developability invariant.** Plane / cylinder / cone have **zero Gaussian curvature**
-— `χ` is an *isometry* from a flat developed rectangle, so arc-length (metric) tangent
-distance is exact on all three. A **doubly-curved** surface (sphere, …) has no
-distance-preserving chart; `@ (u,v)` is still defined (normalized spherical coords) but
-only the *normalized* regime is well-typed there — see `gap` below.
+**Developability vs. metric-rectangularity.** Plane, cylinder, and cone all have **zero
+Gaussian curvature** — each develops isometrically to a flat pattern, so `@ (u,v)` and the
+*normalized* `spread` regime are exact on all three. But a **uv-rectangular grid** is only
+*metric* where the developed pattern is itself a rectangle: the **plane (including the flat
+faces of solids — cube/box faces) and the cylinder** (circumference `2πr` constant in v).
+A **cone** develops to an annular *wedge*: its circumference `2πr(v)` varies with height,
+so a constant arc-length `gap` in u cannot stay both metric and angle-aligned. Cone is
+therefore **NORMALIZED-only** (`spread`); metric `gap` on it is `E-CAP`. A **doubly-curved**
+surface (sphere, …) has no distance-preserving chart at all; `@ (u,v)` is still defined
+(normalized spherical coords) but only `spread` is well-typed — see `gap` below.
 
 **`@` denotation** (typed §3.7).  `surf @ (u,v) ⟶ χ_S(u,v) : Frame`;
 `surf @ (a..b, c..d) ⟶` the sub-surface `χ_S|_{[a,b]×[c,d]}`, a `Surface` with extent
@@ -342,21 +353,29 @@ once a surface samples to a Frame, `move`, `attach to:(S@…)`, and a joint `to:
 (Frame ⇒ pivot=origin, axis=`n̂`, §5) all work on faces with no new machinery.
 
 **`on <S>` — mounting a placement combinator.** The host clause that already gates the
-detail ops (`panelize/greeble/inset on face`, §3.5) extends to the array stampers:
+detail ops (`panelize/greeble/inset on face`, §3.5) extends to the array stampers. The
+target must be a **charted** surface — one that carries `χ_S`: a flat face, or a
+`cylindrical`/`conical on solid` band. Lofts, sweeps, booleans, revolves, and spheres are
+`Surface` but **not `Charted`**; `on` them is `E-CAP` ("no chart — sample explicit
+`@ (u,v)` frames").
 
 ```
-Γ ⊢ S : Surface{…}      C ∈ {grid, linear, ring, radial}
+Γ ⊢ S : Surface{Charted,…}      C ∈ {grid, linear, ring, radial}
 ──────────────────────────────────────────────────────────────────────
-Γ ⊢ (C … on S of {e}) : Group(τ_e){Uniform[,Rigged]}     (lay C's frames in S's chart)
+Γ ⊢ (C … on S) : FrameSet     (C's frames, laid in S's chart, posed to world by χ_S)
 ```
 
-C computes its frameset in chart coordinates, then every node is pushed through `χ_S`:
-a layout node at chart `(u,v)` becomes world frame `χ_S(u,v)`. So each element seats on
-the face, `+Z` along `n̂`. **Rigging rides for free**: a `Group{rig}` element poses
-through the same frame (§5 rest pose), so its joints' pivots/axes map by `χ_S` — a
-button's slide-depress now runs along `n̂` (depresses *into* the deck). `place` is the
-pure stamper — it consumes a frameset, so a surface-mounted layout is `place (C … on S)
-of {e}` (the `on S` lives on the producer `C`, never on `place`).
+`C … on S` **produces a `FrameSet`** — it does not stamp. C computes its frames in chart
+coordinates, then every frame is pushed through `χ_S`: a layout node at chart `(u,v)`
+becomes world frame `χ_S(u,v)`, `+Z` along `n̂`. The single consumer is `place` (§3.5):
+`place (C … on S) of {e}`. The fused `grid/linear/ring/radial (… on S) of {e}` is the
+usual **sugar** that joins producer + `place` (exactly as for world-space combinators) —
+there is never a double `of` and never a double pose. **`χ_S` is measured in the host's
+local frame** and rides the host's transform stack and parent joints: mount on a hinged
+lid and the layout swings with it (same co-variance as `@ axis`). **Rigging rides for
+free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so its joints'
+pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
+deck).
 
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:
@@ -374,53 +393,62 @@ spread:(a..b, …)   RATIO range     → fill that normalized band, even-spaced 
 A **scalar is always the GAP**; a **range is always the EXTENT** — decided locally, never
 by context (so `spread:(0.8,0.8)` is unambiguously an 0.8 gap; "fill 80%" is the range
 `spread:(0.1..0.9,…)`). (`linear` spells its pitch `offset:`, taking the same length /
-ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even).
+ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
+metric forms (`gap:` and `gap` ranges) require a **metric** surface — a flat face or a
+cylinder; on a cone use `spread` (its chart is normalized-only, above).
 
 *Polar* (`ring`/`radial`) — spacing is ALREADY fixed by `radius` + `count` (N frames
-equally spaced on the circle), so `gap`/`spread` do **not** apply. The only thing `on S`
-changes is that `radius:` is a chart **arc-length** mapped into `(u,v)` by `χ_S`: a true
-circle on a plane, a circle in the developed *patch* on a cone/cylinder (curved in 3-D),
-carried isometrically by the developable chart. It is a **bounded patch — it never
-wraps**: a ring that exceeds the chart is `W-LAYOUT`, even on a cylinder's circumference
-(see below for why). `radius:` keeps its length / ratio (normalized to `min(E_u,E_v)/2`) /
-range forms; passing `gap`/`spread` to a polar combinator is `E-SORT`.
+equally spaced on the circle), so `gap`/`spread` do **not** apply: passing them to a polar
+combinator is `E-ARG` ("ring takes `radius`/`count`, not `gap`/`spread`"). The only thing
+`on S` changes is that `radius:` is a chart **arc-length** mapped into `(u,v)` by `χ_S`: a
+true circle on a flat face, a circle in the developed *patch* on a cylinder (curved in
+3-D), carried isometrically by the chart. On a cone `radius:` is normalized (the chart is
+not metric, above). `radius:` keeps its length (metric surfaces) / ratio (normalized to
+`min(E_u,E_v)/2`) / range forms. A circle that exceeds the chart **overflows** — valid but
+`W-LAYOUT` (below).
 
-**Mounting is for bounded patches, not for going around.** `on <S>` lays a layout on a
-*region* of a face — a badge of rivets, a button bank. To arrange items **around** a
-cylinder/cone (its intrinsic circular symmetry), do NOT chart-mount and rely on wrap —
-use a plain **world-space** `ring`/`radial` at the surface's own radius (§3.5;
-`place (ring count:n radius:r_cyl at:(0,0,h)) of {e}`). The two are kept distinct on
-purpose: a chart-mounted layout is bounded and local; going-around is the surface's own
-symmetry. This keeps `… on S` locally reasonable — its extent is the patch, never a
-wrap that self-overlaps.
+**Wrapping is legal, but usually the wrong tool.** A chart-mounted layout normally sits on
+a *region* of a face — a badge of rivets, a button bank. On a cylinder/cone the angular
+axis `u` is **periodic**, so a layout *may* wrap past the seam (θ keeps going past π, no
+clamping) — this is **valid**, not an error. But it is rarely what you mean: to arrange
+items **around** a barrel (its intrinsic circular symmetry), a plain **world-space**
+`ring`/`radial` at the surface's own radius (§3.5;
+`place (ring count:n radius:r_cyl at:(0,0,h)) of {e}`) reads clearer and keeps local
+reasoning. So a span that exceeds the chart on any axis is a `W-LAYOUT` **warning** (never
+an error), kind-aware: on a flat face it means frames fall off the edge; on a cylinder it
+means the layout wraps the barrel. Same lint, different hint.
 
 **Anchor.** A scalar/bare Cartesian layout — and every polar layout — centres on
-`S @ (½,½)`; `at:(u,v)` re-anchors (`at:(½,0.9)` pins a row near the top edge); a Cartesian
-range positions absolutely within its band. Lowering of `grid rows:R cols:C`: a scalar
-gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (`gap`'s length over `E`, or
-`spread`'s ratio directly); a range `[a,b]` gives pitch `(b−a)/(C−1)` (`C=1` ⇒ centre).
-The chart `FrameSet` maps to world by `χ_S` and stamps exactly as §3.5.
+`S @ (½,½)`; `at:(u,v)` re-anchors the block centre (`at:(½,0.9)` pins a row near the top
+edge). A Cartesian **range** axis positions absolutely within its band and is therefore
+already anchored — `at:` is **ignored on a ranged axis** (it applies only to scalar/bare
+axes; mixing range-u with scalar+`at:` v is fine). Lowering of `grid rows:R cols:C`: a
+scalar gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (`gap`'s length over
+`E`, or `spread`'s ratio directly); a range `[a,b]` gives pitch `(b−a)/(C−1)` (`C=1` ⇒
+centre, `C=0` ⇒ empty `Group` + `W-RANGE`). The chart `FrameSet` maps to world by `χ_S`
+and stamps exactly as §3.5.
 
-**Diagnostics.** A *pinned* spacing whose span exceeds the face overflows — frames fall
-off the surface:
+**Diagnostics.** Overflow is checked on **frame centres** — the child's realized footprint
+is not statically known (chart mounting is geometry-free), so the lint reasons about where
+the *frames* land, not how far each element's geometry juts. With block centre at anchor
+`a` (½ by default, or the `at:` value) and half-span `h = ½·(C−1)·pitch`, a layout
+overflows when `a − h < 0` or `a + h > E` on either axis — a `W-LAYOUT` **warning**:
 
 ```
-W-LAYOUT   grid/linear  spread: (C−1)·σu > 1   or (R−1)·σv > 1     (count×pitch leaves [0,1]; phase-1)
-                        gap:    (C−1)·δu > E_u or (R−1)·δv > E_v    (leaves the face; needs ext_S, phase-2)
-           ring/radial  2·radius > min(E_u,E_v)                    (the circle leaves the face)
-           repair: shrink the spacing/radius, lower the count, or — to "fill the face" —
-                   use the Cartesian RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`).
+W-LAYOUT   grid/linear  spread: a_u ± ½(C−1)σu ∉ [0,1]      or  a_v ± ½(R−1)σv ∉ [0,1]   (normalized; phase-A)
+                        gap:    a_u·E_u ± ½(C−1)δu ∉ [0,E_u] or  a_v·E_v ± ½(R−1)δv ∉ [0,E_v]  (metric; needs ext_S, phase-B)
+           ring/radial  2·radius > min(E_u,E_v)                                          (the circle leaves the face)
+           meaning:   flat face → frames fall off the edge;  cylinder/cone u → the layout WRAPS the barrel.
+           repair:    shrink the spacing/radius, lower the count, re-`at:`, or — to "fill the face" —
+                      use the Cartesian RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`);
+                      to go *around* a barrel, use a world-space `ring`/`radial` (above).
 ```
-The check applies on **every** axis — a chart-mounted layout is a bounded patch, so even
-a cylinder's circumference `u` overflows rather than wrapping (a layout that spans more
-than the circumference is the mistake `W-LAYOUT` names; *around* the cylinder is a
-world-space `ring`/`radial`, above). The developable chart is used for its local isometry
-(true metric spacing on the patch), not its periodicity.
-
-So the same check that catches an overflow also catches "you wrote a scalar where you
-meant an extent." `gap` (metric) on a non-developable `Surface` ⇒ `E-CAP` (no isometric
-chart — use `spread`, or place explicit `@ (u,v)` frames); `on`/`gap`/`spread` on a
-non-`Surface` host ⇒ `E-SORT`.
+The same check that catches an overflow also catches "you wrote a scalar where you meant
+an extent." Errors (not warnings): `gap` (metric) on a **cone** ⇒ `E-CAP` (developable but
+not metric-rectangular — use `spread`); `gap` on a **non-developable** `Surface` (sphere)
+⇒ `E-CAP` (no isometric chart — use `spread`, or place explicit `@ (u,v)` frames); `on` a
+**non-charted** `Surface` (loft/sweep/boolean/revolve) ⇒ `E-CAP` (no chart); `gap`/`spread`
+on a **polar** combinator ⇒ `E-ARG`; `on`/`gap`/`spread` on a non-`Surface` host ⇒ `E-SORT`.
 
 ---
 
@@ -591,7 +619,9 @@ E-DELIM      right bracket, wrong meaning (vector vs list vs choice vs range)
 E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
-E-CAP        capability missing (surface on a smoothed solid; loft on open profile)
+E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator)
+E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
+             metric `gap` on a cone or sphere; `on` an unCharted surface — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
 E-CONSTR     where not boolean / let cycle / param defined by let /
              param value outside its kind's math domain or its declared domain
@@ -600,9 +630,11 @@ E-IMPORT     import cannot resolve: missing file, cycle, or an invalid module (�
 W-RANGE      param value legal but outside its kind's natural band
              (angle beyond ±tau, ratio outside [0,1], scale ≤ 0, zero-size)
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
-W-LAYOUT     a pinned `gap:`/`spread:` × the count overflows the face it is `on`
-             (frames leave the surface) — shrink the gap, lower the count, or use
-             the RANGE form to fill (§3.8). spread = phase-1 (count-only); gap = phase-2.
+W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
+             the block anchor (frame centres, not footprint): flat face → frames fall off
+             the edge; cylinder/cone → the layout wraps the barrel (legal but rarely meant
+             — a world-space `ring` is clearer). Shrink/lower/`at:`-re-anchor, or use the
+             RANGE form to fill (§3.8). spread/ratio-radius = phase-A; metric gap = phase-B.
 I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/place
 I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
 I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
