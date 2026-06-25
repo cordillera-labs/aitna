@@ -275,6 +275,15 @@ def _select_polys(obj, sel, bdir=None):
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
 
 
+def _copy_idx(objname, array):
+    """The copy index of a namespaced instance object: `bank__3__cap` under array
+    `bank` → 3 (the int right after `array__`); None if it doesn't match."""
+    if not objname.startswith(array + "__"):
+        return None
+    head = objname[len(array) + 2:].split("__", 1)[0]
+    return int(head) if head.isdigit() else None
+
+
 def apply_finishes(objs, finishes, bdir=None, skip=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
@@ -309,8 +318,15 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         ob.data.materials.append(mat)
         return len(ob.data.materials) - 1
 
+    def paint(ob, m):          # whole-object single material
+        ob.data.materials.clear()
+        ob.data.materials.append(m)
+        for p in ob.data.polygons:
+            p.material_index = 0
+
     for f in sorted(finishes, key=lambda x: x.specificity):
         mat = build_finish_material(f.material, bdir)
+        cyc = [build_finish_material(m, bdir) for m in f.cycle] if f.cycle else None
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
@@ -320,7 +336,18 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                 for p in ob.data.polygons:
                     p.material_index = si
             continue
-        if kind == "part":                # whole-object recolour
+        if kind == "subpart":             # `bank.cap` — a named sub-part across copies
+            array, sub = f.target[1], f.target[2]
+            matches = sorted((ci, ob) for ci, ob in
+                             ((_copy_idx(n, array), ob) for n, ob in by_name.items()
+                              if n.startswith(array + "__") and n.endswith("__" + sub))
+                             if ci is not None)
+            if not matches:
+                print(f"  ! finish: no sub-part '{sub}' under array '{array}' (skipped)")
+            for ci, ob in matches:
+                paint(ob, cyc[ci % len(cyc)] if cyc else mat)
+            continue
+        if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
             if not objs_for:
                 # a `finish <name>` whose name is no realized part — usually a
@@ -328,10 +355,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                 print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
                       f"(a double_sided side is `part.front`/`part.back`, not its handle)")
             for ob in objs_for:
-                ob.data.materials.clear()
-                ob.data.materials.append(mat)
-                for p in ob.data.polygons:
-                    p.material_index = 0
+                if cyc:                   # rigged array: every sub-part of copy i → cyc[i]
+                    ci = _copy_idx(ob.name, f.target[1])
+                    paint(ob, cyc[(ci or 0) % len(cyc)])
+                else:
+                    paint(ob, mat)
             continue
         # side / region — paint only the resolved faces
         owner = f.target[1]
@@ -377,6 +405,7 @@ def build(nodes, params):
     E.EVAL_SKIPS.clear()
     parts, joints, part_owner = E.eval_assembly(
         sd, params, program=nodes, base_dir=BASE_DIR)
+    sub_finishes = list(E.EVAL_FINISHES)   # propagated sub-shape finishes (base priority)
     if E.EVAL_SKIPS:   # surface dropped parts LOUDLY — a skip is usually a real bug
         uniq = {(s, p): err for s, p, err in E.EVAL_SKIPS}
         print(f"\n  ⚠ {len(uniq)} PART(S) DROPPED at eval (the model is INCOMPLETE):")
@@ -386,16 +415,21 @@ def build(nodes, params):
               "unsupported construct) — fix it, don't ship the partial model.\n")
     # appearance: a parallel manifest (geometry IR untouched) — bind materials onto
     # parts/regions by name (§ materials). Unfinished parts keep the default clay.
-    finishes = E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR)
-    # a `finish array with:[m0,m1,…]` cycles materials over the array's COPIES — and a
-    # plain array merges to one mesh at realize, so the cycle must be applied per-item
-    # BEFORE the join (realize_parts handles it; apply_finishes then skips those parts).
-    cycles = {f.target[1]: f.cycle for f in finishes
-              if f.cycle and f.target[0] == "part"}
-    objs = R.realize_parts(parts, cycles=cycles,
+    # the full manifest: propagated sub-shape defaults (base priority) + this shape's
+    # own finishes (which override — composition wins, §materials inheritance).
+    finishes = sub_finishes + E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR)
+    # a `finish array with:[…]` on a PLAIN array (one merged mesh) must cycle per-item
+    # BEFORE the join (realize_parts). A rigged array's copies are already separate
+    # objects (`bank__i__cap`), so their cycling + sub-part targeting happen in
+    # apply_finishes. Route plain-array part-cycles to the pre-join path only.
+    group_parts = {name for name, g in parts if isinstance(g, G.Group)}
+    pre_join = {f.target[1]: f.cycle for f in finishes
+                if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
+    objs = R.realize_parts(parts, cycles=pre_join,
                            mat_for=lambda m: build_finish_material(m, BASE_DIR))
-    apply_finishes(objs, [f for f in finishes if not (f.cycle and f.target[0] == "part")],
-                   bdir=BASE_DIR, skip=set(cycles))
+    rest = [f for f in finishes
+            if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
+    apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 

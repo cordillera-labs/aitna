@@ -1118,6 +1118,65 @@ def test_material_cycle():
         PASS.append("material cycle: per-element list cycles over array copies (even split, distinct slots)")
 
 
+def test_subshape_finish_inherit_override():
+    # A library sub-shape's finishes PROPAGATE to each instanced copy (its default
+    # look), and a composition-site finish OVERRIDES them — incl. a per-copy cycle on
+    # a sub-part. The button bank: base inherits gunmetal, cap default red is overridden
+    # per-button by a cycling list.
+    from aitna.parser import parse as _parse
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "bank"
+        objs, _ = Rnd.build(_parse(src), {})
+        return {o.name: o for o in objs}
+
+    def col(o):
+        return tuple(round(c, 2) for c in o.data.materials[0].diffuse_color[:3])
+
+    GUN, RED = (0.2, 0.22, 0.26), (0.7, 0.12, 0.1)
+    A, B = (0.9, 0.6, 0.1), (0.1, 0.3, 0.85)
+    lib = """button = shape {
+      param press: length in 0..0.06 = 0
+      let gun: Material = material base_color:(0.2,0.22,0.26) metallic:0.8
+      let red: Material = material base_color:(0.7,0.12,0.1)
+      part base = cyl 0.16 0.08
+      part cap  = cyl 0.12 0.06 |> move (0,0,0.08)
+      anchor rail = axis (segment (0,0,0.08) (0,0,0.02))
+      joint depress = slide of cap to:rail -> s = press
+      finish base with:gun
+      finish cap with:red
+    }
+    bank = shape {
+      param drive: length in 0..0.05 = 0
+      let amber: Material = material base_color:(0.9,0.6,0.1)
+      let blue:  Material = material base_color:(0.1,0.3,0.85)
+      part bank = place (ring count:4 radius:1.2) with { i: index -> button(press: drive) }
+      __OVERRIDE__
+    }"""
+    fails = []
+    try:
+        # 1) propagation only — every base gun, every cap the library red
+        b = build(lib.replace("__OVERRIDE__", ""))
+        if not all(col(b[f"bank__{i}__base"]) == GUN for i in range(4)):
+            fails.append("propagate: base not gunmetal")
+        if not all(col(b[f"bank__{i}__cap"]) == RED for i in range(4)):
+            fails.append("propagate: cap not library red")
+        # 2) override the cap per-copy with a cycle — base still inherits gun
+        b = build(lib.replace("__OVERRIDE__", "finish bank.cap with:[amber, blue]"))
+        base_ok = all(col(b[f"bank__{i}__base"]) == GUN for i in range(4))
+        caps = [col(b[f"bank__{i}__cap"]) for i in range(4)]
+        if not base_ok:
+            fails.append("override: base lost its inherited gunmetal")
+        if caps != [A, B, A, B]:
+            fails.append(f"override: caps {caps} != cycle [amber,blue,…]")
+    except Exception as exc:
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+    if fails:
+        FAIL.append("subshape finish inherit/override: " + "; ".join(fails))
+    else:
+        PASS.append("subshape finish inherit/override: library defaults propagate; composition overrides (cap cycle, base inherited)")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1171,6 +1230,7 @@ def main():
     test_surface_offset()
     test_precise_face_finish()
     test_material_cycle()
+    test_subshape_finish_inherit_override()
     test_coupled_composition()
     test_instanced_rig_animates()
     test_imported_rig_renders()

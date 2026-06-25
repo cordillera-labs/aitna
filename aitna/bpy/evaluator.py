@@ -991,7 +991,8 @@ class Env:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
-        return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner))
+        return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
+                     finishes=list(rig.finishes))
 
     def _xf_move(self, subj, call):
         v = self._v3(self.eval(call.pos[0]))
@@ -1148,7 +1149,7 @@ class Env:
         # per copy so the stamp yields one Group{rig}.  This supersedes expand.py's
         # flat-statement pre-pass; nested instances expand by recursion.
         items = []
-        rig_parts, rig_joints, rig_owner = [], [], {}
+        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rigged = False
         for idx, f in enumerate(fs.frames):
             scope = {}
@@ -1167,11 +1168,12 @@ class Env:
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
+                rig_fins += posed.rig.finishes
             else:
                 items.append(self._apply_mat(val, f.mat()))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner))
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins))
         return G.Group(items)
 
     def _file_nodes(self):
@@ -1247,8 +1249,13 @@ class Env:
             for k in j.get("drivers", ()):
                 pd |= parent_refs.get(k, set())
             j["drivers"] = pd
+        # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
+        # (a library part keeps its look; the composition site can override). `all` is
+        # expanded to per-part so it namespaces with the copy prefix.
+        fin = _propagated_finishes(
+            eval_materials(sub, params, program=prog, base_dir=bdir), sub)
         return G.Group(items=[g for _, g in parts],
-                       rig=G.Rig(parts, joints, owner))
+                       rig=G.Rig(parts, joints, owner, finishes=fin))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -1268,7 +1275,9 @@ class Env:
                 nj["dof"] = pfx + j["dof"]
             joints.append(nj)
         owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
-        return G.Group(items=[g for _, g in parts], rig=G.Rig(parts, joints, owner))
+        fins = [_ns_finish(f, ns) for f in grp.rig.finishes]
+        return G.Group(items=[g for _, g in parts],
+                       rig=G.Rig(parts, joints, owner, finishes=fins))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -1542,6 +1551,10 @@ def sample_polyline(pts, t):
 # Parts dropped at eval (non-strict) since the last reset — (shape, part, error).
 # The build/CLI reports these loudly so a drift bug isn't buried in the render log.
 EVAL_SKIPS: List[Tuple[str, str, str]] = []
+# propagated sub-shape finishes harvested by the most recent top-level eval_assembly
+# (a side channel so the 3-tuple return + its 9 call sites stay untouched). build()
+# reads it immediately after its eval_assembly call (see render.build).
+EVAL_FINISHES: List["G.Finish"] = []
 
 
 def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
@@ -1572,6 +1585,7 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
     parts: List[Tuple[str, Any]] = []
     hjoints: List[dict] = []
     howner: Dict[str, str] = {}
+    hfinishes: List[G.Finish] = []          # propagated sub-shape finishes (namespaced)
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
             continue
@@ -1603,9 +1617,13 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
                 hjoints.append(nj)
             for p, o in val.rig.part_owner.items():
                 howner[pfx + p] = pfx + o
+            ns = lambda s: pfx + s if s else s          # noqa: E731
+            for f in val.rig.finishes:
+                hfinishes.append(_ns_finish(f, ns))
         else:
             parts.append((st.name, val))
     djoints, downer = _direct_rig(sd, params, program, base_dir)
+    EVAL_FINISHES[:] = hfinishes      # side channel for propagated finishes (build reads)
     return parts, djoints + hjoints, {**downer, **howner}
 
 
@@ -1753,9 +1771,12 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
         if node.id in surfaces:               # a `surface X = <selector>` handle
             return _finish_target(surfaces[node.id], parts, surfaces, env)
         return ("part", node.id)
-    if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name) \
-            and node.name in ("front", "back"):
-        return ("side", node.base.id, node.name)
+    if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
+        if node.name in ("front", "back"):
+            return ("side", node.base.id, node.name)
+        # `bank.cap` — a named SUB-PART of an instanced array (resolved by name against
+        # the namespaced copies `bank__<i>__cap`).
+        return ("subpart", node.base.id, node.name)
     if isinstance(node, A.Call):
         h = node.head
         on = node.clause_expr.get("on")
@@ -1781,6 +1802,41 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
     return ("region", _first_name(node), {"kind": "whole"})
 
 
+def _propagated_finishes(sub_finishes, sub) -> List["G.Finish"]:
+    """A sub-shape's finishes → BASE-priority assembly entries (a library part keeps
+    its default look). `all` is expanded to one finish per part so it namespaces with
+    the copy prefix; every entry's specificity drops by 100 so a composition-site
+    finish on the same target always overrides it."""
+    part_names = [s.name for s in sub.body if isinstance(s, A.PartStmt)]
+    out: List[G.Finish] = []
+    for f in sub_finishes:
+        if f.target[0] == "all":
+            for pn in part_names:
+                out.append(G.Finish(("part", pn), f.material, f.uv,
+                                    f.specificity - 100, f.cycle))
+        else:
+            out.append(G.Finish(f.target, f.material, f.uv,
+                                f.specificity - 100, f.cycle))
+    return out
+
+
+def _ns_finish(f: "G.Finish", ns) -> "G.Finish":
+    """Prefix a finish's target owner name(s) with `ns(name)` (the copy/part prefix),
+    so a propagated finish tracks its namespaced parts (`cap` → `bank__0__cap`)."""
+    t = f.target
+    if t[0] == "part":
+        nt = ("part", ns(t[1]))
+    elif t[0] == "side":
+        nt = ("side", ns(t[1]), t[2])
+    elif t[0] == "subpart":
+        nt = ("subpart", ns(t[1]), t[2])
+    elif t[0] == "region":
+        nt = ("region", ns(t[1]) if t[1] else t[1], t[2])
+    else:
+        nt = t
+    return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle)
+
+
 def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                    program=None, base_dir=None) -> List["G.Finish"]:
     """Resolve the shape's `finish` statements to a material manifest — a parallel
@@ -1790,7 +1846,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     Material values resolve in this shape's scope, so imported presets work."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
-    SPEC = {"all": -1, "part": 0, "side": 1, "region": 2}
+    SPEC = {"all": -1, "part": 0, "subpart": 1, "side": 2, "region": 3}
     parts = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
     # surface handles keep their full selector AST so `finish <handle>` resolves to
     # the same face predicate as the inline selector would.

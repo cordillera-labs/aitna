@@ -447,6 +447,16 @@ asset = shape {
   unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
 
+- **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
+  part defines its own look (`finish base with:steel  finish cap with:red` inside the
+  `button` shape); when you instance it (`part bank = place (ring …) with { i: index ->
+  button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
+  target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
+  (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
+  always wins over the inherited default (it's strictly more specific). `finish bank
+  with:[…]` (no sub-part) cycles whole buttons. Materials ride the objects, so animation
+  (a slide-depress on the cap) composes for free.
+
 - **`finish <region> with:<material> [uv:…]`** is a STATEMENT (own line, like
   `attach`/`joint`), never an attribute on the `part`. The region is a part name,
   a `.front`/`.back` side, a `surface` binding (`surface deck = planar on body …`

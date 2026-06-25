@@ -132,6 +132,10 @@ class Rig:
     parts: List[Tuple[str, "GeoNode"]] = field(default_factory=list)
     joints: List[dict] = field(default_factory=list)
     part_owner: dict = field(default_factory=dict)
+    # a sub-shape's OWN `finish` statements ride the rig too, so an instanced/library
+    # part carries its default appearance into the assembly (namespaced per copy like
+    # parts). Composition-site finishes then override them (lower base specificity).
+    finishes: list = field(default_factory=list)
 
 
 @dataclass
