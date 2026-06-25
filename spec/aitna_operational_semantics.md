@@ -345,7 +345,7 @@ once a surface samples to a Frame, `move`, `attach to:(S@…)`, and a joint `to:
 detail ops (`panelize/greeble/inset on face`, §3.5) extends to the array stampers:
 
 ```
-Γ ⊢ S : Surface{…}      C ∈ {grid, ring, radial, linear, place}
+Γ ⊢ S : Surface{…}      C ∈ {grid, linear, ring, radial}
 ──────────────────────────────────────────────────────────────────────
 Γ ⊢ (C … on S of {e}) : Group(τ_e){Uniform[,Rigged]}     (lay C's frames in S's chart)
 ```
@@ -354,41 +354,57 @@ C computes its frameset in chart coordinates, then every node is pushed through 
 a layout node at chart `(u,v)` becomes world frame `χ_S(u,v)`. So each element seats on
 the face, `+Z` along `n̂`. **Rigging rides for free**: a `Group{rig}` element poses
 through the same frame (§5 rest pose), so its joints' pivots/axes map by `χ_S` — a
-button's slide-depress now runs along `n̂` (depresses *into* the deck). A developable
-chart makes `ring`/`radial` a true circle in the unrolled face (it *wraps* on a cylinder
-once its circumference is spanned).
+button's slide-depress now runs along `n̂` (depresses *into* the deck). `place` is the
+pure stamper — it consumes a frameset, so a surface-mounted layout is `place (C … on S)
+of {e}` (the `on S` lives on the producer `C`, never on `place`).
 
-**Layout regimes (spacing).** Two keywords; the **keyword fixes the unit**, the
-**value-form fixes pinned-gap vs filled-extent** (the language's scalar-pins / range-frees
+**Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
+not add a universal control. The two families differ:
+
+*Cartesian* (`grid`/`linear`) — the free parameter is the inter-frame **pitch**, so the
+metric-vs-normalized choice lives there, via TWO keywords (the **keyword fixes the unit**,
+the **value-form fixes pinned-gap vs filled-extent** — the scalar-pins / range-frees
 convention, §6):
+```
+gap:(δu,δv[,0])    δ : LENGTH      metric inter-frame pitch (arc-length in the developed chart)
+spread:(σu,σv)     σ : RATIO       normalized inter-frame pitch (fraction of E_u,E_v)
+gap:(a..b, …)      LENGTH range    → fill that metric extent, even-spaced (pitch derived)
+spread:(a..b, …)   RATIO range     → fill that normalized band, even-spaced (pitch derived)
+```
+A **scalar is always the GAP**; a **range is always the EXTENT** — decided locally, never
+by context (so `spread:(0.8,0.8)` is unambiguously an 0.8 gap; "fill 80%" is the range
+`spread:(0.1..0.9,…)`). (`linear` spells its pitch `offset:`, taking the same length /
+ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even).
+
+*Polar* (`ring`/`radial`) — spacing is ALREADY fixed by `radius` + `count` (N frames
+equally spaced on the circle), so `gap`/`spread` do **not** apply. The only thing `on S`
+changes is that `radius:` is a chart **arc-length** mapped into `(u,v)` by `χ_S`: on a
+plane it's a true circle, on a cylinder it *wraps* once the circumference is spanned, on a
+cone it curves — the developable chart carries it isometrically. `radius:` keeps its
+length / ratio (normalized to `min(E_u,E_v)/2`) / range forms; passing `gap`/`spread` to a
+polar combinator is `E-SORT`.
+
+**Anchor.** A scalar/bare Cartesian layout — and every polar layout — centres on
+`S @ (½,½)`; `at:(u,v)` re-anchors (`at:(½,0.9)` pins a row near the top edge); a Cartesian
+range positions absolutely within its band. Lowering of `grid rows:R cols:C`: a scalar
+gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (`gap`'s length over `E`, or
+`spread`'s ratio directly); a range `[a,b]` gives pitch `(b−a)/(C−1)` (`C=1` ⇒ centre).
+The chart `FrameSet` maps to world by `χ_S` and stamps exactly as §3.5.
+
+**Diagnostics.** A *pinned* spacing whose span exceeds the face overflows — frames fall
+off the surface:
 
 ```
-gap:(δu,δv[,0])    δ : LENGTH        metric inter-frame pitch (arc-length in the developed chart)
-spread:(σu,σv)     σ : RATIO         normalized inter-frame pitch (fraction of E_u,E_v)
-gap:(a..b, …)      LENGTH range      → fill that metric extent, even-spaced (pitch derived)
-spread:(a..b, …)   RATIO range       → fill that normalized band, even-spaced (pitch derived)
+W-LAYOUT   grid/linear  spread: (C−1)·σu > 1   or (R−1)·σv > 1     (count×pitch leaves [0,1]; phase-1)
+                        gap:    (C−1)·δu > E_u or (R−1)·δv > E_v    (leaves the face; needs ext_S, phase-2)
+           ring/radial  2·radius > min(E_u,E_v)                    (the circle leaves the face)
+           repair: shrink the spacing/radius, lower the count, or — to "fill the face" —
+                   use the Cartesian RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`).
 ```
-
-A **scalar is always the GAP**; a **range is always the EXTENT** to fill — decided
-locally by the value's form, never by context (this is why `spread:(0.8,0.8)` is
-unambiguously an 0.8 gap, while "fill 80%" is the range `spread:(0.1..0.9,…)`). Bare
-`C … on S of {e}` ≡ `spread:(0..1,0..1)` (auto-fill, even). **Anchor:** a scalar/bare
-layout centres on `S @ (½,½)`; `at:(u,v)` re-anchors (`at:(½,0.9)` pins a row near the
-top edge); a range positions absolutely within its band. Lowering of `grid rows:R cols:C`:
-a scalar gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (in `gap`'s length
-units divided by `E`, or `spread`'s ratio directly); a range `[a,b]` gives pitch
-`(b−a)/(C−1)` (`C=1` ⇒ centre). The resulting chart `FrameSet` maps to world by `χ_S`
-and is then stamped exactly as §3.5.
-
-**Diagnostics.** A *pinned* (scalar) gap whose span exceeds the face overflows — frames
-fall off the surface:
-
-```
-W-LAYOUT   spread:  (C−1)·σu > 1   or (R−1)·σv > 1        (count×pitch leaves [0,1]; geometry-free, phase-1)
-           gap:     (C−1)·δu > E_u or (R−1)·δv > E_v       (leaves the face; needs ext_S, phase-2 §8.1)
-           repair: shrink the gap, lower the count, or — to "fill the face" — use the
-                   RANGE form (`spread:(a..b,…)` / `gap:(a..b,…)`) instead of a scalar.
-```
+A **periodic chart axis** (a cylinder's circumference `u`) *wraps* rather than overflows
+— `W-LAYOUT` applies only to bounded axes (height `v`, both axes of a planar face). A
+ring whose `radius` spans more than the circumference is the wrap-around case, not an
+error.
 
 So the same check that catches an overflow also catches "you wrote a scalar where you
 meant an extent." `gap` (metric) on a non-developable `Surface` ⇒ `E-CAP` (no isometric
