@@ -760,7 +760,10 @@ def main():
         print(f"{a['code']}: {a['msg']}")
     c, r = bounds(objs)            # rest-pose bounds (geom detach check reads r);
     # the camera is fit per-branch BELOW, once the motion's full extent is known.
-    tmpdir = "/tmp/aitna_frames"
+    # per-PROCESS frame dir: parallel `--anim` renders (e.g. several eval-fix agents
+    # rendering at once) must not share one dir, or one GIF assembles a mix of another
+    # asset's frames. Keyed on the pid so concurrent blender processes stay isolated.
+    tmpdir = f"/tmp/aitna_frames_{os.getpid()}"
     os.makedirs(tmpdir, exist_ok=True)
     for f in os.listdir(tmpdir):
         os.remove(os.path.join(tmpdir, f))
