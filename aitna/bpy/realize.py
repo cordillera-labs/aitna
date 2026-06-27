@@ -259,6 +259,32 @@ def _profile_section(prof_geo):
             [([0, 1, 2, 3], True)], [(0, 1, 2, 3)])
 
 
+def _open_profile_obj(prof_geo, mat=None):
+    """An edge-chain mesh object from an OPEN profile (a `Path`/`segment`) so `revolve`
+    can SCREW it into a surface of revolution. `realize` returns None for a bare Path
+    (it has no face), which is why an open-profile revolve used to crash — build the
+    vertex chain directly. Verts keep their own coords (x=radius, z=height in the XZ
+    plane); SCREW lathes them about Z. Returns None if there's no usable chain."""
+    base, xf = _unwrap_xf(prof_geo) if prof_geo is not None else (None, G.Mat4())
+    full = (mat @ xf) if mat is not None else xf
+    pts = None
+    if isinstance(base, tuple) and len(base) == 3 and base[0] == "segment":
+        pts = [full.xform_point(base[1]), full.xform_point(base[2])]
+    elif base is not None and type(base).__name__ == "Path":
+        pts = [full.xform_point(p) for p in base.pts]
+    if not pts or len(pts) < 2:
+        return None
+    closed = (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6
+    if closed:
+        pts = pts[:-1]
+    bm = bmesh.new()
+    vs = [bm.verts.new((p[0], p[1], p[2])) for p in pts]
+    pairs = list(zip(vs, vs[1:])) + ([(vs[-1], vs[0])] if closed else [])
+    for a, b in pairs:
+        bm.edges.new((a, b))
+    return _obj_from_bm(bm, "revolve_profile")
+
+
 def _bm_sweep(prof_geo, rail_pts):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
@@ -932,6 +958,10 @@ def realize(g, mat: G.Mat4 = None):
 
     if t == "Revolve":
         obj = realize(g.profile, mat)
+        if obj is None:                      # OPEN profile (Path/segment) → a lathed
+            obj = _open_profile_obj(g.profile, mat)   # SHELL (no filled cross-section)
+        if obj is None:
+            return None
         mod = obj.modifiers.new("screw", "SCREW")
         mod.angle = g.angle
         mod.axis = "Z"

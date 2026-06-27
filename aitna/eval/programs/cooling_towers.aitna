@@ -1,0 +1,191 @@
+-- Industrial cooling-tower cluster background prop.
+-- Two hyperboloid chimney towers, each with maintenance walkway rings, pipe
+-- bands, a base hazard-stripe collar (alternating yellow/black tile ring),
+-- and a red aircraft-warning beacon that BLINKS.
+--
+-- Animation: one `param blink` (ratio 0..1) drives a `slide` joint that
+-- physically extends the beacon lens out of its housing each cycle,
+-- achieving a true geometric blink (materials are baked; only geometry moves).
+
+-- ---------------------------------------------------------------------------
+-- File-level material lets (visible to all shapes in this file)
+-- ---------------------------------------------------------------------------
+
+let mat_concrete: Material     = material base_color:(0.68, 0.65, 0.61) metallic:0.0 roughness:0.86
+let mat_concrete_dark: Material = material base_color:(0.44, 0.42, 0.39) metallic:0.0 roughness:0.88
+let mat_steel: Material        = material base_color:(0.38, 0.40, 0.45) metallic:0.85 roughness:0.42
+let mat_pipe: Material         = material base_color:(0.30, 0.32, 0.35) metallic:0.80 roughness:0.50
+let mat_hazard_yellow: Material = material base_color:(0.95, 0.82, 0.04) metallic:0.0 roughness:0.70
+let mat_hazard_black: Material  = material base_color:(0.06, 0.06, 0.06) metallic:0.0 roughness:0.75
+let mat_beacon_body: Material   = material base_color:(0.16, 0.16, 0.16) metallic:0.75 roughness:0.30
+let mat_beacon_lens: Material   = material base_color:(0.92, 0.12, 0.05) emission:(1.0, 0.14, 0.05) emission_strength:9.0
+
+-- ---------------------------------------------------------------------------
+-- Beacon sub-shape — must be a `shape` (not a `fn`) to declare joints.
+-- The lens is a bright emissive sphere that slides vertically out of the
+-- housing dome on each blink cycle.  One coupled param `blink` drives it.
+-- ---------------------------------------------------------------------------
+
+beacon = shape {
+  param blink: ratio in 0..1 = 0.0
+
+  -- Mounting stalk
+  part stalk = cyl 0.055 0.22
+
+  -- Domed housing (sits atop the stalk)
+  part housing = sphere 0.15 |> move (0.0, 0.0, 0.22)
+
+  -- Emissive lens: starts inside the housing at z=0.22, slides upward to 0.44
+  -- during the ON stroke (extending visibly above the housing rim = "blink on")
+  part lens = sphere 0.10 |> move (0.0, 0.0, 0.22)
+
+  -- Slide axis: vertical through centre of stalk/housing
+  anchor blink_rail = axis (segment (0.0, 0.0, 0.0) (0.0, 0.0, 0.55))
+
+  -- Coupled slide: lens_pos = blink * 0.22 (blink=0 → lens inside housing, blink=1 → lens raised)
+  joint blink_slide = slide of lens to:blink_rail -> lens_pos = blink * 0.22
+
+  -- Drive the blink param: fast pingpong with a stepped ease (snap on, dwell, snap off)
+  animate blink pingpong period:1.4 ease:(stops([0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]))
+
+  finish stalk   with:mat_beacon_body
+  finish housing with:mat_beacon_body
+  finish lens    with:mat_beacon_lens
+}
+
+-- ---------------------------------------------------------------------------
+-- Single tower assembly
+-- ---------------------------------------------------------------------------
+
+single_tower = shape {
+  param tower_radius: distance in 0.9..1.5 = 1.2
+  param tower_height: distance in 5.0..9.0 = 7.5
+  param blink_input: ratio in 0..1 = 0.0
+
+  -- Hyperboloid shell: revolve an open catmull profile → Surface, then thicken.
+  -- Profile points: (radius, 0, z) tracing the outer wall in the XZ plane.
+  let base_r: distance  = tower_radius
+  let waist_r: distance = tower_radius * 0.60
+  let top_r: distance   = tower_radius * 0.75
+  let chimney_profile: Path = catmull [
+    (base_r,  0.0, 0.0),
+    (base_r * 0.82, 0.0, tower_height * 0.12),
+    (waist_r, 0.0, tower_height * 0.48),
+    (top_r,   0.0, tower_height * 0.88),
+    (top_r,   0.0, tower_height)
+  ]
+  -- Open profile revolve → Surface; thicken → Solid wall
+  part chimney = chimney_profile |> revolve tau |> thicken 0.07
+
+  -- Reinforced base collar (solid ring at ground level)
+  part base_ring = extrude (annulus (base_r * 0.50) (base_r + 0.18)) 0.32
+
+  -- Top lip (crown ring)
+  part crown_lip = extrude (annulus (top_r - 0.05) (top_r + 0.16)) 0.20
+                   |> move (0.0, 0.0, (tower_height - 0.12))
+
+  -- ---------------------------------------------------------------------------
+  -- Maintenance walkway rings at three heights
+  -- Deck = extruded annulus; handrail = thin cyl ring; posts = radial cyls
+  -- ---------------------------------------------------------------------------
+  let walkway_inner: distance = waist_r - 0.18
+  let walkway_outer: distance = waist_r + 0.28
+
+  let deck_a: Solid  = extrude (annulus walkway_inner walkway_outer) 0.055
+  let post_a: Solid  = cyl 0.028 0.85
+  let posts_a: Group = radial count:10 radius:(walkway_inner + 0.06) of { post_a }
+  let rail_a: Solid  = extrude (annulus (walkway_inner + 0.01) (walkway_inner + 0.05)) 0.04
+                       |> move (0.0, 0.0, 0.87)
+  part walkway_low = (deck_a ∪ weld posts_a ∪ rail_a) |> move (0.0, 0.0, (tower_height * 0.27))
+
+  let walk_mid_r: distance   = (waist_r + top_r) * 0.5
+  let walk_mid_in: distance  = walk_mid_r - 0.16
+  let walk_mid_out: distance = walk_mid_r + 0.26
+  let deck_b: Solid  = extrude (annulus walk_mid_in walk_mid_out) 0.055
+  let post_b: Solid  = cyl 0.025 0.82
+  let posts_b: Group = radial count:10 radius:(walk_mid_in + 0.05) of { post_b }
+  let rail_b: Solid  = extrude (annulus (walk_mid_in + 0.01) (walk_mid_in + 0.04)) 0.04
+                       |> move (0.0, 0.0, 0.84)
+  part walkway_mid = (deck_b ∪ weld posts_b ∪ rail_b) |> move (0.0, 0.0, (tower_height * 0.53))
+
+  let walk_top_in: distance  = top_r - 0.14
+  let walk_top_out: distance = top_r + 0.22
+  let deck_c: Solid  = extrude (annulus walk_top_in walk_top_out) 0.055
+  let post_c: Solid  = cyl 0.025 0.78
+  let posts_c: Group = radial count:10 radius:(walk_top_in + 0.05) of { post_c }
+  let rail_c: Solid  = extrude (annulus (walk_top_in + 0.01) (walk_top_in + 0.04)) 0.04
+                       |> move (0.0, 0.0, 0.80)
+  part walkway_high = (deck_c ∪ weld posts_c ∪ rail_c) |> move (0.0, 0.0, (tower_height * 0.78))
+
+  -- ---------------------------------------------------------------------------
+  -- Pipe bands at several heights
+  -- ---------------------------------------------------------------------------
+  part pipe_band_a = extrude (annulus (base_r + 0.01) (base_r + 0.09)) 0.11
+                     |> move (0.0, 0.0, (tower_height * 0.14))
+  part pipe_band_b = extrude (annulus (waist_r + 0.00) (waist_r + 0.09)) 0.11
+                     |> move (0.0, 0.0, (tower_height * 0.48))
+  part pipe_band_c = extrude (annulus (top_r + 0.00) (top_r + 0.09)) 0.11
+                     |> move (0.0, 0.0, (tower_height * 0.86))
+
+  -- ---------------------------------------------------------------------------
+  -- Hazard collar — alternating yellow/black sectors around the base.
+  -- Use a radial array of 16 annular-sector tiles; finish cycles [yellow, black].
+  -- Each tile is a sector profile minus an inner disc → ring wedge → extrude.
+  -- ---------------------------------------------------------------------------
+  let collar_outer: distance = base_r + 0.30
+  let collar_inner: distance = base_r - 0.06
+  let collar_tile_angle: angle = tau / 16.0
+  -- One tile: a pie-slice annular sector
+  let tile_sector: Surface = sector collar_outer 0.0 collar_tile_angle
+  let tile_hole: Surface   = disc collar_inner
+  let tile_profile: Surface = tile_sector ∖ tile_hole
+  let tile_solid: Solid     = tile_profile |> extrude 0.42
+  -- 16 tiles at radius:0 so radial just rotates them around the origin
+  part hazard_collar = radial count:16 radius:0.0 of { tile_solid }
+                       |> move (0.0, 0.0, 0.28)
+
+  -- ---------------------------------------------------------------------------
+  -- Beacon atop the tower (instanced sub-shape; blink coupled via blink_input)
+  -- ---------------------------------------------------------------------------
+  part beacon_top = beacon(blink: blink_input) |> move (0.0, 0.0, (tower_height + 0.18))
+
+  -- ---------------------------------------------------------------------------
+  -- Finish (materials)
+  -- ---------------------------------------------------------------------------
+  finish chimney      with:mat_concrete
+  finish base_ring    with:mat_concrete_dark
+  finish crown_lip    with:mat_concrete_dark
+
+  finish walkway_low  with:mat_steel
+  finish walkway_mid  with:mat_steel
+  finish walkway_high with:mat_steel
+
+  finish pipe_band_a  with:mat_pipe
+  finish pipe_band_b  with:mat_pipe
+  finish pipe_band_c  with:mat_pipe
+
+  -- Cycle 16 tiles: yellow, black, yellow, black, …
+  finish hazard_collar with:[mat_hazard_yellow, mat_hazard_black]
+}
+
+-- ---------------------------------------------------------------------------
+-- Top-level cluster: two towers side by side on a shared plinth.
+-- One `param blink` drives both beacons.
+-- ---------------------------------------------------------------------------
+
+cooling_towers = shape {
+  param blink: ratio in 0..1 = 0.0
+
+  -- Ground plinth
+  part plinth = cube (8.2, 3.8, 0.28) |> bevel 0.06
+
+  -- Tower A (left, taller)
+  part tower_a = single_tower(tower_radius:1.25, tower_height:8.0, blink_input:blink)
+                 |> move (-2.6, 0.0, 0.28)
+
+  -- Tower B (right, slightly shorter and narrower)
+  part tower_b = single_tower(tower_radius:1.05, tower_height:6.8, blink_input:blink)
+                 |> move (2.2, 0.3, 0.28)
+
+  finish plinth   with:mat_concrete_dark
+}

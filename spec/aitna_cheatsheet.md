@@ -259,6 +259,12 @@ shell (`∂ solid` — pick one face), a group of surfaces (map over `faces`), a
 field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 `W-LAYOUT` warning, not an error.
 
+To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must be a
+**Surface**: sweep an OPEN profile (`segment`/open `polyline`) → a ribbon you mount on
+(`u`=rail arc-len). A FILLED profile (`quad`/`disc`) sweeps to a **Solid** — `on` it is
+`E-SORT`; instead mount on one of its FACES (`planar on <swept> normal:(0,0,1)` for the
+top), or sweep an open profile to get the ribbon.
+
 Booleans over groups (a Group is a functor → map, never silently fold):
 ```
 bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each cut
@@ -350,6 +356,13 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         geometry arg (you can't drive a baked mesh dimension at runtime). Build DOF vs channel are
         near-disjoint by nature: a transform-only param is pointless to optimize, a geometry param
         can't be a channel.
+        NOT animatable: MATERIAL channels. Appearance (base_color/emission/emission_strength/…) is
+        baked ONCE at build from the param's REST value — a `param` inside a `material` does NOT
+        pulse. A blinking / pulsing / TRAVELLING-WAVE light must be GEOMETRIC: physically move a
+        bright emissive part with a joint — slide a lit lens in/out of a housing (a per-light
+        `slide` whose DOF is the brightness), or place lit elements with `radial`/`linear` and move
+        them. (Drive several lights as a wave by coupling each one's DOF off one param with a phase
+        offset, e.g. `-> b = f(wave, i)` in a `map`/instanced layout.)
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint
@@ -467,6 +480,10 @@ and a `finish` block reads as the paint list.
 let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
 let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
 let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
+-- A material is BAKED at build (channels do NOT animate — see `animate`; a blinking light is
+-- geometric). A channel that is an arithmetic expression must be PARENTHESISED:
+-- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
+-- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
 -- Textures: an image file (box-projected, no UV unwrap) OR a procedural pattern.
 let rust: Texture = texture image:"textures/rust.png"
 let grid: Texture = texture pattern:checker scale:8        -- checker/grid/noise/gradient/dots

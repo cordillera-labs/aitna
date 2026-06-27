@@ -1,0 +1,174 @@
+-- banked_racetrack.aitna
+-- A curved, banked section of futuristic racetrack as a background prop.
+-- The track sweeps along a smooth arc, is banked (outer edge raised, velodrome-style),
+-- carries an inner kerb with alternating red/white stripes, and a row of outer
+-- marker lights that pulse in a travelling wave driven by one `wave` param.
+--
+-- Coordinate convention: track sweeps in the XZ plane (Y is up). The arc curves
+-- from roughly +X toward +Z. Banking raises the outer edge in Y.
+
+-- ───────────────────────────── Materials (file-level, shared with sub-shapes) ──
+let mat_track: Material         = material base_color:(0.10, 0.10, 0.12) roughness:0.75 metallic:0.05
+let mat_kerb_body: Material     = material base_color:(0.82, 0.82, 0.84) roughness:0.65
+let mat_kerb_red: Material      = material base_color:(0.88, 0.07, 0.07) roughness:0.6
+let mat_kerb_white: Material    = material base_color:(0.94, 0.94, 0.94) roughness:0.6
+let mat_housing: Material       = material base_color:(0.28, 0.30, 0.34) metallic:0.75 roughness:0.35
+let mat_glow: Material          = material base_color:(0.3, 0.85, 1.0) emission:(0.3, 0.85, 1.0) emission_strength:9.0
+
+-- ─────────────────────────── Sub-shape: one marker light ─────────────────────
+-- A stubby post with a cap slot. A bright emissive lens slides up into view when
+-- driven; the slide distance is coupled to the `pulse` param (0 = retracted, 1 = extended).
+-- This makes the travelling wave GEOMETRIC (a material channel can't animate at runtime).
+marker_light = shape {
+  -- coupled DOF driver: the instancing site passes a phase-shifted value
+  param pulse: ratio in 0..1 = 0.0
+
+  -- post and cap housing
+  part post = cyl radius:0.045 height:0.14 |> bevel 0.006
+  part cap  = cyl radius:0.060 height:0.04 |> move (0, 0, 0.14)
+
+  -- emissive lens: a small thickened disc that lives inside the cap slot
+  part lens = disc 0.036 |> thicken 0.016
+
+  -- the rail along which the lens slides: from flush-with-cap-top downward into housing
+  let slot_travel: length = 0.04
+  anchor slot_axis = axis (segment (0, 0, 0.148) (0, 0, (0.148 + slot_travel)))
+
+  -- couple the slide DOF to the pulse param so the instancing site can drive it
+  joint lens_extend = slide of lens to:slot_axis -> travel = pulse
+
+  finish post with:mat_housing
+  finish cap  with:mat_housing
+  finish lens with:mat_glow
+}
+
+-- ─────────────────────────── Main shape ──────────────────────────────────────
+banked_racetrack = shape {
+
+  -- ── Params ────────────────────────────────────────────────────────────────
+  param track_width: distance in 2.0..6.0 = 4.0      -- inner→outer edge width (m)
+  param bank_height: distance in 0.2..1.8 = 0.9       -- how much the outer edge rises (m)
+  param marker_count: count in <8,10,12,16> = 12       -- outer marker lights
+  param wave: angle in 0..tau = 0                      -- travelling-wave driver
+
+  -- ── Derived values ────────────────────────────────────────────────────────
+  let kerb_width: distance  = 0.22    -- inner kerb strip width
+  let kerb_height: distance = 0.09    -- kerb block height above track surface
+  let arc_centreline_r: distance = 9.0   -- curve radius of the track centreline
+
+  -- ── Track centreline path (~120° arc in XZ plane) ────────────────────────
+  -- catmull through five points on a circle of radius arc_centreline_r.
+  -- Arc spans from angle -pi/3 to +pi/3 (120 degrees total).
+  let a0: angle = 0.0 - (tau / 6.0)   -- -60 deg
+  let a1: angle = 0.0 - (tau / 12.0)  -- -30 deg
+  let a2: angle = 0.0                  --   0 deg
+  let a3: angle = 0.0 + (tau / 12.0)  -- +30 deg
+  let a4: angle = 0.0 + (tau / 6.0)   -- +60 deg
+
+  let centre_rail: Path = catmull [
+    (arc_centreline_r * cos(a0), 0.0, arc_centreline_r * sin(a0)),
+    (arc_centreline_r * cos(a1), 0.0, arc_centreline_r * sin(a1)),
+    (arc_centreline_r * cos(a2), 0.0, arc_centreline_r * sin(a2)),
+    (arc_centreline_r * cos(a3), 0.0, arc_centreline_r * sin(a3)),
+    (arc_centreline_r * cos(a4), 0.0, arc_centreline_r * sin(a4))
+  ]
+
+  -- ── Track surface (banked) ────────────────────────────────────────────────
+  -- Cross-section profile: a quadrilateral with inner edge flat (Y=0) and outer
+  -- edge raised by bank_height. We use a polygon in the local profile plane.
+  -- Profile X axis = track width direction; Y axis = up in the profile frame.
+  -- Inner edge at x = -track_width/2, outer edge at x = +track_width/2.
+  let half_width: distance = track_width * 0.5
+  let track_profile: Surface = polygon [
+    ((-half_width), 0.0,         0.0),
+    (( half_width), bank_height, 0.0),
+    (( half_width), bank_height, 0.02),
+    ((-half_width), 0.0,         0.02)
+  ]
+
+  part track_surface = sweep track_profile along centre_rail
+
+  -- ── Inner kerb ────────────────────────────────────────────────────────────
+  -- Runs along the inner edge of the track (inner rail at offset -half_width from centre).
+  -- The inner rail follows the same arc but shifted inward.
+  let inner_r: distance = arc_centreline_r - half_width - (kerb_width * 0.5)
+
+  let inner_rail: Path = catmull [
+    (inner_r * cos(a0), 0.0, inner_r * sin(a0)),
+    (inner_r * cos(a1), 0.0, inner_r * sin(a1)),
+    (inner_r * cos(a2), 0.0, inner_r * sin(a2)),
+    (inner_r * cos(a3), 0.0, inner_r * sin(a3)),
+    (inner_r * cos(a4), 0.0, inner_r * sin(a4))
+  ]
+
+  -- Kerb cross-section: a simple rectangle (kerb_width × kerb_height)
+  let kerb_cross: Surface = quad kerb_width kerb_height
+
+  part kerb_body_solid = sweep kerb_cross along inner_rail
+
+  -- Alternating red/white stripes: a linear array of thin stripe slabs
+  -- mounted on the kerb ribbon's top face (the swept top surface, which is a ribbon).
+  -- We sweep an open segment profile along the inner rail to get a mountable ribbon,
+  -- then lay a linear array of stripe slabs on it.
+  let stripe_ribbon: Surface = sweep (segment ((-kerb_width * 0.5), 0.0, 0.0) ((kerb_width * 0.5), 0.0, 0.0)) along inner_rail
+  let stripe_count: count = 20
+  let stripe_slab_proto: Solid = quad kerb_width 0.003 |> thicken 0.003
+  part kerb_stripes = linear count:stripe_count offset:(0, 0, 0) on stripe_ribbon of { stripe_slab_proto }
+
+  -- ── Outer marker lights ────────────────────────────────────────────────────
+  -- A row of marker_light sub-shapes along the outer edge of the track.
+  -- The outer edge arc is at radius (arc_centreline_r + half_width), raised by bank_height.
+  -- We place marker lights by distributing frames evenly along the outer arc.
+  -- Using `place … with { i: index -> … }` so each copy gets a phase-shifted pulse value:
+  --   pulse_i = (sin(wave - i * (tau / marker_count)) * 0.5 + 0.5)
+  -- This maps the sine wave to [0..1], shifted per copy → travelling wave.
+
+  let outer_r: distance = arc_centreline_r + half_width
+
+  -- Build the outer arc as a catmull path for frame distribution
+  let outer_arc: Path = catmull [
+    (outer_r * cos(a0), bank_height, outer_r * sin(a0)),
+    (outer_r * cos(a1), bank_height, outer_r * sin(a1)),
+    (outer_r * cos(a2), bank_height, outer_r * sin(a2)),
+    (outer_r * cos(a3), bank_height, outer_r * sin(a3)),
+    (outer_r * cos(a4), bank_height, outer_r * sin(a4))
+  ]
+
+  -- Distribute marker lights along the outer arc using equally-spaced arc fractions
+  -- via the `travel` joint idiom applied to placement. Since we need per-instance
+  -- phase offsets, use `place … with { i: index -> … }` over a ring at origin
+  -- (radius:0 = all at origin, rotated by 2pi*k/n) — but that gives a rotational ring,
+  -- not a linear arc distribution.
+  --
+  -- Instead: use `linear count:N offset:(step,0,0) on outer_arc of { marker_light(…) }`
+  -- but `on` + per-instance coupling needs the `with` form. Per the cheatsheet, `linear … on S`
+  -- distributes along the surface chart u-axis (arc-length direction on a ribbon).
+  -- We need per-element parametric access → use the `place` with a constructed FrameSet.
+  -- Since a `ring` gives rotational framing (not along an arc), and `linear` with `on` mounts
+  -- on a surface (not a path), the cleanest approach is to emit each marker as a separate part,
+  -- placed by evaluating the outer_arc at evenly-spaced arc fractions.
+  --
+  -- Authoring note: the cheatsheet doesn't expose a "place N copies along a Path at even
+  -- fractions with per-copy index" combinator directly. The `travel` joint moves ONE part
+  -- along a path. For N independently-phased copies on a path we use a `map`-like idiom:
+  -- place (ring count:marker_count radius:0) puts all copies at origin, rotated but not
+  -- distributed along the arc. We instead use linear on the ribbon surface derived from the
+  -- outer arc, which gives u-distributed frames, then apply per-element `with` for phase.
+  --
+  -- Outer arc as a ribbon (open segment swept along outer arc):
+  let outer_ribbon: Surface = sweep (segment (0.0, 0.0, 0.0) (0.0, 0.02, 0.0)) along outer_arc
+
+  part lights = linear count:marker_count gap:(1.2, 0) on outer_ribbon with { i: index ->
+    marker_light(pulse: (sin(wave - (i * (tau / marker_count))) * 0.5 + 0.5))
+  }
+
+  -- ── Finishes ──────────────────────────────────────────────────────────────
+  finish track_surface    with:mat_track
+  finish kerb_body_solid  with:mat_kerb_body
+  finish kerb_stripes     with:[mat_kerb_red, mat_kerb_white]
+  -- marker light sub-shape finishes propagate from marker_light's own finish statements
+
+  -- ── Animation ─────────────────────────────────────────────────────────────
+  -- Animate the wave driver so the light pulse travels continuously down the row
+  animate wave loop period:1.8 ease:linear
+}
