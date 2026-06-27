@@ -31,6 +31,30 @@ def codes_for(src, mode, anim_target=None):
     return {a["code"] for a in advs}
 
 
+def _world_verts(objs):
+    """All realized vertices in world space (flattens the meshed mount)."""
+    pts = []
+    for ob in objs:
+        if getattr(ob, "data", None) is None or not hasattr(ob.data, "vertices"):
+            continue
+        mw = ob.matrix_world
+        pts.extend(tuple(mw @ v.co) for v in ob.data.vertices)
+    return pts
+
+
+def check_mount(name, src, assertion):
+    """Build a surface-mount program, realize it to a MESH, and assert a geometric
+    fact about the world-space vertices (the backend really produced the seating)."""
+    try:
+        Rnd.clear_scene()
+        nodes = parse(src)
+        objs, _ = Rnd.build(nodes, {})
+        ok, detail = assertion(_world_verts(objs))
+        (PASS if ok else FAIL).append(name if ok else f"{name}: {detail}")
+    except Exception as exc:
+        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -1258,6 +1282,29 @@ def main():
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
     check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
           absent=["B-ZFIGHT"])
+
+    # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
+    import math as _m
+    # grid on a cylinder wall — every mounted bead's vertices hug radius ≈ 1.0
+    check_mount("mount: grid seats on the cylinder wall", """t = shape {
+      let body = cyl 1.0 2.0
+      part wall = body
+      part beads = grid rows:3 cols:6 spread:(0.16,0.2)
+        on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
+    }""", lambda vs: (
+        # the bead vertices (radius within ~0.05 of the wall) exist and straddle the wall
+        (any(0.95 < _m.hypot(p[0], p[1]) < 1.06 for p in vs)
+         and max(_m.hypot(p[0], p[1]) for p in vs) < 1.06),
+        f"max radius={max(_m.hypot(p[0], p[1]) for p in vs):.3f}"))
+
+    # ring of bolts on a flat cap — bolt vertices ring the cap at z≈+h/2, radius≈0.6
+    check_mount("mount: radial bolts ring the cap", """t = shape {
+      let body = cyl 1.0 0.4
+      part bolts = radial count:8 radius:0.6
+        on (planar on body normal:(0,0,1)) of { cyl 0.06 0.12 }
+    }""", lambda vs: (
+        all(p[2] > 0.1 for p in vs if _m.hypot(p[0], p[1]) > 0.4),
+        "some bolt vertices sit below the cap"))
 
     for f in FAIL:
         print("  FAIL", f)

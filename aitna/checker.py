@@ -321,6 +321,39 @@ class Checker:
             return
         self.diags.append(Diagnostic(code, msg, ln, cl))
 
+    # -- surface mounting (§3.8): `C … on S` lays C's frames in S's chart --------
+    def _check_mount(self, e: A.Call):
+        """Validate a `grid/linear/ring/radial … on S` host.  The full charted /
+        metric checks are build-time (chart.py measures the geometry); here we catch
+        the statically-decidable cases for a fast author loop."""
+        host = e.clause_expr.get("on")
+        if host is None:
+            return
+        ht = self.infer(host)
+        if ht.sort not in (SURFACE, "Any", EMPTY):
+            self.err("E-SORT", "`… on S` mounts on a Surface (a face/ribbon/shell); "
+                     f"got {ht.sort}. A group of surfaces? map the mount over `faces` "
+                     "(§3.8)", e)
+            return
+        if ht.has(CLOSED):
+            self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — select "
+                     "one face to mount on (§3.8)", e)
+        # polar combinators space by radius+count, not gap/spread
+        if e.head in ("ring", "radial"):
+            for kw in ("gap", "spread"):
+                if kw in e.named:
+                    self.err("E-ARG", f"`{e.head}` spaces by `radius`+`count`, not "
+                             f"`{kw}` (§3.8)", e)
+        # statically-decidable charted/metric cases keyed off the host's head word
+        hd = host.head if isinstance(host, A.Call) else None
+        if hd in ("annulus", "sector"):
+            self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
+                     "the void; mount a world-space `ring`, or a hole-free sub-range "
+                     "`S @ (a..b, c..d)` (§3.8)", e)
+        if hd in ("conical", "spherical") and "gap" in e.named:
+            self.err("E-CAP", f"metric `gap` needs a metric-rectangular surface — a "
+                     f"{hd} face is normalized-only; use `spread` (§3.8)", e)
+
     # -- scope --
     def push(self): self.scopes.append({})
     def pop(self): self.scopes.pop()
@@ -2977,6 +3010,7 @@ class Checker:
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             self._infer_named(e)
+            self._check_mount(e)
             elem = self._block_elem(e)
             # `map` is the per-instance (non-uniform) tier — if its closure ignores
             # the index, the copies are identical and a Uniform combinator is better.
@@ -2994,6 +3028,7 @@ class Checker:
         if h == "ring":
             for p in e.pos: self.infer(p)
             self._infer_named(e)
+            self._check_mount(e)
             return T(FRAMESET)
         if h == "place":
             for p in e.pos: self.infer(p)

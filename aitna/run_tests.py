@@ -337,6 +337,52 @@ ribbon = shape {
 }
 """
 
+POS["mount_grid_on_disc"] = """
+panel = shape {
+  -- a Cartesian grid mounted on a flat face; spread = normalized pitch
+  part pads = grid rows:2 cols:3 spread:(0.4,0.4) on (disc 1.0) of { sphere 0.05 }
+}
+"""
+
+POS["mount_metric_gap_on_cylinder"] = """
+tank = shape {
+  let body = cyl 1.0 2.0
+  -- metric `gap` is legal on a cylinder wall (metric-rectangular)
+  part rivets = grid rows:3 cols:4 gap:(0.3,0.3)
+    on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
+}
+"""
+
+POS["mount_radial_on_cap_and_subrange"] = """
+hub = shape {
+  let body = cyl 1.0 0.4
+  part bolts = radial count:6 radius:0.6
+    on (planar on body normal:(0,0,1)) of { cyl 0.05 0.1 }
+  -- a hole-free sub-range is a charted region-mount
+  part strip = grid rows:1 cols:3 spread:(0.4,0.4)
+    on ((disc 1.0) @ (0.1..0.9, 0.4..0.6)) of { sphere 0.04 }
+}
+"""
+
+POS["mount_ribbon_and_side"] = """
+console = shape {
+  let rail: Path = catmull [(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)]
+  part lights = linear count:5
+    on (sweep (segment (-0.1,0,0) (0.1,0,0)) along rail) of { sphere 0.04 }
+  let face = quad 1.0 0.6 |> double_sided front:a back:c
+  part btns = grid rows:2 cols:3 spread:(0.25,0.25) on face.front of { sphere 0.03 }
+}
+"""
+
+POS["mount_spread_on_cone"] = """
+nose = shape {
+  let body = cone 0.6 0.2 1.0
+  -- a cone is normalized-only: spread works, gap would be E-CAP
+  part studs = grid rows:3 cols:6 spread:(0.16,0.25)
+    on (conical on body axis:(0,0,1)) of { sphere 0.04 }
+}
+"""
+
 POS["loft_open_surface"] = """
 membrane = shape {
   let topRail: Path = catmull [(0,0,1), (1,0,1.2), (2,0,1)]
@@ -566,6 +612,31 @@ asset = shape {
   part h = cube 1
   let notmat: Solid = cube 0.5
   finish h with:notmat
+}
+""")
+
+NEG["E-SORT mount on a solid"] = ("E-SORT", """
+asset = shape {
+  part p = grid rows:2 cols:2 spread:(0.2,0.2) on (box (0,0,0) (1,1,1)) of { sphere 0.05 }
+}
+""")
+
+NEG["E-CAP mount on a holed annulus"] = ("E-CAP", """
+asset = shape {
+  part p = radial count:6 radius:0.4 on (annulus 0.3 0.5) of { sphere 0.05 }
+}
+""")
+
+NEG["E-CAP metric gap on a cone"] = ("E-CAP", """
+asset = shape {
+  let body = cone 0.6 0.2 1.0
+  part p = grid rows:3 cols:6 gap:(0.1,0.1) on (conical on body axis:(0,0,1)) of { sphere 0.04 }
+}
+""")
+
+NEG["E-ARG gap on a polar ring"] = ("E-ARG", """
+asset = shape {
+  part p = radial count:6 radius:0.4 gap:0.1 on (disc 1.0) of { sphere 0.05 }
 }
 """)
 
@@ -1517,6 +1588,77 @@ def main():
         else:
             nfail += 1
             fails.append((f"HINT {label} (msg must mention '{needle}')", r.report()))
+    # --- surface-mounting backend geometry (§3.8): assert the Geo IR frames the
+    # evaluator lays in the chart (the pure-Python backend that the mesh realizer
+    # then meshes — so this IS the backend-geometry check, no Blender needed).
+    import math as _m
+    from .parser import parse as _parse
+    from .bpy import evaluator as _E
+    from .bpy import geo as _G
+
+    def _leaves(src):
+        nodes = _parse(src)
+        sd = next(n for n in nodes if hasattr(n, "body"))
+        parts = _E.eval_shape(sd, {}, program=nodes, strict=True)
+        pts = []
+
+        def walk(g):
+            if isinstance(g, _G.Group):
+                for it in g.items:
+                    walk(it)
+            elif isinstance(g, _G.Xf):
+                pts.append(g.mat.xform_point((0.0, 0.0, 0.0)))
+        for _, g in parts:
+            walk(g)
+        return pts
+
+    def geo_want(label, cond, detail=""):
+        nonlocal npass, nfail
+        if cond:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append((f"MOUNT {label}", detail))
+
+    # grid on a disc: 6 centred, symmetric copies (spread 0.4 over E=2 ⇒ pitch 0.8)
+    g_disc = _leaves("""d = shape {
+      part p = grid rows:2 cols:3 spread:(0.4,0.4) on (disc 1.0) of { sphere 0.05 } }""")
+    geo_want("grid-on-disc count", len(g_disc) == 6, str(g_disc))
+    geo_want("grid-on-disc centred",
+             abs(sum(p[0] for p in g_disc)) < 1e-9 and abs(sum(p[1] for p in g_disc)) < 1e-9,
+             str(g_disc))
+    geo_want("grid-on-disc on z=0 plane", all(abs(p[2]) < 1e-9 for p in g_disc), str(g_disc))
+
+    # grid on a cylinder WALL: every copy sits at radius ≈ r on the wall
+    g_cyl = _leaves("""d = shape {
+      let t = cyl 1.0 2.0
+      part p = grid rows:3 cols:4 spread:(0.2,0.2)
+        on (cylindrical on t axis:(0,0,1)) of { sphere 0.05 } }""")
+    geo_want("grid-on-cyl count", len(g_cyl) == 12, str(len(g_cyl)))
+    geo_want("grid-on-cyl seated on wall",
+             all(abs(_m.hypot(p[0], p[1]) - 1.0) < 1e-6 for p in g_cyl), str(g_cyl[:3]))
+    geo_want("grid-on-cyl height band",
+             all(-0.4 - 1e-6 <= p[2] <= 0.4 + 1e-6 for p in g_cyl), str(sorted(p[2] for p in g_cyl)))
+
+    # ribbon (sweep) — copies ride the rail (z rises toward the mid control point)
+    g_rib = _leaves("""d = shape {
+      let rail: Path = catmull [(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)]
+      part p = linear count:5
+        on (sweep (segment (-0.1,0,0) (0.1,0,0)) along rail) of { sphere 0.04 } }""")
+    geo_want("ribbon count", len(g_rib) == 5, str(len(g_rib)))
+    geo_want("ribbon rides rail (mid highest)",
+             max(range(len(g_rib)), key=lambda i: g_rib[i][2]) == 2, str([round(p[2], 3) for p in g_rib]))
+
+    # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
+    try:
+        _leaves("""d = shape {
+          let c = cone 0.6 0.2 1.0
+          part p = grid rows:2 cols:4 gap:(0.1,0.1)
+            on (conical on c axis:(0,0,1)) of { sphere 0.04 } }""")
+        geo_want("cone metric gap rejects at build", False, "no error raised")
+    except Exception as ex:
+        geo_want("cone metric gap rejects at build", "E-CAP" in str(ex), str(ex))
+
     for name, src in POS.items():
         r = check_text(src, name)
         if r.valid:

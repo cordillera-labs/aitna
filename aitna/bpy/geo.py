@@ -211,6 +211,31 @@ class Section:                       # the planar cross-section where a plane cu
     normal: Vec = (0.0, 0.0, 1.0)
 
 
+# --- surface placement values (opsem §3.8): a Surface used as a 2-param mount  --
+# domain.  These are NOT realized as geometry on their own — they are consumed by
+# `surf @ (u,v)` and `C … on S` to lay frames via the surface's chart (chart.py).
+@dataclass
+class SurfaceSel:                    # `planar|cylindrical|conical|spherical on solid`
+    kind: str                        # planar / cylindrical / conical / spherical
+    host: "GeoNode" = None           # the solid whose face this selects (for measuring)
+    params: dict = field(default_factory=dict)   # normal / axis
+
+
+@dataclass
+class SubSurf:                       # `S @ (a..b, c..d)` — a restricted+rescaled patch
+    base: "GeoNode" = None
+    u0: float = 0.0
+    u1: float = 1.0
+    v0: float = 0.0
+    v1: float = 1.0
+
+
+@dataclass
+class SideRef:                       # `S.front` / `S.back` — a named side of a surface
+    base: "GeoNode" = None
+    side: str = "front"
+
+
 # A frame pose: position + a Mat4 orientation (for place/ring/radial).
 @dataclass
 class Frame:

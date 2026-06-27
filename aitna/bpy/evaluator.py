@@ -19,6 +19,7 @@ from .. import easing as _easing
 from .. import instancing as _instancing
 from .. import vocab as _vocab
 from . import geo as G
+from . import chart as _chart
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -194,6 +195,10 @@ class Env:
                 return ("axis", o, right)
             if n.name in ("origin", "pos"):
                 return o
+        # `surf.front` / `surf.back` as a MOUNTABLE side (§3.8) — a charted side of
+        # a surface value (the .back chart flips a tangent so n̂ stays outward).
+        if n.name in ("front", "back") and self._is_surface_value(base):
+            return G.SideRef(base, n.name)
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
     def _ev_VecLit(self, n: A.VecLit):
@@ -270,10 +275,16 @@ class Env:
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
             return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
+        base = self.eval(n.base)
+        # `surf @ (u,v)` → a seated Frame via the chart; `surf @ (a..b,c..d)` → a
+        # restricted+rescaled sub-surface (§3.8).
+        if self._is_surface_value(base):
+            sa = self._surface_at(base, n.coord)
+            if sa is not None:
+                return sa
         # `path @ t` / `tube @ t` — a scalar fraction along a spine → an oriented
         # Frame (point + tangent). `@ 0.5` is the midpoint.
         if not isinstance(n.coord, A.Range):
-            base = self.eval(n.base)
             pts = self._geo_path_pts(base)
             if pts:
                 tv = self.eval(n.coord)
@@ -283,7 +294,42 @@ class Env:
                         return self._make_frame(s[0], s[1])
             return base
         # `@ lo..hi` (sub-range / sub-path) — pass the base through.
-        return self.eval(n.base)
+        return base
+
+    # --- surface placement domain (§3.8) -------------------------------------
+    _SURFACE_PRIMS = {"disc", "quad", "ngon", "polygon", "annulus", "sector"}
+
+    def _is_surface_value(self, v) -> bool:
+        if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
+            return True
+        if isinstance(v, G.Prim):
+            return v.kind in self._SURFACE_PRIMS
+        if isinstance(v, G.Revolve):
+            return True
+        if isinstance(v, G.Xf):
+            return self._is_surface_value(v.child)
+        return False
+
+    def _surface_at(self, surf, coord):
+        """`surf @ (u,v)` → Frame; `surf @ (a..b,c..d)` → SubSurf.  None if `coord`
+        is not a 2-tuple (let the caller fall through)."""
+        items = coord.items if isinstance(coord, A.VecLit) else None
+        if not items or len(items) != 2:
+            return None
+        ranges = [isinstance(it, A.Range) for it in items]
+        if all(ranges):
+            (u0, u1) = self.eval(items[0])
+            (v0, v1) = self.eval(items[1])
+            return G.SubSurf(surf, float(u0), float(u1), float(v0), float(v1))
+        if not any(ranges):
+            u = float(self.eval(items[0]))
+            v = float(self.eval(items[1]))
+            ch = _chart.surface_chart(self, surf)
+            if not ch.charted:
+                raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
+            o, nrm, tu, tv = ch.sample(u, v)
+            return ("frame", o, nrm, tv, tu)     # _make_frame order: (origin,n,up,right)
+        raise EvalError("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`")
 
     def _ev_Closure(self, n: A.Closure):
         return n  # closures are evaluated where they are consumed (of/with)
@@ -536,6 +582,33 @@ class Env:
     def _call_plane(self, n: A.Call):
         s = float(self.eval(n.pos[0])) if n.pos else 1.0
         return G.Prim("quad", {"w": s, "h": s})
+
+    # --- surface selectors (faces of a solid) as MOUNTABLE values (§3.8) -------
+    # `planar/cylindrical/conical/spherical on solid` evaluate to a SurfaceSel that
+    # carries the host (for chart measuring). They are also recognised syntactically
+    # as finish targets (_finish_target) — that path is independent of this one.
+    def _surface_sel(self, n: A.Call, kind: str):
+        host = n.clause_expr.get("on")
+        if host is None:
+            raise EvalError(f"{kind} needs an `on <solid>` host")
+        params = {}
+        if "normal" in n.named:
+            params["normal"] = self._v3(self.eval(n.named["normal"]))
+        if "axis" in n.named:
+            params["axis"] = self._v3(self.eval(n.named["axis"]))
+        return G.SurfaceSel(kind, self.eval(host), params)
+
+    def _call_planar(self, n: A.Call):
+        return self._surface_sel(n, "planar")
+
+    def _call_cylindrical(self, n: A.Call):
+        return self._surface_sel(n, "cylindrical")
+
+    def _call_conical(self, n: A.Call):
+        return self._surface_sel(n, "conical")
+
+    def _call_spherical(self, n: A.Call):
+        return self._surface_sel(n, "spherical")
 
     def _call_point(self, n: A.Call):
         return self._v3(self.eval(n.pos[0]))
@@ -1301,6 +1374,9 @@ class Env:
         for ring/radial/linear/grid/map/place, shared by the _call_* stampers and
         the instance-expansion pass (expand.py)."""
         h = n.head
+        if h in ("grid", "linear", "ring", "radial") and \
+                n.clause_expr.get("on") is not None:
+            return self._chart_frames(n)
         if h == "place":
             fs = self.eval(n.pos[0])
             if not isinstance(fs, G.FrameSet):
@@ -1329,6 +1405,96 @@ class Env:
             gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
             return self._frames_grid(rows, cols, gap)
         raise EvalError(f"'{h}' is not a frame combinator")
+
+    # ---- surface mounting (§3.8): lay a combinator's frames in S's chart -------
+    def _chart_frames(self, n: A.Call) -> G.FrameSet:
+        surf = self.eval(n.clause_expr["on"])
+        ch = _chart.surface_chart(self, surf)
+        if not ch.charted:
+            raise EvalError(f"E-CAP: cannot mount on this surface — {ch.reason}")
+        frames = []
+        for (u, v, th) in self._chart_layout(n, ch):
+            o, nrm, tu, tv = ch.sample(u, v)
+            if th:
+                c, s = math.cos(th), math.sin(th)
+                tu, tv = (
+                    (tu[0] * c + tv[0] * s, tu[1] * c + tv[1] * s, tu[2] * c + tv[2] * s),
+                    (-tu[0] * s + tv[0] * c, -tu[1] * s + tv[1] * c, -tu[2] * s + tv[2] * c))
+            rot = G.Mat4([tu[0], tv[0], nrm[0], 0.0,
+                          tu[1], tv[1], nrm[1], 0.0,
+                          tu[2], tv[2], nrm[2], 0.0,
+                          0.0, 0.0, 0.0, 1.0])
+            frames.append(G.Frame(o, rot))
+        return G.FrameSet(frames)
+
+    @staticmethod
+    def _split2(g):
+        if isinstance(g, (int, float)):
+            return g, g
+        if isinstance(g, tuple) and len(g) >= 2:
+            return g[0], g[1]
+        return None, None
+
+    @staticmethod
+    def _axis_positions(spec, count, E, metric, anchor):
+        """Normalized chart coordinates of `count` frames on one axis (§3.8)."""
+        if count <= 1:
+            return [anchor]
+        if spec is None:                         # bare ⇒ spread 0..1 fill
+            return [j / (count - 1) for j in range(count)]
+        if isinstance(spec, tuple):              # range (lo..hi) ⇒ absolute fill
+            lo, hi = spec
+            return [lo + (hi - lo) * j / (count - 1) for j in range(count)]
+        sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
+        return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
+
+    def _chart_layout(self, n: A.Call, ch):
+        """List of (u, v, θ) chart coordinates for the mounted combinator."""
+        h = n.head
+        at = self._v3(self.named(n, "at", (0.5, 0.5, 0.0)))
+        au, av = at[0], at[1]
+        if h in ("ring", "radial"):
+            count = self._count(n)
+            radius = float(self.named(n, "radius", self._parg(n, 1, "radius", 0.0)))
+            if 2 * radius > min(ch.E_u, ch.E_v) + 1e-9:
+                EVAL_SKIPS.append(("", n.head,
+                                   "W-LAYOUT: ring radius exceeds the chart"))
+            out = []
+            for k in range(count):
+                phi = TAU * k / max(1, count)
+                u = au + (radius * math.cos(phi)) / (ch.E_u or 1.0)
+                v = av + (radius * math.sin(phi)) / (ch.E_v or 1.0)
+                out.append((u, v, phi if h == "ring" else 0.0))
+            return out
+        # Cartesian: grid / linear
+        metric = "gap" in n.named or (h == "linear" and "offset" in n.named)
+        if metric and not ch.metric:
+            raise EvalError("E-CAP: metric `gap` needs a metric-rectangular surface "
+                            f"— {ch.metric_reason or 'use `spread`'}")
+        if h == "linear":
+            count = self._count(n)
+            ospec = None
+            if "offset" in n.named:
+                o = self.eval(n.named["offset"])
+                ospec = self._split2(o)[0] if isinstance(o, tuple) else o
+            us = self._axis_positions(ospec, count, ch.E_u, True, au)
+            return [(u, av, 0.0) for u in us]
+        # grid
+        rows = int(round(self._parg(n, 0, "rows", 1)))
+        cols = int(round(self._parg(n, 1, "cols", 1)))
+        spec = None
+        if "gap" in n.named:
+            spec = self.eval(n.named["gap"])
+        elif "spread" in n.named:
+            spec = self.eval(n.named["spread"])
+        su, sv = self._split2(spec)
+        ucs = self._axis_positions(su, cols, ch.E_u, metric, au)
+        vrs = self._axis_positions(sv, rows, ch.E_v, metric, av)
+        out = []
+        for v in vrs:
+            for u in ucs:
+                out.append((u, v, 0.0))
+        return out
 
     def _call_linear(self, n: A.Call):
         return self._stamp(self._frames_for(n), self._closure_arg(n))

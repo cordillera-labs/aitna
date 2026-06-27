@@ -1,0 +1,496 @@
+"""Surface charts for placement (opsem §3.8).
+
+A `Surface` value is a 2-parameter placement domain.  `surface_chart(ev, geo)`
+returns a `Chart` for it: a map χ_S : [0,1]² → Frame (origin + outward normal +
+in-surface tangent basis), the extent `(E_u, E_v)`, and the two build-time
+properties that decide the spacing regime — `metric` (the developed pattern is a
+constant-extent rectangle ⇒ `gap:` legal) and `simply` (no hole under the chart).
+`charted` is the derived structural predicate: a single bounded patch whose (u,v)
+is fixed by the construction (flat winding / local axis, or the ruled (p₁,p₂)).
+
+The chart is computed in pure Python off the Geo IR — the same "build-time"
+phase that measures coplanarity — so a non-metric `gap:` or an uncharted host is
+caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
+
+`χ_S` is reused by `surf @ (u,v)` (a single seated Frame) and by `C … on S`
+(a whole FrameSet laid in chart coords then pushed through χ_S).
+"""
+import math
+from . import geo as G
+
+TAU = 2 * math.pi
+
+
+# ---- tiny vec3 helpers (chart math is world-space float tuples) -------------
+def _add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+def _sub(a, b): return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+def _mul(a, s): return (a[0] * s, a[1] * s, a[2] * s)
+def _dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+def _len(a): return math.sqrt(_dot(a, a))
+def _norm(a):
+    l = _len(a) or 1.0
+    return (a[0] / l, a[1] / l, a[2] / l)
+
+
+def _xform_dir(mat, d):
+    """A direction through a Mat4 (drop translation): xf(d) − xf(0)."""
+    o = mat.xform_point((0.0, 0.0, 0.0))
+    return _sub(mat.xform_point(d), o)
+
+
+class Chart:
+    """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
+    def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
+                 metric=True, metric_reason="", simply=True, contains=None):
+        self._sample = sample
+        self.E_u = E_u
+        self.E_v = E_v
+        self.charted = charted
+        self.reason = reason            # why ¬charted (for the E-CAP hint)
+        self.metric = metric
+        self.metric_reason = metric_reason
+        self.simply = simply
+        self._contains = contains
+
+    def sample(self, u, v):
+        return self._sample(u, v)
+
+    def contains(self, u, v):
+        if self._contains is not None:
+            return self._contains(u, v)
+        return -1e-9 <= u <= 1 + 1e-9 and -1e-9 <= v <= 1 + 1e-9
+
+    def transformed(self, mat):
+        """Push the whole chart through a Mat4 (an `Xf` wrapper on the surface)."""
+        s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0   # ~uniform scale factor
+        inner = self._sample
+
+        def smp(u, v):
+            o, n, tu, tv = inner(u, v)
+            return (mat.xform_point(o),
+                    _norm(_xform_dir(mat, n)),
+                    _norm(_xform_dir(mat, tu)),
+                    _norm(_xform_dir(mat, tv)))
+        return Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
+                     reason=self.reason, metric=self.metric,
+                     metric_reason=self.metric_reason, simply=self.simply,
+                     contains=self._contains)
+
+
+def _uncharted(reason):
+    return Chart(lambda u, v: ((0, 0, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0)),
+                 0.0, 0.0, charted=False, reason=reason)
+
+
+# --------------------------------------------------------------------------- #
+#  Sub-range and side-handle wrappers (geo.py value markers)                  #
+# --------------------------------------------------------------------------- #
+def _peel_xf(geo):
+    """Strip Xf wrappers, accumulating the transform (outer→inner)."""
+    mat = G.Mat4()
+    while isinstance(geo, G.Xf):
+        mat = mat @ geo.mat
+        geo = geo.child
+    return geo, mat
+
+
+# --------------------------------------------------------------------------- #
+#  Per-kind charts                                                            #
+# --------------------------------------------------------------------------- #
+def _flat_chart(ev, prim):
+    """A flat primitive: bbox-tangent chart in its local XY plane.  u = the first
+    winding edge (polygon) else local +X; v = n̂ × t̂_u; n̂ = +Z."""
+    k = prim.kind
+    if k in ("annulus", "sector"):
+        return _uncharted(f"a {k} is multiply-connected / non-convex — its "
+                          "bbox-center is in the void; use a world-space `ring`, "
+                          "or `@ (u,v)` on the un-holed parent, or a hole-free sub-range")
+    bb = ev._prim_aabb(prim)
+    if bb is None:
+        return _uncharted(f"{k} has no measurable chart")
+    (x0, y0, _), (x1, y1, _) = bb
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    E_u, E_v = (x1 - x0), (y1 - y0)
+    n = (0.0, 0.0, 1.0)
+    t_u = (1.0, 0.0, 0.0)
+    if k == "polygon" and prim.params.get("pts"):
+        pts = prim.params["pts"]
+        e0 = _sub(pts[1], pts[0]) if len(pts) > 1 else (1.0, 0.0, 0.0)
+        if _len(e0) > 1e-9:
+            t_u = _norm((e0[0], e0[1], 0.0))
+        # extents along the winding basis (not the world bbox)
+        t_v0 = _cross(n, t_u)
+        us = [_dot(_sub(p, (cx, cy, 0.0)), t_u) for p in pts]
+        vs = [_dot(_sub(p, (cx, cy, 0.0)), t_v0) for p in pts]
+        E_u, E_v = (max(us) - min(us)), (max(vs) - min(vs))
+        cx, cy, _z = _add((cx, cy, 0.0),
+                          _add(_mul(t_u, (max(us) + min(us)) / 2),
+                               _mul(t_v0, (max(vs) + min(vs)) / 2)))
+    t_v = _cross(n, t_u)
+    c = (cx, cy, 0.0)
+
+    def smp(u, v):
+        o = _add(c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
+        return (o, n, t_u, t_v)
+    # disc: round face → corners of the [0,1]² square fall outside the rim
+    contains = None
+    if k == "disc":
+        r = prim.params.get("r", 0.5)
+        contains = lambda u, v: ((u - 0.5) * E_u) ** 2 + ((v - 0.5) * E_v) ** 2 <= r * r + 1e-9
+    elif k == "ngon":
+        rr = prim.params.get("r", 0.5)
+        contains = lambda u, v: ((u - 0.5) * E_u) ** 2 + ((v - 0.5) * E_v) ** 2 <= rr * rr + 1e-9
+    return Chart(smp, E_u, E_v, metric=True, simply=True, contains=contains)
+
+
+def _axis_basis(N):
+    """Two in-plane unit axes (t_u, t_v) for a face whose outward normal is N,
+    right-handed so N = t_u × t_v."""
+    N = _norm(N)
+    ref = (0.0, 0.0, 1.0) if abs(N[2]) < 0.9 else (1.0, 0.0, 0.0)
+    t_u = _norm(_cross(ref, N))
+    t_v = _norm(_cross(N, t_u))
+    return t_u, t_v
+
+
+def _planar_on_solid(ev, host, N):
+    bb = ev._geo_aabb(host)
+    if bb is None:
+        return _uncharted("planar host has no measurable extent")
+    (x0, y0, z0), (x1, y1, z1) = bb
+    c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    half = ((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)
+    N = _norm(N)
+    # slide the centre to the face along N, set extents to the two in-plane spans
+    face_c = tuple(c[i] + N[i] * half[i] for i in range(3))
+    t_u, t_v = _axis_basis(N)
+    E_u = 2 * abs(_dot(t_u, half))
+    E_v = 2 * abs(_dot(t_v, half))
+
+    def smp(u, v):
+        o = _add(face_c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
+        return (o, N, t_u, t_v)
+    return Chart(smp, E_u, E_v, metric=True, simply=True)
+
+
+def _cylindrical_on_solid(ev, host):
+    base, mat = _peel_xf(host)
+    if not (isinstance(base, G.Prim) and base.kind in ("cyl", "prism")):
+        return _uncharted("cylindrical needs a cylinder/prism host")
+    r = base.params.get("r", 0.5)
+    h = base.params.get("h", 1.0)
+    c = ev._geo_centroid(host)
+    z0 = c[2] - h / 2
+
+    def smp(u, v):
+        th = TAU * (u - 0.5)
+        cs, sn = math.cos(th), math.sin(th)
+        o = (c[0] + r * cs, c[1] + r * sn, z0 + v * h)
+        n = (cs, sn, 0.0)
+        t_u = (-sn, cs, 0.0)
+        t_v = (0.0, 0.0, 1.0)
+        return (o, n, t_u, t_v)
+    ch = Chart(smp, TAU * r, h, metric=True, simply=True)
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+
+
+def _conical_on_solid(ev, host):
+    base, mat = _peel_xf(host)
+    if not (isinstance(base, G.Prim) and base.kind == "cone"):
+        return _uncharted("conical needs a cone host")
+    r0 = base.params.get("r0", 0.5)
+    r1 = base.params.get("r1", 0.0)
+    h = base.params.get("h", 1.0)
+    c = ev._geo_centroid(host)
+    z0 = c[2] - h / 2
+    dr = r1 - r0
+
+    def smp(u, v):
+        th = TAU * (u - 0.5)
+        cs, sn = math.cos(th), math.sin(th)
+        r = r0 + dr * v
+        o = (c[0] + r * cs, c[1] + r * sn, z0 + v * h)
+        n = _norm((h * cs, h * sn, -dr))
+        t_u = (-sn, cs, 0.0)
+        t_v = _norm((dr * cs, dr * sn, h))
+        return (o, n, t_u, t_v)
+    ch = Chart(smp, TAU * (r0 + r1) / 2, math.hypot(h, dr),
+               metric=False,
+               metric_reason="a cone develops to a wedge — circumference varies "
+                             "with height; use `spread`")
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+
+
+def _spherical_on_solid(ev, host):
+    base, mat = _peel_xf(host)
+    if not (isinstance(base, G.Prim) and base.kind == "sphere"):
+        return _uncharted("spherical needs a sphere host")
+    r = base.params.get("r", 0.5)
+    c = ev._geo_centroid(host)
+
+    def smp(u, v):
+        phi = TAU * (u - 0.5)
+        psi = math.pi * v
+        sp, cp = math.sin(psi), math.cos(psi)
+        cs, sn = math.cos(phi), math.sin(phi)
+        dir_ = (sp * cs, sp * sn, cp)
+        o = _add(c, _mul(dir_, r))
+        t_u = (-sn, cs, 0.0)
+        t_v = (cp * cs, cp * sn, -sp)
+        return (o, dir_, t_u, t_v)
+    ch = Chart(smp, TAU * r, math.pi * r, metric=False,
+               metric_reason="a sphere is doubly-curved — no metric chart; use `spread`")
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+
+
+def mat_is_identity(mat):
+    ident = G.Mat4().m
+    return all(abs(a - b) < 1e-12 for a, b in zip(mat.m, ident))
+
+
+# ---- ribbons / shells (ruled surfaces) ------------------------------------ #
+def _profile_width(prof):
+    if isinstance(prof, tuple) and prof and prof[0] == "segment":
+        return _len(_sub(prof[2], prof[1]))
+    if isinstance(prof, G.Path) and len(prof.pts) >= 2:
+        return _len(_sub(prof.pts[-1], prof.pts[0]))
+    if isinstance(prof, G.Prim) and prof.kind == "quad":
+        return prof.params.get("w", 1.0)
+    return 1.0
+
+
+def _sweep_ribbon(ev, sweep):
+    pts = sweep.rail.pts if sweep.rail else []
+    if len(pts) < 2:
+        return _uncharted("sweep ribbon has a degenerate rail")
+    # parallel-transport section frames at each rail point (matches the realizer's
+    # _section_frames: profile +X = ref×t, profile +Y = t×u). chord = +X.
+    frames = _section_frames(pts)
+    seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(seglen) or 1.0
+    W = _profile_width(sweep.profile)
+
+    def at_u(u):
+        # arc-length position + its parallel-transported chord/up frame
+        target = max(0.0, min(1.0, u)) * total
+        acc = 0.0
+        for i, d in enumerate(seglen):
+            if acc + d >= target or i == len(seglen) - 1:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                P = tuple(pts[i][k] + (pts[i + 1][k] - pts[i][k]) * f for k in range(3))
+                chord = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
+                t = _norm(_sub(pts[i + 1], pts[i]))
+                return P, chord, t
+            acc += d
+        return pts[-1], frames[-1][1], _norm(_sub(pts[-1], pts[-2]))
+
+    def smp(u, v):
+        P, chord, t = at_u(u)
+        o = _add(P, _mul(chord, (v - 0.5) * W))
+        n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
+        return (o, n, t, chord)
+    return Chart(smp, total, W, metric=True, simply=True)
+
+
+def _lerp_dir(a, b, f):
+    return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
+
+
+def _section_frames(pts):
+    """Parallel-transport section frames (origin, chord +X, up +Y) — a pure-Python
+    twin of realize._section_frames so a ribbon chart sits on the realized mesh."""
+    def tangents(ps):
+        out = []
+        n = len(ps)
+        for i in range(n):
+            if i == 0:
+                d = _sub(ps[1], ps[0])
+            elif i == n - 1:
+                d = _sub(ps[-1], ps[-2])
+            else:
+                d = _sub(ps[i + 1], ps[i - 1])
+            out.append(_norm(d))
+        return out
+    tg = tangents(pts)
+    t0 = tg[0]
+    ref = (0.0, 0.0, 1.0) if abs(t0[2]) < 0.9 else (1.0, 0.0, 0.0)
+    u = _norm(_cross(ref, t0))
+    v = _norm(_cross(t0, u))
+    out = [(pts[0], u, v)]
+    for i in range(1, len(pts)):
+        tp, tc = tg[i - 1], tg[i]
+        axis = _cross(tp, tc)
+        if _len(axis) > 1e-9:
+            ang = math.atan2(_len(axis), _dot(tp, tc))
+            u = _rotate(u, _norm(axis), ang)
+            v = _rotate(v, _norm(axis), ang)
+        out.append((pts[i], u, v))
+    return out
+
+
+def _rotate(vec, axis, ang):
+    """Rodrigues rotation of vec about unit axis by ang."""
+    c, s = math.cos(ang), math.sin(ang)
+    return _add(_add(_mul(vec, c), _mul(_cross(axis, vec), s)),
+                _mul(axis, _dot(axis, vec) * (1 - c)))
+
+
+def _revolve_shell(ev, rev):
+    """A surface of revolution about Z from an open meridian profile."""
+    mer = _meridian_pts(ev, rev.profile)
+    if len(mer) < 2:
+        return _uncharted("revolve shell has a degenerate profile")
+    ang = getattr(rev, "angle", TAU) or TAU
+    rs = [m[0] for m in mer]
+    rmin, rmax = min(rs), max(rs)
+    # meridian arc-length param table
+    seg = [math.dist(mer[i], mer[i + 1]) for i in range(len(mer) - 1)]
+    total = sum(seg) or 1.0
+
+    def mer_at(v):
+        target = max(0.0, min(1.0, v)) * total
+        acc = 0.0
+        for i, d in enumerate(seg):
+            if acc + d >= target or i == len(seg) - 1:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                r = mer[i][0] + (mer[i + 1][0] - mer[i][0]) * f
+                z = mer[i][1] + (mer[i + 1][1] - mer[i][1]) * f
+                dr = mer[i + 1][0] - mer[i][0]
+                dz = mer[i + 1][1] - mer[i][1]
+                return r, z, (dr, dz)
+            acc += d
+        return mer[-1][0], mer[-1][1], (0.0, 1.0)
+
+    def smp(u, v):
+        th = ang * (u - 0.5)
+        cs, sn = math.cos(th), math.sin(th)
+        r, z, (dr, dz) = mer_at(v)
+        o = (r * cs, r * sn, z)
+        t_u = (-sn, cs, 0.0)
+        # meridian tangent in 3-D, normal = t_u × t_meridian (outward)
+        t_v = _norm((dr * cs, dr * sn, dz))
+        n = _norm(_cross(t_u, t_v))
+        return (o, n, t_u, t_v)
+    straight = (rmax - rmin) < 1e-6      # vertical meridian ⇒ cylinder ⇒ metric
+    return Chart(smp, ang * (rmin + rmax) / 2, total,
+                 metric=straight,
+                 metric_reason="a curved/slanted meridian develops non-rectangularly "
+                               "— use `spread`")
+
+
+def _meridian_pts(ev, prof):
+    """(r, z) meridian samples of a revolve profile (distance from Z axis, height)."""
+    pts = ev._geo_path_pts(prof)
+    if pts:
+        return [(math.hypot(p[0], p[1]), p[2]) for p in pts]
+    bb = ev._geo_aabb(prof)
+    if bb:
+        (x0, _, z0), (x1, _, z1) = bb
+        return [(max(abs(x0), abs(x1)), z0), (max(abs(x0), abs(x1)), z1)]
+    return []
+
+
+def _loft_ribbon(ev, loft):
+    a = ev._geo_path_pts(loft.a)
+    b = ev._geo_path_pts(loft.b)
+    if not a or not b:
+        return _uncharted("loft ribbon needs two open profiles")
+
+    def samp(pts, u):
+        s = ev._path_sample_at(pts, u)
+        return s[0] if s else pts[0]
+
+    def smp(u, v):
+        pa = samp(a, u)
+        pb = samp(b, u)
+        o = _lerp_dir(pa, pb, v)
+        t_u = _norm(_sub(samp(a, min(1.0, u + 1e-3)), samp(a, max(0.0, u - 1e-3))))
+        t_v = _norm(_sub(pb, pa))
+        n = _norm(_cross(t_u, t_v))
+        return (o, n, t_u, t_v)
+    la = sum(math.dist(a[i], a[i + 1]) for i in range(len(a) - 1))
+    return Chart(smp, la, 1.0, metric=False,
+                 metric_reason="a loft is generally warped — use `spread`")
+
+
+# --------------------------------------------------------------------------- #
+#  Dispatch                                                                   #
+# --------------------------------------------------------------------------- #
+def surface_chart(ev, geo):
+    """Resolve a surface value to its Chart (opsem §3.8).  `ev` is the evaluator
+    (for its analytic geometry measurers)."""
+    # sub-range wrapper: restrict + rescale the parent chart
+    if isinstance(geo, G.SubSurf):
+        parent = surface_chart(ev, geo.base)
+        return _subrange(parent, geo)
+    if isinstance(geo, G.SideRef):
+        parent = surface_chart(ev, geo.base)
+        return _side(parent, geo.side)
+    if isinstance(geo, G.Xf):
+        base, mat = _peel_xf(geo)
+        ch = surface_chart(ev, base)
+        return ch.transformed(mat) if ch.charted else ch
+    if isinstance(geo, G.SurfaceSel):
+        if geo.kind == "planar":
+            return _planar_on_solid(ev, geo.host, geo.params.get("normal", (0, 0, 1)))
+        if geo.kind == "cylindrical":
+            return _cylindrical_on_solid(ev, geo.host)
+        if geo.kind == "conical":
+            return _conical_on_solid(ev, geo.host)
+        if geo.kind == "spherical":
+            return _spherical_on_solid(ev, geo.host)
+        return _uncharted(f"unknown surface selector {geo.kind}")
+    if isinstance(geo, G.Prim):
+        if geo.kind in ("disc", "quad", "ngon", "polygon", "annulus", "sector"):
+            return _flat_chart(ev, geo)
+        return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
+    if isinstance(geo, G.Sweep):
+        return _sweep_ribbon(ev, geo)
+    if isinstance(geo, G.Revolve):
+        return _revolve_shell(ev, geo)
+    if isinstance(geo, G.Loft):
+        return _loft_ribbon(ev, geo)
+    if isinstance(geo, G.Op) and geo.op == "diff":
+        return _uncharted("a holed / boolean face has no single chart — mount a "
+                          "world-space `ring`, or a hole-free sub-range")
+    if isinstance(geo, G.Group):
+        return _uncharted("a group of surfaces has many charts — map the mount "
+                          "over the faces instead")
+    return _uncharted("not a charted surface")
+
+
+def _subrange(parent, sub):
+    if not parent.charted:
+        return parent
+    u0, u1, v0, v1 = sub.u0, sub.u1, sub.v0, sub.v1
+
+    def smp(u, v):
+        return parent.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
+    # simply-connected if the restricted window avoids the parent's hole; a
+    # sub-range of a holed parent IS chartable when it is hole-free (§3.8).
+    charted = True
+    reason = ""
+    if not parent.charted:
+        charted, reason = False, parent.reason
+    return Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
+                 charted=charted, reason=reason,
+                 metric=parent.metric, metric_reason=parent.metric_reason,
+                 simply=True)
+
+
+def _side(parent, side):
+    if not parent.charted:
+        return parent
+    if side == "front":
+        return parent
+    # .back: flip one tangent so n̂ stays outward (the layout mirrors in u)
+
+    def smp(u, v):
+        o, n, tu, tv = parent.sample(1.0 - u, v)
+        return (o, _mul(n, -1.0), _mul(tu, -1.0), tv)
+    return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
+                 metric_reason=parent.metric_reason, simply=parent.simply)
