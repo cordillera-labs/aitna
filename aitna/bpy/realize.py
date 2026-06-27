@@ -957,9 +957,14 @@ def realize(g, mat: G.Mat4 = None):
         return _section(obj, point, normal)
 
     if t == "Revolve":
-        obj = realize(g.profile, mat)
-        if obj is None:                      # OPEN profile (Path/segment) → a lathed
-            obj = _open_profile_obj(g.profile, mat)   # SHELL (no filled cross-section)
+        # Lathe in the profile's LOCAL frame (SCREW spins about world Z), THEN apply
+        # the part transform. Baking `mat` into the profile FIRST (as `realize(g.profile,
+        # mat)` would) moves a translated/instanced revolve off the Z axis before the
+        # SCREW, which then spins it about the wrong axis — it collapses onto the origin
+        # at a bogus radius. So realize the profile local, screw, and transform after.
+        obj = realize(g.profile, G.Mat4())
+        if obj is None:                      # OPEN profile (Path/segment) → a lathed shell
+            obj = _open_profile_obj(g.profile)
         if obj is None:
             return None
         mod = obj.modifiers.new("screw", "SCREW")
@@ -968,6 +973,7 @@ def realize(g, mat: G.Mat4 = None):
         mod.steps = 48
         mod.use_merge_vertices = True
         _apply_mod(obj, mod)
+        obj.data.transform(_m4(mat))
         return obj
 
     if isinstance(g, (int, float, tuple)):

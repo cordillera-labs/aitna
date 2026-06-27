@@ -1304,6 +1304,15 @@ def main():
       part shell = prof |> revolve tau |> thicken 0.07
     }""", lambda vs: (len(vs) > 100, f"only {len(vs)} verts — open profile didn't lathe"))
 
+    # a MOVED revolve must lathe about its own axis then translate — not collapse to
+    # the world origin (SCREW spins about world Z; baking the move first breaks it).
+    check_mount("revolve moved off-axis keeps its centre", """t = shape {
+      let prof: Path = catmull [(1.0,0,0), (0.7,0,2), (0.9,0,4)]
+      part shell = prof |> revolve tau |> thicken 0.06 |> move (3.0, 0, 0)
+    }""", lambda vs: (
+        min(p[0] for p in vs) > 1.5 and max(p[0] for p in vs) < 4.5,
+        f"x range [{min(p[0] for p in vs):.2f},{max(p[0] for p in vs):.2f}] — not centred at x=3"))
+
     # ring of bolts on a flat cap — bolt vertices ring the cap at z≈+h/2, radius≈0.6
     check_mount("mount: radial bolts ring the cap", """t = shape {
       let body = cyl 1.0 0.4
