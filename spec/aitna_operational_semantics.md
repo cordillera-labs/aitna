@@ -323,52 +323,65 @@ in-surface tangent basis. The basis is **fixed by the construction's own local f
 by a world bbox** — so it has no backend discretion and co-varies with the transform stack
 exactly like `@ axis`/`@ center` (a `rotz` on the host re-aims the chart predictably).
 
-**The chart, in general (one rule, not an enumeration).** A `Surface` is `Charted` —
-mountable — exactly when it is a **single bounded patch carrying the ordered generating
-pair `(p₁, p₂)`** that §3.4 already fixes for the front-normal rule. That pair *is* the
-chart: `u` runs along the first generator (arc-length-fractional), `v` along the second
-(the ruling / profile), and `n̂ = ∂p₁ × ∂p₂` is the same outward side §3.4 pins — reused,
-not re-invented, so no backend discretion. For a flat primitive the generators degenerate
-to the face's local +X/+Y; for a swept **ribbon** they are (rail, profile); for a
-**revolved shell** (angle, meridian). `(½,½)` is the patch centre — the region **centroid**
-for a non-rectangular face — `+Z` the normal. Two further properties (both build-time
-side-conditions like coplanarity §3.3, orthogonal to `Charted`) decide the spacing regime:
+**The chart, in general (construction-derived, never a world bbox).** A `Surface` is
+`Charted` — mountable — when it is a **single bounded patch** whose `(u,v)` is fixed by the
+surface's own construction, so two backends agree. There are **two chart sources** (the
+`n̂` of both is §3.4's single right-hand rule, already unified — line 240):
 
-- **Metric-rectangular** — the developed pattern is a constant-extent rectangle, so a
-  uv-grid has exact arc-length pitch. True for the **plane / any flat face / the cylinder /
-  an arc-length-rigid ribbon** (`E_u=2πr` constant on the cylinder). Here `gap:` (metric)
-  is legal. Everything developable but *not* rectangular — the **cone**'s wedge
-  (`E_u=2πr(v)` varies), a fanning ribbon, a curved-meridian surface of revolution — is
-  `spread`-only; `gap:` ⇒ `E-CAP`. A **doubly-curved** surface (sphere) is not developable
-  at all: `@ (u,v)` is normalized spherical coords, `spread`-only, `gap:` ⇒ `E-CAP`.
+- **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
+  `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
+  ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Ribbon = (rail, profile); revolved shell = (angle,
+  meridian). Reused, not re-invented.
+- **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
+  plane + boundary winding and pin `u` from the **same winding**: `t̂_u` = the first
+  boundary-edge tangent (`quad`/`ngon`/`polygon`/`fill` — the winding *is* the ordered
+  pair), `t̂_v = n̂ × t̂_u`. A **boundary-less** primitive (`disc`/ellipse — rotationally
+  symmetric, no first edge) falls back to the **construction-local +X** (the same local
+  frame the whole language uses; a `rotz` re-aims it — never a global axis or bbox).
+
+`Charted` is a **derived structural predicate** (the table below), not a stored facet — like
+"has a `Faces` facet," it is read off the construct. `(½,½)` is the chart's **bbox-center**,
+`+Z` the normal. Two further properties decide the spacing regime:
+
+- **Metric-rectangular** (⇒ `gap:` legal) — the developed pattern is a constant-extent
+  rectangle, so a uv-grid has exact arc-length pitch: the **plane / any flat face / the
+  cylinder / an arc-length-rigid ribbon** (`E_u=2πr` constant on the cylinder). Else it is
+  `spread`-only and `gap:` ⇒ `E-CAP`: the **cone**'s wedge (`E_u=2πr(v)` varies) — decided
+  **statically** from the `conical on solid` selector — and the **non-rectangular ribbon /
+  curved-meridian revolve / sphere**, which depend on *profile geometry the static checker
+  cannot see*. Those are a **build-time (realizer) reject**, the same site that rejects
+  non-coplanar CSG (§3.3): the realizer measures the developed extent and raises `E-CAP`
+  on `gap:` when it is non-constant. So metric-`gap` is verified — statically for the cone,
+  at realize for the rest — never silently mis-spaced.
 - **Simply-connected** — no hole falls under the chart. A holed / multiply-connected face
-  (`annulus`, `quad ∖ disc`) has its centroid in the void, so a bbox chart would lie: it is
-  **`E-CAP`** ("no single chart over a hole — use a world-space `ring`, or `@ (u,v)` on the
-  un-holed parent face"). A simply-connected but non-convex face (an L-shaped `polygon`, a
-  wavy `fill`) keeps its chart but flags any frame landing outside the region boundary as
-  `W-LAYOUT` (the same "off the edge" lint, region-aware).
+  (`annulus`, `quad ∖ disc`) has its **bbox-center in the void**, so the chart would lie:
+  mounting on it is **`E-CAP`** ("no single chart over a hole — use a world-space `ring`,
+  `@ (u,v)` on the un-holed parent, or a **hole-free sub-range**, below"). A
+  simply-connected but non-convex face (an L-shaped `polygon`, a wavy `fill`) keeps its
+  chart, but its bbox-center can sit off the region — so any frame landing outside the
+  region boundary is `W-LAYOUT` (the same "off the edge" lint, region-aware).
 
 **Every surface, and how it mounts:**
 
 | Surface | produced by | chart `(u,v)` | mount regime |
 |---|---|---|---|
-| flat primitive | `disc`/`quad`/`square`/`ngon`/convex `polygon` | local +X, +Y; centre ½,½ | **metric `gap`** |
+| flat primitive | `disc`/`quad`/`square`/`ngon`/convex `polygon` | `u`= first winding edge (disc: local +X), `v`=`n̂×t̂_u`; centre ½,½ | **metric `gap`** |
 | flat face of a solid | `planar on solid` (cube/box/prism/`extrude` faces & caps) | flat-face chart on that face | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
-| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile; else `spread` |
-| non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, centroid anchor | metric `gap` + region-aware `W-LAYOUT` |
-| cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only**; `gap`⇒`E-CAP` |
-| surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff developable (cyl/cone meridian); else `spread` |
+| ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
+| non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
+| cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
+| surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff straight meridian (else `spread`; `gap`⇒`E-CAP` at realize) |
 | sphere face | `spherical on solid` | normalized spherical | **`spread` only** (non-developable); `gap`⇒`E-CAP` |
-| side-handle | `X.front`/`.back` (slab or ribbon side) | inherits the underlying surface's chart | as its underlying surface |
-| sub-range | `S @ (a..b, c..d)` | parent chart restricted + rescaled | inherits parent — the **canonical region-mount** |
-| holed / annular flat | `annulus`, `sector`, `quad ∖ disc`, `ngon ∖ …` | centroid in a hole | **`E-CAP`** → world-space `ring` |
+| side-handle | `X.front`/`.back` (slab or ribbon side) | underlying chart; `.back` flips one tangent so `n̂` stays outward (layout mirrors) | as its underlying surface |
+| sub-range | `S @ (a..b, c..d)` | parent chart restricted + rescaled (metric `gap` uses the **rescaled** extent) | inherits parent — the **canonical region-mount**; `Charted` iff the sub-region is hole-free |
+| holed / annular flat | `annulus`, `sector`, `quad ∖ disc`, `ngon ∖ …` | bbox-center in a hole | **`E-CAP`** → world-space `ring`, or a hole-free sub-range |
 | closed shell | `∂ solid`, a whole `box`/`sphere` surface | none (manifold w/o boundary) | **`E-CAP`** → select one face |
 | group of surfaces | `group [s₁, s₂, …]` | none (many charts) | **`E-SORT`** → map the mount over `faces` |
 | field / smoothed face | a face of `smoothmin`/`superfrustum` | none (no `Faces` facet) | **`E-CAP`** (no selectable face) |
 
-`sweep`/`loft`/`revolve` open-profile surfaces are `Charted` **by this rule, not by an
-enumeration** — the language gains a chart on any future developable constructor for free.
+`sweep`/`loft`/`revolve` open-profile surfaces are `Charted` **by the construction rule,
+not a hand-list** — the language gains a chart on any future ruled constructor for free.
 The single-element analogue of `on S` is `attach to:(S @ (u,v))` (§5): `on S of {e}`
 produces a `FrameSet` (a *bank* of parts), `attach to:(S@uv)` seats *one* part (3-DOF,
 `roll:`) — both gated by the same `Charted` rule, the codim-1 mirror of
@@ -388,9 +401,12 @@ closed shell (`∂ solid`), a group of surfaces, a holed/annular face, a field-s
 — reject (`E-CAP`/`E-SORT`, table) with a hint at the right tool.
 
 ```
-Γ ⊢ S : Surface{Charted,…}      C ∈ {grid, linear, ring, radial}
+Γ ⊢ S : Surface      Charted(S)      C ∈ {grid, linear, ring, radial}
 ──────────────────────────────────────────────────────────────────────
 Γ ⊢ (C … on S) : FrameSet     (C's frames, laid in S's chart, posed to world by χ_S)
+
+  Charted(S) is a derived side-condition (the table), not a stored facet — read off S's
+  construct, like `Faces`. A closed shell / group / holed face / field face is ¬Charted.
 ```
 
 `C … on S` **produces a `FrameSet`** — it does not stamp. C computes its frames in chart
@@ -465,7 +481,7 @@ overflows when `a − h < 0` or `a + h > E` on either axis — a `W-LAYOUT` **wa
 
 ```
 W-LAYOUT   grid/linear  spread: a_u ± ½(C−1)σu ∉ [0,1]      or  a_v ± ½(R−1)σv ∉ [0,1]   (normalized; phase-A)
-                        gap:    a_u·E_u ± ½(C−1)δu ∉ [0,E_u] or  a_v·E_v ± ½(R−1)δv ∉ [0,E_v]  (metric; needs ext_S, phase-B)
+                        gap:    a_u·E_u ± ½(C−1)δu ∉ [0,E_u] or  a_v·E_v ± ½(R−1)δv ∉ [0,E_v]  (metric; needs ext_S, build-time)
            ring/radial  2·radius > min(E_u,E_v)                                          (the circle leaves the face)
            meaning:   flat face → frames fall off the edge;  cylinder/cone u → the layout WRAPS the barrel.
            repair:    shrink the spacing/radius, lower the count, re-`at:`, or — to "fill the face" —
@@ -473,11 +489,15 @@ W-LAYOUT   grid/linear  spread: a_u ± ½(C−1)σu ∉ [0,1]      or  a_v ± ½
                       to go *around* a barrel, use a world-space `ring`/`radial` (above).
 ```
 The same check that catches an overflow also catches "you wrote a scalar where you meant
-an extent." Errors (not warnings): `gap` (metric) on a **cone** ⇒ `E-CAP` (developable but
-not metric-rectangular — use `spread`); `gap` on a **non-developable** `Surface` (sphere)
-⇒ `E-CAP` (no isometric chart — use `spread`, or place explicit `@ (u,v)` frames); `on` a
-**non-charted** `Surface` (loft/sweep/boolean/revolve) ⇒ `E-CAP` (no chart); `gap`/`spread`
-on a **polar** combinator ⇒ `E-ARG`; `on`/`gap`/`spread` on a non-`Surface` host ⇒ `E-SORT`.
+an extent." Errors (not warnings): `gap` (metric) on a **cone** ⇒ `E-CAP` *statically* (the
+`conical on solid` selector names it); `gap` on a **non-rectangular ribbon / curved-meridian
+revolve / sphere** ⇒ `E-CAP` at **realize** (the realizer measures the developed extent —
+the same build-time site as non-coplanar CSG §3.3 — since profile geometry is invisible to
+the static checker); `on` a **non-charted** `Surface` — a closed shell (`∂ solid`), a
+holed/annular face, a field-smoothed face — ⇒ `E-CAP` (no single chart; charted ribbons,
+lofts, and revolves do **not** fall here); `on` a **group of surfaces** ⇒ `E-SORT` (sort
+`Group`, not `Surface`); `gap`/`spread` on a **polar** combinator ⇒ `E-ARG`; `on`/`gap`/
+`spread` on a non-`Surface` host ⇒ `E-SORT`.
 
 ---
 
@@ -664,7 +684,8 @@ W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, 
              the block anchor (frame centres, not footprint): flat face → frames fall off
              the edge; cylinder/cone → the layout wraps the barrel (legal but rarely meant
              — a world-space `ring` is clearer). Shrink/lower/`at:`-re-anchor, or use the
-             RANGE form to fill (§3.8). spread/ratio-radius = phase-A; metric gap = phase-B.
+             RANGE form to fill (§3.8). spread/ratio-radius = phase-A static; metric gap
+             needs realized extents → build-time (realizer), like the coplanarity reject.
 I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/place
 I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
 I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
