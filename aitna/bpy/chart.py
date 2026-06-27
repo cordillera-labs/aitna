@@ -107,8 +107,9 @@ def _flat_chart(ev, prim):
     k = prim.kind
     if k in ("annulus", "sector"):
         return _uncharted(f"a {k} is multiply-connected / non-convex — its "
-                          "bbox-center is in the void; use a world-space `ring`, "
-                          "or `@ (u,v)` on the un-holed parent, or a hole-free sub-range")
+                          "bbox-center is in the void; use a standalone `radial "
+                          "count:N radius:r of {…}` (no `on`), `@ (u,v)` on the un-holed "
+                          "parent, or a hole-free sub-range")
     bb = ev._prim_aabb(prim)
     if bb is None:
         return _uncharted(f"{k} has no measurable chart")

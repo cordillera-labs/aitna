@@ -223,7 +223,10 @@ radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet fo
 ```
 
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
-slide-depress runs along `n̂` (into the deck).
+slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any
+combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold to a
+`Solid`. The chart tracks the host's transform, so mounting on a `|> move`d face works
+(or mount first, then `move` the whole bank).
 
 Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
 unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
@@ -250,7 +253,8 @@ S.front / S.back                             inherits S's chart (.back mirrors, 
 S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
 ```
 Not mountable (`E-CAP`/`E-SORT`, with a hint): a holed/annular face (`annulus`,
-`quad ∖ disc` — mount a world-space `ring`, or a hole-free **sub-range**), a closed
+`quad ∖ disc` — use a standalone `radial count:N radius:r of {…}` with no `on`, or a
+hole-free **sub-range**), a closed
 shell (`∂ solid` — pick one face), a group of surfaces (map over `faces`), a
 field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 `W-LAYOUT` warning, not an error.

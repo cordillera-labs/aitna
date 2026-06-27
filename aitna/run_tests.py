@@ -374,6 +374,14 @@ console = shape {
 }
 """
 
+POS["mount_spread_on_revolve_shell"] = """
+dome = shape {
+  -- a surface of revolution (open meridian) is spread-only; mount through a binding
+  let shell: Surface = revolve (polyline [(0.8,0,-0.5),(1.0,0,0),(0.8,0,0.5)]) tau
+  part panels = grid rows:3 cols:8 spread:(0.12,0.3) on shell of { sphere 0.04 }
+}
+"""
+
 POS["mount_spread_on_cone"] = """
 nose = shape {
   let body = cone 0.6 0.2 1.0
@@ -631,6 +639,21 @@ NEG["E-CAP metric gap on a cone"] = ("E-CAP", """
 asset = shape {
   let body = cone 0.6 0.2 1.0
   part p = grid rows:3 cols:6 gap:(0.1,0.1) on (conical on body axis:(0,0,1)) of { sphere 0.04 }
+}
+""")
+
+NEG["E-CAP metric gap on a cone via a binding"] = ("E-CAP", """
+asset = shape {
+  let body = cone 0.6 0.2 1.0
+  surface wall = conical on body axis:(0,0,1)
+  part p = grid rows:3 cols:6 gap:(0.1,0.1) on wall of { sphere 0.04 }
+}
+""")
+
+NEG["E-CAP mount on annulus via a binding"] = ("E-CAP", """
+asset = shape {
+  let bezel = annulus 0.3 0.5
+  part p = radial count:8 radius:0.4 on bezel of { sphere 0.04 }
 }
 """)
 

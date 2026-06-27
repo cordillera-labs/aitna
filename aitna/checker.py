@@ -344,12 +344,18 @@ class Checker:
                 if kw in e.named:
                     self.err("E-ARG", f"`{e.head}` spaces by `radius`+`count`, not "
                              f"`{kw}` (§3.8)", e)
-        # statically-decidable charted/metric cases keyed off the host's head word
+        # statically-decidable charted/metric cases keyed off the host's head word —
+        # following one `let`/`surface` binding hop (`surface f = conical on …` then
+        # `grid … on f`) so the selector is seen even when it is named.
         hd = host.head if isinstance(host, A.Call) else None
+        if hd is None and isinstance(host, A.Name) and self._sd is not None:
+            rhs = refgraph.defmap(self._sd).get(host.id)
+            if isinstance(rhs, A.Call):
+                hd = rhs.head
         if hd in ("annulus", "sector"):
             self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
-                     "the void; mount a world-space `ring`, or a hole-free sub-range "
-                     "`S @ (a..b, c..d)` (§3.8)", e)
+                     "the void; use a standalone `radial count:N radius:r of {…}` (no "
+                     "`on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)", e)
         if hd in ("conical", "spherical") and "gap" in e.named:
             self.err("E-CAP", f"metric `gap` needs a metric-rectangular surface — a "
                      f"{hd} face is normalized-only; use `spread` (§3.8)", e)
