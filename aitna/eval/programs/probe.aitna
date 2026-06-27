@@ -1,0 +1,119 @@
+-- Deep-space probe / satellite
+-- Exercises surface mounting on: spherical (spread), conical (spread),
+-- cylindrical (gap), revolved shell (spread), and sub-range region mount.
+
+-- Materials (inline, no imports)
+let hull_metal: Material   = material base_color:(0.55, 0.58, 0.62) metallic:1.0 roughness:0.3
+let gold_foil: Material    = material base_color:(0.82, 0.67, 0.12) metallic:1.0 roughness:0.15
+let dark_cell: Material    = material base_color:(0.05, 0.08, 0.18) metallic:0.2 roughness:0.7
+let sensor_eye: Material   = material base_color:(0.1, 0.9, 0.5) emission:(0.1, 0.9, 0.5) emission_strength:4.0
+let thruster_mat: Material = material base_color:(0.3, 0.3, 0.35) metallic:0.9 roughness:0.45
+let strut_metal: Material  = material base_color:(0.48, 0.50, 0.55) metallic:1.0 roughness:0.4
+
+probe = shape {
+
+  -- === MAIN BUS (rectangular equipment bay) ===
+  part bus = cube (0.6, 0.4, 0.8) |> bevel 0.02
+
+  -- === SENSOR POD (sphere at top of bus) ===
+  -- A sphere is Field-only (no Faces facet), but spherical on <solid> works in finish/mount.
+  -- For mounting: sphere is normalized-only → use spread, not gap.
+  part sensor_pod = sphere 0.22 |> move (0, 0, 0.55)
+
+  -- Sensor studs on the spherical face — spread only (sphere is normalized-only)
+  -- spherical on <the sphere solid>: spread:(su, sv)
+  let sphere_face: Surface = spherical on sensor_pod axis:(0, 0, 1)
+  part sensor_studs = grid rows:3 cols:4 spread:(0.25, 0.25) on sphere_face of {
+    cyl 0.018 0.035
+  }
+
+  -- A glowing sensor eye stud at the top of the pod — sub-range region mount
+  -- Mount a single stud on the upper hemisphere: sub-range (v goes 0..0.5 = top cap region)
+  let pod_top_band: Surface = sphere_face @ (0.0..1.0, 0.0..0.35)
+  part pod_eye = grid rows:1 cols:1 spread:(0.5, 0.5) on pod_top_band of {
+    cyl 0.04 0.06
+  }
+
+  -- === NOSE CONE (conical — spread only) ===
+  -- Cone is normalized-only for mounting. gap ⇒ E-CAP.
+  part nose_cone = cone 0.18 0.45 0.0 |> move (0, 0, 0.8)
+
+  -- Panels / vents on the conical face — spread only
+  let cone_face: Surface = conical on nose_cone axis:(0, 0, 1)
+  part cone_vents = grid rows:2 cols:6 spread:(0.35, 0.18) on cone_face of {
+    cube (0.025, 0.025, 0.012)
+  }
+
+  -- === THRUSTER BELL (frustum solid for robust backend; shell via cone) ===
+  -- Use a frustum (cone with r_top) as the engine bell housing
+  let bell_outer: Solid = cone r_base:0.24 height:0.28 r_top:0.12
+  let bell_inner: Solid = cone r_base:0.22 height:0.28 r_top:0.10
+  part thruster_bell = (bell_outer ∖ bell_inner) |> move (0, 0, -0.62)
+
+  -- Instruments on the conical bell face — spread only (conical = normalized-only)
+  let bell_cone_face: Surface = conical on bell_outer axis:(0, 0, 1)
+  -- Sub-range mount: only instrument the lower 2/3 of the cone height
+  let bell_band: Surface = bell_cone_face @ (0.0..1.0, 0.0..0.65)
+  part bell_instruments = grid rows:1 cols:8 spread:(0.12, 0.5) on bell_band of {
+    cube (0.018, 0.018, 0.022)
+  } |> move (0, 0, -0.62)
+
+  -- === SOLAR PANELS (flat bus sides — metric gap works on flat faces) ===
+  -- Flat panel arms extending from the bus sides along +X / -X
+  let panel_slab: Solid = cube (0.7, 0.04, 0.36) |> bevel 0.01
+
+  part panel_pos = panel_slab |> move (0.65, 0, 0.05)
+  part panel_neg = panel_slab |> move (-0.65, 0, 0.05)
+
+  -- Solar cell grid on the flat top face of each panel — metric gap (flat planar face)
+  let panel_pos_top: Surface = planar on panel_pos normal:(0, 1, 0)
+  part solar_cells_pos = grid rows:4 cols:8 gap:(0.08, 0.08) on panel_pos_top of {
+    cube (0.06, 0.004, 0.07)
+  }
+
+  let panel_neg_top: Surface = planar on panel_neg normal:(0, 1, 0)
+  part solar_cells_neg = grid rows:4 cols:8 gap:(0.08, 0.08) on panel_neg_top of {
+    cube (0.06, 0.004, 0.07)
+  }
+
+  -- === CYLINDER ANTENNA MAST (cylindrical wall — metric gap works) ===
+  part antenna_mast = cyl 0.025 0.5 |> move (0, 0.2, 0.15)
+
+  -- Ring of hardpoints on the cylinder wall — metric gap (cylindrical = arc-length pitch)
+  let mast_wall: Surface = cylindrical on antenna_mast axis:(0, 0, 1)
+  part mast_rings = grid rows:3 cols:4 gap:(0.05, 0.12) on mast_wall of {
+    cyl 0.008 0.025
+  }
+
+  -- Dish at the top of the mast — dish_spin rotates it (param channel)
+  param dish_spin: angle in 0..tau = 0
+  part dish = disc 0.18 |> rotz dish_spin |> move (0, 0.2, 0.42)
+
+  -- === STRUTS connecting bus to panels ===
+  let strut_cyl: Solid = cyl 0.012 0.3 |> roty (pi/2)
+  part strut_pos = strut_cyl |> move (0.3, 0, 0.05)
+  part strut_neg = strut_cyl |> move (-0.3, 0, 0.05)
+
+  -- === ANIMATION: rotating dish ===
+  animate dish_spin loop period: 8.0 ease: linear
+
+  -- === MATERIALS ===
+  finish bus            with:hull_metal
+  finish sensor_pod     with:hull_metal
+  finish sensor_studs   with:hull_metal
+  finish pod_eye        with:sensor_eye
+  finish nose_cone      with:hull_metal
+  finish cone_vents     with:thruster_mat
+  finish thruster_bell  with:thruster_mat
+  finish bell_instruments with:hull_metal
+  finish panel_pos      with:hull_metal
+  finish panel_neg      with:hull_metal
+  finish solar_cells_pos with:dark_cell
+  finish solar_cells_neg with:dark_cell
+  finish antenna_mast   with:strut_metal
+  finish mast_rings     with:hull_metal
+  finish dish           with:gold_foil
+  finish strut_pos      with:strut_metal
+  finish strut_neg      with:strut_metal
+
+}
