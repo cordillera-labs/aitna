@@ -663,6 +663,19 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG atan2 with a spaced vector arg"] = ("E-ARG", """
+asset = shape {
+  let a: angle = atan2 (1.0, 2.0)
+  part p = cube 1 |> rotz a
+}
+""")
+
+NEG["E-ARG rotate with an incomplete axis"] = ("E-ARG", """
+asset = shape {
+  part p = cube 1 |> rotate 0.5 0 1
+}
+""")
+
 NEG["E-SORT shell of a surface (use thicken)"] = ("E-SORT", """
 asset = shape {
   part panel = quad 1.2 0.8 |> shell 0.04
@@ -1671,6 +1684,23 @@ def main():
     geo_want("ribbon count", len(g_rib) == 5, str(len(g_rib)))
     geo_want("ribbon rides rail (mid highest)",
              max(range(len(g_rib)), key=lambda i: g_rib[i][2]) == 2, str([round(p[2], 3) for p in g_rib]))
+
+    # `rotate angle x y z` (documented 4-arg form) must REALLY rotate — it used to
+    # read only pos[1] as the axis (→ a scalar → degenerate → silent no-op). Check the
+    # single Xf matrix's action on +X: a 90° turn about Y sends +X to −Z.
+    def _xf_dir(src, d):
+        nodes = _parse(src)
+        sd = next(n for n in nodes if hasattr(n, "body"))
+        for _, g in _E.eval_shape(sd, {}, program=nodes, strict=True):
+            if isinstance(g, _G.Xf):
+                o = g.mat.xform_point((0.0, 0.0, 0.0))
+                p = g.mat.xform_point(d)
+                return (p[0] - o[0], p[1] - o[1], p[2] - o[2])
+        return None
+    r_dir = _xf_dir("d = shape { part p = cube 1 |> rotate (tau/4) 0 1 0 }", (1.0, 0.0, 0.0))
+    geo_want("rotate(a x y z) turns +X→−Z about Y",
+             r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
+             f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
 
     # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
     try:

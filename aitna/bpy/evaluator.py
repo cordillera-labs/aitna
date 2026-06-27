@@ -1081,8 +1081,19 @@ class Env:
         return self._apply_mat(subj, G.Mat4.rot("z", self.eval(call.pos[0])))
 
     def _xf_rotate(self, subj, call):
+        # `rotate angle x y z` (the documented form — angle + 3 axis SCALARS) OR
+        # `rotate angle (x,y,z)` (angle + an axis vector). The old code read ONLY
+        # pos[1] as the axis, so the cheatsheet's own `rotate (pi/2) 0 0 1` got a
+        # scalar axis → degenerate → a SILENT no-op (a checker↔eval drift).
         a = self.eval(call.pos[0])
-        axis = self._v3(self.eval(call.pos[1])) if len(call.pos) > 1 else (0, 0, 1)
+        if len(call.pos) >= 4:
+            axis = (float(self.eval(call.pos[1])),
+                    float(self.eval(call.pos[2])),
+                    float(self.eval(call.pos[3])))
+        elif len(call.pos) == 2:
+            axis = self._v3(self.eval(call.pos[1]))
+        else:
+            axis = (0.0, 0.0, 1.0)
         return self._apply_mat(subj, G.Mat4.axis_angle(axis, a))
 
     def _xf_scale(self, subj, call):
