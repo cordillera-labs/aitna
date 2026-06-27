@@ -207,6 +207,54 @@ A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
 on the whole array (container), and a heterogeneous `group [a,b]` won't auto-map
 (do it explicitly or before grouping).
 
+### Mounting on a surface (lay a layout on a face/wall/ribbon)
+
+A `Surface` is a 2-D placement domain with a chart `χ:[0,1]²→Frame` (origin +
+outward normal + tangent basis). Two ways to use it — the SAME `@`/combinator
+syntax as paths and frames, just one dimension up:
+
+```
+surf @ (u,v)                       a single Frame on the face (the keystone)
+surf @ (a..b, c..d)                a sub-patch: a restricted+rescaled Surface (region-mount)
+e |> move (surf @ (u,v))           seat one part at a chart point
+grid  rows:R cols:C … on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
+linear count:N …      on S of {e}  a row of e along the chart u-axis
+radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
+```
+
+`grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
+slide-depress runs along `n̂` (into the deck).
+
+Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
+unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
+
+```
+gap:(δu,δv)     metric pitch — arc-length on the face   (flat face / cylinder / ribbon only)
+spread:(σu,σv)  normalized pitch — fraction of the extent (works on ANY charted surface)
+spread:(a..b,…) RATIO range → fill that normalized band  (scalar = the gap, range = the extent)
+at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
+```
+`linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
+`radius`+`count`, so `gap`/`spread` on them is `E-ARG`.
+
+Which surfaces mount, and how (the chart is construction-derived, never a world bbox):
+
+```
+flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
+planar on solid  (cube/box/cyl-cap faces)    metric gap
+cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
+sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
+conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
+revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
+S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
+S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
+```
+Not mountable (`E-CAP`/`E-SORT`, with a hint): a holed/annular face (`annulus`,
+`quad ∖ disc` — mount a world-space `ring`, or a hole-free **sub-range**), a closed
+shell (`∂ solid` — pick one face), a group of surfaces (map over `faces`), a
+field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
+`W-LAYOUT` warning, not an error.
+
 Booleans over groups (a Group is a functor → map, never silently fold):
 ```
 bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each cut
