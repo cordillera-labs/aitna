@@ -183,7 +183,7 @@ def _cylindrical_on_solid(ev, host):
         return _uncharted("cylindrical needs a cylinder/prism host")
     r = base.params.get("r", 0.5)
     h = base.params.get("h", 1.0)
-    c = ev._geo_centroid(host)
+    c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
     z0 = c[2] - h / 2
 
     def smp(u, v):
@@ -205,7 +205,7 @@ def _conical_on_solid(ev, host):
     r0 = base.params.get("r0", 0.5)
     r1 = base.params.get("r1", 0.0)
     h = base.params.get("h", 1.0)
-    c = ev._geo_centroid(host)
+    c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
     z0 = c[2] - h / 2
     dr = r1 - r0
 
@@ -230,7 +230,7 @@ def _spherical_on_solid(ev, host):
     if not (isinstance(base, G.Prim) and base.kind == "sphere"):
         return _uncharted("spherical needs a sphere host")
     r = base.params.get("r", 0.5)
-    c = ev._geo_centroid(host)
+    c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
 
     def smp(u, v):
         phi = TAU * (u - 0.5)
