@@ -904,6 +904,28 @@ def test_vocab_single_source():
        abs(E.CONSTS["plastic"] - 1.3247179572447460) < 1e-9)
 
 
+def test_compound_arg_hint():
+    """A split compound argument (`head a/b (x,y,z)`) gives a tailored parse error
+    naming the parenthesisation fix (head-specific where useful), not a bare
+    `unexpected '('`. The canonical parenthesised forms still parse."""
+    from ..parser import parse, ParseError
+
+    def msg(src):
+        try:
+            parse(src); return None
+        except ParseError as e:
+            return str(e)
+    m = msg("d = shape { part p = cube 1 |> rotate pi/2 (0,0,1) }")
+    ok("compound-arg: rotate names the angle",
+       m is not None and "parenthesise the angle" in m, m)
+    m2 = msg("d = shape { let r = 0.5  part p = cyl r/2 (0,0,1) }")
+    ok("compound-arg: generic hint names the head",
+       m2 is not None and "compound argument" in m2 and "cyl" in m2, m2)
+    ok("compound-arg: parenthesised + spaced forms still parse",
+       msg("d = shape { part p = cube 1 |> rotate (pi/2) (0,0,1) }") is None
+       and msg("d = shape { let a = sqrt x / 2  part p = cube a }") is None)
+
+
 def test_signature_single_source():
     """The arg SIGNATURE (param names + arity) of every prim/transform is encoded ONCE
     in vocab and consumed by BOTH the checker and the evaluator — so the `rotate` /
@@ -992,6 +1014,7 @@ def main():
     test_manifest()
     test_vocab_single_source()
     test_signature_single_source()
+    test_compound_arg_hint()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)

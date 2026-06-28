@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import List
 from .lexer import Tok, lex
 from . import ast as A
+from . import vocab
 
 
 class ParseError(Exception):
@@ -591,7 +592,44 @@ class Parser:
             self.next()
             coord = self.parse_at_coord()
             node = A.At(node.line, node.col, base=node, coord=coord)
+        # A VALUE (number / paren-expr / vector / list) can't take arguments, so one
+        # immediately followed by `(`/`[`/a number is the tail of a SPLIT compound
+        # argument: `head a/b (x,y,z)` parses as `(head a)/(b (x,y,z))` because operators
+        # bind looser than argument juxtaposition — `b (x,y,z)` lands here. Give a precise,
+        # head-aware fix instead of the generic "unexpected '(' ".
+        if not isinstance(node, (A.Name, A.Call, A.FieldAcc, A.At)):
+            nt = self.peek()
+            if nt.kind == "NUM" or (nt.kind == "SYM" and nt.val in ("(", "[")):
+                self._compound_arg_error(nt)
         return node
+
+    # heads worth a tailored "where to put the parens" note; others get a generic one.
+    _ARG_SPLIT_HINT = {"rotate": "parenthesise the angle: `rotate (angle) (x,y,z)`"}
+
+    def _lookback_head(self):
+        """The call head a split compound argument belongs to — the left-most
+        non-constant identifier on the current expression (skipping numbers, the
+        arithmetic operators that split it, and named constants like `pi`)."""
+        j, head = self.i - 1, None
+        while j >= 0:
+            tk = self.toks[j]
+            if tk.kind == "NUM" or (tk.kind == "SYM" and tk.val in ("*", "/", "+", "-", ".", "(", ")")):
+                j -= 1; continue
+            if tk.kind == "IDENT":                  # skip constant args (pi/tau/…); a
+                if tk.val not in vocab.CONSTS and tk.val not in vocab.BOOLS:
+                    head = tk.val                   # real ident is the (left-most) head
+                j -= 1; continue
+            break                                   # `=`, `|>`, a keyword, EOF → stop
+        return head
+
+    def _compound_arg_error(self, tok):
+        head = self._lookback_head()
+        fix = ((head and self._ARG_SPLIT_HINT.get(head))
+               or (f"parenthesise it: `{head} (…) …`" if head else "parenthesise it, e.g. `(a/b)`"))
+        raise ParseError(
+            f"unexpected '{tok.val or tok.kind}': looks like an unparenthesised compound "
+            f"argument — a bare `a/b` (etc.) binds looser than the argument list, so the "
+            f"following `(…)` splits off. {fix}", tok.line, tok.col)
 
     def _gather_args(self, call: A.Call):
         while True:
