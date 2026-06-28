@@ -2700,7 +2700,7 @@ class Checker:
         if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local"):
             t = parg(0)
             self._no_named(e, h, "transforms are positional: "
-                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle x y z")
+                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z)")
             for p in e.pos[1:]: self.infer(p)
             # arity from vocab.TRANSFORM_SIG (the SAME source the evaluator extracts
             # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
@@ -2708,8 +2708,8 @@ class Checker:
             # (3 scalars where a vector is wanted) used to read only pos[1]/pos[0].
             arities = vocab.transform_arities(h)
             if arities is not None and (len(e.pos) - 1) not in arities:
-                hint = ("an angle and an axis: `rotate a x y z` or `rotate a (x,y,z)`"
-                        if h == "rotate" else
+                hint = ("an angle and an axis VECTOR: `rotate a (x,y,z)` (use "
+                        "rotx/roty/rotz for an axis-aligned turn)" if h == "rotate" else
                         f"{sorted(arities)[0]} arg(s): `{h} "
                         + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
                 self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)

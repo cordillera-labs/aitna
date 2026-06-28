@@ -768,7 +768,7 @@ catmull [p0, p1, …]   arc center radius a0 a1   elbow a c b fillet:r
 ```aitna
 move (x, y, z)
 scale (x, y, z)
-rotx angle      roty angle      rotz angle      rotate angle x y z
+rotx angle      roty angle      rotz angle      rotate angle (x, y, z)
 ```
 
 All angles are **radians**; `deg(45)` converts. `scale` denotes a real affine

@@ -942,32 +942,30 @@ def test_signature_single_source():
     # every TRANSFORM documented form checks + evals
     for k, xf in {
         "move": "move (1,2,3)", "scale": "scale (2,1,1)", "rotx": "rotx (tau/4)",
-        "roty": "roty (tau/4)", "rotz": "rotz (tau/4)", "rotate": "rotate (tau/4) 0 1 0",
+        "roty": "roty (tau/4)", "rotz": "rotz (tau/4)", "rotate": "rotate (tau/4) (0,1,0)",
     }.items():
         valid_and_builds(f"transform {k}", f"t = shape {{ part p = cube 1 |> {xf} }}")
-    valid_and_builds("transform rotate (vector axis)",
-                     "t = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }")
 
-    # arity drift is REJECTED by the checker (E-ARG), for the silent-wrong forms
+    # the silent-wrong forms are REJECTED by the checker (E-ARG): the dropped bare-scalar
+    # axis `rotate a x y z`, an incomplete axis, and 3 scalars where a vector is wanted.
     for label, src in [
+        ("rotate bare-scalar axis (dropped)", "t = shape { part p = cube 1 |> rotate 0.5 0 0 1 }"),
         ("rotate incomplete axis", "t = shape { part p = cube 1 |> rotate 0.5 0 1 }"),
         ("move three scalars", "t = shape { part p = cube 1 |> move 1 2 3 }"),
     ]:
         ok(f"sig: {label} → E-ARG",
            any(d.code == "E-ARG" for d in check_text(src).diagnostics), src)
 
-    # rotate's TWO extraction paths must AGREE (the silent-no-op guard): the 3-scalar and
-    # the vector axis form must yield the SAME non-identity rotation.
+    # the canonical vector-axis form really rotates (non-identity) — +X turns toward −Z.
     def _ximg(src):
         for _, g in E.eval_shape(_shape(src), {}):
             if isinstance(g, G.Xf):
                 o, p = g.mat.xform_point((0, 0, 0)), g.mat.xform_point((1, 0, 0))
                 return tuple(round(p[i] - o[i], 4) for i in range(3))
         return None
-    a = _ximg("t = shape { part p = cube 1 |> rotate (tau/4) 0 1 0 }")
-    b = _ximg("t = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }")
-    ok("sig: rotate scalar-axis and vector-axis forms agree (non-identity)",
-       a == b and a != (1.0, 0.0, 0.0), f"{a} vs {b}")
+    img = _ximg("t = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }")
+    ok("sig: rotate (vector axis) is a real non-identity rotation",
+       img is not None and abs(img[0]) < 0.01 and img[2] < -0.99, str(img))
 
 
 def main():

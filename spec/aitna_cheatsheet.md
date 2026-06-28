@@ -74,13 +74,14 @@ syntax.) `of`/`with` introduce element blocks.
 ```
 move (x,y,z)                cube 1 |> move (0,0,1)          translate
 rotx a · roty a · rotz a    cyl 0.3 1 |> rotz (pi/4)        rotate about ONE axis (a in radians)
-rotate a x y z              part |> rotate (pi/2) 0 0 1     rotate angle a about axis (x,y,z)
+rotate a (x,y,z)            part |> rotate (pi/2) (0,0,1)   rotate angle a about axis VECTOR (x,y,z)
 scale (x,y,z)               part |> scale (1,1,2)           uniform keeps Field; non-uniform drops it
 ```
 
 There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz angle`
-(one axis) or `rotate angle x y z` (arbitrary axis), all positional. A transform
-with a `name:` argument is an error.
+(one axis) or `rotate angle (x,y,z)` (arbitrary axis: angle + an axis VECTOR, grouped
+like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
+argument is an error.
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
 

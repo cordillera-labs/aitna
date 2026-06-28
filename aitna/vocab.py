@@ -46,34 +46,31 @@ RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
 
 # --- signature single-source (anti-drift) -------------------------------------
 # The arg signature of a builtin must be encoded ONCE, or the checker (arity/sort
-# validation) and the evaluator (arg extraction) drift — e.g. `rotate` was typed
-# `angle x y z` by the checker/cheatsheet but read pos[1] as a vector axis by the
-# evaluator, so `rotate (pi/2) 0 0 1` silently did nothing. Both sides now derive
-# from these tables; test_vocab_single_source guards the match.
+# validation) and the evaluator (arg extraction) drift — e.g. `rotate` was once a
+# flat `angle x y z` scalar list that the evaluator mis-read (reading pos[1] as the
+# whole axis), so it silently did nothing. The axis is now a grouped VECTOR, like
+# `move`/`scale`: `rotate angle (x,y,z)`. Both sides derive from this table.
 
-# TRANSFORM args, AFTER the piped subject. roles: angle | vec | scale | axis
-# (`axis` = a 3-scalar axis OR one vector, hence two valid arg-counts).
+# TRANSFORM args, AFTER the piped subject. Each role is exactly one positional value:
+# angle (scalar) | vec (3-tuple) | scale (scalar or 3-tuple). `rotate` = angle + axis
+# vector. There is NO bare-scalar axis form — grouping the axis is what makes the
+# angle/axis boundary unambiguous (and killed the silent-no-op class).
 TRANSFORM_SIG = {
     "move":  ("vec",),
     "scale": ("scale",),
     "rotx":  ("angle",),
     "roty":  ("angle",),
     "rotz":  ("angle",),
-    "rotate": ("angle", "axis"),
+    "rotate": ("angle", "vec"),
 }
 
 
 def transform_arities(head):
     """Valid positional arg-counts (EXCLUDING the piped subject) for a transform —
-    derived from TRANSFORM_SIG so the checker and evaluator can't disagree. `axis`
-    contributes 1 (a vector) or 3 (scalars), so `rotate` admits {2, 4}."""
+    one value per role — derived from TRANSFORM_SIG so the checker and evaluator
+    can't disagree (`move`→{1}, `rotate`→{2})."""
     sig = TRANSFORM_SIG.get(head)
-    if sig is None:
-        return None
-    counts = {0}
-    for role in sig:
-        counts = {c + d for c in counts for d in ((1, 3) if role == "axis" else (1,))}
-    return counts
+    return None if sig is None else {len(sig)}
 
 
 # PRIMITIVE positional param NAMES (author-facing, for `cyl radius:… height:…`), the

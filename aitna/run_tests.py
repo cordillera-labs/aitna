@@ -670,9 +670,9 @@ asset = shape {
 }
 """)
 
-NEG["E-ARG rotate with an incomplete axis"] = ("E-ARG", """
+NEG["E-ARG rotate with a bare-scalar axis (dropped form)"] = ("E-ARG", """
 asset = shape {
-  part p = cube 1 |> rotate 0.5 0 1
+  part p = cube 1 |> rotate 0.5 0 0 1
 }
 """)
 
@@ -1685,9 +1685,8 @@ def main():
     geo_want("ribbon rides rail (mid highest)",
              max(range(len(g_rib)), key=lambda i: g_rib[i][2]) == 2, str([round(p[2], 3) for p in g_rib]))
 
-    # `rotate angle x y z` (documented 4-arg form) must REALLY rotate — it used to
-    # read only pos[1] as the axis (→ a scalar → degenerate → silent no-op). Check the
-    # single Xf matrix's action on +X: a 90° turn about Y sends +X to −Z.
+    # `rotate angle (x,y,z)` (the canonical axis-VECTOR form) must REALLY rotate. Check
+    # the single Xf matrix's action on +X: a 90° turn about Y sends +X to −Z.
     def _xf_dir(src, d):
         nodes = _parse(src)
         sd = next(n for n in nodes if hasattr(n, "body"))
@@ -1697,8 +1696,8 @@ def main():
                 p = g.mat.xform_point(d)
                 return (p[0] - o[0], p[1] - o[1], p[2] - o[2])
         return None
-    r_dir = _xf_dir("d = shape { part p = cube 1 |> rotate (tau/4) 0 1 0 }", (1.0, 0.0, 0.0))
-    geo_want("rotate(a x y z) turns +X→−Z about Y",
+    r_dir = _xf_dir("d = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }", (1.0, 0.0, 0.0))
+    geo_want("rotate(a (x,y,z)) turns +X→−Z about Y",
              r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
              f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
 

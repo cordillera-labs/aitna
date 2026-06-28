@@ -92,8 +92,8 @@ conveyor_curved = shape {
                                cleat_height - notch_depth)
                               (cleat_width * 0.5 + 0.002, cleat_thick * 0.5 + 0.002,
                                cleat_height + 0.002)
-                         |> rotate (pi/5) 0 0 1
-  let cleat_shape: Solid = cleat_bar ∖ (weld (group [notch_arm, notch_arm |> rotate (-2 * pi/5) 0 0 1]))
+                         |> rotate (pi/5) (0,0,1)
+  let cleat_shape: Solid = cleat_bar ∖ (weld (group [notch_arm, notch_arm |> rotate (-2 * pi/5) (0,0,1)]))
 
   -- ── belt phase driver ─────────────────────────────────────────────────────
   -- One param drives all cleat travel joints (coupled DOF pattern).
