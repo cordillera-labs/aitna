@@ -222,11 +222,6 @@ UV_MODES = {"box", "triplanar", "generated"}
 # scalar fns + math constants come from the shared lexicon (vocab.py), so the
 # checker validates exactly the names the evaluator can run.
 SCALAR_FNS = vocab.SCALAR_FNS
-# arity of the scalar math builtins, for arg-count + arg-sort checking (else a wrong
-# call slips past the checker and crashes/misbehaves at eval — e.g. `atan2 (a,b)` with
-# a space passes ONE vector arg → IndexError). min/max are variadic (≥2), checked apart.
-MATH_ARITY = {"deg": 1, "cos": 1, "sin": 1, "tan": 1, "asin": 1, "acos": 1,
-              "atan": 1, "sqrt": 1, "abs": 1, "atan2": 2}
 TAU, PHI = vocab.TAU, vocab.PHI
 PLASTIC, SUPERGOLDEN, LEMNISCATE = vocab.PLASTIC, vocab.SUPERGOLDEN, vocab.LEMNISCATE
 CONSTS = vocab.CONSTS
@@ -2722,13 +2717,16 @@ class Checker:
             return t if uniform else t.drop(FIELD)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
-            ar = MATH_ARITY.get(h)
-            if ar is not None and len(e.pos) != ar:
+            # arity derived from the SAME source the evaluator dispatches from
+            # (vocab.MATH1 = 1-arg, vocab.MATH2 = 2+: atan2/min/max) — so the checker's
+            # arg-count rule can't drift from the actual callables.
+            n = len(e.pos)
+            if h in vocab.MATH1 and n != 1:
+                self.err("E-ARG", f"`{h}` takes 1 scalar arg, got {n}", e)
+            elif h in vocab.MATH2 and n < 2:
                 hint = (" — a space makes `(a,b)` ONE vector arg; write it glued: "
-                        f"`{h}(a,b)`") if (ar == 2 and len(e.pos) < ar) else ""
-                self.err("E-ARG", f"`{h}` takes {ar} scalar arg(s), got {len(e.pos)}{hint}", e)
-            elif h in ("min", "max") and len(e.pos) < 2:
-                self.err("E-ARG", f"`{h}` takes 2+ scalar args, got {len(e.pos)}", e)
+                        f"`{h}(a,b)`") if n == 1 else ""
+                self.err("E-ARG", f"`{h}` takes 2+ scalar args, got {n}{hint}", e)
             for pt in argts:
                 if pt.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
                     self.err("E-SORT", f"`{h}` takes scalar args, got {pt.sort}", e)
