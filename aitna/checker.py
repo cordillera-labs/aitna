@@ -57,12 +57,13 @@ _REPL_HEADS = {"place", "ring", "radial", "radial_array", "mirror", "grid"}
 # (`cyl radius:0.3 height:1`) — compactness or clarity, author's choice. Bare
 # space-form labels are NOT named here (the parser keeps them positional), so the
 # reserved-label gotcha can't fire; named args must use the colon form.
-_PRIM_ARITY = {"cube": (1, 1), "box": (2, 2), "cyl": (2, 2), "cone": (2, 3),
-               "prism": (3, 3), "sphere": (1, 1)}
-_PRIM_PARAMS = {"cube": ["size"], "box": ["min", "max"],
-                "cyl": ["radius", "height"],
-                "cone": ["r_base", "height", "r_top"],   # r_top optional & TRAILING
-                "prism": ["sides", "radius", "height"], "sphere": ["radius"]}
+# names + arity DERIVED from the single source vocab.PRIM_PARAMS (with its `?`
+# optionality), so the checker, the evaluator, and the arity all agree by construction.
+_PRIM_ARITY = {k: vocab.prim_arity(k) for k in vocab.PRIM_PARAMS}
+# param NAMES single-sourced in vocab (the evaluator's `_call_*` read the SAME table),
+# so the checker can't bless a named arg the evaluator can't find. _PRIM_SIG is just
+# checker-side hint TEXT (no drift risk).
+_PRIM_PARAMS = {k: vocab.prim_names(k) for k in vocab.PRIM_PARAMS}
 _PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
              "cyl": "cyl radius height",
              "cone": "cone r_base height [r_top]",
@@ -2701,13 +2702,17 @@ class Checker:
             self._no_named(e, h, "transforms are positional: "
                           "move (x,y,z) · rotx/roty/rotz angle · rotate angle x y z")
             for p in e.pos[1:]: self.infer(p)
-            # `rotate` is angle + an axis: `rotate a x y z` (3 scalars) OR `rotate a
-            # (x,y,z)` (a vector). e.pos[0] is the piped subject, so a valid call has
-            # 5 or 3 positionals; an incomplete axis (`rotate a x y`) silently defaulted.
-            if h == "rotate" and len(e.pos) not in (3, 5):
-                self.err("E-ARG", "rotate takes an angle and an axis — `rotate a x y z` "
-                         "or `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned "
-                         "turn)", e)
+            # arity from vocab.TRANSFORM_SIG (the SAME source the evaluator extracts
+            # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
+            # the silent-wrong class: `rotate a x y` (incomplete axis) or `move 1 2 3`
+            # (3 scalars where a vector is wanted) used to read only pos[1]/pos[0].
+            arities = vocab.transform_arities(h)
+            if arities is not None and (len(e.pos) - 1) not in arities:
+                hint = ("an angle and an axis: `rotate a x y z` or `rotate a (x,y,z)`"
+                        if h == "rotate" else
+                        f"{sorted(arities)[0]} arg(s): `{h} "
+                        + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
+                self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)
             return t
         if h == "scale":
             t = parg(0)

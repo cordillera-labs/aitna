@@ -31,6 +31,7 @@ VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
 TAU = _vocab.TAU
 CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
 MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
+PRIM_PARAMS = _vocab.PRIM_PARAMS     # prim arg NAMES — the SAME table the checker validates
 
 
 class EvalError(Exception):
@@ -452,8 +453,22 @@ class Env:
             return default
         raise EvalError(f"'{n.head}' missing argument '{name}'")
 
+    def _pargs(self, n: A.Call, kind: str) -> dict:
+        """Primitive args as a {param-name: value} dict, the names read from the SINGLE
+        source `vocab.PRIM_PARAMS[kind]` (the checker validates the SAME table, so a
+        rename can't make the checker accept an arg the evaluator can't find). An absent
+        `?`-optional arg comes back None; an absent REQUIRED arg raises (via `_parg`)."""
+        opt = _vocab.prim_optional(kind)
+        out = {}
+        for i, nm in enumerate(_vocab.prim_names(kind)):
+            if nm in opt and i >= len(n.pos) and nm not in n.named:
+                out[nm] = None
+            else:
+                out[nm] = self._parg(n, i, nm)
+        return out
+
     def _call_cube(self, n: A.Call):
-        a = self.eval(n.pos[0]) if n.pos else self.eval(n.named["size"])
+        a = self._pargs(n, "cube")["size"]
         if isinstance(a, tuple):
             dx, dy, dz = self._v3(a)
         else:
@@ -462,26 +477,23 @@ class Env:
                               "max": (dx / 2, dy / 2, dz / 2)})
 
     def _call_box(self, n: A.Call):
-        lo = self._v3(self._parg(n, 0, "min"))
-        hi = self._v3(self._parg(n, 1, "max"))
-        return G.Prim("box", {"min": lo, "max": hi})
+        a = self._pargs(n, "box")
+        return G.Prim("box", {"min": self._v3(a["min"]), "max": self._v3(a["max"])})
 
     def _call_square(self, n: A.Call):
         s = float(self.eval(n.pos[0]))
         return G.Prim("quad", {"w": s, "h": s})
 
     def _call_cyl(self, n: A.Call):
-        r = float(self._parg(n, 0, "radius"))
-        h = float(self._parg(n, 1, "height"))
-        return G.Prim("cyl", {"r": r, "h": h})
+        a = self._pargs(n, "cyl")
+        return G.Prim("cyl", {"r": float(a["radius"]), "h": float(a["height"])})
 
     def _call_cone(self, n: A.Call):
         # `cone r_base height [r_top]` — r_top is optional & TRAILING (default 0 =
         # pointed), so adding a tip radius just appends an arg, never shifts height.
-        r0 = float(self._parg(n, 0, "r_base"))
-        h = float(self._parg(n, 1, "height"))
-        r1 = float(self._parg(n, 2, "r_top", default=0.0))
-        return G.Prim("cone", {"r0": r0, "r1": r1, "h": h})
+        a = self._pargs(n, "cone")
+        r1 = float(a["r_top"]) if a["r_top"] is not None else 0.0
+        return G.Prim("cone", {"r0": float(a["r_base"]), "r1": r1, "h": float(a["height"])})
 
     def _call_double_sided(self, n: A.Call):
         # marks a one-sided surface as two-sided; geometrically a passthrough.
@@ -526,13 +538,12 @@ class Env:
         return G.TextureDef(image=image, pattern=pattern, scale=scale, colors=colors)
 
     def _call_sphere(self, n: A.Call):
-        return G.Prim("sphere", {"r": float(self._parg(n, 0, "radius"))})
+        return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
 
     def _call_prism(self, n: A.Call):
-        sides = int(round(self._parg(n, 0, "sides")))
-        r = float(self._parg(n, 1, "radius"))
-        h = float(self._parg(n, 2, "height"))
-        return G.Prim("prism", {"sides": sides, "r": r, "h": h})
+        a = self._pargs(n, "prism")
+        return G.Prim("prism", {"sides": int(round(a["sides"])),
+                                "r": float(a["radius"]), "h": float(a["height"])})
 
     def _call_disc(self, n: A.Call):
         return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
@@ -984,6 +995,13 @@ class Env:
         h = call.head
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
+            # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
+            # so a wrong-arity transform fails LOUDLY here rather than silently reading
+            # the wrong args (the `rotate (pi/2) 0 0 1` no-op class).
+            ar = _vocab.transform_arities(h)
+            if ar is not None and len(call.pos) not in ar:
+                raise EvalError(f"E-ARG: `{h}` takes {sorted(ar)} positional arg(s), "
+                                f"got {len(call.pos)}")
             return meth(subj, call)
         # a user fn used in a pipe: subj becomes first positional arg
         fn = self._maybe_fn(h)

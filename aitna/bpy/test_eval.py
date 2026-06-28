@@ -904,6 +904,72 @@ def test_vocab_single_source():
        abs(E.CONSTS["plastic"] - 1.3247179572447460) < 1e-9)
 
 
+def test_signature_single_source():
+    """The arg SIGNATURE (param names + arity) of every prim/transform is encoded ONCE
+    in vocab and consumed by BOTH the checker and the evaluator — so the `rotate` /
+    `atan2` drift class (checker blesses a form the evaluator mis-reads, or vice-versa)
+    cannot recur. Structural identity + a behavioural round-trip through both layers."""
+    from .. import vocab
+    from .. import checker as C
+    from ..checker import check_text
+
+    # tables on each side ARE / derive-from the one vocab source
+    ok("sig: evaluator PRIM_PARAMS is the vocab table", E.PRIM_PARAMS is vocab.PRIM_PARAMS)
+    ok("sig: checker prim names derive from vocab",
+       all(C._PRIM_PARAMS[k] == vocab.prim_names(k) for k in vocab.PRIM_PARAMS))
+    ok("sig: checker prim arity derives from vocab",
+       all(C._PRIM_ARITY[k] == vocab.prim_arity(k) for k in vocab.PRIM_PARAMS))
+
+    def valid_and_builds(label, src):
+        r = check_text(src)
+        ok(f"sig: {label} checks VALID", r.valid, r.report() if not r.valid else "")
+        try:
+            parts = E.eval_shape(_shape(src), {})
+            ok(f"sig: {label} evaluates", len(parts) >= 1 and parts[0][1] is not None)
+        except Exception as ex:                                    # pragma: no cover
+            ok(f"sig: {label} evaluates", False, repr(ex))
+
+    # every PRIM param NAME must round-trip through BOTH layers (the named-arg form is
+    # the drift-sensitive one: a renamed param = checker-VALID, eval can't find it).
+    for k, call in {
+        "cube": "cube size:1", "box": "box min:(0,0,0) max:(1,1,1)",
+        "cyl": "cyl radius:0.3 height:1",
+        "cone": "cone r_base:0.5 height:1 r_top:0.2",
+        "prism": "prism sides:6 radius:0.5 height:1", "sphere": "sphere radius:0.5",
+    }.items():
+        valid_and_builds(f"prim {k}", f"t = shape {{ part p = {call} }}")
+
+    # every TRANSFORM documented form checks + evals
+    for k, xf in {
+        "move": "move (1,2,3)", "scale": "scale (2,1,1)", "rotx": "rotx (tau/4)",
+        "roty": "roty (tau/4)", "rotz": "rotz (tau/4)", "rotate": "rotate (tau/4) 0 1 0",
+    }.items():
+        valid_and_builds(f"transform {k}", f"t = shape {{ part p = cube 1 |> {xf} }}")
+    valid_and_builds("transform rotate (vector axis)",
+                     "t = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }")
+
+    # arity drift is REJECTED by the checker (E-ARG), for the silent-wrong forms
+    for label, src in [
+        ("rotate incomplete axis", "t = shape { part p = cube 1 |> rotate 0.5 0 1 }"),
+        ("move three scalars", "t = shape { part p = cube 1 |> move 1 2 3 }"),
+    ]:
+        ok(f"sig: {label} → E-ARG",
+           any(d.code == "E-ARG" for d in check_text(src).diagnostics), src)
+
+    # rotate's TWO extraction paths must AGREE (the silent-no-op guard): the 3-scalar and
+    # the vector axis form must yield the SAME non-identity rotation.
+    def _ximg(src):
+        for _, g in E.eval_shape(_shape(src), {}):
+            if isinstance(g, G.Xf):
+                o, p = g.mat.xform_point((0, 0, 0)), g.mat.xform_point((1, 0, 0))
+                return tuple(round(p[i] - o[i], 4) for i in range(3))
+        return None
+    a = _ximg("t = shape { part p = cube 1 |> rotate (tau/4) 0 1 0 }")
+    b = _ximg("t = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }")
+    ok("sig: rotate scalar-axis and vector-axis forms agree (non-identity)",
+       a == b and a != (1.0, 0.0, 0.0), f"{a} vs {b}")
+
+
 def main():
     test_parser()
     test_eval()
@@ -927,6 +993,7 @@ def main():
     test_uniform_scale_slide_rescale()
     test_manifest()
     test_vocab_single_source()
+    test_signature_single_source()
     test_animate_domain_preserved()
     for f in FAIL:
         print("  FAIL", f)

@@ -44,6 +44,67 @@ STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain"}
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
 RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}
 
+# --- signature single-source (anti-drift) -------------------------------------
+# The arg signature of a builtin must be encoded ONCE, or the checker (arity/sort
+# validation) and the evaluator (arg extraction) drift — e.g. `rotate` was typed
+# `angle x y z` by the checker/cheatsheet but read pos[1] as a vector axis by the
+# evaluator, so `rotate (pi/2) 0 0 1` silently did nothing. Both sides now derive
+# from these tables; test_vocab_single_source guards the match.
+
+# TRANSFORM args, AFTER the piped subject. roles: angle | vec | scale | axis
+# (`axis` = a 3-scalar axis OR one vector, hence two valid arg-counts).
+TRANSFORM_SIG = {
+    "move":  ("vec",),
+    "scale": ("scale",),
+    "rotx":  ("angle",),
+    "roty":  ("angle",),
+    "rotz":  ("angle",),
+    "rotate": ("angle", "axis"),
+}
+
+
+def transform_arities(head):
+    """Valid positional arg-counts (EXCLUDING the piped subject) for a transform —
+    derived from TRANSFORM_SIG so the checker and evaluator can't disagree. `axis`
+    contributes 1 (a vector) or 3 (scalars), so `rotate` admits {2, 4}."""
+    sig = TRANSFORM_SIG.get(head)
+    if sig is None:
+        return None
+    counts = {0}
+    for role in sig:
+        counts = {c + d for c in counts for d in ((1, 3) if role == "axis" else (1,))}
+    return counts
+
+
+# PRIMITIVE positional param NAMES (author-facing, for `cyl radius:… height:…`), the
+# ONE source for both the checker (named-arg + arity validation) and the evaluator
+# (`_call_*` arg lookup) — a drift here = checker-VALID, eval can't find the arg. A
+# trailing `?` marks an optional arg (cone's tip radius); `prim_names`/`prim_arity`
+# derive the stripped names and the (min,max) arity, so optionality lives ONCE too.
+PRIM_PARAMS = {
+    "cube": ["size"], "box": ["min", "max"],
+    "cyl": ["radius", "height"],
+    "cone": ["r_base", "height", "r_top?"],
+    "prism": ["sides", "radius", "height"],
+    "sphere": ["radius"],
+}
+
+
+def prim_names(kind):
+    """The param names for a primitive, `?`-optional markers stripped."""
+    return [p[:-1] if p.endswith("?") else p for p in PRIM_PARAMS[kind]]
+
+
+def prim_arity(kind):
+    """(min, max) positional arity of a primitive — min = required (un-`?`) count."""
+    ps = PRIM_PARAMS[kind]
+    return (sum(1 for p in ps if not p.endswith("?")), len(ps))
+
+
+def prim_optional(kind):
+    """The set of optional (`?`-marked) param names of a primitive."""
+    return {p[:-1] for p in PRIM_PARAMS[kind] if p.endswith("?")}
+
 # free-curve constructors: heads the checker types Path{Framed}; the evaluator
 # dispatches each to a `_call_<head>`.  (test_vocab_single_source guards the match —
 # this set caught the `arc`/`elbow` drift: checker-VALID but no evaluator builder.)
