@@ -8,6 +8,7 @@ Forward references resolve lazily with a cycle guard (the checker already proved
 the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
+from dataclasses import dataclass
 import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,6 +18,7 @@ from .. import refgraph
 from .. import modules as _modules
 from .. import easing as _easing
 from .. import instancing as _instancing
+from .. import relation_resolution
 from .. import vocab as _vocab
 from . import geo as G
 from . import chart as _chart
@@ -655,6 +657,10 @@ class Env:
                 a[2] * b[0] - a[0] * b[2],
                 a[0] * b[1] - a[1] * b[0])
 
+    @staticmethod
+    def _dot3(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
     def _make_frame(self, origin, normal, up=None):
         n = self._norm3(normal)
         ref = up if up is not None else (
@@ -662,6 +668,82 @@ class Env:
         right = self._norm3(self._cross3(ref, n))
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
+
+    def _frame_mat(self, frame):
+        _, origin, normal, up, right = frame
+        x = self._norm3(right)
+        y = self._norm3(up)
+        z = self._norm3(normal)
+        return G.Mat4([
+            x[0], y[0], z[0], origin[0],
+            x[1], y[1], z[1], origin[1],
+            x[2], y[2], z[2], origin[2],
+            0.0, 0.0, 0.0, 1.0,
+        ])
+
+    def _frame_inv(self, frame):
+        _, origin, normal, up, right = frame
+        x = self._norm3(right)
+        y = self._norm3(up)
+        z = self._norm3(normal)
+        return G.Mat4([
+            x[0], x[1], x[2], -self._dot3(x, origin),
+            y[0], y[1], y[2], -self._dot3(y, origin),
+            z[0], z[1], z[2], -self._dot3(z, origin),
+            0.0, 0.0, 0.0, 1.0,
+        ])
+
+    def _roll_frame(self, frame, angle):
+        if abs(angle) < 1e-12:
+            return frame
+        _, origin, normal, up, right = frame
+        rot = G.Mat4.axis_angle(normal, angle)
+        zero = rot.xform_point((0.0, 0.0, 0.0))
+
+        def _dir(v):
+            tip = rot.xform_point(v)
+            return (tip[0] - zero[0], tip[1] - zero[1], tip[2] - zero[2])
+
+        return ("frame", origin, normal, _dir(up), _dir(right))
+
+    def _attach_source_frame(self, st: A.AttachStmt):
+        if st.by is None:
+            return self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        src = self.eval(st.by)
+        if isinstance(src, tuple) and src and src[0] == "frame":
+            return src
+        raise EvalError("attach `by:` must evaluate to a Frame")
+
+    def _attach_target_frame(self, st: A.AttachStmt):
+        tgt = self.eval(st.to)
+        frame = None
+        if isinstance(tgt, tuple) and tgt and tgt[0] == "frame":
+            frame = tgt
+        elif self._is_surface_value(tgt):
+            if st.at is None:
+                raise EvalError("attach to:Surface needs `at:(u,v)`")
+            uv = self.eval(st.at)
+            if not isinstance(uv, tuple) or len(uv) != 2:
+                raise EvalError("attach at: expects a `(u,v)` pair")
+            ch = _chart.surface_chart(self, tgt)
+            if not ch.charted:
+                raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
+            o, nrm, tu, tv = ch.sample(float(uv[0]), float(uv[1]))
+            frame = ("frame", o, nrm, tv, tu)
+        else:
+            raise EvalError("attach `to:` must evaluate to a Frame or Surface")
+        roll = float(self.eval(st.roll)) if st.roll is not None else 0.0
+        if st.flip:
+            roll += math.pi
+        return self._roll_frame(frame, roll)
+
+    def _attach_mat(self, st: A.AttachStmt):
+        src = self._attach_source_frame(st)
+        tgt = self._attach_target_frame(st)
+        return self._frame_mat(tgt) @ self._frame_inv(src)
+
+    def _apply_attach(self, geo, st: A.AttachStmt):
+        return self._apply_mat(geo, self._attach_mat(st))
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
     # (analytic, no bmesh — a pivot read from the geometry co-varies when the
@@ -1744,6 +1826,189 @@ EVAL_SKIPS: List[Tuple[str, str, str]] = []
 EVAL_FINISHES: List["G.Finish"] = []
 
 
+def _resolve_part_relations(sd: A.ShapeDef):
+    rel = relation_resolution.analyze_shape_relations(sd)
+    return rel.surviving_attach_ids, rel.dead_joint_names
+
+
+def _attach_parent_map(sd: A.ShapeDef):
+    """child part -> host part for surviving attach relations."""
+    return dict(relation_resolution.analyze_shape_relations(sd).attach_parent)
+
+
+@dataclass
+class _AssemblyGraph:
+    attach_parent: Dict[str, Optional[str]]
+    raw_parts: List[Tuple[str, Any]]
+    part_index: Dict[str, int]
+    local_attach_mats: Dict[str, G.Mat4]
+    world_attach_mats: Dict[str, G.Mat4]
+    joint_closure: Dict[str, set]
+    joint_parent: Dict[str, Optional[str]]
+    part_owner: Dict[str, str]
+
+
+def _attach_ancestors(attach_parent: Dict[str, Optional[str]], part: Optional[str]) -> set:
+    out, cur = set(), attach_parent.get(part) if part else None
+    while cur and cur not in out:
+        out.add(cur)
+        cur = attach_parent.get(cur)
+    return out
+
+
+def _membership_closure(sd: A.ShapeDef, dm: dict,
+                        attach_parent: Dict[str, Optional[str]],
+                        part: Optional[str]) -> set:
+    if not part:
+        return set()
+    base = (refgraph.ref_closure(sd, dm[part], dm) | {part}) if part in dm else {part}
+    return base | _attach_ancestors(attach_parent, part)
+
+
+def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
+    """Evaluate one shape's static assembly graph.
+
+    This graph is the single evaluator-side source of truth for:
+
+    - declared part values,
+    - surviving attach ancestry,
+    - local attach seat transforms,
+    - composed world attach seat transforms.
+
+    Joint parentage / ownership is resolved into the SAME graph later once direct
+    joints have been evaluated.
+    """
+    raw_parts: List[Tuple[str, Any]] = []
+    part_ix: Dict[str, int] = {}
+    surviving_attach_ids, _ = _resolve_part_relations(sd)
+    attach_parent = _attach_parent_map(sd)
+    local_attach_mats: Dict[str, G.Mat4] = {}
+    graph = _AssemblyGraph(
+        attach_parent=attach_parent,
+        raw_parts=raw_parts,
+        part_index=part_ix,
+        local_attach_mats=local_attach_mats,
+        world_attach_mats={},
+        joint_closure={},
+        joint_parent={},
+        part_owner={},
+    )
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        try:
+            val = env.eval(st.expr)
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, st.name, f"{type(e).__name__}: {e}"))
+            print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
+            continue
+        part_ix[st.name] = len(raw_parts)
+        raw_parts.append((st.name, val))
+        env.cache[st.name] = val
+
+    for st in sd.body:
+        if not isinstance(st, A.AttachStmt) or id(st) not in surviving_attach_ids:
+            continue
+        name = st.shape.id if isinstance(st.shape, A.Name) else None
+        if name is None or name not in part_ix:
+            err = EvalError("attach must name an already-declared part")
+            if strict:
+                raise err
+            EVAL_SKIPS.append((sd.name, f"attach@{st.line}", f"{type(err).__name__}: {err}"))
+            print(f"  ! attach skipped: {err}")
+            continue
+        try:
+            local_attach_mats[name] = env._attach_mat(st)
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
+            print(f"  ! attach '{name}' skipped: {type(e).__name__}: {e}")
+            continue
+
+    stack = set()
+
+    def world_attach_mat(name):
+        if name in graph.world_attach_mats:
+            return graph.world_attach_mats[name]
+        if name not in graph.local_attach_mats:
+            return G.Mat4()
+        if name in stack:
+            raise EvalError(f"cyclic attach ancestry involving '{name}'")
+        stack.add(name)
+        mat = graph.local_attach_mats[name]
+        parent = graph.attach_parent.get(name)
+        if parent in graph.local_attach_mats:
+            mat = world_attach_mat(parent) @ mat
+        graph.world_attach_mats[name] = mat
+        stack.remove(name)
+        return mat
+
+    for name, idx in part_ix.items():
+        if name not in graph.local_attach_mats:
+            continue
+        pname, geo = raw_parts[idx]
+        mat = world_attach_mat(name)
+        raw_parts[idx] = (pname, env._apply_mat(geo, mat))
+        env.cache[name] = raw_parts[idx][1]
+    return graph
+
+
+def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
+                              graph: _AssemblyGraph) -> _AssemblyGraph:
+    """Resolve articulated parentage + part ownership onto an existing graph."""
+    dm = refgraph.defmap(sd)
+    closures = {j["name"]: _membership_closure(sd, dm, graph.attach_parent, j.get("part"))
+                for j in joints}
+    jby = {j["name"]: j for j in joints}
+    onp = {st.name: st.on.id for st in sd.body
+           if isinstance(st, A.JointStmt) and st.on is not None
+           and isinstance(st.on, A.Name)}
+
+    for j in joints:
+        explicit = onp.get(j["name"])
+        if explicit and explicit in jby and explicit != j["name"]:
+            j["parent"] = explicit
+            continue
+        cand = [k for k in joints if k is not j and k.get("part")
+                and k["part"] in closures[j["name"]]
+                and j.get("part") not in closures[k["name"]]]
+        j["parent"] = (max(cand, key=lambda k: len(closures[k["name"]]))["name"]
+                       if cand else None)
+
+    joint_parent = {j["name"]: j.get("parent") for j in joints}
+    depth_cache: Dict[str, int] = {}
+
+    def tree_depth(name):
+        if name in depth_cache:
+            return depth_cache[name]
+        d, cur, seen = 0, joint_parent.get(name), set()
+        while cur and cur in joint_parent and cur not in seen:
+            seen.add(cur)
+            d += 1
+            cur = joint_parent.get(cur)
+        depth_cache[name] = d
+        return d
+
+    part_owner: Dict[str, str] = {}
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        qclo = _membership_closure(sd, dm, graph.attach_parent, st.name)
+        owners = [k for k in joints if k.get("part") and k["part"] in qclo]
+        if owners:
+            part_owner[st.name] = max(
+                owners,
+                key=lambda k: (len(closures[k["name"]]), tree_depth(k["name"]))
+            )["name"]
+    graph.joint_closure = closures
+    graph.joint_parent = joint_parent
+    graph.part_owner = part_owner
+    return graph
+
+
 def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
                program=None, base_dir=None, strict=False) -> List[Tuple[str, Any]]:
     """Evaluate a shape into a list of (part_name, Geo).  `strict` re-raises a part
@@ -1773,24 +2038,14 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
     hjoints: List[dict] = []
     howner: Dict[str, str] = {}
     hfinishes: List[G.Finish] = []          # propagated sub-shape finishes (namespaced)
-    for st in sd.body:
-        if not isinstance(st, A.PartStmt):
-            continue
-        try:
-            val = env.eval(st.expr)
-        except Exception as e:
-            # A part that fails to evaluate: in STRICT mode re-raise (the corpus
-            # smoke + eval grader use this so a silent drop — a drift bug like the
-            # arc named-arg crash — FAILS the suite instead of rendering a partial
-            # model). Otherwise skip it but still build the rest, recording the skip
-            # so the build can report it loudly (not bury it in the log).
-            if strict:
-                raise
-            EVAL_SKIPS.append((sd.name, st.name, f"{type(e).__name__}: {e}"))
-            print(f"  ! part '{st.name}' skipped: {type(e).__name__}: {e}")
-            continue
+    graph = _eval_assembly_graph(sd, env, strict=strict)
+    djoints = eval_joints(sd, params, program, base_dir)
+    graph = _resolve_joint_membership(sd, djoints, graph)
+
+    for st_name, val in graph.raw_parts:
         if isinstance(val, G.Group) and val.rig is not None:
-            pfx = st.name + "__"
+            pfx = st_name + "__"
+            host_owner = graph.part_owner.get(graph.attach_parent.get(st_name) or "")
             for n, g in val.rig.parts:
                 parts.append((pfx + n, g))
             for j in val.rig.joints:
@@ -1798,20 +2053,30 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
                 nj["name"] = pfx + j["name"]
                 pt, par = j.get("part"), j.get("parent")
                 nj["part"] = pfx + pt if pt else pt
-                nj["parent"] = pfx + par if par else par
+                if par:
+                    nj["parent"] = pfx + par
+                elif host_owner:
+                    nj["parent"] = host_owner
+                else:
+                    nj["parent"] = par
                 if j.get("dof"):
                     nj["dof"] = pfx + j["dof"]
                 hjoints.append(nj)
             for p, o in val.rig.part_owner.items():
                 howner[pfx + p] = pfx + o
+            if host_owner:
+                # An attached rigged module rides as ONE assembly membership unit.
+                # Parts with no deeper local joint owner still need to inherit the
+                # host joint; otherwise static module frame parts are left behind.
+                for p, _ in val.rig.parts:
+                    howner.setdefault(pfx + p, host_owner)
             ns = lambda s: pfx + s if s else s          # noqa: E731
             for f in val.rig.finishes:
                 hfinishes.append(_ns_finish(f, ns))
         else:
-            parts.append((st.name, val))
-    djoints, downer = _direct_rig(sd, params, program, base_dir)
+            parts.append((st_name, val))
     EVAL_FINISHES[:] = hfinishes      # side channel for propagated finishes (build reads)
-    return parts, djoints + hjoints, {**downer, **howner}
+    return parts, djoints + hjoints, {**graph.part_owner, **howner}
 
 
 def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
@@ -1826,18 +2091,32 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
     NOT here — they ride the Group{rig} value and are harvested in eval_assembly."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
+    graph = _eval_assembly_graph(sd, env, strict=False)
+    _, dead_joint_names = _resolve_part_relations(sd)
+    dm = refgraph.defmap(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out = []
     for st in sd.body:
-        if not isinstance(st, A.JointStmt):
+        if not isinstance(st, A.JointStmt) or st.name in dead_joint_names:
             continue
         part = st.of.id if isinstance(st.of, A.Name) else None
+        part_mat = graph.world_attach_mats.get(part) if part else None
+        target_depends_on_part = (
+            st.to is not None and part is not None and part in refgraph.ref_closure(sd, st.to, dm)
+        )
+
+        def _pose_anchor(val):
+            if part_mat is None or target_depends_on_part:
+                return val
+            return env._apply_mat(val, part_mat)
+
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
         travel = st.jkind == "travel"
         path = None
+        av = None
         if st.to is not None and not travel:
             try:
-                av = env.eval(st.to)
+                av = _pose_anchor(env.eval(st.to))
                 if isinstance(av, tuple) and av:
                     if av[0] == "axis":              # axis(segment …) / .up / .right
                         pivot, axis = av[1], av[2]
@@ -1858,7 +2137,7 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
         # pivot-reader expects.  dof_value is the rest arc-length fraction.
         if travel and st.to is not None:
             try:
-                pts = env._geo_path_pts(env.eval(st.to))
+                pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))
             except EvalError:
                 pts = None
             if pts:
@@ -2115,62 +2394,21 @@ def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],
     target sits in this joint's coordinate lineage).  Instanced sub-shape rigs are
     resolved separately (inside the sub-shape) and harvested by eval_assembly."""
     joints = eval_joints(sd, params, program, base_dir)
-    dm = refgraph.defmap(sd)
-
-    def clo(part):
-        if not part:
-            return set()
-        return (refgraph.ref_closure(sd, dm[part], dm) | {part}) if part in dm else {part}
-
-    closures = {j["name"]: clo(j["part"]) for j in joints}
-    jby = {j["name"]: j for j in joints}
-    onp = {st.name: st.on.id for st in sd.body
-           if isinstance(st, A.JointStmt) and st.on is not None
-           and isinstance(st.on, A.Name)}
-
-    for j in joints:
-        explicit = onp.get(j["name"])
-        if explicit and explicit in jby and explicit != j["name"]:
-            j["parent"] = explicit
-            continue
-        # infer: among joints whose target rides in this joint's lineage, the
-        # deepest one (largest own-closure = most ancestors) is the immediate parent.
-        cand = [k for k in joints if k is not j and k["part"]
-                and k["part"] in closures[j["name"]]
-                and j["part"] not in closures[k["name"]]]
-        j["parent"] = (max(cand, key=lambda k: len(closures[k["name"]]))["name"]
-                       if cand else None)
-
-    def tree_depth(name):
-        """How far a joint sits below the world in the resolved parent chain.
-        Breaks the owner tie when several joints move the SAME part (a multi-DOF
-        joint, e.g. a 2-hinge hip): the LEAF must own the mesh, else the inner
-        DOF carries it and the outer DOF moves nothing."""
-        d, cur, seen = 0, jby[name].get("parent"), set()
-        while cur and cur in jby and cur not in seen:
-            seen.add(cur); d += 1; cur = jby[cur].get("parent")
-        return d
-
-    part_owner: Dict[str, str] = {}
-    for st in sd.body:
-        if not isinstance(st, A.PartStmt):
-            continue
-        qclo = clo(st.name)
-        owners = [k for k in joints if k["part"] and k["part"] in qclo]
-        if owners:
-            part_owner[st.name] = max(
-                owners,
-                key=lambda k: (len(closures[k["name"]]), tree_depth(k["name"]))
-            )["name"]
-    return joints, part_owner
+    env = Env(sd, params, base_dir=base_dir,
+              outer=_file_scope(program, base_dir))
+    graph = _resolve_joint_membership(sd, joints, _eval_assembly_graph(sd, env, strict=False))
+    return joints, graph.part_owner
 
 
 def joint_dof_exprs(sd: A.ShapeDef):
     """[(joint_name, dof_expr_node)] for joints with a DERIVED (coupled) DOF
     (`-> name = expr`).  The expr is a function of driver params/lets; animating a
     driver evaluates this per frame to get the joint's DOF magnitude."""
+    _, dead_joint_names = _resolve_part_relations(sd)
     return [(st.name, st.dof_expr) for st in sd.body
-            if isinstance(st, A.JointStmt) and st.dof_expr is not None]
+            if isinstance(st, A.JointStmt)
+            and st.name not in dead_joint_names
+            and st.dof_expr is not None]
 
 
 def coupled_drivers(sd: A.ShapeDef):
@@ -2203,12 +2441,14 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
 
     `program`/`base_dir` let an ease: reference an imported preset (`fx.calm`)."""
     env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    _, dead_joint_names = _resolve_part_relations(sd)
     # a joint's declared DOF domain, keyed by BOTH the joint name and its DOF name
     # — so a joint channel can omit `over` and still get its range (parity with a
     # param channel, whose domain backfills from shape_params).
     jdom: Dict[str, tuple] = {}
     for st in sd.body:
-        if isinstance(st, A.JointStmt) and isinstance(st.dof_domain, A.Range):
+        if isinstance(st, A.JointStmt) and st.name not in dead_joint_names \
+                and isinstance(st.dof_domain, A.Range):
             d = (env.eval(st.dof_domain.lo), env.eval(st.dof_domain.hi))
             jdom[st.name] = d
             if st.dof_name:

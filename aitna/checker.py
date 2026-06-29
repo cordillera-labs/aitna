@@ -10,6 +10,7 @@ from typing import List, Dict, Optional, Tuple
 from . import ast as A
 from . import refgraph
 from . import instancing
+from . import relation_resolution
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
@@ -26,7 +27,8 @@ import math as _math
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE"}
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
+        "E-REL-OVERRIDE", "E-REL-CYCLE"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -391,11 +393,13 @@ class Checker:
             elif isinstance(st, A.ShapeDef):
                 # bind the shape name (so it is instanceable cross-shape) and record
                 # its drivable signature: params + independent joint DOF names (§10)
+                rel = relation_resolution.analyze_shape_relations(st)
                 drivable = set()
                 for m in st.body:
                     if isinstance(m, A.ParamStmt):
                         drivable.add(m.name)
-                    elif isinstance(m, A.JointStmt) and m.dof_name and m.dof_domain is not None:
+                    elif isinstance(m, A.JointStmt) and m.name in rel.surviving_joint_names \
+                            and m.dof_name and m.dof_domain is not None:
                         drivable.add(m.dof_name)
                 self.shape_sigs[st.name] = drivable
                 self.shape_defs[st.name] = st     # full def, for instance lints
@@ -577,6 +581,7 @@ class Checker:
         self.suggest_singleton_array(sd)
         self.suggest_joint_mounts(sd)
         self.suggest_carry(sd)
+        self.check_relation_resolution(sd)
         self.check_instances(sd)
         self.check_anim_composition(sd)
         self.check_style(sd)
@@ -589,12 +594,14 @@ class Checker:
         plus the rigged sub-shapes it instances/mounts (qualified `alias.name` for
         an import).  Per-copy names are NOT here (not a source concern, §3.5) — this
         is the template the §4.10 manifest serializes."""
+        rel = relation_resolution.analyze_shape_relations(shape)
         if not self._shape_rigged(shape):
             return None
         handles = [{"name": s.dof_name or s.name, "kind": s.jkind,
                     "coupled": s.dof_expr is not None,
                     "cyclic": self._handle_cyclic(shape, s)}
-                   for s in shape.body if isinstance(s, A.JointStmt)]
+                   for s in shape.body if isinstance(s, A.JointStmt)
+                   and s.name in rel.surviving_joint_names]
         instances = []
         for s in shape.body:
             if isinstance(s, A.PartStmt):
@@ -636,7 +643,8 @@ class Checker:
         if shape.name in _seen:
             return False
         _seen.add(shape.name)
-        if any(isinstance(s, A.JointStmt) for s in shape.body):
+        rel = relation_resolution.analyze_shape_relations(shape)
+        if rel.surviving_joint_names:
             return True
         return any(isinstance(s, A.PartStmt)
                    and self._ref_rigged(self._part_subshape_ref(s.expr), _seen)
@@ -687,7 +695,7 @@ class Checker:
             return None, None, None
         name = ref[1]
         sub = self.shape_defs.get(name)
-        if sub is not None and any(isinstance(m, A.JointStmt) for m in sub.body):
+        if sub is not None and relation_resolution.analyze_shape_relations(sub).surviving_joint_names:
             return name, sub, (inner if isinstance(inner, A.Call) else None)
         return None, None, None
 
@@ -726,8 +734,9 @@ class Checker:
 
             # inert rig: an animated driver is passed in, but the sub-shape has no
             # COUPLED joint DOF (`-> dof = expr`) for any arg to reach.
-            coupled = any(isinstance(m, A.JointStmt) and m.dof_expr is not None
-                          for m in sub.body)
+            srel = relation_resolution.analyze_shape_relations(sub)
+            coupled = any(isinstance(m, A.JointStmt) and m.name in srel.surviving_joint_names
+                          and m.dof_expr is not None for m in sub.body)
             if scall and not coupled and animated and \
                     any(self._refs_any(v, animated) for v in scall.named.values()):
                 self.err("I-INERT",
@@ -1304,11 +1313,12 @@ class Checker:
         independent DOF params, suggest coupling them to one driver (§10). Many
         parallel mechanisms legitimately stay independent, so this is only a
         suggestion — never a warning — and is suppressible (improvements off)."""
+        rel = relation_resolution.analyze_shape_relations(sd)
         part_sig = {st.name: self._shape_sig(st.expr)
                     for st in sd.body if isinstance(st, A.PartStmt)}
         groups: Dict[tuple, list] = {}
         for st in sd.body:
-            if not isinstance(st, A.JointStmt):
+            if not isinstance(st, A.JointStmt) or st.name not in rel.surviving_joint_names:
                 continue
             if st.dof_expr is not None or st.dof_domain is None:
                 continue   # already coupled, or no independent param to couple
@@ -1451,11 +1461,13 @@ class Checker:
         """The DECLARED domain (lo, hi) for an animate channel `name`: a param's
         range, or a joint's DOF range (by joint name or DOF name). None if not a
         constant range."""
+        rel = relation_resolution.analyze_shape_relations(self._sd)
         for s in self._sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name \
                     and isinstance(s.domain, A.Range):
                 return (self._const(s.domain.lo), self._const(s.domain.hi))
-            if isinstance(s, A.JointStmt) and name in (s.name, s.dof_name) \
+            if isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names \
+                    and name in (s.name, s.dof_name) \
                     and isinstance(s.dof_domain, A.Range):
                 return (self._const(s.dof_domain.lo), self._const(s.dof_domain.hi))
         return None
@@ -1470,12 +1482,13 @@ class Checker:
         by a joint's coupled DOF expr / target / anchor. False ⇒ the channel is a
         silent no-op (W-ANIM-DEAD)."""
         sd = self._sd
+        rel = relation_resolution.analyze_shape_relations(sd)
         dm = refgraph.defmap(sd)
         used: set = set()
         for s in sd.body:
             if isinstance(s, (A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
                 used |= refgraph.ref_closure(sd, s.expr, dm)
-            elif isinstance(s, A.JointStmt):
+            elif isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names:
                 for nd in (s.dof_expr, s.of, s.to, s.on):
                     if nd is not None:
                         used |= refgraph.ref_closure(sd, nd, dm)
@@ -1501,12 +1514,15 @@ class Checker:
     def check_animate(self, st: A.AnimateStmt):
         sd = self._sd
         params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        rel = relation_resolution.analyze_shape_relations(sd)
         joint_chan = set()
+        dead_joint_chan = set()
         for s in sd.body:
             if isinstance(s, A.JointStmt):
-                joint_chan.add(s.name)            # the joint itself
+                bucket = joint_chan if s.name in rel.surviving_joint_names else dead_joint_chan
+                bucket.add(s.name)                # the joint itself
                 if s.dof_name:
-                    joint_chan.add(s.dof_name)    # and its DOF
+                    bucket.add(s.dof_name)        # and its DOF
         if st.mode and st.mode not in ("loop", "pingpong", "once"):
             self.err("E-DELIM",
                      f"animate '{st.name}': mode must be loop/pingpong/once", st)
@@ -1514,6 +1530,11 @@ class Checker:
         self._redundant_over(st)
         if st.name in joint_chan:
             return   # a joint DOF is a kinematic channel — animatable by default
+        if st.name in dead_joint_chan:
+            self.err("W-ANIM-DEAD",
+                     f"animate '{st.name}' drives a dead overridden joint relation — "
+                     f"the joint was replaced later, so this channel has no effect.", st)
+            return
         if st.name not in params:
             self.err("E-NAME",
                      f"animate '{st.name}' — no such param or joint DOF to drive "
@@ -1743,13 +1764,16 @@ class Checker:
         disconnecting parts meant to move together. Naming the shared dependency
         also points at the fix. The geometric `--check-rig` is the complementary
         build-time rule for actual spatial seating."""
+        rel = relation_resolution.analyze_shape_relations(sd)
         js = [s for s in sd.body if isinstance(s, A.JointStmt)
+              and s.name in rel.surviving_joint_names
               and s.jkind in ("hinge", "slide") and isinstance(s.of, A.Name)]
         if len(js) < 2:
             return
         # explicit `on <joint>` parent chain — an author who threaded the chain
         # this way has resolved the rig; don't second-guess it with I-MOUNT.
         onp = {s.name: s.on.id for s in sd.body if isinstance(s, A.JointStmt)
+               and s.name in rel.surviving_joint_names
                and getattr(s, "on", None) is not None and isinstance(s.on, A.Name)}
 
         def rides(a, b):                          # a nested under b via `on` (transitive)
@@ -1786,18 +1810,37 @@ class Checker:
                              f"and --check-rig confirm the rig).", jb)
 
     def suggest_carry(self, sd: A.ShapeDef):
-        """I-CARRY — a part attached onto a joint's moving target but left outside
-        the joint's `of` subtree (so it won't move with it)."""
+        """I-CARRY — a part depends on a joint's moving target but sits outside the
+        resolved membership chain, so the rig will not carry it."""
+        rel = relation_resolution.analyze_shape_relations(sd)
+        attach_parent = rel.attach_parent
         js = [(s, s.of.id) for s in sd.body
-              if isinstance(s, A.JointStmt) and isinstance(s.of, A.Name)]
-        ats = [s for s in sd.body if isinstance(s, A.AttachStmt)]
+              if isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names
+              and isinstance(s.of, A.Name)]
+        ats = [s for s in sd.body if isinstance(s, A.AttachStmt)
+               and id(s) in rel.surviving_attach_ids]
+        parts = [s for s in sd.body if isinstance(s, A.PartStmt)]
         if not js or not ats:
-            return
+            if not js:
+                return
+
+        def structurally_carried(xname, sub):
+            if not xname or xname in sub:
+                return True
+            cur = xname
+            seen = set()
+            while cur in attach_parent and cur not in seen:
+                seen.add(cur)
+                cur = attach_parent.get(cur)
+                if cur in sub:
+                    return True
+            return False
+
         for j, tgt in js:
             sub = self._subtree(sd, tgt)
             for at in ats:
                 xname = at.shape.id if isinstance(at.shape, A.Name) else None
-                if not xname or xname in sub:
+                if structurally_carried(xname, sub):
                     continue
                 tocl = self._ref_closure(sd, at.to) if at.to is not None else set()
                 if tgt in tocl:
@@ -1806,6 +1849,46 @@ class Checker:
                              f"under joint '{j.name}', but sits outside the "
                              f"joint's `of` subtree — it won't move with it. Nest "
                              f"it inside the joint target so the rig carries it.", at)
+            for pt in parts:
+                if structurally_carried(pt.name, sub):
+                    continue
+                if tgt in self._ref_closure(sd, pt.expr):
+                    self.err("I-CARRY",
+                             f"part '{pt.name}' depends on moving '{tgt}' under joint "
+                             f"'{j.name}', but is outside the resolved attach/joint "
+                             f"membership chain — it won't ride with the rig. Express "
+                             f"the relation with `attach`/`joint` instead of coordinates.",
+                             pt)
+
+    def check_relation_resolution(self, sd: A.ShapeDef):
+        """Resolve same-part attach/joint replacement for checker diagnostics."""
+        rel = relation_resolution.analyze_shape_relations(sd)
+        for cyc in rel.attach_cycles:
+            chain = " -> ".join(cyc)
+            self.err("E-REL-CYCLE",
+                     f"attach ancestry forms a cycle ({chain}) — static membership "
+                     f"must be acyclic.", sd)
+        for part, st, blocking in rel.blocked_attach_errors:
+            names = ", ".join(blocking)
+            self.err("E-REL-OVERRIDE",
+                     f"attach on '{part}' would replace live joint(s) {names} "
+                     f"that other joints ride via `on` — reparent or remove "
+                     f"the dependent chain first.", st)
+        for ov in rel.override_warnings:
+            if ov.replaced_kind == "attach":
+                if isinstance(ov.node, A.AttachStmt):
+                    self.err("W-REL-OVERRIDE",
+                             f"attach on '{ov.part}' replaces an earlier attach on the "
+                             f"same part; the earlier relation is dead code.", ov.node)
+                else:
+                    self.err("W-REL-OVERRIDE",
+                             f"joint '{ov.node.name}' replaces an earlier attach on '{ov.part}'; "
+                             f"the attach is dead code.", ov.node)
+            else:
+                names = ", ".join(ov.replaced_joints)
+                self.err("W-REL-OVERRIDE",
+                         f"attach on '{ov.part}' replaces earlier joint relation(s) "
+                         f"{names}; the earlier relation is dead code.", ov.node)
 
     def check_param(self, st: A.ParamStmt):
         if st.kind not in PARAM_KINDS:
@@ -2062,18 +2145,24 @@ class Checker:
             return  # rigid, complete
         if adim == 1:
             self.err("E-DOF",
-                     "attach over a 1-D (Path) anchor must be a hinge/slide joint "
-                     "with a required `-> param` (a bare attach is an error, §10)", st)
+                     "attach over a 1-D (Path) anchor must be an articulated relation "
+                     "(`hinge`/`slide`/`travel`) with its required DOF accounted for "
+                     "(a bare attach is an error, §10)", st)
         elif adim == 2:
             have = 0
             if st.at is not None:
                 have += 2
             if st.roll is not None:
                 have += 1
+            # Ergonomic carve-out: a fully pinned surface seat may omit `roll:`,
+            # which defaults to zero twist about the sampled chart normal.
+            if st.at is not None and st.roll is None and have == 2:
+                return
             if have < 3:
                 self.err("E-DOF",
                          "attach over a 2-D (Surface) anchor must account for 3 DOF: "
-                         "`at:(u,v) roll:θ` (pin each or declare a param, §10)", st)
+                         "`at:(u,v) roll:θ` (or omit `roll:` only in the fully pinned "
+                         "`at:(u,v)` case; pin each or declare a param, §10)", st)
 
     # ---- value-binding cycle detection ----
     def check_binding_cycles(self, sd: A.ShapeDef):

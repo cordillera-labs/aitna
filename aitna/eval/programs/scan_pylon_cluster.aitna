@@ -1,0 +1,63 @@
+scan_pylon_cluster = shape {
+  let pedestal_base: Solid =
+    cyl radius:0.72 height:0.20 |> move (0,0,0.10)
+
+  let pedestal_taper: Solid =
+    cone r_base:0.44 height:1.10 r_top:0.28 |> move (0,0,0.75)
+
+  part pedestal =
+    (pedestal_base ∪ pedestal_taper) |> round 0.03
+
+  part spindle =
+    cyl radius:0.17 height:0.48 |> move (0,0,1.54)
+
+  part collar =
+    annulus 0.24 0.44 |> extrude 0.24 |> move (0,0,1.90) |> round 0.02
+
+  surface collar_top = planar on collar normal:(0,0,1)
+
+  let head_core: Solid =
+    box min:(-0.28,-0.20,0.00) max:(0.28,0.20,0.30)
+
+  let head_crown: Solid =
+    cyl radius:0.19 height:0.10 |> move (0,0,0.35)
+
+  let head_nose: Solid =
+    cone r_base:0.15 height:0.20 r_top:0.06 |> rotx (pi/2) |> move (0,0.24,0.18)
+
+  let pod_left: Solid =
+    cyl radius:0.07 height:0.22 |> roty (pi/2) |> move (-0.39,0,0.18)
+
+  let pod_right: Solid =
+    cyl radius:0.07 height:0.22 |> roty (pi/2) |> move (0.39,0,0.18)
+
+  let yoke_left: Solid =
+    box min:(-0.18,-0.04,0.18) max:(-0.10,0.14,0.44)
+
+  let yoke_right: Solid =
+    box min:(0.10,-0.04,0.18) max:(0.18,0.14,0.44)
+
+  let yoke_bridge: Solid =
+    box min:(-0.10,0.03,0.34) max:(0.10,0.13,0.40)
+
+  part head_assembly =
+    (head_core ∪ head_crown ∪ head_nose ∪ pod_left ∪ pod_right ∪ yoke_left ∪ yoke_right ∪ yoke_bridge)
+      |> round 0.025
+
+  attach head_assembly to:collar_top at:(0.5,0.5)
+
+  let dish_bowl: Solid =
+    cone r_base:0.24 height:0.12 r_top:0.05 |> rotx (pi/2) |> move (0,0.20,2.30) |> shell 0.018
+
+  let dish_spine: Solid =
+    box min:(-0.05,-0.02,2.24) max:(0.05,0.12,2.36)
+
+  let dish_trunnion: Solid =
+    cyl radius:0.045 height:0.78 |> roty (pi/2) |> move (0,0,2.30)
+
+  part dish =
+    (dish_bowl ∪ dish_spine ∪ dish_trunnion) |> round 0.012
+
+  joint scan = spin of collar to:(spindle @ axis)
+  joint tilt = hinge of dish on scan to:(pivot (0,0,2.30) about:(1,0,0)) -> pitch: angle in -0.45..0.65 = 0.12
+}

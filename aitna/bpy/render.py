@@ -856,7 +856,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
                 continue
             out.append(a)
 
-    joints = E.eval_joints(sd, {})
+    joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
     if mode != "intensive":                           # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:

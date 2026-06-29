@@ -201,7 +201,8 @@ early.
   the anchor's dimension, and every freed DOF must be pinned or a declared `param`
   — an unaccounted DOF is a compile error** (no implicit params, §3.8). `hinge` /
   `slide` are `attach` over a `Path` anchor whose one DOF param is *required*;
-  Frame anchor → rigid; Surface anchor → pin `at:(u,v) roll:θ` or declare params.
+  Frame anchor → rigid; Surface anchor → pin `at:(u,v) roll:θ` or declare params
+  (with omitted `roll:` meaning `0` only when `at:(u,v)` is fully pinned).
 - **Role bindings + `surface` sharpened** (§4, §10) — `anchor` / `surface` / `joint`
   folded into the binding taxonomy as *role bindings* (not a third declaration
   system); stated the **Capital = sort / lowercase = keyword** convention. `surface`
@@ -1293,6 +1294,25 @@ go antiparallel (the faces meet), `up` aligns for roll (override with `roll:` /
 `flip`). B becomes a **part** of the assembly, so it inherits the parent's frame
 automatically — parenting falls out of membership.
 
+The key distinction is over the VALUE you relate through, not the source geometry
+it came from:
+
+- `attach` consumes a `Frame` (rigid seat) or a `Surface` (surface seat with
+  `at:(u,v) roll:θ`).
+- `joint` consumes a `Frame` or a raw `Path`.
+- So a raw `Path` is articulated-only, but a `Frame` DERIVED from a path
+  (`path @ t`) may be used either way:
+
+```aitna
+attach valve to:(spine @ 0.5)                     -- static seat on a Frame from a Path
+joint spin = hinge of valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
+joint run  = travel of cart  to:spine -> s: ratio in 0..1 = 0.25
+```
+
+`surf @ (u,v)` is the surface analogue: the raw `Surface` is the 2-D seating
+domain, while the sampled `Frame` can be consumed directly by either `attach`
+or a joint.
+
 **Residual DOF = the target anchor's dimension, and every freed DOF must be
 accounted for — the language has no implicit params (§3.8).** The compiler
 requires exactly `dim(anchor)` axes to be accounted for; an unaccounted DOF is a
@@ -1303,7 +1323,7 @@ expression of other params (`-> name = expr`, §11):
 | target anchor | residual DOF | `attach` must… |
 |---|---|---|
 | `Frame` (0-D) | 0 | nothing — `attach B to:a` is complete (rigid weld) |
-| `Path` (1-D) | 1 | name it: use `hinge`/`slide` with a **required** DOF (a `param` or a derived expr) |
+| `Path` (1-D) | 1 | name it: use `hinge`/`slide`/`travel` with a **required** DOF (a `param` or a derived expr) |
 | `Surface` (2-D) | 3 (2 slide + 1 spin) | pin them — `at:(u, v) roll:θ` — or declare each as a `param`/derived |
 
 `hinge` / `slide` are simply `attach` over a `Path` anchor that **must account for
@@ -1325,7 +1345,9 @@ This is what lets us define Reroute's animated props cleanly — a **conveyor** 
 each contributing one named `angle` the rig animates.
 
 **Rest pose — `attach` *seats*, a joint *pivots in place*.** These are the two ends
-of the DOF ladder and they treat the part's pose differently:
+of the DOF ladder and they treat the part's pose differently. The conceptual split
+is relation KIND, not just surface syntax: `attach` is the static assembly relation,
+`joint` is the articulated assembly relation, and both may consume a `Frame` value.
 
 - **`attach` (0-DOF, `Frame` anchor) seats** the part: it maps the part's contact
   frame onto the anchor (origins coincide), *moving* the part there. This is the
@@ -1336,10 +1358,52 @@ of the DOF ladder and they treat the part's pose differently:
   anchor, **zero at the default**, so at rest the part sits exactly as authored. The
   anchor is the pivot geometry, not a destination.
 
-So **you do not `attach` a part before jointing it** — author it in place and
-declare the joint. (A `Surface` mate, 3-DOF, seats like `attach` then frees its
-in-plane axes.) This keeps articulated assemblies intuitive: limbs are modeled in
-their rest configuration and the rig only drives the named DOF.
+So for a pure articulated mount, author the part in place and declare the joint.
+If you need a static seat at a sampled location first, sample a `Frame` and attach
+to that (`path @ t`, `surf @ (u,v)`) rather than thinking of a raw `Path` or
+`Surface` as directly interchangeable with a `Frame`. (A `Surface` mate, 3-DOF,
+seats like `attach` then frees its in-plane axes.) This keeps articulated
+assemblies intuitive: limbs are modeled in their rest configuration and the rig
+only drives the named DOF.
+
+#### Relation Resolution — replacement vs composition
+
+Assembly meaning is resolved per TARGET PART, not per statement kind in isolation.
+There are two relation families:
+
+- **static relation** — `attach`
+- **articulated relation** — one or more `joint`s
+
+`attach` and `joint` are therefore not a procedural "attach then animate" pair;
+they are ALTERNATIVE relation kinds over a part. A later declaration may REPLACE
+an earlier one only when doing so does not invalidate live articulated structure.
+A multi-DOF joint stack is a VALID composition, not an override.
+
+| earlier | later | meaning | status |
+|---|---|---|---|
+| none | `attach p …` | establish static membership for `p` | valid |
+| none | `joint … of p …` | establish articulated membership for `p` | valid |
+| `attach p …` | `attach p …` | later static relation supersedes earlier one | **warning** — later wins |
+| `attach p …` | `joint … of p …` | articulated relation supersedes earlier static one | **warning** — later wins |
+| isolated `joint … of p …` | `attach p …` | static relation supersedes the isolated articulated one | **warning** — later wins |
+| `joint j1 of p …` | `joint j2 of p on j1 …` | explicit articulated composition | valid |
+| `joint j1 of p …` | `joint j2 of p …` sharing a Frame / clearly forming multi-DOF articulation | articulated stack on one part | valid |
+| live joint with dependents | later `attach p …` or replacement `joint … of p …` | would invalidate the articulated parent chain | **error** |
+
+The "live joint with dependents" case includes:
+
+- another joint explicitly riding it via `on <joint>`,
+- a resolved articulated subtree that depends on it as parent,
+- any replacement that would leave an `on`-reference dangling.
+
+Two practical consequences follow:
+
+- **`attach p … ; joint … of p …` is author-forgiving.** The later joint defines
+  the surviving relation, and the earlier attach is dead code (warn).
+- **Multi-joint-on-one-part remains first-class.** A 2-DOF hip / ball-joint-like
+  construction authored as two hinges on one part is COMPOSITION, not replacement,
+  when the joints are explicitly threaded (`on`) or otherwise clearly form one
+  articulated stack.
 
 #### Coupled DOF — one driver, many joints (essential for game mechanisms)
 

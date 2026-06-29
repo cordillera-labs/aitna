@@ -285,6 +285,24 @@ def test_coupled_dof():
     ok("coupled: scaled dof expr",
        abs(E.eval_expr(_shape(src2), n2, {"grip": 0.4}) - 0.6) < 1e-9)
 
+    # A later attach replacing a same-part joint makes that joint dead code; it
+    # must disappear from coupled-driver discovery too.
+    src3 = """t = shape {
+      param grip: ratio in 0..1 = 0
+      part fin = cube 1
+      anchor ax = axis (segment (0,-1,0) (0,1,0))
+      let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
+      joint hinge_j = hinge of fin to:ax -> a = grip
+      attach fin to:seat
+    }"""
+    sd3 = _shape(src3)
+    ok("coupled: dead overridden joint drops from dof-expr listing",
+       E.joint_dof_exprs(sd3) == [],
+       str(E.joint_dof_exprs(sd3)))
+    ok("coupled: dead overridden joint drops from driver fan-out",
+       E.coupled_drivers(sd3) == {},
+       str(E.coupled_drivers(sd3)))
+
 
 def test_instanced_rig():
     # A jointed sub-shape instanced through a combinator (place/ring) expands into
@@ -615,6 +633,18 @@ def test_rig_interface():
        str(seg))
     ok("rig-iface: a plain shape has no rig interface", "prop" not in r.rigs,
        str(list(r.rigs)))
+    src2 = """
+    mounted = shape {
+      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
+      anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
+      let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
+      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+      attach arm to:seat
+    }
+    """
+    r2 = check_text(src2)
+    ok("rig-iface: dead overridden joints do not make a shape Rigged",
+       "mounted" not in r2.rigs, str(r2.rigs))
     # a MOUNTED IMPORTED rig (direct mount + import) is detected across the boundary
     import os
     sp = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "eval",
@@ -758,6 +788,484 @@ def test_derived_anchor():
        f'{js4["j"]["pivot"]} / {js4["j"]["axis"]}')
     ok("@t: `rail @ 0.5` samples the path the same way",
        _close(js4["k"]["pivot"], (0, 0, 2)), str(js4["k"]["pivot"]))
+
+
+def test_attach_mounts():
+    # `attach` lowers into the assembly pass: a named part is posed onto either a
+    # sampled surface frame (`to:(surf @ (u,v))`) or the surface + `at:(u,v)` form.
+    # This is the runtime half of the checker-accepted attach syntax.
+    src = """t = shape {
+      part deck = cube (4,4,0.2)
+      part gun  = box (-0.1,-0.1,0.0) (0.1,0.1,0.4)
+      surface top = planar on deck normal:(0,0,1)
+      attach gun to:(top @ (0.5,0.5))
+    }"""
+    parts = dict(E.eval_shape(_shape(src), {}))
+    deck, gun = parts["deck"], parts["gun"]
+    ok("attach: sampled surface frame keeps both parts emitted",
+       isinstance(deck, G.Prim) and isinstance(gun, G.Xf),
+       f"{type(deck).__name__} / {type(gun).__name__}")
+    ok("attach: sampled surface frame seats the part on the face centre",
+       _close((gun.mat.m[3], gun.mat.m[7], gun.mat.m[11]), (0.0, 0.0, 0.1)),
+       str((gun.mat.m[3], gun.mat.m[7], gun.mat.m[11])))
+
+    src2 = """t = shape {
+      part deck = cube (4,4,0.2)
+      part lamp = cyl 0.08 0.2
+      surface top = planar on deck normal:(0,0,1)
+      attach lamp to:top at:(0.5,0.5) roll:(pi / 2)
+    }"""
+    lamp = dict(E.eval_shape(_shape(src2), {}))["lamp"]
+    ok("attach: surface+at form also seats the part",
+       isinstance(lamp, G.Xf) and _close((lamp.mat.m[3], lamp.mat.m[7], lamp.mat.m[11]),
+                                         (0.0, 0.0, 0.1)),
+       str(getattr(lamp, "mat", None).m if isinstance(lamp, G.Xf) else type(lamp).__name__))
+
+    src2b = """t = shape {
+      part deck = cube (4,4,0.2)
+      part lamp = cyl 0.08 0.2
+      surface top = planar on deck normal:(0,0,1)
+      attach lamp to:top at:(0.5,0.5)
+    }"""
+    lamp0 = dict(E.eval_shape(_shape(src2b), {}))["lamp"]
+    ok("attach: fully pinned surface seat may omit roll, defaulting to zero",
+       isinstance(lamp0, G.Xf) and _close((lamp0.mat.m[3], lamp0.mat.m[7], lamp0.mat.m[11]),
+                                          (0.0, 0.0, 0.1)),
+       str(getattr(lamp0, "mat", None).m if isinstance(lamp0, G.Xf) else type(lamp0).__name__))
+
+    src3 = """t = shape {
+      part deck = cube (4,4,0.2)
+      part hatch = box (-0.2,-0.02,0.0) (0.2,0.02,0.3)
+      surface top = planar on deck normal:(0,0,1)
+      anchor hinge_ax = axis (segment (-0.2,0,0.0) (0.2,0,0.0))
+      attach hatch to:(top @ (0.5,0.5))
+      joint open = hinge of hatch to:hinge_ax -> a: angle in 0..1 = 0
+    }"""
+    j = E.eval_joints(_shape(src3), {})[0]
+    ok("attach: later joint replaces earlier attach on the same part",
+       _close(j["pivot"], (0.0, 0.0, 0.0)),
+       str(j["pivot"]))
+
+    src4 = """t = shape {
+      part deck = cube (4,4,0.2)
+      part rotor = cyl 0.08 0.2 |> rotx 1.5708
+      surface top = planar on deck normal:(0,0,1)
+      attach rotor to:(top @ (0.5,0.5))
+      joint spin = hinge of rotor to:(rotor @ axis) -> a: angle in 0..1 = 0
+    }"""
+    j2 = E.eval_joints(_shape(src4), {})[0]
+    ok("attach: replaced attach does not bias derived `part @ axis` anchors",
+       _close(j2["pivot"], (0.0, 0.0, 0.0)),
+       str(j2["pivot"]))
+
+    src5 = """t = shape {
+      part deck = cube (4,4,0.2)
+      part cart = box (-0.05,-0.05,0.0) (0.05,0.05,0.1)
+      surface top = planar on deck normal:(0,0,1)
+      attach cart to:(top @ (0.5,0.5))
+      joint run = travel of cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) -> s: ratio in 0..1 = 0.25
+    }"""
+    j3 = E.eval_joints(_shape(src5), {})[0]
+    ok("attach: later travel joint replaces earlier attach on the same part",
+       j3.get("path") is not None
+       and all(abs(p[2]) < 1e-6 for p in j3["path"])
+       and abs(math.dist(j3["path"][0], j3["path"][1]) - 0.4) < 1e-6
+       and abs(j3["pivot"][2]) < 1e-6,
+       f'{j3.get("path")} / {j3["pivot"]}')
+
+
+def test_relation_resolution():
+    # Same-part repeated attach is replacement, not cumulative seating.
+    src = """t = shape {
+      part base = cube 1
+      part pod  = cube 0.2
+      let a: Frame = pivot (0,0,0.5) about:(0,0,1)
+      let b: Frame = pivot (0.3,0,0.5) about:(0,0,1)
+      attach pod to:a
+      attach pod to:b
+    }"""
+    pod = dict(E.eval_shape(_shape(src), {}))["pod"]
+    ok("relation: repeated attach uses the later seat only",
+       isinstance(pod, G.Xf) and _close((pod.mat.m[3], pod.mat.m[7], pod.mat.m[11]), (0.3, 0.0, 0.5)),
+       str(getattr(pod, "mat", None).m if isinstance(pod, G.Xf) else type(pod).__name__))
+
+    # If a later joint replaces an earlier attach on the same part, that attach is
+    # dead code and must not keep biasing the joint's local anchor frame.
+    src2 = """t = shape {
+      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
+      let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
+      anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
+      attach arm to:seat
+      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+    }"""
+    j = E.eval_joints(_shape(src2), {})[0]
+    ok("relation: replaced attach does not bias later joint pivots",
+       _close(j["pivot"], (0.0, 0.0, 0.0)),
+       str(j["pivot"]))
+
+
+def test_attach_membership_carry():
+    # A child attached to a host becomes a member of that host's assembly and rides
+    # later host attachment transitively, even if the host's attach is authored later.
+    src = """t = shape {
+      part bracket = cube 0.4
+      part sensor  = cube 0.2
+      surface top = planar on bracket normal:(0,0,1)
+      let seat: Frame = pivot (1,0,0.2) about:(0,0,1)
+      attach sensor to:(top @ (0.5,0.5))
+      attach bracket to:seat
+    }"""
+    parts = dict(E.eval_shape(_shape(src), {}))
+    sensor = parts["sensor"]
+    ok("carry: attached child rides later host attach transitively",
+       isinstance(sensor, G.Xf)
+       and _close((sensor.mat.m[3], sensor.mat.m[7], sensor.mat.m[11]), (1.0, 0.0, 0.4)),
+       str(getattr(sensor, "mat", None).m if isinstance(sensor, G.Xf) else type(sensor).__name__))
+
+    # The same carry semantics must not depend on source order between unrelated
+    # surviving attach edges in the hierarchy.
+    src2 = """t = shape {
+      part bracket = cube 0.4
+      part sensor  = cube 0.2
+      surface top = planar on bracket normal:(0,0,1)
+      let seat: Frame = pivot (1,0,0.2) about:(0,0,1)
+      attach bracket to:seat
+      attach sensor to:(top @ (0.5,0.5))
+    }"""
+    sensor2 = dict(E.eval_shape(_shape(src2), {}))["sensor"]
+    ok("carry: attach-chain result is order-independent",
+       isinstance(sensor2, G.Xf)
+       and _close((sensor2.mat.m[3], sensor2.mat.m[7], sensor2.mat.m[11]), (1.0, 0.0, 0.4)),
+       str(getattr(sensor2, "mat", None).m if isinstance(sensor2, G.Xf) else type(sensor2).__name__))
+
+    # A jointed host carries attached static children: the child's owner is the
+    # host joint unless the child has a deeper joint of its own.
+    src3 = """t = shape {
+      part turret = cube 0.4
+      part gun = box (-0.05,-0.05,0.0) (0.05,0.3,0.1)
+      surface deck = planar on turret normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach gun to:(deck @ (0.5,0.5))
+      joint yaw = hinge of turret to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    _, owner = E.eval_rig(_shape(src3), {})
+    ok("carry: attached static child inherits host joint owner",
+       owner.get("turret") == "yaw" and owner.get("gun") == "yaw",
+       str(owner))
+
+    # A rigged subassembly attached to a jointed host should ride the host joint
+    # transitively: the attached module's root joint becomes a child of the host
+    # joint in the assembly rig.
+    src4 = """door = shape {
+      part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+    }
+    turret = shape {
+      part base = cube 0.4
+      part hatch = door
+      surface deck = planar on base normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach hatch to:(deck @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes4 = parse(src4)
+    sd4 = next(n for n in nodes4 if isinstance(n, A.ShapeDef) and n.name == "turret")
+    js4, owner4 = E.eval_rig(sd4, {}, program=nodes4)
+    p4 = {j["name"]: j["parent"] for j in js4}
+    ok("carry: attached rigged module root rides host joint",
+       p4.get("yaw") is None and p4.get("hatch__open") == "yaw",
+       str(p4))
+    ok("carry: attached rigged module still owns its own leaf part",
+       owner4.get("hatch__flap") == "hatch__open",
+       str(owner4))
+
+
+def test_attach_membership_carry_next_batch():
+    # Edge 1: static attach under attached parent under jointed grandparent.
+    src = """t = shape {
+      part base = cube 0.4
+      part bracket = cube 0.2
+      part sensor = cube 0.1
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on bracket normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach bracket to:(deck @ (0.5,0.5))
+      attach sensor to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    _, owner = E.eval_rig(_shape(src), {})
+    ok("carry-next: nested attached static descendants inherit grandparent joint owner",
+       owner.get("base") == "yaw" and owner.get("bracket") == "yaw" and owner.get("sensor") == "yaw",
+       str(owner))
+
+    # Edge 2: attached host carrying a rigged submodule that itself is attached, then
+    # the host rides a jointed grandparent.
+    src2 = """door = shape {
+      part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+    }
+    turret = shape {
+      part base = cube 0.3
+      part mount = cube 0.15
+      part hatch = door
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mount normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mount to:(deck @ (0.5,0.5))
+      attach hatch to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "turret")
+    js2, owner2 = E.eval_rig(sd2, {}, program=nodes2)
+    p2 = {j["name"]: j["parent"] for j in js2}
+    ok("carry-next: nested attached rigged module root rides grandparent joint",
+       p2.get("yaw") is None and p2.get("hatch__open") == "yaw",
+       str(p2))
+    ok("carry-next: nested attached rigged module leaf ownership is preserved",
+       owner2.get("hatch__flap") == "hatch__open",
+       str(owner2))
+
+    # Edge 3: imported rigged module attached to an attached host under a jointed
+    # grandparent should also ride the host joint.
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.abspath(os.path.join(here, "..", "eval", "programs",
+                                        "spaceship_patrol.aitna"))
+    bdir = os.path.dirname(path)
+    src3 = f"""import "{os.path.relpath(os.path.join(bdir, 'lib', 'radar.aitna'), bdir)}" as radar
+    tower = shape {{
+      param scan: angle in 0..tau = 0
+      part base = cube 0.4
+      part mast = cube 0.15
+      part dish = radar.scanner(az: scan, el: 0.2)
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mast normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mast to:(deck @ (0.5,0.5))
+      attach dish to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }}"""
+    nodes3 = parse(src3)
+    sd3 = next(n for n in nodes3 if isinstance(n, A.ShapeDef) and n.name == "tower")
+    js3, owner3 = E.eval_rig(sd3, {"scan": 0.0}, program=nodes3, base_dir=bdir)
+    p3 = {j["name"]: j["parent"] for j in js3}
+    ok("carry-next: imported attached rigged module root rides grandparent joint",
+       p3.get("yaw") is None and p3.get("dish__azimuth") == "yaw",
+       str(p3))
+    ok("carry-next: imported attached rigged module keeps local ownership",
+       owner3.get("dish__dish") == "dish__elevate",
+       str(owner3))
+
+    # Edge 3b: an attached rigged module must ride as a whole assembly, not only
+    # through its local joints. Static module parts with no local owner still need
+    # to inherit the host joint when the module is attached under a moving host.
+    src3b = """door = shape {
+      part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
+      part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+    }
+    turret = shape {
+      part base = cube 0.4
+      part hatch = door
+      surface deck = planar on base normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach hatch to:(deck @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes3b = parse(src3b)
+    sd3b = next(n for n in nodes3b if isinstance(n, A.ShapeDef) and n.name == "turret")
+    js3b, owner3b = E.eval_rig(sd3b, {}, program=nodes3b)
+    p3b = {j["name"]: j["parent"] for j in js3b}
+    ok("carry-next: attached rigged module root still rides host joint",
+       p3b.get("yaw") is None and p3b.get("hatch__open") == "yaw",
+       str(p3b))
+    ok("carry-next: attached rigged module static root parts inherit host joint owner",
+       owner3b.get("hatch__frame") == "yaw",
+       str(owner3b))
+    ok("carry-next: attached rigged module articulated leaf keeps deeper local owner",
+       owner3b.get("hatch__flap") == "hatch__open",
+       str(owner3b))
+
+    # Edge 3c: the same whole-module carry rule should compose through an attached
+    # intermediate host, not only a directly jointed one.
+    src3c = """door = shape {
+      part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
+      part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+    }
+    turret = shape {
+      part base = cube 0.4
+      part mount = cube 0.15
+      part hatch = door
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mount normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mount to:(deck @ (0.5,0.5))
+      attach hatch to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes3c = parse(src3c)
+    sd3c = next(n for n in nodes3c if isinstance(n, A.ShapeDef) and n.name == "turret")
+    js3c, owner3c = E.eval_rig(sd3c, {}, program=nodes3c)
+    p3c = {j["name"]: j["parent"] for j in js3c}
+    ok("carry-next: nested attached rigged module root rides grandparent joint",
+       p3c.get("yaw") is None and p3c.get("hatch__open") == "yaw",
+       str(p3c))
+    ok("carry-next: nested attached rigged module static frame inherits grandparent joint owner",
+       owner3c.get("hatch__frame") == "yaw",
+       str(owner3c))
+    ok("carry-next: nested attached rigged module leaf keeps deeper local owner",
+       owner3c.get("hatch__flap") == "hatch__open",
+       str(owner3c))
+
+    # Edge 3d: a LOCAL wrapper shape containing an IMPORTED rigged module should
+    # still carry correctly when the wrapper is attached under a moving host.
+    src3d = f"""import "{os.path.relpath(os.path.join(bdir, 'lib', 'radar.aitna'), bdir)}" as radar
+    pod = shape {{
+      param scan: angle in 0..tau = 0
+      part shell = cube 0.2
+      part scanner = radar.scanner(az: scan, el: 0.2)
+      surface top = planar on shell normal:(0,0,1)
+      attach scanner to:(top @ (0.5,0.5))
+    }}
+    carrier = shape {{
+      param scan: angle in 0..tau = 0
+      part base = cube 0.4
+      part mast = cube 0.15
+      part pod = pod(scan: scan)
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mast normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mast to:(deck @ (0.5,0.5))
+      attach pod to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }}"""
+    nodes3d = parse(src3d)
+    sd3d = next(n for n in nodes3d if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    js3d, owner3d = E.eval_rig(sd3d, {"scan": 0.0}, program=nodes3d, base_dir=bdir)
+    p3d = {j["name"]: j["parent"] for j in js3d}
+    ok("carry-next: local wrapper imported rig root rides host joint",
+       p3d.get("yaw") is None and p3d.get("pod__scanner__azimuth") == "yaw",
+       str(p3d))
+    ok("carry-next: local wrapper static shell inherits host joint owner",
+       owner3d.get("pod__shell") == "yaw",
+       str(owner3d))
+    ok("carry-next: local wrapper imported articulated leaf keeps local owner",
+       owner3d.get("pod__scanner__dish") == "pod__scanner__elevate",
+       str(owner3d))
+
+    # Edge 3e: if that local wrapper ALSO has its own local joint, the imported
+    # rig should stay nested under the wrapper's local articulated structure while
+    # the wrapper root still rides the outer host joint.
+    src3e = f"""import "{os.path.relpath(os.path.join(bdir, 'lib', 'radar.aitna'), bdir)}" as radar
+    pod = shape {{
+      param scan: angle in 0..tau = 0
+      part shell = cube 0.2
+      part scanner = radar.scanner(az: scan, el: 0.2)
+      surface top = planar on shell normal:(0,0,1)
+      anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))
+      attach scanner to:(top @ (0.5,0.5))
+      joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0
+    }}
+    carrier = shape {{
+      param scan: angle in 0..tau = 0
+      part base = cube 0.4
+      part mast = cube 0.15
+      part pod = pod(scan: scan)
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mast normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mast to:(deck @ (0.5,0.5))
+      attach pod to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }}"""
+    nodes3e = parse(src3e)
+    sd3e = next(n for n in nodes3e if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    js3e, owner3e = E.eval_rig(sd3e, {"scan": 0.0}, program=nodes3e, base_dir=bdir)
+    p3e = {j["name"]: j["parent"] for j in js3e}
+    ok("carry-next: local wrapper joint root rides outer host joint",
+       p3e.get("yaw") is None and p3e.get("pod__swivel") == "yaw",
+       str(p3e))
+    ok("carry-next: imported rig stays nested under wrapper local joint",
+       p3e.get("pod__scanner__azimuth") == "pod__swivel",
+       str(p3e))
+    ok("carry-next: wrapper local shell stays owned by wrapper joint",
+       owner3e.get("pod__shell") == "pod__swivel",
+       str(owner3e))
+    ok("carry-next: imported leaf still keeps deepest imported owner",
+       owner3e.get("pod__scanner__dish") == "pod__scanner__elevate",
+       str(owner3e))
+
+    # Edge 4: attach ancestry cycles should fail explicitly, not recurse forever or
+    # silently produce garbage transforms.
+    cyc = """t = shape {
+      part a = cube 0.2
+      part b = cube 0.2
+      let fa: Frame = pivot (0,0,0.2) about:(0,0,1)
+      let fb: Frame = pivot (1,0,0.2) about:(0,0,1)
+      attach a to:(b @ center)
+      attach b to:(a @ center)
+    }"""
+    try:
+        E.eval_shape(_shape(cyc), {})
+        ok("carry-next: attach ancestry cycles are rejected", False, "no error raised")
+    except Exception as ex:
+        ok("carry-next: attach ancestry cycles are rejected",
+           "cyclic attach ancestry" in str(ex).lower(), str(ex))
+
+
+def test_subshape_value_forms():
+    # A same-file bare shape reference used as a part value should instantiate the
+    # helper shape at defaults and preserve its rig through rigid pipes.
+    src = """head = shape {
+      part body = cube 0.2
+      part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
+      anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
+      joint tilt = hinge of dish to:ax -> a: angle in 0..1 = 0
+    }
+    tower = shape {
+      part mast = cube 0.4
+      part pod = head |> move (0,0,0.4)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "tower")
+    parts, joints, owner = E.eval_assembly(sd, {}, program=nodes)
+    names = {p for p, _ in parts}
+    pmap = {j["name"]: j.get("parent") for j in joints}
+    ok("subshape-value: bare ref under move harvests helper parts",
+       {"pod__body", "pod__dish"} <= names, str(sorted(names)))
+    ok("subshape-value: bare ref preserves helper rig",
+       pmap.get("pod__tilt") is None and owner.get("pod__dish") == "pod__tilt",
+       str((pmap, owner)))
+
+    # The parameterized call form should do the same and bind params at the call site.
+    src2 = """head = shape {
+      param tilt: angle in -1..1 = 0
+      part body = cube 0.2
+      part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
+      anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
+      joint bend = hinge of dish to:ax -> a = tilt
+    }
+    tower = shape {
+      param scan: angle in -1..1 = 0.25
+      part mast = cube 0.4
+      part pod = head(tilt: scan) |> move (0,0,0.4)
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "tower")
+    parts2, joints2, owner2 = E.eval_assembly(sd2, {"scan": 0.25}, program=nodes2)
+    names2 = {p for p, _ in parts2}
+    jmap2 = {j["name"]: j for j in joints2}
+    ok("subshape-value: call form under move harvests helper parts",
+       {"pod__body", "pod__dish"} <= names2, str(sorted(names2)))
+    ok("subshape-value: call form preserves helper rig + owner",
+       jmap2.get("pod__bend", {}).get("dof_value") == 0.25 and owner2.get("pod__dish") == "pod__bend",
+       str((jmap2, owner2)))
 
 
 def test_path_constructors():
@@ -1009,6 +1517,10 @@ def main():
     test_spin_sugar()
     test_frame_joint()
     test_derived_anchor()
+    test_attach_mounts()
+    test_relation_resolution()
+    test_attach_membership_carry()
+    test_attach_membership_carry_next_batch()
     test_path_constructors()
     test_uniform_scale_slide_rescale()
     test_manifest()

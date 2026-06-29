@@ -324,14 +324,30 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
   `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
+  Think in terms of the VALUE consumed:
+    `attach` consumes a Frame or a Surface
+    `joint` consumes a Frame or a raw Path
+    so a raw Path is articulated-only, but `path @ t` gives a Frame you may STATICALLY
+    attach to. `surf @ (u,v)` is the surface analogue: raw Surface = 2-D seating domain,
+    sampled Frame = direct `attach` / `joint` target.
   Frame   attach panel to:wall.mount                              0 DOF — rigid
           hinge of barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
                                                                   pivot=frame.origin, axis=frame.normal
   Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
           slide of car  to:rail       -> s:     ratio in 0..1   = 0
+          travel of cart to:track     -> t:     ratio in 0..1   = .25   raw Path stays articulated
           slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
-  Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
+Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
+
+Relation resolution on ONE part:
+`attach` = static relation
+`joint`  = articulated relation
+`attach p … ; attach p …` → later wins, warn
+`attach p … ; joint … of p …` → later wins, warn
+isolated `joint … of p … ; attach p …` → later wins, warn
+`joint j2 of p on j1 …` / clear shared-frame 2-DOF stack → VALID composition, not override
+replacing a joint that has live `on`-dependents → hard error
 
 ### Bindings, roles & scope (with examples)
 
@@ -403,6 +419,20 @@ chains  `on <joint>` nests one joint INSIDE another's motion (the child rides th
         rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
         lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
         the linkage explicit with `on` (robust to an optimizer mutating a `move`).
+reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside a stamp body:
+          pod = shape { part shell = cube 0.2 }
+          tower = shape {
+            part lower = pod |> move (0.3,0,0.2)
+            part upper = pod(scan: phase) |> move (0.3,0,0.7)
+          }
+        Rule:
+          bare `pod` = instantiate that helper shape with DEFAULT params
+          `pod(args…)` = instantiate it with EXPLICIT param binding
+          both evaluate to a reusable sub-assembly value (`Group{rig}` if it has joints)
+          rigid pipes preserve it (`pod |> move (…) |> rotz a`)
+        Use this for local reusable modules. It is VALUE-level reuse, not by itself a static
+        membership edge — if separate authored parts must stay mounted to a moving host, say so
+        with `attach` / `joint`.
 instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `fn`;
   a fn can't declare joints. Its rig replicates per copy, frame-posed, animated natively):
   1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×

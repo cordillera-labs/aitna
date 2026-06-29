@@ -561,14 +561,33 @@ a candidate for the trusted-but-tested layer, not the proof core.
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
 
 For `attach B to:a [by:B.anchor] …`, let `d = dim(typeof(a))`. The checker
-requires **exactly `d` residual DOF accounted for**:
+requires **exactly `d` residual DOF accounted for**. The rule is over the
+VALUE you attach to, not the source geometry it may have come from: `attach`
+consumes a `Frame` (rigid seat) or a `Surface` (surface seat with `at:/roll:`),
+while `joint` consumes a `Frame` or a raw `Path`. A raw `Path` is therefore
+articulated-only; if you want a STATIC seat "on a path", first SAMPLE a
+`Frame` from it (`path @ t`) and attach to THAT:
+
+```
+attach valve to:(spine @ 0.5)          -- static seat on a Frame DERIVED from a Path
+joint spin = hinge of valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
+joint run  = travel of cart  to:spine -> s: ratio in 0..1 = 0.25
+```
+
+`surf @ (u,v)` is the exact surface analogue: the raw `Surface` is a 2-D seating
+domain (`attach … to:surf at:(u,v) roll:θ`, with `roll:` optional only when
+`at:(u,v)` is fully pinned and then defaulting to `0`; `… on surf`), while the sampled
+`Frame` value `surf @ (u,v)` can be consumed directly by either `attach` or a
+joint. With that in mind:
 
 ```
 d = 0  (Frame anchor)   : attach B to:a                       — complete, no DOF clause
 d = 1  (Path anchor)    : MUST be a hinge/slide with `-> name: kind in D = v`
                           (a bare `attach` over a Path anchor is an ERROR)
 d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a number)
-                          or a declared `param`; a missing axis is an ERROR
+                          or a declared `param`; if `u,v` are both pinned then
+                          omitted `roll:` defaults to `0`; otherwise a missing
+                          axis is an ERROR
 ```
 
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
@@ -596,7 +615,8 @@ sampled point. A `slide` whose anchor is an inherently curved path is steered to
 evaluator/manifest reports it — the geometry-free checker leaves it to eval.
 
 A joint's `to:` anchor is a **1-D Path axis** (`axis (segment a b)` → pivot =
-midpoint, axis = b−a) **or a Frame** (`frame`/`pivot`/`@axis`/`@center`): a Frame
+midpoint, axis = b−a) **or a Frame** (`frame`/`pivot`/`@axis`/`@center`/`path @ t`/
+`surf @ (u,v)`): a Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
 `.up`/`.right` select a specific basis axis (each a 1-D directed line through the
 origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**
@@ -611,8 +631,96 @@ error (only `Path`/`Frame`); a `Path` anchor without a joint is a "missing DOF p
 **Rest pose (brief §10):** `attach` (0-DOF, Frame) *seats* the part (origin→anchor,
 moving it); a joint (1-DOF, Path/Frame) *pivots in place* — the part is authored at its
 rest pose and the anchor is the pivot geometry, with the DOF zero at the default.
-This is denotational (lowering), not a static check; the checker only verifies the
-DOF is accounted for.
+The important split is therefore by RELATION kind, not just syntax: `attach` is the
+static assembly relation, `joint` is the articulated assembly relation, and both may
+consume a `Frame` value. This is denotational (lowering), not a static check; the
+checker only verifies the DOF is accounted for.
+
+### 5.1 Relation resolution on one part
+
+Relation resolution is defined per TARGET PART. There are two relation families:
+
+- **static relation** — `attach`
+- **articulated relation** — one or more `joint`s
+
+`attach` and `joint` are therefore not a procedural "attach then animate" sequence;
+they are ALTERNATIVE assembly relations over a part. A later declaration may replace
+an earlier one only when doing so does not invalidate a live articulated structure.
+A multi-DOF joint stack is a VALID composition, not an override.
+
+| earlier | later | denotation | status |
+|---|---|---|---|
+| none | `attach p …` | static membership edge for `p` | valid |
+| none | `joint … of p …` | articulated membership edge for `p` | valid |
+| `attach p …` | `attach p …` | later static edge replaces earlier one | warning, later wins |
+| `attach p …` | `joint … of p …` | articulated edge replaces earlier static one | warning, later wins |
+| isolated `joint … of p …` | `attach p …` | static edge replaces the isolated articulated one | warning, later wins |
+| `joint j1 of p …` | `joint j2 of p on j1 …` | articulated composition (`j2` rides `j1`) | valid |
+| `joint j1 of p …` | `joint j2 of p …` sharing one frame / clearly forming a multi-DOF stack | articulated composition on one part | valid |
+| live joint with dependents | later `attach p …` or replacement `joint … of p …` | would invalidate the articulated parent chain | error |
+
+"live joint with dependents" means at least one of:
+
+- another joint explicitly names it in `on <joint>`,
+- it is already the parent of a resolved articulated subtree,
+- replacing it would leave any `on`-edge dangling.
+
+So:
+
+- `attach p … ; joint … of p …` is AUTHOR-FORGIVING — the later joint survives and
+  the earlier attach is dead code (warning),
+- but a replacement that would strand articulated descendants is malformed (error).
+
+### 5.2 Attach membership carry
+
+`attach` is not just a one-shot seating transform. A surviving `attach` creates a
+STATIC membership edge in the assembly graph:
+
+```aitna
+attach sensor to:bracket.mount
+attach bracket to:wall.mount
+```
+
+Denotation:
+
+- `sensor` is a child of `bracket`,
+- `bracket` is a child of `wall`,
+- the world pose of `sensor` is the composed world pose of `bracket` followed by
+  `sensor`'s own seat transform.
+
+So static attach composition is defined ACROSS DISTINCT target parts, not by
+repeating `attach` on the same target part (that remains override per §5.1).
+
+This carry rule composes with articulated membership:
+
+- a jointed host carries its attached static descendants,
+- an attached host carries its own jointed descendants,
+- an attached rigged subassembly rides the owning joint of its attached host,
+  with the subassembly's own root joints nested under that host joint.
+
+The carry model is therefore one unified assembly graph with two edge kinds:
+
+- static edge = `attach`
+- articulated edge = `joint`
+
+Only explicit `attach` / `joint` creates membership. Coordinate coincidence does
+not:
+
+- `move (other @ center)`
+- literal matching coordinates
+- a part expression that merely references another part's anchor/frame
+
+may position geometry using another part, but do NOT create a carry edge.
+
+Attach ancestry must be ACYCLIC. A surviving cycle such as:
+
+```aitna
+attach a to:(b @ center)
+attach b to:(a @ center)
+```
+
+is malformed (`E-REL-CYCLE`): static membership is a parent relation, not a
+constraint system.
 
 ---
 
@@ -632,7 +740,19 @@ DOF is accounted for.
 
 A `shape { … }` denotes a **labeled structure tree**: an ordered group of its
 `part` nodes (declaration order unless `emit` overrides), each carrying identity,
-its transform stack, and any attached children (membership = parenting, §10).
+its transform stack, and its resolved membership edges. Lowering first resolves
+same-part relation replacement (§5.1), then builds one assembly graph:
+
+- static edges from surviving `attach`,
+- articulated edges from surviving `joint`.
+
+World transforms are then composed through that graph. For a static attach chain,
+the child's world seat is the composed seat of all surviving ancestor attaches.
+For an articulated host, attached static children ride the host joint transitively.
+For an attached rigged subassembly, harvested root joints are nested under the
+owning joint of the attached host, while the subassembly keeps its own internal
+joint/owner structure.
+
 `anchor`/`surface`/`joint` annotate nodes; `let`/`fn`/`param`/`where` vanish at
 lowering (substituted / checked away). The checker does **not** evaluate geometry;
 it certifies the tree is well-formed and well-typed so any conformant backend
@@ -647,6 +767,18 @@ magnitude; the build+animation params and `animate` channels (mode, domain, peri
 ease label); and the driver fan-out (`{param → [joints it actuates]}`). It is pure
 JSON data — the runtime drives every DOF without re-deriving the rig. (The checker's
 `rigs` is the STATIC interface: declared DOF handles, no per-copy expansion.)
+
+**Helper shape values.** A local or imported helper shape can also appear as an
+ordinary value expression, not only in a stamp body:
+
+- bare `S` = instantiate helper shape `S` with its default params
+- `S(args…)` = instantiate helper shape `S` with explicit param binding
+
+Both forms evaluate to the same kind of value-level sub-assembly (`Group{rig}` if
+the helper has joints), and rigid pipes on top preserve that value-level rig:
+`S |> move (...) |> rotz a`. This is VALUE-level reuse, not a membership edge by
+itself; static/articulated assembly structure still comes from surviving `attach`
+and `joint` relations.
 
 **Scaling a rig.** A transform pushed through a `Group{Rigged}` poses its payload
 (pivots are points, axes are directions) and keeps it a `Group{Rigged}`. A `scale`
@@ -673,6 +805,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
+E-REL-OVERRIDE relation replacement would strand a live articulated chain
+E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-CONSTR     where not boolean / let cycle / param defined by let /
              param value outside its kind's math domain or its declared domain
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)
@@ -690,6 +824,9 @@ I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/
 I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
 I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
 I-COUPLE     parallel joints with separate DOF params — couple to one driver (§10)
+I-CARRY      a part depends on a moving host by coordinates/references but is outside
+             the resolved attach/joint membership chain — express the relation with
+             `attach`/`joint` so the rig carries it
 I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinator
 I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
 I-SWEEP      a chain of segments that is a `sweep` along a path   [post-optimizer]

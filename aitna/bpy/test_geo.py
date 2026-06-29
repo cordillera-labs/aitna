@@ -8,8 +8,10 @@ which B-* advisories fire — locking in the tricky predicates (z-fight signed
 normal + exterior test, carry seating, hidden enclosure), the tier scoping, and
 suppression. Exit code 1 on any failure.
 """
+import io
 import os
 import sys
+from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(os.path.dirname(HERE))
@@ -244,6 +246,73 @@ def test_coupled_composition():
         _save_render("gripper")
     except Exception as exc:
         FAIL.append(f"coupled composition: raised {type(exc).__name__}: {exc}")
+
+
+def test_subshape_value_build():
+    try:
+        Rnd.clear_scene()
+        nodes = parse("""pod = shape {
+          param tilt: angle in -1..1 = 0.2
+          part body = cube 0.2
+          part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
+          anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
+          joint bend = hinge of dish to:ax -> a = tilt
+        }
+        tower = shape {
+          param scan: angle in -1..1 = 0.35
+          part mast = cube 0.4
+          part lower = pod |> move (0.3,0,0.2)
+          part upper = pod(tilt: scan) |> move (0.3,0,0.7)
+        }""")
+        Rnd.MAIN_SHAPE = "tower"
+        Rnd.PROGRAM = nodes
+        Rnd.BASE_DIR = None
+        objs, rig = Rnd.build(nodes, {"scan": 0.35})
+        names = {o.name for o in objs}
+        if not {"lower__body", "lower__dish", "upper__body", "upper__dish"} <= names:
+            FAIL.append(f"subshape value build: missing harvested helper parts ({sorted(names)})")
+            return
+        if "lower__bend" not in rig or "upper__bend" not in rig:
+            FAIL.append(f"subshape value build: helper joints not harvested ({sorted(rig)[:8]})")
+            return
+        PASS.append("subshape value build: bare ref and call forms build through Blender path")
+        _save_render("subshape_value_build")
+    except Exception as exc:
+        FAIL.append(f"subshape value build: raised {type(exc).__name__}: {exc}")
+
+
+def test_geo_review_keeps_subshape_scope():
+    try:
+        Rnd.clear_scene()
+        src = """pod = shape {
+          param tilt: angle in -1..1 = 0.2
+          part body = cube 0.2
+          part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
+          anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
+          joint bend = hinge of dish to:ax -> a = tilt
+        }
+        tower = shape {
+          param scan: angle in -1..1 = 0.35
+          part mast = cube 0.4
+          part lower = pod |> move (0.3,0,0.2)
+          part upper = pod(tilt: scan) |> move (0.3,0,0.7)
+        }"""
+        nodes = parse(src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef" and n.name == "tower")
+        Rnd.MAIN_SHAPE = "tower"
+        Rnd.PROGRAM = nodes
+        Rnd.BASE_DIR = None
+        objs, _ = Rnd.build(nodes, {"scan": 0.35})
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            Rnd.geo_review(sd, src, objs, "standard")
+        out = buf.getvalue()
+        if "skipped" in out or "unsupported head" in out or "unbound name" in out:
+            FAIL.append(f"geo review subshape scope: emitted spurious drift output ({out.strip()})")
+            return
+        PASS.append("geo review subshape scope: helper-shape refs survive review pass")
+    except Exception as exc:
+        FAIL.append(f"geo review subshape scope: raised {type(exc).__name__}: {exc}")
 
 
 def test_polygon_realizes():
@@ -1256,6 +1325,8 @@ def main():
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_coupled_composition()
+    test_subshape_value_build()
+    test_geo_review_keeps_subshape_scope()
     test_instanced_rig_animates()
     test_imported_rig_renders()
     test_rest_pose_dof_baked()
