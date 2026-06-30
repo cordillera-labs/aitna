@@ -688,6 +688,13 @@ Denotation:
 - the world pose of `sensor` is the composed world pose of `bracket` followed by
   `sensor`'s own seat transform.
 
+The seat is **rigid**: the child rides the host's placement and orientation through an
+ORTHONORMAL frame (the surface chart bases are normalized), so it never inherits the
+host's scale or non-uniform deformation. A child attached to a host scaled `(1,1,3)`
+moves to the scaled surface point but keeps its own proportions. (To stretch a whole
+sub-assembly, scale it before attaching — `mod(...) |> scale (...)`; the scale bakes
+into the assembly, then the pre-scaled whole is seated rigidly.)
+
 So static attach composition is defined ACROSS DISTINCT target parts, not by
 repeating `attach` on the same target part (that remains override per §5.1).
 

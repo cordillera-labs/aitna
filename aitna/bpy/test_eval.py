@@ -1889,6 +1889,89 @@ def test_shape_wrapper_rig_resolution():
                 E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td))))
 
 
+def test_attach_membership_edge_locks():
+    # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
+    # surface point but never inherits the host's scale — the seat basis stays
+    # orthonormal (unit-length columns), so the child keeps its own proportions.
+    src = """t = shape {
+      part host = cube 0.4 |> scale (1,1,3)
+      part child = cube 0.1
+      surface top = planar on host normal:(0,0,1)
+      attach child to:top at:(0.5,0.5)
+    }"""
+    child = dict(E.eval_shape(_shape(src), {}))["child"]
+    m = child.mat.m
+    cols = [(m[0], m[4], m[8]), (m[1], m[5], m[9]), (m[2], m[6], m[10])]
+    lens = [math.sqrt(sum(c * c for c in col)) for col in cols]
+    ok("edge: attach to a scaled host is a RIGID seat (no stretch inherited)",
+       isinstance(child, G.Xf)
+       and _close((m[3], m[7], m[11]), (0.0, 0.0, 0.6))
+       and all(abs(l - 1.0) < 1e-6 for l in lens),
+       str((round(m[3], 3), round(m[7], 3), round(m[11], 3), [round(l, 4) for l in lens])))
+
+    # #4 DEEP CHAIN: a 3-deep static attach chain (a->b->c->base) carries the
+    # deepest member all the way to the moved root's frame (x=1.0).
+    src = """t = shape {
+      part base = cube 0.4 |> move (1,0,0)
+      part c = cube 0.2
+      part b = cube 0.15
+      part a = cube 0.1
+      surface sb = planar on base normal:(0,0,1)
+      surface sc = planar on c normal:(0,0,1)
+      surface sbb = planar on b normal:(0,0,1)
+      attach c to:sb at:(0.5,0.5)
+      attach b to:sc at:(0.5,0.5)
+      attach a to:sbb at:(0.5,0.5)
+    }"""
+    sd = _shape(src)
+    parts = dict(E.eval_shape(sd, {}))
+    ok("edge: 3-deep attach chain carries the deepest member to the moved root",
+       E._attach_parent_map(sd) == {"c": "base", "b": "c", "a": "b"}
+       and all(isinstance(parts[n], G.Xf) and abs(parts[n].mat.m[3] - 1.0) < 1e-6
+               for n in ("c", "b", "a")),
+       str({n: round(parts[n].mat.m[3], 3) for n in ("c", "b", "a")}))
+
+    # #5 RIDE A TRAVEL JOINT: a static decoration attached to a part on a travel
+    # joint (a conveyor cleat) is owned by — and rides — that travel joint.
+    src = """t = shape {
+      param drive: ratio in 0..1 = 0
+      part belt = box (-0.5,-0.1,0) (0.5,0.1,0.02)
+      part cleat = cube 0.04
+      part badge = cube 0.02
+      anchor loop = segment (-0.5,0,0.03) (0.5,0,0.03)
+      surface ctop = planar on cleat normal:(0,0,1)
+      joint run = travel of cleat to:loop -> t = drive
+      attach badge to:ctop at:(0.5,0.5)
+      animate drive loop
+    }"""
+    _, owner = E.eval_rig(_shape(src), {"drive": 0.0})
+    ok("edge: a child attached to a travel-joint part rides the conveyor",
+       owner.get("badge") == "run" and owner.get("cleat") == "run",
+       str(owner))
+
+    # #7 DRIVER REACH THROUGH ATTACH: the parent's animated param reaches an
+    # attached rigged module's coupled DOF (channel discovery sees it).
+    src = """arm = shape {
+      param bend: angle in 0..1 = 0
+      part seg = box (-0.05,-0.05,0) (0.05,0.05,0.3)
+      anchor ax = axis (segment (-0.08,0,0) (0.08,0,0))
+      joint flex = hinge of seg to:ax -> a = bend
+    }
+    carrier = shape {
+      param drive: angle in 0..1 = 0
+      part deck = cube 0.5
+      part module = arm(bend: drive)
+      surface top = planar on deck normal:(0,0,1)
+      attach module to:top at:(0.5,0.5)
+      animate drive loop
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    ok("edge: parent animated param reaches an attached module's coupled DOF",
+       E.assembly_drivers(sd, {"drive": 0.0}, program=nodes).get("drive") == ["module__flex"],
+       str(E.assembly_drivers(sd, {"drive": 0.0}, program=nodes)))
+
+
 def test_subshape_value_forms():
     # A same-file bare shape reference used as a part value should instantiate the
     # helper shape at defaults and preserve its rig through rigid pipes.
@@ -2193,6 +2276,7 @@ def main():
     test_attach_membership_carry_next_batch()
     test_attach_membership_remaining_edge_cases()
     test_attach_membership_next_batch()
+    test_attach_membership_edge_locks()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()

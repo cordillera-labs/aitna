@@ -1653,6 +1653,13 @@ loop = shape {
   attach b to:(a @ center)
 }
 """)
+NEG["E-REL-CYCLE self-attach is a 1-node cycle"] = ("E-REL-CYCLE", """
+t = shape {
+  part x = cube 0.2
+  surface s = planar on x normal:(0,0,1)
+  attach x to:s at:(0.5,0.5)
+}
+""")
 NEG["E-REL-AMBIG rebuilt attach target with multiple hosts is invalid"] = ("E-REL-AMBIG", """
 bad = shape {
   part a = cube 1
