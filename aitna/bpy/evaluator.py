@@ -8,7 +8,7 @@ Forward references resolve lazily with a cycle guard (the checker already proved
 the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -356,10 +356,11 @@ class Env:
         # a SHAPE call (local sibling `leg(phase: x)` or imported `radar.scanner(...)`)
         # evaluates to a Group{rig} — value-level instancing / mounting.  Checked
         # before fn/@apply so an imported shape member isn't mistaken for a fn.
-        tgt = self._subshape_target(n)
-        if tgt is not None and tgt[0] is not None:
-            named, pos = self._call_args(n)
-            return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos)
+        resolved = self._resolved_subshape_call(n)
+        if resolved is not None:
+            tgt, named, pos = resolved
+            if tgt[0] is not None:
+                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos)
         # applying a non-Name callee, e.g. a module member `p.boltcyl(0.12)`
         # (parsed as @apply with the callee as pos[0]).
         if h == "@apply":
@@ -1360,24 +1361,34 @@ class Env:
         return e.nodes
 
     def _subshape_target(self, node):
+        resolved = self._resolved_subshape_call(node)
+        if resolved is None:
+            return None
+        return resolved[0]
+
+    def _resolved_subshape_call(self, node):
         """If `node` references a SHAPE (a local sibling or an imported
         `alias.shape`), return (shape_def, program_nodes, base_dir) — the program +
         dir to evaluate it against (the module's, for an import; the file's, for a
         local).  Otherwise None (a builtin/fn/primitive).  The syntactic read is
         the SHARED `instancing.shape_ref`, so the checker and evaluator agree on
         what counts as a shape reference."""
-        ref = _instancing.shape_ref(node)
-        if ref is None:
+        resolved = _instancing.resolve_shape_call(
+            node, self._lookup_local_fn, self._lookup_import_fn
+        )
+        if resolved is None:
             return None
+        ref, named, pos = resolved
         alias, name = ref
         if alias is None:
-            return self._local_shape(name)
+            tgt = self._local_shape(name)
+            return (tgt, named, pos) if tgt is not None else None
         menv = self._find_module(alias)
         if menv is None:
             return None
         sub = next((n for n in menv.nodes
                     if isinstance(n, A.ShapeDef) and n.name == name), None)
-        return (sub, menv.nodes, menv.base_dir) if sub else None
+        return ((sub, menv.nodes, menv.base_dir), named, pos) if sub else None
 
     def _local_shape(self, name):
         sub = next((n for n in self._file_nodes()
@@ -1388,11 +1399,28 @@ class Env:
     def _call_args(node):
         """(named, pos) arg-expression nodes of a shape call (`s(a: x)` / `alias.s x`
         / bare `s`)."""
-        if isinstance(node, A.Call):
-            if node.head == "@apply":
-                return dict(node.named), list(node.pos[1:])
-            return dict(node.named), list(node.pos)
-        return {}, []
+        return _instancing.call_args(node)
+
+    def _lookup_local_fn(self, name: str):
+        try:
+            b = self.lookup(name)
+        except EvalError:
+            return None
+        if b is None or not isinstance(b, FnVal):
+            return None
+        return (b.stmt, self._lookup_local_fn, self._lookup_import_fn, None)
+
+    def _lookup_import_fn(self, alias: str, name: str):
+        menv = self._find_module(alias)
+        if menv is None:
+            return None
+        st = menv.defs.get(name)
+        if not isinstance(st, A.FnStmt):
+            return None
+        return (st,
+                lambda n, e=menv: e._lookup_local_fn(n),
+                lambda a, n, e=menv: e._lookup_import_fn(a, n),
+                alias)
 
     def _eval_subshape_value(self, sub: A.ShapeDef, prog, bdir,
                              named, pos) -> G.Group:
@@ -1828,12 +1856,29 @@ EVAL_FINISHES: List["G.Finish"] = []
 
 def _resolve_part_relations(sd: A.ShapeDef):
     rel = relation_resolution.analyze_shape_relations(sd)
-    return rel.surviving_attach_ids, rel.dead_joint_names
+    return rel.surviving_attach_ids, rel.dead_joint_names, rel.ambiguous_attach_errors
 
 
 def _attach_parent_map(sd: A.ShapeDef):
     """child part -> host part for surviving attach relations."""
     return dict(relation_resolution.analyze_shape_relations(sd).attach_parent)
+
+
+@dataclass
+class _AssemblyEdge:
+    kind: str
+    child: str
+    parent: Optional[str]
+    part: Optional[str] = None
+    host_part: Optional[str] = None
+
+
+@dataclass
+class _AssemblyInstance:
+    name: str
+    rig: G.Rig
+    parent_part: Optional[str] = None
+    parent_joint: Optional[str] = None
 
 
 @dataclass
@@ -1843,9 +1888,20 @@ class _AssemblyGraph:
     part_index: Dict[str, int]
     local_attach_mats: Dict[str, G.Mat4]
     world_attach_mats: Dict[str, G.Mat4]
+    direct_joints: List[dict]
     joint_closure: Dict[str, set]
     joint_parent: Dict[str, Optional[str]]
     part_owner: Dict[str, str]
+    assembly_parts: List[Tuple[str, Any]] = field(default_factory=list)
+    assembly_joints: List[dict] = field(default_factory=list)
+    assembly_part_owner: Dict[str, str] = field(default_factory=dict)
+    assembly_finishes: List["G.Finish"] = field(default_factory=list)
+    assembly_instances: List[_AssemblyInstance] = field(default_factory=list)
+    assembly_edges: List[_AssemblyEdge] = field(default_factory=list)
+
+
+def _export_graph_name(name: Optional[str]) -> Optional[str]:
+    return name.replace("::", "__") if isinstance(name, str) else name
 
 
 def _attach_ancestors(attach_parent: Dict[str, Optional[str]], part: Optional[str]) -> set:
@@ -1880,7 +1936,14 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     """
     raw_parts: List[Tuple[str, Any]] = []
     part_ix: Dict[str, int] = {}
-    surviving_attach_ids, _ = _resolve_part_relations(sd)
+    surviving_attach_ids, _, ambiguous_attach_errors = _resolve_part_relations(sd)
+    if ambiguous_attach_errors:
+        part, _, hosts = ambiguous_attach_errors[0]
+        names = ", ".join(hosts)
+        raise EvalError(
+            f"attach on '{part}' targets a rebuilt frame derived from multiple "
+            f"host parts ({names})"
+        )
     attach_parent = _attach_parent_map(sd)
     local_attach_mats: Dict[str, G.Mat4] = {}
     graph = _AssemblyGraph(
@@ -1889,6 +1952,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         part_index=part_ix,
         local_attach_mats=local_attach_mats,
         world_attach_mats={},
+        direct_joints=[],
         joint_closure={},
         joint_parent={},
         part_owner={},
@@ -1953,6 +2017,10 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         mat = world_attach_mat(name)
         raw_parts[idx] = (pname, env._apply_mat(geo, mat))
         env.cache[name] = raw_parts[idx][1]
+    graph.assembly_edges = [
+        _AssemblyEdge(kind="attach", child=child, parent=parent)
+        for child, parent in graph.attach_parent.items() if parent
+    ]
     return graph
 
 
@@ -2006,93 +2074,188 @@ def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
     graph.joint_closure = closures
     graph.joint_parent = joint_parent
     graph.part_owner = part_owner
+    graph.direct_joints = joints
+    for j in joints:
+        graph.assembly_edges.append(_AssemblyEdge(
+            kind="joint-parent",
+            child=j["name"],
+            parent=j.get("parent"),
+            part=j.get("part"),
+        ))
     return graph
 
 
-def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
-               program=None, base_dir=None, strict=False) -> List[Tuple[str, Any]]:
-    """Evaluate a shape into a list of (part_name, Geo).  `strict` re-raises a part
-    that fails to evaluate instead of skipping it (see eval_assembly).
-
-    `program` (the file's top-level nodes) + `base_dir` enable cross-file
-    `import`s and file-scope bindings; omit them for a self-contained shape."""
-    parts, _, _ = eval_assembly(sd, params, program, base_dir, strict=strict)
-    return parts
-
-
-def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
-                  program=None, base_dir=None, strict=False):
-    """Evaluate a shape to (parts, joints, part_owner) in one pass.
-
-    Instancing rides the VALUE: a part whose evaluated value is a `Group{rig}`
-    (a stamp of a jointed sub-shape) is HARVESTED — its namespaced parts/joints/
-    part_owner fold into the assembly under the instancing part's name, giving the
-    old expand.py names (`legs__0__limb`) without a flat-statement pre-pass, and
-    nested instances expand by recursion (eval_shape → _stamp → eval_shape).  A
-    fold (`weld`/boolean/`hull`/`smin`) yields a non-Group value, so its rig is
-    gone by sort change — the structural teeth.  The shape's OWN (direct) joints
-    resolve via _direct_rig over its declared parts."""
-    env = Env(sd, params, base_dir=base_dir,
-              outer=_file_scope(program, base_dir))
+def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
+    """Collect harvested `Group{rig}` values as first-class graph-local instances."""
+    instances: List[_AssemblyInstance] = []
+    edges: List[_AssemblyEdge] = list(graph.assembly_edges)
     parts: List[Tuple[str, Any]] = []
-    hjoints: List[dict] = []
-    howner: Dict[str, str] = {}
-    hfinishes: List[G.Finish] = []          # propagated sub-shape finishes (namespaced)
-    graph = _eval_assembly_graph(sd, env, strict=strict)
-    djoints = eval_joints(sd, params, program, base_dir)
-    graph = _resolve_joint_membership(sd, djoints, graph)
+    joints: List[dict] = [dict(j) for j in graph.direct_joints]
+    owner: Dict[str, str] = dict(graph.part_owner)
+    finishes: List[G.Finish] = []
+
+    for p, o in owner.items():
+        edges.append(_AssemblyEdge(
+            kind="part-owner",
+            child=p,
+            parent=o,
+            part=p,
+        ))
 
     for st_name, val in graph.raw_parts:
         if isinstance(val, G.Group) and val.rig is not None:
-            pfx = st_name + "__"
-            host_owner = graph.part_owner.get(graph.attach_parent.get(st_name) or "")
-            for n, g in val.rig.parts:
-                parts.append((pfx + n, g))
-            for j in val.rig.joints:
-                nj = dict(j)
-                nj["name"] = pfx + j["name"]
-                pt, par = j.get("part"), j.get("parent")
-                nj["part"] = pfx + pt if pt else pt
-                if par:
-                    nj["parent"] = pfx + par
-                elif host_owner:
-                    nj["parent"] = host_owner
-                else:
-                    nj["parent"] = par
-                if j.get("dof"):
-                    nj["dof"] = pfx + j["dof"]
-                hjoints.append(nj)
-            for p, o in val.rig.part_owner.items():
-                howner[pfx + p] = pfx + o
-            if host_owner:
-                # An attached rigged module rides as ONE assembly membership unit.
-                # Parts with no deeper local joint owner still need to inherit the
-                # host joint; otherwise static module frame parts are left behind.
-                for p, _ in val.rig.parts:
-                    howner.setdefault(pfx + p, host_owner)
+            host_part = graph.attach_parent.get(st_name)
+            host_owner = graph.part_owner.get(host_part or "")
+            instances.append(_AssemblyInstance(
+                name=st_name,
+                rig=val.rig,
+                parent_part=host_part,
+                parent_joint=host_owner or None,
+            ))
+            if host_part:
+                edges.append(_AssemblyEdge(
+                    kind="instance-parent",
+                    child=st_name,
+                    parent=host_part,
+                    host_part=st_name,
+                ))
+            pfx = st_name + "::"
             ns = lambda s: pfx + s if s else s          # noqa: E731
+            for n, g in val.rig.parts:
+                local_part = ns(n)
+                parts.append((local_part, g))
+                edges.append(_AssemblyEdge(
+                    kind="instance-part",
+                    child=local_part,
+                    parent=st_name,
+                    part=local_part,
+                    host_part=st_name,
+                ))
+            for j in val.rig.joints:
+                local_name = ns(j["name"])
+                pt, par = j.get("part"), j.get("parent")
+                local_part = ns(pt)
+                local_parent = ns(par) if par else None
+                nj = dict(j)
+                nj["name"] = local_name
+                nj["part"] = local_part if pt else pt
+                nj["parent"] = local_parent if par else host_owner or None
+                if j.get("dof"):
+                    nj["dof"] = ns(j["dof"])
+                joints.append(nj)
+                edges.append(_AssemblyEdge(
+                    kind="joint-parent",
+                    child=local_name,
+                    parent=nj["parent"],
+                    part=local_part if pt else pt,
+                    host_part=st_name,
+                ))
+                if par:
+                    edges.append(_AssemblyEdge(
+                        kind="instance-joint-parent",
+                        child=local_name,
+                        parent=local_parent,
+                        part=local_part if pt else pt,
+                        host_part=st_name,
+                    ))
+                else:
+                    edges.append(_AssemblyEdge(
+                        kind="instance-root-joint",
+                        child=local_name,
+                        parent=st_name,
+                        part=local_part if pt else pt,
+                        host_part=st_name,
+                    ))
+            local_owner = {ns(p): ns(o) for p, o in val.rig.part_owner.items()}
+            if host_owner:
+                for p, _ in val.rig.parts:
+                    local_owner.setdefault(ns(p), host_owner)
+            owner.update(local_owner)
+            for p, o in local_owner.items():
+                edges.append(_AssemblyEdge(
+                    kind="part-owner",
+                    child=p,
+                    parent=o,
+                    part=p,
+                    host_part=st_name,
+                ))
             for f in val.rig.finishes:
-                hfinishes.append(_ns_finish(f, ns))
+                finishes.append(_ns_finish(f, ns))
         else:
             parts.append((st_name, val))
-    EVAL_FINISHES[:] = hfinishes      # side channel for propagated finishes (build reads)
-    return parts, djoints + hjoints, {**graph.part_owner, **howner}
+    graph.assembly_parts = parts
+    graph.assembly_joints = joints
+    graph.assembly_part_owner = owner
+    graph.assembly_finishes = finishes
+    graph.assembly_instances = instances
+    graph.assembly_edges = edges
+    return graph
 
 
-def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
-                program=None, base_dir=None) -> List[dict]:
-    """Resolve the shape's DIRECT joints to riggable nodes:
-    [{name, dof, kind, part, pivot, axis, dof_value, drivers}].  `kind` is
-    hinge/slide; the anchor gives pivot + axis.  `dof_value` is the joint's actuated
-    magnitude AT `params` (the coupled expr or DOF default, evaluated in this
-    shape's scope — so it is correct even when the expr calls this shape's own
-    fns); `drivers` is the set of this shape's params that drive it (a coupled
-    DOF's free params), used for channel discovery.  Instanced sub-shape joints are
-    NOT here — they ride the Group{rig} value and are harvested in eval_assembly."""
+def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
+    """Project graph-local instances into flat namespaced assembly outputs."""
+    graph.assembly_parts = [(_export_graph_name(n), g) for n, g in graph.assembly_parts]
+    graph.assembly_joints = [
+        {
+            **dict(j),
+            "name": _export_graph_name(j["name"]),
+            "part": _export_graph_name(j.get("part")),
+            "parent": _export_graph_name(j.get("parent")),
+            **({"dof": _export_graph_name(j.get("dof"))} if j.get("dof") else {}),
+        }
+        for j in graph.assembly_joints
+    ]
+    graph.assembly_part_owner = {
+        _export_graph_name(p): _export_graph_name(o)
+        for p, o in graph.assembly_part_owner.items()
+    }
+    graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes]
+    graph.assembly_edges = [
+        _AssemblyEdge(
+            kind=e.kind,
+            child=_export_graph_name(e.child),
+            parent=_export_graph_name(e.parent),
+            part=_export_graph_name(e.part),
+            host_part=_export_graph_name(e.host_part),
+        )
+        for e in graph.assembly_edges
+    ]
+    return graph
+
+
+def _assembly_graph_with_instances(sd: A.ShapeDef, params: Dict[str, float],
+                                   program=None, base_dir=None, strict=False) -> _AssemblyGraph:
+    """Graph after relation resolution and instance harvesting, before projection."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
-    graph = _eval_assembly_graph(sd, env, strict=False)
-    _, dead_joint_names = _resolve_part_relations(sd)
+    graph = _eval_assembly_graph(sd, env, strict=strict)
+    djoints = _eval_direct_joints(sd, env, graph)
+    graph = _resolve_joint_membership(sd, djoints, graph)
+    return _finalize_assembly_graph(graph)
+
+
+def _full_assembly_graph(sd: A.ShapeDef, params: Dict[str, float],
+                         program=None, base_dir=None, strict=False) -> _AssemblyGraph:
+    """The fully lowered evaluator-side assembly graph for one shape.
+
+    This captures explicit static attach edges, direct + harvested instance
+    boundaries, graph-local part/joint ownership, and the final exported flat
+    assembly parts/joints/owners/finishes.
+    """
+    graph = _assembly_graph_with_instances(sd, params, program, base_dir, strict=strict)
+    return _project_assembly_graph(graph)
+
+
+def _eval_direct_joints(sd: A.ShapeDef, env: Env,
+                        graph: _AssemblyGraph) -> List[dict]:
+    """Resolve this shape's OWN declared joints against an existing assembly graph.
+
+    The graph already carries the surviving attach ancestry and composed static
+    seat transforms for the shape's declared parts. Reusing it here keeps direct
+    joint lowering and assembly lowering on one structural source of truth rather
+    than rebuilding parallel pre-joint state.
+    """
+    _, dead_joint_names, _ = _resolve_part_relations(sd)
     dm = refgraph.defmap(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out = []
@@ -2118,10 +2281,10 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
             try:
                 av = _pose_anchor(env.eval(st.to))
                 if isinstance(av, tuple) and av:
-                    if av[0] == "axis":              # axis(segment …) / .up / .right
+                    if av[0] == "axis":
                         pivot, axis = av[1], av[2]
-                    elif av[0] == "frame":           # a Frame anchor: pivot=origin,
-                        pivot, axis = av[1], av[2]   # axis=normal (the default DOF axis)
+                    elif av[0] == "frame":
+                        pivot, axis = av[1], av[2]
             except EvalError:
                 pass
         dof_value, drivers = 0.0, set()
@@ -2131,10 +2294,6 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 dof_value = float(env.eval(dof_node))
             except EvalError:
                 pass
-        # travel: the anchor is a PATH (a curve), not an axis.  Carry its world-space
-        # point list so the realizer can ride it per frame, and sample the REST frame
-        # (point + tangent at the rest fraction) for pivot/axis — what a child or any
-        # pivot-reader expects.  dof_value is the rest arc-length fraction.
         if travel and st.to is not None:
             try:
                 pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))
@@ -2145,11 +2304,8 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 s = env._path_sample_at(path, dof_value)
                 if s is not None:
                     pivot, axis = s[0], s[1]
-        if st.dof_expr is not None:   # coupled DOF — its free params are drivers
+        if st.dof_expr is not None:
             drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
-        # DOF metadata for the manifest: kind + numeric domain + cyclic bit. The
-        # domain is the joint's own (independent DOF) or, for a coupled DOF bound to
-        # a bare driver param, that param's domain (mirrors checker._handle_cyclic).
         dof_kind, dom = st.dof_kind or None, st.dof_domain
         if isinstance(st.dof_expr, A.Name):
             p = next((m for m in sd.body if isinstance(m, A.ParamStmt)
@@ -2163,9 +2319,6 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
                 domain = (float(env.eval(dom.lo)), float(env.eval(dom.hi)))
             except EvalError:
                 domain = None
-        # cyclic = "wraps": a hinge spanning a full turn (a free axle), OR a travel
-        # over a CLOSED path spanning the full 0..1 fraction (a conveyor/chain loop
-        # that circulates) — the travel analogue of `spin`.
         closed = (path is not None and len(path) >= 2
                   and math.dist(path[0], path[-1]) < 1e-6)
         cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
@@ -2180,6 +2333,50 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
             row["path"] = path
         out.append(row)
     return out
+
+
+def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
+               program=None, base_dir=None, strict=False) -> List[Tuple[str, Any]]:
+    """Evaluate a shape into a list of (part_name, Geo).  `strict` re-raises a part
+    that fails to evaluate instead of skipping it (see eval_assembly).
+
+    `program` (the file's top-level nodes) + `base_dir` enable cross-file
+    `import`s and file-scope bindings; omit them for a self-contained shape."""
+    parts, _, _ = eval_assembly(sd, params, program, base_dir, strict=strict)
+    return parts
+
+
+def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
+                  program=None, base_dir=None, strict=False):
+    """Evaluate a shape to (parts, joints, part_owner) in one pass.
+
+    Instancing rides the VALUE: a part whose evaluated value is a `Group{rig}`
+    (a stamp of a jointed sub-shape) is HARVESTED — its namespaced parts/joints/
+    part_owner fold into the assembly under the instancing part's name, giving the
+    old expand.py names (`legs__0__limb`) without a flat-statement pre-pass, and
+    nested instances expand by recursion (eval_shape → _stamp → eval_shape).  A
+    fold (`weld`/boolean/`hull`/`smin`) yields a non-Group value, so its rig is
+    gone by sort change — the structural teeth.  The shape's OWN (direct) joints
+    resolve via _direct_rig over its declared parts."""
+    graph = _full_assembly_graph(sd, params, program, base_dir, strict=strict)
+    EVAL_FINISHES[:] = graph.assembly_finishes
+    return graph.assembly_parts, graph.assembly_joints, graph.assembly_part_owner
+
+
+def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
+                program=None, base_dir=None) -> List[dict]:
+    """Resolve the shape's DIRECT joints to riggable nodes:
+    [{name, dof, kind, part, pivot, axis, dof_value, drivers}].  `kind` is
+    hinge/slide; the anchor gives pivot + axis.  `dof_value` is the joint's actuated
+    magnitude AT `params` (the coupled expr or DOF default, evaluated in this
+    shape's scope — so it is correct even when the expr calls this shape's own
+    fns); `drivers` is the set of this shape's params that drive it (a coupled
+    DOF's free params), used for channel discovery.  Instanced sub-shape joints are
+    NOT here — they ride the Group{rig} value and are harvested in eval_assembly."""
+    env = Env(sd, params, base_dir=base_dir,
+              outer=_file_scope(program, base_dir))
+    graph = _eval_assembly_graph(sd, env, strict=False)
+    return _eval_direct_joints(sd, env, graph)
 
 
 def _first_name(node):
@@ -2393,10 +2590,11 @@ def _direct_rig(sd: A.ShapeDef, params: Dict[str, float],
     (explicit `on` wins; else parent is INFERRED as the deepest other joint whose
     target sits in this joint's coordinate lineage).  Instanced sub-shape rigs are
     resolved separately (inside the sub-shape) and harvested by eval_assembly."""
-    joints = eval_joints(sd, params, program, base_dir)
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
-    graph = _resolve_joint_membership(sd, joints, _eval_assembly_graph(sd, env, strict=False))
+    graph = _eval_assembly_graph(sd, env, strict=False)
+    joints = _eval_direct_joints(sd, env, graph)
+    graph = _resolve_joint_membership(sd, joints, graph)
     return joints, graph.part_owner
 
 
@@ -2404,7 +2602,7 @@ def joint_dof_exprs(sd: A.ShapeDef):
     """[(joint_name, dof_expr_node)] for joints with a DERIVED (coupled) DOF
     (`-> name = expr`).  The expr is a function of driver params/lets; animating a
     driver evaluates this per frame to get the joint's DOF magnitude."""
-    _, dead_joint_names = _resolve_part_relations(sd)
+    _, dead_joint_names, _ = _resolve_part_relations(sd)
     return [(st.name, st.dof_expr) for st in sd.body
             if isinstance(st, A.JointStmt)
             and st.name not in dead_joint_names
@@ -2441,7 +2639,7 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
 
     `program`/`base_dir` let an ease: reference an imported preset (`fx.calm`)."""
     env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
-    _, dead_joint_names = _resolve_part_relations(sd)
+    _, dead_joint_names, _ = _resolve_part_relations(sd)
     # a joint's declared DOF domain, keyed by BOTH the joint name and its DOF name
     # — so a joint channel can omit `over` and still get its range (parity with a
     # param channel, whose domain backfills from shape_params).

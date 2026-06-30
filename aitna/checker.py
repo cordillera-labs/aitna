@@ -28,7 +28,7 @@ ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
-        "E-REL-OVERRIDE", "E-REL-CYCLE"}
+        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -285,6 +285,7 @@ class Checker:
         self._modrigs = _modrigs if _modrigs is not None else {}   # path -> {shape: rig iface}
         self.module_rigs: Dict[str, dict] = {}    # alias -> {shape: rig iface}
         self.modules: Dict[str, Dict[str, Type]] = {}
+        self.module_defs: Dict[str, _modules.Module] = {}
         self.export_types: Dict[str, Type] = {}
         self.improvements = improvements   # surface I-* suggestions?
         self.notices = notices             # surface N-* intent-reconciliation notices?
@@ -444,6 +445,7 @@ class Checker:
         except _modules.ImportFailure as ex:
             self.err("E-IMPORT", ex.msg, st)
             return {}
+        self.module_defs[_modules.alias_of(st)] = mod
         if mod.path in self._modtypes:
             self.module_rigs[_modules.alias_of(st)] = self._modrigs.get(mod.path, {})
             return self._modtypes[mod.path]
@@ -660,8 +662,16 @@ class Checker:
             call = call.left
         if isinstance(call, A.Call) and call.head in _STAMP_HEADS:
             blk = call.blocks.get("of") or call.blocks.get("with")
-            return instancing.instance_ref(blk.body) if isinstance(blk, A.Closure) else None
-        return instancing.instance_ref(call)        # direct mount / bare ref
+            if isinstance(blk, A.Closure):
+                resolved = instancing.resolve_shape_call(
+                    blk.body, self._lookup_local_fn, self._lookup_import_fn
+                )
+                return resolved[0] if resolved is not None else None
+            return None
+        resolved = instancing.resolve_shape_call(
+            call, self._lookup_local_fn, self._lookup_import_fn
+        )
+        return resolved[0] if resolved is not None else None
 
     def _ref_rigged(self, ref, _seen=None) -> bool:
         """Does (alias, name) resolve to a rigged shape? — local via shape_defs
@@ -680,24 +690,69 @@ class Checker:
         blk = e.blocks.get("of") or e.blocks.get("with")
         if not isinstance(blk, A.Closure):
             return False
-        return self._ref_rigged(instancing.instance_ref(blk.body))
+        resolved = instancing.resolve_shape_call(
+            blk.body, self._lookup_local_fn, self._lookup_import_fn
+        )
+        return self._ref_rigged(resolved[0] if resolved is not None else None)
 
     def _instanced_subshape(self, node):
-        """The local jointed sub-shape a stamp body instances, via the SHARED
-        structural read (instancing.peel_transforms + shape_ref — the same the
-        evaluator uses), or (None, None, None).  Peels rig-preserving transforms,
-        so a piped/blocked body that the value path accepts resolves here too.
-        Resolves only SAME-FILE shapes with direct joints (the I-INERT check needs
-        the sub's coupled joints); imported instances aren't validated here."""
-        inner = instancing.peel_transforms(node)
-        ref = instancing.shape_ref(inner)
-        if ref is None or ref[0] is not None:     # not a ref, or imported (skip)
-            return None, None, None
-        name = ref[1]
-        sub = self.shape_defs.get(name)
-        if sub is not None and relation_resolution.analyze_shape_relations(sub).surviving_joint_names:
-            return name, sub, (inner if isinstance(inner, A.Call) else None)
-        return None, None, None
+        """The rigged sub-shape a stamp body instances, local OR imported, via the
+        shared structural read. Returns `(display_name, local_shape_def, rig_iface,
+        call_node, named_args, pos_args)` or empty placeholders."""
+        resolved = instancing.resolve_shape_call(
+            node, self._lookup_local_fn, self._lookup_import_fn
+        )
+        ref = resolved[0] if resolved is not None else None
+        if ref is None:
+            return None, None, None, None, {}, []
+        alias, name = ref
+        iface = self.module_rigs.get(alias, {}).get(name) if alias is not None else None
+        sub = self.shape_defs.get(name) if alias is None else None
+        if alias is None:
+            if sub is not None and relation_resolution.analyze_shape_relations(sub).surviving_joint_names:
+                _, named, pos = resolved
+                return name, sub, None, node, named, pos
+            return None, None, None, None, {}, []
+        if iface is not None:
+            _, named, pos = resolved
+            return f"{alias}.{name}", None, iface, node, named, pos
+        return None, None, None, None, {}, []
+
+    def _lookup_local_fn(self, name: str):
+        b = self.lookup(name)
+        if b is None or b[0] != "fn" or self._sd is None:
+            return None
+        st = next((s for s in self._sd.body if isinstance(s, A.FnStmt) and s.name == name), None)
+        return (st, self._lookup_local_fn, self._lookup_import_fn, None) if st is not None else None
+
+    def _lookup_import_fn(self, alias: str, name: str):
+        mod = self.module_defs.get(alias)
+        if mod is None:
+            return None
+        st = mod.exports.get(name)
+        if not isinstance(st, A.FnStmt):
+            return None
+        return (st,
+                lambda n, m=mod: self._lookup_module_local_fn(m, n),
+                lambda a, n, m=mod: self._lookup_module_import_fn(m, a, n),
+                alias)
+
+    def _lookup_module_local_fn(self, mod: _modules.Module, name: str):
+        st = mod.exports.get(name)
+        return (st,
+                lambda n, m=mod: self._lookup_module_local_fn(m, n),
+                lambda a, n, m=mod: self._lookup_module_import_fn(m, a, n),
+                None) if isinstance(st, A.FnStmt) else None
+
+    def _lookup_module_import_fn(self, mod: _modules.Module, alias: str, name: str):
+        child = mod.imports.get(alias)
+        if child is None:
+            return None
+        st = child.exports.get(name)
+        return (st,
+                lambda n, m=child: self._lookup_module_local_fn(m, n),
+                lambda a, n, m=child: self._lookup_module_import_fn(m, a, n),
+                alias) if isinstance(st, A.FnStmt) else None
 
     def check_instances(self, sd: A.ShapeDef):
         """Validate rigged sub-shape instancing.  The value path carries rig on the
@@ -720,8 +775,8 @@ class Checker:
             block = call.blocks.get("of") or call.blocks.get("with")
             if block is None:
                 continue
-            sname, sub, scall = self._instanced_subshape(block.body)
-            if sub is None:
+            sname, sub, iface, scall, snamed, spos = self._instanced_subshape(block.body)
+            if sub is None and iface is None:
                 continue                          # not a jointed instance → fine
 
             if call.head == "map" and call.pos and isinstance(call.pos[0], A.Call) \
@@ -734,11 +789,14 @@ class Checker:
 
             # inert rig: an animated driver is passed in, but the sub-shape has no
             # COUPLED joint DOF (`-> dof = expr`) for any arg to reach.
-            srel = relation_resolution.analyze_shape_relations(sub)
-            coupled = any(isinstance(m, A.JointStmt) and m.name in srel.surviving_joint_names
-                          and m.dof_expr is not None for m in sub.body)
+            if sub is not None:
+                srel = relation_resolution.analyze_shape_relations(sub)
+                coupled = any(isinstance(m, A.JointStmt) and m.name in srel.surviving_joint_names
+                              and m.dof_expr is not None for m in sub.body)
+            else:
+                coupled = any(h.get("coupled") for h in iface.get("handles", ()))
             if scall and not coupled and animated and \
-                    any(self._refs_any(v, animated) for v in scall.named.values()):
+                    any(self._refs_any(v, animated) for v in list(snamed.values()) + list(spos)):
                 self.err("I-INERT",
                          f"part '{st.name}': '{sname}' is driven by an animated "
                          f"param but none of its joints couple to one (every DOF is "
@@ -1868,12 +1926,25 @@ class Checker:
             self.err("E-REL-CYCLE",
                      f"attach ancestry forms a cycle ({chain}) — static membership "
                      f"must be acyclic.", sd)
+        for part, st, hosts in rel.ambiguous_attach_errors:
+            names = ", ".join(hosts)
+            self.err("E-REL-AMBIG",
+                     f"attach on '{part}' targets a rebuilt frame derived from multiple "
+                     f"host parts ({names}) — static membership needs one clear parent.",
+                     st)
         for part, st, blocking in rel.blocked_attach_errors:
             names = ", ".join(blocking)
             self.err("E-REL-OVERRIDE",
                      f"attach on '{part}' would replace live joint(s) {names} "
                      f"that other joints ride via `on` — reparent or remove "
                      f"the dependent chain first.", st)
+        for part, st, host in rel.opaque_attach_warnings:
+            self.err("W-REL-OPAQUE",
+                     f"attach on '{part}' targets a frame rebuilt through an opaque "
+                     f"user function even though it traces back to host '{host}' — "
+                     f"membership will NOT carry through that wrapper. Attach to the "
+                     f"host-derived frame directly or use builtin frame constructors.",
+                     st)
         for ov in rel.override_warnings:
             if ov.replaced_kind == "attach":
                 if isinstance(ov.node, A.AttachStmt):

@@ -691,6 +691,32 @@ Denotation:
 So static attach composition is defined ACROSS DISTINCT target parts, not by
 repeating `attach` on the same target part (that remains override per §5.1).
 
+The parent named by an `attach` is the HOST PART the target is structurally
+derived from, not the sampled coordinate/frame value in isolation. So:
+
+- `surface top = planar on deck … ; attach hatch to:top at:(u,v)` makes `hatch`
+  a child of `deck`
+- `let seat: Frame = deck @ center ; attach hatch to:seat` makes `hatch` a child
+  of `deck`
+- `let mount: Frame = pivot seat.origin about:seat.normal ; attach hatch to:mount`
+  keeps that same parent host when the rebuilt frame still traces back to one part
+- attaching a helper-shape instance to `(shell @ center)` makes it a child of the
+  caller's `shell` part
+
+The rule is "follow the target back to its host part through one or more
+surface/let/derived-frame/builtin-frame-rebuild hops." Membership is still
+defined in the CALLER's assembly graph; imported/helper internals do not become
+the direct parent of the attached part unless the language one day exposes such
+anchors explicitly.
+
+If a rebuilt target frame mixes evidence from MULTIPLE host parts, the attach is
+malformed (`E-REL-AMBIG`): static membership needs one clear parent part.
+
+If the target only traces back to a host through an OPAQUE user-defined function,
+the relation stays non-membership and raises `W-REL-OPAQUE`: the author likely
+meant structural carry, but user functions do not currently preserve attach
+parentage.
+
 This carry rule composes with articulated membership:
 
 - a jointed host carries its attached static descendants,
@@ -807,6 +833,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
+E-REL-AMBIG  rebuilt attach target is derived from multiple host parts
+W-REL-OPAQUE attach target traces to one host only through an opaque user function
 E-CONSTR     where not boolean / let cycle / param defined by let /
              param value outside its kind's math domain or its declared domain
 E-TARGET     library code uses a non-portable op (target-polymorphism, §3.7)

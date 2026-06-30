@@ -903,6 +903,42 @@ def test_relation_resolution():
        _close(j["pivot"], (0.0, 0.0, 0.0)),
        str(j["pivot"]))
 
+    # Attach parentage is resolved from the host STRUCTURE the target is derived
+    # from, not from the sampled coordinate itself.
+    src3 = """t = shape {
+      part deck = cube 1
+      part hatch = cube 0.2
+      surface top = planar on deck normal:(0,0,1)
+      attach hatch to:top at:(0.5,0.5)
+    }"""
+    ok("relation: surface binding target names the surface host part as attach parent",
+       E._attach_parent_map(_shape(src3)) == {"hatch": "deck"},
+       str(E._attach_parent_map(_shape(src3))))
+
+    src4 = """t = shape {
+      part deck = cube 1
+      part hatch = cube 0.2
+      let seat: Frame = deck @ center
+      attach hatch to:seat
+    }"""
+    ok("relation: derived frame target names the source part as attach parent",
+       E._attach_parent_map(_shape(src4)) == {"hatch": "deck"},
+       str(E._attach_parent_map(_shape(src4))))
+
+    src5 = """inner = shape {
+      part shell = cube 0.3
+    }
+    outer = shape {
+      part shell = cube 1
+      part pod = inner
+      attach pod to:(shell @ center)
+    }"""
+    nodes5 = parse(src5)
+    sd5 = next(n for n in nodes5 if isinstance(n, A.ShapeDef) and n.name == "outer")
+    ok("relation: attached helper-shape instances still parent to the host part named in the caller",
+       E._attach_parent_map(sd5) == {"pod": "shell"},
+       str(E._attach_parent_map(sd5)))
+
 
 def test_attach_membership_carry():
     # A child attached to a host becomes a member of that host's assembly and rides
@@ -1058,6 +1094,20 @@ def test_attach_membership_carry_next_batch():
     ok("carry-next: imported attached rigged module keeps local ownership",
        owner3.get("dish__dish") == "dish__elevate",
        str(owner3))
+    g3 = E._full_assembly_graph(sd3, {"scan": 0.0}, program=nodes3, base_dir=bdir)
+    inst3 = {i.name: i for i in g3.assembly_instances}
+    ok("carry-next: imported rigged part is preserved as a direct subassembly instance",
+       set(inst3) == {"dish"},
+       str(sorted(inst3)))
+    dish_inst = inst3["dish"]
+    ok("carry-next: imported subassembly instance keeps local imported rig boundary",
+       dish_inst.parent_part == "mast"
+       and dish_inst.parent_joint == "yaw"
+       and {p for p, _ in dish_inst.rig.parts} == {"pedestal", "head", "dish"}
+       and {j["name"] for j in dish_inst.rig.joints} == {"azimuth", "elevate"},
+       str((dish_inst.parent_part, dish_inst.parent_joint,
+            [p for p, _ in dish_inst.rig.parts],
+            [j["name"] for j in dish_inst.rig.joints])))
 
     # Edge 3b: an attached rigged module must ride as a whole assembly, not only
     # through its local joints. Static module parts with no local owner still need
@@ -1089,6 +1139,59 @@ def test_attach_membership_carry_next_batch():
     ok("carry-next: attached rigged module articulated leaf keeps deeper local owner",
        owner3b.get("hatch__flap") == "hatch__open",
        str(owner3b))
+    parts3b, joints3b_all, owner3b_all = E.eval_assembly(sd3b, {}, program=nodes3b)
+    names3b = {p for p, _ in parts3b}
+    p3b_all = {j["name"]: j.get("parent") for j in joints3b_all}
+    ok("carry-next: eval_assembly returns harvested module parts through the unified graph",
+       {"base", "hatch__frame", "hatch__flap"} <= names3b,
+       str(sorted(names3b)))
+    ok("carry-next: eval_assembly returns harvested module ownership through the unified graph",
+       p3b_all.get("hatch__open") == "yaw"
+       and owner3b_all.get("hatch__frame") == "yaw"
+       and owner3b_all.get("hatch__flap") == "hatch__open",
+       str((p3b_all, owner3b_all)))
+    g3b = E._full_assembly_graph(sd3b, {}, program=nodes3b)
+    edges3b = {(e.kind, e.child, e.parent) for e in g3b.assembly_edges}
+    ok("carry-next: assembly graph records explicit attach and projected joint-parent edges",
+       ("attach", "hatch", "base") in edges3b
+       and ("joint-parent", "yaw", None) in edges3b
+       and ("joint-parent", "hatch__open", "yaw") in edges3b,
+       str(sorted(edges3b)))
+    inst3b = {i.name: i for i in g3b.assembly_instances}
+    ok("carry-next: assembly graph keeps rigged part as a first-class subassembly instance",
+       set(inst3b) == {"hatch"},
+       str(sorted(inst3b)))
+    hatch_inst = inst3b["hatch"]
+    ok("carry-next: subassembly instance keeps local rig boundary before projection",
+       hatch_inst.parent_part == "base"
+       and hatch_inst.parent_joint == "yaw"
+       and {p for p, _ in hatch_inst.rig.parts} == {"frame", "flap"}
+       and {j["name"] for j in hatch_inst.rig.joints} == {"open"},
+       str((hatch_inst.parent_part, hatch_inst.parent_joint,
+            [p for p, _ in hatch_inst.rig.parts],
+            [j["name"] for j in hatch_inst.rig.joints])))
+    ok("carry-next: assembly graph records instance boundary edges before flattening",
+       ("instance-parent", "hatch", "base") in edges3b
+       and ("instance-root-joint", "hatch__open", "hatch") in edges3b
+       and ("instance-part", "hatch__frame", "hatch") in edges3b
+       and ("instance-part", "hatch__flap", "hatch") in edges3b,
+       str(sorted(edges3b)))
+    g3b_local = E._assembly_graph_with_instances(sd3b, {}, program=nodes3b)
+    local_edges3b = {(e.kind, e.child, e.parent) for e in g3b_local.assembly_edges}
+    local_owner3b = dict(g3b_local.assembly_part_owner)
+    local_joint_parent3b = {j["name"]: j.get("parent") for j in g3b_local.assembly_joints}
+    ok("carry-next: pre-projection graph keeps local joints and owners in local identity space",
+       set(i.name for i in g3b_local.assembly_instances) == {"hatch"}
+       and local_joint_parent3b.get("hatch::open") == "yaw"
+       and local_owner3b.get("hatch::frame") == "yaw"
+       and local_owner3b.get("hatch::flap") == "hatch::open"
+       and ("instance-root-joint", "hatch::open", "hatch") in local_edges3b
+       and ("joint-parent", "hatch::open", "yaw") in local_edges3b
+       and ("joint-parent", "hatch__open", "yaw") not in local_edges3b,
+       str((sorted(i.name for i in g3b_local.assembly_instances),
+            local_joint_parent3b,
+            local_owner3b,
+            sorted(local_edges3b))))
 
     # Edge 3c: the same whole-module carry rule should compose through an attached
     # intermediate host, not only a directly jointed one.
@@ -1217,6 +1320,503 @@ def test_attach_membership_carry_next_batch():
     except Exception as ex:
         ok("carry-next: attach ancestry cycles are rejected",
            "cyclic attach ancestry" in str(ex).lower(), str(ex))
+
+
+def test_attach_membership_remaining_edge_cases():
+    # 1) If a host relation is replaced, attached descendants must ride ONLY the
+    # surviving host relation; dead ancestry must not leak through.
+    src = """t = shape {
+      part wall_a = cube 0.4 |> move (1,0,0.2)
+      part wall_b = cube 0.4 |> move (2,0,0.2)
+      part bracket = cube 0.2
+      part sensor = cube 0.1
+      surface sa = planar on wall_a normal:(0,0,1)
+      surface sb = planar on wall_b normal:(0,0,1)
+      surface top = planar on bracket normal:(0,0,1)
+      attach sensor to:(top @ (0.5,0.5))
+      attach bracket to:sa at:(0.5,0.5)
+      attach bracket to:sb at:(0.5,0.5)
+    }"""
+    sensor = dict(E.eval_shape(_shape(src), {}))["sensor"]
+    ok("carry-remain: dead overridden host attach does not leak into descendant seating",
+       isinstance(sensor, G.Xf)
+       and _close((sensor.mat.m[3], sensor.mat.m[7], sensor.mat.m[11]), (2.0, 0.0, 0.5)),
+       str(getattr(sensor, "mat", None).m if isinstance(sensor, G.Xf) else type(sensor).__name__))
+    g = E._full_assembly_graph(_shape(src), {})
+    edges = {(e.kind, e.child, e.parent) for e in g.assembly_edges}
+    ok("carry-remain: only the surviving host attach edge enters the assembly graph",
+       ("attach", "sensor", "bracket") in edges
+       and ("attach", "bracket", "wall_b") in edges
+       and ("attach", "bracket", "wall_a") not in edges,
+       str(sorted(edges)))
+
+    # 2a) If a host's earlier attach is replaced by a joint, attached descendants
+    # must ride the surviving articulated relation only.
+    src2 = """t = shape {
+      part host = cube 0.2
+      part child = cube 0.1
+      surface top = planar on host normal:(0,0,1)
+      let seat: Frame = pivot (1,0,0.1) about:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.05) (0,0,0.05))
+      attach child to:(top @ (0.5,0.5))
+      attach host to:seat
+      joint yaw = hinge of host to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    child2 = dict(E.eval_shape(_shape(src2), {}))["child"]
+    _, owner2 = E.eval_rig(_shape(src2), {})
+    js2 = E.eval_joints(_shape(src2), {})
+    ok("carry-remain: host attach replaced by joint leaves attached descendant on the surviving articulated host",
+       isinstance(child2, G.Xf)
+       and _close((child2.mat.m[3], child2.mat.m[7], child2.mat.m[11]), (0.0, 0.0, 0.1))
+       and owner2.get("host") == "yaw" and owner2.get("child") == "yaw"
+       and len(js2) == 1 and js2[0]["name"] == "yaw" and _close(js2[0]["pivot"], (0.0, 0.0, 0.0)),
+       str((getattr(child2, "mat", None).m if isinstance(child2, G.Xf) else type(child2).__name__,
+            owner2, js2)))
+
+    # 2b) If an isolated host joint is replaced by a later attach, attached
+    # descendants must ride the surviving static relation and the dead joint must
+    # vanish from the interface and graph.
+    src3 = """t = shape {
+      part host = cube 0.2
+      part child = cube 0.1
+      surface top = planar on host normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.05) (0,0,0.05))
+      let seat: Frame = pivot (1,0,0.1) about:(0,0,1)
+      attach child to:(top @ (0.5,0.5))
+      joint yaw = hinge of host to:yaw_ax -> a: angle in 0..1 = 0
+      attach host to:seat
+    }"""
+    child3 = dict(E.eval_shape(_shape(src3), {}))["child"]
+    js3, owner3 = E.eval_rig(_shape(src3), {})
+    g3 = E._full_assembly_graph(_shape(src3), {})
+    edges3 = {(e.kind, e.child, e.parent) for e in g3.assembly_edges}
+    ok("carry-remain: host joint replaced by attach carries descendants only through the surviving static relation",
+       isinstance(child3, G.Xf)
+       and _close((child3.mat.m[3], child3.mat.m[7], child3.mat.m[11]), (1.0, 0.0, 0.2))
+       and js3 == [] and owner3 == {}
+       and ("joint-parent", "yaw", None) not in edges3,
+       str((getattr(child3, "mat", None).m if isinstance(child3, G.Xf) else type(child3).__name__,
+            js3, owner3, sorted(edges3))))
+
+    # 3) Attached descendants must ride the host's OWN authored local transform
+    # stack, not only later attach/joint relations.
+    src4 = """t = shape {
+      part host = box (0,0,0) (0.4,0.2,0.2) |> move (1,0,0)
+      part probe = cube 0.05
+      surface top = planar on host normal:(0,0,1)
+      attach probe to:(top @ (1.0,0.5))
+    }"""
+    probe4 = dict(E.eval_shape(_shape(src4), {}))["probe"]
+    ok("carry-remain: attached descendant rides the host's authored local move frame",
+       isinstance(probe4, G.Xf)
+       and _close((probe4.mat.m[3], probe4.mat.m[7], probe4.mat.m[11]), (1.2, 0.0, 0.2)),
+       str(getattr(probe4, "mat", None).m if isinstance(probe4, G.Xf) else type(probe4).__name__))
+
+    # 4) Attach-parent derivation must survive multiple binding hops.
+    src5 = """t = shape {
+      part deck = cube 1
+      part hatch = cube 0.2
+      let s1: Frame = deck @ center
+      let s2: Frame = s1
+      attach hatch to:s2
+    }"""
+    ok("carry-remain: multi-hop frame bindings still resolve attach parent to the host part",
+       E._attach_parent_map(_shape(src5)) == {"hatch": "deck"},
+       str(E._attach_parent_map(_shape(src5))))
+
+    src6 = """t = shape {
+      part deck = cube 1
+      part hatch = cube 0.2
+      surface top = planar on deck normal:(0,0,1)
+      let mount: Surface = top
+      attach hatch to:mount at:(0.5,0.5)
+    }"""
+    ok("carry-remain: multi-hop surface bindings still resolve attach parent to the host part",
+       E._attach_parent_map(_shape(src6)) == {"hatch": "deck"},
+       str(E._attach_parent_map(_shape(src6))))
+
+    # 5) Same-file nested instance-of-instance carry should compose, not just
+    # cross-file imported wrapper cases.
+    src7 = """door = shape {
+      part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
+      part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+    }
+    capsule = shape {
+      part frame = cube 0.24
+      part module = door
+      surface top = planar on frame normal:(0,0,1)
+      attach module to:(top @ (0.5,0.5))
+    }
+    carrier = shape {
+      part base = cube 0.4
+      part mast = cube 0.15
+      part payload = capsule
+      surface deck = planar on base normal:(0,0,1)
+      surface top = planar on mast normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach mast to:(deck @ (0.5,0.5))
+      attach payload to:(top @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes7 = parse(src7)
+    sd7 = next(n for n in nodes7 if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    js7, owner7 = E.eval_rig(sd7, {}, program=nodes7)
+    p7 = {j["name"]: j["parent"] for j in js7}
+    ok("carry-remain: same-file nested instance root rides the outer host joint",
+       p7.get("yaw") is None and p7.get("payload__module__open") == "yaw",
+       str(p7))
+    ok("carry-remain: same-file nested instance static frame inherits the outer host joint owner",
+       owner7.get("payload__frame") == "yaw",
+       str(owner7))
+    ok("carry-remain: same-file nested instance articulated leaf keeps deepest local owner",
+       owner7.get("payload__module__flap") == "payload__module__open",
+       str(owner7))
+
+    # 6) Carry should remain correct under repeated instancing/combinators of a
+    # helper that itself uses attach + joint internally.
+    src8 = """pod = shape {
+      part shell = cube 0.2
+      part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
+      surface top = planar on shell normal:(0,0,1)
+      anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      attach flap to:(top @ (0.5,0.5))
+      joint open = hinge of shell to:flap_ax -> a: angle in 0..1 = 0
+    }
+    carrier = shape {
+      part base = cube 0.4
+      part bank = linear count:2 offset:(0.6,0,0) of { pod }
+      surface deck = planar on base normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach bank to:(deck @ (0.5,0.5))
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes8 = parse(src8)
+    sd8 = next(n for n in nodes8 if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    js8, owner8 = E.eval_rig(sd8, {}, program=nodes8)
+    p8 = {j["name"]: j["parent"] for j in js8}
+    ok("carry-remain: every instanced helper root rides the host joint when the bank is attached",
+       p8.get("yaw") is None
+       and p8.get("bank__0__open") == "yaw"
+       and p8.get("bank__1__open") == "yaw",
+       str(p8))
+    ok("carry-remain: each instanced helper copy preserves its own ownership under the host carry",
+       owner8.get("bank__0__shell") == "bank__0__open"
+       and owner8.get("bank__0__flap") == "bank__0__open"
+       and owner8.get("bank__1__shell") == "bank__1__open"
+       and owner8.get("bank__1__flap") == "bank__1__open",
+       str(owner8))
+
+    # 7) Evaluator-side imported malformed attach structures should fail cleanly
+    # when invoked through an otherwise valid importer, not leak partial state.
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "badpod.aitna"), "w") as f:
+            f.write(
+                "cycle_wrap = shape {\n"
+                "  part shell = cube 0.2\n"
+                "  part cap = cube 0.1\n"
+                "  attach shell to:(cap @ center)\n"
+                "  attach cap to:(shell @ center)\n"
+                "}\n"
+            )
+        bad_import = os.path.join(td, "carrier.aitna")
+        with open(bad_import, "w") as f:
+            f.write(
+                'import "lib/badpod" as bad\n'
+                "carrier = shape {\n"
+                "  part payload = bad.cycle_wrap\n"
+                "}\n"
+            )
+        nodes_bad = parse(open(bad_import).read())
+        sd_bad = next(n for n in nodes_bad if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        try:
+            E.eval_shape(sd_bad, {}, program=nodes_bad, base_dir=td, strict=True)
+            ok("carry-remain: evaluator imported malformed attach cycle fails cleanly", False, "no error raised")
+        except Exception as ex:
+            ok("carry-remain: evaluator imported malformed attach cycle fails cleanly",
+               "cyclic attach ancestry" in str(ex).lower() or "import" in str(ex).lower(),
+               str(ex))
+
+
+def test_attach_membership_next_batch():
+    # 1) Alias-derived attach targets should still override by surviving relation,
+    # and dead alias-derived seats must not leak.
+    src = """t = shape {
+      part pod = cube 0.1
+      let seat1: Frame = pivot (0.0,0,0.2) about:(0,0,1)
+      let seat2: Frame = pivot (1.0,0,0.2) about:(0,0,1)
+      let alias: Frame = seat2
+      attach pod to:seat1
+      attach pod to:alias
+    }"""
+    pod = dict(E.eval_shape(_shape(src), {}))["pod"]
+    ok("carry-batch: alias-derived repeated attach keeps only the surviving seat",
+       isinstance(pod, G.Xf)
+       and _close((pod.mat.m[3], pod.mat.m[7], pod.mat.m[11]), (1.0, 0.0, 0.2)),
+       str(getattr(pod, "mat", None).m if isinstance(pod, G.Xf) else type(pod).__name__))
+
+    # 2) Shape-ref and shape-call helper instances should produce the same attach
+    # carry behavior under a moving host.
+    src2 = """inner = shape {
+      part shell = cube 0.2
+      part flap  = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)
+      anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))
+      joint open = hinge of flap to:ax -> a: angle in 0..1 = 0
+    }
+    tower = shape {
+      part base = cube 0.4
+      part pod_ref = inner
+      part pod_call = inner()
+      surface deck = planar on base normal:(0,0,1)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach pod_ref to:deck at:(0.2,0.5)
+      attach pod_call to:deck at:(0.8,0.5)
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "tower")
+    js2, owner2 = E.eval_rig(sd2, {}, program=nodes2)
+    p2 = {j["name"]: j.get("parent") for j in js2}
+    ok("carry-batch: shape-ref and shape-call helper roots both ride the host joint",
+       p2.get("yaw") is None
+       and p2.get("pod_ref__open") == "yaw"
+       and p2.get("pod_call__open") == "yaw",
+       str(p2))
+    ok("carry-batch: shape-ref and shape-call helper ownership stays isolated per instance",
+       owner2.get("pod_ref__shell") == "yaw"
+       and owner2.get("pod_ref__flap") == "pod_ref__open"
+       and owner2.get("pod_call__shell") == "yaw"
+       and owner2.get("pod_call__flap") == "pod_call__open",
+       str(owner2))
+
+    # 3) Two attached imported rigged instances on the same host should not bleed
+    # ownership or root-parent edges across copies.
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "mod.aitna"), "w") as f:
+            f.write(
+                "door = shape {\n"
+                "  part frame = cube 0.2\n"
+                "  part flap = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)\n"
+                "  anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))\n"
+                "  joint open = hinge of flap to:ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        src3 = """import "lib/mod" as mod
+        carrier = shape {
+          part base = cube 0.4
+          part left = mod.door
+          part right = mod.door()
+          surface deck = planar on base normal:(0,0,1)
+          anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+          attach left to:deck at:(0.2,0.5)
+          attach right to:deck at:(0.8,0.5)
+          joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+        }"""
+        nodes3 = parse(src3)
+        sd3 = next(n for n in nodes3 if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        js3, owner3 = E.eval_rig(sd3, {}, program=nodes3, base_dir=td)
+        p3 = {j["name"]: j.get("parent") for j in js3}
+        ok("carry-batch: repeated imported instances each keep their own root joint under the host joint",
+           p3.get("yaw") is None
+           and p3.get("left__open") == "yaw"
+           and p3.get("right__open") == "yaw",
+           str(p3))
+        ok("carry-batch: repeated imported instances keep isolated ownership",
+           owner3.get("left__frame") == "yaw"
+           and owner3.get("left__flap") == "left__open"
+           and owner3.get("right__frame") == "yaw"
+           and owner3.get("right__flap") == "right__open",
+           str(owner3))
+
+    # 4) Graph-level dead-edge filtering should hold for repeated attach and
+    # joint->attach replacement patterns.
+    src4 = """t = shape {
+      part a = cube 0.2
+      part b = cube 0.2
+      let f0: Frame = pivot (0,0,0.2) about:(0,0,1)
+      let f1: Frame = pivot (1,0,0.2) about:(0,0,1)
+      anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))
+      attach a to:f0
+      attach a to:f1
+      joint j = hinge of b to:ax -> u: angle in 0..1 = 0
+      attach b to:f1
+    }"""
+    g4 = E._full_assembly_graph(_shape(src4), {})
+    edges4 = {(e.kind, e.child, e.parent) for e in g4.assembly_edges}
+    ok("carry-batch: dead repeated-attach and dead joint-parent edges are filtered from the graph",
+       ("joint-parent", "j", None) not in edges4
+       and ("attach", "a", None) not in edges4,
+       str(sorted(edges4)))
+
+    # 5) Combinator + imported rig carry should preserve per-copy root-parent
+    # edges and owners once the bank itself is attached under a host joint.
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "pod.aitna"), "w") as f:
+            f.write(
+                "pod = shape {\n"
+                "  part shell = cube 0.2\n"
+                "  part flap = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)\n"
+                "  anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))\n"
+                "  joint open = hinge of flap to:ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        src5 = """import "lib/pod" as pod
+        carrier = shape {
+          part base = cube 0.4
+          part bank = linear count:2 offset:(0.4,0,0) of { pod.pod }
+          surface deck = planar on base normal:(0,0,1)
+          anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+          attach bank to:deck at:(0.5,0.5)
+          joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+        }"""
+        nodes5 = parse(src5)
+        sd5 = next(n for n in nodes5 if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        js5, owner5 = E.eval_rig(sd5, {}, program=nodes5, base_dir=td)
+        p5 = {j["name"]: j.get("parent") for j in js5}
+        ok("carry-batch: imported combinator copies each ride the host joint",
+           p5.get("yaw") is None
+           and p5.get("bank__0__open") == "yaw"
+           and p5.get("bank__1__open") == "yaw",
+           str(p5))
+        ok("carry-batch: imported combinator copies keep per-copy ownership",
+           owner5.get("bank__0__shell") == "yaw"
+           and owner5.get("bank__0__flap") == "bank__0__open"
+           and owner5.get("bank__1__shell") == "yaw"
+           and owner5.get("bank__1__flap") == "bank__1__open",
+           str(owner5))
+
+    # 6) Builtin frame constructors that simply rebuild a host-derived frame
+    # should remain transparent for attach membership.
+    src6 = """t = shape {
+      part bracket = cube 0.4
+      part sensor = cube 0.1
+      let surf: Frame = bracket @ center
+      let mount: Frame = pivot surf.origin about:surf.normal
+      let seat: Frame = pivot (1,0,0.2) about:(0,0,1)
+      attach sensor to:mount
+      attach bracket to:seat
+    }"""
+    ok("carry-batch: rebuilt builtin frame keeps attach parent on the host part",
+       E._attach_parent_map(_shape(src6)) == {"sensor": "bracket", "bracket": None},
+       str(E._attach_parent_map(_shape(src6))))
+    sensor6 = dict(E.eval_shape(_shape(src6), {}))["sensor"]
+    ok("carry-batch: rebuilt builtin frame still carries transitively with the host",
+       isinstance(sensor6, G.Xf)
+       and _close((sensor6.mat.m[3], sensor6.mat.m[7], sensor6.mat.m[11]), (1.0, 0.0, 0.2)),
+       str(getattr(sensor6, "mat", None).m if isinstance(sensor6, G.Xf) else type(sensor6).__name__))
+
+    # 7) Rebuilt frames derived from multiple hosts are semantically ambiguous
+    # and must hard-fail instead of silently degrading to free-frame seating.
+    bad7 = """t = shape {
+      part a = cube 1
+      part b = cube 1 |> move (2,0,0)
+      part x = cube 0.2
+      let fa: Frame = a @ center
+      let fb: Frame = b @ center
+      let mount: Frame = frame origin:fa.origin normal:fb.normal
+      attach x to:mount
+    }"""
+    try:
+        E.eval_shape(_shape(bad7), {})
+        ok("carry-batch: ambiguous rebuilt frame attach target hard-fails", False, "no error raised")
+    except Exception as ex:
+        ok("carry-batch: ambiguous rebuilt frame attach target hard-fails",
+           "multiple host parts" in str(ex).lower() or "ambiguous" in str(ex).lower(),
+           str(ex))
+
+    # 8) User-defined frame wrapper functions remain opaque for membership for now.
+    src8 = """t = shape {
+      fn keep(f: Frame): Frame = pivot f.origin about:f.normal
+      part base = cube 0.4
+      part pod = cube 0.1
+      let mount: Frame = keep(base @ center)
+      anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
+      attach pod to:mount
+      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+    }"""
+    ok("carry-batch: user frame wrapper stays opaque for attach parentage",
+       E._attach_parent_map(_shape(src8)) == {"pod": None},
+       str(E._attach_parent_map(_shape(src8))))
+
+
+def test_shape_wrapper_rig_resolution():
+    # A local fn wrapper around a rigged shape should preserve both harvested rig
+    # structure and parent driver remapping.
+    src = """door = shape {
+      param t: angle in 0..1 = 0
+      part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
+      anchor ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
+      joint open = hinge of flap to:ax -> a = t
+    }
+    carrier = shape {
+      param drive: angle in 0..1 = 0.3
+      fn wrap(v: angle): Group = door(t: v)
+      part payload = wrap(drive)
+      animate drive loop
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "carrier")
+    parts, joints, owner = E.eval_assembly(sd, {"drive": 0.3}, program=nodes)
+    jmap = {j["name"]: j for j in joints}
+    ok("wrapper-rig: local fn wrapper still harvests the rigged subshape",
+       {"payload__flap"} <= {p for p, _ in parts}
+       and "payload__open" in jmap
+       and owner.get("payload__flap") == "payload__open",
+       str(([p for p, _ in parts], jmap, owner)))
+    ok("wrapper-rig: local fn wrapper preserves outer driver remapping",
+       jmap["payload__open"].get("drivers") == {"drive"}
+       and E.assembly_drivers(sd, {"drive": 0.3}, program=nodes).get("drive") == ["payload__open"],
+       str((jmap["payload__open"].get("drivers"),
+            E.assembly_drivers(sd, {"drive": 0.3}, program=nodes))))
+
+    # Imported fn wrappers should preserve the same rig + driver semantics.
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "door.aitna"), "w") as f:
+            f.write(
+                "door = shape {\n"
+                "  param t: angle in 0..1 = 0\n"
+                "  part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)\n"
+                "  anchor ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))\n"
+                "  joint open = hinge of flap to:ax -> a = t\n"
+                "}\n"
+                "fn wrap(v: angle): Group = door(t: v)\n"
+            )
+        path = os.path.join(td, "carrier.aitna")
+        with open(path, "w") as f:
+            f.write(
+                'import "lib/door" as d\n'
+                "carrier = shape {\n"
+                "  param drive: angle in 0..1 = 0.3\n"
+                "  part payload = d.wrap(drive)\n"
+                "  animate drive loop\n"
+                "}\n"
+            )
+        nodes2 = parse(open(path).read())
+        sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        parts2, joints2, owner2 = E.eval_assembly(sd2, {"drive": 0.3}, program=nodes2, base_dir=td)
+        jmap2 = {j["name"]: j for j in joints2}
+        ok("wrapper-rig: imported fn wrapper still harvests the rigged subshape",
+           {"payload__flap"} <= {p for p, _ in parts2}
+           and "payload__open" in jmap2
+           and owner2.get("payload__flap") == "payload__open",
+           str(([p for p, _ in parts2], jmap2, owner2)))
+        ok("wrapper-rig: imported fn wrapper preserves outer driver remapping",
+           jmap2["payload__open"].get("drivers") == {"drive"}
+           and E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td).get("drive") == ["payload__open"],
+           str((jmap2["payload__open"].get("drivers"),
+                E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td))))
 
 
 def test_subshape_value_forms():
@@ -1521,6 +2121,9 @@ def main():
     test_relation_resolution()
     test_attach_membership_carry()
     test_attach_membership_carry_next_batch()
+    test_attach_membership_remaining_edge_cases()
+    test_attach_membership_next_batch()
+    test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()
     test_manifest()

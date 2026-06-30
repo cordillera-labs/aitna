@@ -2,11 +2,13 @@
 
     python -m aitna.tests            # all suites
     python -m aitna.tests --no-geo   # skip the Blender geometry suite
+    python -m aitna.tests --lib-geo  # also Blender-build the library compat fixtures
 
 Three layers:
   1. checker/parser  — aitna.run_tests        (type checker, diagnostics, parse)
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
-  3. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
+  3. library compat  — aitna.library_compat    (real library files + curated importers)
+  4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
 import os
@@ -26,6 +28,10 @@ def main(argv):
 
     from aitna.bpy import test_eval
     results.append(("eval/parser/suppression", test_eval.main()))
+
+    from aitna import library_compat
+    lib_args = ["--with-blender"] if "--lib-geo" in argv else []
+    results.append(("library compatibility", library_compat.main(lib_args)))
 
     if "--no-geo" not in argv:
         script = os.path.join(HERE, "bpy", "test_geo.py")

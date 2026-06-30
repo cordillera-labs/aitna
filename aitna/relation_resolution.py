@@ -28,6 +28,8 @@ class OverrideWarning:
 class RelationAnalysis:
     by_part: Dict[str, List[RelationRecord]] = field(default_factory=dict)
     attach_parent: Dict[str, Optional[str]] = field(default_factory=dict)
+    ambiguous_attach_errors: List[Tuple[str, A.AttachStmt, Tuple[str, ...]]] = field(default_factory=list)
+    opaque_attach_warnings: List[Tuple[str, A.AttachStmt, str]] = field(default_factory=list)
     surviving_attach_ids: set = field(default_factory=set)
     dead_attach_ids: set = field(default_factory=set)
     surviving_joint_names: set = field(default_factory=set)
@@ -37,10 +39,10 @@ class RelationAnalysis:
     attach_cycles: List[Tuple[str, ...]] = field(default_factory=list)
 
 
-def _attach_host_part(sd: A.ShapeDef, node, dm=None, _seen=None):
-    """The host part an attach target is structurally derived from, if any."""
+def _attach_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
+    """Host part(s) an attach target is structurally derived from, if any."""
     if node is None:
-        return None
+        return set()
     if dm is None:
         dm = refgraph.defmap(sd)
     if _seen is None:
@@ -48,22 +50,86 @@ def _attach_host_part(sd: A.ShapeDef, node, dm=None, _seen=None):
     part_names = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
     if isinstance(node, A.Name):
         if node.id in _seen:
-            return None
+            return set()
         _seen.add(node.id)
         if node.id in part_names:
-            return node.id
+            return {node.id}
         bound = dm.get(node.id)
         if bound is not None:
-            return _attach_host_part(sd, bound, dm, _seen)
-        return None
+            return _attach_host_parts(sd, bound, dm, _seen)
+        return set()
     if isinstance(node, A.At):
-        return _attach_host_part(sd, node.base, dm, _seen)
+        return _attach_host_parts(sd, node.base, dm, _seen)
     if isinstance(node, A.FieldAcc):
-        return _attach_host_part(sd, node.base, dm, _seen)
+        return _attach_host_parts(sd, node.base, dm, _seen)
     if isinstance(node, A.Call):
+        if node.head == "frame":
+            hosts = set()
+            if "origin" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["origin"], dm, set(_seen))
+            elif node.pos:
+                hosts |= _attach_host_parts(sd, node.pos[0], dm, set(_seen))
+            if "normal" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["normal"], dm, set(_seen))
+            if "up" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["up"], dm, set(_seen))
+            return hosts
+        if node.head == "pivot":
+            hosts = set()
+            if node.pos:
+                hosts |= _attach_host_parts(sd, node.pos[0], dm, set(_seen))
+            elif "origin" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["origin"], dm, set(_seen))
+            if "about" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["about"], dm, set(_seen))
+            elif "normal" in node.named:
+                hosts |= _attach_host_parts(sd, node.named["normal"], dm, set(_seen))
+            return hosts
         host = node.clause_expr.get("on") or node.clause_expr.get("from")
-        return _attach_host_part(sd, host, dm, _seen)
+        return _attach_host_parts(sd, host, dm, _seen)
+    return set()
+
+
+def _attach_host_part(sd: A.ShapeDef, node, dm=None):
+    hosts = sorted(_attach_host_parts(sd, node, dm))
+    if len(hosts) == 1:
+        return hosts[0]
     return None
+
+
+def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
+    """Host evidence reachable through opaque wrappers, used only for warnings."""
+    if node is None:
+        return set()
+    if dm is None:
+        dm = refgraph.defmap(sd)
+    if _seen is None:
+        _seen = set()
+    part_names = {s.name for s in sd.body if isinstance(s, A.PartStmt)}
+    if isinstance(node, A.Name):
+        if node.id in _seen:
+            return set()
+        _seen.add(node.id)
+        if node.id in part_names:
+            return {node.id}
+        bound = dm.get(node.id)
+        return _attach_hidden_host_parts(sd, bound, dm, _seen) if bound is not None else set()
+    if isinstance(node, A.At):
+        return _attach_hidden_host_parts(sd, node.base, dm, _seen)
+    if isinstance(node, A.FieldAcc):
+        return _attach_hidden_host_parts(sd, node.base, dm, _seen)
+    if isinstance(node, A.Call):
+        if node.head in ("frame", "pivot"):
+            return _attach_host_parts(sd, node, dm, set(_seen))
+        hosts = set()
+        for arg in node.pos:
+            hosts |= _attach_hidden_host_parts(sd, arg, dm, set(_seen))
+        for arg in node.named.values():
+            hosts |= _attach_hidden_host_parts(sd, arg, dm, set(_seen))
+        for arg in node.clause_expr.values():
+            hosts |= _attach_hidden_host_parts(sd, arg, dm, set(_seen))
+        return hosts
+    return set()
 
 
 def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
@@ -125,7 +191,14 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
     for part, rels in out.by_part.items():
         for rec in rels:
             if rec.kind == "attach" and id(rec.node) in out.surviving_attach_ids:
-                out.attach_parent[part] = _attach_host_part(sd, rec.node.to, dm)
+                hosts = tuple(sorted(_attach_host_parts(sd, rec.node.to, dm)))
+                if len(hosts) > 1:
+                    out.ambiguous_attach_errors.append((part, rec.node, hosts))
+                out.attach_parent[part] = hosts[0] if len(hosts) == 1 else None
+                if not hosts:
+                    hidden = tuple(sorted(_attach_hidden_host_parts(sd, rec.node.to, dm)))
+                    if len(hidden) == 1:
+                        out.opaque_attach_warnings.append((part, rec.node, hidden[0]))
                 break
 
     # detect surviving attach ancestry cycles

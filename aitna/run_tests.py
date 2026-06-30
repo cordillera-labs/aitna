@@ -1283,6 +1283,15 @@ mount = shape {
   attach arm to:seat
 }
 """)
+LINT["opaque user frame wrapper on attach is warned (W-REL-OPAQUE)"] = ("W-REL-OPAQUE", """
+t = shape {
+  fn keep(f: Frame): Frame = pivot f.origin about:f.normal
+  part base = cube 0.4
+  part pod = cube 0.1
+  let mount: Frame = keep(base @ center)
+  attach pod to:mount
+}
+""")
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}
@@ -1486,6 +1495,20 @@ strider = shape {
   part legs = place (ring count:4 radius:0.4) of { ileg(phase: phase) }
 }
 """)
+IMPROVE["I-INERT through a local fn wrapper around a rigged shape"] = ("I-INERT", """
+ileg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
+  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0
+}
+strider = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  fn wrap(v: angle): Group = ileg(phase: v)
+  part legs = place (ring count:4 radius:0.4) of { wrap(phase) }
+}
+""")
 
 # ---- NOTICE (N-): valid, on by default, intent-reconciliation, suppressible ----
 NOTICE = {}
@@ -1580,6 +1603,13 @@ turret = shape {
   attach turntable to:seat
 }
 """)
+NO_IMPROVE["free frame attach is not warned W-REL-OPAQUE"] = ("W-REL-OPAQUE", """
+t = shape {
+  part pod = cube 0.1
+  let mount: Frame = pivot (1,0,0.2) about:(0,0,1)
+  attach pod to:mount
+}
+""")
 
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
@@ -1621,6 +1651,17 @@ loop = shape {
   part b = cube 0.2
   attach a to:(b @ center)
   attach b to:(a @ center)
+}
+""")
+NEG["E-REL-AMBIG rebuilt attach target with multiple hosts is invalid"] = ("E-REL-AMBIG", """
+bad = shape {
+  part a = cube 1
+  part b = cube 1 |> move (2,0,0)
+  part x = cube 0.2
+  let fa: Frame = a @ center
+  let fb: Frame = b @ center
+  let mount: Frame = frame origin:fa.origin normal:fb.normal
+  attach x to:mount
 }
 """)
 
@@ -1727,6 +1768,23 @@ def _import_tests():
                 "  attach scanner to:(top @ (0.5,0.5))\n"
                 "  joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
+                "pod_warn = shape {\n"
+                "  part shell = cube 0.2\n"
+                "  anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))\n"
+                "  let seat: Frame = pivot (0,0,0.1) about:(0,0,1)\n"
+                "  attach shell to:seat\n"
+                "  joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        with open(os.path.join(d, "lib", "wrapped_rig.aitna"), "w") as f:
+            f.write(
+                "ileg = shape {\n"
+                "  param phase: angle in 0..tau = 0\n"
+                "  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)\n"
+                "  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))\n"
+                "  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0\n"
+                "}\n"
+                "fn wrap(v: angle): Group = ileg(phase: v)\n"
             )
         with open(os.path.join(d, "lib", "capsule.aitna"), "w") as f:
             f.write(
@@ -1756,6 +1814,27 @@ def _import_tests():
                 "  joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0\n"
                 "  joint bend = hinge of hand on swing to:wrist -> b: angle in -1..1 = 0\n"
                 "  attach arm to:seat\n"
+                "}\n"
+                "attached_override = shape {\n"
+                "  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.3)\n"
+                "  part payload = box (-0.04,-0.04,0) (0.04,0.04,0.18)\n"
+                "  surface top = planar on arm normal:(0,0,1)\n"
+                "  anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))\n"
+                "  anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))\n"
+                "  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)\n"
+                "  attach payload to:(top @ (0.5,0.5))\n"
+                "  joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0\n"
+                "  joint bend = hinge of payload on swing to:wrist -> b: angle in -1..1 = 0\n"
+                "  attach arm to:seat\n"
+                "}\n"
+                "ambig_wrap = shape {\n"
+                "  part a = cube 1\n"
+                "  part b = cube 1 |> move (2,0,0)\n"
+                "  part x = cube 0.2\n"
+                "  let fa: Frame = a @ center\n"
+                "  let fb: Frame = b @ center\n"
+                "  let mount: Frame = frame origin:fa.origin normal:fb.normal\n"
+                "  attach x to:mount\n"
                 "}\n"
             )
         with open(os.path.join(d, "lib", "badcapsule.aitna"), "w") as f:
@@ -1804,6 +1883,71 @@ def _import_tests():
                 "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
+        carry_ref = os.path.join(d, "carry_ref.aitna")
+        with open(carry_ref, "w") as f:
+            f.write(
+                'import "lib/pod" as pod\n'
+                "carrier = shape {\n"
+                "  param scan: angle in 0..tau = 0\n"
+                "  part base = cube 0.4\n"
+                "  part mast = cube 0.15\n"
+                "  part payload = pod.pod\n"
+                "  surface deck = planar on base normal:(0,0,1)\n"
+                "  surface top = planar on mast normal:(0,0,1)\n"
+                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
+                "  attach mast to:(deck @ (0.5,0.5))\n"
+                "  attach payload to:(top @ (0.5,0.5))\n"
+                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        carry_bank = os.path.join(d, "carry_bank.aitna")
+        with open(carry_bank, "w") as f:
+            f.write(
+                'import "lib/pod" as pod\n'
+                "carrier = shape {\n"
+                "  param scan: angle in 0..tau = 0\n"
+                "  part base = cube 0.4\n"
+                "  part bank = linear count:2 offset:(0.5,0,0) of { pod.pod_swivel(scan: scan) }\n"
+                "  surface deck = planar on base normal:(0,0,1)\n"
+                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
+                "  attach bank to:deck at:(0.5,0.5)\n"
+                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        carry_twins = os.path.join(d, "carry_twins.aitna")
+        with open(carry_twins, "w") as f:
+            f.write(
+                'import "lib/pod" as pod\n'
+                "carrier = shape {\n"
+                "  param scan: angle in 0..tau = 0\n"
+                "  part base = cube 0.4\n"
+                "  part left = pod.pod_swivel(scan: scan)\n"
+                "  part right = pod.pod_swivel(scan: scan)\n"
+                "  surface deck = planar on base normal:(0,0,1)\n"
+                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
+                "  attach left to:deck at:(0.2,0.5)\n"
+                "  attach right to:deck at:(0.8,0.5)\n"
+                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "}\n"
+            )
+        good_warn_import = os.path.join(d, "good_warn_import.aitna")
+        with open(good_warn_import, "w") as f:
+            f.write(
+                'import "lib/pod" as pod\n'
+                "carrier = shape {\n"
+                "  part payload = pod.pod_warn\n"
+                "}\n"
+            )
+        inert_wrapped_import = os.path.join(d, "inert_wrapped_import.aitna")
+        with open(inert_wrapped_import, "w") as f:
+            f.write(
+                'import "lib/wrapped_rig" as wr\n'
+                "carrier = shape {\n"
+                "  param phase: angle in 0..tau = 0\n"
+                "  animate phase loop\n"
+                "  part legs = place (ring count:4 radius:0.4) of { wr.wrap(phase) }\n"
+                "}\n"
+            )
         carry_capsule = os.path.join(d, "carry_capsule.aitna")
         with open(carry_capsule, "w") as f:
             f.write(
@@ -1837,6 +1981,22 @@ def _import_tests():
                 "  part payload = bad.override_wrap\n"
                 "}\n"
             )
+        bad_attached_override_import = os.path.join(d, "bad_attached_override_import.aitna")
+        with open(bad_attached_override_import, "w") as f:
+            f.write(
+                'import "lib/badpod" as bad\n'
+                "carrier = shape {\n"
+                "  part payload = bad.attached_override\n"
+                "}\n"
+            )
+        bad_ambig_import = os.path.join(d, "bad_ambig_import.aitna")
+        with open(bad_ambig_import, "w") as f:
+            f.write(
+                'import "lib/badpod" as bad\n'
+                "carrier = shape {\n"
+                "  part payload = bad.ambig_wrap\n"
+                "}\n"
+            )
         bad_cycle_capsule_import = os.path.join(d, "bad_cycle_capsule_import.aitna")
         with open(bad_cycle_capsule_import, "w") as f:
             f.write(
@@ -1857,11 +2017,23 @@ def _import_tests():
         want("cross-file wrapper carry stays valid", r.valid, r.report())
         r = check_file(carry_swivel)
         want("cross-file wrapper + local joint carry stays valid", r.valid, r.report())
+        r = check_file(carry_ref)
+        want("cross-file wrapper shape-ref carry stays valid", r.valid, r.report())
         r = check_file(carry_capsule)
         want("cross-file multi-layer wrapper carry stays valid", r.valid, r.report())
+        r = check_file(carry_bank)
+        want("cross-file combinator imported carry stays valid", r.valid, r.report())
+        r = check_file(carry_twins)
+        want("cross-file repeated imported instances carry stays valid", r.valid, r.report())
+        r = check_file(good_warn_import)
+        want("importing a warning-only override shape stays valid", r.valid, r.report())
+        r = check_file(inert_wrapped_import)
+        want("imported wrapped rig instance stays valid", r.valid, r.report())
+        want("imported wrapped rig instance surfaces I-INERT",
+             "I-INERT" in {x.code for x in r.diagnostics}, r.report())
         r = check_file(os.path.join(d, "lib", "badpod.aitna"), library=True)
         want("bad imported wrapper file surfaces relation hard errors directly",
-             {"E-REL-CYCLE", "E-REL-OVERRIDE"} <= {x.code for x in r.errors},
+             {"E-REL-CYCLE", "E-REL-OVERRIDE", "E-REL-AMBIG"} <= {x.code for x in r.errors},
              r.report())
         r = check_file(os.path.join(d, "lib", "badcapsule.aitna"), library=True)
         want("bad multi-layer imported wrapper file surfaces E-IMPORT",
@@ -1872,12 +2044,21 @@ def _import_tests():
         r = check_file(bad_override_import)
         want("importer sees imported live-joint replacement as E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
+        r = check_file(bad_attached_override_import)
+        want("importer sees imported live-joint replacement with attached descendants as E-IMPORT",
+             "E-IMPORT" in {x.code for x in r.errors}, r.report())
+        r = check_file(bad_ambig_import)
+        want("importer sees imported ambiguous rebuilt attach target as E-IMPORT",
+             "E-IMPORT" in {x.code for x in r.errors}, r.report())
         r = check_file(bad_cycle_capsule_import)
         want("importer sees multi-layer imported attach cycle as E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
         r = check_file(bad_override_capsule_import)
         want("importer sees multi-layer imported live-joint replacement as E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
+        r = check_file(os.path.join(d, "lib", "pod.aitna"), library=True)
+        want("warning-only imported library does not escalate to E-IMPORT",
+             "E-IMPORT" not in {x.code for x in r.errors}, r.report())
         try:
             from .parser import parse
             from .bpy import evaluator as E
@@ -1920,6 +2101,21 @@ def _import_tests():
         try:
             from .parser import parse
             from .bpy import evaluator as E
+            nodes = parse(open(carry_ref).read())
+            sd = next(n for n in nodes if hasattr(n, "body"))
+            js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
+            p = {j["name"]: j["parent"] for j in js}
+            want("cross-file shape-ref imported rig root rides host joint",
+                 p.get("yaw") is None and p.get("payload__scanner__azimuth") == "yaw",
+                 str((p, owner)))
+            want("cross-file shape-ref imported shell inherits host joint owner",
+                 owner.get("payload__shell") == "yaw",
+                 str(owner))
+        except Exception as ex:                       # pragma: no cover
+            want("cross-file shape-ref carry evaluates", False, repr(ex))
+        try:
+            from .parser import parse
+            from .bpy import evaluator as E
             nodes = parse(open(carry_capsule).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
             js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
@@ -1942,6 +2138,44 @@ def _import_tests():
                  str(owner))
         except Exception as ex:                       # pragma: no cover
             want("cross-file multi-layer wrapper carry evaluates", False, repr(ex))
+        try:
+            from .parser import parse
+            from .bpy import evaluator as E
+            nodes = parse(open(carry_bank).read())
+            sd = next(n for n in nodes if hasattr(n, "body"))
+            js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
+            p = {j["name"]: j["parent"] for j in js}
+            want("cross-file combinator imported copies each ride host joint",
+                 p.get("yaw") is None
+                 and p.get("bank__0__swivel") == "yaw"
+                 and p.get("bank__1__swivel") == "yaw",
+                 str((p, owner)))
+            want("cross-file combinator imported copies keep per-copy imported nesting",
+                 p.get("bank__0__scanner__azimuth") == "bank__0__swivel"
+                 and p.get("bank__1__scanner__azimuth") == "bank__1__swivel",
+                 str((p, owner)))
+        except Exception as ex:                       # pragma: no cover
+            want("cross-file combinator imported carry evaluates", False, repr(ex))
+        try:
+            from .parser import parse
+            from .bpy import evaluator as E
+            nodes = parse(open(carry_twins).read())
+            sd = next(n for n in nodes if hasattr(n, "body"))
+            js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
+            p = {j["name"]: j["parent"] for j in js}
+            want("cross-file repeated imported instances keep isolated root joints",
+                 p.get("yaw") is None
+                 and p.get("left__swivel") == "yaw"
+                 and p.get("right__swivel") == "yaw",
+                 str((p, owner)))
+            want("cross-file repeated imported instances keep isolated imported owners",
+                 owner.get("left__shell") == "left__swivel"
+                 and owner.get("left__scanner__dish") == "left__scanner__elevate"
+                 and owner.get("right__shell") == "right__swivel"
+                 and owner.get("right__scanner__dish") == "right__scanner__elevate",
+                 str(owner))
+        except Exception as ex:                       # pragma: no cover
+            want("cross-file repeated imported instances carry evaluates", False, repr(ex))
 
     return npass, nfail, fails
 
@@ -1979,6 +2213,25 @@ def main():
         else:
             nfail += 1
             fails.append((f"HINT {label} (msg must mention '{needle}')", r.report()))
+    # replacing a live host joint that already carries an attached descendant and an
+    # articulated dependent must remain a hard relation error.
+    _rel_mix = check_text("""bad = shape {
+      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.3)
+      part payload = box (-0.04,-0.04,0) (0.04,0.04,0.18)
+      surface top = planar on arm normal:(0,0,1)
+      anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))
+      anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))
+      let seat: Frame = pivot (0,0,0.2) about:(0,0,1)
+      attach payload to:(top @ (0.5,0.5))
+      joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0
+      joint bend = hinge of payload on swing to:wrist -> b: angle in -1..1 = 0
+      attach arm to:seat
+    }""", "attached-live-override")
+    if "E-REL-OVERRIDE" in {d.code for d in _rel_mix.errors}:
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("REL attached descendant + dependent joint override must hard-error", _rel_mix.report()))
     # --- surface-mounting backend geometry (§3.8): assert the Geo IR frames the
     # evaluator lays in the chart (the pure-Python backend that the mesh realizer
     # then meshes — so this IS the backend-geometry check, no Blender needed).

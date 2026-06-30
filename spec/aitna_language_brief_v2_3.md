@@ -1405,6 +1405,35 @@ Two practical consequences follow:
   when the joints are explicitly threaded (`on`) or otherwise clearly form one
   articulated stack.
 
+#### Attach Parent Semantics
+
+An `attach` names as parent the HOST PART its target is structurally derived from,
+not the sampled coordinate/frame by itself.
+
+So:
+
+- `surface top = planar on deck … ; attach hatch to:top at:(u,v)` means `hatch`
+  becomes a child of `deck`
+- `let seat: Frame = deck @ center ; attach hatch to:seat` means `hatch` becomes
+  a child of `deck`
+- rebuilding that frame with builtin constructors like
+  `pivot seat.origin about:seat.normal` keeps the same parent host when the
+  rebuilt frame still traces back to one part
+- attaching a helper-shape instance to `(shell @ center)` makes it a child of the
+  caller's `shell` part
+
+This is what keeps local reasoning coherent: `attach` follows the target back to
+its host part through surface bindings, derived-frame hops, ordinary local
+bindings, and builtin frame reconstruction, then creates membership there. It
+does not infer membership from coordinate coincidence alone.
+
+If a rebuilt target frame mixes host evidence from multiple parts, that attach is
+a hard error (`E-REL-AMBIG`): static membership needs one clear parent part.
+
+If host evidence only survives through an opaque user-defined function wrapper,
+the attach stays non-membership and raises `W-REL-OPAQUE` so authors do not
+silently lose carry.
+
 #### Coupled DOF — one driver, many joints (essential for game mechanisms)
 
 A joint's freed DOF may be **derived** instead of independent: `-> name = expr`,
