@@ -1617,6 +1617,19 @@ t = shape {
 }
 """)
 
+# A sub-expression that is one operator wrapping a SINGLE already-bound name
+# (`move mount_frame`) is already factored — re-binding the reference factors
+# nothing, so I-LET must NOT fire even when the long name clears the size gate.
+NO_IMPROVE["I-LET not fired for a trivial wrap of one bound name"] = ("I-LET", """
+t = shape {
+  part deck = cube 0.4
+  surface face = planar on deck normal:(0,0,1)
+  let mount_frame: Frame = face @ (0.5, 0.5)
+  part a = cube 0.1 |> move mount_frame
+  part b = cyl 0.1 0.2 |> move mount_frame
+}
+""")
+
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0.0..1.0 = 0

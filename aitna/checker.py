@@ -1299,10 +1299,44 @@ class Checker:
             return self._exact_sig(n.base) + "@" + self._exact_sig(n.coord)
         return type(n).__name__
 
+    def _leaf_profile(self, n):
+        """(num_literals, distinct_names) among the leaves under `n` — measures how
+        much CONCRETE content a node carries vs. mere references to bound names. A
+        node that is one operator wrapping a single already-bound name (0 literals,
+        ≤1 name) has nothing left to factor, so binding it again is pointless."""
+        nums = 0
+        names = set()
+
+        def walk(x):
+            nonlocal nums
+            if isinstance(x, A.Num):
+                nums += 1
+            elif isinstance(x, A.Name):
+                names.add(x.id)
+            for f in getattr(x, "__dataclass_fields__", {}):
+                v = getattr(x, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for y in v:
+                        if isinstance(y, A.Node):
+                            walk(y)
+                elif isinstance(v, dict):
+                    for y in v.values():
+                        if isinstance(y, A.Node):
+                            walk(y)
+        walk(n)
+        return nums, len(names)
+
     def _collect_dups(self, n, counts):
         # consider only "substantial" nodes (a pipe, or a call with nested structure)
+        # — but NOT a trivial wrap of a single already-bound name (`move frame`,
+        # `rotz turn`): re-binding one reference factors nothing (the long-name I-LET
+        # false positive). Such a node has no literals and at most one referenced name.
         if isinstance(n, (A.Pipe,)) or (isinstance(n, A.Call) and n.pos):
-            counts.setdefault(self._exact_sig(n), []).append(n)
+            nums, names = self._leaf_profile(n)
+            if nums > 0 or names > 1:
+                counts.setdefault(self._exact_sig(n), []).append(n)
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
