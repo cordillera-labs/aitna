@@ -1446,7 +1446,8 @@ class Env:
             refs = (refgraph.ref_closure(self.sd, ae)
                     if (ae is not None and self.sd is not None) else set())
             parent_refs[pst.name] = refs & pnames
-        parts = eval_shape(sub, params, program=prog, base_dir=bdir)
+        parts = eval_shape(sub, params, program=prog, base_dir=bdir,
+                           strict=getattr(self, "_strict", False))
         joints, owner = eval_rig(sub, params, program=prog, base_dir=bdir)
         for j in joints:
             pd = set()
@@ -1936,6 +1937,10 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     """
     raw_parts: List[Tuple[str, Any]] = []
     part_ix: Dict[str, int] = {}
+    # Strict propagates into instanced sub-shapes: a malformed part nested through
+    # an `import` must re-raise at every depth, not be silently skipped two layers
+    # down (which would build a valid-looking asset minus the bad geometry).
+    env._strict = strict
     surviving_attach_ids, _, ambiguous_attach_errors = _resolve_part_relations(sd)
     if ambiguous_attach_errors:
         part, _, hosts = ambiguous_attach_errors[0]

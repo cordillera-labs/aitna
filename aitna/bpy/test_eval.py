@@ -1541,6 +1541,76 @@ def test_attach_membership_remaining_edge_cases():
                "cyclic attach ancestry" in str(ex).lower() or "import" in str(ex).lower(),
                str(ex))
 
+    # 8) Imported AMBIGUOUS rebuilt attach target (a frame mixing two host parts)
+    # must also fail cleanly through an importer, not seat the part on a guessed host.
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "badpod.aitna"), "w") as f:
+            f.write(
+                "ambig_wrap = shape {\n"
+                "  part a = cube 1\n"
+                "  part b = cube 1 |> move (2,0,0)\n"
+                "  part x = cube 0.2\n"
+                "  let fa: Frame = a @ center\n"
+                "  let fb: Frame = b @ center\n"
+                "  let mount: Frame = frame origin:fa.origin normal:fb.normal\n"
+                "  attach x to:mount\n"
+                "}\n"
+            )
+        with open(os.path.join(td, "carrier.aitna"), "w") as f:
+            f.write('import "lib/badpod" as bad\n'
+                    "carrier = shape {\n  part payload = bad.ambig_wrap\n}\n")
+        nodes = parse(open(os.path.join(td, "carrier.aitna")).read())
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        try:
+            E.eval_shape(sd, {}, program=nodes, base_dir=td, strict=True)
+            ok("carry-remain: evaluator imported ambiguous attach target fails cleanly",
+               False, "no error raised")
+        except Exception as ex:
+            ok("carry-remain: evaluator imported ambiguous attach target fails cleanly",
+               "multiple host parts" in str(ex).lower() or "import" in str(ex).lower(),
+               str(ex))
+
+    # 9) A malformed assembly nested TWO import layers deep (a capsule whose module
+    # is an attach-cycle) must NOT silently build minus the bad part: strict=True
+    # re-raises at depth; strict=False records the skip in EVAL_SKIPS (the production
+    # render reads that and surfaces it loudly). Regression for strict propagation
+    # through _eval_subshape_value.
+    with tempfile.TemporaryDirectory() as td:
+        lib = os.path.join(td, "lib")
+        os.makedirs(lib, exist_ok=True)
+        with open(os.path.join(lib, "badpod.aitna"), "w") as f:
+            f.write(
+                "cycle_wrap = shape {\n"
+                "  part shell = cube 0.2\n"
+                "  part cap = cube 0.1\n"
+                "  attach shell to:(cap @ center)\n"
+                "  attach cap to:(shell @ center)\n"
+                "}\n"
+            )
+        with open(os.path.join(lib, "badcapsule.aitna"), "w") as f:
+            f.write('import "badpod" as bad\n'
+                    "capsule_cycle = shape {\n"
+                    "  part frame = cube 0.24\n"
+                    "  part module = bad.cycle_wrap\n}\n")
+        with open(os.path.join(td, "carrier.aitna"), "w") as f:
+            f.write('import "lib/badcapsule" as bad\n'
+                    "carrier = shape {\n  part payload = bad.capsule_cycle\n}\n")
+        nodes = parse(open(os.path.join(td, "carrier.aitna")).read())
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "carrier")
+        try:
+            E.eval_shape(sd, {}, program=nodes, base_dir=td, strict=True)
+            ok("carry-remain: strict re-raises a 2-layer-deep imported malformed assembly",
+               False, "no error raised")
+        except Exception as ex:
+            ok("carry-remain: strict re-raises a 2-layer-deep imported malformed assembly",
+               "cyclic attach ancestry" in str(ex).lower(), str(ex))
+        E.EVAL_SKIPS.clear()
+        E.eval_shape(sd, {}, program=nodes, base_dir=td, strict=False)
+        ok("carry-remain: non-strict records the 2-layer-deep skip (not a silent build)",
+           any(p == "module" for _, p, _ in E.EVAL_SKIPS), str(E.EVAL_SKIPS))
+
 
 def test_attach_membership_next_batch():
     # 1) Alias-derived attach targets should still override by surviving relation,
