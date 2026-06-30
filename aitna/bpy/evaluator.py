@@ -1545,8 +1545,10 @@ class Env:
         ch = _chart.surface_chart(self, surf)
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mount on this surface — {ch.reason}")
+        coords = self._chart_layout(n, ch)
+        self._layout_overflow(n, ch, coords)
         frames = []
-        for (u, v, th) in self._chart_layout(n, ch):
+        for (u, v, th) in coords:
             o, nrm, tu, tv = ch.sample(u, v)
             if th:
                 c, s = math.cos(th), math.sin(th)
@@ -1590,9 +1592,6 @@ class Env:
             count = self._count(n)
             radius = float(self.named(n, "radius", self._parg(n, 1, "radius", 0.0)))
             start = float(self.named(n, "start", 0.0))
-            if 2 * radius > min(ch.E_u, ch.E_v) + 1e-9:
-                EVAL_SKIPS.append(("", n.head,
-                                   "W-LAYOUT: ring radius exceeds the chart"))
             out = []
             for k in range(count):
                 phi = TAU * k / max(1, count) + start
@@ -1629,6 +1628,31 @@ class Env:
             for u in ucs:
                 out.append((u, v, 0.0))
         return out
+
+    def _layout_overflow(self, n: A.Call, ch, coords):
+        """W-LAYOUT (§3.8): warn when mounted frames fall OFF the chart — past a
+        flat face's edge, outside a round/non-convex face's boundary, or into a
+        hole. Non-fatal (the part still builds); rides EVAL_SKIPS as a note so a
+        silent off-face mount surfaces. `u` is wrapped on periodic charts (a
+        cylinder/cone/sphere/full-revolve re-enters rather than overflowing)."""
+        EPS = 1e-6
+        off = 0
+        for (u, v, _th) in coords:
+            if not ch.periodic_u and (u < -EPS or u > 1 + EPS):
+                off += 1
+                continue
+            if v < -EPS or v > 1 + EPS:
+                off += 1
+                continue
+            cu = (u - math.floor(u)) if ch.periodic_u else u   # wrap θ before region test
+            if not ch.contains(cu, v):
+                off += 1
+        if off:
+            EVAL_SKIPS.append(("", n.head,
+                               f"W-LAYOUT: {off}/{len(coords)} frame(s) land off the "
+                               "surface (past a face edge, outside the boundary, or in "
+                               "a hole) — tighten the spacing/anchor, shrink the radius, "
+                               "or mount on a hole-free sub-range"))
 
     def _stamp_or_frames(self, n: A.Call):
         """A frame combinator with an `of`/`with` closure STAMPS it per frame;

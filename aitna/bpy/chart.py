@@ -45,7 +45,8 @@ def _xform_dir(mat, d):
 class Chart:
     """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
-                 metric=True, metric_reason="", simply=True, contains=None):
+                 metric=True, metric_reason="", simply=True, contains=None,
+                 periodic_u=False):
         self._sample = sample
         self.E_u = E_u
         self.E_v = E_v
@@ -55,6 +56,10 @@ class Chart:
         self.metric_reason = metric_reason
         self.simply = simply
         self._contains = contains
+        # u wraps (θ around a cylinder/cone/sphere/full revolve) → a u outside
+        # [0,1] is NOT off the surface, it merely re-enters; the overflow lint
+        # must wrap u before testing containment instead of flagging it.
+        self.periodic_u = periodic_u
 
     def sample(self, u, v):
         return self._sample(u, v)
@@ -78,7 +83,7 @@ class Chart:
         return Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
                      reason=self.reason, metric=self.metric,
                      metric_reason=self.metric_reason, simply=self.simply,
-                     contains=self._contains)
+                     contains=self._contains, periodic_u=self.periodic_u)
 
 
 def _uncharted(reason):
@@ -195,7 +200,7 @@ def _cylindrical_on_solid(ev, host):
         t_u = (-sn, cs, 0.0)
         t_v = (0.0, 0.0, 1.0)
         return (o, n, t_u, t_v)
-    ch = Chart(smp, TAU * r, h, metric=True, simply=True)
+    ch = Chart(smp, TAU * r, h, metric=True, simply=True, periodic_u=True)
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -220,7 +225,7 @@ def _conical_on_solid(ev, host):
         t_v = _norm((dr * cs, dr * sn, h))
         return (o, n, t_u, t_v)
     ch = Chart(smp, TAU * (r0 + r1) / 2, math.hypot(h, dr),
-               metric=False,
+               metric=False, periodic_u=True,
                metric_reason="a cone develops to a wedge — circumference varies "
                              "with height; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
@@ -243,7 +248,7 @@ def _spherical_on_solid(ev, host):
         t_u = (-sn, cs, 0.0)
         t_v = (cp * cs, cp * sn, -sp)
         return (o, dir_, t_u, t_v)
-    ch = Chart(smp, TAU * r, math.pi * r, metric=False,
+    ch = Chart(smp, TAU * r, math.pi * r, metric=False, periodic_u=True,
                metric_reason="a sphere is doubly-curved — no metric chart; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
@@ -378,7 +383,7 @@ def _revolve_shell(ev, rev):
         return (o, n, t_u, t_v)
     straight = (rmax - rmin) < 1e-6      # vertical meridian ⇒ cylinder ⇒ metric
     return Chart(smp, ang * (rmin + rmax) / 2, total,
-                 metric=straight,
+                 metric=straight, periodic_u=(abs(ang - TAU) < 1e-6),
                  metric_reason="a curved/slanted meridian develops non-rectangularly "
                                "— use `spread`")
 
@@ -494,4 +499,5 @@ def _side(parent, side):
         o, n, tu, tv = parent.sample(1.0 - u, v)
         return (o, _mul(n, -1.0), _mul(tu, -1.0), tv)
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
-                 metric_reason=parent.metric_reason, simply=parent.simply)
+                 metric_reason=parent.metric_reason, simply=parent.simply,
+                 periodic_u=parent.periodic_u)

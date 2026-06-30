@@ -1916,6 +1916,44 @@ def test_place_over_frameset():
            solids(g) == want, f"{head}: got {solids(g)}")
 
 
+def test_layout_overflow_lint():
+    # W-LAYOUT (§3.8): mounted frames that land OFF the chart raise a non-fatal note
+    # (the part still builds). Anchor/spacing overflow on a flat face, region overflow
+    # off a round face's rim — but a row WRAPPING a cylinder seam is fine (periodic u).
+    def w_layouts(src):
+        E.EVAL_SKIPS.clear()
+        E.eval_shape(_shape(src), {})
+        return [m for _, _, m in E.EVAL_SKIPS if m.startswith("W-LAYOUT")]
+
+    flat = """t = shape {{
+      part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+      surface top = planar on base normal:(0,0,1)
+      part bank = grid rows:3 cols:3 gap:{g} on top of {{ cube 0.05 }}
+    }}"""
+    ok("layout: an oversized grid that runs off a flat face warns (anchor overflow)",
+       len(w_layouts(flat.format(g="(1.0,1.0)"))) == 1,
+       str(w_layouts(flat.format(g="(1.0,1.0)"))))
+    ok("layout: a grid that fits the face is silent",
+       w_layouts(flat.format(g="(0.3,0.3)")) == [])
+
+    # A cylinder's u wraps — a long row spanning past the seam re-enters, not off.
+    cyl = """t = shape {
+      part drum = cyl 0.5 2.0
+      surface wall = cylindrical on drum axis:(0,0,1)
+      part studs = linear count:10 gap:(0.5,0.0) on wall of { cube 0.05 }
+    }"""
+    ok("layout: a row wrapping a cylinder seam is silent (periodic u)",
+       w_layouts(cyl) == [], str(w_layouts(cyl)))
+
+    # A round face: the grid's corner frames fall outside the rim (region/boundary).
+    disc = """t = shape {
+      let pad: Surface = disc 0.5
+      part dots = grid rows:3 cols:3 gap:(0.45,0.45) on pad of { cube 0.03 }
+    }"""
+    ok("layout: grid corners off a round face's rim warn (region overflow)",
+       len(w_layouts(disc)) == 1, str(w_layouts(disc)))
+
+
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
     # surface point but never inherits the host's scale — the seat basis stays
@@ -2305,6 +2343,7 @@ def main():
     test_attach_membership_next_batch()
     test_attach_membership_edge_locks()
     test_place_over_frameset()
+    test_layout_overflow_lint()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()

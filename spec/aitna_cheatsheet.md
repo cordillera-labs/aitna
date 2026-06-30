@@ -239,7 +239,10 @@ spread:(a..b,…) RATIO range → fill that normalized band  (scalar = the gap, 
 at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
 ```
 `linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
-`radius`+`count`, so `gap`/`spread` on them is `E-ARG`.
+`radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
+off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
+(non-fatal, the part still builds); a row that simply wraps a cylinder/cone/sphere seam
+does NOT (u is periodic there). Tighten the spacing/anchor or use a hole-free sub-range.
 
 Which surfaces mount, and how (the chart is construction-derived, never a world bbox):
 
