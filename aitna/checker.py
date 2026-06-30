@@ -342,12 +342,7 @@ class Checker:
         if ht.has(CLOSED):
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — select "
                      "one face to mount on (§3.8)", e)
-        # polar combinators space by radius+count, not gap/spread
-        if e.head in ("ring", "radial"):
-            for kw in ("gap", "spread"):
-                if kw in e.named:
-                    self.err("E-ARG", f"`{e.head}` spaces by `radius`+`count`, not "
-                             f"`{kw}` (§3.8)", e)
+        # (polar gap/spread rejection now lives in _inf_Call via COMBINATOR_PARAMS)
         # statically-decidable charted/metric cases keyed off the host's head word —
         # following one `let`/`surface` binding hop (`surface f = conical on …` then
         # `grid … on f`) so the selector is seen even when it is named.
@@ -2723,6 +2718,21 @@ class Checker:
 
     def _inf_Call(self, e: A.Call) -> Type:
         h = e.head
+        # Frame-combinator named args are a closed set (vocab.COMBINATOR_PARAMS) — a
+        # typo'd `name:` is otherwise silently dropped by the evaluator. Validate in
+        # all modes (bare + `on S`), with the polar gap/spread hint kept.
+        _cparams = vocab.combinator_params(h)
+        if _cparams is not None:
+            for k in e.named:
+                if k not in _cparams:
+                    if h in ("ring", "radial") and k in ("gap", "spread"):
+                        self.err("E-ARG", f"`{h}` spaces by `radius`+`count`, not "
+                                 f"`{k}` (§3.8)", e)
+                    else:
+                        allowed = ", ".join(_cparams) or "none (positional only)"
+                        self.err("E-ARG", f"`{h}` has no argument `{k}:` "
+                                 f"(takes: {allowed})", e)
+
         # evaluate named args / clauses for name resolution
         def parg(i):
             return self.infer(e.pos[i]) if i < len(e.pos) else ANY

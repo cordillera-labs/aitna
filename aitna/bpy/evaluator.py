@@ -1298,10 +1298,10 @@ class Env:
         return G.FrameSet([G.Frame((offset[0] * k, offset[1] * k, offset[2] * k),
                                     G.Mat4()) for k in range(count)])
 
-    def _frames_ring(self, count, radius, at=(0, 0, 0), face_out=True):
+    def _frames_ring(self, count, radius, at=(0, 0, 0), face_out=True, start=0.0):
         fr = []
         for k in range(count):
-            th = TAU * k / count
+            th = TAU * k / count + start
             pos = (at[0] + radius * math.cos(th),
                    at[1] + radius * math.sin(th),
                    at[2])
@@ -1525,7 +1525,8 @@ class Env:
             count = int(round(self._parg(n, 0, "count")))
             radius = float(self._parg(n, 1, "radius", 0.0))
             at = self._v3(self.named(n, "at", (0, 0, 0)))
-            return self._frames_ring(count, radius, at)
+            start = float(self.named(n, "start", 0.0))
+            return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
             count = int(round(self._parg(n, 0, "count")))
             offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
@@ -1588,12 +1589,13 @@ class Env:
         if h in ("ring", "radial"):
             count = self._count(n)
             radius = float(self.named(n, "radius", self._parg(n, 1, "radius", 0.0)))
+            start = float(self.named(n, "start", 0.0))
             if 2 * radius > min(ch.E_u, ch.E_v) + 1e-9:
                 EVAL_SKIPS.append(("", n.head,
                                    "W-LAYOUT: ring radius exceeds the chart"))
             out = []
             for k in range(count):
-                phi = TAU * k / max(1, count)
+                phi = TAU * k / max(1, count) + start
                 u = au + (radius * math.cos(phi)) / (ch.E_u or 1.0)
                 v = av + (radius * math.sin(phi)) / (ch.E_v or 1.0)
                 out.append((u, v, phi if h == "ring" else 0.0))
@@ -1628,20 +1630,27 @@ class Env:
                 out.append((u, v, 0.0))
         return out
 
-    def _call_linear(self, n: A.Call):
-        return self._stamp(self._frames_for(n), self._closure_arg(n))
-
-    def _call_ring(self, n: A.Call):
+    def _stamp_or_frames(self, n: A.Call):
+        """A frame combinator with an `of`/`with` closure STAMPS it per frame;
+        without one it yields the bare `FrameSet` (so `place (linear …) of {e}` and
+        the like work — the checker already types these as FrameSet producers, so
+        eval must agree instead of dropping)."""
         fs = self._frames_for(n)
         if "of" in n.blocks or "with" in n.blocks:
             return self._stamp(fs, self._closure_arg(n))
-        return fs  # bare ring → a FrameSet (for `place (ring ...)`)
+        return fs
+
+    def _call_linear(self, n: A.Call):
+        return self._stamp_or_frames(n)
+
+    def _call_ring(self, n: A.Call):
+        return self._stamp_or_frames(n)
 
     def _call_radial(self, n: A.Call):
-        return self._stamp(self._frames_for(n), self._closure_arg(n))
+        return self._stamp_or_frames(n)
 
     def _call_grid(self, n: A.Call):
-        return self._stamp(self._frames_for(n), self._closure_arg(n))
+        return self._stamp_or_frames(n)
 
     def _call_map(self, n: A.Call):
         return self._stamp(self._frames_for(n), self._closure_arg(n))

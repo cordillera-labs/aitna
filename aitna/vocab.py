@@ -102,6 +102,26 @@ def prim_optional(kind):
     """The set of optional (`?`-marked) param names of a primitive."""
     return {p[:-1] for p in PRIM_PARAMS[kind] if p.endswith("?")}
 
+
+# Named args each FRAME combinator accepts — the union of what the evaluator
+# actually reads across the bare (`_frames_for`) and `on S` (`_chart_layout`) modes.
+# Single source so the checker can reject a typo'd `name:` instead of the evaluator
+# silently ignoring it (mirrors PRIM_PARAMS / TRANSFORM_SIG). `on`/`of`/`with` are
+# clauses/blocks, not named args, so they never appear here. `place` is positional.
+COMBINATOR_PARAMS = {
+    "ring":   ("count", "radius", "at", "start"),
+    "radial": ("count", "radius", "at", "start"),
+    "linear": ("count", "offset", "gap", "at"),
+    "grid":   ("rows", "cols", "gap", "spread", "at"),
+    "map":    ("count",),
+    "place":  (),
+}
+
+
+def combinator_params(head):
+    """Valid named-arg tuple for a frame combinator, or None if `head` is not one."""
+    return COMBINATOR_PARAMS.get(head)
+
 # free-curve constructors: heads the checker types Path{Framed}; the evaluator
 # dispatches each to a `_call_<head>`.  (test_vocab_single_source guards the match —
 # this set caught the `arc`/`elbow` drift: checker-VALID but no evaluator builder.)

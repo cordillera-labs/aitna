@@ -1889,6 +1889,33 @@ def test_shape_wrapper_rig_resolution():
                 E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td))))
 
 
+def test_place_over_frameset():
+    # `place (<combinator> …) of {e}` must stamp for linear/radial/grid too, not just
+    # ring — the checker types all four as FrameSet producers, so a bare combinator
+    # (no `of`/`with`) yields the FrameSet and `place` stamps it. (drift fix)
+    def solids(g):
+        n = 0
+        def w(x):
+            nonlocal n
+            if isinstance(x, G.Group):
+                for it in x.items:
+                    w(it)
+            else:
+                n += 1
+        w(g)
+        return n
+    cases = {
+        "linear": ("place (linear 3 (0.5,0,0)) of { cube 0.1 }", 3),
+        "grid":   ("place (grid 2 2 0.5) of { cube 0.1 }", 4),
+        "radial": ("place (radial 4 0.4) of { cube 0.1 }", 4),
+        "ring":   ("place (ring 4 0.4) of { cube 0.1 }", 4),
+    }
+    for head, (expr, want) in cases.items():
+        g = dict(E.eval_shape(_shape(f"t = shape {{ part p = {expr} }}"), {}))["p"]
+        ok(f"place over a bare {head} frameset stamps {want} copies",
+           solids(g) == want, f"{head}: got {solids(g)}")
+
+
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
     # surface point but never inherits the host's scale — the seat basis stays
@@ -2277,6 +2304,7 @@ def main():
     test_attach_membership_remaining_edge_cases()
     test_attach_membership_next_batch()
     test_attach_membership_edge_locks()
+    test_place_over_frameset()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()

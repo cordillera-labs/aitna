@@ -672,6 +672,12 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG unknown combinator arg is not silently dropped"] = ("E-ARG", """
+asset = shape {
+  part p = ring count:4 radius:1.0 foo:2 of { cube 0.1 }
+}
+""")
+
 NEG["E-ARG atan2 with a spaced vector arg"] = ("E-ARG", """
 asset = shape {
   let a: angle = atan2 (1.0, 2.0)

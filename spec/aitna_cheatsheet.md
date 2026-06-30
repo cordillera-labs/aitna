@@ -194,8 +194,8 @@ solid — from `edges`/`∂`/`∩` of a solid or its faces; facet `Incident`). A
 radial    radial count:6 radius:2 of { bolt }
 grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
-ring      ring count:6 radius:2 at:(0,0,1)              → FrameSet  (or positional: ring 6 2)
-place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
+ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
+place     place fs of { pod }  ·  place fs with { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
 detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
@@ -396,6 +396,9 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
           → I-TRAVEL). Followers on one curve = `map count:n with { i -> cart(t: drive + i/n) }` (see instancing).)
+a `slide` DOF MULTIPLIES the anchor segment vector: `slide … to:(axis (segment a b)) -> s` moves the part `s·(b−a)`,
+        so size the segment = the full stroke and `s` is a 0..1 fraction, OR use a unit-length segment and `s` is a
+        raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).
 anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
         joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
