@@ -196,9 +196,83 @@ def _part_expr(r):
     return _stamp(r)
 
 
-def generate(seed: int):
-    """A random program: a shape with a few parts of mixed sort. Returns (name, src)."""
+def _rgb(r):
+    return f"({_f(r, 0.2, 0.9)}, {_f(r, 0.2, 0.9)}, {_f(r, 0.2, 0.9)})"
+
+
+def generate_structured(seed: int):
+    """A shape exercising the APPEARANCE / RIG / ANIMATION / MOUNTING surface the flat
+    generator never touched — with referential integrity (a finish targets a real part,
+    a joint a real anchor, an attach two distinct free parts). Each block is a
+    confirmed-valid template; blocks are emitted in dependency order (params → lets →
+    anchors → parts → joints → finishes → attach → animate) so the whole shape checks."""
     r = random.Random(seed)
+    name = f"fuzz{seed}"
+    u = seed % 997                                    # unique suffix base for this shape
+    params, lets, anchors, parts, joints, finishes, attaches, animates = ([] for _ in range(8))
+
+    npart = r.randint(2, 4)
+    pnames = [f"p{i}" for i in range(npart)]
+    for i, pn in enumerate(pnames):
+        sep = f" |> move {_vec(r, 0.5, 1.1)}" if i else ""
+        parts.append(f"  part {pn} = {_solid_prim(r)}{sep}")
+    used = set()                                      # parts consumed by a joint (no reuse)
+
+    if r.random() < 0.6:                              # material (+ maybe texture) + finish
+        m = f"mat{u}"
+        if r.random() < 0.4:
+            t = f"tex{u}"
+            pat = r.choice(["checker", "grid", "noise", "dots"])
+            lets.append(f"  let {t}: Texture = texture pattern:{pat} scale:{r.randint(3, 8)}")
+            lets.append(f"  let {m}: Material = material base_color:{t} roughness:{_f(r, 0.2, 0.8)}")
+        else:
+            lets.append(f"  let {m}: Material = material base_color:{_rgb(r)} "
+                        f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
+        finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+
+    if r.random() < 0.5:                              # transform-channel animation
+        sp = f"spin{u}"
+        params.append(f"  param {sp}: angle in 0..tau = 0")
+        parts.append(f"  part anim{u} = {_solid_prim(r)} |> "
+                     f"{r.choice(['rotx', 'roty', 'rotz'])} {sp} |> move {_vec(r, 0.5, 1.1)}")
+        animates.append(f"  animate {sp} loop period:{_f(r, 1.0, 4.0)} "
+                        f"ease:{r.choice(['linear', 'sine.inOut'])}")
+
+    if r.random() < 0.55:                             # anchor + hinge joint (+ maybe animate)
+        pj = pnames[0]; used.add(pj)
+        anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
+        joints.append(f"  joint jt{u} = hinge of {pj} to:ax{u} -> dof{u}: angle in -1..1 = 0")
+        if r.random() < 0.6:
+            animates.append(f"  animate dof{u} loop period:{_f(r, 1.0, 3.0)} ease:sine.inOut")
+
+    free = [p for p in pnames if p not in used]       # attach a part rigidly onto a FRAME
+    if len(free) >= 2 and r.random() < 0.4:            # on another part (`to:` needs a
+        a, b = r.sample(free, 2)                       # Frame/Surface, never a bare Solid)
+        attaches.append(f"  attach {a} to:({b} @ center)")
+
+    if r.random() < 0.3:                              # chain fold
+        parts.append(f"  part ch{u} = chain count:{r.randint(3, 5)} of "
+                     f"{{ {_solid_prim(r)} }} |> move {_vec(r, 0.5, 1.1)}")
+
+    if r.random() < 0.35:                             # a layout MOUNTED on a surface (`on`)
+        # small count + tight gap on a roomy quad so the chart stays inside [0,1]²
+        # (a layout past the face edge is a realize W-LAYOUT drop).
+        lets.append(f"  let srf{u}: Surface = quad 1.4 1.4")
+        stamp = r.choice([f"linear count:{r.randint(2, 3)} gap:(0.12,0)",
+                          "grid rows:2 cols:2 gap:(0.12,0.12)"])
+        parts.append(f"  part mnt{u} = {stamp} on srf{u} of {{ sphere {_f(r, 0.04, 0.08)} }}")
+
+    body = params + lets + anchors + parts + joints + finishes + attaches + animates
+    return name, f"{name} = shape {{\n" + "\n".join(body) + "\n}"
+
+
+def generate(seed: int):
+    """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
+    the STRUCTURED generator (appearance/rig/animation/mounting); the rest stay on the
+    flat op-ladder that stresses the realizer. Returns (name, src)."""
+    r = random.Random(seed)
+    if r.random() < 0.45:
+        return generate_structured(seed)
     name = f"fuzz{seed}"
     nparts = r.randint(1, 4)
     lines = [f"{name} = shape {{"]
@@ -227,8 +301,8 @@ def valid_program(seed: int, tries: int = 12):
 # generator below emits ONE known defect and names it; `soundness` asserts an E-* fires.
 def _bad_prim_sort(r):
     """A core primitive with ONE arg given the WRONG SORT (scalar↔vector) — must E-SORT
-    now that primitive positional args are sort-checked."""
-    return r.choice([
+    now that primitive positional args are sort-checked. Returns a full shape body."""
+    snippet, why = r.choice([
         lambda: (f"box {_f(r, 0.1, 0.5)} {_f(r, 0.1, 0.5)}", "scalar box corners (the `box w d h` mistake)"),
         lambda: (f"sphere {_vec(r, 0.1, 0.5)}", "vector sphere radius"),
         lambda: (f"cyl {_vec(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}", "vector cyl radius"),
@@ -236,24 +310,36 @@ def _bad_prim_sort(r):
         lambda: (f"prism {_vec(r, 3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}", "vector prism sides"),
         lambda: (f"cube (0,0,0) (1,1,1)", "cube given two corners (box's signature) — arity"),
     ])()
+    return f"  part p = {snippet}", why
 
 
-# each entry: (defect-family name, snippet-generator) — extend as new arg-typing rules
-# land so a regression that RE-ADMITS the mistake fails the soundness audit loudly.
+def _bad_attach_target(r):
+    """`attach X to:<Solid>` — a solid is not an anchor (the evaluator needs a
+    Frame/Surface/Path). Type-checked silently until the structured fuzzer caught it;
+    now E-SORT. Returns a full shape body (attach needs two parts)."""
+    return ("  part p0 = cube 0.4\n  part p1 = cube 0.3 |> move (1,0,0)\n"
+            "  attach p1 to:p0", "attach to: a Solid (not a Frame/Surface anchor)")
+
+
+# each entry: (defect-family name, snippet-generator) — extend as new typing rules land
+# so a regression that RE-ADMITS the mistake fails the soundness audit loudly. Several
+# of these were found BY the fuzzer (the prim-arg sorts by the box render, the attach
+# target by the structured generator's realize drops).
 _INVALID_GENS = (
     ("prim-arg-sort", _bad_prim_sort),
+    ("attach-target-sort", _bad_attach_target),
 )
 
 
 def generate_invalid(seed: int):
     """A program with ONE deliberate, checker-detectable defect. Returns
     (name, src, why). The checker MUST reject it — a defect that slips through is a
-    soundness hole (the `box`-corner bug class)."""
+    soundness hole (the `box`-corner bug class). Each gen returns a full shape body."""
     r = random.Random(seed)
     fam, gen = r.choice(_INVALID_GENS)
-    snippet, why = gen(r)
+    body, why = gen(r)
     name = f"bad{seed}"
-    src = f"{name} = shape {{\n  part p = {snippet}\n}}"
+    src = f"{name} = shape {{\n{body}\n}}"
     return name, src, f"{fam}: {why}"
 
 
@@ -279,14 +365,15 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "move", "rotx", "roty", "rotz", "scale",
     "∪", "∩", "∖", "sweep", "weld", "smoothmin", "loft", "bridge", "hull", "section",
     "ring", "radial", "linear", "grid", "mirror",
+    # appearance / rig / animation / mounting surface (structured generator)
+    "material", "texture", "finish", "anchor", "joint", "hinge", "attach", "animate",
+    "chain", "on",
 })
-# Known NOT-yet-generated (documented gaps, not silent ones): fill, connect,
-# panelize, greeble, inset, faces, edges, place, map, chain, elbow, and the appearance
-# / rig / animation surface (material, finish, texture, attach, anchor, joint, animate,
-# cinematic, surface mounting `on`/`surf @`). These want structured generators (a finish
-# needs a part to target, a joint needs an anchor) — a worthwhile next expansion; listed
-# here so the gap is explicit, not silent. The SOUNDNESS audit (generate_invalid) covers
-# the primitive-arg-typing rules regardless of positive-generator coverage.
+# Known NOT-yet-generated (documented gaps, not silent ones): fill, connect, panelize,
+# greeble, inset, faces, edges, place, map, elbow, cinematic, `surf @` keystone, slide/
+# travel joints. These want more scaffolding (cinematic needs a topology param; a slide
+# joint a linear path anchor) — listed so the gap is explicit, not silent. The SOUNDNESS
+# audit (generate_invalid) covers the primitive-arg-typing rules regardless of coverage.
 
 
 def coverage(n: int = 400):

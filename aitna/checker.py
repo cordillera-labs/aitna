@@ -2405,6 +2405,17 @@ class Checker:
         adim = self.anchor_dim(st.to)
         if adim is None:
             return  # unknown anchor dimension; can't account, stay silent
+        if adim >= 3:
+            # a SOLID (dim 3) is not an anchor — the evaluator rejects it ("attach `to:`
+            # must evaluate to a Frame or Surface"). Caught by the structured fuzzer as a
+            # checker↔realize divergence: `attach a to:b` (b a part) type-checked but
+            # dropped at build. Steer to a frame/surface on the target.
+            self.err("E-SORT",
+                     "attach `to:` must be an anchor — a Frame (point/pivot), a Path "
+                     "(axis/segment, articulated), or a Surface — NOT a Solid. Use a "
+                     "frame on the target: `to:(part @ center)`, or an `anchor`/`pivot`.",
+                     st)
+            return
         if adim == 0:
             return  # rigid, complete
         if adim == 1:

@@ -1814,6 +1814,15 @@ oops = shape {
   part b = sphere (1,2,3)
 }
 """)
+# attach `to:` a SOLID — a solid is not an anchor (the evaluator needs a Frame/Surface/
+# Path). Found by the structured fuzzer as a checker↔realize drop; now E-SORT.
+NEG["E-SORT attach to: a solid (not a Frame/Surface anchor)"] = ("E-SORT", """
+rig = shape {
+  part base = cube 0.4
+  part arm  = cube 0.3 |> move (1,0,0)
+  attach arm to:base
+}
+""")
 NEG["E-REL-CYCLE attach ancestry cycle is invalid"] = ("E-REL-CYCLE", """
 loop = shape {
   part a = cube 0.2
