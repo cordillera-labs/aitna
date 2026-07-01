@@ -373,6 +373,20 @@ hub = shape {
 }
 """
 
+POS["extrude_closed_outline_is_a_solid"] = """
+peg = shape {
+  -- extrude = linear sweep: a closed outline (circle) extrudes to a solid, like disc
+  part rod = circle 0.3 |> extrude 1.0
+}
+"""
+
+POS["extrude_open_path_is_a_wall"] = """
+fin = shape {
+  -- an OPEN path extrudes to a ruled wall Surface (thicken it for a solid)
+  part wall = polyline [(0,0,0),(0.5,0,0),(0.5,0.5,0)] |> extrude 0.6 |> thicken 0.02
+}
+"""
+
 POS["mount_tubular_on_swept_torus"] = """
 donut = shape {
   -- the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)

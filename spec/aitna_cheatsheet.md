@@ -117,7 +117,7 @@ argument is an error.
 ### Build ↑ (raise dim) / extract ↓ (lower dim)
 
 ```
-extrude   disc 0.5 |> extrude 0.3              Surface{Planar}→Solid (prism)
+extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (along +Z): Surface|Closed Path (circle/rect)→Solid; open Path→Surface wall (fin/tube-shell)
 thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
 revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
 loft      loft profA profB                     two profiles (head form, positional): both CAPPABLE (a closed

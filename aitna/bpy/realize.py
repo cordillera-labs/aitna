@@ -195,6 +195,28 @@ def _boundary_loops(bm):
     return loops
 
 
+def _extrude_wall(prof_geo, height, mat):
+    """Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps, the
+    linear-sweep counterpart of a swept ribbon. `circle`/`rect` never reach here (they
+    lower to a filled Prim → _solidify); a `polyline`/`catmull` (open, or a closed loop
+    → a tube shell) does. Built in the profile's local frame, then posed by `mat`
+    (like revolve), so an offset/rotated extrude lands right."""
+    base, pmat = _unwrap_xf(prof_geo)
+    if type(base).__name__ != "Path" or len(base.pts) < 2:
+        return None
+    pts = [pmat.xform_point(p) for p in base.pts]
+    bm = bmesh.new()
+    bot = [bm.verts.new(p) for p in pts]
+    top = [bm.verts.new((p[0], p[1], p[2] + height)) for p in pts]
+    for i in range(len(pts) - 1):
+        bm.faces.new([bot[i], bot[i + 1], top[i + 1], top[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    obj = _obj_from_bm(bm, "extrude_wall")
+    obj.data.transform(_m4(mat))
+    return obj
+
+
 def _unwrap_xf(g):
     """Peel Xf wrappers off a geo node, accumulating their transform (outer→inner,
     matching realize's `mat @ g.mat` descent). Returns (base_node, baked Mat4)."""
@@ -904,6 +926,8 @@ def realize(g, mat: G.Mat4 = None):
 
     if t == "Extrude":
         obj = realize(g.profile, mat)
+        if obj is None:                      # an OPEN Path profile → a ruled WALL (no caps)
+            return _extrude_wall(g.profile, g.height, mat)
         return _solidify(obj, g.height)
 
     if t == "Sweep":

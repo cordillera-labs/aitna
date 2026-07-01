@@ -753,6 +753,38 @@ def test_sweep_open_profile_ribbon():
         FAIL.append(f"sweep open profile ribbon: raised {type(exc).__name__}: {exc}")
 
 
+def test_extrude_linear_sweep():
+    # extrude is a LINEAR sweep, so it obeys the same profile rule: a CLOSED outline
+    # (circle) extrudes to a SOLID — identical to its filled disc sibling — while an
+    # OPEN path (polyline) extrudes to a ruled WALL Surface (open, no caps).
+    import bmesh
+    from aitna.parser import parse as _parse
+
+    def topo(src):
+        Rnd.clear_scene()
+        o = Rnd.build(_parse(src), {})[0][0]
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        open_e = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+        bm.free()
+        return len(o.data.vertices), len(o.data.polygons), open_e
+    try:
+        c = topo("t = shape { part p = circle 0.4 |> extrude 1.0 }")
+        d = topo("t = shape { part p = disc 0.4 |> extrude 1.0 }")
+        if not (c == d and c[2] == 0):
+            FAIL.append(f"extrude closed outline ≠ disc solid: circle={c} disc={d}")
+        else:
+            PASS.append("extrude: closed outline (circle) → solid, identical to disc")
+        wv, wf, wo = topo("t = shape { part p = polyline "
+                          "[(0,0,0),(0.5,0,0),(0.5,0.5,0)] |> extrude 0.6 }")
+        # 3 points → 2 quad rows of wall, every edge on a single face (open shell)
+        if wf == 2 and wo > 0:
+            PASS.append("extrude: open path → ruled wall surface (open, no caps)")
+        else:
+            FAIL.append(f"extrude open path wall: verts={wv} faces={wf} open_edges={wo}")
+    except Exception as exc:
+        FAIL.append(f"extrude linear sweep: raised {type(exc).__name__}: {exc}")
+
+
 def test_sweep_frame_no_twist():
     # The section frame must rotate SMOOTHLY along a curving rail (parallel transport).
     # The old world-up reference flipped (z→x) the instant the tangent passed ~63° off
@@ -1335,6 +1367,7 @@ def main():
     test_chain_circulates()
     test_sweep_arbitrary_profile()
     test_sweep_open_profile_ribbon()
+    test_extrude_linear_sweep()
     test_sweep_frame_no_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()

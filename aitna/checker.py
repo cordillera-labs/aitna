@@ -2993,11 +2993,17 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            # extrude is a LINEAR sweep, so it obeys sweep's profile rule: an OPEN Path
+            # extrudes to a ruled Surface WALL (a fin/cylinder-wall); a CLOSED outline
+            # (circle/rect) bounds a fillable region → a Solid, identical to its filled
+            # sibling disc/quad; a filled Surface → a Solid.
+            if t.sort == PATH:
+                return T(SOLID, FIELD, FACES, EDGES) if t.has(CLOSED) \
+                    else T(SURFACE, ONESIDED, EDGES)
             if t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
             elif t.sort not in (SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"extrude needs a Surface, got {t.sort} (§9.5)"
-                         f"{self._sibling_hint(e.pos[0] if e.pos else None, 'Surface')}", e)
+                self.err("E-SORT", f"extrude needs a Surface or a Path, got {t.sort} (§9.5)", e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h == "thicken":
             t = parg(0)
