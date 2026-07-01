@@ -84,6 +84,15 @@ class Chart:
         return self.domain_u == DOMAIN_PERIODIC
 
     def sample(self, u, v):
+        # a PERIODIC axis wraps at the seam — fold the coordinate into [0,1) before
+        # sampling so a layout that runs symmetrically about its anchor (u∈[-x,+x], as
+        # a centered `linear` does) or past the end re-enters the ring instead of
+        # piling up at u=0. (The overflow lint already wraps periodic coords to test
+        # containment; placement must wrap the SAME way.)
+        if self.domain_u == DOMAIN_PERIODIC:
+            u = u - math.floor(u)
+        if self.domain_v == DOMAIN_PERIODIC:
+            v = v - math.floor(v)
         return self._sample(u, v)
 
     def contains(self, u, v):

@@ -1486,6 +1486,48 @@ def test_cycle_survives_transform():
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
 
 
+def test_periodic_mount_wraps():
+    # A `linear` array centered on its anchor runs u∈[-x,+x]; on a PERIODIC tube chart
+    # (a torus wall) the negative-u frames must WRAP around the seam, not pile up at
+    # u=0. Regression for the orbital_ring eval — pods clustered on one arc because the
+    # placement clamped negative u instead of wrapping.
+    import math as _m
+    from aitna.parser import parse as _parse
+    src = """ring = shape {
+      let torus = sweep (disc 0.08) along (circle 1.2)
+      part ringbody = torus
+      part pods = linear count:12 spread:(0.0833,0) at:(0,0.5) on (tubular on torus)
+                  of { box (-0.04,-0.04,0) (0.04,0.04,0.14) }
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "ring"
+        objs, _ = Rnd.build(_parse(src), {})
+        pods = next((o for o in objs if o.name == "pods"), None)
+        if pods is None:
+            FAIL.append("periodic mount wraps: no pods part"); return
+        # bin pod vertices by angle around Z into 12 sectors
+        bins = [0] * 12
+        for v in pods.data.vertices:
+            w = pods.matrix_world @ v.co
+            bins[int((_m.degrees(_m.atan2(w.y, w.x)) % 360) // 30)] += 1
+        occupied = sum(1 for b in bins if b > 0)
+        mx, nonzero = max(bins), [b for b in bins if b > 0]
+        med = sorted(nonzero)[len(nonzero) // 2] if nonzero else 0
+        # 12 pods evenly around → most sectors occupied, and NO sector with a pile-up
+        # (before the fix ~half the pods clamped into one sector → mx >> med).
+        if occupied < 9:
+            FAIL.append(f"periodic mount wraps: pods only in {occupied}/12 sectors "
+                        f"(clustered — placement didn't wrap the seam)")
+        elif med and mx > 3 * med:
+            FAIL.append(f"periodic mount wraps: a sector piled up (max {mx} vs median "
+                        f"{med}) — negative-u frames clamped instead of wrapping")
+        else:
+            PASS.append("periodic mount wraps: a centered linear array distributes "
+                        "evenly around a torus wall (no seam pile-up)")
+    except Exception as exc:
+        FAIL.append(f"periodic mount wraps: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1544,6 +1586,7 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
+    test_periodic_mount_wraps()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()
