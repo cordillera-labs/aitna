@@ -1489,6 +1489,26 @@ class Checker:
                          f"`linear` make POSES (no geometry), so it renders nothing. "
                          f"Stamp geometry onto it: `place ({self._render(st.expr)}) "
                          f"of {{ <part> }}` (§7).", st)
+            elif ty.sort == PATH:
+                # A part whose sort is a Path (an outline) isn't a renderable surface:
+                # a genuine open path (`polyline`/`catmull`) drops to zero geometry at
+                # render; an outline sibling (`circle`/`rect`) fills to its disc/quad but
+                # loses the stated intent. Recoverable → W, steered to the filled sibling
+                # or to giving the outline a body.
+                base, _ = self._peel_pipe(st.expr) if st.expr is not None else (None, [])
+                head = base.head if isinstance(base, A.Call) else None
+                sib = self._SIBLINGS.get((head, "Surface"))
+                if sib:
+                    self.err("W-PATH-PART",
+                             f"part '{st.name}': `{head}` is an outline Path, not a "
+                             f"renderable surface — use `{sib} …` for the filled face you "
+                             f"likely mean (then `extrude`/`thicken` for a slab), or "
+                             f"`sweep <profile> along` it for a tube (§9.5).", st)
+                else:
+                    self.err("W-PATH-PART",
+                             f"part '{st.name}' is a Path (an outline) — a bare Path "
+                             f"renders to nothing (zero geometry). Give it a body: "
+                             f"`sweep <profile> along` it for a tube/ribbon (§9.5).", st)
         elif isinstance(st, A.AnchorStmt):
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("anchor", ty)

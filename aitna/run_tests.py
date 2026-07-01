@@ -1271,6 +1271,18 @@ panel = shape {
   part windows = ring count:6 radius:1.0
 }
 """)
+# an outline sibling (circle) as a part → steer to the filled disc (W-PATH-PART)
+LINT["circle outline as a part → disc (W-PATH-PART)"] = ("W-PATH-PART", """
+badge = shape {
+  part face = circle 0.5
+}
+""")
+# a genuine open path as a part renders to nothing → steer to sweep (W-PATH-PART)
+LINT["bare open path as a part renders nothing (W-PATH-PART)"] = ("W-PATH-PART", """
+wire = shape {
+  part trace = catmull [(0,0,0),(1,0,0),(1,1,0)]
+}
+""")
 LINT["animate dead overridden joint (W-ANIM-DEAD)"] = ("W-ANIM-DEAD", """
 mounted = shape {
   part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
