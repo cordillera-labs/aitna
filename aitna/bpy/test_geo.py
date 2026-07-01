@@ -1390,6 +1390,67 @@ def test_material_channel_anim():
         FAIL.append(f"material-channel anim: raised {type(exc).__name__}: {exc}")
 
 
+def test_material_cycle_anim():
+    # A finish CYCLE animates: `finish panel with:[m0, m1]` on a plain array keyframes
+    # ONE material per list entry (a button instrument panel — each lamp on its own
+    # phase). Assert the two cycle materials keyframe in ANTI-PHASE (when entry 0 is
+    # bright, entry 1 is dim, and vice versa), proving the per-element wave is live.
+    import bpy
+    from aitna.parser import parse as _parse
+    src = """panel = shape {
+      param wave: ratio in 0..1 = 0
+      let tile = cube 0.2
+      part bank = radial count:4 radius:0.6 of { tile }
+      finish bank with:[
+        material emission:(0,1,0.3) emission_strength:(0.3 + 6*wave),
+        material emission:(0,1,0.3) emission_strength:(0.3 + 6*(1-wave))
+      ]
+      animate wave loop period:1.0
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
+        nodes = _parse(src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
+        _, _, material, _ = Rnd.resolve_channels(sd, rig, None, nodes, None)
+        fails = []
+        if [n for n, _ in material] != ["wave"]:
+            fails.append(f"cycle not classed material (material={material})")
+        nframes = 12
+        Rnd.drive_materials(sd, material, nframes, nodes, None)
+        # the merged `bank` mesh carries the two cycle materials as separate slots.
+        bank = {o.name: o for o in objs}["bank"]
+        slots = [m for m in bank.data.materials if m and m.name != "aitna_clay"]
+        if len(slots) < 2:
+            fails.append(f"expected 2 cycle materials on bank, got {len(slots)}")
+        else:
+            def es(mat, f):
+                bpy.context.scene.frame_set(f)
+                bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+                return bsdf.inputs["Emission Strength"].default_value
+            m0, m1 = slots[0], slots[1]
+            # find a frame where m0 is near its peak; m1 must be near its trough there
+            peaks = [(es(m0, f), es(m1, f), f) for f in range(1, nframes + 1)]
+            hi0 = max(peaks, key=lambda t: t[0])
+            lo0 = min(peaks, key=lambda t: t[0])
+            # both materials must sweep a wide range (animated), and be anti-phase:
+            # at m0's peak frame, m1 is low; at m0's trough, m1 is high.
+            m0_range = hi0[0] - lo0[0]
+            antiphase = (hi0[1] < hi0[0] - 2.0) and (lo0[1] > lo0[0] + 2.0)
+            if m0_range < 4.0:
+                fails.append(f"cycle entry 0 barely varied ({m0_range:.2f})")
+            if not antiphase:
+                fails.append(f"cycle not anti-phase (m0 peak {hi0[0]:.1f}/m1 {hi0[1]:.1f}; "
+                             f"m0 trough {lo0[0]:.1f}/m1 {lo0[1]:.1f})")
+        if fails:
+            FAIL.append("material cycle anim: " + "; ".join(fails))
+        else:
+            PASS.append("material cycle anim: finish cycle keyframes per-entry, anti-phase "
+                        "wave across the panel (button instrumentation)")
+    except Exception as exc:
+        FAIL.append(f"material cycle anim: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1446,6 +1507,7 @@ def main():
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_material_channel_anim()
+    test_material_cycle_anim()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()

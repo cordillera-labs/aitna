@@ -577,6 +577,10 @@ asset = shape {
   is a repeating pattern; a list **longer** than the array leaves trailing materials
   unused → **N-MATERIAL-COUNT** (a *notice* — verify intent, not a defect). Entries may
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
+  A cycle entry may reference an `animate`d param — then that entry PULSES (each copy it
+  paints animates on the entry's phase). A full-length list with a per-index phase is a
+  travelling-wave instrument panel: `finish bank with:[material emission_strength:(f(wave,0)),
+  material emission_strength:(f(wave,1)), …]` + `animate wave loop`.
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
@@ -727,8 +731,10 @@ beacon = shape {
 
 Animatable channels: base_color / emission / emission_strength / alpha / metallic /
 roughness. Emission needs an EEVEE/shaded preview to glow; base_color/alpha also
-show in the flat Workbench preview. A travelling-wave light bank = give each finish
-`emission_strength` off one param with a per-index phase offset.
+show in the flat Workbench preview. A finish CYCLE keyframes too — `finish bank
+with:[m0, m1, …]` where the entries reference the param animates per element, so a
+button/instrument panel waves (each list entry pulses on its own phase; use a
+full-length list with a per-index phase offset for a travelling wave).
 
 **(e) Timing & easing — shape the MOTION, on any channel above.** Two optional
 colon args on `animate`, in any order after the mode:

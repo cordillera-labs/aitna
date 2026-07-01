@@ -1342,7 +1342,9 @@ def _realize_group_cycled(group, mats, mat_for):
     """Realize an array Group's items SEPARATELY, assign a cycled material to each
     (item i → mats[i % len]), then join. Blender's join keeps per-face material_index
     and merges the slot lists, so the result is one mesh with the cycle baked in — the
-    only place a per-element finish can land, since a plain array merges to one mesh."""
+    only place a per-element finish can land, since a plain array merges to one mesh.
+    Returns (joined, bmats) — bmats is the ONE bpy material per list entry (reused
+    across copies by modulo), so a material-channel animation can keyframe them."""
     bmats = [mat_for(m) for m in mats] or [None]
     items = []
     for i, it in enumerate(group.items):
@@ -1356,19 +1358,23 @@ def _realize_group_cycled(group, mats, mat_for):
             for p in oi.data.polygons:
                 p.material_index = 0
         items.append(oi)
-    return _join(items)
+    return _join(items), bmats
 
 
-def realize_parts(parts, cycles=None, mat_for=None):
+def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     """[(name, Geo)] → list of objects (None-safe), shading smoothed lightly.
     `cycles` {part_name: [MaterialDef,…]} colours an array part's COPIES per-element
     (cycling) BEFORE they merge; `mat_for(mdef)` builds the backend material (injected
-    so realize doesn't import the render module)."""
+    so realize doesn't import the render module). If `out_cycle_mats` is given, it is
+    filled {part_name: [bpy material per list entry]} so a per-element finish's
+    materials can be keyframed (material-channel animation on an instrument panel)."""
     objs = []
     for name, g in parts:
         try:
             if cycles and name in cycles and isinstance(g, G.Group) and mat_for:
-                o = _realize_group_cycled(g, cycles[name], mat_for)
+                o, bmats = _realize_group_cycled(g, cycles[name], mat_for)
+                if out_cycle_mats is not None:
+                    out_cycle_mats[name] = bmats
             else:
                 o = realize(g, G.Mat4())
         except Exception as exc:

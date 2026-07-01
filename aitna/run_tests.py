@@ -1261,6 +1261,20 @@ beacon = shape {
   animate blink loop period:1.2
 }
 """
+# a finish CYCLE whose entries reference an animated param is a valid material channel
+# too (button instrument panel — each lamp pulses on its own phase).
+POS["material_cycle_anim"] = """
+panel = shape {
+  param wave: ratio in 0..1 = 0
+  let tile = cube 0.2
+  part bank = radial count:4 radius:0.6 of { tile }
+  finish bank with:[
+    material emission:(0,1,0.3) emission_strength:(0.3 + 6*wave),
+    material emission:(0,1,0.3) emission_strength:(0.3 + 6*(1-wave))
+  ]
+  animate wave loop period:1.0
+}
+"""
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0

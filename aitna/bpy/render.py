@@ -373,14 +373,14 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         for p in ob.data.polygons:
             p.material_index = 0
 
-    # id(finish) → the single bpy material it painted (part/all/side/region, not a
-    # per-copy cycle) — so material-channel animation can keyframe the SAME material.
+    # id(finish) → the bpy material(s) it painted, so material-channel animation can
+    # keyframe the SAME materials: a single material for part/all/side/region, or the
+    # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
     for f in sorted(finishes, key=lambda x: x.specificity):
         mat = build_finish_material(f.material, bdir)
         cyc = [build_finish_material(m, bdir) for m in f.cycle] if f.cycle else None
-        if not f.cycle:
-            fin_mat[id(f)] = mat
+        fin_mat[id(f)] = cyc if f.cycle else mat
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
@@ -436,20 +436,20 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             where = owner if owner else "any part"
             print(f"  · finish on {kind} of '{where}' matched no faces "
                   f"(selector resolved to nothing) — left unpainted")
-    # parallel to the INPUT `finishes` (None where a finish painted no single
-    # material — a per-copy cycle); the material-anim pass indexes this by position.
-    return [fin_mat.get(id(f)) for f in finishes]
+    # {id(finish): material | [cycle materials]} — the material-anim pass looks these
+    # up per finish. (Pre-join plain-array cycles never reach here — they're painted in
+    # realize_parts; their materials come back via out_cycle_mats, keyed by part name.)
+    return fin_mat
 
 
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
 PROGRAM = None    # the file's top-level nodes (set in main; lets ease: see imports)
 MAIN_SHAPE = None  # entry-point shape name (filename stem), set in main
-# material-channel animation handles, set by build(): the bpy material each rest
-# finish painted (∥ rest), the propagated sub-shape finishes, and the plain-array
-# group-part names — enough to rebuild `rest` per frame and keyframe those materials.
-_ANIM_FINMATS = []
+# material-channel animation state, set by build(): the plan [(finish_ordinal,
+# [bpy material,…], is_cycle)] over the full finishes list, plus the propagated
+# sub-shape finishes (so drive_materials can rebuild that list per frame by ordinal).
+_ANIM_MAT_PLAN = []
 _ANIM_SUB_FIN = []
-_ANIM_GROUP_PARTS = set()
 
 
 def main_shape(nodes, name=None):
@@ -488,16 +488,33 @@ def build(nodes, params):
     group_parts = {name for name, g in parts if isinstance(g, G.Group)}
     pre_join = {f.target[1]: f.cycle for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
+    cyc_mats = {}      # pre-join plain-array cycle materials, per part name
     objs = R.realize_parts(parts, cycles=pre_join,
-                           mat_for=lambda m: build_finish_material(m, BASE_DIR))
+                           mat_for=lambda m: build_finish_material(m, BASE_DIR),
+                           out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    finish_mats = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
-    # stash the material-channel-animation handles: which bpy material each rest
-    # finish painted (finish_mats ∥ rest), plus the value-invariant inputs needed to
-    # rebuild `rest` per frame (sub-shape finishes + the plain-array group parts).
-    global _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS
-    _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS = finish_mats, sub_finishes, group_parts
+    fin_mat = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
+    # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
+    # painted and whether it is a cycle. drive_materials re-evals `finishes` per frame
+    # and rewrites+keyframes these SAME materials by ordinal (single → material;
+    # cycle → one material per list entry, from realize_parts pre-join OR apply_finishes
+    # per-copy). Ordinals are stable because a material param may not feed geometry.
+    plan = []
+    for j, f in enumerate(finishes):
+        if f.cycle and f.target[0] == "part" and f.target[1] in group_parts:
+            bmats = cyc_mats.get(f.target[1])           # pre-join plain array
+            if bmats:
+                plan.append((j, bmats, True))
+        else:
+            h = fin_mat.get(id(f))
+            if isinstance(h, list):                     # per-copy (rigged) cycle
+                plan.append((j, h, True))
+            elif h is not None:                          # single material
+                plan.append((j, [h], False))
+    global _ANIM_MAT_PLAN, _ANIM_SUB_FIN
+    _ANIM_MAT_PLAN, _ANIM_SUB_FIN = plan, sub_finishes
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 
@@ -678,33 +695,37 @@ def drive_materials(sd, material_chans, nframes, nodes=None, base_dir=None,
                     loop_secs=None):
     """Keyframe the material-channel animation over `nframes`.  For each frame we set
     EVERY material-driver param to its swept value (so multiple appearance channels
-    compose), re-evaluate the finish manifest, and write+keyframe the Principled
-    inputs of the SAME bpy materials the rest build painted (captured in
-    _ANIM_FINMATS ∥ the rest finish list).  The mesh never rebuilds — appearance
-    keyframes ride the one native render pass alongside the rig.  Returns the loop
-    timebase T (lcm of the channel periods, or `loop_secs` if the caller shares one).
+    compose), re-evaluate the finish manifest, and write+keyframe the Principled inputs
+    of the SAME bpy materials the build painted (the _ANIM_MAT_PLAN captured by build:
+    per finish ORDINAL, the material(s) and whether it is a cycle).  The mesh never
+    rebuilds — appearance keyframes ride the one native render pass alongside the rig.
+    Returns the loop timebase T (lcm of the channel periods, or `loop_secs` shared).
 
-    The per-frame `rest` is rebuilt exactly as build() derives it (sub-shape finishes
-    ++ this shape's finishes, minus plain-array part-cycles) — value-invariant in
-    structure since a material param may not feed geometry (E-ANIM), so only the
-    MaterialDef scalars change and the ∥ indexing into _ANIM_FINMATS stays valid."""
+    A CYCLE (`finish panel with:[m0,m1,…]` — a button-panel wave) keyframes one material
+    per list entry, so each copy that entry paints pulses on its own phase.  The
+    per-frame `finishes` list is rebuilt exactly as build() derives it (sub-shape ++ own)
+    — value-invariant in ORDER/length since a material param may not feed geometry
+    (E-ANIM), so ordinal indexing into the plan stays valid; only the MaterialDefs
+    change."""
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     metas = [m for _, m in material_chans]
     T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
     cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
     sweeps = {name: sweep_values(meta, nframes, cyc(meta)) for name, meta in material_chans}
-    fin_mats, sub_fin, group_parts = _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS
     for fi in range(nframes):
         pv = {name: sweeps[name][fi] for name in sweeps}
-        main_v = E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
-        rest_v = [f for f in (sub_fin + main_v)
-                  if not (f.cycle and f.target[0] == "part"
-                          and f.target[1] in group_parts)]
-        for j, f in enumerate(rest_v):
-            mat = fin_mats[j] if j < len(fin_mats) else None
-            if mat is not None:
-                _write_mdef(mat, f.material, base_dir, frame=fi + 1)
+        finishes_v = _ANIM_SUB_FIN + E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        for j, bmats, is_cycle in _ANIM_MAT_PLAN:
+            if j >= len(finishes_v):
+                continue
+            f = finishes_v[j]
+            if is_cycle:                                  # one material per list entry
+                for i, mdef in enumerate(f.cycle):
+                    if i < len(bmats) and bmats[i] is not None:
+                        _write_mdef(bmats[i], mdef, base_dir, frame=fi + 1)
+            elif bmats and bmats[0] is not None:
+                _write_mdef(bmats[0], f.material, base_dir, frame=fi + 1)
     return T
 
 
