@@ -181,6 +181,14 @@ def _write_mdef(mat, mdef, bdir=None, frame=None):
             keyed.append(_set_input(bsdf, ("Emission Strength",), mdef.emission_strength))
     # Workbench flat fields
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
+    # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
+    # animation (which only EEVEE truly shades) is visible in the fast Workbench
+    # preview — the GPU-less VM here can't run EEVEE, so this is the only way to SEE
+    # a pulsing/waving light. Keyframed via diffuse_color below; a debug aid, off by default.
+    if (os.environ.get("AITNA_EMISSIVE_PREVIEW")
+            and mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef)):
+        em, k = mdef.emission, min(1.0, max(0.0, mdef.emission_strength / 8.0))
+        bc = tuple(min(1.0, bc[i] * (1.0 - k) + em[i] * k) for i in range(3))
     mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
     mat.metallic = mdef.metallic
     mat.roughness = mdef.roughness
