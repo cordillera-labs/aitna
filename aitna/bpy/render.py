@@ -67,6 +67,9 @@ def clear_scene():
                 bpy.data.lights):
         for d in list(blk):
             blk.remove(d)
+    # the finish-material cache holds bpy Material datablocks we just purged — drop it
+    # so a later build in the same process can't reuse a removed StructRNA.
+    _FINISH_MAT_CACHE.clear()
 
 
 def clear_meshes():
@@ -216,6 +219,28 @@ def _polys_lateral(obj, axis, shape, tol_deg=30.0):
             if p.normal.length > 1e-9 and abs(p.normal.normalized().dot(a)) < cap}
 
 
+def _polys_tubular(obj, caps, tol_deg=30.0):
+    """The WALL of a swept tube: every face NOT on an end cap. A cap face's normal is
+    ~parallel to the rail end-tangent AND its centre lies ~in that end plane; a closed
+    rail (torus) has no caps, so the whole skin is the wall. `caps` = [(point, normal)]."""
+    if not caps:
+        return {p.index for p in obj.data.polygons}
+    cap_c = math.cos(math.radians(tol_deg))
+    dtol = max(1e-3, 0.02 * max(obj.dimensions))
+    keep = set()
+    for p in obj.data.polygons:
+        if p.normal.length < 1e-9:
+            keep.add(p.index)
+            continue
+        n = p.normal.normalized()
+        on_cap = any(abs(n.dot(Vector(nr))) > cap_c
+                     and abs((p.center - Vector(pt)).dot(Vector(nr))) < dtol
+                     for (pt, nr) in caps)
+        if not on_cap:
+            keep.add(p.index)
+    return keep
+
+
 def _polys_from_geo(obj, geo, bdir=None):
     """Boolean PROVENANCE: faces of `obj` that lie on the surface of `geo` (the
     named operand a union/diff/intersect consumed). Realizes the operand to a probe
@@ -270,6 +295,8 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"])
+    if kind == "tubular":
+        return _polys_tubular(obj, sel.get("caps") or [])
     if kind == "provenance":
         return _polys_from_geo(obj, sel.get("geo"), bdir)
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part

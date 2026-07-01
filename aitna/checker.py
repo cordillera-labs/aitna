@@ -355,7 +355,8 @@ class Checker:
             self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
                      "the void; use a standalone `radial count:N radius:r of {…}` (no "
                      "`on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)", e)
-        if hd in ("conical", "spherical", "tubular") and "gap" in e.named:
+        _sel = vocab.surface_selector(hd)
+        if _sel is not None and not _sel["metric"] and "gap" in e.named:
             self.err("E-CAP", f"metric `gap` needs a metric-rectangular surface — a "
                      f"{hd} face is normalized-only; use `spread` (§3.8)", e)
 
@@ -3131,34 +3132,22 @@ class Checker:
             incident = t.sort == SOLID or t.has(INCIDENT)
             elem = T(PATH, FRAMED, INCIDENT) if incident else T(PATH, FRAMED)
             return group_of(elem)
-        if h in ("cylindrical", "conical", "spherical"):
-            # curved-face selector (§10) — the curved analog of `planar on … normal:`.
-            # Selects a native curved face of a Solid by its generating shape + axis
-            # (axis is a direction, parameter-robust). Result is NON-Planar.
+        if h in vocab.SURFACE_SELECTORS and not vocab.SURFACE_SELECTORS[h]["planar"]:
+            # CURVED-face selector (§10/§3.8) — the curved analog of `planar on …`:
+            # `cylindrical`/`conical`/`spherical` select a native curved face of a Solid
+            # by shape + axis; `tubular` selects the WALL of a swept tube (a torus if the
+            # rail closes). All non-Planar; registry-driven so mount + material stay in
+            # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
             self._infer_named(e)   # axis: / center:
             for p in e.pos: self.infer(p)
+            what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
             if host is not None:
                 ht = self.infer(host)
                 if ht.sort not in (SOLID, "Any", EMPTY):
-                    self.err("E-SORT", f"`{h} on …` selects a curved face of a Solid (§10)", e)
+                    self.err("E-SORT", f"`{h} on …` selects {what} (§10)", e)
             else:
                 self.err("E-SORT", f"`{h}` needs `on <solid>` (§10)", e)
-            return T(SURFACE, ONESIDED, EDGES, INCIDENT)
-        if h == "tubular":
-            # the WALL of a swept tube (§3.8) — a closed section swept along a rail
-            # (a torus if the rail closes). The curved analog of `cylindrical`, but
-            # for a swept SOLID rather than a native cyl. Non-metric (doubly curved).
-            host = e.clause_expr.get("on")
-            self._infer_named(e)
-            for p in e.pos: self.infer(p)
-            if host is not None:
-                ht = self.infer(host)
-                if ht.sort not in (SOLID, "Any", EMPTY):
-                    self.err("E-SORT", "`tubular on …` selects the wall of a swept tube "
-                             "(a closed section swept along a rail) (§3.8)", e)
-            else:
-                self.err("E-SORT", "`tubular` needs `on <swept tube>` (§3.8)", e)
             return T(SURFACE, ONESIDED, EDGES, INCIDENT)
         if h == "section":
             for p in e.pos: self.infer(p)

@@ -122,6 +122,30 @@ def combinator_params(head):
     """Valid named-arg tuple for a frame combinator, or None if `head` is not one."""
     return COMBINATOR_PARAMS.get(head)
 
+# Surface SELECTORS — a native/curved face of a host, usable in BOTH positions:
+# a mount host (`… on (SEL on X …)`, consumed by chart.surface_chart) AND a material
+# finish target (`finish (SEL on X …) with:m`, consumed by evaluator._finish_target →
+# render._select_polys). Single source of the NAME set + per-selector shape so the two
+# consumers can't drift — the exact gap that let `tubular` mount but silently fall back
+# to a whole-part finish. Fields:
+#   param   — the named arg it reads (`normal:` flat, `axis:` curved, None = tubular)
+#   region  — the material face-selection descriptor kind (render._select_polys)
+#   metric  — is a metric `gap` legal? (False ⇒ spread-only, `gap` → E-CAP)
+#   planar  — a flat face (PLANAR facet + needs Faces) vs a curved skin
+SURFACE_SELECTORS = {
+    "planar":      {"param": "normal", "region": "normal",  "metric": True,  "planar": True},
+    "cylindrical": {"param": "axis",   "region": "lateral", "metric": True,  "planar": False},
+    "conical":     {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
+    "spherical":   {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
+    "tubular":     {"param": None,     "region": "tubular", "metric": False, "planar": False},
+}
+
+
+def surface_selector(head):
+    """The selector spec for `head`, or None if `head` is not a surface selector."""
+    return SURFACE_SELECTORS.get(head)
+
+
 # free-curve constructors: heads the checker types Path{Framed}; the evaluator
 # dispatches each to a `_call_<head>`.  (test_vocab_single_source guards the match —
 # this set caught the `arc`/`elbow` drift: checker-VALID but no evaluator builder.)

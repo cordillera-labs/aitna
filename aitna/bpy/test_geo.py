@@ -1148,6 +1148,27 @@ def test_precise_face_finish():
     except Exception as exc:
         fails.append(f"provenance raised {type(exc).__name__}: {exc}")
 
+    # 4b) swept-tube WALL (tubular) — a finite PIPE (open rail) has two flat end caps:
+    #     the curved wall is painted, the caps stay clay (the finish selector honoured,
+    #     not a whole-part fallback).
+    try:
+        b = build("""t = shape {
+          part pipe = sweep (circle 0.2) along (polyline [(0,0,0),(0,0,0.5),(0,0,1.0)])
+          let brass: Material = material base_color:(0.8,0.6,0.2) metallic:1.0
+          finish (tubular on pipe) with:brass
+        }""")
+        o = b["pipe"]
+        caps = [p for p in o.data.polygons if abs(p.normal.normalized().z) > 0.8]
+        wall = [p for p in o.data.polygons if abs(p.normal.normalized().z) <= 0.8]
+        cap_clay = all(mat_of(o, p.material_index).name == "aitna_clay" for p in caps)
+        wall_brass = bool(wall) and all(
+            mat_of(o, p.material_index).name != "aitna_clay" for p in wall)
+        if not (caps and cap_clay and wall_brass):
+            fails.append(f"tube-wall: caps={len(caps)} cap_clay={cap_clay} "
+                         f"wall_brass={wall_brass}")
+    except Exception as exc:
+        fails.append(f"tube-wall raised {type(exc).__name__}: {exc}")
+
     # 5) specificity — `finish part` then `finish region` → region wins on its faces,
     #    the rest keep the part material (neither is clay).
     try:
@@ -1171,7 +1192,7 @@ def test_precise_face_finish():
     if fails:
         FAIL.append("precise face finish: " + "; ".join(fails))
     else:
-        PASS.append("precise face finish: planar/cylindrical/conical/provenance/specificity all paint exact faces")
+        PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/specificity all paint exact faces")
 
 
 def test_material_cycle():

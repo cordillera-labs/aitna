@@ -2021,6 +2021,36 @@ def test_tubular_chart():
        not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
 
 
+def test_selector_single_source():
+    # vocab.SURFACE_SELECTORS is the ONE registry shared by mounting (checker + chart)
+    # and materials (_finish_target). Guard the anti-drift property: every selector
+    # resolves to a REAL region descriptor as a finish target — none silently falls
+    # through to a whole-part fallback (the exact gap that let `tubular` mount but not
+    # finish before this was single-sourced).
+    import aitna.vocab as V
+    from aitna.bpy.evaluator import _finish_target
+    hosts = {
+        "planar":      ("part b = cube 1", "planar on b normal:(0,0,1)"),
+        "cylindrical": ("part b = cyl 0.5 1", "cylindrical on b axis:(0,0,1)"),
+        "conical":     ("part b = cone 0.5 0.2 1", "conical on b axis:(0,0,1)"),
+        "spherical":   ("part b = sphere 0.5", "spherical on b axis:(0,0,1)"),
+        "tubular":     ("part b = sweep (circle 0.2) along (circle 0.6)", "tubular on b"),
+    }
+    ok("selectors: the test covers every registry entry",
+       set(hosts) == set(V.SURFACE_SELECTORS), str(set(V.SURFACE_SELECTORS)))
+    for name, (decl, sel) in hosts.items():
+        src = (f"t = shape {{ let m: Material = material base_color:(0.5,0.5,0.5)\n"
+               f" {decl}\n finish ({sel}) with:m }}")
+        sd = _shape(src)
+        env = E.Env(sd, {})
+        fin = next(s for s in sd.body if isinstance(s, A.FinishStmt))
+        tgt = _finish_target(fin.target, [s for s in sd.body if isinstance(s, A.PartStmt)],
+                             {}, env)
+        kind = tgt[2].get("kind") if tgt[0] == "region" else None
+        ok(f"selector `{name}`: finish resolves to a real region, not whole-part",
+           tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
+
+
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
     # surface point but never inherits the host's scale — the seat basis stays
@@ -2412,6 +2442,7 @@ def main():
     test_place_over_frameset()
     test_layout_overflow_lint()
     test_tubular_chart()
+    test_selector_single_source()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()

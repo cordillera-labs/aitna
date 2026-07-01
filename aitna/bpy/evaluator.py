@@ -2460,6 +2460,29 @@ def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
         return default
 
 
+def _tube_caps(env, on_node):
+    """The end-cap planes [(point, normal)] of a swept tube, for the `tubular` finish
+    to exclude when selecting the WALL. A CLOSED rail (a torus) has no caps → []. The
+    rail spine is read in the same (baked) frame the mesh lives in, so the plane test
+    lines up with the realized cap faces."""
+    if env is None or on_node is None:
+        return []
+    try:
+        g = env.eval(on_node)
+    except EvalError:
+        return []
+    pts = env._geo_path_pts(g)
+    if not pts or len(pts) < 2 or math.dist(pts[0], pts[-1]) < 1e-6:
+        return []
+
+    def _unit(a, b):
+        d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        m = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) or 1.0
+        return (d[0] / m, d[1] / m, d[2] / m)
+    return [(tuple(pts[0]), _unit(pts[1], pts[0])),
+            (tuple(pts[-1]), _unit(pts[-2], pts[-1]))]
+
+
 def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -2471,7 +2494,9 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
       planar/faces … normal:N   → ("region", part, {kind:normal, normal:N, family})
       cylindrical/conical/
         spherical … axis:A      → ("region", part, {kind:lateral, axis:A, shape})
+      tubular on <sweep>        → ("region", part, {kind:tubular, caps:[(pt,n)…]})
       faces from <operand>      → ("region", None,  {kind:provenance, geo:<Geo>})
+    (the selector set is vocab.SURFACE_SELECTORS — one source shared with mounting.)
       anything else             → ("region", part, {kind:whole})   whole-part fallback"""
     if isinstance(node, A.Name):
         if node.id == "all":
@@ -2489,13 +2514,25 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
         h = node.head
         on = node.clause_expr.get("on")
         owner = _first_name(on) if on is not None else None
-        if h in ("planar", "faces") and "normal" in node.named:
+        if h == "faces" and "normal" in node.named:
             sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
-                   "family": h == "faces"}
+                   "family": True}
             return ("region", owner if owner else _first_name(node), sel)
-        if h in ("cylindrical", "conical", "spherical"):
-            ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
-            sel = {"kind": "lateral", "axis": ax, "shape": h}
+        # surface selectors, single-sourced with the MOUNT path (vocab.SURFACE_SELECTORS)
+        # so a selector usable as a mount host is also a material target, and vice versa.
+        spec = _vocab.surface_selector(h)
+        if spec is not None:
+            region = spec["region"]
+            if region == "normal":
+                if "normal" not in node.named:    # planar needs a normal → else whole
+                    return ("region", owner if owner else _first_name(node), {"kind": "whole"})
+                sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
+                       "family": False}
+            elif region == "lateral":
+                ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
+                sel = {"kind": "lateral", "axis": ax, "shape": h}
+            else:                                 # tubular: the wall of a swept tube
+                sel = {"kind": "tubular", "caps": _tube_caps(env, on)}
             return ("region", owner if owner else _first_name(node), sel)
         if h == "faces" and "from" in node.clause_expr:
             geo = None

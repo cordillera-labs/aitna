@@ -545,11 +545,16 @@ asset = shape {
   finish (cylindrical on tank axis:(0,0,1)) with:brass    -- the curved WALL only …
   finish (planar on tank normal:(0,0,1))    with:steel    -- … and its flat top cap (caps are
   finish (planar on tank normal:(0,0,-1))   with:steel    --     reached one normal each)
+  finish (tubular on pipe) with:brass      -- the WALL of a swept tube (torus/pipe); end caps stay clay
   finish (faces from peg) with:neon        -- the faces the boolean shares with operand `peg`
   finish pods with:[steel, brass]          -- a LIST cycles per element over an array part
 }
 ```
 
+- **Surface selectors are dual-purpose.** `planar` / `cylindrical` / `conical` /
+  `spherical` / `tubular` name the same face family whether you MOUNT on it
+  (`… on (cylindrical on s …)`) or FINISH it (`finish (cylindrical on s …) with:m`) —
+  one registry, so anything mountable is paintable and vice versa.
 - **`finish <array> with:[m0, m1, …]`** colours an array part's COPIES per element,
   CYCLING the list to cover them all: `finish buttons with:[lit, dim]` alternates,
   `with:[a,b,c]` over a ring of 8 repeats a,b,c,a,b,c,a,b. A list **as long as the
