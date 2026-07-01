@@ -1972,6 +1972,54 @@ def test_layout_overflow_lint():
     ok("layout: the same overrun on a cylinder's bounded height warns",
        len(w_layouts(cyl_v)) == 1, str(w_layouts(cyl_v)))
 
+    # `tubular on <swept tube>` charts the wall as a DOUBLY periodic surface — a
+    # column wrapping the tube (v) AND a row wrapping the rail (u) both re-enter.
+    tube = """t = shape {
+      let wall: Surface = tubular on (sweep (circle 0.2) along (circle 0.6))
+      part studs = grid rows:6 cols:6 spread:(0.5,0.5) on wall of { cube 0.02 }
+    }"""
+    ok("layout: a grid wrapping both axes of a swept-tube torus is silent",
+       w_layouts(tube) == [], str(w_layouts(tube)))
+
+
+def test_tubular_chart():
+    # the wall of a swept tube (closed section along a rail) charts as a tube: u along
+    # the rail (periodic if closed → torus), v AROUND the closed section (periodic).
+    import aitna.bpy.chart as _C
+    src = """t = shape {
+      let wall: Surface = tubular on (sweep (circle 0.2) along (circle 0.6))
+    }"""
+    sd = _shape(src)
+    env = E.Env(sd, {})
+    wall = env.eval(next(s.expr for s in sd.body
+                         if isinstance(s, A.LetStmt) and s.name == "wall"))
+    ch = _C.surface_chart(env, wall)
+    ok("tubular: charts a swept-tube wall", ch.charted, ch.reason)
+    ok("tubular: doubly periodic (rail u, section v)",
+       ch.domain_u == "periodic" and ch.domain_v == "periodic",
+       f"{ch.domain_u},{ch.domain_v}")
+    ok("tubular: E_u≈rail circumference, E_v≈section perimeter",
+       abs(ch.E_u - math.tau * 0.6) < 0.05 and abs(ch.E_v - math.tau * 0.2) < 0.05,
+       f"E_u={ch.E_u:.3f} E_v={ch.E_v:.3f}")
+    # every sampled point lies on the tube surface: distance to the rail ring (R=0.6)
+    # centreline ≈ the tube radius 0.2
+    devs = [abs(math.sqrt((math.hypot(o[0], o[1]) - 0.6) ** 2 + o[2] ** 2) - 0.2)
+            for o in (ch.sample(u / 5, v / 5)[0] for u in range(6) for v in range(6))]
+    # tol > the 48-gon faceting sagitta (~1.3e-3): samples ride the polygonal tube, not
+    # the ideal circle — the point is they sit at the tube radius, nowhere near off it.
+    ok("tubular: samples sit on the tube surface", max(devs) < 5e-3, f"max dev {max(devs):.4f}")
+    # an OPEN section is a ribbon, not a tube → tubular declines it (uncharted)
+    src2 = """t = shape {
+      let w: Surface = tubular on (sweep (segment (-0.1,0,0) (0.1,0,0)) along (circle 0.6))
+    }"""
+    sd2 = _shape(src2)
+    env2 = E.Env(sd2, {})
+    w2 = env2.eval(next(s.expr for s in sd2.body
+                        if isinstance(s, A.LetStmt) and s.name == "w"))
+    ch2 = _C.surface_chart(env2, w2)
+    ok("tubular: declines an OPEN section (a ribbon, not a tube)",
+       not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
+
 
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
@@ -2363,6 +2411,7 @@ def main():
     test_attach_membership_edge_locks()
     test_place_over_frameset()
     test_layout_overflow_lint()
+    test_tubular_chart()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_uniform_scale_slide_rescale()

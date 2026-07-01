@@ -373,6 +373,14 @@ hub = shape {
 }
 """
 
+POS["mount_tubular_on_swept_torus"] = """
+donut = shape {
+  -- the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
+  part studs = grid rows:3 cols:12 spread:(0.2,0.1)
+    on (tubular on (sweep (circle 0.2) along (circle 0.6))) of { cube 0.03 }
+}
+"""
+
 POS["mount_ribbon_and_side"] = """
 console = shape {
   let rail: Path = catmull [(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)]
@@ -641,6 +649,19 @@ asset = shape {
 NEG["E-CAP mount on a holed annulus"] = ("E-CAP", """
 asset = shape {
   part p = radial count:6 radius:0.4 on (annulus 0.3 0.5) of { sphere 0.05 }
+}
+""")
+
+NEG["E-CAP metric gap on a tubular tube wall"] = ("E-CAP", """
+asset = shape {
+  part p = grid rows:3 cols:8 gap:(0.1,0.1)
+    on (tubular on (sweep (circle 0.2) along (circle 0.6))) of { sphere 0.03 }
+}
+""")
+
+NEG["E-SORT tubular on a non-solid (a bare path)"] = ("E-SORT", """
+asset = shape {
+  part p = grid rows:2 cols:2 spread:(0.2,0.2) on (tubular on (circle 0.2)) of { sphere 0.03 }
 }
 """)
 

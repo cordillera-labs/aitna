@@ -1384,6 +1384,20 @@ def main():
         min(p[0] for p in vs) > 1.5 and max(p[0] for p in vs) < 4.5,
         f"x range [{min(p[0] for p in vs):.2f},{max(p[0] for p in vs):.2f}] — not centred at x=3"))
 
+    # tubular: studs mounted around a swept-tube TORUS wall — every stud vertex sits
+    # on the tube surface, i.e. its distance to the tube centreline (a ring of radius
+    # 3.0) is ≈ the tube radius 0.5 (± the stud's own half-size).
+    check_mount("mount: studs seat on a swept-tube (torus) wall", """t = shape {
+      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
+        on (tubular on (sweep (circle 0.5) along (circle 3.0))) of { cube 0.06 }
+    }""", lambda vs: (
+        len(vs) > 100 and all(
+            abs(_m.sqrt((_m.hypot(p[0], p[1]) - 3.0) ** 2 + p[2] ** 2) - 0.5) < 0.13
+            for p in vs),
+        f"n={len(vs)} max tube-surface dev="
+        f"{max(abs(_m.sqrt((_m.hypot(p[0], p[1]) - 3.0)**2 + p[2]**2) - 0.5) for p in vs):.3f}"
+        if vs else "no verts"))
+
     # ring of bolts on a flat cap — bolt vertices ring the cap at z≈+h/2, radius≈0.6
     check_mount("mount: radial bolts ring the cap", """t = shape {
       let body = cyl 1.0 0.4

@@ -355,7 +355,7 @@ class Checker:
             self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
                      "the void; use a standalone `radial count:N radius:r of {…}` (no "
                      "`on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)", e)
-        if hd in ("conical", "spherical") and "gap" in e.named:
+        if hd in ("conical", "spherical", "tubular") and "gap" in e.named:
             self.err("E-CAP", f"metric `gap` needs a metric-rectangular surface — a "
                      f"{hd} face is normalized-only; use `spread` (§3.8)", e)
 
@@ -3144,6 +3144,21 @@ class Checker:
                     self.err("E-SORT", f"`{h} on …` selects a curved face of a Solid (§10)", e)
             else:
                 self.err("E-SORT", f"`{h}` needs `on <solid>` (§10)", e)
+            return T(SURFACE, ONESIDED, EDGES, INCIDENT)
+        if h == "tubular":
+            # the WALL of a swept tube (§3.8) — a closed section swept along a rail
+            # (a torus if the rail closes). The curved analog of `cylindrical`, but
+            # for a swept SOLID rather than a native cyl. Non-metric (doubly curved).
+            host = e.clause_expr.get("on")
+            self._infer_named(e)
+            for p in e.pos: self.infer(p)
+            if host is not None:
+                ht = self.infer(host)
+                if ht.sort not in (SOLID, "Any", EMPTY):
+                    self.err("E-SORT", "`tubular on …` selects the wall of a swept tube "
+                             "(a closed section swept along a rail) (§3.8)", e)
+            else:
+                self.err("E-SORT", "`tubular` needs `on <swept tube>` (§3.8)", e)
             return T(SURFACE, ONESIDED, EDGES, INCIDENT)
         if h == "section":
             for p in e.pos: self.infer(p)

@@ -624,6 +624,9 @@ class Env:
     def _call_spherical(self, n: A.Call):
         return self._surface_sel(n, "spherical")
 
+    def _call_tubular(self, n: A.Call):
+        return self._surface_sel(n, "tubular")
+
     def _call_point(self, n: A.Call):
         return self._v3(self.eval(n.pos[0]))
 

@@ -333,6 +333,78 @@ def _lerp_dir(a, b, f):
     return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
 
 
+def _tubular_on_sweep(ev, host):
+    """The WALL of a swept tube (`tubular on <sweep>`): a closed section swept
+    along a rail. u runs along the rail (periodic if the rail closes → a torus),
+    v runs AROUND the closed section (periodic). The section is placed by the same
+    parallel-transport frames the realizer uses (`P + e_u·x + e_v·y`), so the chart
+    sits on the realized mesh."""
+    base, mat = _peel_xf(host)
+    if not (isinstance(base, G.Sweep) and base.rail):
+        return _uncharted("`tubular` needs a swept tube (a closed section swept "
+                          "along a rail)")
+    rail = list(base.rail.pts)
+    if len(rail) < 2:
+        return _uncharted("swept tube has a degenerate rail")
+    sec = ev._geo_path_pts(base.profile) or []
+    if not _closed_loop(sec):
+        return _uncharted("`tubular` needs a CLOSED section (a tube); an OPEN section "
+                          "sweeps to a ribbon — mount on that ribbon directly")
+    sec2d = [(p[0], p[1]) for p in sec[:-1]]        # drop the repeated closing point
+    n = len(sec2d)
+    cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
+    cy = sum(y for _, y in sec2d) / n
+
+    frames = _section_frames(rail)                  # (P, e_u, e_v) per rail point
+    seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
+    total = sum(seglen) or 1.0
+    per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
+    perim = sum(per) or 1.0
+
+    def rail_at(u):
+        target = max(0.0, min(1.0, u)) * total
+        acc = 0.0
+        for i, d in enumerate(seglen):
+            if acc + d >= target or i == len(seglen) - 1:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                P = _lerp_dir(rail[i], rail[i + 1], f)
+                eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
+                ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
+                t = _norm(_sub(rail[i + 1], rail[i]))
+                return P, eu, ev_, t
+            acc += d
+        return rail[-1], frames[-1][1], frames[-1][2], _norm(_sub(rail[-1], rail[-2]))
+
+    def sec_at(v):
+        """(x, y) around the section loop + the loop tangent (dx, dy) at param v."""
+        target = max(0.0, min(1.0, v)) * perim
+        acc = 0.0
+        for i in range(n):
+            d = per[i]
+            if acc + d >= target or i == n - 1:
+                f = (target - acc) / d if d > 1e-12 else 0.0
+                a, b = sec2d[i], sec2d[(i + 1) % n]
+                p = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
+                tang = _norm((b[0] - a[0], b[1] - a[1], 0.0))
+                return p, tang
+            acc += d
+        return sec2d[0], (1.0, 0.0, 0.0)
+
+    def smp(u, v):
+        P, eu, ev_, t = rail_at(u)
+        (x, y), (dx, dy, _) = sec_at(v)
+        o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+        rx, ry = x - cx, y - cy                      # outward = radial in the section
+        nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
+        t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
+        return (o, nrm, t, t_v)
+    du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
+    ch = Chart(smp, total, perim, metric=False,
+               domain_u=du, domain_v=DOMAIN_PERIODIC,
+               metric_reason="a swept tube is doubly-curved — use `spread`")
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+
+
 def _section_frames(pts):
     """Parallel-transport section frames (origin, chord +X, up +Y) — a pure-Python
     twin of realize._section_frames so a ribbon chart sits on the realized mesh."""
@@ -482,6 +554,8 @@ def surface_chart(ev, geo):
             return _conical_on_solid(ev, geo.host)
         if geo.kind == "spherical":
             return _spherical_on_solid(ev, geo.host)
+        if geo.kind == "tubular":
+            return _tubular_on_sweep(ev, geo.host)
         return _uncharted(f"unknown surface selector {geo.kind}")
     if isinstance(geo, G.Prim):
         if geo.kind in ("disc", "quad", "ngon", "polygon", "annulus", "sector"):

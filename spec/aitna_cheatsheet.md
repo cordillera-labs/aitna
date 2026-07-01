@@ -167,6 +167,7 @@ planar on s normal:(0,0,1)        a flat face, by outward normal (between two fa
                                   (1,1,0) on a box → build-time ambiguity error, not nearest)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
+tubular on (sweep sect along rail) the wall of a swept tube (closed section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
@@ -252,6 +253,7 @@ flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding e
 planar on solid  (cube/box/cyl-cap faces)    metric gap
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
+tubular on <swept tube>  (closed section)    spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
@@ -266,9 +268,11 @@ field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 
 To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must be a
 **Surface**: sweep an OPEN profile (`segment`/open `polyline`) → a ribbon you mount on
-(`u`=rail arc-len). A FILLED profile (`quad`/`disc`) sweeps to a **Solid** — `on` it is
-`E-SORT`; instead mount on one of its FACES (`planar on <swept> normal:(0,0,1)` for the
-top), or sweep an open profile to get the ribbon.
+(`u`=rail arc-len). A CLOSED-section sweep (`sweep (circle r) along rail`) is a **Solid
+tube** — `on` it directly is `E-SORT`; to wrap its WALL (studs around a pipe or torus) use
+`tubular on <that sweep>`, which charts the tube skin (u along the rail — periodic if the
+rail closes → a torus — v around the section). Or mount on a flat FACE with `planar on
+<swept> normal:(0,0,1)`.
 
 Booleans over groups (a Group is a functor → map, never silently fold):
 ```
