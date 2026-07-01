@@ -94,6 +94,8 @@ def _rail(r):
         _open_path,
         lambda r: f"arc (0,0,0) {_f(r, 0.2, 0.6)} 0 {_f(r, 1.0, 6.0)}",
         lambda r: f"circle {_f(r, 0.2, 0.5)}",
+        lambda r: (f"elbow from:(0,0,0) via:({_f(r, 0.2, 0.4)},0,{_f(r, 0.1, 0.3)}) "
+                   f"to:({_f(r, 0.4, 0.7)},0,{_f(r, 0.3, 0.5)})"),
     ])(r)
 
 
@@ -238,10 +240,17 @@ def generate_structured(seed: int):
         animates.append(f"  animate {sp} loop period:{_f(r, 1.0, 4.0)} "
                         f"ease:{r.choice(['linear', 'sine.inOut'])}")
 
-    if r.random() < 0.55:                             # anchor + hinge joint (+ maybe animate)
+    if r.random() < 0.55:                             # a joint on a part (+ maybe animate)
         pj = pnames[0]; used.add(pj)
-        anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
-        joints.append(f"  joint jt{u} = hinge of {pj} to:ax{u} -> dof{u}: angle in -1..1 = 0")
+        jkind = r.choice(["hinge", "slide", "travel"])
+        if jkind == "travel":                         # rides a closed Path
+            lets.append(f"  let jpath{u}: Path = circle {_f(r, 0.3, 0.6)}")
+            joints.append(f"  joint jt{u} = travel of {pj} to:jpath{u} -> "
+                          f"dof{u}: ratio in 0..1 = 0")
+        else:                                         # hinge=angle, slide=ratio, on an axis
+            anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
+            dom = "angle in -1..1" if jkind == "hinge" else "ratio in 0..1"
+            joints.append(f"  joint jt{u} = {jkind} of {pj} to:ax{u} -> dof{u}: {dom} = 0")
         if r.random() < 0.6:
             animates.append(f"  animate dof{u} loop period:{_f(r, 1.0, 3.0)} ease:sine.inOut")
 
@@ -366,14 +375,19 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "∪", "∩", "∖", "sweep", "weld", "smoothmin", "loft", "bridge", "hull", "section",
     "ring", "radial", "linear", "grid", "mirror",
     # appearance / rig / animation / mounting surface (structured generator)
-    "material", "texture", "finish", "anchor", "joint", "hinge", "attach", "animate",
-    "chain", "on",
+    "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
+    "attach", "animate", "chain", "on", "elbow",
 })
-# Known NOT-yet-generated (documented gaps, not silent ones): fill, connect, panelize,
-# greeble, inset, faces, edges, place, map, elbow, cinematic, `surf @` keystone, slide/
-# travel joints. These want more scaffolding (cinematic needs a topology param; a slide
-# joint a linear path anchor) — listed so the gap is explicit, not silent. The SOUNDNESS
-# audit (generate_invalid) covers the primitive-arg-typing rules regardless of coverage.
+# REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
+# divergence) and therefore does NOT emit (the positive generator must only emit ops that
+# both check AND build, so any fuzz_build drop is a real regression):
+#   fill (`unsupported head 'fill'`), panelize / greeble / inset (`unsupported transform`),
+#   and `faces(…)[k]` subscript (`cannot evaluate Subscript`). None appear in a buildable
+#   corpus asset — the checker's surface is ahead of the realizer here. Re-add each to the
+#   generator once its realizer lands (that promotion is the signal the gap closed).
+# Still NOT generated (no realizer hole known, just unscaffolded): connect, place, map,
+# edges, skin, `surf @` keystone. `cinematic` is intentionally absent — the keyword is
+# unimplemented (E-NAME). The SOUNDNESS audit covers arg-typing regardless of coverage.
 
 
 def coverage(n: int = 400):

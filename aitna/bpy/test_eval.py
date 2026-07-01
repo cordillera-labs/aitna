@@ -2567,10 +2567,10 @@ def test_fuzz_audits():
     # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
     # seed counts keep it fast; both are pure-Python.
     from .. import fuzz as _fz
-    # 700 seeds: the ~45% structured route dilutes the flat op-ladder, and `weld` is
-    # rare-in-valid (many welds are checker-invalid), so it needs the larger sample the
-    # tool defaults toward — reliable across runs, ~1.3s.
-    seen, missing = _fz.coverage(700)
+    # 900 seeds: the ~45% structured route dilutes the flat op-ladder and rare-in-valid
+    # ops (weld; the detail/faces/travel branches) need the larger sample the tool
+    # defaults toward — reliable across runs at ~1.7s.
+    seen, missing = _fz.coverage(900)
     ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
