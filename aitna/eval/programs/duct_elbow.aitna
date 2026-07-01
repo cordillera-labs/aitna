@@ -1,0 +1,51 @@
+-- Industrial air-duct elbow: hollow round pipe bending through a quarter-turn,
+-- open at both ends, thin-walled, with a raised square mounting flange at each end.
+
+duct_elbow = shape {
+  -- Proportions: outer pipe radius 0.18, wall thickness 0.02, flange side 0.44,
+  -- flange thickness 0.06. Elbow bend radius (centreline) 0.45.
+
+  let pipe_outer: distance = 0.18
+  let pipe_inner: distance = 0.16          -- outer minus wall thickness 0.02
+  let bend_radius: distance = 0.45         -- centreline arc radius
+  let flange_side: distance = 0.44         -- square flange outer extent
+  let flange_thickness: distance = 0.06
+  let flange_hole: distance = 0.20         -- clearance hole, slightly larger than pipe_outer
+
+  -- Quarter-circle centreline rail in the XZ plane:
+  --   starts at (0, 0, 0) pointing +Z (bottom port, vertical),
+  --   curves to (bend_radius, 0, bend_radius) pointing +X (side port, horizontal).
+  --   The via point is the arc's geometric control corner.
+  let bend_rail: Path = elbow from:(0, 0, 0) via:(0, 0, bend_radius) to:(bend_radius, 0, bend_radius)
+
+  -- Hollow pipe body: sweep an annular cross-section along the quarter-turn rail.
+  -- annulus inner outer gives a flat ring (Planar Surface) in the XY plane;
+  -- sweeping a filled Surface along a Path raises it to a Solid tube with a hollow bore.
+  let pipe_profile: Surface = annulus pipe_inner pipe_outer
+  part pipe_body = sweep pipe_profile along bend_rail
+
+  -- Bottom flange (at the Z-axis end, pipe exits downward / -Z from this end face).
+  -- Model as a square slab minus a round clearance hole, centred on the pipe mouth.
+  -- The mouth at the start of the rail is at (0, 0, 0) with the pipe running up +Z;
+  -- the flange sits below it (at negative Z).
+  let flange_profile: Surface = quad flange_side flange_side ∖ disc flange_hole
+  let flange_slab: Solid = flange_profile |> extrude flange_thickness
+  part bottom_flange = flange_slab |> move (0, 0, -flange_thickness)
+
+  -- Side flange (at the X-axis end, pipe exits along +X from this end face).
+  -- Rotate the same profile 90° about Y so it faces +X, then position it
+  -- at the open end of the elbow (x = bend_radius, z = bend_radius).
+  part side_flange = flange_slab
+    |> roty (pi/2)
+    |> move (bend_radius, 0, bend_radius)
+
+  -- Materials: bare industrial steel finish across all geometry.
+  let painted_steel: Material = material
+    base_color:(0.45, 0.47, 0.50)
+    metallic:0.85
+    roughness:0.45
+
+  finish pipe_body    with:painted_steel
+  finish bottom_flange with:painted_steel
+  finish side_flange  with:painted_steel
+}

@@ -123,7 +123,14 @@ argument is an error.
 -- Want a SOLID cylinder/rod/torus? sweep the FILLED disc; `circle` gives the hollow shell.
 extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
 thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
-revolve   disc … |> revolve tau               disc(Surface)→Solid of revolution; open/closed Path→lathed Surface (shell/vase)
+revolve   prof |> revolve tau                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
+            from the axis, z = height); disc(Surface)→Solid of revolution, open/closed Path→lathed Surface (shell/vase).
+            ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile: they are built FLAT in the XY plane
+            and `polygon` SILENTLY DROPS the z of every point (→ a flat washer, W-POLYGON-FLAT). Author the
+            profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
+            CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
+            thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken t` for a wall). E.g. a cup:
+            `polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)] |> revolve tau`.
 loft      loft profA profB                     two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
             outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
             `loft (disc 0.4) (disc 0.2 |> move (0,0,1))` = solid frustum; `loft (circle…) (circle…)` = a shell band.

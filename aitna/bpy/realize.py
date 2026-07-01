@@ -1338,17 +1338,33 @@ def pair_contact(objs, pairs):
     return res
 
 
-def _realize_group_cycled(group, mats, mat_for):
+def unwrap_group(g):
+    """Peel `Xf` (transform) wrappers off a part value to find a cycle-able `Group`
+    underneath, accumulating the transform (in realize's outer→inner order). Returns
+    (group, mat) or (None, None). This is why `linear … of {…} |> move` — an array
+    REPOSITIONED onto its host, the natural spelling — still cycles per-element: the
+    Group is inside the Xf, not the top node."""
+    mat = G.Mat4()
+    while type(g).__name__ == "Xf":
+        mat = mat @ g.mat
+        g = g.child
+    return (g, mat) if type(g).__name__ == "Group" else (None, None)
+
+
+def _realize_group_cycled(group, mats, mat_for, base=None):
     """Realize an array Group's items SEPARATELY, assign a cycled material to each
     (item i → mats[i % len]), then join. Blender's join keeps per-face material_index
     and merges the slot lists, so the result is one mesh with the cycle baked in — the
     only place a per-element finish can land, since a plain array merges to one mesh.
-    Returns (joined, bmats) — bmats is the ONE bpy material per list entry (reused
-    across copies by modulo), so a material-channel animation can keyframe them."""
+    `base` is the transform peeled off an `Xf`-wrapped array (unwrap_group), baked into
+    each item so a repositioned bank still lands where authored. Returns (joined,
+    bmats) — bmats is the ONE bpy material per list entry (reused across copies by
+    modulo), so a material-channel animation can keyframe them."""
+    base = base if base is not None else G.Mat4()
     bmats = [mat_for(m) for m in mats] or [None]
     items = []
     for i, it in enumerate(group.items):
-        oi = realize(it, G.Mat4())
+        oi = realize(it, base)
         if oi is None:
             continue
         m = bmats[i % len(bmats)]
@@ -1371,8 +1387,9 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     objs = []
     for name, g in parts:
         try:
-            if cycles and name in cycles and isinstance(g, G.Group) and mat_for:
-                o, bmats = _realize_group_cycled(g, cycles[name], mat_for)
+            grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
+            if grp is not None:
+                o, bmats = _realize_group_cycled(grp, cycles[name], mat_for, base=base)
                 if out_cycle_mats is not None:
                     out_cycle_mats[name] = bmats
             else:

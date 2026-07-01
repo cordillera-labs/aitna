@@ -1275,6 +1275,13 @@ panel = shape {
   animate wave loop period:1.0
 }
 """
+# a `polygon` point with a non-zero z silently flattens (z is dropped) — the classic
+# `polygon … |> revolve` cup that lathes to a flat washer. Steer to a polyline in XZ.
+LINT["polygon point carries a dropped z (W-POLYGON-FLAT)"] = ("W-POLYGON-FLAT", """
+vase = shape {
+  part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
+}
+""")
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0

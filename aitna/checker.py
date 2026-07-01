@@ -1466,6 +1466,27 @@ class Checker:
             return self._shape_sig(n.base) + ".f"
         return type(n).__name__
 
+    def _lint_polygon_flat(self, e: A.Call):
+        """W-POLYGON-FLAT — a `polygon` point carries a non-zero z. `polygon` lays its
+        points in the XY plane and DROPS z (z≡0), so a profile authored with HEIGHT
+        silently flattens — the classic `polygon … |> revolve` cup that lathes to a flat
+        washer. Steer to a `polyline`/`catmull` in the XZ plane. Fires once per polygon."""
+        if not e.pos or not isinstance(e.pos[0], A.ListLit):
+            return
+        for pt in e.pos[0].items:
+            if not isinstance(pt, A.VecLit) or len(pt.items) < 3:
+                continue
+            z = pt.items[2]
+            if isinstance(z, A.Num) and abs(z.val) < 1e-12:
+                continue                       # an explicit zero z is fine (a flat 2-D pt)
+            self.err("W-POLYGON-FLAT",
+                     "`polygon` lays its points in the XY plane and DROPS the z "
+                     "coordinate (z≡0), but a point here has a non-zero z — the profile "
+                     "silently flattens. For a profile WITH height (e.g. a `revolve` "
+                     "cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) "
+                     "points in the XZ plane instead.", e)
+            return
+
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
             self.check_param(st)
@@ -2880,6 +2901,8 @@ class Checker:
             # a multi-contour planar region, like any planar CSG result.
             # sector radius a0 a1 — a filled pie slice (the 2-D planar counterpart
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
+            if h == "polygon":
+                self._lint_polygon_flat(e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)

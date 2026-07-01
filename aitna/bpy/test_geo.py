@@ -1451,6 +1451,41 @@ def test_material_cycle_anim():
         FAIL.append(f"material cycle anim: raised {type(exc).__name__}: {exc}")
 
 
+def test_cycle_survives_transform():
+    # A per-element finish CYCLE on a plain array REPOSITIONED onto its host
+    # (`linear … of {…} |> move`) must still cycle — the Group is inside an Xf, so a
+    # bare-Group check would collapse the whole merged bank to the first material.
+    # Regression for the indicator-console eval finding (unwrap_group).
+    from aitna.parser import parse as _parse
+    src = """panel = shape {
+      let tile = cube 0.1
+      part bank = linear count:4 offset:(0.3,0,0) of { tile } |> move (0,0,0.5)
+      finish bank with:[
+        material base_color:(0.9,0.1,0.1),
+        material base_color:(0.1,0.9,0.1),
+        material base_color:(0.1,0.1,0.9)
+      ]
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
+        objs, _ = Rnd.build(_parse(src), {})
+        bank = {o.name: o for o in objs}["bank"]
+        slots = {m.name for m in bank.data.materials if m and m.name != "aitna_clay"}
+        # 3 distinct cycle materials must reach the merged mesh (not 1); and the bank
+        # must actually sit at z≈0.55 (the transform survived — cube half-height 0.05).
+        zmax = max((bank.matrix_world @ v.co).z for v in bank.data.vertices)
+        if len(slots) < 3:
+            FAIL.append(f"cycle survives transform: got {len(slots)} materials, want 3 "
+                        f"(the move-wrapped cycle collapsed)")
+        elif zmax < 0.4:
+            FAIL.append(f"cycle survives transform: bank not moved (zmax {zmax:.2f})")
+        else:
+            PASS.append("cycle survives transform: a move-wrapped linear cycle keeps its "
+                        "3 per-element materials AND lands at the moved position")
+    except Exception as exc:
+        FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1508,6 +1543,7 @@ def main():
     test_subshape_finish_inherit_override()
     test_material_channel_anim()
     test_material_cycle_anim()
+    test_cycle_survives_transform()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()

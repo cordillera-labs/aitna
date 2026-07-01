@@ -485,7 +485,9 @@ def build(nodes, params):
     # BEFORE the join (realize_parts). A rigged array's copies are already separate
     # objects (`bank__i__cap`), so their cycling + sub-part targeting happen in
     # apply_finishes. Route plain-array part-cycles to the pre-join path only.
-    group_parts = {name for name, g in parts if isinstance(g, G.Group)}
+    # a cycle-able plain array is a Group — possibly REPOSITIONED (Xf-wrapped) onto its
+    # host (`linear … of {…} |> move`), so peel transforms to find it (unwrap_group).
+    group_parts = {name for name, g in parts if R.unwrap_group(g)[0] is not None}
     pre_join = {f.target[1]: f.cycle for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
     cyc_mats = {}      # pre-join plain-array cycle materials, per part name

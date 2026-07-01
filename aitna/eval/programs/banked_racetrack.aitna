@@ -87,14 +87,11 @@ banked_racetrack = shape {
 
   let inner_rail: Path = arc (0, 0, 0) inner_r arc_start arc_end
 
-  -- Kerb cross-section: a rectangle (kerb_width along the chord × kerb_height up).
-  -- Profile plane is XZ-local for the sweep: X = chord, Z = up.
-  let kerb_cross: Surface = polygon [
-    ((-kerb_width * 0.5), 0.0, 0.0),
-    (( kerb_width * 0.5), 0.0, 0.0),
-    (( kerb_width * 0.5), 0.0, kerb_height),
-    ((-kerb_width * 0.5), 0.0, kerb_height)
-  ]
+  -- Kerb cross-section: a filled rectangle (kerb_width along the chord ×
+  -- kerb_height up), swept along the rail. A sweep profile is a filled XY Surface
+  -- that the sweep frame-transports onto the rail's normal plane — so use `quad`
+  -- (a polygon with z-bearing points would flatten: `polygon` drops z).
+  let kerb_cross: Surface = quad kerb_width kerb_height
 
   part kerb_body_solid = sweep kerb_cross along inner_rail
 

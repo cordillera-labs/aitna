@@ -1,0 +1,53 @@
+-- Orbital habitat ring segment: a large smooth torus (round cross-section) with
+-- a row of evenly-spaced habitat pods mounted on the outer surface of the ring,
+-- each oriented so its base seats flush against the tube skin and its body
+-- extends outward from the ring centre.
+
+orbital_ring = shape {
+  param pod_count: count  in <8,12,16,24> = 16
+  param ring_radius: distance in 0.6..1.8  = 1.2
+  param tube_radius: distance in 0.04..0.16 = 0.08
+
+  -- The main donut: a filled disc swept along a circle gives a solid torus.
+  -- circle ring_radius lies in the XZ plane (the torus is flat, axis = +Y).
+  -- disc tube_radius is the round cross-section profile.
+  let ring_torus: Solid = sweep (disc tube_radius) along (circle ring_radius)
+
+  -- Pod geometry: a small rounded box elongated along +Z (outward from the ring).
+  -- The tubular mount aligns the placement frame so +Z = outward tube normal,
+  -- so the pod rises away from the ring surface naturally.
+  let pod_half_w: distance = tube_radius * 0.9
+  let pod_half_d: distance = tube_radius * 0.7
+  let pod_height: distance = tube_radius * 2.2
+
+  let pod_body: Solid =
+    box (-pod_half_w, -pod_half_d, 0.0) (pod_half_w, pod_half_d, pod_height)
+    |> round 0.012
+
+  -- Small cylindrical porthole ribbing on the front face for visual interest.
+  let porthole: Solid =
+    cyl radius:(tube_radius * 0.26) height:(tube_radius * 0.10)
+    |> roty (pi/2)
+    |> move (pod_half_w, 0.0, pod_height * 0.55)
+
+  let pod_unit: Solid = pod_body ∪ porthole
+
+  -- Mount pods on the OUTER equator of the torus wall.
+  -- tubular on <solid sweep>: u = along the rail (periodic, wraps the full ring),
+  -- v = around the tube cross-section (v=0.5 = outer equator, farthest from centre).
+  -- spread:(pitch_u, gap_v): pitch_u = 1/pod_count fills one even slot per pod around
+  -- the ring; gap_v = 0 (no spread in v — pods stay on a single row).
+  -- at:(0, 0.5) anchors the layout centre to the outer equator of the tube.
+  let pod_pitch: ratio = 1.0 / pod_count
+  let outer_wall = tubular on ring_torus
+
+  part ring_body = ring_torus
+  part pods = linear count:pod_count spread:(pod_pitch, 0) at:(0, 0.5) on outer_wall of { pod_unit }
+
+  -- Materials
+  let hull_steel: Material = material base_color:(0.40, 0.42, 0.46) metallic:0.88 roughness:0.32
+  let pod_panel: Material  = material base_color:(0.52, 0.54, 0.58) metallic:0.72 roughness:0.44
+
+  finish ring_body with:hull_steel
+  finish pods       with:pod_panel
+}

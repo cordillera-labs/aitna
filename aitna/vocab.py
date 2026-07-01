@@ -192,7 +192,7 @@ def is_chartable_flat_kind(kind):
 COMBINATOR_PARAMS = {
     "ring":   ("count", "radius", "at", "start"),
     "radial": ("count", "radius", "at", "start"),
-    "linear": ("count", "offset", "gap", "at"),
+    "linear": ("count", "offset", "gap", "spread", "at"),
     "grid":   ("rows", "cols", "gap", "spread", "at"),
     "map":    ("count",),
     "place":  (),

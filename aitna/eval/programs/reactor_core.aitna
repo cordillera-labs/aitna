@@ -1,0 +1,69 @@
+-- reactor_core.aitna
+-- A fusion reactor core module: glowing orb cradled in a fixed open cage of
+-- curved struts. One `breath` param drives glow intensity AND colour shift
+-- (cool blue → hot orange). Cage is fully static; only appearance changes.
+
+reactor_core = shape {
+
+  -- Single control: 0 = cold/dim blue, 1 = hot/bright orange
+  param breath: ratio in 0..1 = 0.5
+
+  -- ── Geometry ─────────────────────────────────────────────────────────────
+
+  -- Central orb (radius 0.38; sphere is Field-only so face selectors aren't
+  -- needed — the whole surface gets the glow material)
+  part orb = sphere 0.38
+
+  -- Cage ring band: a thin equatorial torus-like ring that seats the struts
+  let band_profile: Path = circle 0.03
+  let equator_rail: Path = circle 0.56
+  part cage_band = sweep (disc 0.03) along equator_rail
+
+  -- Six pole-to-pole curved struts, each a swept solid arc.
+  -- arc lies in XY plane; rotx pi/2 swings it into the XZ (vertical) plane.
+  -- place ring count:6 radius:0 stamps 6 copies at origin, each rotated k*tau/6.
+  let strut_arc: Path = arc (0,0,0) 0.56 (-pi/2) (pi/2) |> rotx (pi/2)
+  let single_strut: Solid = sweep (disc 0.025) along strut_arc
+  part cage_struts = place (ring count:6 radius:0) of { single_strut }
+
+  -- Small pole caps where struts converge (top and bottom)
+  part pole_top = sphere 0.055 |> move (0, 0,  0.56)
+  part pole_bot = sphere 0.055 |> move (0, 0, -0.56)
+
+  -- ── Materials ─────────────────────────────────────────────────────────────
+
+  -- Cage: dark industrial metal
+  let cage_metal: Material = material
+    base_color:(0.18, 0.20, 0.22)
+    metallic:0.9
+    roughness:0.35
+
+  -- Orb glow: emission colour shifts blue→orange, strength swells with breath.
+  -- At breath=0: emission (0.2, 0.5, 1.0) dim blue, strength 2.0
+  -- At breath=1: emission (1.0, 0.4, 0.1) hot orange, strength 8.0
+  let orb_glow: Material = material
+    base_color:((0.2 + 0.8*breath), (0.5 - 0.1*breath), (1.0 - 0.9*breath))
+    emission:((0.2 + 0.8*breath), (0.5 - 0.1*breath), (1.0 - 0.9*breath))
+    emission_strength:(2.0 + 6.0*breath)
+    roughness:0.05
+    metallic:0.0
+
+  -- Pole cap accent: slightly emissive, same hue family as orb
+  let pole_glow: Material = material
+    base_color:(0.4, 0.5, 0.6)
+    metallic:0.8
+    roughness:0.2
+    emission:(0.3, 0.4, 0.5)
+    emission_strength:(0.5 + 1.5*breath)
+
+  finish orb          with:orb_glow
+  finish cage_band    with:cage_metal
+  finish cage_struts  with:cage_metal
+  finish pole_top     with:pole_glow
+  finish pole_bot     with:pole_glow
+
+  -- ── Animation ─────────────────────────────────────────────────────────────
+
+  -- Breath cycles slowly: dim cold blue → bright hot orange → back
+  animate breath pingpong period:3.5 ease:sine.inOut
+}

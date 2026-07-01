@@ -1610,11 +1610,17 @@ class Env:
                             f"— {ch.metric_reason or 'use `spread`'}")
         if h == "linear":
             count = self._count(n)
-            ospec = None
-            if "offset" in n.named:
-                o = self.eval(n.named["offset"])
-                ospec = self._split2(o)[0] if isinstance(o, tuple) else o
-            us = self._axis_positions(ospec, count, ch.E_u, True, au)
+            # spacing arg, in precedence: offset|gap (metric, arc-length) then spread
+            # (normalized pitch — the §3.8 "works on ANY charted surface" arg). Mirrors
+            # grid so a linear row wraps a tube/torus by normalized pitch (`spread`).
+            ospec, u_metric = None, metric
+            for key in ("offset", "gap", "spread"):
+                if key in n.named:
+                    o = self.eval(n.named[key])
+                    ospec = self._split2(o)[0] if isinstance(o, tuple) else o
+                    u_metric = key != "spread"
+                    break
+            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = int(round(self._parg(n, 0, "rows", 1)))
