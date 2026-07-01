@@ -323,6 +323,12 @@ class Checker:
         # can't ignore its way to VALID).
         if code not in HARD and self.suppress is not None and self.suppress.covers(code, ln):
             return
+        # dedup: an expression re-inferred (e.g. a part expr walked twice) would emit an
+        # expression-level lint twice at the SAME site — identical (code, line, col, msg)
+        # is always redundant.
+        if any(d.code == code and d.line == ln and d.col == cl and d.msg == msg
+               for d in self.diags):
+            return
         self.diags.append(Diagnostic(code, msg, ln, cl))
 
     # -- surface mounting (§3.8): `C … on S` lays C's frames in S's chart --------
@@ -1466,26 +1472,87 @@ class Checker:
             return self._shape_sig(n.base) + ".f"
         return type(n).__name__
 
+    # revolve profile steering — the plane of a lathe profile is a persistent trap:
+    # `revolve` screws about world +Z, so the profile needs REAL z-extent (an XZ-plane
+    # generatrix). The flat XY prims can't carry that, and `polygon` even drops z.
+    _REV_PASS = {"move", "scale", "round", "bevel"}    # transforms that keep the plane
+    _REV_ROT = {"rotx", "roty", "rotz", "rotate"}      # a rotation reorients → legit
+    _FLAT_PRIMS = {"polygon", "disc", "quad", "square", "ngon"}
+
+    def _polygon_dropped_z(self, e: A.Call) -> bool:
+        """True if a `polygon` call has a point with a non-zero (or non-literal) z —
+        z is forced to 0, so such a point silently flattens (the W-POLYGON-FLAT trap)."""
+        if not e.pos or not isinstance(e.pos[0], A.ListLit):
+            return False
+        for pt in e.pos[0].items:
+            if isinstance(pt, A.VecLit) and len(pt.items) >= 3:
+                z = pt.items[2]
+                if not (isinstance(z, A.Num) and abs(z.val) < 1e-12):
+                    return True
+        return False
+
     def _lint_polygon_flat(self, e: A.Call):
         """W-POLYGON-FLAT — a `polygon` point carries a non-zero z. `polygon` lays its
         points in the XY plane and DROPS z (z≡0), so a profile authored with HEIGHT
         silently flattens — the classic `polygon … |> revolve` cup that lathes to a flat
         washer. Steer to a `polyline`/`catmull` in the XZ plane. Fires once per polygon."""
-        if not e.pos or not isinstance(e.pos[0], A.ListLit):
-            return
-        for pt in e.pos[0].items:
-            if not isinstance(pt, A.VecLit) or len(pt.items) < 3:
-                continue
-            z = pt.items[2]
-            if isinstance(z, A.Num) and abs(z.val) < 1e-12:
-                continue                       # an explicit zero z is fine (a flat 2-D pt)
+        if self._polygon_dropped_z(e):
             self.err("W-POLYGON-FLAT",
                      "`polygon` lays its points in the XY plane and DROPS the z "
                      "coordinate (z≡0), but a point here has a non-zero z — the profile "
                      "silently flattens. For a profile WITH height (e.g. a `revolve` "
                      "cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) "
                      "points in the XZ plane instead.", e)
+
+    def _revolve_flat_base(self, node, depth: int = 0):
+        """If a revolve profile is a FLAT XY-plane primitive (disc/quad/ngon/polygon)
+        reached with NO reorientation, return (head, prim_call) — it will lathe a flat
+        washer about +Z. A rotation into another plane (rotx/roty/…) makes it a genuine
+        solid of revolution (an offset disc → torus), so bail then. Peels pipes/wrappers
+        and resolves a `let`/`part` name to its defining expression."""
+        if node is None or depth > 24:
+            return None
+        if isinstance(node, A.Pipe):
+            r = node.right
+            head = (r.head if isinstance(r, A.Call)
+                    else r.id if isinstance(r, A.Name) else None)
+            if head in self._REV_ROT:
+                return None
+            if head in self._REV_PASS or head is None:
+                return self._revolve_flat_base(node.left, depth + 1)
+            return None
+        if isinstance(node, A.Call):
+            if node.head in self._REV_ROT:
+                return None
+            if node.head in self._REV_PASS:
+                return self._revolve_flat_base(node.pos[0], depth + 1) if node.pos else None
+            if node.head in self._FLAT_PRIMS:
+                return (node.head, node)
+            return None
+        if isinstance(node, A.Name):
+            for s in getattr(self._sd, "body", []):
+                if isinstance(s, (A.LetStmt, A.PartStmt)) and s.name == node.id:
+                    return self._revolve_flat_base(s.expr, depth + 1)
+        return None
+
+    def _lint_revolve_flat(self, profile):
+        """W-REVOLVE-FLAT — a flat XY-plane primitive (disc/quad/ngon/polygon) revolved
+        directly about +Z lathes a FLAT washer (the profile has no height). Steer to a
+        `polyline`/`catmull` generatrix in the XZ plane. A polygon that already trips
+        W-POLYGON-FLAT (a z-bearing point) is left to that lint (no double-warn)."""
+        base = self._revolve_flat_base(profile)
+        if base is None:
             return
+        head, call = base
+        if head == "polygon" and self._polygon_dropped_z(call):
+            return                              # W-POLYGON-FLAT owns this one
+        self.err("W-REVOLVE-FLAT",
+                 f"`revolve` lathes about +Z, but `{head}` is a FLAT profile in the XY "
+                 f"plane — revolving it directly lathes a flat washer (no height). "
+                 f"Author the generatrix as a `polyline`/`catmull` of (radius, 0, height) "
+                 f"points in the XZ plane (a closed loop → a solid wall, an open "
+                 f"silhouette → a shell); or `rotx` the profile into the XZ plane first.",
+                 call)
 
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
@@ -3088,6 +3155,8 @@ class Checker:
             return t
         if h == "revolve":
             t = parg(0)
+            if e.pos:
+                self._lint_revolve_flat(e.pos[0])
             for p in e.pos[1:]: self.infer(p)
             # dimension-raising by SORT (like extrude/sweep): a Path generatrix (any
             # outline) revolves to a Surface of revolution — an open profile → a

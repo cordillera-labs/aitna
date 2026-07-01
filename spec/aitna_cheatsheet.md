@@ -125,8 +125,9 @@ extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (+Z): disc(Surface)�
 thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
 revolve   prof |> revolve tau                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
             from the axis, z = height); disc(Surface)→Solid of revolution, open/closed Path→lathed Surface (shell/vase).
-            ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile: they are built FLAT in the XY plane
-            and `polygon` SILENTLY DROPS the z of every point (→ a flat washer, W-POLYGON-FLAT). Author the
+            ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile (→ W-REVOLVE-FLAT): they are built
+            FLAT in the XY plane and `polygon` SILENTLY DROPS the z of every point (→ a flat washer, W-POLYGON-FLAT).
+            Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
             thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken t` for a wall). E.g. a cup:

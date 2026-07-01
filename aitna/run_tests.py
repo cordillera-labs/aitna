@@ -1282,6 +1282,13 @@ vase = shape {
   part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
 }
 """)
+# a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
+# washer — steer to a polyline/catmull generatrix in the XZ plane.
+LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
+washer = shape {
+  part w = disc 0.5 |> revolve tau
+}
+""")
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -1736,6 +1743,23 @@ g = shape {
   anchor el = axis (segment (0,0,1.0) (0.2,0,1.0))
   joint s = hinge of u to:sh -> angle: angle in -1.0..1.2 = 0
   joint e = hinge of f to:el -> angle: angle in  0.0..2.4 = 0.5
+}
+""")
+
+# NO_LINT — assert a WARNING/lint code does NOT fire (the no-false-positive guard for
+# lints, as NO_IMPROVE is for improvements).
+NO_LINT = {}
+# a profile REORIENTED into the XZ plane (rotx) then revolved is a legit solid of
+# revolution (an offset disc → torus) — must NOT warn W-REVOLVE-FLAT.
+NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
+torus = shape {
+  part t = disc 0.2 |> rotx (1.5708) |> move (1,0,0) |> revolve tau
+}
+""")
+# a polyline/catmull generatrix in XZ is the CORRECT revolve profile — no warning.
+NO_LINT["polyline revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
+cup = shape {
+  part c = polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
 }
 """)
 
@@ -2472,6 +2496,13 @@ def main():
         else:
             nfail += 1
             fails.append(("NO_IMPROVE " + name + f" (must NOT raise {code})", r.report()))
+    for name, (code, src) in NO_LINT.items():
+        r = check_text(src, name)
+        if code not in {d.code for d in r.lints}:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("NO_LINT " + name + f" (must NOT raise {code})", r.report()))
     for name, (code, src) in NOTICE.items():
         r = check_text(src, name)                       # notices on (default)
         rs = check_text(src, name, notices=False)       # suppressed
