@@ -326,6 +326,20 @@ asset = shape {
 }
 """
 
+# primitive arg SORTS type-check: numbers for radius/height/size, points for box corners.
+# Correct forms (positional, named, cube-size scalar OR vec, an anchor/frame corner via
+# _v3 coercion) must all pass clean.
+POS["prim arg sorts accept the right kinds"] = """
+sized = shape {
+  part a = box (0,0,0) (0.6,0.4,1.2)
+  part b = box min:(-0.5,-0.5,0) max:(0.5,0.5,1) |> move (2,0,0)
+  part c = cube (0.6,0.4,1.2)
+  part d = cube 0.5 |> move (4,0,0)
+  part e = cyl radius:0.3 height:1 |> move (6,0,0)
+  part corner = box (a @ center) (1,1,1) |> move (8,0,0)
+}
+"""
+
 POS["weld_variadic"] = """
 welds = shape {
   -- weld folds a Group/list OR loose operands (uniform solids)
@@ -1301,14 +1315,6 @@ washer = shape {
   part w = disc 0.5 |> revolve tau
 }
 """)
-# `box` takes two CORNER points; SCALAR positional args are the `box w d h` mistake
-# (broadcast to a degenerate box). 3-scalar is already E-ARG; this catches the 2-scalar
-# form arity can't see. Steer to `cube (w,d,h)`.
-LINT["box given scalar corners (W-BOX-CORNERS)"] = ("W-BOX-CORNERS", """
-mistaken = shape {
-  part b = box 0.5 0.4
-}
-""")
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -1782,20 +1788,6 @@ cup = shape {
   part c = polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
 }
 """)
-# correct box usage — two CORNER points (positional or named) — must NOT warn.
-NO_LINT["box with corner points is not flagged W-BOX-CORNERS"] = ("W-BOX-CORNERS", """
-crate = shape {
-  part a = box (0,0,0) (0.6,0.4,1.2)
-  part b = box min:(-0.5,-0.5,0) max:(0.5,0.5,1) |> move (2,0,0)
-}
-""")
-# `cube (x,y,z)` is the SIZED-box idiom (not `box`) — must NOT warn.
-NO_LINT["cube (x,y,z) sized box is not flagged W-BOX-CORNERS"] = ("W-BOX-CORNERS", """
-sized = shape {
-  part a = cube (0.6,0.4,1.2)
-  part b = cube 0.5
-}
-""")
 
 NEG["E-REL-OVERRIDE replacing a live joint with dependents is invalid"] = ("E-REL-OVERRIDE", """
 mount = shape {
@@ -1807,6 +1799,19 @@ mount = shape {
   joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0
   joint bend = hinge of hand on swing to:wrist -> b: angle in -1..1 = 0
   attach arm to:seat
+}
+""")
+# a SCALAR where a box corner (a point) is expected — the `box w d h` mistake, which
+# would broadcast to a degenerate box. Now a hard E-SORT (was silently coerced).
+NEG["E-SORT scalar where a box corner point is expected"] = ("E-SORT", """
+mistaken = shape {
+  part b = box 0.5 0.4
+}
+""")
+# a VECTOR where a scalar radius is expected — the general prim-arg sort gap, now closed.
+NEG["E-SORT vector where a sphere radius is expected"] = ("E-SORT", """
+oops = shape {
+  part b = sphere (1,2,3)
 }
 """)
 NEG["E-REL-CYCLE attach ancestry cycle is invalid"] = ("E-REL-CYCLE", """

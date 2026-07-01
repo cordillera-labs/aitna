@@ -70,6 +70,22 @@ _PRIM_SIG = {"cube": "cube size | cube (x,y,z)", "box": "box min max",
              "cyl": "cyl radius height",
              "cone": "cone r_base height [r_top]",
              "prism": "prism sides radius height", "sphere": "sphere radius"}
+# Expected SORT class per primitive arg slot, so a scalar in a corner slot (`box 0.5 0.4`
+# — the `box w d h` mistake) or a vector in a radius slot (`sphere (1,2,3)`) is a real
+# E-SORT, not a value the evaluator silently coerces (_v3 broadcasts a scalar to (s,s,s),
+# so a bad sort otherwise builds degenerate/ignored geometry). "num" = a number (NUMERIC);
+# "vec" = a point/vector (a frame/anchor counts — _v3 takes its origin); "num|vec" = either
+# (cube's size is `cube s` OR `cube (x,y,z)`). Anything not listed here (disc/quad/…) is
+# unchecked. _POINT_LIKE mirrors _v3's point-coercible sorts.
+_POINT_LIKE = {VEC, POINT, FRAME, FRAMESET}
+_PRIM_ARG_SORT = {
+    "sphere": {"radius": "num"},
+    "cube":   {"size": "num|vec"},
+    "box":    {"min": "vec", "max": "vec"},
+    "cyl":    {"radius": "num", "height": "num"},
+    "cone":   {"r_base": "num", "height": "num", "r_top": "num"},
+    "prism":  {"sides": "num", "radius": "num", "height": "num"},
+}
 
 # Conventional argument-label words (primitive/combinator/anchor params). Naming a
 # binding exactly one of these reads as the label even where it's legal — ambiguous
@@ -1504,20 +1520,38 @@ class Checker:
                      "cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) "
                      "points in the XZ plane instead.", e)
 
-    def _lint_box_corners(self, e: A.Call):
-        """W-BOX-CORNERS — `box` takes two CORNER POINTS (`box (x0,y0,z0) (x1,y1,z1)`).
-        A SCALAR positional arg is the common `box w d h` misconception: it broadcasts
-        via _v3 to `(s,s,s)`, so `box 0.5 0.5` is a zero-volume min==max box and
-        `box 0.4 0.6` a tiny cube — never the W×D×H the author meant. Steer to
-        `cube (w,d,h)` (a sized box). The 3-scalar form `box w d h` is already an arity
-        E-ARG; this adds the cube hint and, crucially, catches the 2-scalar form arity
-        can't see. Fires once (on the first scalar corner)."""
-        for p in e.pos:
-            if self.infer(p).sort not in (VEC, POINT, "Any", EMPTY):
-                self.err("W-BOX-CORNERS",
-                         "`box` takes two CORNER points, e.g. `box (0,0,0) (w,d,h)` — a "
-                         "scalar arg here is the `box w d h` mistake (it broadcasts to a "
-                         "degenerate box). For a W×D×H box use `cube (w,d,h)`.", p)
+    def _check_prim_arg_sorts(self, e: A.Call, h: str):
+        """E-SORT — a primitive arg must carry the SORT its slot expects: a number for a
+        radius/height/size, a point for a box corner. The evaluator coerces permissively
+        (_v3 broadcasts a scalar to (s,s,s)), so without this `box 0.5 0.4` silently
+        builds a degenerate box (the `box w d h` mistake) and `sphere (1,2,3)` a vector
+        radius. Checks positional (by slot) and named args; fires once on the first bad
+        sort. Unresolved (Any/Empty) args pass — a later pass reports those."""
+        spec = _PRIM_ARG_SORT.get(h)
+        if spec is None:
+            return
+        params = [p.rstrip("?") for p in _PRIM_PARAMS[h]]
+        pairs = [(params[i], e.pos[i]) for i in range(min(len(e.pos), len(params)))]
+        pairs += [(n, v) for n, v in e.named.items() if n in spec]
+        for name, node in pairs:
+            cat = spec.get(name)
+            if cat is None:
+                continue
+            st = self.infer(node).sort
+            if st in ("Any", EMPTY):
+                continue
+            num_ok, vec_ok = st in NUMERIC, st in _POINT_LIKE
+            if cat == "num" and not num_ok:
+                self.err("E-SORT", f"'{h}' {name} must be a number, got {st}.", node)
+                return
+            if cat == "vec" and not vec_ok:
+                hint = " — for a W×D×H box use `cube (w,d,h)`" if h == "box" else ""
+                self.err("E-SORT", f"'{h}' {name} must be a corner point (x,y,z), got "
+                         f"{st}{hint}.", node)
+                return
+            if cat == "num|vec" and not (num_ok or vec_ok):
+                self.err("E-SORT", f"'{h}' {name} must be a number or an (x,y,z) size, "
+                         f"got {st}.", node)
                 return
 
     def _revolve_flat_base(self, node, depth: int = 0):
@@ -2974,14 +3008,14 @@ class Checker:
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):
             self._check_prim_args(e, h)
-            if h == "box":
-                self._lint_box_corners(e)
+            self._check_prim_arg_sorts(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)
         if h in ("sphere", "superfrustum"):
             if h == "sphere":
                 self._check_prim_args(e, h)
+                self._check_prim_arg_sorts(e, h)
                 self._infer_named(e)
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD)
