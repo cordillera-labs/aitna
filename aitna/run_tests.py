@@ -391,7 +391,7 @@ POS["mount_tubular_on_swept_torus"] = """
 donut = shape {
   -- the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
   part studs = grid rows:3 cols:12 spread:(0.2,0.1)
-    on (tubular on (sweep (circle 0.2) along (circle 0.6))) of { cube 0.03 }
+    on (tubular on (sweep (disc 0.2) along (circle 0.6))) of { cube 0.03 }
 }
 """
 
@@ -669,7 +669,7 @@ asset = shape {
 NEG["E-CAP metric gap on a tubular tube wall"] = ("E-CAP", """
 asset = shape {
   part p = grid rows:3 cols:8 gap:(0.1,0.1)
-    on (tubular on (sweep (circle 0.2) along (circle 0.6))) of { sphere 0.03 }
+    on (tubular on (sweep (disc 0.2) along (circle 0.6))) of { sphere 0.03 }
 }
 """)
 
@@ -1182,10 +1182,10 @@ thing = shape {
 }
 """)
 
-NEG["E-SORT thicken a closed-profile sweep (it is a Solid)"] = ("E-SORT", """
+NEG["E-SORT thicken a filled-profile sweep (it is a Solid)"] = ("E-SORT", """
 thing = shape {
   let rail: Path = catmull [(0,0,0), (1,0,0), (2,0,0)]
-  part tube = sweep (circle 0.05) along rail |> thicken 0.02
+  part tube = sweep (disc 0.05) along rail |> thicken 0.02
 }
 """)
 

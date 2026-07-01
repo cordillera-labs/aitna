@@ -736,27 +736,36 @@ def test_sweep_open_profile_ribbon():
             "along (polyline [(0,0,0),(0,0,1.0)]) }"), {})[0][0]
         rb, rf, rspan = boundary_edges(rib)
         Rnd.clear_scene()
-        tube = Rnd.build(_parse(
+        # a CLOSED-outline Path profile (circle) sweeps to a tube SHELL — open (no caps),
+        # by SORT not closedness.
+        shell = Rnd.build(_parse(
             "t = shape { part t = sweep (circle 0.1) along (polyline [(0,0,0),(0,0,0.5)]) }"
         ), {})[0][0]
-        tb, tf, _ = boundary_edges(tube)
+        sb, sf, _ = boundary_edges(shell)
+        Rnd.clear_scene()
+        # the FILLED sibling (disc) sweeps to a watertight Solid tube (capped).
+        solid = Rnd.build(_parse(
+            "t = shape { part t = sweep (disc 0.1) along (polyline [(0,0,0),(0,0,0.5)]) }"
+        ), {})[0][0]
+        db, df, _ = boundary_edges(solid)
         # ribbon: an open strip (every edge a boundary on a single quad row), the
         # profile's 0.5×0.5→ section preserved (NOT the 0.05 square fallback).
         ribbon_ok = rb > 0 and rf > 0 and max(rspan) > 0.4
-        tube_ok = tb == 0 and tf > 8                       # closed path → watertight tube
-        if ribbon_ok and tube_ok:
-            PASS.append("sweep Path profile: open→ribbon (open strip, profile kept); closed→tube")
+        shell_ok = sb > 0 and sf > 8                       # closed OUTLINE → open shell
+        solid_ok = db == 0 and df > 8                      # filled disc → watertight solid
+        if ribbon_ok and shell_ok and solid_ok:
+            PASS.append("sweep by SORT: open path→ribbon; circle→tube shell (open); disc→solid tube")
         else:
             FAIL.append(f"sweep Path profile: ribbon(bedges={rb} f={rf} span={tuple(round(s,2) for s in rspan)}) "
-                        f"tube(bedges={tb} f={tf})")
+                        f"shell(bedges={sb} f={sf}) solid(bedges={db} f={df})")
     except Exception as exc:
         FAIL.append(f"sweep open profile ribbon: raised {type(exc).__name__}: {exc}")
 
 
 def test_extrude_linear_sweep():
-    # extrude is a LINEAR sweep, so it obeys the same profile rule: a CLOSED outline
-    # (circle) extrudes to a SOLID — identical to its filled disc sibling — while an
-    # OPEN path (polyline) extrudes to a ruled WALL Surface (open, no caps).
+    # extrude is a LINEAR sweep and raises dimension by SORT, not closedness: a Path
+    # (outline) → a Surface WALL — a closed outline (circle) is a tube SHELL (open, no
+    # caps); a Surface (disc) → a Solid. Want a solid cylinder? extrude the filled disc.
     import bmesh
     from aitna.parser import parse as _parse
 
@@ -768,12 +777,14 @@ def test_extrude_linear_sweep():
         bm.free()
         return len(o.data.vertices), len(o.data.polygons), open_e
     try:
-        c = topo("t = shape { part p = circle 0.4 |> extrude 1.0 }")
-        d = topo("t = shape { part p = disc 0.4 |> extrude 1.0 }")
-        if not (c == d and c[2] == 0):
-            FAIL.append(f"extrude closed outline ≠ disc solid: circle={c} disc={d}")
+        cv, cf, co = topo("t = shape { part p = circle 0.4 |> extrude 1.0 }")
+        dv, df, do = topo("t = shape { part p = disc 0.4 |> extrude 1.0 }")
+        # circle → an OPEN tube shell (boundary edges at both rims, no caps);
+        # disc → a watertight SOLID (no boundary edges).
+        if co > 0 and do == 0 and cf > 0:
+            PASS.append("extrude: circle→tube shell (open), disc→solid — sort, not closedness")
         else:
-            PASS.append("extrude: closed outline (circle) → solid, identical to disc")
+            FAIL.append(f"extrude circle-shell vs disc-solid: circle={cv,cf,co} disc={dv,df,do}")
         wv, wf, wo = topo("t = shape { part p = polyline "
                           "[(0,0,0),(0.5,0,0),(0.5,0.5,0)] |> extrude 0.6 }")
         # 3 points → 2 quad rows of wall, every edge on a single face (open shell)
@@ -1185,7 +1196,7 @@ def test_precise_face_finish():
     #     not a whole-part fallback).
     try:
         b = build("""t = shape {
-          part pipe = sweep (circle 0.2) along (polyline [(0,0,0),(0,0,0.5),(0,0,1.0)])
+          part pipe = sweep (disc 0.2) along (polyline [(0,0,0),(0,0,0.5),(0,0,1.0)])
           let brass: Material = material base_color:(0.8,0.6,0.2) metallic:1.0
           finish (tubular on pipe) with:brass
         }""")
@@ -1443,7 +1454,7 @@ def main():
     # 3.0) is ≈ the tube radius 0.5 (± the stud's own half-size).
     check_mount("mount: studs seat on a swept-tube (torus) wall", """t = shape {
       part studs = grid rows:3 cols:16 spread:(0.3,0.15)
-        on (tubular on (sweep (circle 0.5) along (circle 3.0))) of { cube 0.06 }
+        on (tubular on (sweep (disc 0.5) along (circle 3.0))) of { cube 0.06 }
     }""", lambda vs: (
         len(vs) > 100 and all(
             abs(_m.sqrt((_m.hypot(p[0], p[1]) - 3.0) ** 2 + p[2] ** 2) - 0.5) < 0.13

@@ -1975,7 +1975,7 @@ def test_layout_overflow_lint():
     # `tubular on <swept tube>` charts the wall as a DOUBLY periodic surface — a
     # column wrapping the tube (v) AND a row wrapping the rail (u) both re-enter.
     tube = """t = shape {
-      let wall: Surface = tubular on (sweep (circle 0.2) along (circle 0.6))
+      let wall: Surface = tubular on (sweep (disc 0.2) along (circle 0.6))
       part studs = grid rows:6 cols:6 spread:(0.5,0.5) on wall of { cube 0.02 }
     }"""
     ok("layout: a grid wrapping both axes of a swept-tube torus is silent",
@@ -1987,7 +1987,7 @@ def test_tubular_chart():
     # the rail (periodic if closed → torus), v AROUND the closed section (periodic).
     import aitna.bpy.chart as _C
     src = """t = shape {
-      let wall: Surface = tubular on (sweep (circle 0.2) along (circle 0.6))
+      let wall: Surface = tubular on (sweep (disc 0.2) along (circle 0.6))
     }"""
     sd = _shape(src)
     env = E.Env(sd, {})
@@ -2034,7 +2034,7 @@ def test_selector_single_source():
         "cylindrical": ("part b = cyl 0.5 1", "cylindrical on b axis:(0,0,1)"),
         "conical":     ("part b = cone 0.5 0.2 1", "conical on b axis:(0,0,1)"),
         "spherical":   ("part b = sphere 0.5", "spherical on b axis:(0,0,1)"),
-        "tubular":     ("part b = sweep (circle 0.2) along (circle 0.6)", "tubular on b"),
+        "tubular":     ("part b = sweep (disc 0.2) along (circle 0.6)", "tubular on b"),
     }
     ok("selectors: the test covers every registry entry",
        set(hosts) == set(V.SURFACE_SELECTORS), str(set(V.SURFACE_SELECTORS)))
@@ -2049,6 +2049,37 @@ def test_selector_single_source():
         kind = tgt[2].get("kind") if tgt[0] == "region" else None
         ok(f"selector `{name}`: finish resolves to a real region, not whole-part",
            tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
+
+
+def test_dimension_by_sort():
+    # extrude/sweep/revolve/loft raise dimension by SORT, not closedness: a Path outline
+    # → Surface (wall/shell), a filled Surface → Solid. circle/rect are genuine Path IR
+    # nodes now (not a secret filled Prim), so the distinction is geometrically real.
+    from ..checker import Checker
+
+    def ir(expr):
+        sd = _shape(f"t = shape {{ let x = {expr} }}")
+        return type(E.Env(sd, {}).eval(
+            next(s.expr for s in sd.body if isinstance(s, A.LetStmt)))).__name__
+    ok("circle lowers to a Path IR node (not a filled Prim)", ir("circle 0.5") == "Path")
+    ok("rect lowers to a Path IR node", ir("rect 1 1") == "Path")
+    ok("disc stays a filled Prim", ir("disc 0.5") == "Prim")
+
+    def sort(expr):
+        src = f"t = shape {{ let x = {expr} }}"
+        ch = Checker(src); ch.scopes = [{}]
+        sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef))
+        return ch.infer(next(s.expr for s in sd.body if isinstance(s, A.LetStmt))).sort
+    cases = {
+        "circle 0.4 |> extrude 1": "Surface", "disc 0.4 |> extrude 1": "Solid",
+        "sweep (circle 0.1) along (polyline [(0,0,0),(0,0,1)])": "Surface",
+        "sweep (disc 0.1) along (polyline [(0,0,0),(0,0,1)])": "Solid",
+        "revolve (circle 0.3) tau": "Surface", "revolve (disc 0.3) tau": "Solid",
+        "loft (circle 0.3) (circle 0.5)": "Surface", "loft (disc 0.3) (disc 0.5)": "Solid",
+    }
+    for expr, want in cases.items():
+        got = sort(expr)
+        ok(f"sort rule: {expr[:34]} → {want}", got == want, got)
 
 
 def test_prim_traits_single_source():
@@ -2517,6 +2548,7 @@ def main():
     test_vocab_single_source()
     test_joint_kind_single_source()
     test_anim_mode_single_source()
+    test_dimension_by_sort()
     test_prim_traits_single_source()
     test_signature_single_source()
     test_compound_arg_hint()

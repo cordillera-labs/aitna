@@ -2993,13 +2993,13 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
-            # extrude is a LINEAR sweep, so it obeys sweep's profile rule: an OPEN Path
-            # extrudes to a ruled Surface WALL (a fin/cylinder-wall); a CLOSED outline
-            # (circle/rect) bounds a fillable region → a Solid, identical to its filled
-            # sibling disc/quad; a filled Surface → a Solid.
+            # extrude is a LINEAR sweep and raises dimension by SORT, not closedness:
+            # a Path (outline, 1-D) → a ruled Surface WALL — an open path is a fin, a
+            # CLOSED outline (circle/rect) is a tube SHELL; a Surface (filled region,
+            # 2-D) → a Solid. Want a solid cylinder? extrude the filled `disc`, not
+            # `circle`.
             if t.sort == PATH:
-                return T(SOLID, FIELD, FACES, EDGES) if t.has(CLOSED) \
-                    else T(SURFACE, ONESIDED, EDGES)
+                return T(SURFACE, ONESIDED, EDGES)
             if t.sort == SURFACE and not t.has(PLANAR):
                 self.err("E-CAP", "extrude needs a Planar Surface (§9.5)", e)
             elif t.sort not in (SURFACE, "Any", EMPTY):
@@ -3063,33 +3063,35 @@ class Checker:
         if h == "revolve":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
-            # profile-keyed like sweep/loft (§9.5): a Surface region or a CLOSED
-            # Path cross-section revolves to a Solid; an OPEN Path generatrix
-            # revolves to a Surface of revolution (a lathed shell — cone/vase) —
-            # not an error.
-            if t.sort == PATH and not t.has(CLOSED):
+            # dimension-raising by SORT (like extrude/sweep): a Path generatrix (any
+            # outline) revolves to a Surface of revolution — an open profile → a
+            # lathed shell (cone/vase), a closed outline → a revolved tube shell; a
+            # Surface region revolves to a Solid. Want a solid of revolution? revolve
+            # the filled region (`disc`/…), not its outline.
+            if t.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES)
             return T(SOLID, FIELD)
         if h == "loft":
             a, b = parg(0), parg(1)
-            # result is profile-keyed (§9.4). A *cappable* cross-section is a
-            # Surface region OR a closed Path loop; an *open* profile is an open
-            # Path. Two cappable → Solid (capped); two open → ruled Surface
-            # (uncapped). A MISMATCH (one open, one cappable) is ill-posed — a
-            # closed loop has no endpoints to rule onto an open arc — so E-CAP.
+            # TOPOLOGY must agree (you bridge like loops): both open chains or both
+            # closed loops. A closed loop is a Surface region OR a closed Path; an open
+            # chain is an open Path. Mixing them is ill-posed → E-CAP.
             def is_open(x):
                 return x.sort == PATH and not x.has(CLOSED)
             a_open, b_open = is_open(a), is_open(b)
             unknown = a.sort in ("Any", EMPTY) or b.sort in ("Any", EMPTY)
             if not unknown and a_open != b_open:
                 self.err("E-CAP",
-                         "loft profiles must agree: both cappable (a Surface or a "
-                         "closed Path → Solid) or both open Paths (→ ruled Surface) "
-                         "— can't loft a closed loop to an open curve (§9.4)", e)
-                return T(SOLID, FIELD)
-            if a_open and b_open:
+                         "loft profiles must agree topologically: both open Paths or "
+                         "both closed loops (a Surface or a closed Path) — can't loft a "
+                         "closed loop to an open curve (§9.4)", e)
                 return T(SURFACE, ONESIDED, EDGES)
-            return T(SOLID, FIELD)
+            # RESULT sort by SORT, not closedness: two filled Surface regions → a capped
+            # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
+            # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
+            if a.sort == SURFACE and b.sort == SURFACE:
+                return T(SOLID, FIELD)
+            return T(SURFACE, ONESIDED, EDGES)
         if h == "sweep":
             prof = e.named.get("profile")
             if prof is None and e.pos:
@@ -3110,17 +3112,18 @@ class Checker:
                              f"{self._sibling_hint(rail, 'Path')}.", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
-            # result sort is profile-keyed, the same Closed distinction as
-            # extrude/loft/fill: a CLOSED cross-section (a Surface, or a closed
-            # Path) sweeps to a Solid tube; an OPEN Path profile sweeps to a
-            # ruled Surface strip (a ribbon) — thicken/shell it for thickness (§9.4).
+            # result sort is profile-keyed by SORT, not closedness (sweep raises
+            # dimension by one): a Path PROFILE (1-D outline) sweeps to a ruled
+            # Surface — an OPEN path → a ribbon/wall, a CLOSED outline (circle) → a
+            # tube SHELL; a Surface PROFILE (a filled region, e.g. `disc`) → a Solid
+            # tube. Want a solid rod? sweep the filled `disc`, not `circle`.
             # ORIENTABILITY GUARD: the OneSided tag below is safe ONLY because
             # sweep has no twist/framing control. A *closed* rail whose frame
             # twists by an odd multiple of π yields a non-orientable Möbius strip
             # (no coherent normal). If a twist/frame arg is ever added, this
             # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
             # — an open-profile sweep along an open rail is always orientable.
-            if pt.sort == PATH and not pt.has(CLOSED):
+            if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
             return T(SOLID, FIELD, SPINE)
         if h == "fill":

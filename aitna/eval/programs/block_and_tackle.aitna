@@ -121,9 +121,10 @@ block_and_tackle = shape {
   part lower_axle = cyl radius:0.018 height:(lb_depth + 0.02) |> roty (pi / 2)
       |> move (0.0, 0.0, lb_z)
 
-  -- Hook: swept circle along a partial arc (the hook curve)
+  -- Hook: sweep a filled disc along a partial arc → a SOLID hook. (Sweeping a
+  -- `circle` outline would give a hollow shell; the filled `disc` gives the solid.)
   let hook_arc: Path = arc (0.0, 0.0, 0.0) radius:0.09 a0:0.0 a1:(tau * 0.65)
-  let hook_section: Path = circle 0.017
+  let hook_section: Surface = disc 0.017
   let hook_curve: Solid = sweep hook_section along hook_arc
   -- Shank: short cylinder connecting hook curve to lower block
   let hook_shank: Solid = cyl radius:0.019 height:0.14

@@ -254,13 +254,16 @@ def _profile_section(prof_geo):
         pa, pb = mat.xform_point(a), mat.xform_point(b)
         return [(pa[0], pa[1]), (pb[0], pb[1])], [([0, 1], False)], []
     if base is not None and type(base).__name__ == "Path":
+        # a Path PROFILE (an outline) → a Surface, NEVER a solid: no end caps. An open
+        # path gives a ribbon/wall; a closed outline (circle/rect) gives a tube SHELL.
+        # (The filled sibling `disc`/`quad` is a Surface region → capped Solid below.)
         pts = [mat.xform_point(p) for p in base.pts]
         closed = len(pts) > 2 and (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6
         if closed:
             pts = pts[:-1]                    # drop the repeated closing point
         verts2d = [(p[0], p[1]) for p in pts]
         idx = list(range(len(verts2d)))
-        return verts2d, [(idx, closed)], ([tuple(idx)] if closed else [])
+        return verts2d, [(idx, closed)], []
 
     prof = realize(prof_geo, G.Mat4()) if prof_geo is not None else None
     if prof is not None and prof.data.polygons:
@@ -646,9 +649,17 @@ def _profile_loops_3d(geo):
     return []
 
 
+def _is_fill(geo):
+    """A profile is a FILL (a Surface region → caps to a Solid) unless it is a Path
+    outline (→ an uncapped shell). `circle`/`rect` are Paths; `disc`/`quad` are fills."""
+    base, _ = _unwrap_xf(geo) if geo is not None else (None, None)
+    return type(base).__name__ != "Path"
+
+
 def _bm_loft(a_geo, b_geo):
-    """Skin between two profiles: bridge their boundary loops + cap each end. Closed
-    profiles → a Solid; mismatched vert counts are bridged best-effort."""
+    """Skin between two profiles. By SORT: two FILLED regions (disc/quad) → a capped
+    Solid; any Path outline (circle/…) → an uncapped Surface band/shell (mirrors the
+    sweep/extrude rule). Mismatched vert counts are bridged best-effort."""
     la, lb = _profile_loops_3d(a_geo), _profile_loops_3d(b_geo)
     if not la or not lb:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
@@ -657,10 +668,15 @@ def _bm_loft(a_geo, b_geo):
     vb = [bm.verts.new(p) for p in lb[0]]
     if len(va) < 3 or len(vb) < 3:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.05))
-    bm.faces.new(va)
-    bm.faces.new(list(reversed(vb)))
-    edges = [e for e in bm.edges if e.is_boundary]
-    bmesh.ops.bridge_loops(bm, edges=edges)
+    if _is_fill(a_geo) and _is_fill(b_geo):          # both filled → capped Solid
+        bm.faces.new(va)
+        bm.faces.new(list(reversed(vb)))
+        edges = [e for e in bm.edges if e.is_boundary]
+        bmesh.ops.bridge_loops(bm, edges=edges)
+    else:                                            # an outline → uncapped shell/band
+        ea = [bm.edges.new((va[i], va[(i + 1) % len(va)])) for i in range(len(va))]
+        eb = [bm.edges.new((vb[i], vb[(i + 1) % len(vb)])) for i in range(len(vb))]
+        bmesh.ops.bridge_loops(bm, edges=ea + eb)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm

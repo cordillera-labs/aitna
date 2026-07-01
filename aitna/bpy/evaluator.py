@@ -581,15 +581,20 @@ class Env:
         return G.Prim("polygon", {"pts": ring})
 
     def _call_circle(self, n: A.Call):
-        return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
+        # `circle r` — a closed OUTLINE (a Path), NOT a filled disc. The Path/Surface
+        # distinction is geometrically load-bearing: extrude/sweep of a Path give a
+        # Surface (wall/shell), of a Surface (disc) a Solid. So circle is a genuine
+        # closed Path (a ring of points, first≈last); `disc` is the filled sibling.
+        r = float(self.eval(n.pos[0]))
+        seg = 48
+        return G.Path([(r * math.cos(TAU * i / seg), r * math.sin(TAU * i / seg), 0.0)
+                       for i in range(seg + 1)])
 
     def _call_rect(self, n: A.Call):
-        # `rect w h` — a closed rectangular outline (checker: closed planar Path).
-        # Evaluated like `circle` (a filled Prim) for downstream uniformity; its rim
-        # serves as a closed Path when used as a sweep rail (see _geo_path_pts).
-        w = float(self._parg(n, 0, "w"))
-        h = float(self._parg(n, 1, "h"))
-        return G.Prim("quad", {"w": w, "h": h})
+        # `rect w h` — a closed rectangular OUTLINE (a Path); `quad` is the filled sibling.
+        w = float(self._parg(n, 0, "w")) / 2.0
+        h = float(self._parg(n, 1, "h")) / 2.0
+        return G.Path([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)])
 
     def _call_plane(self, n: A.Call):
         s = float(self.eval(n.pos[0])) if n.pos else 1.0

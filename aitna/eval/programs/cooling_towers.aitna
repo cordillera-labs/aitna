@@ -93,13 +93,13 @@ single_tower = shape {
   -- revolution as a stack of lofted circles sampled from `wall_radius` (a true
   -- curved waist, not a single straight frustum), then `shell` it to a wall.
   -- Sampled at the profile breakpoints so the silhouette matches the catmull.
-  let ring_base: Path  = circle (wall_radius(0.0))
-  let ring_low:  Path  = circle (wall_radius(0.12)) |> move (0.0, 0.0, (tower_height * 0.12))
-  let ring_q1:   Path  = circle (wall_radius(0.30)) |> move (0.0, 0.0, (tower_height * 0.30))
-  let ring_waist:Path  = circle (wall_radius(0.48)) |> move (0.0, 0.0, (tower_height * 0.48))
-  let ring_q3:   Path  = circle (wall_radius(0.68)) |> move (0.0, 0.0, (tower_height * 0.68))
-  let ring_high: Path  = circle (wall_radius(0.88)) |> move (0.0, 0.0, (tower_height * 0.88))
-  let ring_top:  Path  = circle (wall_radius(1.0))  |> move (0.0, 0.0, tower_height)
+  let ring_base: Surface = disc (wall_radius(0.0))
+  let ring_low: Surface = disc (wall_radius(0.12)) |> move (0.0, 0.0, (tower_height * 0.12))
+  let ring_q1: Surface = disc (wall_radius(0.30)) |> move (0.0, 0.0, (tower_height * 0.30))
+  let ring_waist: Surface = disc (wall_radius(0.48)) |> move (0.0, 0.0, (tower_height * 0.48))
+  let ring_q3: Surface = disc (wall_radius(0.68)) |> move (0.0, 0.0, (tower_height * 0.68))
+  let ring_high: Surface = disc (wall_radius(0.88)) |> move (0.0, 0.0, (tower_height * 0.88))
+  let ring_top: Surface = disc (wall_radius(1.0))  |> move (0.0, 0.0, tower_height)
   let shell_solid: Solid = loft ring_base ring_low
                            ∪ loft ring_low ring_q1
                            ∪ loft ring_q1 ring_waist

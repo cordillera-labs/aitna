@@ -117,15 +117,18 @@ argument is an error.
 ### Build ↑ (raise dim) / extract ↓ (lower dim)
 
 ```
-extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (along +Z): Surface|Closed Path (circle/rect)→Solid; open Path→Surface wall (fin/tube-shell)
+-- DIMENSION-RAISING SWEEPS (extrude/sweep/revolve/loft) all key on SORT, NOT closedness:
+--   a Path PROFILE (an outline: circle/rect/polyline) → a Surface (wall/shell)
+--   a Surface PROFILE (a filled region: disc/quad/…) → a Solid
+-- Want a SOLID cylinder/rod/torus? sweep the FILLED disc; `circle` gives the hollow shell.
+extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
 thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
-revolve   profile |> revolve tau              Surface|Closed Path→Solid; open Path→Surface (shell)
-loft      loft profA profB                     two profiles (head form, positional): both CAPPABLE (a closed
-            Path circle/rect OR a planar Surface disc/ngon) → capped Solid; both open Paths → ruled Surface; mismatch→E-CAP.
-            Move the second to span a height: `loft (circle 0.4) (circle 0.2 |> move (0,0,1))`. NB `circle`/`rect` are
-            PATHS, `disc`/`ngon` are SURFACES — annotate the let to match (`let ring: Path = circle r`, not `: Surface`).
-sweep     sweep (circle 0.05) along railPath   ANY planar profile (disc/quad/ngon/polygon/annulus/sector/CSG)
-            lofted along the rail → Solid; an annulus sweeps a HOLLOW pipe (the hole rides through). An OPEN profile
+revolve   disc … |> revolve tau               disc(Surface)→Solid of revolution; open/closed Path→lathed Surface (shell/vase)
+loft      loft profA profB                     two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
+            outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
+            `loft (disc 0.4) (disc 0.2 |> move (0,0,1))` = solid frustum; `loft (circle…) (circle…)` = a shell band.
+sweep     sweep (disc 0.05) along railPath     disc/quad/…(Surface)→Solid tube (annulus → HOLLOW pipe); circle(Path)→tube
+            SHELL; open Path profile (segment/polyline)→ruled ribbon. Rail is always a Path. An OPEN profile
             → an open ruled SURFACE (ribbon): a `segment a b` or an open `polyline`/`catmull` swept along a bent rail
             (e.g. `sweep (segment (-0.5,0,0) (0.5,0,0)) along (catmull […])`) → a curved fin/shroud you can then `offset`.
 fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
@@ -172,7 +175,7 @@ planar on s normal:(0,0,1)        a flat face, by outward normal (between two fa
                                   (1,1,0) on a box → build-time ambiguity error, not nearest)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
-tubular on (sweep sect along rail) the wall of a swept tube (closed section) → mount around a pipe/torus
+tubular on (sweep (disc r) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
@@ -258,7 +261,7 @@ flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding e
 planar on solid  (cube/box/cyl-cap faces)    metric gap
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
-tubular on <swept tube>  (closed section)    spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
+tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
@@ -273,11 +276,13 @@ field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 
 To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must be a
 **Surface**: sweep an OPEN profile (`segment`/open `polyline`) → a ribbon you mount on
-(`u`=rail arc-len). A CLOSED-section sweep (`sweep (circle r) along rail`) is a **Solid
-tube** — `on` it directly is `E-SORT`; to wrap its WALL (studs around a pipe or torus) use
-`tubular on <that sweep>`, which charts the tube skin (u along the rail — periodic if the
-rail closes → a torus — v around the section). Or mount on a flat FACE with `planar on
-<swept> normal:(0,0,1)`.
+(`u`=rail arc-len). A `circle`-outline sweep (`sweep (circle r) along rail`) is a tube
+**SHELL** (a Surface) — mount on it directly (it *is* the wall). A `disc`-region sweep
+(`sweep (disc r) along rail`) is a **Solid tube** — `on` it directly is `E-SORT`; to wrap
+just its WALL (studs around a solid pipe/torus, excluding the end caps) use `tubular on
+<that solid sweep>`, which charts the tube skin (u along the rail — periodic if the rail
+closes → a torus — v around the section). Or mount on a flat FACE with `planar on <swept>
+normal:(0,0,1)`.
 
 Booleans over groups (a Group is a functor → map, never silently fold):
 ```
