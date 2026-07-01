@@ -1640,13 +1640,17 @@ def test_fill_and_faces():
         # PRINCIPLED selector: normal:(0,0,1) picks the +Z face on any solid.
         sel_ok = (n0("t = shape { part p = (faces (cube 1) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0)
                   and n0("t = shape { part p = (faces (cyl 0.4 0.8) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0))
-        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok:
-            PASS.append("fill/faces: fill fills a loop; faces canonical order + normal: selector")
+        # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
+        sk = build("t = shape { part p = skin [circle 0.4, circle 0.2 |> move (0,0,0.5), "
+                   "circle 0.4 |> move (0,0,1)] }")
+        skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
+        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
+            PASS.append("fill/faces/skin: fill loop; faces canonical+normal: selector; skin bridges profiles")
         else:
-            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} "
-                        f"all={all_ok} canon={canon_ok} sel={sel_ok}")
+            FAIL.append(f"fill/faces/skin: fill={fill_ok} slab={slab_ok} face={face_ok} "
+                        f"all={all_ok} canon={canon_ok} sel={sel_ok} skin={skin_ok}")
     except Exception as exc:
-        FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
 
 
 def test_material_name_slot():

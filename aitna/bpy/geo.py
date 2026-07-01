@@ -216,6 +216,11 @@ class Fill:                          # fill a closed profile's boundary → a pl
 
 
 @dataclass
+class Skin:                          # a surface skinned THROUGH N profiles (uncapped) —
+    profiles: list = field(default_factory=list)   # loft chained over consecutive loops
+
+
+@dataclass
 class Faces:                         # a solid's faces as Surfaces, in a CANONICAL order
     child: "GeoNode" = None          # (by normal then centroid — stable across realizer
     index: object = None             # emission order); index None → all, int → subscript

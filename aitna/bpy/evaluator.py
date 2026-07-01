@@ -1292,6 +1292,16 @@ class Env:
     def _call_fill(self, n: A.Call):
         return G.Fill(self.eval(n.pos[0]))
 
+    def _call_skin(self, n: A.Call):
+        # `skin [p0, p1, …]` (a list) or `skin p0 p1 …` (variadic) → the profiles to
+        # skin a surface through, in order.
+        if len(n.pos) == 1:
+            v = self.eval(n.pos[0])
+            profs = list(v) if isinstance(v, (list, tuple)) else [v]
+        else:
+            profs = [self.eval(p) for p in n.pos]
+        return G.Skin(profs)
+
     def _call_faces(self, n: A.Call):
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
         # canonical order. `normal:`/`axis:` narrows to faces pointing that way (the

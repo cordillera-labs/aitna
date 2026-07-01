@@ -183,8 +183,13 @@ def _surface(r, depth):
         return f"({_planar_surface(r)}) |> offset {_f(r, -0.03, 0.06)}"
     if k < 0.74:                                  # section a solid by a plane → Surface
         return f"section ({_solid_prim(r)}) (plane normal:{_vec(r, -1, 1)})"
-    if k < 0.84:                                  # fill a closed path → the region it bounds
+    if k < 0.80:                                  # fill a closed path → the region it bounds
         return f"fill ({_closed_path(r)})"
+    if k < 0.90:                                  # skin THROUGH a stack of profiles
+        n = r.randint(2, 4)
+        rungs = ", ".join(f"circle {_f(r, 0.15, 0.5)} |> move (0,0,{round(0.4 * i, 2)})"
+                          for i in range(n))
+        return f"skin [{rungs}]"
     return _planar_surface(r)
 
 
@@ -196,6 +201,8 @@ def _stamp(r):
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
         f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
+        # place a body at each frame of a bare layout combinator (a FrameSet)
+        f"place (ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.0)}) of {{ {body} }}",
     ])
 
 
@@ -274,6 +281,14 @@ def generate_structured(seed: int):
     if r.random() < 0.3:                              # chain fold
         parts.append(f"  part ch{u} = chain count:{r.randint(3, 5)} of "
                      f"{{ {_solid_prim(r)} }} |> move {_vec(r, 0.5, 1.1)}")
+
+    if r.random() < 0.3:                              # connect two rings with a strut truss
+        nr = r.randint(4, 8); rr = _f(r, 0.4, 0.9)
+        lets.append(f"  let ra{u}: FrameSet = ring count:{nr} radius:{rr}")
+        lets.append(f"  let rb{u}: FrameSet = ring count:{nr} radius:{rr} "
+                    f"|> move (0,0,{_f(r, 0.5, 1.2)})")
+        parts.append(f"  part truss{u} = connect ra{u} rb{u} with strut "
+                     f"box (-0.03,-0.03,0) (0.03,0.03,1)")
 
     if r.random() < 0.35:                             # a layout MOUNTED on a surface (`on`)
         # small count + tight gap on a roomy quad so the chart stays inside [0,1]²
@@ -389,17 +404,17 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # appearance / rig / animation / mounting surface (structured generator)
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
-    # geometry ops promoted after their realizers landed
-    "fill", "faces",
+    # geometry / layout ops promoted after they were confirmed to build
+    "fill", "faces", "skin", "place", "connect",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   panelize / greeble / inset (`unsupported transform`). None appear in a buildable
-#   corpus asset. Re-add each once its realizer lands (that promotion is the signal the
-#   gap closed) — as `fill` and `faces(…)[k]` were, once their realizers landed.
-# Still NOT generated (no realizer hole known, just unscaffolded): connect, place, map,
-# edges, skin, `surf @` keystone. `cinematic` is intentionally absent — the keyword is
+#   panelize / greeble / inset (`unsupported transform`) and `edges(…)[k]` (`unsupported
+#   head 'edges'`). None appear in a buildable corpus asset. Re-add each once its realizer
+#   lands — as `fill`, `faces`, and `skin` were once theirs landed.
+# Still NOT generated (no realizer hole known, just unscaffolded): map (needs `count:`
+# form), `surf @` keystone. `cinematic` is intentionally absent — the keyword is
 # unimplemented (E-NAME). The SOUNDNESS audit covers arg-typing regardless of coverage.
 
 

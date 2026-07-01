@@ -682,6 +682,30 @@ def _bm_loft(a_geo, b_geo):
     return bm
 
 
+def _bm_skin(profiles):
+    """A surface skinned THROUGH N profiles: bridge each consecutive pair of boundary
+    loops (bmesh handles differing vertex counts). Uncapped — the checker types `skin`
+    as a Surface (add a `fill`/cap for a closed solid). Needs ≥2 usable profiles."""
+    loops = []
+    for p in profiles:
+        L = _profile_loops_3d(p)
+        if L and len(L[0]) >= 3:
+            loops.append(L[0])
+    if len(loops) < 2:
+        return None
+    bm = bmesh.new()
+    ring_edges = []
+    for pts in loops:
+        vs = [bm.verts.new(pt) for pt in pts]
+        ring_edges.append([bm.edges.new((vs[i], vs[(i + 1) % len(vs)]))
+                           for i in range(len(vs))])
+    for i in range(len(ring_edges) - 1):
+        bmesh.ops.bridge_loops(bm, edges=ring_edges[i] + ring_edges[i + 1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return bm
+
+
 def _face_centroid(f):
     c = Vector((0.0, 0.0, 0.0))
     for v in f.verts:
@@ -1051,6 +1075,13 @@ def realize(g, mat: G.Mat4 = None):
         # usable faces in that shared world space. No second bake: realize already
         # applied mat to each solid, and the wall is built from their world coords.
         return _bridge(realize(g.a, mat), realize(g.b, mat))
+
+    if t == "Skin":
+        bm = _bm_skin(g.profiles)
+        if bm is None:
+            return None
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "skin")
 
     if t == "Fill":
         # fill a closed profile's boundary loop → a planar Surface (the region it
