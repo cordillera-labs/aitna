@@ -20,6 +20,21 @@ from . import geo as G
 
 TAU = 2 * math.pi
 
+# --- per-axis parameter-domain topology (opsem §3.8) --------------------------
+# Each chart axis is one of: a bounded interval, a periodic circle (u wraps a
+# cylinder/full revolve/closed rail; v wraps a closed meridian → a torus), or an
+# interval degenerate at both ends (a sphere's poles). Classification maps 1:1 to
+# the single-chart surfaces (disk / cylinder / torus / sphere); it is what the
+# overflow lint reads to decide "off the face" vs "re-enters at the seam".
+DOMAIN_BOUNDED = "bounded"
+DOMAIN_PERIODIC = "periodic"
+DOMAIN_POLES = "poles"
+
+
+def _closed_loop(pts, eps=1e-6):
+    """A point chain whose first ≈ last point closes → that axis is periodic."""
+    return len(pts) >= 3 and math.dist(pts[0], pts[-1]) < eps
+
 
 # ---- tiny vec3 helpers (chart math is world-space float tuples) -------------
 def _add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
@@ -46,7 +61,7 @@ class Chart:
     """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
-                 periodic_u=False):
+                 domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED):
         self._sample = sample
         self.E_u = E_u
         self.E_v = E_v
@@ -56,10 +71,16 @@ class Chart:
         self.metric_reason = metric_reason
         self.simply = simply
         self._contains = contains
-        # u wraps (θ around a cylinder/cone/sphere/full revolve) → a u outside
-        # [0,1] is NOT off the surface, it merely re-enters; the overflow lint
-        # must wrap u before testing containment instead of flagging it.
-        self.periodic_u = periodic_u
+        # Per-axis parameter-domain topology. A PERIODIC axis wraps (θ around a
+        # cylinder/cone/sphere/full revolve/closed rail; or v around a closed
+        # meridian → a torus): a coord outside [0,1] there is NOT off the surface,
+        # it re-enters at the seam, so the overflow lint wraps before testing.
+        self.domain_u = domain_u
+        self.domain_v = domain_v
+
+    @property
+    def periodic_u(self):               # back-compat read for external callers
+        return self.domain_u == DOMAIN_PERIODIC
 
     def sample(self, u, v):
         return self._sample(u, v)
@@ -83,7 +104,8 @@ class Chart:
         return Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
                      reason=self.reason, metric=self.metric,
                      metric_reason=self.metric_reason, simply=self.simply,
-                     contains=self._contains, periodic_u=self.periodic_u)
+                     contains=self._contains,
+                     domain_u=self.domain_u, domain_v=self.domain_v)
 
 
 def _uncharted(reason):
@@ -200,7 +222,7 @@ def _cylindrical_on_solid(ev, host):
         t_u = (-sn, cs, 0.0)
         t_v = (0.0, 0.0, 1.0)
         return (o, n, t_u, t_v)
-    ch = Chart(smp, TAU * r, h, metric=True, simply=True, periodic_u=True)
+    ch = Chart(smp, TAU * r, h, metric=True, simply=True, domain_u=DOMAIN_PERIODIC)
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -225,7 +247,7 @@ def _conical_on_solid(ev, host):
         t_v = _norm((dr * cs, dr * sn, h))
         return (o, n, t_u, t_v)
     ch = Chart(smp, TAU * (r0 + r1) / 2, math.hypot(h, dr),
-               metric=False, periodic_u=True,
+               metric=False, domain_u=DOMAIN_PERIODIC,
                metric_reason="a cone develops to a wedge — circumference varies "
                              "with height; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
@@ -248,7 +270,8 @@ def _spherical_on_solid(ev, host):
         t_u = (-sn, cs, 0.0)
         t_v = (cp * cs, cp * sn, -sp)
         return (o, dir_, t_u, t_v)
-    ch = Chart(smp, TAU * r, math.pi * r, metric=False, periodic_u=True,
+    ch = Chart(smp, TAU * r, math.pi * r, metric=False,
+               domain_u=DOMAIN_PERIODIC, domain_v=DOMAIN_POLES,
                metric_reason="a sphere is doubly-curved — no metric chart; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
@@ -299,7 +322,11 @@ def _sweep_ribbon(ev, sweep):
         o = _add(P, _mul(chord, (v - 0.5) * W))
         n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
         return (o, n, t, chord)
-    return Chart(smp, total, W, metric=True, simply=True)
+    # a closed rail (first≈last) makes u periodic — a row wrapping the seam
+    # re-enters. (v stays bounded: charting a closed *section* as a tube v-loop
+    # is structural composition, a separate tier — see the charting ADR.)
+    du = DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED
+    return Chart(smp, total, W, metric=True, simply=True, domain_u=du)
 
 
 def _lerp_dir(a, b, f):
@@ -382,8 +409,12 @@ def _revolve_shell(ev, rev):
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
     straight = (rmax - rmin) < 1e-6      # vertical meridian ⇒ cylinder ⇒ metric
+    # u wraps a full (τ) revolution; v wraps a CLOSED meridian (circle offset from
+    # the axis) → a torus, doubly periodic.
+    du = DOMAIN_PERIODIC if abs(ang - TAU) < 1e-6 else DOMAIN_BOUNDED
+    dv = DOMAIN_PERIODIC if _closed_loop(mer) else DOMAIN_BOUNDED
     return Chart(smp, ang * (rmin + rmax) / 2, total,
-                 metric=straight, periodic_u=(abs(ang - TAU) < 1e-6),
+                 metric=straight, domain_u=du, domain_v=dv,
                  metric_reason="a curved/slanted meridian develops non-rectangularly "
                                "— use `spread`")
 
@@ -419,7 +450,9 @@ def _loft_ribbon(ev, loft):
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
     la = sum(math.dist(a[i], a[i + 1]) for i in range(len(a) - 1))
-    return Chart(smp, la, 1.0, metric=False,
+    # a closed profile (both rings closed) makes u wrap around the band
+    du = DOMAIN_PERIODIC if (_closed_loop(a) and _closed_loop(b)) else DOMAIN_BOUNDED
+    return Chart(smp, la, 1.0, metric=False, domain_u=du,
                  metric_reason="a loft is generally warped — use `spread`")
 
 
@@ -482,10 +515,17 @@ def _subrange(parent, sub):
     reason = ""
     if not parent.charted:
         charted, reason = False, parent.reason
+    # a PROPER sub-window of a periodic axis no longer wraps (the seam is cut out);
+    # only a full-span [0,1] restriction preserves periodicity.
+    def _restrict(dom, lo, hi):
+        full = abs(lo) < 1e-9 and abs(hi - 1) < 1e-9
+        return dom if full else DOMAIN_BOUNDED
     return Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
                  charted=charted, reason=reason,
                  metric=parent.metric, metric_reason=parent.metric_reason,
-                 simply=True)
+                 simply=True,
+                 domain_u=_restrict(parent.domain_u, u0, u1),
+                 domain_v=_restrict(parent.domain_v, v0, v1))
 
 
 def _side(parent, side):
@@ -500,4 +540,4 @@ def _side(parent, side):
         return (o, _mul(n, -1.0), _mul(tu, -1.0), tv)
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
                  metric_reason=parent.metric_reason, simply=parent.simply,
-                 periodic_u=parent.periodic_u)
+                 domain_u=parent.domain_u, domain_v=parent.domain_v)

@@ -1633,19 +1633,23 @@ class Env:
         """W-LAYOUT (§3.8): warn when mounted frames fall OFF the chart — past a
         flat face's edge, outside a round/non-convex face's boundary, or into a
         hole. Non-fatal (the part still builds); rides EVAL_SKIPS as a note so a
-        silent off-face mount surfaces. `u` is wrapped on periodic charts (a
-        cylinder/cone/sphere/full-revolve re-enters rather than overflowing)."""
+        silent off-face mount surfaces. A PERIODIC axis (cylinder/full-revolve θ,
+        a closed rail, or a torus meridian) wraps rather than overflowing — the
+        coord is folded into [0,1] before the region test instead of flagged."""
         EPS = 1e-6
+
+        def axis(c, dom):
+            if dom == _chart.DOMAIN_PERIODIC:
+                return c - math.floor(c), True      # wraps → never off on this axis
+            return c, (-EPS <= c <= 1 + EPS)        # bounded / poles → must be in range
         off = 0
         for (u, v, _th) in coords:
-            if not ch.periodic_u and (u < -EPS or u > 1 + EPS):
+            cu, u_ok = axis(u, ch.domain_u)
+            cv, v_ok = axis(v, ch.domain_v)
+            if not (u_ok and v_ok):
                 off += 1
                 continue
-            if v < -EPS or v > 1 + EPS:
-                off += 1
-                continue
-            cu = (u - math.floor(u)) if ch.periodic_u else u   # wrap θ before region test
-            if not ch.contains(cu, v):
+            if not ch.contains(cu, cv):             # region test in wrapped coords
                 off += 1
         if off:
             EVAL_SKIPS.append(("", n.head,

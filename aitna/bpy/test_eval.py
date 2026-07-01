@@ -1953,6 +1953,25 @@ def test_layout_overflow_lint():
     ok("layout: grid corners off a round face's rim warn (region overflow)",
        len(w_layouts(disc)) == 1, str(w_layouts(disc)))
 
+    # A torus (revolve a closed meridian) is DOUBLY periodic — a column wrapping the
+    # tube (v past [0,1]) re-enters at the meridian seam, so it must NOT warn.
+    torus = """t = shape {
+      let ring: Path     = circle 0.2 |> move (0.6, 0, 0)
+      let donut: Surface = revolve ring angle:tau
+      part studs = grid rows:5 cols:6 spread:(0.15,0.5) on donut of { cube 0.02 }
+    }"""
+    ok("layout: a column wrapping a torus tube seam is silent (v periodic)",
+       w_layouts(torus) == [], str(w_layouts(torus)))
+
+    # Contrast: the SAME v-overrun on a cylinder (v = bounded height) DOES warn.
+    cyl_v = """t = shape {
+      part drum = cyl 0.5 1.0
+      surface wall = cylindrical on drum axis:(0,0,1)
+      part rows = grid rows:5 cols:6 spread:(0.1,0.5) on wall of { cube 0.02 }
+    }"""
+    ok("layout: the same overrun on a cylinder's bounded height warns",
+       len(w_layouts(cyl_v)) == 1, str(w_layouts(cyl_v)))
+
 
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved

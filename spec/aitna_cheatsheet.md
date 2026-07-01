@@ -241,8 +241,9 @@ at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = f
 `linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
-(non-fatal, the part still builds); a row that simply wraps a cylinder/cone/sphere seam
-does NOT (u is periodic there). Tighten the spacing/anchor or use a hole-free sub-range.
+(non-fatal, the part still builds); frames that merely wrap a PERIODIC axis do NOT — the
+θ around a cylinder/cone/sphere/full-revolve (u), a closed sweep rail (u), or a torus
+meridian (v) re-enters at the seam. Tighten the spacing/anchor or use a hole-free sub-range.
 
 Which surfaces mount, and how (the chart is construction-derived, never a world bbox):
 
