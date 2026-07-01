@@ -135,8 +135,8 @@ revolve   prof |> revolve tau                 lathes the profile about world +Z.
 loft      loft profA profB                     two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
             outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
             `loft (disc 0.4) (disc 0.2 |> move (0,0,1))` = solid frustum; `loft (circle…) (circle…)` = a shell band.
-bridge    bridge solidA solidB                 ZERO-DOF connector: skins a wall between two BUILT SOLIDS' nearest usable
-            flat faces → ONE solid spanning both. NO profile/face args (that's the point — the link derives from the two
+bridge    bridge solidA solidB                 ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
+            flat faces → ONE WATERTIGHT solid spanning both. NO profile/face args (that's the point — the link derives from the two
             solids' poses, adds no tunable DOF). Pipe elbows / linking subassemblies:
             `bridge (cyl radius:0.1 height:0.5) (cyl radius:0.1 height:0.5 |> move (1,0,0))`. Args must be SOLIDS
             (E-SORT on a Path/profile — use `loft` to skin between two PROFILES). A curved-only solid (a bare sphere,

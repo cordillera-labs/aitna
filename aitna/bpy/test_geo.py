@@ -1583,14 +1583,24 @@ def test_bridge():
         xs = [v.co.x for v in j.data.vertices] if j else []
         span = (max(xs) - min(xs)) if xs else 0.0
         nfaces = len(j.data.polygons) if j else 0
-        # two 0.6-dia cyls centred 1.6 apart -> X span ~2.2; faces = both cyls + wall
+        # watertight: no boundary edge (each edge borders 2 faces) — the seam is sealed
+        # (caps deleted + loops bridged), not a floating merged wall over the caps.
+        import bmesh as _bmesh
+        boundary = -1
+        if j:
+            tb = _bmesh.new(); tb.from_mesh(j.data)
+            boundary = sum(1 for e in tb.edges if e.is_boundary)
+            tb.free()
+        # two 0.6-dia cyls centred 1.6 apart -> X span ~2.2; faces = both cyls + bridge
         obj_ok = j is not None and len(objs) == 1
         span_ok = span > 1.8
         faces_ok = nfaces > 12
-        if obj_ok and span_ok and faces_ok:
-            PASS.append("bridge: zero-DOF wall joins two solids into one spanning solid")
+        watertight = boundary == 0
+        if obj_ok and span_ok and faces_ok and watertight:
+            PASS.append("bridge: zero-DOF seam joins two solids into one WATERTIGHT solid")
         else:
-            FAIL.append(f"bridge: objs={len(objs)} span={span:.2f} faces={nfaces}")
+            FAIL.append(f"bridge: objs={len(objs)} span={span:.2f} faces={nfaces} "
+                        f"boundary_edges={boundary}")
     except Exception as exc:
         FAIL.append(f"bridge: raised {type(exc).__name__}: {exc}")
 
