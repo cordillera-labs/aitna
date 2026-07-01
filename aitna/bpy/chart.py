@@ -297,6 +297,13 @@ def _sweep_ribbon(ev, sweep):
     pts = sweep.rail.pts if sweep.rail else []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
+    # a CLOSED section (circle/rect) sweeps to a TUBE — chart v around the section loop
+    # (radial normal, periodic v), so a `circle`-swept shell Surface is mountable
+    # directly and identically to `tubular on` a solid tube. An OPEN profile falls
+    # through to the flat ruled-ribbon chart below.
+    tube = _sweep_tube_chart(ev, sweep)
+    if tube is not None:
+        return tube
     # parallel-transport section frames at each rail point (matches the realizer's
     # _section_frames: profile +X = ref×t, profile +Y = t×u). chord = +X.
     frames = _section_frames(pts)
@@ -334,23 +341,19 @@ def _lerp_dir(a, b, f):
     return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
 
 
-def _tubular_on_sweep(ev, host):
-    """The WALL of a swept tube (`tubular on <sweep>`): a closed section swept
-    along a rail. u runs along the rail (periodic if the rail closes → a torus),
-    v runs AROUND the closed section (periodic). The section is placed by the same
-    parallel-transport frames the realizer uses (`P + e_u·x + e_v·y`), so the chart
-    sits on the realized mesh."""
-    base, mat = _peel_xf(host)
-    if not (isinstance(base, G.Sweep) and base.rail):
-        return _uncharted("`tubular` needs a swept tube (a closed section swept "
-                          "along a rail)")
-    rail = list(base.rail.pts)
+def _sweep_tube_chart(ev, sweep):
+    """Chart the WALL of a CLOSED-section sweep (a tube / shell): u along the rail
+    (periodic if the rail closes → a torus), v AROUND the section loop (periodic),
+    radial-outward normal. The section rides the same parallel-transport frames the
+    realizer uses (`P + e_u·x + e_v·y`), so the chart sits on the realized mesh.
+    Returns None when the section is NOT a closed loop — an OPEN profile sweeps to a
+    flat ribbon, so the caller uses `_sweep_ribbon`'s ribbon chart instead."""
+    rail = list(sweep.rail.pts) if sweep.rail else []
     if len(rail) < 2:
-        return _uncharted("swept tube has a degenerate rail")
-    sec = ev._geo_path_pts(base.profile) or []
+        return None
+    sec = ev._geo_path_pts(sweep.profile) or []
     if not _closed_loop(sec):
-        return _uncharted("`tubular` needs a CLOSED section (a tube); an OPEN section "
-                          "sweeps to a ribbon — mount on that ribbon directly")
+        return None
     sec2d = [(p[0], p[1]) for p in sec[:-1]]        # drop the repeated closing point
     n = len(sec2d)
     cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
@@ -400,9 +403,23 @@ def _tubular_on_sweep(ev, host):
         t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
         return (o, nrm, t, t_v)
     du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
-    ch = Chart(smp, total, perim, metric=False,
-               domain_u=du, domain_v=DOMAIN_PERIODIC,
-               metric_reason="a swept tube is doubly-curved — use `spread`")
+    return Chart(smp, total, perim, metric=False,
+                 domain_u=du, domain_v=DOMAIN_PERIODIC,
+                 metric_reason="a swept tube is doubly-curved — use `spread`")
+
+
+def _tubular_on_sweep(ev, host):
+    """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
+    tube chart (the same chart a closed-section sweep Surface gets when mounted on
+    directly); an OPEN section has no tube wall → E-CAP."""
+    base, mat = _peel_xf(host)
+    if not (isinstance(base, G.Sweep) and base.rail):
+        return _uncharted("`tubular` needs a swept tube (a closed section swept "
+                          "along a rail)")
+    ch = _sweep_tube_chart(ev, base)
+    if ch is None:
+        return _uncharted("`tubular` needs a CLOSED section (a tube); an OPEN section "
+                          "sweeps to a ribbon — mount on that ribbon directly")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 

@@ -2021,6 +2021,32 @@ def test_tubular_chart():
        not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
 
 
+def test_sweep_shell_charts_as_tube():
+    # A closed-section sweep SURFACE (a `circle`-swept shell) charts DIRECTLY as a tube
+    # — v around the section loop (periodic), radial normal — the same chart `tubular`
+    # gives a solid tube. An OPEN profile still charts as a flat ribbon (bounded v).
+    import aitna.bpy.chart as _C
+
+    def ch(expr):
+        sd = _shape(f"t = shape {{ let s: Surface = {expr} }}")
+        env = E.Env(sd, {})
+        g = env.eval(next(x.expr for x in sd.body if isinstance(x, A.LetStmt)))
+        return _C.surface_chart(env, g)
+    tube = ch("sweep (circle 0.2) along (circle 0.6)")     # a torus shell
+    ok("sweep shell: charts directly as a doubly-periodic tube",
+       tube.domain_u == "periodic" and tube.domain_v == "periodic",
+       f"{tube.domain_u},{tube.domain_v}")
+    devs = [abs(math.sqrt((math.hypot(o[0], o[1]) - 0.6) ** 2 + o[2] ** 2) - 0.2)
+            for o in (tube.sample(u / 4, v / 4)[0] for u in range(4) for v in range(4))]
+    ok("sweep shell: samples sit on the tube wall (not a flat diameter strip)",
+       max(devs) < 5e-3, f"max dev {max(devs):.4f}")
+    rib = ch("sweep (segment (-0.1,0,0) (0.1,0,0)) along "
+             "(arc (0,0,0) radius:0.6 a0:0 a1:3.0)")
+    ok("sweep open profile: still a flat ribbon (bounded v, real width)",
+       rib.domain_v == "bounded" and abs(rib.E_v - 0.2) < 1e-6,
+       f"{rib.domain_v} E_v={rib.E_v}")
+
+
 def test_selector_single_source():
     # vocab.SURFACE_SELECTORS is the ONE registry shared by mounting (checker + chart)
     # and materials (_finish_target). Guard the anti-drift property: every selector
@@ -2540,6 +2566,7 @@ def main():
     test_place_over_frameset()
     test_layout_overflow_lint()
     test_tubular_chart()
+    test_sweep_shell_charts_as_tube()
     test_selector_single_source()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
