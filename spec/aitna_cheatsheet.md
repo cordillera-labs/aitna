@@ -33,6 +33,8 @@ a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0
 
 ```
 Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · cyl radius height
+              ⚠ `box` takes two CORNER POINTS, not W/D/H — `box 0.6 0.4 1.2` is WRONG (scalars broadcast
+                to a degenerate box → W-BOX-CORNERS). For a sized W×D×H box use `cube (0.6,0.4,1.2)`.
               cone r_base height [r_top] (r_top optional & trailing → frustum) · prism sides radius height
               sphere radius · superfrustum … · halfspace plane
 Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)

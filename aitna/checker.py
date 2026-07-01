@@ -1504,6 +1504,22 @@ class Checker:
                      "cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) "
                      "points in the XZ plane instead.", e)
 
+    def _lint_box_corners(self, e: A.Call):
+        """W-BOX-CORNERS — `box` takes two CORNER POINTS (`box (x0,y0,z0) (x1,y1,z1)`).
+        A SCALAR positional arg is the common `box w d h` misconception: it broadcasts
+        via _v3 to `(s,s,s)`, so `box 0.5 0.5` is a zero-volume min==max box and
+        `box 0.4 0.6` a tiny cube — never the W×D×H the author meant. Steer to
+        `cube (w,d,h)` (a sized box). The 3-scalar form `box w d h` is already an arity
+        E-ARG; this adds the cube hint and, crucially, catches the 2-scalar form arity
+        can't see. Fires once (on the first scalar corner)."""
+        for p in e.pos:
+            if self.infer(p).sort not in (VEC, POINT, "Any", EMPTY):
+                self.err("W-BOX-CORNERS",
+                         "`box` takes two CORNER points, e.g. `box (0,0,0) (w,d,h)` — a "
+                         "scalar arg here is the `box w d h` mistake (it broadcasts to a "
+                         "degenerate box). For a W×D×H box use `cube (w,d,h)`.", p)
+                return
+
     def _revolve_flat_base(self, node, depth: int = 0):
         """If a revolve profile is a FLAT XY-plane primitive (disc/quad/ngon/polygon)
         reached with NO reorientation, return (head, prim_call) — it will lathe a flat
@@ -2958,6 +2974,8 @@ class Checker:
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):
             self._check_prim_args(e, h)
+            if h == "box":
+                self._lint_box_corners(e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SOLID, FIELD, FACES, EDGES)

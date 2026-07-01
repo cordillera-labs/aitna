@@ -1301,6 +1301,14 @@ washer = shape {
   part w = disc 0.5 |> revolve tau
 }
 """)
+# `box` takes two CORNER points; SCALAR positional args are the `box w d h` mistake
+# (broadcast to a degenerate box). 3-scalar is already E-ARG; this catches the 2-scalar
+# form arity can't see. Steer to `cube (w,d,h)`.
+LINT["box given scalar corners (W-BOX-CORNERS)"] = ("W-BOX-CORNERS", """
+mistaken = shape {
+  part b = box 0.5 0.4
+}
+""")
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0
@@ -1772,6 +1780,20 @@ torus = shape {
 NO_LINT["polyline revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 cup = shape {
   part c = polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
+}
+""")
+# correct box usage — two CORNER points (positional or named) — must NOT warn.
+NO_LINT["box with corner points is not flagged W-BOX-CORNERS"] = ("W-BOX-CORNERS", """
+crate = shape {
+  part a = box (0,0,0) (0.6,0.4,1.2)
+  part b = box min:(-0.5,-0.5,0) max:(0.5,0.5,1) |> move (2,0,0)
+}
+""")
+# `cube (x,y,z)` is the SIZED-box idiom (not `box`) — must NOT warn.
+NO_LINT["cube (x,y,z) sized box is not flagged W-BOX-CORNERS"] = ("W-BOX-CORNERS", """
+sized = shape {
+  part a = cube (0.6,0.4,1.2)
+  part b = cube 0.5
 }
 """)
 
