@@ -3094,6 +3094,14 @@ class Checker:
                 rt = self.infer(rail)
                 if rt.sort == PATH and not rt.has(FRAMED):
                     self.err("E-CAP", "sweep rail (along …) must be a Framed Path (§9.4)", e)
+                elif rt.sort == SURFACE:
+                    # the reverse of W-PATH-PART: a filled Surface where a Path (rail) is
+                    # wanted. It WORKS — only the surface's rim (outline) is sampled — so
+                    # it's a notice, steered to the outline sibling (`disc`→`circle`, …).
+                    self.err("N-RAIL-SURFACE",
+                             f"sweep rail (along …) is a filled Surface — only its rim "
+                             f"(outline) is used as the path"
+                             f"{self._sibling_hint(rail, 'Path')}.", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
             # result sort is profile-keyed, the same Closed distinction as

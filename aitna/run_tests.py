@@ -1565,6 +1565,14 @@ panel = shape {
   part p = linear count:1 offset:(0.2,0,0) of { cube 0.2 }
 }
 """)
+# a filled Surface where a Path (sweep rail) is wanted → its rim is used (reverse of
+# W-PATH-PART); works, so a notice steering to the outline sibling `circle`.
+NOTICE["filled Surface as a sweep rail (N-RAIL-SURFACE)"] = ("N-RAIL-SURFACE", """
+tube = shape {
+  let prof: Path = segment (-0.1,0,0) (0.1,0,0)
+  part skin = sweep prof along (disc 1.0)
+}
+""")
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 panel = shape {
   let a: Material = material roughness:0.3

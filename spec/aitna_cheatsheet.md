@@ -44,7 +44,8 @@ Path(1)       circle radius · rect w h · polyline [(x,y,z),…] · catmull [p,
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
               filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
-              `sweep <profile> along` it for a tube.
+              `sweep <profile> along` it for a tube. Conversely a filled Surface as a sweep
+              RAIL (`along (disc …)`) notices N-RAIL-SURFACE (only its rim is used → `circle`).
               Points may be COMPUTED, not just literals: `catmull [(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …]`
               builds a parametric helix from a `param r` — wire your params into the point list, don't hardcode.
               ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
