@@ -23,6 +23,23 @@ CONSTS = {
 # boolean literals → 1.0 / 0.0 (the checker also accepts them as names).
 BOOLS = {"true": 1.0, "false": 0.0}
 
+# `animate <channel> <mode>` loop modes — the PARSER gates them and the CHECKER
+# validates the same set; one source so they can't disagree.
+ANIM_MODES = {"loop", "pingpong", "once"}
+
+# JOINT kinds. The canonical kinds the whole pipeline dispatches on (checker /
+# evaluator / realize). `spin` is PARSE-TIME sugar → a `hinge` that also gets an
+# auto-`loop` animation, so nothing downstream ever sees `spin` (JOINT_KIND_SUGAR
+# records the rewrite). One source so the parser's accepted set, the sugar, and the
+# downstream dispatch can't drift.
+JOINT_KINDS = ("hinge", "slide", "travel")
+JOINT_KIND_SUGAR = {"spin": "hinge"}
+
+
+def joint_kind_words():
+    """Every word the parser accepts after `joint … =` (canonical kinds + sugar)."""
+    return (*JOINT_KINDS, *JOINT_KIND_SUGAR)
+
 # scalar math functions, by arity (the evaluator needs the callables; the checker
 # needs the names — `SCALAR_FNS` is the derived name set).
 MATH1 = {

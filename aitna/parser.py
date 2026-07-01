@@ -17,7 +17,7 @@ CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces fr
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish"}
-ANIM_MODES = {"loop", "pingpong", "once"}
+ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
 #  combinators, and user fns alike. A head with no args collapses back to a bare
@@ -142,8 +142,8 @@ class Parser:
         animated = {s.name for s in body if isinstance(s, A.AnimateStmt)}
         extra = []
         for st in body:
-            if isinstance(st, A.JointStmt) and st.jkind == "spin":
-                st.jkind = "hinge"
+            if isinstance(st, A.JointStmt) and st.jkind in vocab.JOINT_KIND_SUGAR:
+                st.jkind = vocab.JOINT_KIND_SUGAR[st.jkind]
                 if (st.dof_expr is None and st.dof_name
                         and st.dof_name not in animated and st.name not in animated):
                     extra.append(A.AnimateStmt(st.line, st.col,
@@ -354,9 +354,10 @@ class Parser:
         name = self.expect_kind("IDENT").val
         self.expect_sym("=")
         jk = self.peek()
-        if not self.at_word("hinge", "slide", "spin", "travel"):
-            raise ParseError("joint must be 'hinge', 'slide', 'spin' or 'travel'",
-                             jk.line, jk.col)
+        if not self.at_word(*vocab.joint_kind_words()):
+            words = vocab.joint_kind_words()
+            listing = ", ".join(f"'{w}'" for w in words[:-1]) + f" or '{words[-1]}'"
+            raise ParseError(f"joint must be {listing}", jk.line, jk.col)
         jkind = self.next().val
         of_expr = None
         if self.at_word("of"):
@@ -403,7 +404,7 @@ class Parser:
         # an independent DOF with no domain defaults to 0..tau.  (jkind stays
         # "spin" here so parse_shape can add the default `loop` animation if none
         # is given; it is rewritten to "hinge" there — downstream sees a hinge.)
-        if jkind == "spin":
+        if jkind in vocab.JOINT_KIND_SUGAR:            # `spin`: a cyclic-axle hinge
             if dof_name == "" and dof_expr is None:
                 dof_name = name
             if dof_expr is None:                       # independent DOF defaults

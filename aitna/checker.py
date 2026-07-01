@@ -1611,9 +1611,9 @@ class Checker:
                 bucket.add(s.name)                # the joint itself
                 if s.dof_name:
                     bucket.add(s.dof_name)        # and its DOF
-        if st.mode and st.mode not in ("loop", "pingpong", "once"):
+        if st.mode and st.mode not in vocab.ANIM_MODES:
             self.err("E-DELIM",
-                     f"animate '{st.name}': mode must be loop/pingpong/once", st)
+                     f"animate '{st.name}': mode must be {'/'.join(sorted(vocab.ANIM_MODES))}", st)
         self._check_timebase(st)
         self._redundant_over(st)
         if st.name in joint_chan:

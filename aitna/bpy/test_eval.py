@@ -2327,6 +2327,45 @@ def test_vocab_single_source():
        abs(E.CONSTS["plastic"] - 1.3247179572447460) < 1e-9)
 
 
+def test_joint_kind_single_source():
+    # Joint kinds live ONCE in vocab: the parser accepts exactly the canonical kinds +
+    # sugar, sugar desugars, and a bogus kind is rejected — so the set can't drift from
+    # the checker/eval/realize dispatch.
+    from .. import vocab
+    from ..parser import parse as _parse, ParseError
+    def jkind(kw):
+        src = f"t = shape {{ part b = cube 1\n anchor a = axis (segment (0,0,0) (0,0,1))\n joint j = {kw} of b to:a -> d: angle in 0..tau = 0 }}"
+        sd = _shape(src)
+        return next(s for s in sd.body if isinstance(s, A.JointStmt)).jkind
+    for k in vocab.JOINT_KINDS:
+        ok(f"joint kind '{k}' parses to itself", jkind(k) == k, jkind(k))
+    for sugar, target in vocab.JOINT_KIND_SUGAR.items():
+        ok(f"joint sugar '{sugar}' desugars to '{target}'", jkind(sugar) == target, jkind(sugar))
+    try:
+        _parse("t = shape { part b = cube 1\n joint j = wobble of b to:b -> d: angle = 0 }")
+        ok("bogus joint kind rejected", False, "no ParseError")
+    except ParseError as e:
+        ok("bogus joint kind rejected", "joint must be" in str(e), str(e))
+
+
+def test_anim_mode_single_source():
+    # animate modes live ONCE in vocab (parser gate == checker validation).
+    from .. import vocab
+    from ..checker import check_text
+    from ..parser import ANIM_MODES as _p
+    ok("anim modes: parser reads the vocab set", _p is vocab.ANIM_MODES)
+    for m in vocab.ANIM_MODES:
+        src = f"t = shape {{ param a: angle in 0..tau = 0\n part b = cube 1 |> rotz a\n animate a {m} }}"
+        ok(f"anim mode '{m}' is valid", check_text(src, m).valid, m)
+    # the parser gates the mode word (vocab.ANIM_MODES) → a bogus mode never parses as
+    # one (E-PARSE); the checker's E-DELIM is the same-set backstop if it ever reaches.
+    bad = "t = shape { param a: angle in 0..tau = 0\n part b = cube 1 |> rotz a\n animate a bogusmode }"
+    r = check_text(bad, "bad")
+    ok("bogus anim mode is rejected",
+       not r.valid and {"E-PARSE", "E-DELIM"} & {d.code for d in r.errors},
+       str([d.code for d in r.errors]))
+
+
 def test_compound_arg_hint():
     """A split compound argument (`head a/b (x,y,z)`) gives a tailored parse error
     naming the parenthesisation fix (head-specific where useful), not a bare
@@ -2448,6 +2487,8 @@ def main():
     test_uniform_scale_slide_rescale()
     test_manifest()
     test_vocab_single_source()
+    test_joint_kind_single_source()
+    test_anim_mode_single_source()
     test_signature_single_source()
     test_compound_arg_hint()
     test_animate_domain_preserved()
