@@ -28,6 +28,20 @@ def _bad_coords(obj):
     return False
 
 
+def _collapsed_axes(obj, eps=1e-4):
+    """How many bbox axes the part has collapsed to ~zero extent. A flat SURFACE
+    legitimately collapses in ONE axis (its plane); collapsing in TWO+ (a line/point)
+    is degenerate for ANY sort — e.g. a `box` with min==max (the class the checker now
+    E-SORTs, but a realizer can still produce collapsed output other ways: a boolean
+    that empties out, a shell that self-annihilates). Complements _bad_coords (which
+    only sees non-finite/huge), so a silently zero-volume build no longer reads as OK."""
+    vs = obj.data.vertices
+    if not vs:
+        return 3
+    ext = [max(v.co[i] for v in vs) - min(v.co[i] for v in vs) for i in range(3)]
+    return sum(1 for e in ext if e < eps)
+
+
 def build_one(seed):
     """Returns (kind, detail) — kind in {ok, empty, crash, drop, degenerate}."""
     got = F.valid_program(seed)
@@ -57,6 +71,9 @@ def build_one(seed):
     for o in objs:
         if _bad_coords(o):
             return ("degenerate", f"part {o.name}: non-finite/huge coords\n{src}")
+        if _collapsed_axes(o) >= 2:
+            return ("degenerate", f"part {o.name}: collapsed to a line/point "
+                    f"(zero volume in 2+ axes)\n{src}")
     return ("ok", "")
 
 
@@ -72,11 +89,17 @@ def main():
     for s in range(n):
         kind, detail = build_one(s)
         tally[kind] += 1
+        # Flush per-seed progress: a build is ~seconds under software GL, so a long or
+        # timed-out sweep still shows how far it got and every failure seen so far
+        # (else a SIGTERM at the timeout loses the whole report).
         if kind in ("crash", "drop", "degenerate"):
             fails.append((s, kind, detail))
+            print(f"[seed {s}] {kind.upper()}: {detail.splitlines()[0]}", flush=True)
             if dump:
                 with open(os.path.join(dump, f"seed{s}_{kind}.aitna"), "w") as fh:
                     fh.write(detail.split("\n", 1)[-1])
+        elif (s + 1) % 25 == 0:
+            print(f"  … {s + 1}/{n} built  {dict(tally)}", flush=True)
     print("\n" + "=" * 64)
     print("FUZZ RESULTS over", n, "seeds:", dict(tally))
     print("=" * 64)

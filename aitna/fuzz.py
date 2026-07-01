@@ -3,10 +3,21 @@
 Generates SOURCE for random, sort-correct expressions (so most pass the checker)
 across the FULL op surface: the SHELL-family pipe unaries (bevel/round/offset/
 shell/thicken/double_sided), booleans, planar CSG, sweeps (every profile×rail),
-extrude/revolve, loft, hull, section, weld, smoothmin, and stamp combinators incl.
-mirror. The checker is the type oracle (we keep only VALID programs); the Blender
-harness (`aitna.bpy.fuzz_build`) then BUILDS the valid ones and flags crashes /
-dropped parts / degenerate output — i.e. checker↔realize divergences.
+extrude/revolve, loft, bridge, hull, section, weld, smoothmin, and stamp combinators
+incl. mirror. The checker is the type oracle (we keep only VALID programs); the Blender
+harness (`aitna.bpy.fuzz_build`) then BUILDS the valid ones and flags crashes / dropped
+parts / degenerate output (non-finite/huge OR collapsed-to-a-line/point) — i.e.
+checker↔realize divergences.
+
+Two audits, two failure classes:
+  - COVERAGE (`--coverage`): every op the checker accepts must appear in a VALID
+    generated program — else the generator has drifted from the language (how the
+    `shell` realizer hole hid).
+  - SOUNDNESS (`--soundness`): the positive fuzzer only tests the REALIZER on valid
+    programs, so it can't find a checker hole where an INVALID program is wrongly
+    accepted and builds silently-wrong geometry — exactly the `box 0.5 0.4` scalar-
+    corner gap. `generate_invalid` emits programs with one deliberate defect; the
+    checker MUST reject each. Extend `_INVALID_GENS` as new arg-typing rules land.
 
 A fuzzer only finds holes in the constructs it EMITS, so a coverage audit guards
 against the generator silently drifting from the language surface (this is exactly
@@ -19,7 +30,8 @@ and never reached the realizer at all.)
 
 Pure Python (no bpy): `generate(seed)` → (name, source). `valid_program(seed)`
 retries until the checker is happy (or gives up). Run `python -m aitna.fuzz N` for a
-validity-yield check, `python -m aitna.fuzz --coverage N` for the op-coverage audit.
+validity-yield check, `--coverage N` for the op-coverage audit, `--soundness N` for the
+checker-soundness audit. Both audits also run in the test suite (test_eval).
 """
 from __future__ import annotations
 import random
@@ -133,10 +145,14 @@ def _solid(r, depth):
     if k < 0.93:                                  # hull a group of prims → convex solid
         n = r.randint(2, 3)
         return f"hull (group [{', '.join(_solid_prim(r) for _ in range(n))}])"
-    if k < 0.96:                                  # weld a group of solids
+    if k < 0.94:                                  # weld a group of solids
         n = r.randint(2, 3)
         items = ", ".join(_solid(r, 0) for _ in range(n))
         return f"weld (group [{items}])"
+    if k < 0.97:                                  # bridge two solids (zero-DOF auto-face
+        # loft between nearest usable faces) — separate them so the caps differ.
+        return (f"bridge ({_solid_prim(r)}) "
+                f"(({_solid_prim(r)}) |> move {_vec(r, 0.6, 1.2)})")
     # field blend — the head is `smoothmin(a, b, k:)`, NOT `smin` (the old fuzzer used
     # `smin`, which the checker rejects E-NAME, so it never reached a valid program —
     # a fuzzer bug the coverage audit caught). Needs Field solids; prims qualify.
@@ -203,6 +219,57 @@ def valid_program(seed: int, tries: int = 12):
     return None
 
 
+# ---- checker SOUNDNESS: deliberately WRONG programs the checker MUST reject -------- #
+# The positive fuzzer only tests the REALIZER on checker-valid programs — it can never
+# find a checker SOUNDNESS hole (an invalid program the checker wrongly ACCEPTS, which
+# then builds silently-wrong geometry). That is exactly the class of the `box 0.5 0.4`
+# gap: a scalar in a corner slot was accepted and broadcast to a degenerate box. Each
+# generator below emits ONE known defect and names it; `soundness` asserts an E-* fires.
+def _bad_prim_sort(r):
+    """A core primitive with ONE arg given the WRONG SORT (scalar↔vector) — must E-SORT
+    now that primitive positional args are sort-checked."""
+    return r.choice([
+        lambda: (f"box {_f(r, 0.1, 0.5)} {_f(r, 0.1, 0.5)}", "scalar box corners (the `box w d h` mistake)"),
+        lambda: (f"sphere {_vec(r, 0.1, 0.5)}", "vector sphere radius"),
+        lambda: (f"cyl {_vec(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}", "vector cyl radius"),
+        lambda: (f"cone {_vec(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}", "vector cone r_base"),
+        lambda: (f"prism {_vec(r, 3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}", "vector prism sides"),
+        lambda: (f"cube (0,0,0) (1,1,1)", "cube given two corners (box's signature) — arity"),
+    ])()
+
+
+# each entry: (defect-family name, snippet-generator) — extend as new arg-typing rules
+# land so a regression that RE-ADMITS the mistake fails the soundness audit loudly.
+_INVALID_GENS = (
+    ("prim-arg-sort", _bad_prim_sort),
+)
+
+
+def generate_invalid(seed: int):
+    """A program with ONE deliberate, checker-detectable defect. Returns
+    (name, src, why). The checker MUST reject it — a defect that slips through is a
+    soundness hole (the `box`-corner bug class)."""
+    r = random.Random(seed)
+    fam, gen = r.choice(_INVALID_GENS)
+    snippet, why = gen(r)
+    name = f"bad{seed}"
+    src = f"{name} = shape {{\n  part p = {snippet}\n}}"
+    return name, src, f"{fam}: {why}"
+
+
+def soundness(n: int = 400):
+    """Every deliberately-defective program MUST be rejected by the checker. Returns
+    (n, holes) where a HOLE is (seed, why, src) for a program the checker WRONGLY
+    accepted — a checker soundness gap to close."""
+    holes = []
+    for s in range(n):
+        name, src, why = generate_invalid(s)
+        res = check_text(src, name)
+        if not any(d.severity == "error" for d in res.diagnostics):
+            holes.append((s, why, src))
+    return n, holes
+
+
 # The ops the generator must exercise — so a checker-accepted construct can never be
 # absent from the fuzz (the gap that hid the `shell` realizer hole). The pipe-unary
 # family is anchored to the CHECKER's own DISTRIBUTIVE_UNARY, so adding a unary there
@@ -210,11 +277,16 @@ def valid_program(seed: int, tries: int = 12):
 # combinator heads the generator emits.
 COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "move", "rotx", "roty", "rotz", "scale",
-    "∪", "∩", "∖", "sweep", "weld", "smoothmin", "loft", "hull", "section",
+    "∪", "∩", "∖", "sweep", "weld", "smoothmin", "loft", "bridge", "hull", "section",
     "ring", "radial", "linear", "grid", "mirror",
 })
 # Known NOT-yet-generated (documented gaps, not silent ones): fill, connect,
-# panelize, greeble, inset, faces, edges, place, map, chain, elbow.
+# panelize, greeble, inset, faces, edges, place, map, chain, elbow, and the appearance
+# / rig / animation surface (material, finish, texture, attach, anchor, joint, animate,
+# cinematic, surface mounting `on`/`surf @`). These want structured generators (a finish
+# needs a part to target, a joint needs an anchor) — a worthwhile next expansion; listed
+# here so the gap is explicit, not silent. The SOUNDNESS audit (generate_invalid) covers
+# the primitive-arg-typing rules regardless of positive-generator coverage.
 
 
 def coverage(n: int = 400):
@@ -248,6 +320,18 @@ def main(argv=None):
             print(f"  MISSING (checker-known but never generated): {sorted(missing)}")
             return 1
         print("  all covered — no checker↔generator drift")
+        return 0
+    if args and args[0] == "--soundness":
+        n = int(args[1]) if len(args) > 1 else 400
+        checked, holes = soundness(n)
+        print(f"checker soundness over {checked} deliberately-invalid programs: "
+              f"{checked - len(holes)}/{checked} correctly rejected")
+        if holes:
+            print(f"  {len(holes)} SOUNDNESS HOLE(S) — the checker WRONGLY accepted:")
+            for seed, why, src in holes[:20]:
+                print(f"    [seed {seed}] {why}\n      {src.splitlines()[1].strip()}")
+            return 1
+        print("  no holes — every deliberate defect was rejected")
         return 0
     n = int((args or [200])[0])
     ok = 0

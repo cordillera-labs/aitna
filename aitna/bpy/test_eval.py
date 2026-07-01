@@ -2560,9 +2560,24 @@ def test_material_name():
        f"got {getattr(plain, 'name', None)!r}")
 
 
+def test_fuzz_audits():
+    # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
+    # accepts must appear in a VALID generated program (no generator↔checker drift — how
+    # the `shell` realizer hole hid); (2) every deliberately-defective program must be
+    # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
+    # seed counts keep it fast; both are pure-Python.
+    from .. import fuzz as _fz
+    seen, missing = _fz.coverage(300)
+    ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
+    _, holes = _fz.soundness(200)
+    ok("fuzz: checker rejects every deliberate defect (soundness)",
+       not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")
+
+
 def main():
     test_parser()
     test_material_name()
+    test_fuzz_audits()
     test_eval()
     test_easing()
     test_corpus_smoke()
