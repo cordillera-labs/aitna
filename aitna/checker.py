@@ -40,7 +40,7 @@ _GEOM_PRIM_HEADS = {
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace",
     "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
     "rect", "polyline", "catmull", "arc", "elbow",
-    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "fill",
+    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
     "hull", "skin", "panelize", "greeble", "inset", "section",
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
@@ -1040,7 +1040,7 @@ class Checker:
         {"cube", "box", "cyl", "cone", "prism", "sphere", "disc", "quad", "ngon",
          "polygon", "annulus", "sector", "plane", "circle", "rect",
          "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
-         "sweep", "loft", "hull", "section", "fill", "faces", "edges", "double_sided",
+         "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
          "mirror", "panelize", "greeble", "inset", "connect", "scale",
          "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
@@ -3194,6 +3194,18 @@ class Checker:
             if a.sort == SURFACE and b.sort == SURFACE:
                 return T(SOLID, FIELD)
             return T(SURFACE, ONESIDED, EDGES)
+        if h == "bridge":
+            # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each
+            # solid's nearest usable flat face and skins a wall between them — no profile
+            # or face args (that is the DOF-elimination point). Result is a Solid.
+            a, b = parg(0), parg(1)
+            for x, nm in ((a, "first"), (b, "second")):
+                if x.sort not in (SOLID, "Any", EMPTY):
+                    self.err("E-SORT",
+                             f"bridge needs two built solids (got {x.sort} as the {nm} "
+                             "arg) — it auto-skins a wall between two solids' nearest "
+                             "usable faces; to skin between two PROFILES use loft", e)
+            return T(SOLID, FIELD)
         if h == "sweep":
             prof = e.named.get("profile")
             if prof is None and e.pos:

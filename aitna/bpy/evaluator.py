@@ -1243,6 +1243,8 @@ class Env:
             return G.Smin(subj, self.eval(call.pos[0]), k)
         if h == "loft":                       # subj is the first profile, arg the second
             return G.Loft(subj, self.eval(call.pos[0]))
+        if h == "bridge":                     # subj is the first solid, arg the second
+            return G.Bridge(subj, self.eval(call.pos[0]))
         if h == "sweep":
             return subj  # best-effort
         return subj
@@ -1283,6 +1285,9 @@ class Env:
 
     def _call_loft(self, n: A.Call):
         return G.Loft(self.eval(n.pos[0]), self.eval(n.pos[1]))
+
+    def _call_bridge(self, n: A.Call):
+        return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])

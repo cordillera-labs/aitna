@@ -205,6 +205,12 @@ class Loft:                          # bridge two profiles into a skinned solid/
 
 
 @dataclass
+class Bridge:                        # zero-DOF auto-face loft between two built SOLIDS
+    a: "GeoNode" = None             # (ROADMAP E2): picks each solid's nearest usable
+    b: "GeoNode" = None             # flat face and skins a wall between them — no args
+
+
+@dataclass
 class Section:                       # the planar cross-section where a plane cuts a solid
     solid: "GeoNode" = None
     point: Optional[Vec] = None     # None = cut through the solid's centre

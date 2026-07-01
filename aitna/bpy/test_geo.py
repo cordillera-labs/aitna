@@ -1564,6 +1564,37 @@ def test_frame_joint_poses():
         FAIL.append(f"frame→joint pose: raised {type(exc).__name__}: {exc}")
 
 
+def test_bridge():
+    # E7 P3: `bridge a b` auto-skins a zero-DOF wall between two built solids' nearest
+    # usable faces and returns ONE solid spanning both — no profile/face args.
+    from aitna.parser import parse as _parse
+    src = ('bt = shape {\n'
+           '  let a: Solid = cyl radius:0.3 height:0.5\n'
+           '  let b: Solid = cyl radius:0.3 height:0.5 |> move (1.6, 0, 0)\n'
+           '  part joined = bridge a b\n'
+           '}')
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "bt"
+        objs, _ = Rnd.build(_parse(src), {})
+        j = next((o for o in objs if o.name == "joined"), None)
+        # one part -> one object; transforms are baked, so vertex coords are world.
+        xs = [v.co.x for v in j.data.vertices] if j else []
+        span = (max(xs) - min(xs)) if xs else 0.0
+        nfaces = len(j.data.polygons) if j else 0
+        # two 0.6-dia cyls centred 1.6 apart -> X span ~2.2; faces = both cyls + wall
+        obj_ok = j is not None and len(objs) == 1
+        span_ok = span > 1.8
+        faces_ok = nfaces > 12
+        if obj_ok and span_ok and faces_ok:
+            PASS.append("bridge: zero-DOF wall joins two solids into one spanning solid")
+        else:
+            FAIL.append(f"bridge: objs={len(objs)} span={span:.2f} faces={nfaces}")
+    except Exception as exc:
+        FAIL.append(f"bridge: raised {type(exc).__name__}: {exc}")
+
+
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
@@ -1612,6 +1643,7 @@ def main():
     test_realizer_ops()
     test_materials_finish()
     test_material_name_slot()
+    test_bridge()
     test_surface_offset()
     test_precise_face_finish()
     test_material_cycle()

@@ -682,6 +682,125 @@ def _bm_loft(a_geo, b_geo):
     return bm
 
 
+def _bridge_usable_faces(bm):
+    """The flat, bounded faces a bridge may attach to (ROADMAP E2, forge _usable_faces):
+    n-gon faces (>4 verts) are the CAPS (a cylinder's two caps, a cone's base); if a mesh
+    has no n-gon (a cube — all quads) every face is usable. Curved-only solids (a sphere)
+    expose no flat face → the caller rejects the bridge."""
+    caps = [f for f in bm.faces if len(f.verts) > 4]
+    return caps if caps else list(bm.faces)
+
+
+def _face_centroid(f):
+    c = Vector((0.0, 0.0, 0.0))
+    for v in f.verts:
+        c += v.co
+    return c / len(f.verts)
+
+
+def _resample_loop(points, n):
+    """Resample a closed polyline to n points evenly spaced by arc length, so two loops
+    with different vertex counts (a 4-vert cube face vs a 12-vert cap) can be bridged."""
+    m = len(points)
+    cum = [0.0]
+    for i in range(m):
+        cum.append(cum[-1] + (points[(i + 1) % m] - points[i]).length)
+    total = cum[-1]
+    if total < 1e-9:
+        return [points[0].copy() for _ in range(n)]
+    out = []
+    for k in range(n):
+        target = total * k / n
+        j = 0
+        while j < m and cum[j + 1] < target:
+            j += 1
+        j = min(j, m - 1)
+        seg = cum[j + 1] - cum[j]
+        t = (target - cum[j]) / seg if seg > 1e-12 else 0.0
+        out.append(points[j].lerp(points[(j + 1) % m], t))
+    return out
+
+
+def _align_ring(A, B):
+    """Reorder ring B (rotation offset + winding) to match A station-for-station,
+    minimising squared pairing distance — else the bridge quads twist (opposing normals)."""
+    n = len(A)
+    best_order, best_cost = list(B), float("inf")
+    for direction in (1, -1):
+        for off in range(n):
+            cost = 0.0
+            for i in range(n):
+                cost += (A[i] - B[(off + direction * i) % n]).length_squared
+                if cost >= best_cost:
+                    break
+            if cost < best_cost:
+                best_cost = cost
+                best_order = [B[(off + direction * i) % n] for i in range(n)]
+    return best_order
+
+
+def _append_bm(dst, src_obj):
+    """Append a realized object's mesh into an in-progress bmesh (verts + faces)."""
+    src = bmesh.new()
+    src.from_mesh(src_obj.data)
+    vmap = {v: dst.verts.new(v.co) for v in src.verts}
+    dst.verts.index_update()
+    for f in src.faces:
+        try:
+            dst.faces.new([vmap[v] for v in f.verts])
+        except ValueError:
+            pass          # duplicate face (shared geometry) — skip
+    src.free()
+
+
+def _bridge(obj_a, obj_b):
+    """Zero-DOF bridge (ROADMAP E2): skin a wall between the two solids' NEAREST usable
+    flat faces and return ONE object spanning both — face selection is automatic (nearest
+    usable-face pair by centroid), so the linkage adds no tunable DOF; only a, b's poses
+    drive it. Realize bakes transforms into the mesh, so vertex coords are already world.
+    v1 = a well-formed single solid (both inputs + the connecting wall merged); a fully
+    manifold-watertight seam (deleting the capped faces) is a documented refinement."""
+    if obj_a is None or obj_b is None:
+        return obj_a or obj_b
+    bmA = bmesh.new(); bmA.from_mesh(obj_a.data)
+    bmB = bmesh.new(); bmB.from_mesh(obj_b.data)
+    fa, fb = _bridge_usable_faces(bmA), _bridge_usable_faces(bmB)
+    if not fa or not fb:
+        bmA.free(); bmB.free()
+        return obj_a          # a curved-only solid exposes no flat face — no bridge
+    # nearest usable-face pair by centroid distance (auto, zero-DOF selection)
+    best = None
+    cens_b = [(pb, _face_centroid(pb)) for pb in fb]
+    for pa in fa:
+        ca = _face_centroid(pa)
+        for pb, cb in cens_b:
+            d = (ca - cb).length
+            if best is None or d < best[0]:
+                best = (d, pa, pb)
+    _, pa, pb = best
+    loopA = [v.co.copy() for v in pa.verts]
+    loopB = [v.co.copy() for v in pb.verts]
+    bmA.free(); bmB.free()
+    nseg = max(len(loopA), len(loopB), 3)
+    ringA = _resample_loop(loopA, nseg)
+    ringB = _align_ring(ringA, _resample_loop(loopB, nseg))
+
+    bm = bmesh.new()
+    _append_bm(bm, obj_a)
+    _append_bm(bm, obj_b)
+    va = [bm.verts.new(p) for p in ringA]      # the connecting wall
+    vb = [bm.verts.new(p) for p in ringB]
+    for i in range(nseg):
+        j = (i + 1) % nseg
+        bm.faces.new((va[i], va[j], vb[j], vb[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    obj = _obj_from_bm(bm, "bridge")
+    bpy.data.objects.remove(obj_a, do_unlink=True)
+    bpy.data.objects.remove(obj_b, do_unlink=True)
+    return obj
+
+
 def _section(obj, point, normal):
     """The planar cross-section where a plane cuts a Solid → a flat Surface (bisect
     the solid, fill the cut loop, keep only that face)."""
@@ -974,6 +1093,13 @@ def realize(g, mat: G.Mat4 = None):
         bm = _bm_loft(g.a, g.b)
         _bake(bm, mat)
         return _obj_from_bm(bm, "loft")
+
+    if t == "Bridge":
+        # realize both solids with the SAME accumulated transform (so mat — incl. any
+        # outer `|> move` — positions both in world), then skin between their nearest
+        # usable faces in that shared world space. No second bake: realize already
+        # applied mat to each solid, and the wall is built from their world coords.
+        return _bridge(realize(g.a, mat), realize(g.b, mat))
 
     if t == "Section":
         obj = realize(g.solid, mat)
