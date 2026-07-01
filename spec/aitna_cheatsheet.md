@@ -155,6 +155,9 @@ round     cube 1 |> round 0.05                 fillet-all (global counterpart of
 shell     cube 1 |> shell 0.04                 hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
 faces     faces plate → [Surface]    edges plate → [Path]
+            `(faces s)[k]` indexes a CANONICAL order (sorted by normal then centroid) — stable, but position-
+            based and solid-specific ([0] is the −X face). For a SEMANTIC face prefer the selector
+            `faces s normal:(0,0,1)` (the +Z face on any solid) — realizer-order-independent.
 section   section solid (plane normal:(0,0,1) at:(px,py,pz))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).

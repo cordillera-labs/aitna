@@ -1078,9 +1078,28 @@ def realize(g, mat: G.Mat4 = None):
             if src is not None:
                 bpy.data.objects.remove(src, do_unlink=True)
             return None
-        sb = bmesh.new(); sb.from_mesh(src.data); sb.faces.ensure_lookup_table()
+        sb = bmesh.new(); sb.from_mesh(src.data)
+        sb.normal_update(); sb.faces.ensure_lookup_table()
         polys = list(sb.faces)
-        chosen = polys if g.index is None else [polys[int(g.index) % len(polys)]]
+        # optional `normal:`/`axis:` filter — the PRINCIPLED selector (keep faces whose
+        # outward normal points within ~15° of the requested direction).
+        if g.normal is not None:
+            nv = Vector(g.normal)
+            if nv.length > 1e-9:
+                nv.normalize()
+                polys = [f for f in polys if f.normal.length > 1e-9
+                         and f.normal.normalized().dot(nv) > 0.966]
+        # CANONICAL ORDER: sort by (normal, centroid) so `[k]` is stable and documented,
+        # independent of each primitive realizer's polygon emission order (a cube's
+        # emission order differs from a cyl's; a boolean reshuffles faces). Bare integer
+        # indexing is still position-dependent — prefer `normal:` for a semantic face.
+        def _fkey(f):
+            n, c = f.normal, f.calc_center_median()
+            return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
+                    round(c.x, 3), round(c.y, 3), round(c.z, 3))
+        polys.sort(key=_fkey)
+        chosen = polys if g.index is None else (
+            [polys[int(g.index) % len(polys)]] if polys else [])
         out = bmesh.new()
         for f in chosen:
             try:

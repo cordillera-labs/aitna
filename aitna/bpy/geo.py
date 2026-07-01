@@ -216,9 +216,10 @@ class Fill:                          # fill a closed profile's boundary → a pl
 
 
 @dataclass
-class Faces:                         # a solid's faces as Surfaces; index None → all (a
-    child: "GeoNode" = None          # joined shell), int → just that polygon (subscript)
-    index: object = None
+class Faces:                         # a solid's faces as Surfaces, in a CANONICAL order
+    child: "GeoNode" = None          # (by normal then centroid — stable across realizer
+    index: object = None             # emission order); index None → all, int → subscript
+    normal: object = None            # optional filter: only faces whose normal ~matches
 
 
 @dataclass

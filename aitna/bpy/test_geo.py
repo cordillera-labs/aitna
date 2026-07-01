@@ -1616,6 +1616,10 @@ def test_fill_and_faces():
         objs, _ = Rnd.build(_parse(src), {})
         return next((o for o in objs if o.name == part), None)
 
+    def n0(src):
+        o = build(src)
+        return tuple(round(x, 2) for x in o.data.polygons[0].normal) if o and o.data.polygons else None
+
     try:
         # fill a circle → a single planar face
         f = build("t = shape { part p = fill (circle 0.4) }")
@@ -1629,10 +1633,18 @@ def test_fill_and_faces():
         # bare faces(cube) → all six faces
         fa = build("t = shape { part p = faces (cube 1) }")
         all_ok = fa is not None and len(fa.data.polygons) == 6
-        if fill_ok and slab_ok and face_ok and all_ok:
-            PASS.append("fill/faces: fill fills a loop; faces[k] extracts a face")
+        # CANONICAL order: [0] is the -X face (most-negative normal) on cube AND cyl —
+        # stable across solids, not the realizer's emission order.
+        canon_ok = (n0("t = shape { part p = (faces (cube 1))[0] }") == (-1.0, 0.0, 0.0)
+                    and n0("t = shape { part p = (faces (cyl 0.4 0.8))[0] }")[0] == -1.0)
+        # PRINCIPLED selector: normal:(0,0,1) picks the +Z face on any solid.
+        sel_ok = (n0("t = shape { part p = (faces (cube 1) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0)
+                  and n0("t = shape { part p = (faces (cyl 0.4 0.8) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0))
+        if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok:
+            PASS.append("fill/faces: fill fills a loop; faces canonical order + normal: selector")
         else:
-            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} all={all_ok}")
+            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} "
+                        f"all={all_ok} canon={canon_ok} sel={sel_ok}")
     except Exception as exc:
         FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
 

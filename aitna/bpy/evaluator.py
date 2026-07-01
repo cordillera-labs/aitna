@@ -1293,18 +1293,24 @@ class Env:
         return G.Fill(self.eval(n.pos[0]))
 
     def _call_faces(self, n: A.Call):
-        # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces.
-        # Filter predicates (normal:/axis:) are not yet honoured — the whole set.
+        # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
+        # canonical order. `normal:`/`axis:` narrows to faces pointing that way (the
+        # PRINCIPLED selector — stable regardless of realizer polygon order).
         src = n.clause_expr.get("from")
         if src is None:
             src = n.pos[0] if n.pos else None
-        return G.Faces(self.eval(src))
+        nrm = None
+        if "normal" in n.named:
+            nrm = self._v3(self.eval(n.named["normal"]))
+        elif "axis" in n.named:
+            nrm = self._v3(self.eval(n.named["axis"]))
+        return G.Faces(self.eval(src), normal=nrm)
 
     def _ev_Subscript(self, n: A.Subscript):
         base = self.eval(n.base)
         idx = int(self.eval(n.index))
-        if isinstance(base, G.Faces):
-            return G.Faces(base.child, index=idx)     # faces(s)[k] → the k-th face
+        if isinstance(base, G.Faces):             # faces(s)[k] → the k-th face (canonical
+            return G.Faces(base.child, index=idx, normal=base.normal)   # order preserved)
         if isinstance(base, G.Group):
             return base.items[idx]
         if isinstance(base, (list, tuple)):
