@@ -215,7 +215,9 @@ def build_finish_material(mdef, bdir=None):
     key = id(mdef)
     if key in _FINISH_MAT_CACHE:
         return _FINISH_MAT_CACHE[key]
-    mat = bpy.data.materials.new("aitna_finish")
+    # name the bpy material (→ the GLB material slot) with the stable material name so a
+    # runtime palette (MAT_DEFS) inherits by name; anonymous finishes keep the default.
+    mat = bpy.data.materials.new(getattr(mdef, "name", None) or "aitna_finish")
     mat.use_nodes = True
     _write_mdef(mat, mdef, bdir)
     _FINISH_MAT_CACHE[key] = mat

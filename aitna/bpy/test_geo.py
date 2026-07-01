@@ -1564,6 +1564,38 @@ def test_frame_joint_poses():
         FAIL.append(f"frame→joint pose: raised {type(exc).__name__}: {exc}")
 
 
+def test_material_name_slot():
+    # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
+    # a runtime palette inherits by name; an anonymous finish keeps the default name.
+    from aitna.parser import parse as _parse
+    src = ('mn = shape {\n'
+           '  part hull = cube 1\n'
+           '  part lamp = sphere 0.3 |> move (0,0,0.9)\n'
+           '  let steel: Material = material name:"FrostWhite" '
+           'base_color:(0.55,0.58,0.62) metallic:1.0\n'
+           '  let plain: Material = material base_color:(0.2,0.2,0.2)\n'
+           '  finish hull with:steel\n'
+           '  finish lamp with:plain\n'
+           '}')
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "mn"
+        objs, _ = Rnd.build(_parse(src), {})
+        by = {o.name: o for o in objs}
+        named = by["hull"].data.materials[0].name
+        anon = by["lamp"].data.materials[0].name
+        # Blender may suffix a duplicate name with .001 — match the stem.
+        named_ok = named.split(".")[0] == "FrostWhite"
+        anon_ok = anon.split(".")[0] == "aitna_finish"
+        if named_ok and anon_ok:
+            PASS.append("materials: name: carries onto the bpy/GLB material slot")
+        else:
+            FAIL.append(f"material name slot: named={named!r} anon={anon!r}")
+    except Exception as exc:
+        FAIL.append(f"material name slot: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_frame_joint_poses()
     test_chain_composition()
@@ -1579,6 +1611,7 @@ def main():
     test_annulus_subsumed_by_csg()
     test_realizer_ops()
     test_materials_finish()
+    test_material_name_slot()
     test_surface_offset()
     test_precise_face_finish()
     test_material_cycle()
