@@ -351,7 +351,9 @@ class Checker:
             rhs = refgraph.defmap(self._sd).get(host.id)
             if isinstance(rhs, A.Call):
                 hd = rhs.head
-        if hd in ("annulus", "sector"):
+        _hk = vocab.prim_kind(hd) if hd else None
+        if _hk is not None and vocab.is_flat_surface_kind(_hk) \
+                and not vocab.is_chartable_flat_kind(_hk):    # annulus (holed) / sector
             self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
                      "the void; use a standalone `radial count:N radius:r of {…}` (no "
                      "`on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)", e)

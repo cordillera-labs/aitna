@@ -17,6 +17,7 @@ caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
 """
 import math
 from . import geo as G
+from .. import vocab
 
 TAU = 2 * math.pi
 
@@ -132,7 +133,7 @@ def _flat_chart(ev, prim):
     """A flat primitive: bbox-tangent chart in its local XY plane.  u = the first
     winding edge (polygon) else local +X; v = n̂ × t̂_u; n̂ = +Z."""
     k = prim.kind
-    if k in ("annulus", "sector"):
+    if not vocab.is_chartable_flat_kind(k):        # annulus (holed) / sector (centre in void)
         return _uncharted(f"a {k} is multiply-connected / non-convex — its "
                           "bbox-center is in the void; use a standalone `radial "
                           "count:N radius:r of {…}` (no `on`), `@ (u,v)` on the un-holed "
@@ -558,7 +559,7 @@ def surface_chart(ev, geo):
             return _tubular_on_sweep(ev, geo.host)
         return _uncharted(f"unknown surface selector {geo.kind}")
     if isinstance(geo, G.Prim):
-        if geo.kind in ("disc", "quad", "ngon", "polygon", "annulus", "sector"):
+        if geo.kind in vocab.SURFACE_PRIM_KINDS:
             return _flat_chart(ev, geo)
         return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
     if isinstance(geo, G.Sweep):

@@ -300,13 +300,11 @@ class Env:
         return base
 
     # --- surface placement domain (§3.8) -------------------------------------
-    _SURFACE_PRIMS = {"disc", "quad", "ngon", "polygon", "annulus", "sector"}
-
     def _is_surface_value(self, v) -> bool:
         if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
             return True
         if isinstance(v, G.Prim):
-            return v.kind in self._SURFACE_PRIMS
+            return v.kind in _vocab.SURFACE_PRIM_KINDS
         if isinstance(v, G.Revolve):
             return True
         if isinstance(v, G.Xf):
@@ -752,8 +750,6 @@ class Env:
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
     # (analytic, no bmesh — a pivot read from the geometry co-varies when the
     # optimizer moves a build param, instead of drifting off a literal coordinate.)
-    _AXIS_PRIMS = {"cyl", "cone", "prism", "disc", "annulus", "sector", "ngon"}
-
     @staticmethod
     def _pts_aabb(pts):
         xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
@@ -901,7 +897,7 @@ class Env:
         """(origin, direction) of a geo's generating axis (local +Z of a cyl/cone/
         prism/disc/…), pushed through the transform stack; None if none found."""
         if isinstance(geo, G.Prim):
-            if geo.kind in self._AXIS_PRIMS:
+            if geo.kind in _vocab.AXIS_PRIM_KINDS:
                 return ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
             return None
         if isinstance(geo, G.Xf):

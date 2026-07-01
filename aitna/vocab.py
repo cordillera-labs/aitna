@@ -120,6 +120,70 @@ def prim_optional(kind):
     return {p[:-1] for p in PRIM_PARAMS[kind] if p.endswith("?")}
 
 
+# PRIMITIVE TRAITS — the ONE registry of geometry-IR prim KINDS and their facets, so
+# "which prims are flat surfaces / chartable / radial" resolves from one source instead
+# of the hand-rolled sets that had drifted (evaluator `_SURFACE_PRIMS` / `_AXIS_PRIMS`,
+# chart `_flat_chart` dispatch, the inline annulus/sector "holed" checks in checker +
+# chart). Facets:
+#   dim              — 2 (a flat surface) or 3 (a solid)
+#   planar           — a flat 2-D surface
+#   radial           — has a generating +Z axis / rotational symmetry (cyl/cone/prism,
+#                      disc/ngon/annulus/sector) — drives axis derivation
+#   simply_connected — one bounded patch, no hole, centre ON the surface. `annulus`
+#                      (a hole) and `sector` (centre in the void) are NOT → no single
+#                      chart, so a mount on them is E-CAP / uncharted
+#   boundary         — the rim shape: "round" | "polygon" | None (solid)
+# Author HEADS that are sugar for another kind resolve through PRIM_HEAD_ALIASES first
+# (`circle`/`rect`/`square`/`plane` are not IR kinds — they collapse to disc/quad).
+PRIM_HEAD_ALIASES = {"circle": "disc", "rect": "quad", "square": "quad", "plane": "quad"}
+
+_RND, _POLY = "round", "polygon"
+PRIM_TRAITS = {
+    # 2-D filled surfaces
+    "disc":    {"dim": 2, "planar": True,  "radial": True,  "simply_connected": True,  "boundary": _RND},
+    "quad":    {"dim": 2, "planar": True,  "radial": False, "simply_connected": True,  "boundary": _POLY},
+    "ngon":    {"dim": 2, "planar": True,  "radial": True,  "simply_connected": True,  "boundary": _POLY},
+    "polygon": {"dim": 2, "planar": True,  "radial": False, "simply_connected": True,  "boundary": _POLY},
+    "annulus": {"dim": 2, "planar": True,  "radial": True,  "simply_connected": False, "boundary": _RND},
+    "sector":  {"dim": 2, "planar": True,  "radial": True,  "simply_connected": False, "boundary": _RND},
+    # 3-D solids
+    "cyl":     {"dim": 3, "planar": False, "radial": True,  "simply_connected": True,  "boundary": None},
+    "cone":    {"dim": 3, "planar": False, "radial": True,  "simply_connected": True,  "boundary": None},
+    "prism":   {"dim": 3, "planar": False, "radial": True,  "simply_connected": True,  "boundary": None},
+    "cube":    {"dim": 3, "planar": False, "radial": False, "simply_connected": True,  "boundary": None},
+    "box":     {"dim": 3, "planar": False, "radial": False, "simply_connected": True,  "boundary": None},
+    "sphere":  {"dim": 3, "planar": False, "radial": False, "simply_connected": True,  "boundary": None},
+}
+
+
+def prim_kind(head):
+    """Resolve an author HEAD to its geometry-IR kind (circle→disc, rect→quad, …),
+    unchanged if it is already a kind; None if it is not a known prim."""
+    k = PRIM_HEAD_ALIASES.get(head, head)
+    return k if k in PRIM_TRAITS else None
+
+
+def _traited(pred):
+    return frozenset(k for k, t in PRIM_TRAITS.items() if pred(t))
+
+
+SURFACE_PRIM_KINDS = _traited(lambda t: t["dim"] == 2 and t["planar"])
+AXIS_PRIM_KINDS = _traited(lambda t: t["radial"])
+
+
+def is_flat_surface_kind(kind):
+    """A flat 2-D surface prim (disc/quad/ngon/polygon/annulus/sector)."""
+    t = PRIM_TRAITS.get(kind)
+    return bool(t and t["dim"] == 2 and t["planar"])
+
+
+def is_chartable_flat_kind(kind):
+    """A flat surface with a SINGLE chart — excludes the holed `annulus` and the
+    centre-in-the-void `sector` (both flat but not simply-connected)."""
+    t = PRIM_TRAITS.get(kind)
+    return bool(t and t["dim"] == 2 and t["planar"] and t["simply_connected"])
+
+
 # Named args each FRAME combinator accepts — the union of what the evaluator
 # actually reads across the bare (`_frames_for`) and `on S` (`_chart_layout`) modes.
 # Single source so the checker can reject a typo'd `name:` instead of the evaluator

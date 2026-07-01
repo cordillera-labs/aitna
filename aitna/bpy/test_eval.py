@@ -2051,6 +2051,34 @@ def test_selector_single_source():
            tgt[0] == "region" and kind not in (None, "whole"), str(tgt))
 
 
+def test_prim_traits_single_source():
+    # vocab.PRIM_TRAITS is the ONE registry: the derived kind-sets must equal the sets
+    # they replaced, head aliases resolve to IR kinds, and the chartability facet is
+    # exactly annulus/sector — so evaluator/chart/checker can't drift.
+    from .. import vocab
+    from ..checker import check_text
+    ok("prim traits: SURFACE_PRIM_KINDS == old _SURFACE_PRIMS",
+       vocab.SURFACE_PRIM_KINDS == {"disc", "quad", "ngon", "polygon", "annulus", "sector"})
+    ok("prim traits: AXIS_PRIM_KINDS == old _AXIS_PRIMS",
+       vocab.AXIS_PRIM_KINDS == {"cyl", "cone", "prism", "disc", "annulus", "sector", "ngon"})
+    ok("prim traits: head aliases resolve to IR kinds",
+       vocab.prim_kind("circle") == "disc" and vocab.prim_kind("rect") == "quad"
+       and vocab.prim_kind("square") == "quad" and vocab.prim_kind("plane") == "quad"
+       and vocab.prim_kind("nope") is None)
+    ok("prim traits: every alias target is a real kind",
+       all(t in vocab.PRIM_TRAITS for t in vocab.PRIM_HEAD_ALIASES.values()))
+    ok("prim traits: chartability facet is exactly annulus/sector",
+       {k for k in vocab.SURFACE_PRIM_KINDS if not vocab.is_chartable_flat_kind(k)}
+       == {"annulus", "sector"})
+    # behaviour preserved end-to-end through the derived predicates
+    ann = check_text("t = shape { part p = radial count:6 radius:0.4 "
+                     "on (annulus 0.3 0.5) of { sphere 0.05 } }", "ann")
+    ok("prim traits: annulus mount still E-CAP", "E-CAP" in {d.code for d in ann.errors})
+    disc = check_text("t = shape { part p = grid rows:2 cols:2 spread:(0.3,0.3) "
+                      "on (disc 1.0) of { sphere 0.04 } }", "disc")
+    ok("prim traits: disc mount still valid", disc.valid, str([d.code for d in disc.errors]))
+
+
 def test_attach_membership_edge_locks():
     # #2 RIGID SEAT: a child attached to a non-uniformly scaled host rides the moved
     # surface point but never inherits the host's scale — the seat basis stays
@@ -2489,6 +2517,7 @@ def main():
     test_vocab_single_source()
     test_joint_kind_single_source()
     test_anim_mode_single_source()
+    test_prim_traits_single_source()
     test_signature_single_source()
     test_compound_arg_hint()
     test_animate_domain_preserved()
