@@ -2772,6 +2772,13 @@ class Checker:
                      "(e.g. `material base_color:(r,g,b) roughness:0.4`), not positional "
                      "values", e)
         for k, v in e.named.items():
+            if k == "name":
+                # a stable palette/export name (a string), not a shading channel; it
+                # carries onto the GLB material slot for MAT_DEFS inheritance by name.
+                if self.infer(v).sort not in (STRING, "Any"):
+                    self.err("E-SORT", "material 'name' must be a string, e.g. "
+                             "name:\"steel\"", v)
+                continue
             if k not in MATERIAL_CHANS:
                 self.err("E-ARG", f"material has no channel '{k}' "
                          f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)

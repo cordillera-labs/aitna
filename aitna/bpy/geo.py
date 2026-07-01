@@ -283,6 +283,10 @@ class MaterialDef:
     ior: float = 1.45
     alpha: float = 1.0
     normal: object = None                        # TextureDef | None
+    # a stable NAME (`material name:"steel" …`) that survives to the exported GLB
+    # material slot, so a runtime palette (MAT_DEFS) can inherit by name — a restyle
+    # is a table edit, not a re-export. Doubles as the lib-default reuse handle.
+    name: object = None                          # str | None
 
 
 @dataclass

@@ -514,6 +514,7 @@ class Env:
             return float(self.eval(n.named[key])) if key in n.named else default
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
+        nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
             base_color=col("base_color", (0.72, 0.55, 0.40)),
             metallic=num("metallic", 0.0),
@@ -523,7 +524,8 @@ class Env:
             transmission=num("transmission", 0.0),
             ior=num("ior", 1.45),
             alpha=num("alpha", 1.0),
-            normal=tex("normal"))
+            normal=tex("normal"),
+            name=(nm if isinstance(nm, str) else None))
 
     def _call_texture(self, n: A.Call):
         # the pattern name is an ENUM word read literally from the AST (like the

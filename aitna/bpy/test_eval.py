@@ -2537,8 +2537,32 @@ def test_signature_single_source():
        img is not None and abs(img[0]) < 0.01 and img[2] < -0.99, str(img))
 
 
+def test_material_name():
+    # `material name:"…"` (E7 P1) sets MaterialDef.name — the stable palette/export
+    # handle — and it survives eval through a finish; a nameless material is name=None.
+    src = ('t = shape {\n'
+           '  part hull = cube 1\n'
+           '  part lamp = sphere 0.3\n'
+           '  let steel: Material = material name:"FrostWhite" '
+           'base_color:(0.55,0.58,0.62) metallic:1.0\n'
+           '  let plain: Material = material base_color:(0.2,0.2,0.2)\n'
+           '  finish hull with:steel\n'
+           '  finish lamp with:plain\n'
+           '}')
+    fins = E.eval_materials(_shape(src), {}, program=parse(src), base_dir=None)
+    by = {f.target: f.material for f in fins}
+    steel, plain = by.get(("part", "hull")), by.get(("part", "lamp"))
+    ok("material name: sets MaterialDef.name",
+       steel is not None and steel.name == "FrostWhite",
+       f"got {getattr(steel, 'name', None)!r}")
+    ok("material without name: is name=None",
+       plain is not None and plain.name is None,
+       f"got {getattr(plain, 'name', None)!r}")
+
+
 def main():
     test_parser()
+    test_material_name()
     test_eval()
     test_easing()
     test_corpus_smoke()

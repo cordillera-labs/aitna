@@ -314,6 +314,18 @@ asset = shape {
 }
 """
 
+POS["material_name"] = """
+asset = shape {
+  part hull = cube 1
+  part lamp = sphere 0.3
+  -- a stable palette/export NAME (E7 P1) — a string channel, not a shading channel
+  let frost: Material = material name:"FrostWhite" base_color:(0.8,0.85,0.9) roughness:0.4
+  let amber: Material = material name:"AmberGlow" emission:(1,0.6,0.1) emission_strength:4
+  finish hull with:frost
+  finish lamp with:amber
+}
+"""
+
 POS["weld_variadic"] = """
 welds = shape {
   -- weld folds a Group/list OR loose operands (uniform solids)
