@@ -148,36 +148,37 @@ def _tex_color_socket(nt, tex, bdir):
     return node.outputs.get("Color") or node.outputs[0]
 
 
-def build_finish_material(mdef, bdir=None):
-    """A backend material from a MaterialDef. Sets BOTH a Principled node graph
-    (EEVEE/Cycles true PBR) AND flat viewport/diffuse fields (Workbench), so one
-    material works in either engine."""
-    key = id(mdef)
-    if key in _FINISH_MAT_CACHE:
-        return _FINISH_MAT_CACHE[key]
-    mat = bpy.data.materials.new("aitna_finish")
-    mat.use_nodes = True
+def _write_mdef(mat, mdef, bdir=None, frame=None):
+    """Write a MaterialDef onto an existing bpy material — BOTH the Principled node
+    graph (EEVEE/Cycles true PBR) AND the flat viewport/diffuse fields (Workbench),
+    so one material shades in either engine. When `frame` is given, ALSO keyframe
+    every scalar/colour input set here at that frame — this is the material-channel
+    animation path (an emission/colour/alpha that pulses over the frame range;
+    § materials). Texture (image) channels are set once and never keyframed."""
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
     is_tex = isinstance(mdef.base_color, G.TextureDef)
+    keyed = []                                     # sockets to keyframe (scalars/colours)
     if bsdf is not None:
         if is_tex:
-            sock = _tex_color_socket(nt, mdef.base_color, bdir)
-            if sock is not None:
-                nt.links.new(sock, bsdf.inputs["Base Color"])
+            if frame is None:                      # image maps: wired once, not per frame
+                sock = _tex_color_socket(nt, mdef.base_color, bdir)
+                if sock is not None:
+                    nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
             bc = mdef.base_color
-            _set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0))
-        _set_input(bsdf, ("Metallic",), mdef.metallic)
-        _set_input(bsdf, ("Roughness",), mdef.roughness)
-        _set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission)
-        _set_input(bsdf, ("IOR",), mdef.ior)
-        _set_input(bsdf, ("Alpha",), mdef.alpha)
+            keyed.append(_set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0)))
+        keyed.append(_set_input(bsdf, ("Metallic",), mdef.metallic))
+        keyed.append(_set_input(bsdf, ("Roughness",), mdef.roughness))
+        keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
+        keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
+        keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
         if mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef):
             em = mdef.emission
-            _set_input(bsdf, ("Emission Color", "Emission"), (em[0], em[1], em[2], 1.0))
-            _set_input(bsdf, ("Emission Strength",), mdef.emission_strength)
+            keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
+                                    (em[0], em[1], em[2], 1.0)))
+            keyed.append(_set_input(bsdf, ("Emission Strength",), mdef.emission_strength))
     # Workbench flat fields
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
     mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
@@ -188,6 +189,27 @@ def build_finish_material(mdef, bdir=None):
             mat.blend_method = "BLEND"
         except Exception:
             pass
+    if frame is not None:
+        for sock in keyed:
+            if sock is not None:
+                try:
+                    sock.keyframe_insert("default_value", frame=frame)
+                except Exception:
+                    pass
+        try:                                       # Workbench (flat) preview animates too
+            mat.keyframe_insert("diffuse_color", frame=frame)
+        except Exception:
+            pass
+
+
+def build_finish_material(mdef, bdir=None):
+    """A backend material from a MaterialDef (cached by MaterialDef identity)."""
+    key = id(mdef)
+    if key in _FINISH_MAT_CACHE:
+        return _FINISH_MAT_CACHE[key]
+    mat = bpy.data.materials.new("aitna_finish")
+    mat.use_nodes = True
+    _write_mdef(mat, mdef, bdir)
     _FINISH_MAT_CACHE[key] = mat
     return mat
 
@@ -351,9 +373,14 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         for p in ob.data.polygons:
             p.material_index = 0
 
+    # id(finish) → the single bpy material it painted (part/all/side/region, not a
+    # per-copy cycle) — so material-channel animation can keyframe the SAME material.
+    fin_mat = {}
     for f in sorted(finishes, key=lambda x: x.specificity):
         mat = build_finish_material(f.material, bdir)
         cyc = [build_finish_material(m, bdir) for m in f.cycle] if f.cycle else None
+        if not f.cycle:
+            fin_mat[id(f)] = mat
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)
             for ob in objs:
@@ -409,11 +436,20 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             where = owner if owner else "any part"
             print(f"  · finish on {kind} of '{where}' matched no faces "
                   f"(selector resolved to nothing) — left unpainted")
+    # parallel to the INPUT `finishes` (None where a finish painted no single
+    # material — a per-copy cycle); the material-anim pass indexes this by position.
+    return [fin_mat.get(id(f)) for f in finishes]
 
 
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
 PROGRAM = None    # the file's top-level nodes (set in main; lets ease: see imports)
 MAIN_SHAPE = None  # entry-point shape name (filename stem), set in main
+# material-channel animation handles, set by build(): the bpy material each rest
+# finish painted (∥ rest), the propagated sub-shape finishes, and the plain-array
+# group-part names — enough to rebuild `rest` per frame and keyframe those materials.
+_ANIM_FINMATS = []
+_ANIM_SUB_FIN = []
+_ANIM_GROUP_PARTS = set()
 
 
 def main_shape(nodes, name=None):
@@ -456,7 +492,12 @@ def build(nodes, params):
                            mat_for=lambda m: build_finish_material(m, BASE_DIR))
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    finish_mats = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    # stash the material-channel-animation handles: which bpy material each rest
+    # finish painted (finish_mats ∥ rest), plus the value-invariant inputs needed to
+    # rebuild `rest` per frame (sub-shape finishes + the plain-array group parts).
+    global _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS
+    _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS = finish_mats, sub_finishes, group_parts
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
     return objs, rig
 
@@ -600,7 +641,8 @@ def pick_anim_param(sd, requested):
     return None, {}
 
 
-def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None):
+def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
+              loop_secs=None):
     """Keyframe the native rig over `nframes` — the shared drive core used by both
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
@@ -614,7 +656,9 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None)
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
-    T = _loop_timebase([m.get("period") for m in metas])
+    # a caller animating material channels too passes the shared loop timebase so
+    # every channel (rig + appearance) precesses within one seamless GIF loop.
+    T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
     cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
     for nm, meta in joint_keyed:
         keyframe_joint(rig[nm], sweep_values(meta, nframes, cyc(meta)))
@@ -630,11 +674,46 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None)
     return T
 
 
+def drive_materials(sd, material_chans, nframes, nodes=None, base_dir=None,
+                    loop_secs=None):
+    """Keyframe the material-channel animation over `nframes`.  For each frame we set
+    EVERY material-driver param to its swept value (so multiple appearance channels
+    compose), re-evaluate the finish manifest, and write+keyframe the Principled
+    inputs of the SAME bpy materials the rest build painted (captured in
+    _ANIM_FINMATS ∥ the rest finish list).  The mesh never rebuilds — appearance
+    keyframes ride the one native render pass alongside the rig.  Returns the loop
+    timebase T (lcm of the channel periods, or `loop_secs` if the caller shares one).
+
+    The per-frame `rest` is rebuilt exactly as build() derives it (sub-shape finishes
+    ++ this shape's finishes, minus plain-array part-cycles) — value-invariant in
+    structure since a material param may not feed geometry (E-ANIM), so only the
+    MaterialDef scalars change and the ∥ indexing into _ANIM_FINMATS stays valid."""
+    nodes = nodes if nodes is not None else PROGRAM
+    base_dir = base_dir if base_dir is not None else BASE_DIR
+    metas = [m for _, m in material_chans]
+    T = loop_secs if loop_secs is not None else _loop_timebase([m.get("period") for m in metas])
+    cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
+    sweeps = {name: sweep_values(meta, nframes, cyc(meta)) for name, meta in material_chans}
+    fin_mats, sub_fin, group_parts = _ANIM_FINMATS, _ANIM_SUB_FIN, _ANIM_GROUP_PARTS
+    for fi in range(nframes):
+        pv = {name: sweeps[name][fi] for name in sweeps}
+        main_v = E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        rest_v = [f for f in (sub_fin + main_v)
+                  if not (f.cycle and f.target[0] == "part"
+                          and f.target[1] in group_parts)]
+        for j, f in enumerate(rest_v):
+            mat = fin_mats[j] if j < len(fin_mats) else None
+            if mat is not None:
+                _write_mdef(mat, f.material, base_dir, frame=fi + 1)
+    return T
+
+
 def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
     """Resolve channels AND keyframe the rig in one call — the test-facing entry to
     the real render-drive path (resolve_channels + drive_rig).  Returns
     (joint_keyed, coupled, geom) so a caller can inspect / pick a posed frame."""
-    joint_keyed, coupled, geom = resolve_channels(sd, rig, requested, nodes, base_dir)
+    joint_keyed, coupled, _material, geom = resolve_channels(
+        sd, rig, requested, nodes, base_dir)
     drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, base_dir)
     return joint_keyed, coupled, geom
 
@@ -649,10 +728,15 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         E.assembly_drivers). Per frame we re-assemble at the driver value and read
         each joint's DOF magnitude (E.dof_values), so a sub-shape's `gait(phase)`
         resolves in its own scope.
+      * material    — (name, meta): a param that feeds a `finish` MATERIAL (an
+        emission/colour/alpha channel). Keyframed by re-evaluating the material
+        manifest per frame and writing the Principled inputs — no mesh rebuild, so
+        it composes natively with the rig (a pulsing light on a spinning part).
       * geom        — (name, meta): a param that feeds geometry (a rigid transform
         baked at eval time); animated by rebuilding the mesh per frame.
-    joint_keyed + coupled render natively in ONE pass and compose through the rig
-    tree; geom needs a rebuild (so it can't compose with a built-once rig).
+    joint_keyed + coupled + material render natively in ONE pass (material keyframes
+    node inputs alongside the keyframed rig); geom needs a rebuild (so it can't
+    compose with a built-once rig).
 
     An explicit `--anim NAME` selects one channel; otherwise EVERY declared
     `animate` runs.  Falls back to the type heuristic when nothing is declared.
@@ -674,7 +758,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
         nm, meta = pick_anim_param(sd, None)
         chans = [(nm, meta)] if nm else []
     drivers = E.assembly_drivers(sd, {}, nodes, base_dir)
-    joint_keyed, coupled, geom = [], [], []
+    mat_drivers = E.material_drivers(sd, nodes, base_dir)
+    joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
         if name in rig:
             joint_keyed.append((name, meta))
@@ -682,9 +767,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
             targets = [jn for jn in drivers[name] if jn in rig]
             (coupled if targets else geom).append(
                 (name, meta, targets) if targets else (name, meta))
+        elif name in mat_drivers:       # feeds a finish material → keyframe appearance
+            material.append((name, meta))
         else:
             geom.append((name, meta))
-    return joint_keyed, coupled, geom
+    return joint_keyed, coupled, material, geom
 
 
 def _loop_timebase(periods):
@@ -773,8 +860,8 @@ def main():
 
     # build ONCE; the camera frames the rest pose
     objs, rig = build(nodes, {})
-    joint_keyed, coupled, geom = resolve_channels(sd, rig, o["anim"])
-    if not (joint_keyed or coupled or geom):
+    joint_keyed, coupled, material, geom = resolve_channels(sd, rig, o["anim"])
+    if not (joint_keyed or coupled or material or geom):
         print("no animatable channel found; rendering static")
         c, r = bounds(objs)
         setup_camera_lights(c, r)
@@ -796,24 +883,34 @@ def main():
         os.remove(os.path.join(tmpdir, f))
 
     nframes = o["frames"]
-    if joint_keyed or coupled:
-        # NATIVE rig animation (A2+B2): keyframe every pivot node and render in one
-        # pass — direct joint channels AND coupled drivers (a driver param fed
-        # into joints' derived DOF, evaluated per frame). The whole rig tree
-        # (chains, gantry+arm, a gripper's synced claws) moves at once. A
-        # geometry-rebuilding param channel can't compose with a built-once rig.
+    if joint_keyed or coupled or material:
+        # NATIVE animation (A2+B2 + appearance): keyframe every pivot node AND every
+        # material node input, then render in one pass — direct joint channels,
+        # coupled drivers (a driver param fed into joints' derived DOF, per frame),
+        # and material channels (a finish's emission/colour/alpha keyframed per
+        # frame). The whole rig tree + the appearance move at once; only a
+        # geometry-REBUILDING param channel can't compose with the built-once scene.
         if geom:
             print(f"note: geometry param channel(s) {[n for n, _ in geom]} need a "
                   f"per-frame rebuild and can't compose with the rig — skipped")
-        labels = [n for n, _ in joint_keyed] + \
-                 [f"{p}→{'+'.join(ts)}" for p, _, ts in coupled]
+        # one shared loop timebase over EVERY native channel (rig + material) so all
+        # channels precess within one seamless GIF loop.
+        native_metas = ([m for _, m in joint_keyed] + [m for _, m, _ in coupled]
+                        + [m for _, m in material])
+        loop_secs = _loop_timebase([m.get("period") for m in native_metas])
+        labels = ([n for n, _ in joint_keyed]
+                  + [f"{p}→{'+'.join(ts)}" for p, _, ts in coupled]
+                  + [f"{n}✦" for n, _ in material])   # ✦ = material (appearance) channel
         print(f"animating [{', '.join(labels)}] over {nframes} frames")
-        # drive_rig returns the loop duration (lcm of channel periods); the GIF
-        # spans it so multi-rate channels precess yet still seam.
-        loop_secs = drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR)
-        # fit the camera to the WHOLE motion (union over frames), not the rest pose —
-        # a travelling/curling part leaves a rest-fit frame.
-        c, r = animated_bounds(objs, nframes)
+        if joint_keyed or coupled:
+            drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes, BASE_DIR,
+                      loop_secs=loop_secs)
+        if material:
+            drive_materials(sd, material, nframes, nodes, BASE_DIR, loop_secs=loop_secs)
+        # fit the camera to the WHOLE motion when the rig moves (union over frames);
+        # a material-only channel doesn't move geometry, so the rest bounds suffice.
+        if joint_keyed or coupled:
+            c, r = animated_bounds(objs, nframes)
         setup_camera_lights(c, r)
         bpy.context.scene.frame_start = 1
         bpy.context.scene.frame_end = nframes

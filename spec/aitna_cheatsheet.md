@@ -387,17 +387,21 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
         angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
-        Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) — never a
-        geometry arg (you can't drive a baked mesh dimension at runtime). Build DOF vs channel are
-        near-disjoint by nature: a transform-only param is pointless to optimize, a geometry param
-        can't be a channel.
-        NOT animatable: MATERIAL channels. Appearance (base_color/emission/emission_strength/…) is
-        baked ONCE at build from the param's REST value — a `param` inside a `material` does NOT
-        pulse. A blinking / pulsing / TRAVELLING-WAVE light must be GEOMETRIC: physically move a
-        bright emissive part with a joint — slide a lit lens in/out of a housing (a per-light
-        `slide` whose DOF is the brightness), or place lit elements with `radial`/`linear` and move
-        them. (Drive several lights as a wave by coupling each one's DOF off one param with a phase
-        offset, e.g. `-> b = f(wave, i)` in a `map`/instanced layout.)
+        Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) OR a
+        `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
+        runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
+        pointless to optimize, a geometry param can't be a channel.
+        MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
+        base_color / emission / emission_strength / alpha / metallic / roughness pulses over the
+        frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
+        composes natively with the rig — a pulsing light on a spinning part). Spelling is the SAME
+        param→channel model: `param blink: ratio in 0..1`; `let lamp = material emission:(1,.1,.05)
+        emission_strength:(0.5 + 8*blink)`; `finish dome with:lamp`; `animate blink loop period:1.2`.
+        Emission needs an EEVEE/shaded preview to VISUALLY glow (base_color/alpha show in Workbench
+        too). A GEOMETRIC blink (slide a lit lens out of a housing with a `slide` joint) is still
+        valid and reads well when you want the light to physically move; the material channel is the
+        direct route when only the appearance changes. Drive several lights as a travelling WAVE by
+        giving each finish an `emission_strength` off one param with a per-index phase offset.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint
@@ -532,8 +536,9 @@ and a `finish` block reads as the paint list.
 let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
 let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
 let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
--- A material is BAKED at build (channels do NOT animate — see `animate`; a blinking light is
--- geometric). A channel that is an arithmetic expression must be PARENTHESISED:
+-- A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
+-- param pulses over the frame range (blinking beacon, colour shift — see `animate`). A channel
+-- that is an arithmetic expression must be PARENTHESISED:
 -- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
 -- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
 -- Textures: an image file (box-projected, no UV unwrap) OR a procedural pattern.
@@ -704,7 +709,28 @@ gripper = shape {
 A coupled joint moves natively (it keyframes, like (b)); only a param that feeds
 *geometry* (a, the rebuild path) can't compose with the rig in one pass.
 
-**(d) Timing & easing — shape the MOTION, on any channel above.** Two optional
+**(d) Material channel — `animate` a param fed into a `finish` material.** Pulse an
+appearance (a blinking beacon, a colour shift, a fading alpha) directly — no moving
+part. The param flows into a material channel; the renderer re-evaluates the
+manifest per frame and keyframes that shading input. It keyframes like (b)/(c), so
+it composes natively with the rig (a pulsing light on a spinning rotor).
+
+```
+beacon = shape {
+  param blink: ratio in 0..1 = 0
+  part dome = sphere 0.4
+  let lamp: Material = material emission:(1,0.14,0.05) emission_strength:(0.5 + 8*blink)
+  finish dome with:lamp                            -- blink feeds the material
+  animate blink loop period:1.2                    -- the emission pulses 0.5→8.5
+}
+```
+
+Animatable channels: base_color / emission / emission_strength / alpha / metallic /
+roughness. Emission needs an EEVEE/shaded preview to glow; base_color/alpha also
+show in the flat Workbench preview. A travelling-wave light bank = give each finish
+`emission_strength` off one param with a per-index phase offset.
+
+**(e) Timing & easing — shape the MOTION, on any channel above.** Two optional
 colon args on `animate`, in any order after the mode:
 
 ```

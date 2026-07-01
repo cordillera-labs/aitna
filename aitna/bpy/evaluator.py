@@ -2657,6 +2657,22 @@ def assembly_drivers(sd: A.ShapeDef, params: Dict[str, float],
     return out
 
 
+def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
+    """The set of param names that flow into any `finish` MATERIAL — i.e. animatable
+    APPEARANCE channels (an emission/colour/alpha that pulses over the frame range).
+    Structural, like coupled_drivers: a param in the ref-closure of a finish's
+    `with:` material expr (transitively through file/shape lets) drives that material.
+    The render path re-evaluates the material manifest per frame at the swept value
+    and keyframes the Principled inputs (§ materials — material-channel animation)."""
+    dm = refgraph.defmap(sd)
+    params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+    out: set = set()
+    for st in sd.body:
+        if isinstance(st, A.FinishStmt) and st.material is not None:
+            out |= (refgraph.ref_closure(sd, st.material, dm) & params)
+    return out
+
+
 def dof_values(sd: A.ShapeDef, params: Dict[str, float],
                program=None, base_dir=None) -> Dict[str, float]:
     """{joint_name: actuated DOF magnitude at `params`} across the whole assembly.

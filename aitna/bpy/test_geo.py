@@ -1334,6 +1334,62 @@ def test_subshape_finish_inherit_override():
         PASS.append("subshape finish inherit/override: library defaults propagate; composition overrides (cap cycle, base inherited)")
 
 
+def test_material_channel_anim():
+    # Material-channel animation: a `param` fed into a `finish` material's
+    # emission_strength, driven by `animate`, keyframes the Principled node input
+    # per frame WITHOUT rebuilding the mesh (it composes natively with the rig).
+    # Assert (1) resolve_channels classes it as a `material` channel (not geom/dead),
+    # (2) drive_materials keyframes the Emission Strength socket, and (3) the socket
+    # sweeps its declared range (0.5 → 8.5) across the frame loop.
+    import bpy
+    from aitna.parser import parse as _parse
+    src = """beacon = shape {
+      param pulse: ratio in 0..1 = 0.0
+      part dome = sphere 0.4
+      let lamp: Material = material base_color:(1,0.15,0.1) emission:(1,0.15,0.1) emission_strength:(0.5 + 8*pulse)
+      finish dome with:lamp
+      animate pulse loop period:1.2
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "beacon"
+        nodes = _parse(src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
+        jk, coupled, material, geom = Rnd.resolve_channels(sd, rig, None, nodes, None)
+        fails = []
+        if [n for n, _ in material] != ["pulse"]:
+            fails.append(f"not classed material (jk={jk} coupled={coupled} "
+                         f"material={material} geom={geom})")
+        nframes = 12
+        Rnd.drive_materials(sd, material, nframes, nodes, None)
+        mat = {o.name: o for o in objs}["dome"].data.materials[0]
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        sock = bsdf.inputs.get("Emission Strength")
+        if sock is None:
+            fails.append("no Emission Strength socket")
+        else:
+            vals = []
+            for f in range(1, nframes + 1):
+                bpy.context.scene.frame_set(f)
+                vals.append(sock.default_value)
+            lo, hi = min(vals), max(vals)
+            # keyframed emission sweeps its declared 0.5..8.5 range: `loop` mode
+            # samples [0,1) so the top frame lands just below 8.5 (seamless-loop
+            # semantics, as joints do) — assert it starts at rest (0.5) and climbs
+            # near the top. A static bake would pin every frame at 0.5.
+            if not (abs(lo - 0.5) < 0.3 and hi > 7.0):
+                fails.append(f"emission did not sweep toward 8.5 (got {lo:.2f}..{hi:.2f})")
+            if hi - lo < 4.0:
+                fails.append(f"emission barely varied ({hi - lo:.2f}) — not animated")
+        if fails:
+            FAIL.append("material-channel anim: " + "; ".join(fails))
+        else:
+            PASS.append("material-channel anim: pulse keyframes emission_strength 0.5→8.5 "
+                        "(native, no mesh rebuild)")
+    except Exception as exc:
+        FAIL.append(f"material-channel anim: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -1389,6 +1445,7 @@ def main():
     test_precise_face_finish()
     test_material_cycle()
     test_subshape_finish_inherit_override()
+    test_material_channel_anim()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()

@@ -1250,6 +1250,17 @@ thing = shape {
   animate ghost loop
 }
 """)
+# a param fed into a `finish` material's emission is a MATERIAL animation channel —
+# valid (it reaches output via the finish, not a rigid transform), no W-ANIM-DEAD.
+POS["material_channel_anim"] = """
+beacon = shape {
+  param blink: ratio in 0..1 = 0
+  part dome = sphere 0.4
+  let lamp: Material = material emission:(1,0.14,0.05) emission_strength:(0.5 + 8*blink)
+  finish dome with:lamp
+  animate blink loop period:1.2
+}
+"""
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0

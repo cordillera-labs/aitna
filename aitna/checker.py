@@ -1588,9 +1588,10 @@ class Checker:
 
     def _anim_reaches_output(self, name: str) -> bool:
         """Does an animated param actually flow into the emitted asset? True if
-        it is referenced (transitively) by any part/anchor/surface expression, or
-        by a joint's coupled DOF expr / target / anchor. False ⇒ the channel is a
-        silent no-op (W-ANIM-DEAD)."""
+        it is referenced (transitively) by any part/anchor/surface expression, by
+        a joint's coupled DOF expr / target / anchor, or by a `finish` material (an
+        appearance channel — an animated emission/colour/alpha, § materials). False
+        ⇒ the channel is a silent no-op (W-ANIM-DEAD)."""
         sd = self._sd
         rel = relation_resolution.analyze_shape_relations(sd)
         dm = refgraph.defmap(sd)
@@ -1602,6 +1603,8 @@ class Checker:
                 for nd in (s.dof_expr, s.of, s.to, s.on):
                     if nd is not None:
                         used |= refgraph.ref_closure(sd, nd, dm)
+            elif isinstance(s, A.FinishStmt) and s.material is not None:
+                used |= refgraph.ref_closure(sd, s.material, dm)
         return name in used
 
     def _redundant_over(self, st: A.AnimateStmt):
