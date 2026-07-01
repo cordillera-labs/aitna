@@ -99,6 +99,14 @@ def _rail(r):
     ])(r)
 
 
+def _extract(r):
+    """Pull one native face off a solid and give it thickness — exercises `faces` +
+    subscript + thicken. Cube/cyl/box have well-formed faces (a sphere's are slivers)."""
+    solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
+                      f"box {_box_args(r)}"])
+    return f"(faces ({solid}))[{r.randint(0, 2)}] |> thicken {_f(r, 0.02, 0.05)}"
+
+
 # Solid→Solid pipe unaries (sort-preserving): the SHELL-family ops the old fuzzer
 # never emitted. `bevel`/`round`/`offset`/`shell` all take one number on a solid.
 def _solid_unary(r, inner):
@@ -173,8 +181,10 @@ def _surface(r, depth):
         return f"({_planar_surface(r)}) |> double_sided front:fa{tag} back:fb{tag}"
     if k < 0.72:                                  # offset a planar surface (2-D contour)
         return f"({_planar_surface(r)}) |> offset {_f(r, -0.03, 0.06)}"
-    if k < 0.80:                                  # section a solid by a plane → Surface
+    if k < 0.74:                                  # section a solid by a plane → Surface
         return f"section ({_solid_prim(r)}) (plane normal:{_vec(r, -1, 1)})"
+    if k < 0.84:                                  # fill a closed path → the region it bounds
+        return f"fill ({_closed_path(r)})"
     return _planar_surface(r)
 
 
@@ -191,11 +201,13 @@ def _stamp(r):
 
 def _part_expr(r):
     k = r.random()
-    if k < 0.55:
+    if k < 0.52:
         return _solid(r, r.randint(1, 3))
-    if k < 0.80:
+    if k < 0.76:
         return _surface(r, r.randint(0, 2))
-    return _stamp(r)
+    if k < 0.90:
+        return _stamp(r)
+    return _extract(r)                            # faces(solid)[k] |> thicken
 
 
 def _rgb(r):
@@ -377,14 +389,15 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # appearance / rig / animation / mounting surface (structured generator)
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
+    # geometry ops promoted after their realizers landed
+    "fill", "faces",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   fill (`unsupported head 'fill'`), panelize / greeble / inset (`unsupported transform`),
-#   and `faces(…)[k]` subscript (`cannot evaluate Subscript`). None appear in a buildable
-#   corpus asset — the checker's surface is ahead of the realizer here. Re-add each to the
-#   generator once its realizer lands (that promotion is the signal the gap closed).
+#   panelize / greeble / inset (`unsupported transform`). None appear in a buildable
+#   corpus asset. Re-add each once its realizer lands (that promotion is the signal the
+#   gap closed) — as `fill` and `faces(…)[k]` were, once their realizers landed.
 # Still NOT generated (no realizer hole known, just unscaffolded): connect, place, map,
 # edges, skin, `surf @` keystone. `cinematic` is intentionally absent — the keyword is
 # unimplemented (E-NAME). The SOUNDNESS audit covers arg-typing regardless of coverage.

@@ -1052,6 +1052,47 @@ def realize(g, mat: G.Mat4 = None):
         # applied mat to each solid, and the wall is built from their world coords.
         return _bridge(realize(g.a, mat), realize(g.b, mat))
 
+    if t == "Fill":
+        # fill a closed profile's boundary loop → a planar Surface (the region it
+        # bounds). `circle`/`rect`/closed `polyline` are Paths; their loop caps to a
+        # face. Loop is in the profile's local space; bake the outer transform after.
+        loops = _profile_loops_3d(g.child)
+        if not loops or len(loops[0]) < 3:
+            return None
+        bm = bmesh.new()
+        vs = [bm.verts.new(p) for p in loops[0]]
+        try:
+            bm.faces.new(vs)
+        except ValueError:
+            bm.free(); return None
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "fill")
+
+    if t == "Faces":
+        # a solid's faces as Surfaces: realize the solid WITH mat (so the faces ride the
+        # outer transform), then copy one polygon (index) or all (None) into a surface
+        # mesh. Each mesh polygon is one face.
+        src = realize(g.child, mat)
+        if src is None or not src.data.polygons:
+            if src is not None:
+                bpy.data.objects.remove(src, do_unlink=True)
+            return None
+        sb = bmesh.new(); sb.from_mesh(src.data); sb.faces.ensure_lookup_table()
+        polys = list(sb.faces)
+        chosen = polys if g.index is None else [polys[int(g.index) % len(polys)]]
+        out = bmesh.new()
+        for f in chosen:
+            try:
+                out.faces.new([out.verts.new(v.co.copy()) for v in f.verts])
+            except ValueError:
+                pass
+        bmesh.ops.recalc_face_normals(out, faces=out.faces)
+        sb.free(); bpy.data.objects.remove(src, do_unlink=True)
+        if not out.faces:
+            out.free(); return None
+        return _obj_from_bm(out, "faces")
+
     if t == "Section":
         obj = realize(g.solid, mat)
         if obj is None:

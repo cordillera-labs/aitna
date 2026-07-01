@@ -1605,6 +1605,38 @@ def test_bridge():
         FAIL.append(f"bridge: raised {type(exc).__name__}: {exc}")
 
 
+def test_fill_and_faces():
+    # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
+    # bounds); `faces(solid)[k]` → the k-th face as a Surface (subscript). Both were
+    # checker-accepted but realizer-dropped (found by the fuzzer); now realized.
+    from aitna.parser import parse as _parse
+
+    def build(src, part="p"):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return next((o for o in objs if o.name == part), None)
+
+    try:
+        # fill a circle → a single planar face
+        f = build("t = shape { part p = fill (circle 0.4) }")
+        fill_ok = f is not None and len(f.data.polygons) == 1 and len(f.data.vertices) >= 3
+        # fill then thicken → a closed slab (a solid, >1 face)
+        fs = build("t = shape { part p = fill (rect 0.6 0.4) |> thicken 0.05 }")
+        slab_ok = fs is not None and len(fs.data.polygons) >= 5
+        # faces(cube)[k] → one quad face (4 verts, 1 poly)
+        fk = build("t = shape { part p = (faces (cube 1))[2] }")
+        face_ok = fk is not None and len(fk.data.polygons) == 1 and len(fk.data.vertices) == 4
+        # bare faces(cube) → all six faces
+        fa = build("t = shape { part p = faces (cube 1) }")
+        all_ok = fa is not None and len(fa.data.polygons) == 6
+        if fill_ok and slab_ok and face_ok and all_ok:
+            PASS.append("fill/faces: fill fills a loop; faces[k] extracts a face")
+        else:
+            FAIL.append(f"fill/faces: fill={fill_ok} slab={slab_ok} face={face_ok} all={all_ok}")
+    except Exception as exc:
+        FAIL.append(f"fill/faces: raised {type(exc).__name__}: {exc}")
+
+
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
@@ -1653,6 +1685,7 @@ def main():
     test_realizer_ops()
     test_materials_finish()
     test_material_name_slot()
+    test_fill_and_faces()
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()

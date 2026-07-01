@@ -211,6 +211,17 @@ class Bridge:                        # zero-DOF auto-face loft between two built
 
 
 @dataclass
+class Fill:                          # fill a closed profile's boundary → a planar Surface
+    child: "GeoNode" = None
+
+
+@dataclass
+class Faces:                         # a solid's faces as Surfaces; index None → all (a
+    child: "GeoNode" = None          # joined shell), int → just that polygon (subscript)
+    index: object = None
+
+
+@dataclass
 class Section:                       # the planar cross-section where a plane cuts a solid
     solid: "GeoNode" = None
     point: Optional[Vec] = None     # None = cut through the solid's centre

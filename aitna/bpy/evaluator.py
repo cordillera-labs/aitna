@@ -1289,6 +1289,28 @@ class Env:
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
 
+    def _call_fill(self, n: A.Call):
+        return G.Fill(self.eval(n.pos[0]))
+
+    def _call_faces(self, n: A.Call):
+        # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces.
+        # Filter predicates (normal:/axis:) are not yet honoured — the whole set.
+        src = n.clause_expr.get("from")
+        if src is None:
+            src = n.pos[0] if n.pos else None
+        return G.Faces(self.eval(src))
+
+    def _ev_Subscript(self, n: A.Subscript):
+        base = self.eval(n.base)
+        idx = int(self.eval(n.index))
+        if isinstance(base, G.Faces):
+            return G.Faces(base.child, index=idx)     # faces(s)[k] → the k-th face
+        if isinstance(base, G.Group):
+            return base.items[idx]
+        if isinstance(base, (list, tuple)):
+            return base[idx]
+        raise EvalError(f"cannot subscript a {type(base).__name__}")
+
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])
         plane = n.pos[1] if len(n.pos) > 1 else None
