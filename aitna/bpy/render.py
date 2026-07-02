@@ -253,9 +253,20 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
     mr.inputs["To Max"].default_value = 0.0
     mr.clamp = True
     nt.links.new(dmin.outputs[0], mr.inputs["Value"])
+    # Emission Strength = base * (ambient + (1-ambient)*band): a faint always-on wire
+    # (ambient) with a bright travelling pulse riding it — reads as a charge running a
+    # circuit, not a band flicking on over a black tube. (emission_strength = the PEAK.)
+    ambient = 0.15
+    lift = n.new("ShaderNodeMapRange")           # band 0..1 → ambient..1
+    lift.inputs["From Min"].default_value = 0.0
+    lift.inputs["From Max"].default_value = 1.0
+    lift.inputs["To Min"].default_value = ambient
+    lift.inputs["To Max"].default_value = 1.0
+    lift.clamp = True
+    nt.links.new(mr.outputs[0], lift.inputs["Value"])
     mul = n.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
     mul.inputs[1].default_value = base_strength
-    nt.links.new(mr.outputs[0], mul.inputs[0])
+    nt.links.new(lift.outputs[0], mul.inputs[0])
     es = bsdf.inputs.get("Emission Strength")
     if es is not None:
         nt.links.new(mul.outputs[0], es)

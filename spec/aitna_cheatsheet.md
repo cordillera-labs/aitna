@@ -476,7 +476,10 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         band's position along the geometry's arc-length U (the U a `sweep` bakes into its tube),
         `flow_width` its length. Ideal on an edge-swept wireframe: `part w = sweep (disc 0.02) along
         (edges frame)`; `let trace = material emission:(0,1,1) emission_strength:9 flow:phase`;
-        `finish w with:trace`; `animate phase loop`. The band flows continuously across an assembled
+        `finish w with:trace`; `animate phase loop`. With `flow` set, `emission_strength` is the
+        band's PEAK brightness; the rest of the tube keeps a faint always-on glow (so the wire reads
+        as a lit circuit with a charge running through it, not a band over a black tube).
+        The band flows continuously across an assembled
         loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) with { e -> sweep p along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
