@@ -380,14 +380,13 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
-    · host = a `cyl`/`prism`, a `disc`/`annulus` extruded into a band, or any of those HOLLOWED
-      / notched (`A ∖ B`): the outer wall survives, so a pipe `cyl ∖ cyl` charts on its outside
+    · host = a `cyl`/`prism`, or a `disc`/`annulus` extruded into a band (a hollow collar). A
+      BOOLEAN host (`cyl ∖ cyl`) is NOT charted — a subtraction can remove the very wall you'd
+      mount on, so build a real hollow band with `annulus |> extrude` instead (its wall is solid)
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
-    · conical/spherical/tubular also accept a HOLLOWED/notched host (`cone ∖ cone` shell,
-      `sphere ∖ sphere` dome, a swept tube with a slot) — the outer wall charts. `∪`/`∩` do NOT.
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
 S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
 ```

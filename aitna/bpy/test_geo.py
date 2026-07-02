@@ -1744,42 +1744,40 @@ def test_planar_chart_tracks_rotation():
         FAIL.append(f"planar rotation: raised {type(exc).__name__}: {exc}")
 
 
-def test_mount_on_hollowed_wall():
-    # A hollowed/notched solid (`A ∖ B`) keeps its outer wall, so a curved-wall selector
-    # charts it — a `cyl ∖ cyl` pipe mounts on its OUTSIDE, a `sphere ∖ sphere` dome shell
-    # on its outer face. (Was uncharted: only a bare prim charted → check-pass/build-E-CAP.)
-    import math as _m
+def test_boolean_wall_not_charted():
+    # SOUNDNESS: a boolean-difference host (`A ∖ B`) is NOT charted as a cylindrical wall.
+    # It's tempting ("A's outer wall survives a subtraction") but false — if B is a shell of
+    # the SAME outer radius, `A ∖ B` removes the wall entirely (the real surface is then B's
+    # INNER radius). The analytic chart can't prove the wall survives, so it must E-CAP loudly,
+    # never silently mount onto a wall that isn't there. The sound hollow-band form
+    # (`annulus |> extrude`, whose outer wall IS real material) still charts — that's the fix.
     from aitna.parser import parse as _parse
-    pipe = """t = shape {
-      part body = (cyl 0.6 1.0) ∖ (cyl 0.5 1.2)
-      part bolts = linear count:12 on ((cylindrical on ((cyl 0.6 1.0) ∖ (cyl 0.5 1.2))) @ (0..1, 0.5..0.5))
-                   of { prism 6 0.03 0.03 }
-    }"""
-    dome = """t = shape {
-      part body = (sphere 0.6) ∖ (sphere 0.52)
-      part studs = grid rows:2 cols:4 spread:(0.3,0.3)
-                   on (spherical on ((sphere 0.6) ∖ (sphere 0.52))) of { sphere 0.03 }
-    }"""
+    from aitna.bpy import evaluator as _E
+    def mount_drops(host):
+        src = (f"t = shape {{ part body = {host}\n"
+               f"  part m = linear count:8 on ((cylindrical on ({host})) @ (0..1,0.5..0.5)) "
+               f"of {{ cube 0.03 }} }}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
+        nodes = _parse(src); sd = Rnd.main_shape(nodes)
+        _E.eval_assembly(sd, {}, program=nodes)
+        return any("cannot mount" in e[2] or "cylindrical wall" in e[2] for e in _E.EVAL_SKIPS)
     try:
-        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
-        objs, _ = Rnd.build(_parse(pipe), {})
-        bolts = next((o for o in objs if o.name == "bolts"), None)
-        if bolts is None or len(bolts.data.vertices) == 0:
-            FAIL.append("mount on hollowed wall: pipe bolts missing (∖-subject not charted)"); return
-        wv = [bolts.matrix_world @ v.co for v in bolts.data.vertices]
-        rmax = max(_m.hypot(p.x, p.y) for p in wv)     # must ring the OUTER wall (~0.6), not inner 0.5
-        if rmax < 0.58:
-            FAIL.append(f"mount on hollowed wall: bolts not on the OUTER wall (rmax {rmax:.2f} < 0.58 "
-                        f"→ charted the subtracted inner cyl?)"); return
-        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "t"
-        dobjs, _ = Rnd.build(_parse(dome), {})
-        studs = next((o for o in dobjs if o.name == "studs"), None)
-        if studs is None or len(studs.data.vertices) == 0:
-            FAIL.append("mount on hollowed wall: dome studs missing (sphere∖sphere not charted)"); return
-        PASS.append("mount on hollowed wall: a `cyl ∖ cyl` pipe mounts on its outer wall and a "
-                    "`sphere ∖ sphere` shell on its outer face (∖-subject charts)")
+        if not mount_drops("(cyl 0.6 1.0) ∖ (cyl 0.5 1.2)"):
+            FAIL.append("boolean wall: `cyl ∖ cyl` was charted — an unsound mount onto a wall "
+                        "the subtraction may have removed (must E-CAP, not silently place)"); return
+        # the SOUND alternative still charts: an extruded annulus's outer wall is real material
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
+        objs, _ = Rnd.build(_parse(
+            "t = shape {\n  part body = (annulus 0.5 0.6) |> extrude 1.0\n"
+            "  part m = linear count:8 on ((cylindrical on ((annulus 0.5 0.6) |> extrude 1.0)) "
+            "@ (0..1,0.5..0.5)) of { cube 0.03 } }"), {})
+        m = next((o for o in objs if o.name == "m"), None)
+        if m is None or len(m.data.vertices) == 0 or _E.EVAL_SKIPS:
+            FAIL.append("boolean wall: the SOUND `annulus |> extrude` band no longer charts"); return
+        PASS.append("boolean wall: `A ∖ B` is not charted (E-CAP — the outer wall may be gone), "
+                    "while the sound `annulus |> extrude` band still mounts")
     except Exception as exc:
-        FAIL.append(f"mount on hollowed wall: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"boolean wall: raised {type(exc).__name__}: {exc}")
 
 
 def test_seat_attach_orients_move_translates():
@@ -2433,7 +2431,7 @@ def main():
     test_surf_at_mount()
     test_mount_on_extruded_band()
     test_planar_chart_tracks_rotation()
-    test_mount_on_hollowed_wall()
+    test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()
     test_subshape_value_build()

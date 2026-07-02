@@ -135,22 +135,14 @@ def _peel_xf(geo):
     return geo, mat
 
 
-def _peel_host(geo):
-    """Strip Xf wrappers (accumulating the transform) AND boolean-DIFFERENCE subtrahends,
-    down to the outer-shape host. `A ∖ B` keeps A's outer wall — the subject/minuend A
-    defines the outer boundary and subtracting B only removes material — so a hollowed or
-    notched solid (a `cyl ∖ cyl` pipe, a `sphere ∖ sphere` dome, a swept tube with a slot)
-    still charts on its outer wall. Union / intersection are NOT peeled: they don't
-    preserve a single outer wall, so `cylindrical on (a ∪ b)` stays uncharted."""
-    mat = G.Mat4()
-    while True:
-        if isinstance(geo, G.Xf):
-            mat = mat @ geo.mat
-            geo = geo.child
-        elif isinstance(geo, G.Op) and geo.op == "diff":
-            geo = geo.a
-        else:
-            return geo, mat
+# NB: a boolean-difference host (`A ∖ B`) is deliberately NOT peeled to its minuend for
+# charting. It is tempting ("subtracting B only carves the inside, so A's outer wall
+# survives") but UNSOUND: if B reaches A's outer radius (e.g. B is a shell of the same
+# outer diameter), the subtraction removes the wall entirely — the true outer surface is
+# then B's INNER radius, not A's. The pure-Python chart can't prove the wall survives
+# without realizing the mesh, so a boolean host stays uncharted (a loud build-time E-CAP,
+# never a silently-wrong mount on a wall that isn't there). A genuinely hollow band whose
+# outer wall IS real material is authored soundly as `annulus … |> extrude` (charted below).
 
 
 # --------------------------------------------------------------------------- #
@@ -241,7 +233,7 @@ def _planar_on_solid(ev, host, N):
 
 
 def _cylindrical_on_solid(ev, host):
-    base, mat = _peel_host(host)
+    base, mat = _peel_xf(host)
     if isinstance(base, G.Prim) and base.kind in ("cyl", "prism"):
         r = base.params.get("r", 0.5)
         h = base.params.get("h", 1.0)
@@ -274,7 +266,7 @@ def _cylindrical_on_solid(ev, host):
 
 
 def _conical_on_solid(ev, host):
-    base, mat = _peel_host(host)
+    base, mat = _peel_xf(host)
     if not (isinstance(base, G.Prim) and base.kind == "cone"):
         return _uncharted("conical needs a cone host")
     r0 = base.params.get("r0", 0.5)
@@ -301,7 +293,7 @@ def _conical_on_solid(ev, host):
 
 
 def _spherical_on_solid(ev, host):
-    base, mat = _peel_host(host)
+    base, mat = _peel_xf(host)
     if not (isinstance(base, G.Prim) and base.kind == "sphere"):
         return _uncharted("spherical needs a sphere host")
     r = base.params.get("r", 0.5)
@@ -458,7 +450,7 @@ def _tubular_on_sweep(ev, host):
     """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
     tube chart (the same chart a closed-section sweep Surface gets when mounted on
     directly); an OPEN section has no tube wall → E-CAP."""
-    base, mat = _peel_host(host)
+    base, mat = _peel_xf(host)
     if not (isinstance(base, G.Sweep) and base.rail):
         return _uncharted("`tubular` needs a swept tube (a closed section swept "
                           "along a rail)")
