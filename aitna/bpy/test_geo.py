@@ -104,6 +104,17 @@ HIDDEN = """t = shape {
   part core = sphere 0.2
 }"""
 
+# --- empty: a boolean that removes everything (B fully contains A) → 0-vertex part.
+# The good part builds; the annihilated one must be flagged, not silently vanish.
+EMPTY_ANNIH = """t = shape {
+  part solid = cube 1
+  part gone = (cone 0.23 0.07 0.41) ∖ ((prism 7 0.38 0.4) |> scale 1.6)
+}"""
+EMPTY_OK = """t = shape {
+  part solid = cube 1
+  part real = (cone 0.4 0.1 0.6) ∖ (cyl 0.12 1.2)
+}"""
+
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
   part floor = cube (1, 1, 0.1)
@@ -2281,6 +2292,11 @@ def main():
           present=["B-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
           absent=["B-HIDDEN"])
+    check("empty fires when a boolean annihilates a part", EMPTY_ANNIH, "standard",
+          present=["B-EMPTY"])
+    check("empty silent when the subtraction leaves a real solid", EMPTY_OK, "standard",
+          absent=["B-EMPTY"])
+    check("empty silenced in the off tier", EMPTY_ANNIH, "off", absent=["B-EMPTY"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
     check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
           absent=["B-ZFIGHT"])

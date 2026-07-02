@@ -1869,6 +1869,25 @@ def _all_inside(x, y):
     return True
 
 
+def empty_advisories(objs):
+    """B-EMPTY — an emitted part that realized to NO geometry (zero vertices). A boolean
+    that removed everything (`A ∖ B` with B ⊇ A, or `A ∩ B` on disjoint solids), a
+    `section` whose plane misses the solid, or a collapsed op. The part silently vanishes
+    from the build — almost always an authoring mistake (a part was declared, nothing came
+    out), so surface it rather than shipping a hole where a part should be."""
+    out = []
+    for o in objs:
+        data = getattr(o, "data", None)
+        if data is not None and hasattr(data, "vertices") and len(data.vertices) == 0:
+            out.append({
+                "code": "B-EMPTY", "parts": [o.name],
+                "msg": (f"part '{o.name}' realized to empty geometry (no vertices) — a "
+                        f"boolean that removed everything (subtracting a superset, or "
+                        f"intersecting disjoint solids), a section that misses, or a "
+                        f"collapsed op. Check the operands overlap as intended.")})
+    return out
+
+
 def overlap_metric(objs):
     """Intensive-tier informational metric (not a per-pair warning): how many
     emitted part-pairs interpenetrate. High counts hint at trim/anchor cleanup."""

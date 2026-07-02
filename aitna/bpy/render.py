@@ -1057,9 +1057,9 @@ def _part_lines(src):
 def geo_review(sd, src, objs, mode, anim_target=None):
     """Build-time geometry review (B-* rules). Three tiers:
        off       — skip.
-       standard  — DEFAULT, cheap quality checks: B-CARRY on animated joints
-                   (where a miss changes the moving output) + B-ZFIGHT
-                   (coincident coplanar faces — a visible defect, motion or not).
+       standard  — DEFAULT, cheap quality checks: B-EMPTY (a part built nothing) +
+                   B-CARRY on animated joints (where a miss changes the moving output)
+                   + B-ZFIGHT (coincident coplanar faces — a visible defect, motion or not).
        intensive — full audit: B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN
                    (enclosed/wasted parts, an optimization concern) + the
                    interpenetration metric. Opt-in (noisier + O(parts²))."""
@@ -1083,6 +1083,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
+    keep(R.empty_advisories(objs))                    # both tiers — a part built nothing
     keep(R.carry_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # both tiers
     if mode == "intensive":

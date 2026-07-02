@@ -69,6 +69,11 @@ def build_one(seed):
     if total_v == 0:
         return ("empty", src)
     for o in objs:
+        if len(o.data.vertices) == 0:
+            # a part built NOTHING (annihilating boolean, missed section) — benign for
+            # random CSG and now surfaced to authors as B-EMPTY. Distinct from a non-empty
+            # zero-VOLUME sliver below (a real realizer bug); don't conflate the two.
+            return ("empty-part", f"part {o.name}: realized empty (annihilating boolean?)\n{src}")
         if _bad_coords(o):
             return ("degenerate", f"part {o.name}: non-finite/huge coords\n{src}")
         if _collapsed_axes(o) >= 2:
