@@ -158,9 +158,15 @@ def _section_frames(pts, closed=False):
     tangent passed ~63° off horizontal, snapping the section ~90°. For a straight rail
     every rotation is identity, so straight sweeps are byte-identical to before.
     On a CLOSED rail the tangents wrap (see _rail_tangents) so the seam point is mitred
-    like any other; a small holonomy mismatch can still remain at the seam for a
-    NON-planar loop — the Möbius caveat the checker notes — which a global
-    twist-correction pass would close. Planar loops (e.g. face rims) have zero holonomy."""
+    like any other, AND a global twist-correction pass closes the residual HOLONOMY: the
+    parallel-transport frame carried once around a NON-planar loop comes back rotated
+    (the rotation-minimizing frame's inherent drift); we measure that drift and unwind it
+    linearly by arc-length across the rings, so the per-quad twist is uniform and the
+    section lands back on the seed at the seam — no concentrated twist kink for any closed
+    loop. Planar loops (face rims, circles) have zero holonomy, so the correction is a
+    no-op there; open rails skip it entirely (byte-identical). (This is distinct from the
+    checker's orientability guard, which reserves against a *future* explicit twist arg
+    producing an odd-π Möbius band — sweep still exposes no twist control.)"""
     tangents = _rail_tangents(pts, closed)
     t0 = tangents[0]
     ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
@@ -175,7 +181,28 @@ def _section_frames(pts, closed=False):
             u = (q @ u).normalized()
             v = (q @ v).normalized()
         out.append((pts[i], u, v))
-    return out
+    if not closed:
+        return out
+    # Close the loop: transport one more step (last point → seed) and measure the signed
+    # roll drift about the seam tangent, then unwind it proportionally to arc length so
+    # ring[0] is untouched and the wrap step lands exactly on the seed frame.
+    n = len(pts)
+    u_end = out[-1][1]
+    tp, tc = tangents[-1], tangents[0]
+    axis = tp.cross(tc)
+    if axis.length > 1e-9:
+        u_end = (Quaternion(axis.normalized(), tp.angle(tc)) @ u_end).normalized()
+    drift = math.atan2(u_end.cross(out[0][1]).dot(t0), u_end.dot(out[0][1]))
+    if abs(drift) < 1e-9:
+        return out
+    seg = [(pts[(i + 1) % n] - pts[i]).length for i in range(n)]   # incl. wrap segment
+    total = sum(seg) or 1.0
+    acc, corrected = 0.0, []
+    for i, (P, ui, vi) in enumerate(out):
+        roll = Quaternion(tangents[i], drift * (acc / total))      # 0 at seed → drift at wrap
+        corrected.append((P, (roll @ ui).normalized(), (roll @ vi).normalized()))
+        acc += seg[i]
+    return corrected
 
 
 def _boundary_loops(bm):

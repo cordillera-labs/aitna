@@ -823,6 +823,52 @@ def test_sweep_frame_no_twist():
         FAIL.append(f"sweep frame no twist: raised {type(exc).__name__}: {exc}")
 
 
+def test_closed_loop_no_seam_twist():
+    # A CLOSED non-planar rail carries holonomy: the parallel-transport section frame
+    # comes back rotated after one loop (the Möbius drift), which naive closure dumps as
+    # one big twist at the seam quad. The closure correction unwinds that drift LINEARLY
+    # by arc length, so the per-quad twist is UNIFORM around the loop — the seam quad is
+    # no different from any interior quad. Assert the seam is not a concentrated kink.
+    import math
+    from mathutils import Vector, Quaternion
+    from aitna.bpy.realize import _section_frames, _rail_tangents
+    try:
+        def per_quad_twist(base):
+            pts = [Vector(p) for p in base]; n = len(pts)
+            fr = _section_frames(pts, closed=True)
+            tn = _rail_tangents(pts, closed=True)
+            out = []
+            for i in range(n):
+                j = (i + 1) % n
+                u = fr[i][1].copy(); tp, tc = tn[i], tn[j]; ax = tp.cross(tc)
+                if ax.length > 1e-9:
+                    u = (Quaternion(ax.normalized(), tp.angle(tc)) @ u).normalized()
+                out.append(math.degrees(math.atan2(u.cross(fr[j][1]).dot(tc),
+                                                    u.dot(fr[j][1]))))
+            return out
+        # irregular non-planar closed pentagon (genuine, non-zero holonomy)
+        pent = [(1, 0, 0), (0.3, 1, 0.6), (-0.8, 0.5, -0.4),
+                (-0.7, -0.7, 0.5), (0.4, -0.9, -0.3)]
+        tw = per_quad_twist(pent)
+        spread = max(tw) - min(tw)
+        seam_dev = abs(tw[-1] - (sum(tw[:-1]) / (len(tw) - 1)))   # seam vs interior mean
+        # uniform: every quad within a couple degrees of the others, and the seam quad
+        # sits with the interior ones (a naive closure would leave the seam ~2.5° off).
+        uniform = spread < 1.0 and seam_dev < 0.5 and abs(tw[-1]) < 1.0
+        # planar loop is a strict no-op: zero twist everywhere (correction must not
+        # perturb the zero-holonomy case that face rims / circles rely on).
+        flat = per_quad_twist([(1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0)])
+        planar_zero = max(abs(t) for t in flat) < 1e-3
+        if uniform and planar_zero:
+            PASS.append("closed-loop sweep: holonomy unwound — per-quad twist uniform "
+                        f"(spread {spread:.2f}°, seam {tw[-1]:+.2f}°), planar loop a no-op")
+        else:
+            FAIL.append(f"closed-loop seam twist: spread={spread:.2f} seam={tw[-1]:.2f} "
+                        f"seam_dev={seam_dev:.2f} planar_max={max(abs(t) for t in flat):.4f}")
+    except Exception as exc:
+        FAIL.append(f"closed-loop no seam twist: raised {type(exc).__name__}: {exc}")
+
+
 def test_sweep_no_self_intersection():
     # A tube swept around a bend tighter than the profile radius must NOT fold
     # through itself: with naive straight section placement the inner wall crosses
@@ -2121,6 +2167,7 @@ def main():
     test_sweep_open_profile_ribbon()
     test_extrude_linear_sweep()
     test_sweep_frame_no_twist()
+    test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
     test_annulus_subsumed_by_csg()
