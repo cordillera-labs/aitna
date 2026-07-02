@@ -1625,11 +1625,55 @@ def test_edges():
                              "(∂ (planar on (cube 1) normal:(0,0,1))) }")
         sweep_ok = (i4 == 4 and u4 is not None and u4[1] > 0.9
                     and i1 == 1 and u1 is not None and u1[1] > 0.9)
-        if dir_ok and bnd_ok and shr_ok and bool_ok and sweep_ok:
-            PASS.append("edges: direction/∂/∩ paths + solid∩ regression + sweep-rail (M2) + arc-length UV")
+
+        # BOOLEAN-SPLIT FACE: when a prior boolean notches a face, that face comes
+        # back as several coplanar fragments sharing interior seam edges. `∂` must
+        # return the TOPOLOGICAL boundary of the selected region (edges bordering
+        # exactly one selected fragment) — the outer rim + hole loops — NOT the
+        # interior seams. Compute the ground-truth boundary independently from the
+        # realized mesh and assert `∂` matches it exactly (and strictly excludes the
+        # seams that the naive "all edges of every fragment" collection would keep).
+        import bmesh as _bmesh2
+        from mathutils import Vector as _Vec
+        # a box punched fully THROUGH the top (height 1.4 > cube's 1.0) → a clean
+        # square hole in the top plane, no blind-pocket floor to confuse the check.
+        SOLID = ("(cube (2,2,1)) ∖ ((cube (0.7,0.7,1.4)) |> move (0.3,0.2,0))")
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
+        objs, _ = Rnd.build(_parse(f"s = shape {{ part p = {SOLID} }}"), {})
+        bmS = _bmesh2.new(); bmS.from_mesh(objs[0].data); bmS.normal_update()
+        up = _Vec((0, 0, 1))
+        topf = [f for f in bmS.faces if f.normal.length > 1e-9
+                and f.normal.normalized().dot(up) > 0.966]
+        topset = set(topf)
+        allk, bndk = set(), set()
+        for f in topf:
+            for e in f.edges:
+                k = frozenset((_RZ._seg_key(tuple(e.verts[0].co)),
+                               _RZ._seg_key(tuple(e.verts[1].co))))
+                allk.add(k)
+                if sum(1 for lf in e.link_faces if lf in topset) == 1:
+                    bndk.add(k)
+        bmS.free()
+        # the ∂ path edge-set, from the actual selector output
+        sp = paths(f"s = shape {{ part e = ∂ (planar on ({SOLID}) normal:(0,0,1)) }}", "s")[0]
+        seg_keys = set()
+        for p in sp:
+            for a, b2 in zip(p, p[1:]):
+                seg_keys.add(frozenset((_RZ._seg_key(a), _RZ._seg_key(b2))))
+        zs = [round(pt[2], 3) for p in sp for pt in p]
+        split_ok = (len(topf) > 1                       # boolean really split the face
+                    and len(bndk) < len(allk)           # seams exist to be excluded
+                    and seg_keys == bndk                 # ∂ == true region boundary
+                    and all(_RZ._seg_key(p[0]) == _RZ._seg_key(p[-1]) for p in sp)
+                    and set(zs) == {0.5})                # every rim vertex on the top plane
+
+        if dir_ok and bnd_ok and shr_ok and bool_ok and sweep_ok and split_ok:
+            PASS.append("edges: direction/∂/∩ paths + solid∩ regression + sweep-rail (M2) + "
+                        "arc-length UV + boolean-split ∂ (interior seams excluded)")
         else:
             FAIL.append(f"edges: dir={dir_ok} boundary={bnd_ok} shared={shr_ok} "
-                        f"bool={bool_ok} sweep={sweep_ok} (i4={i4} u4={u4} i1={i1} u1={u1})")
+                        f"bool={bool_ok} sweep={sweep_ok} split={split_ok} "
+                        f"(i4={i4} u4={u4} i1={i1} u1={u1} split_edges={len(seg_keys)})")
     except Exception as exc:
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 

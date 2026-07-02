@@ -1027,9 +1027,18 @@ def _raw_segments(g, mat):
             return []
         bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
         bm.faces.ensure_lookup_table()
+        # ∂ = the topological boundary of the SELECTED face region, i.e. edges
+        # incident to exactly one selected face. A clean primitive face keeps
+        # every edge (each borders one selected + one side face); a face a prior
+        # boolean split into coplanar fragments drops the interior seams (shared
+        # by two selected fragments) so only the true rim + hole loops survive.
+        sel = _selected_faces(g.child, bm)
+        selset = set(sel)
         segs, seen = [], set()
-        for f in _selected_faces(g.child, bm):
+        for f in sel:
             for e in f.edges:
+                if sum(1 for lf in e.link_faces if lf in selset) != 1:
+                    continue
                 k = frozenset((e.verts[0].index, e.verts[1].index))
                 if k in seen:
                     continue
