@@ -1736,7 +1736,67 @@ class Env:
         return self._stamp_or_frames(n)
 
     def _call_map(self, n: A.Call):
+        # `map` is BOTH the indexed replicator (`map count:n with { i: index -> … }`,
+        # copies parameterized by the index) AND the element-wise functional map over a
+        # COLLECTION (`map coll with { x -> f(x) }`, closure gets each value). Dispatch
+        # on the first arg: a Group/list/faces → element map; a number → indexed; a
+        # FrameSet → None here so _frames_for raises the "use place" hint.
+        arg = self.eval(n.pos[0]) if n.pos else None
+        elems = self._map_elements(arg)
+        if elems is not None:
+            return self._map_over(elems, self._closure_arg(n))
         return self._stamp(self._frames_for(n), self._closure_arg(n))
+
+    def _map_elements(self, arg):
+        """The elements a functional `map` iterates, or None if `arg` isn't a value
+        collection (a number → indexed replication; a FrameSet → `place`'s domain)."""
+        if isinstance(arg, list):
+            return list(arg)
+        if isinstance(arg, G.Group):
+            return list(arg.items)
+        if isinstance(arg, G.Faces):
+            # option (a): realize the solid to COUNT its faces (topology needs a bmesh,
+            # unlike @center's analytic AABB), then hand the closure one deferred
+            # single-face node per face — same canonical order/filter as subscripting.
+            return [G.Faces(arg.child, index=k, normal=arg.normal)
+                    for k in range(self._faces_count(arg))]
+        return None
+
+    def _faces_count(self, fn: "G.Faces") -> int:
+        """How many faces `faces s [normal:…]` yields — a build-time measurement
+        (lazy realize; only `map (faces …)` pays the bmesh cost, and only in Blender)."""
+        from . import realize as R
+        import bmesh, bpy
+        from mathutils import Vector
+        obj = R.realize(fn.child, G.Mat4())
+        if obj is None:
+            return 0
+        sb = bmesh.new(); sb.from_mesh(obj.data); sb.normal_update()
+        polys = list(sb.faces)
+        if fn.normal is not None:
+            nv = Vector(fn.normal)
+            if nv.length > 1e-9:
+                nv.normalize()
+                polys = [f for f in polys if f.normal.length > 1e-9
+                         and f.normal.normalized().dot(nv) > 0.966]
+        count = len(polys)
+        sb.free(); bpy.data.objects.remove(obj, do_unlink=True)
+        return count
+
+    def _map_over(self, elems, closure) -> "G.Group":
+        """Apply `closure` to each element, binding the sole param to the VALUE (not an
+        index or a frame — the distinction from _stamp), collecting a Group of results."""
+        items = []
+        for elem in elems:
+            scope = {}
+            if closure.params:
+                scope[closure.params[0][0]] = elem
+            self.push(scope)
+            try:
+                items.append(self.eval(closure.body))
+            finally:
+                self.pop()
+        return G.Group(items)
 
     def _call_place(self, n: A.Call):
         return self._stamp(self._frames_for(n), self._closure_arg(n))

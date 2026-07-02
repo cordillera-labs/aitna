@@ -1653,6 +1653,37 @@ def test_fill_and_faces():
         FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
 
 
+def test_map_element():
+    # element-wise functional `map`: the closure gets each VALUE (a face-Surface, a
+    # group member) — distinct from indexed `map count:` and frame-driven `place`.
+    from aitna.parser import parse as _parse
+
+    def nf(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return sum(len(o.data.polygons) for o in objs)
+
+    try:
+        # panel every face: 6 cube faces, each thickened to a 6-face slab = 36
+        faces_ok = nf("t = shape { part p = map (faces (cube 1)) "
+                      "with { f: Surface -> f |> thicken 0.05 } }") == 36
+        # normal: filter → only the +Z face is mapped (one slab = 6)
+        filt_ok = nf("t = shape { part p = map (faces (cube 1) normal:(0,0,1)) "
+                     "with { f: Surface -> f |> thicken 0.05 } }") == 6
+        # map over a group of VALUES (each member transformed)
+        grp_ok = nf("t = shape { part p = map (group [sphere 0.2, cube 0.3]) "
+                    "with { s -> s |> move (1,0,0) } }") > 0
+        # indexed `map count:` still works (regression)
+        cnt_ok = nf("t = shape { part p = map count:3 "
+                    "with { i: index -> sphere 0.1 |> move (i*0.4,0,0) } }") > 0
+        if faces_ok and filt_ok and grp_ok and cnt_ok:
+            PASS.append("map: element-wise over faces/group (+ normal:) and indexed count")
+        else:
+            FAIL.append(f"map element: faces={faces_ok} filt={filt_ok} grp={grp_ok} count={cnt_ok}")
+    except Exception as exc:
+        FAIL.append(f"map element: raised {type(exc).__name__}: {exc}")
+
+
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
@@ -1702,6 +1733,7 @@ def main():
     test_materials_finish()
     test_material_name_slot()
     test_fill_and_faces()
+    test_map_element()
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()

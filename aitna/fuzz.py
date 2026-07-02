@@ -206,15 +206,28 @@ def _stamp(r):
     ])
 
 
+def _map_element(r):
+    """Element-wise functional map: closure gets each VALUE. Over a solid's faces
+    (panel every face) or a group of solids (transform each)."""
+    if r.random() < 0.5:
+        return (f"map (faces (cube {_f(r, 0.6, 1.2)})) "
+                f"with {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.06)} }}")
+    n = r.randint(2, 3)
+    items = ", ".join(_solid_prim(r) for _ in range(n))
+    return f"map (group [{items}]) with {{ s -> s |> move {_vec(r, 0.3, 0.8)} }}"
+
+
 def _part_expr(r):
     k = r.random()
-    if k < 0.52:
+    if k < 0.50:
         return _solid(r, r.randint(1, 3))
-    if k < 0.76:
+    if k < 0.72:
         return _surface(r, r.randint(0, 2))
-    if k < 0.90:
+    if k < 0.86:
         return _stamp(r)
-    return _extract(r)                            # faces(solid)[k] |> thicken
+    if k < 0.94:
+        return _extract(r)                        # faces(solid)[k] |> thicken
+    return _map_element(r)                        # map over faces/group (functional)
 
 
 def _rgb(r):
@@ -405,7 +418,7 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
     # geometry / layout ops promoted after they were confirmed to build
-    "fill", "faces", "skin", "place", "connect",
+    "fill", "faces", "skin", "place", "connect", "map",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
@@ -413,9 +426,9 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
 #   panelize / greeble / inset (`unsupported transform`) and `edges(…)[k]` (`unsupported
 #   head 'edges'`). None appear in a buildable corpus asset. Re-add each once its realizer
 #   lands — as `fill`, `faces`, and `skin` were once theirs landed.
-# Still NOT generated (no realizer hole known, just unscaffolded): map (needs `count:`
-# form), `surf @` keystone. `cinematic` is intentionally absent — the keyword is
-# unimplemented (E-NAME). The SOUNDNESS audit covers arg-typing regardless of coverage.
+# Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
+# `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
+# SOUNDNESS audit covers arg-typing regardless of coverage.
 
 
 def coverage(n: int = 400):

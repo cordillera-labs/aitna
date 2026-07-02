@@ -225,6 +225,11 @@ grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
 place     place fs of { pod }  ·  place fs with { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
+map       THREE modes: `map count:n with { i: index -> … }` = n copies parameterized by the INDEX (placement
+            computed from i); `place fs with { f: Frame -> … }` = one per layout FRAME; `map coll with { x -> f(x) }`
+            = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) with { f: Surface -> f |>
+            thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) with { s
+            -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
 detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
