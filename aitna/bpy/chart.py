@@ -214,7 +214,13 @@ def _axis_basis(N):
 
 
 def _planar_on_solid(ev, host, N):
-    bb = ev._geo_aabb(host)
+    # Chart the face in the host's OWN (local) frame, then push the whole chart through the
+    # host's transform — so `normal:` names a LOCAL face (`(0,0,1)` = the solid's top) and a
+    # rotated host carries its face along (a tilted panel charts its tilted face, n̂ and all).
+    # Peeling first also keeps the box tight to the geometry, not the inflated world AABB of a
+    # rotated solid. Axis-aligned / moved hosts are unchanged (identity/translation).
+    base, mat = _peel_xf(host)
+    bb = ev._geo_aabb(base)
     if bb is None:
         return _uncharted("planar host has no measurable extent")
     (x0, y0, z0), (x1, y1, z1) = bb
@@ -230,7 +236,8 @@ def _planar_on_solid(ev, host, N):
     def smp(u, v):
         o = _add(face_c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
         return (o, N, t_u, t_v)
-    return Chart(smp, E_u, E_v, metric=True, simply=True)
+    ch = Chart(smp, E_u, E_v, metric=True, simply=True)
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
 def _cylindrical_on_solid(ev, host):

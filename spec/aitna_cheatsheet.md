@@ -326,8 +326,21 @@ must face out of the surface.
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any
 combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold to a
-`Solid`. The chart tracks the host's transform, so mounting on a `|> move`d face works
-(or mount first, then `move` the whole bank).
+`Solid`. The chart tracks the host's FULL transform — move AND rotate — so `planar on
+<tilted panel> normal:(0,0,1)` charts the panel's actual tilted face (`normal:` names a
+face in the host's OWN frame — `(0,0,1)` = its top — and the chart carries it wherever
+the host is turned). Mounting on a `|> rotx`'d / `|> move`d face just works.
+
+**Seat + press a button on a (tilted) panel — one composition, no trig.** Seat it with
+`attach`, then give it a slide joint to the SAME chart frame; the frame's `n̂` is the slide
+axis, so it depresses straight into the deck however the panel is angled:
+```
+part key = cube (0.1,0.1,0.04)
+attach key to:(panel_face @ (0.25,0.82))                          -- seat: +Z→n̂, on the face
+joint depress = slide of key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
+```
+(`panel_face = planar on cabinet normal:(0,0,1)`, tilted with the cabinet — the frame
+carries the tilt, so you never hand-compute a normal or a slide direction.)
 
 **Fittings on a curved WALL — mount on the wall, don't hand-place a world ring.** For
 bolts/vents/lights wrapping a cylinder (or a cone/sphere/tube), mount on that wall's

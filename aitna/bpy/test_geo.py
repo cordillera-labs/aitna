@@ -1683,6 +1683,67 @@ def test_mount_on_extruded_band():
         FAIL.append(f"mount on extruded band: raised {type(exc).__name__}: {exc}")
 
 
+def test_planar_chart_tracks_rotation():
+    # `planar on X normal:n` charts X's face in ITS OWN frame, so a ROTATED host carries its
+    # face along (n̂ tilts) instead of snapping to the world-AABB face. This is what makes the
+    # "seat a button on a tilted panel + slide-depress along the panel normal" composition
+    # work with no hand-trig: `attach key to:(panel @ (u,v))` + `joint slide of key to:(panel @
+    # (u,v))` both read the tilted frame. Axis-aligned hosts are unchanged (world-Z).
+    import math as _m
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+
+    def seat_axis(host):                               # world long-axis of a marker seated on the face
+        src = (f"t = shape {{ part panel = {host}\n"
+               f"  part m = box (-0.02,-0.02,0) (0.02,0.02,0.4)\n"
+               f"  attach m to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) }}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        m = next(o for o in objs if o.name == "m")
+        wv = [m.matrix_world @ v.co for v in m.data.vertices]
+        ce = [sum(p[i] for p in wv) / len(wv) for i in range(3)]
+        tip = max(wv, key=lambda p: sum((p[i] - ce[i]) ** 2 for i in range(3)))
+        d = [tip[i] - ce[i] for i in range(3)]
+        L = _m.sqrt(sum(x * x for x in d)) or 1
+        return [x / L for x in d]
+
+    def joint_axis(src, main):
+        nodes = _parse(src); Rnd.clear_scene(); Rnd.MAIN_SHAPE = main; Rnd.BASE_DIR = None
+        _E.PROGRAM = nodes
+        js = _E.eval_joints(Rnd.main_shape(nodes), {}, nodes, None)
+        ax = js[0]["axis"]; L = _m.sqrt(sum(c * c for c in ax)) or 1
+        return [c / L for c in ax]
+
+    try:
+        # axis-aligned host: n̂ stays world-Z (regression guard)
+        flat = seat_axis("cube 0.6")
+        if abs(abs(flat[2]) - 1.0) > 0.1:
+            FAIL.append(f"planar rotation: axis-aligned face no longer world-Z ({[round(x,2) for x in flat]})"); return
+        # rotated host: n̂ follows the tilt (0, sin.6, cos.6) ≈ (0, 0.56, 0.83)
+        rot = seat_axis("cube 0.6 |> rotx (-0.6)")
+        want = (0.0, _m.sin(0.6), _m.cos(0.6))
+        if abs(abs(sum(rot[i] * want[i] for i in range(3))) - 1.0) > 0.06:
+            FAIL.append(f"planar rotation: seated n̂ {[round(x,2) for x in rot]} doesn't track the "
+                        f"rotx tilt {[round(x,2) for x in want]} — chart ignored host rotation"); return
+        # the depress composition: a slide joint to the tilted panel frame runs along the tilt
+        jax = joint_axis(
+            "console = shape {\n"
+            "  part panel = cube (0.6,0.4,0.05) |> rotx (-0.5)\n"
+            "  part key = cube (0.08,0.08,0.03)\n"
+            "  attach key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5))\n"
+            "  joint depress = slide of key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) "
+            "-> press: ratio in -0.3..0 = 0\n}", "console")
+        wantj = (0.0, _m.sin(0.5), _m.cos(0.5))
+        if abs(abs(sum(jax[i] * wantj[i] for i in range(3))) - 1.0) > 0.05:
+            FAIL.append(f"planar rotation: depress slide axis {[round(x,2) for x in jax]} isn't the "
+                        f"panel normal {[round(x,2) for x in wantj]} — the seat+slide composition broke"); return
+        PASS.append("planar rotation: a rotated panel charts its tilted face (seated n̂ tracks the "
+                    "rotation) so `attach` + `slide to:(panel @ uv)` depresses along the panel normal, "
+                    "no hand-trig; axis-aligned faces stay world-Z")
+    except Exception as exc:
+        FAIL.append(f"planar rotation: raised {type(exc).__name__}: {exc}")
+
+
 def test_mount_on_hollowed_wall():
     # A hollowed/notched solid (`A ∖ B`) keeps its outer wall, so a curved-wall selector
     # charts it — a `cyl ∖ cyl` pipe mounts on its OUTSIDE, a `sphere ∖ sphere` dome shell
@@ -2371,6 +2432,7 @@ def main():
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
+    test_planar_chart_tracks_rotation()
     test_mount_on_hollowed_wall()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()
