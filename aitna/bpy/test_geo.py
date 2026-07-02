@@ -1617,14 +1617,20 @@ def test_edges():
                     st.extend(e.other_vert(x) for e in x.link_edges)
             uvl = b.loops.layers.uv.active
             us = [l[uvl].uv.x for f in b.faces for l in f.loops] if uvl else []
+            # non-manifold edge count (edges not shared by exactly 2 faces)
+            nonman = sum(1 for e in b.edges if len(e.link_faces) != 2)
             b.free()
-            return isl, (min(us), max(us)) if us else None
-        i4, u4 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
-                             "(edges (cube 1) direction:(0,0,1)) }")
-        i1, u1 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
-                             "(∂ (planar on (cube 1) normal:(0,0,1))) }")
+            return isl, (min(us), max(us)) if us else None, nonman
+        i4, u4, nm4 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
+                                  "(edges (cube 1) direction:(0,0,1)) }")
+        i1, u1, nm1 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
+                                  "(∂ (planar on (cube 1) normal:(0,0,1))) }")
+        # the closed rim tube must be a CLEAN 2-manifold torus: the seam corner is
+        # mitred (cyclic frames) and carries no doubled end-caps — every edge borders
+        # exactly two faces (nm1 == 0). A butted/double-capped seam would leave
+        # non-manifold edges here.
         sweep_ok = (i4 == 4 and u4 is not None and u4[1] > 0.9
-                    and i1 == 1 and u1 is not None and u1[1] > 0.9)
+                    and i1 == 1 and u1 is not None and u1[1] > 0.9 and nm1 == 0)
 
         # BOOLEAN-SPLIT FACE: when a prior boolean notches a face, that face comes
         # back as several coplanar fragments sharing interior seam edges. `∂` must
@@ -1669,11 +1675,12 @@ def test_edges():
 
         if dir_ok and bnd_ok and shr_ok and bool_ok and sweep_ok and split_ok:
             PASS.append("edges: direction/∂/∩ paths + solid∩ regression + sweep-rail (M2) + "
-                        "arc-length UV + boolean-split ∂ (interior seams excluded)")
+                        "arc-length UV + closed-rail mitred seam (2-manifold) + "
+                        "boolean-split ∂ (interior seams excluded)")
         else:
             FAIL.append(f"edges: dir={dir_ok} boundary={bnd_ok} shared={shr_ok} "
                         f"bool={bool_ok} sweep={sweep_ok} split={split_ok} "
-                        f"(i4={i4} u4={u4} i1={i1} u1={u1} split_edges={len(seg_keys)})")
+                        f"(i4={i4} u4={u4} i1={i1} u1={u1} nm1={nm1} split_edges={len(seg_keys)})")
     except Exception as exc:
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 

@@ -129,12 +129,17 @@ def _bm_sector(r, a0, a1, seg=_CYL_SEG):
     return bm
 
 
-def _rail_tangents(pts):
-    """Unit tangent at each rail point (central difference; one-sided at the ends)."""
+def _rail_tangents(pts, closed=False):
+    """Unit tangent at each rail point (central difference). On an OPEN rail the ends
+    are one-sided; on a CLOSED rail (unique cycle points, no duplicated seam) the
+    difference wraps, so the seam point bisects its corner exactly like every interior
+    corner — no un-mitred joint where the loop closes."""
     n = len(pts)
     ts = []
     for i in range(n):
-        if i == 0:
+        if closed:
+            t = pts[(i + 1) % n] - pts[(i - 1) % n]
+        elif i == 0:
             t = pts[1] - pts[0]
         elif i == n - 1:
             t = pts[-1] - pts[-2]
@@ -144,7 +149,7 @@ def _rail_tangents(pts):
     return ts
 
 
-def _section_frames(pts):
+def _section_frames(pts, closed=False):
     """Per-rail-point frames `(origin, u, v)` for the swept cross-section, using a
     PARALLEL-TRANSPORT (rotation-minimizing) frame: the first frame is seeded from a
     world-up reference, then each subsequent frame is the previous one rotated by the
@@ -152,9 +157,11 @@ def _section_frames(pts):
     twisting — the old per-point world-up reference flipped (z→x) the instant the
     tangent passed ~63° off horizontal, snapping the section ~90°. For a straight rail
     every rotation is identity, so straight sweeps are byte-identical to before.
-    (A CLOSED rail can still carry a small holonomy mismatch at the seam — the Möbius
-    caveat the checker notes — which a global twist-correction pass would close.)"""
-    tangents = _rail_tangents(pts)
+    On a CLOSED rail the tangents wrap (see _rail_tangents) so the seam point is mitred
+    like any other; a small holonomy mismatch can still remain at the seam for a
+    NON-planar loop — the Möbius caveat the checker notes — which a global
+    twist-correction pass would close. Planar loops (e.g. face rims) have zero holonomy."""
+    tangents = _rail_tangents(pts, closed)
     t0 = tangents[0]
     ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
     u = ref.cross(t0).normalized()           # section chord axis (= profile +X)
@@ -320,24 +327,36 @@ def _bm_sweep(prof_geo, rail_pts):
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
+    # A CLOSED rail (the assembled polyline returns to its start) sweeps as an
+    # endless tube: drop the duplicated seam point, transport frames cyclically, bridge
+    # the last ring back to the first, and emit NO end caps. This mitres the seam corner
+    # exactly like every interior corner (each ring sits on its corner's bisecting plane)
+    # instead of butting two one-sided end rings together at the start point.
+    rail_closed = len(pts) > 2 and (pts[0] - pts[-1]).length < 1e-6
+    if rail_closed:
+        pts = pts[:-1]
     verts2d, loops, faces = _profile_section(prof_geo)
 
     bm = bmesh.new()
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
-             for (P, u, v) in _section_frames(pts)]
+             for (P, u, v) in _section_frames(pts, rail_closed)]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
     # travelling emissive trace scrolls along. V wraps around the section. Continuous
     # across an assembled polyline (M1), so a trace flows smoothly down the whole edge.
-    seglen = [(pts[i + 1] - pts[i]).length for i in range(len(pts) - 1)]
+    # On a closed rail U runs 0..1 over the full perimeter (the wrap segment included),
+    # so the closing quad reads uj = 1.0, not a backward jump to 0.
+    n = len(pts)
+    span = range(n) if rail_closed else range(n - 1)
+    seglen = [(pts[(i + 1) % n] - pts[i]).length for i in span]
     total = sum(seglen) or 1.0
     acc, u_ring = 0.0, [0.0]
     for s in seglen:
         acc += s; u_ring.append(acc / total)
     nsec = max(len(verts2d), 1)
     uv = bm.loops.layers.uv.new("UVMap")
-    for i in range(len(rings) - 1):          # side walls: bridge each loop
-        a, b = rings[i], rings[i + 1]
-        ui, uj = u_ring[i], u_ring[i + 1]
+    for si, i in enumerate(span):            # side walls: bridge each loop
+        a, b = rings[i], rings[(i + 1) % n]
+        ui, uj = u_ring[si], u_ring[si + 1]
         for loop, closed in loops:
             L = len(loop)
             for k in (range(L) if closed else range(L - 1)):
@@ -346,9 +365,10 @@ def _bm_sweep(prof_geo, rail_pts):
                 vp, vq = p / nsec, q / nsec
                 for lp, (uu, vv) in zip(f.loops, ((ui, vp), (ui, vq), (uj, vq), (uj, vp))):
                     lp[uv].uv = (uu, vv)
-    for f in faces:                          # caps: closed sections only
-        bm.faces.new([rings[0][vid] for vid in reversed(f)])
-        bm.faces.new([rings[-1][vid] for vid in f])
+    if not rail_closed:
+        for f in faces:                      # caps: closed sections only, OPEN rail only
+            bm.faces.new([rings[0][vid] for vid in reversed(f)])
+            bm.faces.new([rings[-1][vid] for vid in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
