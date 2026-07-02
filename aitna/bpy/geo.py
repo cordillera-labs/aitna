@@ -332,6 +332,12 @@ class MaterialDef:
     ior: float = 1.45
     alpha: float = 1.0
     normal: object = None                        # TextureDef | None
+    # TRAVELLING emissive trace: a bright band that scrolls along the arc-length U of
+    # the geometry (the U `sweep` bakes into edge tubes). `flow` is the band's position
+    # (0..1) — animate it (a param) and the band travels; `flow_width` is its length as a
+    # fraction of U. When flow is None the emission is uniform (a plain/pulsing glow).
+    flow: object = None                          # float (0..1) | None
+    flow_width: float = 0.18
     # a stable NAME (`material name:"steel" …`) that survives to the exported GLB
     # material slot, so a runtime palette (MAT_DEFS) can inherit by name — a restyle
     # is a table edit, not a re-export. Doubles as the lib-default reuse handle.

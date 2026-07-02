@@ -1634,6 +1634,69 @@ def test_edges():
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 
 
+def test_edge_wireframe_anim():
+    # The marquee composition: edges → sweep → emissive tube wireframe, animated two
+    # ways. (1) PULSING: emission_strength as a param keyframes uniformly (composes with
+    # the shipped material-channel anim). (2) TRAVELLING TRACE: `flow` (a param) scrolls
+    # a bright band along the tube's arc-length U — an `aitna_flow` Value node keyframed
+    # per frame (native EEVEE shader, no mesh rebuild; exports as a scrolling emissive).
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        # (1) pulsing wireframe
+        pulse_src = """glow = shape {
+          param pulse: ratio in 0..1 = 0.0
+          part wires = sweep (disc 0.03) along (edges (cube 1))
+          let neon: Material = material emission:(0.2,0.9,1.0) emission_strength:(1 + 8*pulse)
+          finish wires with:neon
+          animate pulse loop period:1.5
+        }"""
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "glow"
+        nodes = _parse(pulse_src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
+        _, _, material, _ = Rnd.resolve_channels(sd, rig, None, nodes, None)
+        Rnd.drive_materials(sd, material, 10, nodes, None)
+        bsdf = next(n for n in objs[0].data.materials[0].node_tree.nodes
+                    if n.type == "BSDF_PRINCIPLED")
+        es = bsdf.inputs.get("Emission Strength")
+        pv = []
+        for f in range(1, 11):
+            bpy.context.scene.frame_set(f); pv.append(es.default_value)
+        pulse_ok = [n for n, _ in material] == ["pulse"] and (max(pv) - min(pv)) > 4.0
+
+        # (2) travelling trace
+        trace_src = """tracer = shape {
+          param phase: ratio in 0..1 = 0.0
+          part wires = sweep (disc 0.03) along (edges (cube 1))
+          let tr: Material = material emission:(1,0.4,0.1) emission_strength:9 flow:phase flow_width:0.15
+          finish wires with:tr
+          animate phase loop period:2
+        }"""
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "tracer"
+        nodes = _parse(trace_src)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, rig = Rnd.build(nodes, {})
+        _, _, material, _ = Rnd.resolve_channels(sd, rig, None, nodes, None)
+        trace_chan = [n for n, _ in material] == ["phase"]
+        Rnd.drive_materials(sd, material, 12, nodes, None)
+        fv = objs[0].data.materials[0].node_tree.nodes.get("aitna_flow")
+        fvv = []
+        if fv is not None:
+            for f in range(1, 13):
+                bpy.context.scene.frame_set(f); fvv.append(fv.outputs[0].default_value)
+        trace_ok = fv is not None and trace_chan and fvv and min(fvv) < 0.1 and max(fvv) > 0.8
+
+        if pulse_ok and trace_ok:
+            PASS.append("edge wireframe anim: pulsing emission (Δ>4) + travelling trace "
+                        f"(aitna_flow sweeps {min(fvv):.2f}→{max(fvv):.2f} along U)")
+        else:
+            FAIL.append(f"edge wireframe anim: pulse={pulse_ok}(Δ={max(pv)-min(pv):.1f}) "
+                        f"trace={trace_ok}(flow={fvv[:3] if fvv else None}…)")
+    except Exception as exc:
+        FAIL.append(f"edge wireframe anim: raised {type(exc).__name__}: {exc}")
+
+
 def test_selective_bevel():
     # SELECTIVE bevel/round — chamfer/fillet only the edges a selector names, resolved
     # against the solid's bmesh by exact position match. Must handle corners where several
@@ -1970,6 +2033,7 @@ def main():
     test_map_element()
     test_edges()
     test_selective_bevel()
+    test_edge_wireframe_anim()
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()

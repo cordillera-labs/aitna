@@ -229,8 +229,8 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
 MATERIAL_COLOR_CHANS = {"base_color", "emission"}
-MATERIAL_UNIT_CHANS = {"metallic", "roughness", "transmission", "alpha"}
-MATERIAL_SCALAR_CHANS = {"emission_strength", "ior"}
+MATERIAL_UNIT_CHANS = {"metallic", "roughness", "transmission", "alpha", "flow"}
+MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)

@@ -540,6 +540,8 @@ class Env:
             ior=num("ior", 1.45),
             alpha=num("alpha", 1.0),
             normal=tex("normal"),
+            flow=(num("flow", 0.0) if "flow" in n.named else None),
+            flow_width=num("flow_width", 0.18),
             name=(nm if isinstance(nm, str) else None))
 
     def _call_texture(self, n: A.Call):

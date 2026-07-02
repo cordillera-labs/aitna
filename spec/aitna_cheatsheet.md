@@ -471,6 +471,14 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         valid and reads well when you want the light to physically move; the material channel is the
         direct route when only the appearance changes. Drive several lights as a travelling WAVE by
         giving each finish an `emission_strength` off one param with a per-index phase offset.
+        TRAVELLING TRACE (a glowing pulse that scrolls ALONG a shape): `material emission:(c)
+        emission_strength:k flow:<param> flow_width:0.15` — `flow` (0..1, animate it) is a bright
+        band's position along the geometry's arc-length U (the U a `sweep` bakes into its tube),
+        `flow_width` its length. Ideal on an edge-swept wireframe: `part w = sweep (disc 0.02) along
+        (edges frame)`; `let trace = material emission:(0,1,1) emission_strength:9 flow:phase`;
+        `finish w with:trace`; `animate phase loop`. The band flows continuously across an assembled
+        loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) with { e -> sweep p along
+        e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint

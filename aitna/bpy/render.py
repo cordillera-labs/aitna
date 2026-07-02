@@ -178,7 +178,19 @@ def _write_mdef(mat, mdef, bdir=None, frame=None):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
                                     (em[0], em[1], em[2], 1.0)))
-            keyed.append(_set_input(bsdf, ("Emission Strength",), mdef.emission_strength))
+            if getattr(mdef, "flow", None) is None:
+                keyed.append(_set_input(bsdf, ("Emission Strength",), mdef.emission_strength))
+            else:
+                # TRAVELLING trace: a band along arc-length U drives Emission Strength; the
+                # `aitna_flow` Value node is the band position — set + keyframed per frame,
+                # so the bright band scrolls along the geometry (native EEVEE, no rebuild).
+                fv = _ensure_flow_nodes(nt, bsdf, mdef.emission_strength, mdef.flow_width)
+                fv.outputs[0].default_value = float(mdef.flow)
+                if frame is not None:
+                    try:
+                        fv.outputs[0].keyframe_insert("default_value", frame=frame)
+                    except Exception:
+                        pass
     # Workbench flat fields
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
@@ -208,6 +220,46 @@ def _write_mdef(mat, mdef, bdir=None, frame=None):
             mat.keyframe_insert("diffuse_color", frame=frame)
         except Exception:
             pass
+
+
+def _ensure_flow_nodes(nt, bsdf, base_strength, width):
+    """Build (once) the travelling-trace emission graph and return the `aitna_flow`
+    Value node (the animated band position). The band is a pulse along the geometry's
+    arc-length U (UV.X): distance from U to the moving origin `flow`, mapped to a bright
+    core of half-width `width/2`, scaling Emission Strength. Wraps at U=1 (min(a,1-a)),
+    so on a closed loop the trace flows seamlessly."""
+    existing = nt.nodes.get("aitna_flow")
+    if existing is not None:
+        return existing
+    n = nt.nodes
+    flowval = n.new("ShaderNodeValue"); flowval.name = "aitna_flow"
+    texco = n.new("ShaderNodeTexCoord")
+    sep = n.new("ShaderNodeSeparateXYZ")
+    nt.links.new(texco.outputs["UV"], sep.inputs[0])
+    sub = n.new("ShaderNodeMath"); sub.operation = "SUBTRACT"
+    nt.links.new(sep.outputs["X"], sub.inputs[0])
+    nt.links.new(flowval.outputs[0], sub.inputs[1])
+    frac = n.new("ShaderNodeMath"); frac.operation = "FRACT"
+    nt.links.new(sub.outputs[0], frac.inputs[0])
+    inv = n.new("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1.0
+    nt.links.new(frac.outputs[0], inv.inputs[1])
+    dmin = n.new("ShaderNodeMath"); dmin.operation = "MINIMUM"
+    nt.links.new(frac.outputs[0], dmin.inputs[0])
+    nt.links.new(inv.outputs[0], dmin.inputs[1])
+    mr = n.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value = 0.0
+    mr.inputs["From Max"].default_value = max(width / 2.0, 1e-4)
+    mr.inputs["To Min"].default_value = 1.0
+    mr.inputs["To Max"].default_value = 0.0
+    mr.clamp = True
+    nt.links.new(dmin.outputs[0], mr.inputs["Value"])
+    mul = n.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = base_strength
+    nt.links.new(mr.outputs[0], mul.inputs[0])
+    es = bsdf.inputs.get("Emission Strength")
+    if es is not None:
+        nt.links.new(mul.outputs[0], es)
+    return flowval
 
 
 def build_finish_material(mdef, bdir=None):
