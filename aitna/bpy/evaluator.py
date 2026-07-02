@@ -1174,6 +1174,89 @@ class Env:
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
                      finishes=list(rig.finishes))
 
+    # ---- detail ops as SUGAR (desugar to base solid ∪ boxes on the selected face) ----
+    # panelize/inset are the forge's surface_panelize / inset_detail: additive composites
+    # on a planar face, NOT booleans. We resolve the face rect from the analytic AABB
+    # (like @center — no realize) and emit box parts, so they reuse the base geometry.
+    def _selector_normal(self, call):
+        host = call.clause_expr.get("on")
+        if isinstance(host, A.Call):
+            if "normal" in host.named:
+                return self._v3(self.eval(host.named["normal"]))
+            if "axis" in host.named:
+                return self._v3(self.eval(host.named["axis"]))
+        return (0.0, 0.0, 1.0)
+
+    def _face_rect(self, subj, normal):
+        """(axis, sign, plane-coord, (u,v) in-plane axes, lo, hi) of subj's bounding
+        face pointing along a cardinal `normal`, from the analytic AABB."""
+        bb = self._geo_aabb(subj)
+        if bb is None:
+            return None
+        lo, hi = list(bb[0]), list(bb[1])
+        n = self._v3(normal)
+        axis = max(range(3), key=lambda i: abs(n[i]))
+        sign = 1.0 if n[axis] >= 0 else -1.0
+        plane = hi[axis] if sign > 0 else lo[axis]
+        us = tuple(i for i in range(3) if i != axis)
+        return axis, sign, plane, us, lo, hi
+
+    def _face_box(self, axis, u, v, umin, umax, vmin, vmax, base, top):
+        mn = [0.0, 0.0, 0.0]; mx = [0.0, 0.0, 0.0]
+        mn[u], mx[u] = umin, umax
+        mn[v], mx[v] = vmin, vmax
+        mn[axis], mx[axis] = min(base, top), max(base, top)
+        return G.Prim("box", {"min": tuple(mn), "max": tuple(mx)})
+
+    def _xf_panelize(self, subj, call):
+        rect = self._face_rect(subj, self._selector_normal(call))
+        if rect is None:
+            return subj
+        axis, sign, plane, (u, v), lo, hi = rect
+        rows = max(int(round(self.named(call, "rows", 3))), 1)
+        cols = max(int(round(self.named(call, "cols", 3))), 1)
+        gap = float(self.named(call, "gap", 0.04))
+        depth = float(self.named(call, "depth", 0.04))
+        cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
+        ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
+        if cw <= 1e-6 or ch <= 1e-6:
+            return subj                              # gaps swallow the face → no plates
+        items = [subj]
+        for rr in range(rows):
+            for cc in range(cols):
+                cu = lo[u] + gap + cw / 2 + cc * (cw + gap)
+                cv = lo[v] + gap + ch / 2 + rr * (ch + gap)
+                items.append(self._face_box(axis, u, v, cu - cw / 2, cu + cw / 2,
+                                            cv - ch / 2, cv + ch / 2, plane,
+                                            plane + sign * depth))
+        return G.Group(items)
+
+    def _xf_inset(self, subj, call):
+        rect = self._face_rect(subj, self._selector_normal(call))
+        if rect is None:
+            return subj
+        axis, sign, plane, (u, v), lo, hi = rect
+        sz = self.named(call, "size", None)
+        cu = (lo[u] + hi[u]) / 2; cv = (lo[v] + hi[v]) / 2
+        if isinstance(sz, (tuple, list)) and len(sz) >= 2:
+            w, h = float(sz[0]), float(sz[1])
+        else:
+            w, h = (hi[u] - lo[u]) * 0.8, (hi[v] - lo[v]) * 0.8
+        bd = min(float(self.named(call, "border", 0.05)), w / 2 - 1e-3, h / 2 - 1e-3)
+        depth = float(self.named(call, "depth", 0.04))
+        u0, u1, v0, v1 = cu - w / 2, cu + w / 2, cv - h / 2, cv + h / 2
+        top = plane + sign * depth
+        B = lambda a, b, c, d, t: self._face_box(axis, u, v, a, b, c, d, plane, t)
+        return G.Group([
+            subj,
+            B(u0, u1, v0, v0 + bd, top),             # 4 raised border bars (the frame)
+            B(u0, u1, v1 - bd, v1, top),
+            B(u0, u0 + bd, v0 + bd, v1 - bd, top),
+            B(u1 - bd, u1, v0 + bd, v1 - bd, top),
+            B(u0 + bd, u1 - bd, v0 + bd, v1 - bd,    # inner plate, recessed below the frame
+              plane + sign * depth * 0.4),
+        ])
+
     def _xf_move(self, subj, call):
         v = self._v3(self.eval(call.pos[0]))
         return self._apply_mat(subj, G.Mat4.translate(v))

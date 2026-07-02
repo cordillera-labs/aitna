@@ -1653,6 +1653,38 @@ def test_fill_and_faces():
         FAIL.append(f"fill/faces/skin: raised {type(exc).__name__}: {exc}")
 
 
+def test_detail_ops():
+    # panelize/inset are SUGAR: additive box composites on a cardinal face (measured
+    # from the analytic AABB), not booleans. panelize = base ∪ rows×cols raised plates;
+    # inset = base ∪ 4 frame bars + a recessed plate.
+    from aitna.parser import parse as _parse
+
+    def nf(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return sum(len(o.data.polygons) for o in objs)
+
+    try:
+        # base cube (6) + 3×3 = 9 plates × 6 = 54  → 60
+        pan_ok = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(0,0,1)) "
+                    "rows:3 cols:3 gap:0.06 }") == 60
+        # base cube (6) + 4 frame bars (24) + 1 plate (6) = 36
+        ins_ok = nf("t = shape { part p = cube 1 |> inset on (planar normal:(0,0,1)) "
+                    "size:(0.7,0.5) }") == 36
+        # a side face works too (any cardinal): base + 4 plates = 30
+        side_ok = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(1,0,0)) "
+                     "rows:2 cols:2 gap:0.05 }") == 30
+        # gaps swallow the face → graceful (base only)
+        graceful = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(0,0,1)) "
+                      "rows:3 cols:3 gap:0.5 }") == 6
+        if pan_ok and ins_ok and side_ok and graceful:
+            PASS.append("detail: panelize grid + inset frame (sugar, any cardinal face)")
+        else:
+            FAIL.append(f"detail: panelize={pan_ok} inset={ins_ok} side={side_ok} graceful={graceful}")
+    except Exception as exc:
+        FAIL.append(f"detail ops: raised {type(exc).__name__}: {exc}")
+
+
 def test_map_element():
     # element-wise functional `map`: the closure gets each VALUE (a face-Surface, a
     # group member) — distinct from indexed `map count:` and frame-driven `place`.
@@ -1733,6 +1765,7 @@ def main():
     test_materials_finish()
     test_material_name_slot()
     test_fill_and_faces()
+    test_detail_ops()
     test_map_element()
     test_bridge()
     test_surface_offset()

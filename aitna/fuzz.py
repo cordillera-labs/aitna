@@ -107,6 +107,17 @@ def _extract(r):
     return f"(faces ({solid}))[{r.randint(0, 2)}] |> thicken {_f(r, 0.02, 0.05)}"
 
 
+def _detail(r):
+    """A detail op (panelize/inset) on a cardinal face of a cube — desugars to raised
+    plate/frame boxes on the face (all cardinals present on a cube)."""
+    sel = f"planar normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}"
+    op = r.choice([
+        f"panelize on ({sel}) rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_f(r, 0.03, 0.08)}",
+        f"inset on ({sel}) size:({_f(r, 0.4, 0.7)}, {_f(r, 0.4, 0.7)})",
+    ])
+    return f"(cube 1) |> {op}"
+
+
 # Solid→Solid pipe unaries (sort-preserving): the SHELL-family ops the old fuzzer
 # never emitted. `bevel`/`round`/`offset`/`shell` all take one number on a solid.
 def _solid_unary(r, inner):
@@ -219,14 +230,16 @@ def _map_element(r):
 
 def _part_expr(r):
     k = r.random()
-    if k < 0.50:
+    if k < 0.46:
         return _solid(r, r.randint(1, 3))
-    if k < 0.72:
+    if k < 0.66:
         return _surface(r, r.randint(0, 2))
-    if k < 0.86:
+    if k < 0.80:
         return _stamp(r)
-    if k < 0.94:
+    if k < 0.88:
         return _extract(r)                        # faces(solid)[k] |> thicken
+    if k < 0.94:
+        return _detail(r)                         # panelize/inset on a face (sugar)
     return _map_element(r)                        # map over faces/group (functional)
 
 
@@ -417,15 +430,16 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # appearance / rig / animation / mounting surface (structured generator)
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
-    # geometry / layout ops promoted after they were confirmed to build
-    "fill", "faces", "skin", "place", "connect", "map",
+    # geometry / layout / detail ops promoted after they were confirmed to build
+    "fill", "faces", "skin", "place", "connect", "map", "panelize", "inset",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   panelize / greeble / inset (`unsupported transform`) and `edges(…)[k]` (`unsupported
-#   head 'edges'`). None appear in a buildable corpus asset. Re-add each once its realizer
-#   lands — as `fill`, `faces`, and `skin` were once theirs landed.
+#   `greeble` (`unsupported transform` — needs SEEDED scatter, and Aitna has no hash/rand
+#   scalar fn yet) and `edges(…)[k]` (`unsupported head 'edges'` — Path-valued, consumed
+#   as a rail/selector). Re-add each once its realizer lands — as fill/faces/skin and now
+#   panelize/inset (desugared to face boxes) were once theirs landed.
 # Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
 # `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
 # SOUNDNESS audit covers arg-typing regardless of coverage.

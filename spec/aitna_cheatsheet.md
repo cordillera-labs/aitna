@@ -232,7 +232,10 @@ map       THREE modes: `map count:n with { i: index -> … }` = n copies paramet
             -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
-detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
+detail    solid |> panelize on (planar normal:n) rows:3 cols:3 gap:0.08   raised plate grid on that face (gaps = panel lines)
+          solid |> inset on (planar normal:n) size:(.7,.4)                a framed inset panel (border bars + recessed plate)
+            (both are ADDITIVE composites on the face — the base solid ∪ boxes, no boolean. `greeble on face count:9`
+             is not yet realized — it needs a seeded scatter / hash fn.)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 
