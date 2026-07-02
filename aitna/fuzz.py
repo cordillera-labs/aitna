@@ -134,6 +134,23 @@ def _fracture(r):
     return f"({_solid_prim(r)}) |> {op}"
 
 
+def _edges_expr(r):
+    """Edge geometry (`edges`/`∂`) used as a sweep RAIL or a selective bevel/round
+    SELECTOR. Same solid literal on both sides of a selective bevel so the exact-position
+    match resolves (checker requires a solid edge; the realizer matches by coords)."""
+    solid = r.choice(["cube 1", "cube (1,0.6,0.8)", "prism 6 0.5 0.8"])
+    nrm = r.choice(["(0,0,1)", "(1,0,0)", "(0,1,0)"])
+    dirn = r.choice(["(0,0,1)", "(1,0,0)", "(0,1,0)"])
+    ev = r.choice([
+        f"edges ({solid}) direction:{dirn}",
+        f"edges ({solid}) normal:{nrm}",
+        f"∂ (planar on ({solid}) normal:{nrm})",
+    ])
+    if r.random() < 0.5:
+        return f"sweep (disc {_f(r, 0.02, 0.06)}) along ({ev})"
+    return f"({solid}) |> {r.choice(['bevel', 'round'])} ({ev}) radius:{_f(r, 0.02, 0.07)}"
+
+
 def _detail(r):
     """A detail op (panel/inset) on a cardinal face of a cube. `panel` tiles the face with
     raised panels — dist:grid (rects) or dist:voronoi/poisson (organic cells); `inset` is a
@@ -268,12 +285,14 @@ def _part_expr(r):
         return _stamp(r)
     if k < 0.86:
         return _extract(r)                        # faces(solid)[k] |> thicken
-    if k < 0.90:
+    if k < 0.88:
         return _detail(r)                         # panel/inset on a face (sugar)
-    if k < 0.94:
+    if k < 0.92:
         return _scatter(r)                        # structured random arrangement
-    if k < 0.97:
+    if k < 0.95:
         return _fracture(r)                       # destructive split into shards
+    if k < 0.98:
+        return _edges_expr(r)                     # edges as sweep rail / bevel selector
     return _map_element(r)                        # map over faces/group (functional)
 
 
@@ -466,15 +485,15 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "attach", "animate", "chain", "on", "elbow",
     # geometry / layout / detail ops promoted after they were confirmed to build
     "fill", "faces", "skin", "place", "connect", "map", "panel", "inset", "scatter",
-    "fracture",
+    "fracture", "edges", "∂",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   `edges(…)[k]` (`unsupported head 'edges'` — Path-valued, consumed as a rail/selector).
-#   Re-add once its realizer lands — as fill/faces/skin and panel/inset (desugared to
-#   face boxes) were once theirs landed. (`greeble` was RETIRED — an authorship intent,
-#   not a geometry op; `scatter` is the real operator for structured random arrangements.)
+#   (none open) — `edges`/`∂`/`∩` LANDED as first-class Path geometry (sweep rail / map /
+#   selective bevel selector), the last of the fill/faces/skin/panel-inset set. (`greeble`
+#   was RETIRED — an authorship intent, not a geometry op; `scatter` is the real operator
+#   for structured random arrangements.)
 # Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
 # `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
 # SOUNDNESS audit covers arg-typing regardless of coverage.

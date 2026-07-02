@@ -215,7 +215,24 @@ apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, 
 A `bevel`/`round` edge selector must be a **solid edge** (a `Path` that lies on the
 solid — from `edges`/`∂`/`∩` of a solid or its faces; facet `Incident`). A bare
 `catmull` path or a standalone surface's rim (`∂ (disc …)`) isn't on the solid →
-`E-CAP`.
+`E-CAP`. Selective bevel handles CORNERS where several selected edges meet (full corner
+patch) and PARTIAL corners (only some edges selected — the bevel terminates at the vertex).
+
+**`edges`/`∂`/`∩` are first-class PATH geometry** — usable anywhere a Path is, not just as
+a bevel selector:
+```
+sweep (disc 0.02) along (edges cube direction:(0,0,1))   a tube up EACH of the 4 verticals (4 tubes)
+sweep (disc 0.02) along (∂ top)                          a tube around the top rim (one loop)
+map (edges frame) with { e -> … }                        one result per assembled edge-path
+```
+Multiplicity — an edge value is many edges, so:
+- **Assembly (M1):** connected edges join into maximal polylines/loops. `∂ face` → ONE
+  closed loop; `edges cube direction:(0,0,1)` → 4 DISJOINT paths (they don't touch).
+- **Group→map (M2):** a multi-path value used where one Path is expected MAPS — `sweep …
+  along (edges …)` sweeps each path → a Group of tubes (the ordinary group-map rule).
+- **Bevel union (M3):** a group selector bevels ALL its edges in one pass.
+A swept edge-tube carries an **arc-length U** (0..1 along the rail), continuous across an
+assembled loop — the coordinate a travelling emissive trace scrolls along (§ animation).
 
 ### Combinators
 
