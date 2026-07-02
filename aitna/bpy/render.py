@@ -300,18 +300,46 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
-def _polys_lateral(obj, axis, shape, tol_deg=30.0):
+def _polys_lateral(obj, axis, shape, facing="outward", tol_deg=30.0):
     """The CURVED native face of a primitive, by axis: a cylinder/cone wall is every
-    face NOT lying on a flat cap (|n·axis| small); a sphere is its whole surface."""
+    face NOT lying on a flat cap (|n·axis| small); a sphere is its whole surface.
+    `facing:inward` keeps only the faces whose normal points TOWARD the axis (the bore
+    wall of a hollow host) — filtering realized faces by normal, so it isolates the inner
+    wall of ANY hollow (a boolean cut or an `annulus`-extrude) with no provenance handle."""
     a = Vector(axis)
     if a.length < 1e-9:
         return set()
     a.normalize()
+    inward = facing == "inward"
     if shape == "spherical":
-        return {p.index for p in obj.data.polygons}
+        # a solid sphere has only an outer face; an inner face exists only on a hollow shell
+        return set() if inward else {p.index for p in obj.data.polygons}
     cap = math.cos(math.radians(tol_deg))    # |n·axis| > cap ⇒ a flat end-cap → skip
-    return {p.index for p in obj.data.polygons
-            if p.normal.length > 1e-9 and abs(p.normal.normalized().dot(a)) < cap}
+    ctr = _mesh_center(obj)
+    keep = set()
+    for p in obj.data.polygons:
+        if p.normal.length < 1e-9 or abs(p.normal.normalized().dot(a)) >= cap:
+            continue                          # degenerate or a flat cap
+        rc = p.center - ctr
+        radial = rc - a * rc.dot(a)           # component perpendicular to the axis
+        if radial.length < 1e-9:
+            if not inward:
+                keep.add(p.index)
+            continue
+        outward = p.normal.normalized().dot(radial.normalized()) > 0
+        if outward != inward:                 # outward wall ↔ facing:outward; bore ↔ inward
+            keep.add(p.index)
+    return keep
+
+
+def _mesh_center(obj):
+    """Bbox centre of the mesh (a point on the axis of a centred cylinder/cone)."""
+    vs = obj.data.vertices
+    if not vs:
+        return Vector((0.0, 0.0, 0.0))
+    lo = Vector((min(v.co[i] for v in vs) for i in range(3)))
+    hi = Vector((max(v.co[i] for v in vs) for i in range(3)))
+    return (lo + hi) * 0.5
 
 
 def _polys_tubular(obj, caps, tol_deg=30.0):
@@ -389,7 +417,7 @@ def _select_polys(obj, sel, bdir=None):
     if kind == "normal":
         return _polys_by_normal(obj, sel["normal"])
     if kind == "lateral":
-        return _polys_lateral(obj, sel["axis"], sel["shape"])
+        return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
         return _polys_tubular(obj, sel.get("caps") or [])
     if kind == "provenance":

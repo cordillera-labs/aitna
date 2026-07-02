@@ -632,6 +632,9 @@ class Env:
             params["normal"] = self._v3(self.eval(n.named["normal"]))
         if "axis" in n.named:
             params["axis"] = self._v3(self.eval(n.named["axis"]))
+        # `facing:inward|outward` (default outward) picks the inner-bore vs outer wall of a
+        # HOLLOW host — drives both the mount chart (chart.py) and the finish selector (render).
+        params["facing"] = self._enum_word(n, "facing", "outward")
         return G.SurfaceSel(kind, self.eval(host), params)
 
     def _call_planar(self, n: A.Call):
@@ -3038,7 +3041,12 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
                        "family": False}
             elif region == "lateral":
                 ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
-                sel = {"kind": "lateral", "axis": ax, "shape": h}
+                _fc = node.named.get("facing")
+                # `facing:inward|outward` filters the realized wall faces by whether their
+                # normal points toward or away from the axis — so it isolates the bore wall of
+                # ANY hollow (boolean-cut OR `annulus`-extrude), no provenance handle needed.
+                facing = _fc.id if isinstance(_fc, A.Name) else "outward"
+                sel = {"kind": "lateral", "axis": ax, "shape": h, "facing": facing}
             else:                                 # tubular: the wall of a swept tube
                 sel = {"kind": "tubular", "caps": _tube_caps(env, on)}
             return ("region", owner if owner else _first_name(node), sel)

@@ -232,8 +232,9 @@ def _planar_on_solid(ev, host, N):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _cylindrical_on_solid(ev, host):
+def _cylindrical_on_solid(ev, host, facing="outward"):
     base, mat = _peel_xf(host)
+    inner = None
     if isinstance(base, G.Prim) and base.kind in ("cyl", "prism"):
         r = base.params.get("r", 0.5)
         h = base.params.get("h", 1.0)
@@ -246,10 +247,20 @@ def _cylindrical_on_solid(ev, host):
         pr = base.profile
         r = pr.params.get("outer", pr.params.get("r", 0.5))
         h = base.height
+        inner = pr.params.get("inner")     # a real bore only on an annulus band
     else:
         return _uncharted("cylindrical needs a cylinder/prism host (a `cyl`/`prism`, or "
                           "a `disc`/`annulus` extruded into a band); a boolean-hollowed or "
                           "otherwise-derived solid has no recognized cylindrical wall")
+    if facing == "inward":
+        # the INNER bore wall of a hollow band: radius = the annulus inner, and the surface
+        # faces the axis (normal flipped inward). A solid host has no bore → uncharted.
+        if inner is None:
+            return _uncharted("`facing:inward` needs a HOLLOW host with a bore — this is a "
+                              "solid cylinder (only an outer wall); build the hollow as "
+                              "`annulus … |> extrude` so its inner wall is real material")
+        r = inner
+    flip = -1.0 if facing == "inward" else 1.0
     c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
     z0 = c[2] - h / 2
 
@@ -257,18 +268,21 @@ def _cylindrical_on_solid(ev, host):
         th = TAU * (u - 0.5)
         cs, sn = math.cos(th), math.sin(th)
         o = (c[0] + r * cs, c[1] + r * sn, z0 + v * h)
-        n = (cs, sn, 0.0)
-        t_u = (-sn, cs, 0.0)
+        n = (flip * cs, flip * sn, 0.0)                 # inner wall faces the axis
+        t_u = (flip * -sn, flip * cs, 0.0)              # flip a tangent too → frame stays right-handed
         t_v = (0.0, 0.0, 1.0)
         return (o, n, t_u, t_v)
     ch = Chart(smp, TAU * r, h, metric=True, simply=True, domain_u=DOMAIN_PERIODIC)
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _conical_on_solid(ev, host):
+def _conical_on_solid(ev, host, facing="outward"):
     base, mat = _peel_xf(host)
     if not (isinstance(base, G.Prim) and base.kind == "cone"):
         return _uncharted("conical needs a cone host")
+    if facing == "inward":
+        return _uncharted("`facing:inward` has no chartable inner wall on a cone — a hollow "
+                          "cone is a boolean (not charted). Mount on the outer wall (default)")
     r0 = base.params.get("r0", 0.5)
     r1 = base.params.get("r1", 0.0)
     h = base.params.get("h", 1.0)
@@ -292,10 +306,13 @@ def _conical_on_solid(ev, host):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _spherical_on_solid(ev, host):
+def _spherical_on_solid(ev, host, facing="outward"):
     base, mat = _peel_xf(host)
     if not (isinstance(base, G.Prim) and base.kind == "sphere"):
         return _uncharted("spherical needs a sphere host")
+    if facing == "inward":
+        return _uncharted("`facing:inward` has no chartable inner wall on a sphere — a hollow "
+                          "sphere is a boolean (not charted). Mount on the outer face (default)")
     r = base.params.get("r", 0.5)
     c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
 
@@ -379,26 +396,33 @@ def _lerp_dir(a, b, f):
     return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
 
 
-def _sweep_tube_chart(ev, sweep):
+def _sweep_tube_chart(ev, sweep, facing="outward"):
     """Chart the WALL of a CLOSED-section sweep (a tube / shell): u along the rail
     (periodic if the rail closes → a torus), v AROUND the section loop (periodic),
     radial-outward normal. The section rides the same parallel-transport frames the
     realizer uses (`P + e_u·x + e_v·y`), so the chart sits on the realized mesh.
     Returns None when the section is NOT a closed loop — an OPEN profile sweeps to a
-    flat ribbon, so the caller uses `_sweep_ribbon`'s ribbon chart instead."""
+    flat ribbon, so the caller uses `_sweep_ribbon`'s ribbon chart instead. `facing:inward`
+    charts a HOLLOW (annulus) section's INNER wall (returns None for a solid disc section)."""
     rail = list(sweep.rail.pts) if sweep.rail else []
     if len(rail) < 2:
         return None
     prof_base, prof_mat = _peel_xf(sweep.profile)
-    if isinstance(prof_base, G.Prim) and prof_base.kind == "annulus":
-        # A hollow (annulus) section sweeps to a hollow pipe / torus. Chart its OUTER wall —
-        # a genuinely real, analytic surface (the annulus OUTER radius swept along the rail):
-        # the swept sibling of `annulus |> extrude` charting its outer wall. Sample it as a
-        # disc of that outer radius (`_prim_rim` has no annulus loop); the inner wall isn't
-        # mounted on (which of the two walls is ambiguous, and the outer is the natural face).
-        # Keep the profile's own transform so a moved/scaled section still lands on the mesh.
+    is_annulus = isinstance(prof_base, G.Prim) and prof_base.kind == "annulus"
+    facing_flip = 1.0
+    if facing == "inward" and not is_annulus:
+        return None                                     # no inner wall on a solid (disc) tube
+    if is_annulus:
+        # A hollow (annulus) section sweeps to a hollow pipe / torus with a real OUTER and a
+        # real INNER wall. Chart the one asked for — a disc of that radius (`_prim_rim` has no
+        # annulus loop), with the inner wall's normal flipped to face the section's hole. The
+        # swept sibling of `annulus |> extrude`'s inner/outer wall selection. Keep the profile's
+        # own transform so a moved/scaled section still lands on the mesh.
         ro = prof_base.params.get("outer", 0.5)
-        local = ev._geo_path_pts(G.Prim("disc", {"r": ro})) or []
+        ri = prof_base.params.get("inner", ro * 0.5)
+        radius = ri if facing == "inward" else ro
+        facing_flip = -1.0 if facing == "inward" else 1.0
+        local = ev._geo_path_pts(G.Prim("disc", {"r": radius})) or []
         sec = ([prof_mat.xform_point(p) for p in local]
                if not mat_is_identity(prof_mat) else local)
     else:
@@ -449,7 +473,7 @@ def _sweep_tube_chart(ev, sweep):
         P, eu, ev_, t = rail_at(u)
         (x, y), (dx, dy, _) = sec_at(v)
         o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
-        rx, ry = x - cx, y - cy                      # outward = radial in the section
+        rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
         nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
         t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
         return (o, nrm, t, t_v)
@@ -459,18 +483,21 @@ def _sweep_tube_chart(ev, sweep):
                  metric_reason="a swept tube is doubly-curved — use `spread`")
 
 
-def _tubular_on_sweep(ev, host):
+def _tubular_on_sweep(ev, host, facing="outward"):
     """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
     tube chart (the same chart a closed-section sweep Surface gets when mounted on
-    directly); an OPEN section has no tube wall → E-CAP."""
+    directly); an OPEN section has no tube wall → E-CAP. `facing:inward` charts the INNER
+    wall of a HOLLOW (annulus-section) pipe; a solid (disc-section) tube has no inner wall."""
     base, mat = _peel_xf(host)
     if not (isinstance(base, G.Sweep) and base.rail):
         return _uncharted("`tubular` needs a swept tube (a closed section swept "
                           "along a rail)")
-    ch = _sweep_tube_chart(ev, base)
+    ch = _sweep_tube_chart(ev, base, facing)
     if ch is None:
+        extra = (" `facing:inward` additionally needs a HOLLOW (annulus) section — a solid "
+                 "(disc) tube has no inner wall." if facing == "inward" else "")
         return _uncharted("`tubular` needs a CLOSED section (a tube); an OPEN section "
-                          "sweeps to a ribbon — mount on that ribbon directly")
+                          "sweeps to a ribbon — mount on that ribbon directly." + extra)
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -617,14 +644,15 @@ def surface_chart(ev, geo):
     if isinstance(geo, G.SurfaceSel):
         if geo.kind == "planar":
             return _planar_on_solid(ev, geo.host, geo.params.get("normal", (0, 0, 1)))
+        fc = geo.params.get("facing", "outward")
         if geo.kind == "cylindrical":
-            return _cylindrical_on_solid(ev, geo.host)
+            return _cylindrical_on_solid(ev, geo.host, fc)
         if geo.kind == "conical":
-            return _conical_on_solid(ev, geo.host)
+            return _conical_on_solid(ev, geo.host, fc)
         if geo.kind == "spherical":
-            return _spherical_on_solid(ev, geo.host)
+            return _spherical_on_solid(ev, geo.host, fc)
         if geo.kind == "tubular":
-            return _tubular_on_sweep(ev, geo.host)
+            return _tubular_on_sweep(ev, geo.host, fc)
         return _uncharted(f"unknown surface selector {geo.kind}")
     if isinstance(geo, G.Prim):
         if geo.kind in vocab.SURFACE_PRIM_KINDS:

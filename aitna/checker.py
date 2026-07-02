@@ -275,7 +275,7 @@ DISTRIBUTIVE_UNARY = {"bevel", "round", "offset", "extrude", "thicken", "shell",
 # raise — §4.2); the rest (extrude/thicken/revolve/shell) raise/fold and drop rig.
 RIG_PRESERVING_UNARY = {"bevel", "round", "offset", "double_sided"}
 # bevel/round corner-treatment policy: enum keys whose bare-word value is a literal
-POLICY_ENUM_KEYS = {"corner", "cap", "ends"}
+POLICY_ENUM_KEYS = {"corner", "cap", "ends", "facing"}
 # special `@` coords on a Solid (centre / axis anchors) — keywords, not references
 SOLID_AT_COORDS = {"center", "centre", "centroid", "axis"}
 # opt-in style profiles (bundles of rules)
@@ -3398,7 +3398,11 @@ class Checker:
             # rail closes). All non-Planar; registry-driven so mount + material stay in
             # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
-            self._infer_named(e)   # axis: / center:
+            self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
+            fc = e.named.get("facing")
+            if isinstance(fc, A.Name) and fc.id not in ("inward", "outward"):
+                self.err("E-ARG", f"`{h} … facing:{fc.id}` — facing is `inward` or `outward` "
+                         "(the inner bore wall vs the outer wall of a hollow host) (§3.8)", e)
             for p in e.pos: self.infer(p)
             what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
             if host is not None:

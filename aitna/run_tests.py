@@ -665,6 +665,19 @@ edge_ops = shape {
 }
 """
 
+POS["r22_facing_inner_wall"] = """
+bore = shape {
+  -- `facing:inward` (default outward) selects a hollow host's inner bore wall — for BOTH a
+  -- mount host and a material target (the selector is single-sourced).
+  part pipe = (annulus 0.4 0.6) |> extrude 1.0
+  part ribs = grid rows:2 cols:6 spread:(0.3,0.3)
+              on (cylindrical on ((annulus 0.4 0.6) |> extrude 1.0) facing:inward)
+              of { box (-0.02,-0.02,0) (0.02,0.02,0.1) }
+  let glow: Material = material base_color:(0.1,0.8,1.0) emission:(0.1,0.8,1.0) emission_strength:6
+  finish (cylindrical on pipe facing:inward) with:glow
+}
+"""
+
 POS["r21_mount_on_annulus_pipe"] = """
 pipe = shape {
   -- a hollow pipe (annulus swept along a rail) mounts on its OUTER wall via `tubular on`
@@ -688,6 +701,14 @@ collar = shape {
 
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
+
+NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
+asset = shape {
+  part m = grid rows:2 cols:2 spread:(0.3,0.3)
+           on (cylindrical on ((annulus 0.4 0.6) |> extrude 1.0) facing:sideways)
+           of { sphere 0.03 }
+}
+""")
 
 NEG["E-CAP planar-mount on a loft (has EDGES, not a face chart)"] = ("E-CAP", """
 asset = shape {

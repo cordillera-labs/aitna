@@ -1744,6 +1744,69 @@ def test_planar_chart_tracks_rotation():
         FAIL.append(f"planar rotation: raised {type(exc).__name__}: {exc}")
 
 
+def test_facing_inner_outer_wall():
+    # `facing:inward|outward` (default outward) picks the inner-bore vs outer wall of a HOLLOW
+    # host — the SAME selector drives both the mount chart AND the material target. Mount
+    # inward → fittings seat on the inner radius facing the axis; finish inward → only the bore
+    # faces paint. A solid host has no bore → `facing:inward` E-CAPs.
+    import math as _m
+    from aitna.parser import parse as _parse
+    from aitna.bpy import evaluator as _E
+
+    def mount_radial(facing):
+        host = "(annulus 0.4 0.6) |> extrude 1.0"
+        fc = f" facing:{facing}" if facing else ""
+        src = (f"t = shape {{ part body = {host}\n"
+               f"  part m = grid rows:2 cols:6 spread:(0.3,0.3) on (cylindrical on ({host}){fc}) "
+               f"of {{ sphere 0.03 }} }}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        m = next((o for o in objs if o.name == "m"), None)
+        if m is None or not m.data.vertices:
+            return None
+        rs = [_m.hypot(v.co[0], v.co[1]) for v in m.data.vertices]
+        return sum(rs) / len(rs)
+    try:
+        out, inn = mount_radial("outward"), mount_radial("inward")
+        if out is None or inn is None:
+            FAIL.append("facing: a wall mount dropped"); return
+        if not (out > 0.55 and inn < 0.45):
+            FAIL.append(f"facing: mount didn't split walls (outward r≈{out:.2f} want>0.55, "
+                        f"inward r≈{inn:.2f} want<0.45)"); return
+        # solid host + facing:inward → no bore → the mount must E-CAP (drop), not silently place
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
+        nodes = _parse("t = shape { part body = cyl 0.6 1.0\n  part m = grid rows:2 cols:4 "
+                       "spread:(0.3,0.3) on (cylindrical on (cyl 0.6 1.0) facing:inward) "
+                       "of { sphere 0.03 } }")
+        _E.eval_assembly(Rnd.main_shape(nodes), {}, program=nodes)
+        if not any("facing:inward" in e[2] or "HOLLOW" in e[2] for e in _E.EVAL_SKIPS):
+            FAIL.append("facing: `facing:inward` on a solid cylinder didn't E-CAP (no bore)"); return
+        # finish inward paints ONLY the bore faces (normals toward the axis), not outer/caps
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        fsrc = ("t = shape {\n  part bushing = (annulus 0.14 0.32) |> extrude 0.22\n"
+                "  let a: Material = material base_color:(0.5,0.5,0.5)\n"
+                "  let b: Material = material base_color:(0.1,0.8,1.0) emission:(0.1,0.8,1.0) emission_strength:6\n"
+                "  finish bushing with:a\n  finish (cylindrical on bushing facing:inward) with:b\n}")
+        objs, _ = Rnd.build(_parse(fsrc), {})
+        o = objs[0]; me = o.data
+        ctr = [(min(v.co[i] for v in me.vertices) + max(v.co[i] for v in me.vertices)) / 2 for i in range(3)]
+        bad = 0
+        for p in me.polygons:
+            if p.material_index != 1:
+                continue
+            n = p.normal.normalized()
+            rc = (p.center[0] - ctr[0], p.center[1] - ctr[1])
+            if abs(n.z) > 0.7 or (n.x * rc[0] + n.y * rc[1]) > 0:   # a cap or an OUTWARD face
+                bad += 1
+        if bad:
+            FAIL.append(f"facing: the inward finish painted {bad} non-bore faces (outer/cap)"); return
+        PASS.append("facing: `facing:inward|outward` splits a hollow host's bore vs outer wall for "
+                    "BOTH mount (inner fittings at r<0.45) and finish (only bore faces); a solid "
+                    "host E-CAPs facing:inward")
+    except Exception as exc:
+        FAIL.append(f"facing: raised {type(exc).__name__}: {exc}")
+
+
 def test_annulus_sweep_mounts_outer_wall():
     # An annulus swept along a rail is a hollow pipe / torus; `tubular on` it charts the
     # OUTER wall (a real analytic surface — the annulus outer radius swept), the swept
@@ -2467,6 +2530,7 @@ def main():
     test_mount_on_extruded_band()
     test_planar_chart_tracks_rotation()
     test_annulus_sweep_mounts_outer_wall()
+    test_facing_inner_outer_wall()
     test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()

@@ -353,6 +353,15 @@ must hand-match the element's local axes to the frame (which axis points out, wh
 axial) — easy to get wrong (fittings end up at the wrong height / facing sideways). Reach
 for `… on (cylindrical on cyl)` whenever the fittings must sit ON a round wall.
 
+**Inner vs outer wall of a HOLLOW host — `facing:inward | outward`** (default `outward`). On a
+hollow band (`annulus … |> extrude`) or a hollow pipe (`sweep (annulus …) along rail`), the
+selector defaults to the OUTER wall; add `facing:inward` to mount on the INNER bore wall instead
+(radius = the annulus inner, normal facing the axis): `cylindrical on (annulus 0.4 0.6 |> extrude
+1) facing:inward`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical on
+bore facing:inward) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
+annulus-extrude — no `faces from` handle needed). `facing:inward` on a SOLID host (a plain `cyl`,
+a disc-swept tube) or a `cone`/`sphere` (whose hollow form is an un-charted boolean) → E-CAP.
+
 Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
 unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
 
