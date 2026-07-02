@@ -665,6 +665,18 @@ edge_ops = shape {
 }
 """
 
+POS["r21_mount_on_hollowed_wall"] = """
+pipe = shape {
+  -- a hollowed/notched solid keeps its outer wall: a curved-wall selector charts the
+  -- ∖-subject, so a `cyl ∖ cyl` pipe / `sphere ∖ sphere` dome mounts on the outside.
+  part body = (cyl 0.6 1.0) ∖ (cyl 0.5 1.2)
+  part bolts = linear count:12 on ((cylindrical on ((cyl 0.6 1.0) ∖ (cyl 0.5 1.2))) @ (0..1, 0.5..0.5))
+               of { prism 6 0.03 0.03 }
+  part studs = grid rows:2 cols:4 spread:(0.3,0.3)
+               on (spherical on ((sphere 0.6) ∖ (sphere 0.5))) of { sphere 0.03 }
+}
+"""
+
 POS["r21_mount_on_extruded_band"] = """
 collar = shape {
   -- a disc/annulus extruded into a band charts as a cylinder wall — mount a ring of

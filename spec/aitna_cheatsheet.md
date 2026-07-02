@@ -308,11 +308,20 @@ syntax as paths and frames, just one dimension up:
 ```
 surf @ (u,v)                       a single Frame on the face (the keystone)
 surf @ (a..b, c..d)                a sub-patch: a restricted+rescaled Surface (region-mount)
-e |> move (surf @ (u,v))           seat one part at a chart point
+attach e to:(surf @ (u,v))         SEAT one part on the face: orient e's +Z → n̂ AND translate
+e |> move (surf @ (u,v))           only TRANSLATE e's origin to the chart point (NO reorient)
 grid  rows:R cols:C … on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
 linear count:N …      on S of {e}  a row of e along the chart u-axis
 radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
 ```
+
+**Seating one part: `attach … to:` orients, `move` does not.** `attach e to:(surf @ (u,v))`
+lays `e` on the face the way a `grid … on S` bank lays each element — `e`'s local `+Z` turns
+to the outward normal `n̂` and `e` translates onto the chart point. `e |> move (surf @ (u,v))`
+only moves `e`'s ORIGIN there (a `move` is a translation) — `e` keeps its world orientation, so
+on a tilted or side face it pokes the wrong way. Use `move` only for an already-oriented or
+rotationally-symmetric part (a knob, a light); reach for `attach … to:` to seat something that
+must face out of the surface.
 
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any
@@ -358,10 +367,14 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
+    · host = a `cyl`/`prism`, a `disc`/`annulus` extruded into a band, or any of those HOLLOWED
+      / notched (`A ∖ B`): the outer wall survives, so a pipe `cyl ∖ cyl` charts on its outside
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
+    · conical/spherical/tubular also accept a HOLLOWED/notched host (`cone ∖ cone` shell,
+      `sphere ∖ sphere` dome, a swept tube with a slot) — the outer wall charts. `∪`/`∩` do NOT.
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
 S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
 ```

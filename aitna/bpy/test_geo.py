@@ -1683,6 +1683,74 @@ def test_mount_on_extruded_band():
         FAIL.append(f"mount on extruded band: raised {type(exc).__name__}: {exc}")
 
 
+def test_mount_on_hollowed_wall():
+    # A hollowed/notched solid (`A ∖ B`) keeps its outer wall, so a curved-wall selector
+    # charts it — a `cyl ∖ cyl` pipe mounts on its OUTSIDE, a `sphere ∖ sphere` dome shell
+    # on its outer face. (Was uncharted: only a bare prim charted → check-pass/build-E-CAP.)
+    import math as _m
+    from aitna.parser import parse as _parse
+    pipe = """t = shape {
+      part body = (cyl 0.6 1.0) ∖ (cyl 0.5 1.2)
+      part bolts = linear count:12 on ((cylindrical on ((cyl 0.6 1.0) ∖ (cyl 0.5 1.2))) @ (0..1, 0.5..0.5))
+                   of { prism 6 0.03 0.03 }
+    }"""
+    dome = """t = shape {
+      part body = (sphere 0.6) ∖ (sphere 0.52)
+      part studs = grid rows:2 cols:4 spread:(0.3,0.3)
+                   on (spherical on ((sphere 0.6) ∖ (sphere 0.52))) of { sphere 0.03 }
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(pipe), {})
+        bolts = next((o for o in objs if o.name == "bolts"), None)
+        if bolts is None or len(bolts.data.vertices) == 0:
+            FAIL.append("mount on hollowed wall: pipe bolts missing (∖-subject not charted)"); return
+        wv = [bolts.matrix_world @ v.co for v in bolts.data.vertices]
+        rmax = max(_m.hypot(p.x, p.y) for p in wv)     # must ring the OUTER wall (~0.6), not inner 0.5
+        if rmax < 0.58:
+            FAIL.append(f"mount on hollowed wall: bolts not on the OUTER wall (rmax {rmax:.2f} < 0.58 "
+                        f"→ charted the subtracted inner cyl?)"); return
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "t"
+        dobjs, _ = Rnd.build(_parse(dome), {})
+        studs = next((o for o in dobjs if o.name == "studs"), None)
+        if studs is None or len(studs.data.vertices) == 0:
+            FAIL.append("mount on hollowed wall: dome studs missing (sphere∖sphere not charted)"); return
+        PASS.append("mount on hollowed wall: a `cyl ∖ cyl` pipe mounts on its outer wall and a "
+                    "`sphere ∖ sphere` shell on its outer face (∖-subject charts)")
+    except Exception as exc:
+        FAIL.append(f"mount on hollowed wall: raised {type(exc).__name__}: {exc}")
+
+
+def test_seat_attach_orients_move_translates():
+    # `attach e to:(surf @ (u,v))` seats e ORIENTED (e's +Z → the face normal); a plain
+    # `e |> move (surf @ (u,v))` only translates (e keeps world orientation). A cone (long
+    # axis +Z) on a +X side face: attach → long axis X (points out); move → long axis Z.
+    from aitna.parser import parse as _parse
+    def long_axis(part_src):
+        src = ("t = shape {\n  part body = cube 1\n  " + part_src + "\n}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        o = next((x for x in objs if x.name == "c"), None)
+        if o is None or not o.data.vertices:
+            return None
+        wv = [o.matrix_world @ v.co for v in o.data.vertices]
+        ext = [max(p[i] for p in wv) - min(p[i] for p in wv) for i in range(3)]
+        return "XYZ"[ext.index(max(ext))]
+    F = "planar on (cube 1) normal:(1,0,0)"
+    try:
+        a = long_axis(f"part c = cone 0.08 0.3\n  attach c to:(({F}) @ (0.5,0.5))")
+        m = long_axis(f"part c = cone 0.08 0.3 |> move (({F}) @ (0.5,0.5))")
+        if a != "X":
+            FAIL.append(f"seat orient: attach-to-@ didn't orient the cone to the +X normal (long axis {a})")
+        elif m != "Z":
+            FAIL.append(f"seat orient: move-@ unexpectedly reoriented the cone (long axis {m}, want Z)")
+        else:
+            PASS.append("seat orient: `attach to:(surf @)` orients +Z→n̂ (cone points out), "
+                        "`move (surf @)` only translates (cone keeps world +Z)")
+    except Exception as exc:
+        FAIL.append(f"seat orient: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -2303,6 +2371,8 @@ def main():
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
+    test_mount_on_hollowed_wall()
+    test_seat_attach_orients_move_translates()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()
