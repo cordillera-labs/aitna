@@ -254,6 +254,12 @@ panel     solid |> panel on (planar normal:n) rows:3 cols:3 gap:0.08            
             panel so the seams read); `gap:` the seam width. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
 inset     solid |> inset on (planar normal:n) size:(.7,.4)               a framed inset panel (border bars + recessed plate)
             (`panelize` RETIRED → `panel`; `greeble` RETIRED → `scatter`. All name the OUTPUT, not the algorithm.)
+fracture  solid |> fracture dist:grid nx:4 ny:1 nz:2 gap:0.02                DESTRUCTIVE dice into nx×ny×nz block fragments
+          solid |> fracture dist:voronoi count:20 gap:0.01 seed:3            ORGANIC shards (solid ∩ Voronoi-cell per seed)
+            The 3-D sibling of `panel` — WHOLE-solid, NO `on <face>` host → a group of fragment solids. `dist:` — `grid`
+            (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
+            `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
+            rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 

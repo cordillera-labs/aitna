@@ -41,7 +41,7 @@ _GEOM_PRIM_HEADS = {
     "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
     "rect", "polyline", "catmull", "arc", "elbow",
     "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panel", "inset", "section",
+    "hull", "skin", "panel", "inset", "section", "fracture",
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
@@ -1058,7 +1058,7 @@ class Checker:
          "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
-         "mirror", "panel", "inset", "connect", "scale",
+         "mirror", "panel", "inset", "fracture", "connect", "scale",
          "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
@@ -3536,6 +3536,16 @@ class Checker:
             return group_of(elem)
 
         # detail (need planar host)
+        if h == "fracture":
+            # destructive split of ONE solid → a group of fragment solids (the 3-D
+            # sibling of `panel`). Whole-solid, no `on <face>` host. `dist:` is an enum
+            # word (grid | voronoi | poisson), not a reference — do not resolve it.
+            for k, val in e.named.items():
+                if k != "dist":
+                    self.infer(val)
+            for p in e.pos: self.infer(p)
+            return group_of(T(SOLID, FIELD, FACES, EDGES))
+
         if h in ("panel", "inset"):
             # additive detail composites on a planar face. `panel` = raised panels tiling
             # the face (dist:grid rects | dist:voronoi/poisson organic cells); `inset` = a

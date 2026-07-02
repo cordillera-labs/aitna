@@ -211,6 +211,18 @@ class Bridge:                        # zero-DOF auto-face loft between two built
 
 
 @dataclass
+class Fracture:                      # destructively split ONE solid into a Group of
+    child: "GeoNode" = None          # fragment solids — the 3D sibling of `panel`.
+    dist: str = "grid"               # grid | voronoi | poisson (same vocab as panel)
+    count: int = 12                  # voronoi/poisson: number of shards
+    nx: int = 2                      # grid: cells per axis (block dice)
+    ny: int = 1
+    nz: int = 1
+    gap: float = 0.0                 # kerf/crack width — fragments shrink inward by gap/2
+    seed: int = 0
+
+
+@dataclass
 class Fill:                          # fill a closed profile's boundary → a planar Surface
     child: "GeoNode" = None
 

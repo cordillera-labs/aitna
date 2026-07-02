@@ -121,6 +121,19 @@ def _scatter(r):
     return f"scatter on ({face}) of [{', '.join(parts)}] {knobs} scale:({_f(r, 0.6, 0.8)}, {_f(r, 1.0, 1.3)})"
 
 
+def _fracture(r):
+    """The destructive 3-D sibling of `panel`: split one solid into fragment shards.
+    dist:grid dices the bbox (nx×ny×nz blocks); dist:voronoi/poisson carve organic
+    shards from `count` seeds. `gap` is the crack kerf. Whole-solid, no `on` host."""
+    if r.random() < 0.5:
+        op = (f"fracture dist:grid nx:{r.randint(2, 4)} ny:{r.randint(1, 3)} "
+              f"nz:{r.randint(1, 3)} gap:{_f(r, 0.01, 0.04)}")
+    else:
+        op = (f"fracture dist:{r.choice(['voronoi', 'poisson'])} "
+              f"count:{r.randint(6, 16)} gap:{_f(r, 0.01, 0.04)} seed:{r.randint(0, 20)}")
+    return f"({_solid_prim(r)}) |> {op}"
+
+
 def _detail(r):
     """A detail op (panel/inset) on a cardinal face of a cube. `panel` tiles the face with
     raised panels — dist:grid (rects) or dist:voronoi/poisson (organic cells); `inset` is a
@@ -255,10 +268,12 @@ def _part_expr(r):
         return _stamp(r)
     if k < 0.86:
         return _extract(r)                        # faces(solid)[k] |> thicken
-    if k < 0.91:
-        return _detail(r)                         # panelize/inset on a face (sugar)
-    if k < 0.96:
+    if k < 0.90:
+        return _detail(r)                         # panel/inset on a face (sugar)
+    if k < 0.94:
         return _scatter(r)                        # structured random arrangement
+    if k < 0.97:
+        return _fracture(r)                       # destructive split into shards
     return _map_element(r)                        # map over faces/group (functional)
 
 
@@ -451,6 +466,7 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "attach", "animate", "chain", "on", "elbow",
     # geometry / layout / detail ops promoted after they were confirmed to build
     "fill", "faces", "skin", "place", "connect", "map", "panel", "inset", "scatter",
+    "fracture",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that

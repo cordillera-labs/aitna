@@ -776,6 +776,152 @@ def _bridge(obj_a, obj_b):
     return _obj_from_bm(bm, "bridge")
 
 
+def _dup(obj):
+    """An independent copy of a mesh object (own mesh datablock), linked to the scene."""
+    o = obj.copy()
+    o.data = obj.data.copy()
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def _mesh_bbox(obj):
+    """World-space AABB of a realized (already-baked) mesh object → (lo, hi) tuples."""
+    vs = obj.data.vertices
+    if not vs:
+        return None
+    xs = [v.co.x for v in vs]; ys = [v.co.y for v in vs]; zs = [v.co.z for v in vs]
+    return ((min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs)))
+
+
+def _convex_cell(lo, hi, planes):
+    """A closed convex polytope: the bbox [lo,hi] box clipped by each (co, no)
+    half-space (keeping the −normal side of every plane). Each clip leaves one
+    open planar cross-section; cap them all at the end so the result is a closed
+    solid the boolean can intersect against."""
+    bm = _bm_box(lo, hi)
+    for co, no in planes:
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
+                               dist=1e-6, plane_co=Vector(co), plane_no=Vector(no),
+                               clear_outer=True)
+    bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
+    for loop in _boundary_loops(bm):
+        if len(loop) >= 3:
+            try:
+                bm.faces.new([bm.verts[i] for i in loop])
+            except ValueError:
+                pass                                 # face already exists / degenerate
+    if not bm.faces:
+        bm.free(); return None
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return _obj_from_bm(bm, "cell")
+
+
+def _seeds3d(n, seed, dist, lo, hi):
+    """n deterministic 3-D seed points inside [lo,hi]. dist:voronoi → Lloyd-relaxed
+    (evenly-sized shards); dist:poisson → dart-thrown blue-noise (more varied); any
+    other → plain hashed points."""
+    from .. import vocab as V
+    dims = (hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2])
+    def pt(i, salt=0):
+        return (lo[0] + V._hash01(seed, i, 0, salt) * dims[0],
+                lo[1] + V._hash01(seed, i, 1, salt) * dims[1],
+                lo[2] + V._hash01(seed, i, 2, salt) * dims[2])
+    pts = [pt(i) for i in range(n)]
+    if dist == "poisson":
+        r = 0.55 * (dims[0] * dims[1] * dims[2] / max(n, 1)) ** (1.0 / 3.0)
+        r2 = r * r
+        acc, tries = [], 0
+        while len(acc) < n and tries < n * 40:
+            c = pt(tries, salt=7)
+            if all((c[0]-a[0])**2 + (c[1]-a[1])**2 + (c[2]-a[2])**2 > r2 for a in acc):
+                acc.append(c)
+            tries += 1
+        if acc:
+            pts = acc
+    elif dist == "voronoi":
+        gp = [(lo[0] + (i + 0.5) / 8 * dims[0],
+               lo[1] + (j + 0.5) / 8 * dims[1],
+               lo[2] + (k + 0.5) / 8 * dims[2])
+              for i in range(8) for j in range(8) for k in range(8)]
+        for _ in range(3):                            # Lloyd relaxation → even sizes
+            acc = [[0.0, 0.0, 0.0, 0] for _ in pts]
+            for q in gp:
+                bi, bd = 0, None
+                for si, s in enumerate(pts):
+                    d = (q[0]-s[0])**2 + (q[1]-s[1])**2 + (q[2]-s[2])**2
+                    if bd is None or d < bd:
+                        bd, bi = d, si
+                a = acc[bi]; a[0] += q[0]; a[1] += q[1]; a[2] += q[2]; a[3] += 1
+            pts = [(a[0]/a[3], a[1]/a[3], a[2]/a[3]) if a[3] else p
+                   for a, p in zip(acc, pts)]
+    return pts
+
+
+def _fracture(src, g):
+    """Destructively split a solid into a Group of fragment solids (joined into one
+    mesh). dist:grid dices the bbox into nx×ny×nz block fragments; dist:voronoi /
+    dist:poisson carve organic shards as (solid ∩ Voronoi-cell) per seed. `gap` is
+    the kerf — interior cuts recede gap/2 per side so the cracks read; the outer
+    surface (trimmed by the solid itself) is untouched."""
+    if src is None:
+        return None
+    bb = _mesh_bbox(src)
+    if bb is None:
+        bpy.data.objects.remove(src, do_unlink=True); return None
+    lo, hi = bb
+    half = g.gap * 0.5
+    cells = []                                        # list of closed cell objects
+    if g.dist == "grid":
+        nx, ny, nz = max(1, g.nx), max(1, g.ny), max(1, g.nz)
+        dx = (hi[0]-lo[0]) / nx; dy = (hi[1]-lo[1]) / ny; dz = (hi[2]-lo[2]) / nz
+        for i in range(nx):
+            for j in range(ny):
+                for k in range(nz):
+                    x0 = lo[0] + i*dx + (half if i > 0 else -1e-3)
+                    x1 = lo[0] + (i+1)*dx - (half if i < nx-1 else -1e-3)
+                    y0 = lo[1] + j*dy + (half if j > 0 else -1e-3)
+                    y1 = lo[1] + (j+1)*dy - (half if j < ny-1 else -1e-3)
+                    z0 = lo[2] + k*dz + (half if k > 0 else -1e-3)
+                    z1 = lo[2] + (k+1)*dz - (half if k < nz-1 else -1e-3)
+                    if x1 <= x0 or y1 <= y0 or z1 <= z0:
+                        continue
+                    cells.append(_obj_from_bm(_bm_box((x0, y0, z0), (x1, y1, z1)), "cell"))
+    else:
+        # organic shards: Voronoi partition of `count` seed points, each cell a convex
+        # polytope built by clipping the (expanded) bbox with every perpendicular
+        # bisector, shifted toward the seed by gap/2 to open the crack.
+        mrg = [0.05 * (hi[a]-lo[a]) + 1e-3 for a in range(3)]
+        elo = tuple(lo[a] - mrg[a] for a in range(3))
+        ehi = tuple(hi[a] + mrg[a] for a in range(3))
+        seeds = _seeds3d(max(1, g.count), g.seed, g.dist, lo, hi)
+        for si, s in enumerate(seeds):
+            planes = []
+            for sj, o in enumerate(seeds):
+                if sj == si:
+                    continue
+                d = (o[0]-s[0], o[1]-s[1], o[2]-s[2])
+                L = math.sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2])
+                if L < 1e-9:
+                    continue
+                no = (d[0]/L, d[1]/L, d[2]/L)         # from this seed toward neighbour
+                mid = ((s[0]+o[0])/2, (s[1]+o[1])/2, (s[2]+o[2])/2)
+                co = (mid[0]-no[0]*half, mid[1]-no[1]*half, mid[2]-no[2]*half)
+                planes.append((co, no))
+            cell = _convex_cell(elo, ehi, planes)
+            if cell is not None:
+                cells.append(cell)
+    frags = []
+    for cell in cells:
+        frag = _boolean(_dup(src), cell, "intersect")
+        if frag is not None and frag.data.polygons:
+            frags.append(frag)
+        elif frag is not None:
+            bpy.data.objects.remove(frag, do_unlink=True)
+    bpy.data.objects.remove(src, do_unlink=True)
+    return _join(frags) if frags else None
+
+
 def _section(obj, point, normal):
     """The planar cross-section where a plane cuts a Solid → a flat Surface (bisect
     the solid, fill the cut loop, keep only that face)."""
@@ -1075,6 +1221,9 @@ def realize(g, mat: G.Mat4 = None):
         # usable faces in that shared world space. No second bake: realize already
         # applied mat to each solid, and the wall is built from their world coords.
         return _bridge(realize(g.a, mat), realize(g.b, mat))
+
+    if t == "Fracture":
+        return _fracture(realize(g.child, mat), g)
 
     if t == "Skin":
         bm = _bm_skin(g.profiles)

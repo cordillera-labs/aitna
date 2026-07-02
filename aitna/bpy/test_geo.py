@@ -1690,6 +1690,57 @@ def test_detail_ops():
         FAIL.append(f"detail ops: raised {type(exc).__name__}: {exc}")
 
 
+def test_fracture():
+    # `fracture` is DESTRUCTIVE: it splits one solid into a group of fragment solids
+    # (the 3-D sibling of `panel`). dist:grid dices the bbox into nx×ny×nz blocks;
+    # dist:voronoi / dist:poisson carve organic shards (solid ∩ Voronoi-cell per seed).
+    # Correctness = the mesh really separates into N connected components (islands).
+    from aitna.parser import parse as _parse
+    import bmesh as _bmesh
+
+    def islands(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        n = 0
+        for o in objs:
+            bm = _bmesh.new(); bm.from_mesh(o.data)
+            seen = set()
+            for v in bm.verts:
+                if v.index in seen:
+                    continue
+                n += 1; stack = [v]
+                while stack:
+                    x = stack.pop()
+                    if x.index in seen:
+                        continue
+                    seen.add(x.index)
+                    for e in x.link_edges:
+                        stack.append(e.other_vert(x))
+            bm.free()
+        return n
+
+    try:
+        # grid dice: 4×1×2 = 8 separate block fragments
+        grid_n = islands("t = shape { part p = cube (1,0.4,0.6) |> "
+                         "fracture dist:grid nx:4 ny:1 nz:2 gap:0.03 }")
+        grid_ok = grid_n == 8
+        # voronoi shards: a cube split into several organic pieces (≥3 survive)
+        vor_n = islands("t = shape { part p = cube (1.2,1.2,1.2) |> "
+                        "fracture dist:voronoi count:8 gap:0.03 seed:2 }")
+        vor_ok = vor_n >= 3
+        # poisson shards: likewise several pieces
+        poi_n = islands("t = shape { part p = cube (1,0.8,0.8) |> "
+                        "fracture dist:poisson count:10 gap:0.02 seed:5 }")
+        poi_ok = poi_n >= 3
+        if grid_ok and vor_ok and poi_ok:
+            PASS.append("fracture: grid dice (8 blocks) + voronoi/poisson shards (islands)")
+        else:
+            FAIL.append(f"fracture: grid={grid_n}(want 8) voronoi={vor_n}(≥3) "
+                        f"poisson={poi_n}(≥3)")
+    except Exception as exc:
+        FAIL.append(f"fracture: raised {type(exc).__name__}: {exc}")
+
+
 def test_scatter():
     # scatter: a structured random arrangement of an element (or kit) on a face —
     # jittered/density-culled/flush, deterministic per seed.
@@ -1806,6 +1857,7 @@ def main():
     test_material_name_slot()
     test_fill_and_faces()
     test_detail_ops()
+    test_fracture()
     test_scatter()
     test_map_element()
     test_bridge()

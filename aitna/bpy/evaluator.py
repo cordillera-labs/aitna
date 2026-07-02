@@ -1325,6 +1325,24 @@ class Env:
                 items.append(self._face_poly_prism(inset, axis, u, v, plane, sign, depth))
         return G.Group(items)
 
+    def _xf_fracture(self, subj, call):
+        """Destructively split a solid into a Group of fragment solids — the 3D
+        sibling of `panel`. Same distribution vocab: dist:grid (block dice,
+        nx/ny/nz cells) or dist:voronoi / dist:poisson (organic shards, count
+        seeds). `gap:` is the kerf — fragments shrink inward by gap/2 so the
+        cracks read. All heavy bmesh work is deferred to the realizer."""
+        dist = self._enum_word(call, "dist", "grid")
+        return G.Fracture(
+            child=subj,
+            dist=dist,
+            count=max(1, int(round(self.named(call, "count", 12)))),
+            nx=max(1, int(round(self.named(call, "nx", 2)))),
+            ny=max(1, int(round(self.named(call, "ny", 1)))),
+            nz=max(1, int(round(self.named(call, "nz", 1)))),
+            gap=float(self.named(call, "gap", 0.0)),
+            seed=float(self.named(call, "seed", 0)),
+        )
+
     def _xf_inset(self, subj, call):
         rect = self._face_rect(subj, self._selector_normal(call))
         if rect is None:
