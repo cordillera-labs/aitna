@@ -1603,6 +1603,25 @@ def test_surf_at_mount():
         bv = [bank.matrix_world @ v.co for v in bank.data.vertices]
         if not bv or max(abs(p.x) for p in bv) > 0.7 or max(abs(p.y) for p in bv) > 0.7:
             FAIL.append("surf @ mount: sub-patch bank empty or spilled off the face"); return
+        # a named SIDE flips n̂: a box banked on `.front` extrudes +Z, on `.back` extrudes -Z
+        zc = {}
+        for side in ("front", "back"):
+            ssrc = (f"s = shape {{ part b = grid rows:2 cols:2 gap:(0.2,0.2) on "
+                    f"((quad 1.4 1.4).{side}) of {{ box (-0.04,-0.04,0) (0.04,0.04,0.25) }} }}")
+            Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
+            sobjs, _ = Rnd.build(_parse(ssrc), {})
+            sv = [o2.matrix_world @ v.co for o2 in sobjs for v in o2.data.vertices]
+            zc[side] = sum(p.z for p in sv) / len(sv)
+        if not (zc["front"] > 0.05 and zc["back"] < -0.05):
+            FAIL.append(f"surf @ mount: `.back` didn't flip n̂ (front z {zc['front']:.2f}, "
+                        f"back z {zc['back']:.2f}) — sides mount the same way"); return
+        # radial/ring lay a ring on the face (radius-spaced, no metric issue on any chart)
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "r"
+        robjs, _ = Rnd.build(_parse("r = shape { part ring = radial count:6 radius:0.25 on "
+                                    "(spherical on (sphere 0.7)) of { sphere 0.04 } }"), {})
+        if sum(len(o2.data.vertices) for o2 in robjs) == 0:
+            FAIL.append("surf @ mount: radial-on-surface built nothing"); return
+        Rnd.MAIN_SHAPE = "t"
         from aitna.checker import check_text
         bad = ("t2 = shape { part p = grid rows:2 cols:2 gap:(0.1,0.1) on "
                "((conical on (cone 0.5 0.2 1.0)) @ (0.2..0.8,0.2..0.8)) of { sphere 0.04 } }")
@@ -1611,7 +1630,8 @@ def test_surf_at_mount():
             FAIL.append(f"surf @ mount: metric `gap` on a curved sub-patch not caught at "
                         f"check (got {codes}) — checker↔realize divergence"); return
         PASS.append("surf @ mount: seat lands at the chart point, a sub-patch bank stays on "
-                    "the face, and a metric pitch on a curved sub-patch E-CAPs at check")
+                    "the face, `.back` flips n̂, radial-on-surface builds, and a metric pitch "
+                    "on a curved sub-patch E-CAPs at check")
     except Exception as exc:
         FAIL.append(f"surf @ mount: raised {type(exc).__name__}: {exc}")
 
