@@ -111,7 +111,8 @@ def _scatter(r):
     """Structured random arrangement of an element (or kit) on a cube face: jittered,
     density-culled, flush-oriented — the real operator behind 'greebling'."""
     face = f"planar on (cube 1.3) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}"
-    knobs = f"count:{r.randint(6, 16)} density:{_f(r, 0.5, 1.0)} seed:{r.randint(0, 20)}"
+    knobs = (f"count:{r.randint(6, 16)} density:{_f(r, 0.5, 1.0)} seed:{r.randint(0, 20)} "
+             f"dist:{r.choice(['jittered', 'poisson', 'voronoi'])}")
     if r.random() < 0.5:
         return (f"scatter on ({face}) of {{ cube {_f(r, 0.08, 0.16)} }} {knobs} "
                 f"yaw:{r.choice(['quarter', 'free'])}")

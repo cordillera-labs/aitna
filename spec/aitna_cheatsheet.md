@@ -227,8 +227,10 @@ ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positi
 place     place fs of { pod }  ·  place fs with { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
 scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
             A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
-            jittered-grid distribution (even, sparse — density culls slots), flush to the face normal, yaw
-            snapped (`yaw:quarter`, or `yaw:free`), `scale:(lo,hi)` size band. Deterministic per `seed` (a
+            `dist:` distribution — `jittered` (default: √count grid, jittered, density-culled — even & cheap),
+            `poisson` (dart-throwing min-spacing — the most even organic blue-noise), or `voronoi` (Lloyd-relaxed
+            — very even, faintly hexagonal). flush to the face normal, yaw snapped (`yaw:quarter`, or `yaw:free`),
+            `scale:(lo,hi)` size band. Deterministic per `seed` (a
             discrete optimization knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
             the operator for "greebling" — greeble the verb is an INTENT; `scatter` is the geometry op.
             Order-free: the `on <face>` and `of {…}`/`of […]` clauses and all count:/density:/seed:/yaw:/scale:

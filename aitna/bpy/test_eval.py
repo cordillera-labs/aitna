@@ -2574,6 +2574,27 @@ def test_hash_rand():
     ok("rand in [lo,hi)", 2.0 <= r < 5.0 and _rand(2.0, 5.0, 7) == r)
 
 
+def test_scatter_dist():
+    # scatter distribution models (pure geometry, no Blender): poisson (dart-throwing
+    # min-spacing) and voronoi (Lloyd relaxation) are both MORE EVEN than the jittered
+    # grid — a bigger minimum pairwise separation, the blue-noise property.
+    import math
+    e = E.Env.__new__(E.Env)
+
+    def minsep(pts):
+        return min((math.dist(pts[i], pts[j]) for i in range(len(pts))
+                    for j in range(i + 1, len(pts))), default=1.0)
+    j = e._jittered_coords(24, 1.0, 3)
+    p = e._poisson_coords(24, 1.0, 3)
+    v = e._voronoi_coords(24, 1.0, 3)
+    ok("scatter dist: all produce points", len(j) > 5 and len(p) > 5 and len(v) > 5)
+    ok("scatter poisson more even than jittered", minsep(p) > minsep(j),
+       f"poisson {minsep(p):.3f} vs jittered {minsep(j):.3f}")
+    ok("scatter voronoi more even than jittered", minsep(v) > minsep(j),
+       f"voronoi {minsep(v):.3f} vs jittered {minsep(j):.3f}")
+    ok("scatter dist deterministic", e._poisson_coords(24, 1.0, 3) == p)
+
+
 def test_fuzz_audits():
     # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
     # accepts must appear in a VALID generated program (no generator↔checker drift — how
@@ -2595,6 +2616,7 @@ def main():
     test_parser()
     test_material_name()
     test_hash_rand()
+    test_scatter_dist()
     test_fuzz_audits()
     test_eval()
     test_easing()

@@ -1697,10 +1697,22 @@ class Env:
         return G.FrameSet(frames)
 
     # ---- scatter: a structured random arrangement of an element kit on a face -------
-    def _scatter_coords(self, count, density, seed):
-        """Jittered-grid samples in the chart [0,1]²: an even, sparse, non-clumping
-        distribution (blue-noise-ish). A √count grid, each cell jittered + density-culled
-        by `hash` — so it reads as organic but placed, not random noise."""
+    @staticmethod
+    def _clamp01(x):
+        return min(max(x, 0.02), 0.98)
+
+    def _scatter_coords(self, count, density, seed, dist="jittered"):
+        """Chart [0,1]² samples for scatter, by distribution model. All deterministic
+        (hash-seeded), no scipy — points to place elements at."""
+        if dist == "poisson":
+            return self._poisson_coords(count, density, seed)
+        if dist == "voronoi":
+            return self._voronoi_coords(count, density, seed)
+        return self._jittered_coords(count, density, seed)
+
+    def _jittered_coords(self, count, density, seed):
+        """A √count grid, each cell jittered + density-culled by hash — even, sparse,
+        cheap. Organic but placed, not random noise. (The default.)"""
         g = max(1, int(math.ceil(math.sqrt(max(count, 1)))))
         cell = 1.0 / g
         out, idx = [], 0
@@ -1709,11 +1721,51 @@ class Env:
                 if _vocab._hash01(idx, seed * 7 + 3) <= density:
                     ju = (_vocab._hash01(idx, seed * 7 + 1) - 0.5) * cell * 0.8
                     jv = (_vocab._hash01(idx, seed * 7 + 2) - 0.5) * cell * 0.8
-                    u = min(max((c + 0.5) * cell + ju, 0.02), 0.98)
-                    v = min(max((r + 0.5) * cell + jv, 0.02), 0.98)
-                    out.append((u, v))
+                    out.append((self._clamp01((c + 0.5) * cell + ju),
+                                self._clamp01((r + 0.5) * cell + jv)))
                 idx += 1
         return out[:count]
+
+    def _poisson_coords(self, count, density, seed):
+        """Poisson-disk (blue-noise): dart-throwing with a minimum spacing r derived
+        from the target point count — no two points closer than r, so it's the most
+        organic *even* scatter (no grid pattern, no clumps). Deterministic."""
+        n = max(1, int(round(count * density)))
+        r = 0.72 / math.sqrt(n)
+        r2 = r * r
+        pts, idx, attempts = [], 0, 0
+        while len(pts) < n and attempts < n * 40:
+            u = self._clamp01(_vocab._hash01(idx, seed * 13 + 1))
+            v = self._clamp01(_vocab._hash01(idx, seed * 13 + 2))
+            idx += 1; attempts += 1
+            if all((u - pu) ** 2 + (v - pv) ** 2 >= r2 for pu, pv in pts):
+                pts.append((u, v))
+        return pts
+
+    def _voronoi_coords(self, count, density, seed):
+        """Lloyd-relaxed points: seed randomly, then iterate each point toward the
+        centroid of its Voronoi cell (nearest-seed region, sampled on a grid). Converges
+        to a very even, faintly hexagonal organic spread — the counterpoint to poisson's
+        randomness. Deterministic; O(grid × n × iters), fine for modest counts."""
+        n = max(1, int(round(count * density)))
+        pts = [(_vocab._hash01(i, seed * 17 + 1), _vocab._hash01(i, seed * 17 + 2))
+               for i in range(n)]
+        gr = 24
+        for _ in range(3):
+            acc = [[0.0, 0.0, 0] for _ in range(n)]
+            for gi in range(gr):
+                du = (gi + 0.5) / gr
+                for gj in range(gr):
+                    dv = (gj + 0.5) / gr
+                    best, bd = 0, 1e18
+                    for k, (pu, pv) in enumerate(pts):
+                        d = (du - pu) ** 2 + (dv - pv) ** 2
+                        if d < bd:
+                            bd, best = d, k
+                    acc[best][0] += du; acc[best][1] += dv; acc[best][2] += 1
+            pts = [(a[0] / a[2], a[1] / a[2]) if a[2] else pts[k]
+                   for k, a in enumerate(acc)]
+        return [(self._clamp01(u), self._clamp01(v)) for u, v in pts]
 
     def _enum_word(self, n, key, default):
         node = n.named.get(key)
@@ -1739,6 +1791,7 @@ class Env:
         density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
         seed = float(self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
+        dist = self._enum_word(n, "dist", "jittered")
         elems = self._scatter_elements(n)
         # scale:(lo,hi) → a per-element size band; scale:s → fixed. (A bare `lo..hi`
         # range can't be a named value — the `..` binds at expression level — so the
@@ -1751,7 +1804,7 @@ class Env:
         else:
             slo, shi = 1.0, 1.0
         items = []
-        for i, (u, v) in enumerate(self._scatter_coords(count, density, seed)):
+        for i, (u, v) in enumerate(self._scatter_coords(count, density, seed, dist)):
             o, nrm, tu, tv = ch.sample(u, v)
             if yaw == "free":
                 th = _vocab._hash01(i, seed + 5) * TAU
