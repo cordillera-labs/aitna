@@ -632,9 +632,11 @@ class Env:
             params["normal"] = self._v3(self.eval(n.named["normal"]))
         if "axis" in n.named:
             params["axis"] = self._v3(self.eval(n.named["axis"]))
-        # `facing:inward|outward` (default outward) picks the inner-bore vs outer wall of a
-        # HOLLOW host — drives both the mount chart (chart.py) and the finish selector (render).
-        params["facing"] = self._enum_word(n, "facing", "outward")
+        # `facing:inward|outward` picks the inner-bore vs outer wall of a HOLLOW host — drives
+        # both the mount chart (chart.py) and the finish selector (render). Set only when given,
+        # so a direct-surface mount's own `facing:` (on the combinator) can act as the fallback.
+        if "facing" in n.named:
+            params["facing"] = self._enum_word(n, "facing", "outward")
         return G.SurfaceSel(kind, self.eval(host), params)
 
     def _call_planar(self, n: A.Call):
@@ -1839,7 +1841,9 @@ class Env:
     # ---- surface mounting (§3.8): lay a combinator's frames in S's chart -------
     def _chart_frames(self, n: A.Call) -> G.FrameSet:
         surf = self.eval(n.clause_expr["on"])
-        ch = _chart.surface_chart(self, surf)
+        # a DIRECT surface mount (`grid … on (revolve …) facing:inward`) carries facing on the
+        # combinator; a selector host carries its own `facing:` (which wins inside surface_chart).
+        ch = _chart.surface_chart(self, surf, self._enum_word(n, "facing", "outward"))
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mount on this surface — {ch.reason}")
         coords = self._chart_layout(n, ch)

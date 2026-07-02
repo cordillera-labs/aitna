@@ -665,6 +665,20 @@ edge_ops = shape {
 }
 """
 
+POS["r22_facing_shell_revolve"] = """
+hosts = shape {
+  -- `facing:inward` extends to a `|> shell`ed solid's bore (selector arg) and a `revolve`
+  -- shell's concave interior (combinator arg, since a revolve is a direct surface).
+  part cup = cyl 0.5 1.0 |> shell 0.06
+  part liner = grid rows:2 cols:6 spread:(0.3,0.3)
+               on (cylindrical on (cyl 0.5 1.0 |> shell 0.06) facing:inward) of { sphere 0.02 }
+  part vase = revolve (polyline [(0.5,0,0),(0.6,0,0.5),(0.5,0,1.0)]) tau
+  part studs = grid rows:2 cols:8 spread:(0.3,0.3)
+               on (revolve (polyline [(0.5,0,0),(0.6,0,0.5),(0.5,0,1.0)]) tau) facing:inward
+               of { sphere 0.02 }
+}
+"""
+
 POS["r22_facing_inner_wall"] = """
 bore = shape {
   -- `facing:inward` (default outward) selects a hollow host's inner bore wall — for BOTH a

@@ -214,10 +214,12 @@ def is_chartable_flat_kind(kind):
 # silently ignoring it (mirrors PRIM_PARAMS / TRANSFORM_SIG). `on`/`of`/`with` are
 # clauses/blocks, not named args, so they never appear here. `place` is positional.
 COMBINATOR_PARAMS = {
-    "ring":   ("count", "radius", "at", "start"),
-    "radial": ("count", "radius", "at", "start"),
-    "linear": ("count", "offset", "gap", "spread", "at"),
-    "grid":   ("rows", "cols", "gap", "spread", "at"),
+    # `facing:inward|outward` applies when the combinator MOUNTS on a direct surface (a
+    # `revolve` shell / `sweep` tube) — it picks the concave/inner side; ignored otherwise.
+    "ring":   ("count", "radius", "at", "start", "facing"),
+    "radial": ("count", "radius", "at", "start", "facing"),
+    "linear": ("count", "offset", "gap", "spread", "at", "facing"),
+    "grid":   ("rows", "cols", "gap", "spread", "at", "facing"),
     "map":    ("count",),
     "place":  (),
 }

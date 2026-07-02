@@ -361,6 +361,11 @@ selector defaults to the OUTER wall; add `facing:inward` to mount on the INNER b
 bore facing:inward) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
 annulus-extrude — no `faces from` handle needed). `facing:inward` on a SOLID host (a plain `cyl`,
 a disc-swept tube) or a `cone`/`sphere` (whose hollow form is an un-charted boolean) → E-CAP.
+More hollow hosts: a **`|> shell`ed** solid has a real inner wall at `radius − thickness` —
+`cylindrical on (cyl 0.5 1 |> shell 0.06) facing:inward` mounts on the shelled bore. A **`revolve`
+shell** (a vase/lathe) is a DIRECT surface, so its `facing:` rides the mount combinator instead of
+a selector: `grid … on (revolve … tau) facing:inward of { … }` seats on the concave (interior)
+side (default `outward` = the convex outside).
 
 Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
 unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):

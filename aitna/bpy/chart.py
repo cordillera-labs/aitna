@@ -234,6 +234,13 @@ def _planar_on_solid(ev, host, N):
 
 def _cylindrical_on_solid(ev, host, facing="outward"):
     base, mat = _peel_xf(host)
+    # `cyl |> shell t` hollows the solid to a wall (Solidify, offset inward): the OUTER wall
+    # stays at r, a real INNER wall appears at r − t. Peel the Shell to its solid, remember t.
+    shell_t = None
+    if isinstance(base, G.Shell):
+        shell_t = base.thickness
+        base, m2 = _peel_xf(base.child)
+        mat = mat @ m2
     inner = None
     if isinstance(base, G.Prim) and base.kind in ("cyl", "prism"):
         r = base.params.get("r", 0.5)
@@ -249,16 +256,18 @@ def _cylindrical_on_solid(ev, host, facing="outward"):
         h = base.height
         inner = pr.params.get("inner")     # a real bore only on an annulus band
     else:
-        return _uncharted("cylindrical needs a cylinder/prism host (a `cyl`/`prism`, or "
-                          "a `disc`/`annulus` extruded into a band); a boolean-hollowed or "
-                          "otherwise-derived solid has no recognized cylindrical wall")
+        return _uncharted("cylindrical needs a cylinder/prism host (a `cyl`/`prism`, a "
+                          "`disc`/`annulus` extruded into a band, or any of those `|> shell`ed); "
+                          "a boolean-hollowed or otherwise-derived solid has no recognized wall")
+    if shell_t is not None:
+        inner = r - shell_t                # the `shell`ed wall's inner face is a real bore
     if facing == "inward":
-        # the INNER bore wall of a hollow band: radius = the annulus inner, and the surface
-        # faces the axis (normal flipped inward). A solid host has no bore → uncharted.
+        # the INNER bore wall of a hollow host: radius = the bore (annulus inner or r − shell t),
+        # and the surface faces the axis (normal flipped inward). A solid host → uncharted.
         if inner is None:
             return _uncharted("`facing:inward` needs a HOLLOW host with a bore — this is a "
-                              "solid cylinder (only an outer wall); build the hollow as "
-                              "`annulus … |> extrude` so its inner wall is real material")
+                              "solid cylinder (only an outer wall); hollow it with `|> shell t` "
+                              "or build it as `annulus … |> extrude` so the inner wall is real")
         r = inner
     flip = -1.0 if facing == "inward" else 1.0
     c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
@@ -348,7 +357,7 @@ def _profile_width(prof):
     return 1.0
 
 
-def _sweep_ribbon(ev, sweep):
+def _sweep_ribbon(ev, sweep, facing="outward"):
     pts = sweep.rail.pts if sweep.rail else []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
@@ -356,7 +365,7 @@ def _sweep_ribbon(ev, sweep):
     # (radial normal, periodic v), so a `circle`-swept shell Surface is mountable
     # directly and identically to `tubular on` a solid tube. An OPEN profile falls
     # through to the flat ruled-ribbon chart below.
-    tube = _sweep_tube_chart(ev, sweep)
+    tube = _sweep_tube_chart(ev, sweep, facing)
     if tube is not None:
         return tube
     # parallel-transport section frames at each rail point (matches the realizer's
@@ -547,7 +556,7 @@ def _rotate(vec, axis, ang):
                 _mul(axis, _dot(axis, vec) * (1 - c)))
 
 
-def _revolve_shell(ev, rev):
+def _revolve_shell(ev, rev, facing="outward"):
     """A surface of revolution about Z from an open meridian profile."""
     mer = _meridian_pts(ev, rev.profile)
     if len(mer) < 2:
@@ -573,15 +582,16 @@ def _revolve_shell(ev, rev):
             acc += d
         return mer[-1][0], mer[-1][1], (0.0, 1.0)
 
+    flip = -1.0 if facing == "inward" else 1.0     # inward = the concave (interior) side
     def smp(u, v):
         th = ang * (u - 0.5)
         cs, sn = math.cos(th), math.sin(th)
         r, z, (dr, dz) = mer_at(v)
         o = (r * cs, r * sn, z)
-        t_u = (-sn, cs, 0.0)
-        # meridian tangent in 3-D, normal = t_u × t_meridian (outward)
+        t_u = (flip * -sn, flip * cs, 0.0)         # flip a tangent too → frame stays right-handed
+        # meridian tangent in 3-D, normal = t_u × t_meridian (outward, or flipped inward)
         t_v = _norm((dr * cs, dr * sn, dz))
-        n = _norm(_cross(t_u, t_v))
+        n = _mul(_norm(_cross((-sn, cs, 0.0), t_v)), flip)
         return (o, n, t_u, t_v)
     straight = (rmax - rmin) < 1e-6      # vertical meridian ⇒ cylinder ⇒ metric
     # u wraps a full (τ) revolution; v wraps a CLOSED meridian (circle offset from
@@ -634,24 +644,27 @@ def _loft_ribbon(ev, loft):
 # --------------------------------------------------------------------------- #
 #  Dispatch                                                                   #
 # --------------------------------------------------------------------------- #
-def surface_chart(ev, geo):
+def surface_chart(ev, geo, facing="outward"):
     """Resolve a surface value to its Chart (opsem §3.8).  `ev` is the evaluator
-    (for its analytic geometry measurers)."""
+    (for its analytic geometry measurers). `facing` is the inner/outer side asked for
+    when the surface is mounted DIRECTLY (a `revolve` shell / `sweep` tube), carried from
+    the mount combinator's `facing:` arg; a SELECTOR host carries its own `facing:` in
+    `params` (which wins)."""
     # sub-range wrapper: restrict + rescale the parent chart
     if isinstance(geo, G.SubSurf):
-        parent = surface_chart(ev, geo.base)
+        parent = surface_chart(ev, geo.base, facing)
         return _subrange(parent, geo)
     if isinstance(geo, G.SideRef):
-        parent = surface_chart(ev, geo.base)
+        parent = surface_chart(ev, geo.base, facing)
         return _side(parent, geo.side)
     if isinstance(geo, G.Xf):
         base, mat = _peel_xf(geo)
-        ch = surface_chart(ev, base)
+        ch = surface_chart(ev, base, facing)
         return ch.transformed(mat) if ch.charted else ch
     if isinstance(geo, G.SurfaceSel):
         if geo.kind == "planar":
             return _planar_on_solid(ev, geo.host, geo.params.get("normal", (0, 0, 1)))
-        fc = geo.params.get("facing", "outward")
+        fc = geo.params.get("facing", facing)          # selector `facing:` wins, else combinator's
         if geo.kind == "cylindrical":
             return _cylindrical_on_solid(ev, geo.host, fc)
         if geo.kind == "conical":
@@ -666,9 +679,9 @@ def surface_chart(ev, geo):
             return _flat_chart(ev, geo)
         return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
     if isinstance(geo, G.Sweep):
-        return _sweep_ribbon(ev, geo)
+        return _sweep_ribbon(ev, geo, facing)
     if isinstance(geo, G.Revolve):
-        return _revolve_shell(ev, geo)
+        return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
         return _loft_ribbon(ev, geo)
     if isinstance(geo, G.Op) and geo.op == "diff":

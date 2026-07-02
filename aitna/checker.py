@@ -3525,7 +3525,7 @@ class Checker:
             return group_of(T(SOLID, FIELD, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
-            self._infer_named(e)
+            self._infer_named_policy(e)   # + `facing:inward|outward` enum on a direct-surface mount
             self._check_mount(e)
             elem = self._block_elem(e)
             # `map` is the per-instance (non-uniform) tier — if its closure ignores
@@ -3543,7 +3543,7 @@ class Checker:
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "ring":
             for p in e.pos: self.infer(p)
-            self._infer_named(e)
+            self._infer_named_policy(e)   # + `facing:` enum on a direct-surface mount
             self._check_mount(e)
             return T(FRAMESET)
         if h == "place":

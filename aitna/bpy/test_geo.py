@@ -1807,6 +1807,59 @@ def test_facing_inner_outer_wall():
         FAIL.append(f"facing: raised {type(exc).__name__}: {exc}")
 
 
+def test_facing_shell_and_revolve():
+    # `facing:` extends past the annulus forms: a `|> shell`ed solid has a real inner wall
+    # (outer − thickness) — `cylindrical on (cyl |> shell t) facing:inward` mounts on it; and a
+    # `revolve` shell (a vase/lathe) is a direct surface whose concave INNER side is reached by
+    # `facing:inward` on the MOUNT combinator (`grid … on (revolve …) facing:inward`).
+    import math as _m
+    from aitna.parser import parse as _parse
+
+    def shell_radial(facing):
+        SH = "cyl 0.5 1.0 |> shell 0.06"          # outer 0.50, bore 0.44
+        fc = f" facing:{facing}" if facing else ""
+        src = (f"t = shape {{ part body = {SH}\n"
+               f"  part m = grid rows:2 cols:6 spread:(0.3,0.3) on (cylindrical on ({SH}){fc}) "
+               f"of {{ box (-0.02,-0.02,0) (0.02,0.02,0.08) }} }}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        m = next((o for o in objs if o.name == "m"), None)
+        if m is None or not m.data.vertices:
+            return None
+        return [_m.hypot(v.co[0], v.co[1]) for v in m.data.vertices]
+
+    def revolve_span(facing):
+        P = "polyline [(0.5,0,0),(0.65,0,0.4),(0.45,0,0.8),(0.55,0,1.1)]"
+        fc = f" facing:{facing}" if facing else ""
+        src = (f"t = shape {{ part vase = revolve ({P}) tau\n"
+               f"  part m = grid rows:2 cols:8 spread:(0.3,0.3) on (revolve ({P}) tau){fc} "
+               f"of {{ box (-0.02,-0.02,0) (0.02,0.02,0.08) }} }}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        m = next((o for o in objs if o.name == "m"), None)
+        if m is None or not m.data.vertices:
+            return None
+        return [_m.hypot(v.co[0], v.co[1]) for v in m.data.vertices]
+    try:
+        so, si = shell_radial("outward"), shell_radial("inward")
+        if so is None or si is None:
+            FAIL.append("facing shell: a shelled-wall mount dropped"); return
+        if not (min(so) > 0.48 and max(si) < 0.45):
+            FAIL.append(f"facing shell: didn't split walls (outer min {min(so):.2f} want>0.48, "
+                        f"inner max {max(si):.2f} want<0.45)"); return
+        ro, ri = revolve_span("outward"), revolve_span("inward")
+        if ro is None or ri is None:
+            FAIL.append("facing revolve: a revolve-shell mount dropped"); return
+        # outward studs poke BEYOND the wall (bigger max rho); inward poke INSIDE (smaller min rho)
+        if not (max(ro) > max(ri) + 0.03 and min(ri) < min(ro) - 0.03):
+            FAIL.append(f"facing revolve: concave/convex not distinguished (outward "
+                        f"[{min(ro):.2f},{max(ro):.2f}] vs inward [{min(ri):.2f},{max(ri):.2f}])"); return
+        PASS.append("facing shell+revolve: `cyl |> shell` mounts its inner wall (r−t) and a "
+                    "`revolve` vase mounts its concave interior via `facing:inward` on the combinator")
+    except Exception as exc:
+        FAIL.append(f"facing shell+revolve: raised {type(exc).__name__}: {exc}")
+
+
 def test_annulus_sweep_mounts_outer_wall():
     # An annulus swept along a rail is a hollow pipe / torus; `tubular on` it charts the
     # OUTER wall (a real analytic surface — the annulus outer radius swept), the swept
@@ -2531,6 +2584,7 @@ def main():
     test_planar_chart_tracks_rotation()
     test_annulus_sweep_mounts_outer_wall()
     test_facing_inner_outer_wall()
+    test_facing_shell_and_revolve()
     test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()
