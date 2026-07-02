@@ -2083,11 +2083,18 @@ class Env:
             if not ch.contains(cu, cv):             # region test in wrapped coords
                 off += 1
         if off:
+            hint = ("tighten the spacing/anchor, shrink the radius, or mount on a "
+                    "hole-free sub-range")
+            if "spread" in n.named or "gap" in n.named:
+                # the common cause: a SCALAR spread/gap is per-element PITCH, so N items
+                # overrun — the author usually meant "fill the face" (a range or bare grid).
+                hint = ("a scalar `spread`/`gap` is the per-element PITCH (so N items "
+                        "overrun the face) — to FILL the face give a RATIO range "
+                        "`spread:(a..b,c..d)` or drop the keyword for a bare fill; " + hint)
             EVAL_SKIPS.append(("", n.head,
                                f"W-LAYOUT: {off}/{len(coords)} frame(s) land off the "
-                               "surface (past a face edge, outside the boundary, or in "
-                               "a hole) — tighten the spacing/anchor, shrink the radius, "
-                               "or mount on a hole-free sub-range"))
+                               f"surface (past a face edge, outside the boundary, or in "
+                               f"a hole) — {hint}"))
 
     def _stamp_or_frames(self, n: A.Call):
         """A frame combinator with an `of`/`with` closure STAMPS it per frame;

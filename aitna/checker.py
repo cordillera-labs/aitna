@@ -3270,7 +3270,11 @@ class Checker:
             # the filled region (`disc`/…), not its outline.
             if t.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES)
-            return T(SOLID, FIELD)
+            # a revolved Surface region → a hard-surface solid of revolution: it has
+            # bevel-able/selectable EDGES (rim seams) — the realizer bevels/rounds it and
+            # sweeps `edges` of it. (FACES withheld: face-mount/`faces` on the curved skin
+            # is a separate chart concern; keeping it off avoids a check-pass/build gap.)
+            return T(SOLID, FIELD, EDGES)
         if h == "loft":
             a, b = parg(0), parg(1)
             # TOPOLOGY must agree (you bridge like loops): both open chains or both
@@ -3290,7 +3294,11 @@ class Checker:
             # Solid; any Path outline (open or closed) → a Surface (ruled band / tube
             # shell — no caps). Want a solid loft? loft filled `disc`s, not `circle`s.
             if a.sort == SURFACE and b.sort == SURFACE:
-                return T(SOLID, FIELD)
+                # two filled profiles → a capped solid with bevel-able/selectable EDGES
+                # (the realizer bevels/rounds a loft and sweeps its `edges`). FACES
+                # withheld (loft's face-mount chart isn't implemented → would check-pass
+                # then build-E-CAP); bevel/round/edges need only EDGES.
+                return T(SOLID, FIELD, EDGES)
             return T(SURFACE, ONESIDED, EDGES)
         if h == "bridge":
             # zero-DOF auto-face loft between two built SOLIDS (ROADMAP E2): picks each

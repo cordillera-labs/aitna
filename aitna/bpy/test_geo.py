@@ -1647,6 +1647,42 @@ def test_surf_at_mount():
         FAIL.append(f"surf @ mount: raised {type(exc).__name__}: {exc}")
 
 
+def test_mount_on_extruded_band():
+    # r21 eval: a disc/annulus extruded into a band is the NATURAL hollow-collar form; it
+    # must chart as a cylinder wall so a ring of fittings mounts flush + outward-facing at a
+    # chosen height (was a checker-pass / build-E-CAP divergence — only a bare `cyl` charted).
+    import math as _m
+    from aitna.parser import parse as _parse
+    src = """t = shape {
+      let band = (annulus 0.44 0.5) |> extrude 0.24
+      part ring = band
+      part bolts = linear count:12 on ((cylindrical on band) @ (0..1, 0.3..0.3))
+                   of { prism 6 0.03 0.03 }
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        bolts = next((o for o in objs if o.name == "bolts"), None)
+        if bolts is None or len(bolts.data.vertices) == 0:
+            FAIL.append("mount on extruded band: bolts missing/empty (chart didn't take)"); return
+        wv = [bolts.matrix_world @ v.co for v in bolts.data.vertices]
+        # on the wall (radius ≈ 0.5, protruding a little) and at v=0.3 height
+        # (band z∈[0,0.24] → z ≈ 0.072), evenly around all 12 angular sectors
+        rmax = max(_m.hypot(p.x, p.y) for p in wv)
+        zc = sum(p.z for p in wv) / len(wv)
+        bins = len(set(int((_m.degrees(_m.atan2(p.y, p.x)) % 360) // 30) for p in wv))
+        if rmax < 0.49:
+            FAIL.append(f"mount on extruded band: bolts not on the wall (rmax {rmax:.2f} < 0.49)"); return
+        if not (0.02 < zc < 0.13):
+            FAIL.append(f"mount on extruded band: bolts at wrong height (z {zc:.2f}, want ~0.07)"); return
+        if bins < 10:
+            FAIL.append(f"mount on extruded band: bolts not spread around ({bins}/12 sectors)"); return
+        PASS.append("mount on extruded band: a ring of fittings seats flush + outward on an "
+                    "extruded-annulus wall at the chosen height (12 evenly around)")
+    except Exception as exc:
+        FAIL.append(f"mount on extruded band: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -2266,6 +2302,7 @@ def main():
     test_cycle_survives_transform()
     test_periodic_mount_wraps()
     test_surf_at_mount()
+    test_mount_on_extruded_band()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()

@@ -217,10 +217,22 @@ def _planar_on_solid(ev, host, N):
 
 def _cylindrical_on_solid(ev, host):
     base, mat = _peel_xf(host)
-    if not (isinstance(base, G.Prim) and base.kind in ("cyl", "prism")):
-        return _uncharted("cylindrical needs a cylinder/prism host")
-    r = base.params.get("r", 0.5)
-    h = base.params.get("h", 1.0)
+    if isinstance(base, G.Prim) and base.kind in ("cyl", "prism"):
+        r = base.params.get("r", 0.5)
+        h = base.params.get("h", 1.0)
+    elif isinstance(base, G.Extrude) and isinstance(base.profile, G.Prim) \
+            and base.profile.kind in ("disc", "annulus"):
+        # a disc/annulus extruded into a band IS a cylinder wall (the natural hollow
+        # ring collar / solid puck): its OUTER radius is the wall, its extrude depth the
+        # height. The wall is metric-rectangular exactly like a `cyl`, so the same chart
+        # serves it — closes the `cylindrical on (annulus |> extrude)` build divergence.
+        pr = base.profile
+        r = pr.params.get("outer", pr.params.get("r", 0.5))
+        h = base.height
+    else:
+        return _uncharted("cylindrical needs a cylinder/prism host (a `cyl`/`prism`, or "
+                          "a `disc`/`annulus` extruded into a band); a boolean-hollowed or "
+                          "otherwise-derived solid has no recognized cylindrical wall")
     c = ev._geo_centroid(base)              # LOCAL centroid; `mat` applies the move once
     z0 = c[2] - h / 2
 

@@ -655,8 +655,37 @@ machining = shape {
 }
 """
 
+POS["r21_bevel_loft_revolve"] = """
+edge_ops = shape {
+  -- a loft/revolve is a hard-surface solid: its EDGES are bevel-able / selectable
+  -- (realizer verified) — was wrongly E-CAP'd as edgeless (r21 eval finding).
+  part a = loft (disc 0.5) (disc 0.3 |> move (0,0,0.6)) |> bevel 0.03
+  part b = revolve (sector 0.4 0 2.0) tau |> round 0.02
+  part c = sweep (disc 0.02) along (edges (loft (disc 0.5) (disc 0.3 |> move (0,0,0.6))))
+}
+"""
+
+POS["r21_mount_on_extruded_band"] = """
+collar = shape {
+  -- a disc/annulus extruded into a band charts as a cylinder wall — mount a ring of
+  -- fittings around it (r21 eval: the natural hollow-collar form must be mountable).
+  let band = (annulus 0.44 0.5) |> extrude 0.12
+  part ring = band
+  part bolts = linear count:12 on ((cylindrical on band) @ (0..1, 0.3..0.3))
+               of { prism 6 0.03 0.03 }
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
+
+NEG["E-CAP planar-mount on a loft (has EDGES, not a face chart)"] = ("E-CAP", """
+asset = shape {
+  part p = grid rows:2 cols:2 spread:(0.3,0.3)
+           on (planar on (loft (disc 0.5) (disc 0.3 |> move (0,0,0.6))) normal:(0,0,1))
+           of { sphere 0.03 }
+}
+""")
 
 POS["materials_sugar_and_default"] = """
 asset = shape {

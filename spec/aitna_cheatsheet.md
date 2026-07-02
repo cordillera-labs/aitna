@@ -320,15 +320,31 @@ combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold t
 `Solid`. The chart tracks the host's transform, so mounting on a `|> move`d face works
 (or mount first, then `move` the whole bank).
 
+**Fittings on a curved WALL — mount on the wall, don't hand-place a world ring.** For
+bolts/vents/lights wrapping a cylinder (or a cone/sphere/tube), mount on that wall's
+selector: a ring of bolts around a cylinder at height `h` is
+`linear count:N on (cylindrical on cyl @ (0..1, h..h)) of { bolt }` — the angle axis `u`
+is periodic so the row wraps evenly around the seam, and each frame's `+Z = n̂` (the
+outward wall normal) with the axial height set by `v`, all for free. A bare
+`radial/ring count:N radius:r of { … }` lays frames in the WORLD XY plane instead, so you
+must hand-match the element's local axes to the frame (which axis points out, which is
+axial) — easy to get wrong (fittings end up at the wrong height / facing sideways). Reach
+for `… on (cylindrical on cyl)` whenever the fittings must sit ON a round wall.
+
 Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
 unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
 
 ```
-gap:(δu,δv)     metric pitch — arc-length on the face   (flat face / cylinder / ribbon only)
-spread:(σu,σv)  normalized pitch — fraction of the extent (works on ANY charted surface)
-spread:(a..b,…) RATIO range → fill that normalized band  (scalar = the gap, range = the extent)
+gap:(δu,δv)     metric pitch — arc-length BETWEEN adjacent frames   (flat face / cylinder / ribbon only)
+spread:(σu,σv)  normalized pitch — the gap BETWEEN adjacent frames as a fraction of the extent (ANY surface)
+spread:(a..b,…) RATIO range → FILL that normalized band edge-to-edge (a range per axis; ANY surface)
 at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
 ```
+**A SCALAR `spread`/`gap` is the per-element PITCH, not a fill fraction.** `spread:(0.8,0.8)`
+puts adjacent frames 0.8 of the extent apart — a 5-wide grid then runs 4×0.8 = 3.2 extents
+across and most frames fall off the face (`W-LAYOUT`). To lay N items evenly ACROSS a face
+(or a sub-patch), give a RATIO RANGE — `spread:(0.1..0.9, 0.1..0.9)` fills that band — or drop
+the keyword entirely (a bare `grid rows:R cols:C … on S` fills the whole `0..1` chart).
 `linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
