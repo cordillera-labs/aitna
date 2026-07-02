@@ -1210,27 +1210,119 @@ class Env:
         mn[axis], mx[axis] = min(base, top), max(base, top)
         return G.Prim("box", {"min": tuple(mn), "max": tuple(mx)})
 
-    def _xf_panelize(self, subj, call):
+    @staticmethod
+    def _clip_halfplane(poly, ox, oy, nx, ny):
+        """Sutherland–Hodgman clip of a convex polygon to the half-plane
+        { p : (p-o)·n >= 0 } — the one shared primitive for Voronoi cells (bisectors)
+        and inset (edge-offset planes)."""
+        out = []
+        m = len(poly)
+        for i in range(m):
+            ax, ay = poly[i]
+            bx, by = poly[(i + 1) % m]
+            da = (ax - ox) * nx + (ay - oy) * ny
+            db = (bx - ox) * nx + (by - oy) * ny
+            if da >= 0:
+                out.append((ax, ay))
+            if (da > 0) != (db > 0):
+                t = da / (da - db) if (da - db) else 0.0
+                out.append((ax + t * (bx - ax), ay + t * (by - ay)))
+        return out
+
+    def _voronoi_cells(self, seeds, rect2d):
+        """Each seed's Voronoi cell as a convex polygon: start from the bounding rect,
+        clip by the perpendicular bisector against every OTHER seed (keep the side nearer
+        this seed). No library — just repeated half-plane clips. rect2d = (x0,y0,x1,y1)."""
+        x0, y0, x1, y1 = rect2d
+        cells = []
+        for i, (sx, sy) in enumerate(seeds):
+            cell = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            for j, (tx, ty) in enumerate(seeds):
+                if j == i:
+                    continue
+                mx, my = (sx + tx) / 2, (sy + ty) / 2      # bisector midpoint
+                nx, ny = sx - tx, sy - ty                  # normal toward this seed
+                cell = self._clip_halfplane(cell, mx, my, nx, ny)
+                if len(cell) < 3:
+                    break
+            if len(cell) >= 3:
+                cells.append(cell)
+        return cells
+
+    def _inset_convex(self, poly, d):
+        """Shrink a convex (CCW) polygon inward by `d` — offset each edge along its
+        inward normal and re-clip. The shrink IS the gap/grout between panels."""
+        out = poly
+        m = len(poly)
+        for i in range(m):
+            ax, ay = poly[i]
+            bx, by = poly[(i + 1) % m]
+            ex, ey = bx - ax, by - ay
+            L = math.hypot(ex, ey)
+            if L < 1e-9:
+                continue
+            nx, ny = -ey / L, ex / L                   # left normal = inward for CCW
+            out = self._clip_halfplane(out, ax + nx * d, ay + ny * d, nx, ny)
+            if len(out) < 3:
+                return []
+        return out
+
+    def _face_poly_prism(self, pts, axis, u, v, plane, sign, depth):
+        """A raised prism from a polygon lying in the face's u/v plane: build the polygon
+        in local XY, extrude +Z by depth, then permute local (x,y,z) → world
+        (u_axis, v_axis, sign·normal) at `plane` — a cardinal axis map (the face is
+        axis-aligned)."""
+        prof = G.Prim("polygon", {"pts": [(px, py, 0.0) for (px, py) in pts]})
+        prism = G.Extrude(prof, depth)
+        col = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+        col[0][u] = 1.0; col[1][v] = 1.0; col[2][axis] = sign
+        t = [0.0, 0.0, 0.0]; t[axis] = plane
+        m = G.Mat4([col[0][0], col[1][0], col[2][0], t[0],
+                    col[0][1], col[1][1], col[2][1], t[1],
+                    col[0][2], col[1][2], col[2][2], t[2],
+                    0.0, 0.0, 0.0, 1.0])
+        return self._apply_mat(prism, m)
+
+    def _xf_panel(self, subj, call):
+        """Raised panels tiling a face — dist:grid (default, rows×cols rects) or
+        dist:voronoi / dist:poisson (organic cells from Voronoi of seed points). Gaps
+        read as seams; additive (base ∪ panels), no boolean."""
         rect = self._face_rect(subj, self._selector_normal(call))
         if rect is None:
             return subj
         axis, sign, plane, (u, v), lo, hi = rect
-        rows = max(int(round(self.named(call, "rows", 3))), 1)
-        cols = max(int(round(self.named(call, "cols", 3))), 1)
         gap = float(self.named(call, "gap", 0.04))
         depth = float(self.named(call, "depth", 0.04))
-        cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
-        ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
-        if cw <= 1e-6 or ch <= 1e-6:
-            return subj                              # gaps swallow the face → no plates
+        dist = self._enum_word(call, "dist", "grid")
+        if dist == "grid":
+            rows = max(int(round(self.named(call, "rows", 3))), 1)
+            cols = max(int(round(self.named(call, "cols", 3))), 1)
+            cw = (hi[u] - lo[u] - gap * (cols + 1)) / cols
+            ch = (hi[v] - lo[v] - gap * (rows + 1)) / rows
+            if cw <= 1e-6 or ch <= 1e-6:
+                return subj
+            items = [subj]
+            for rr in range(rows):
+                for cc in range(cols):
+                    cu = lo[u] + gap + cw / 2 + cc * (cw + gap)
+                    cv = lo[v] + gap + ch / 2 + rr * (ch + gap)
+                    items.append(self._face_box(axis, u, v, cu - cw / 2, cu + cw / 2,
+                                                cv - ch / 2, cv + ch / 2, plane,
+                                                plane + sign * depth))
+            return G.Group(items)
+        # organic Voronoi cells: seed distribution (relaxed for voronoi, poisson for
+        # poisson) → cells → inset by gap → extrude into raised panels.
+        count = max(1, int(round(self.named(call, "count", 16))))
+        seed = float(self.named(call, "seed", 0))
+        seed_dist = "poisson" if dist == "poisson" else "voronoi"
+        seeds = self._scatter_coords(count, 1.0, seed, seed_dist)
         items = [subj]
-        for rr in range(rows):
-            for cc in range(cols):
-                cu = lo[u] + gap + cw / 2 + cc * (cw + gap)
-                cv = lo[v] + gap + ch / 2 + rr * (ch + gap)
-                items.append(self._face_box(axis, u, v, cu - cw / 2, cu + cw / 2,
-                                            cv - ch / 2, cv + ch / 2, plane,
-                                            plane + sign * depth))
+        for cell in self._voronoi_cells(seeds, (0.0, 0.0, 1.0, 1.0)):
+            world = [(lo[u] + cu * (hi[u] - lo[u]), lo[v] + cv * (hi[v] - lo[v]))
+                     for (cu, cv) in cell]
+            inset = self._inset_convex(world, gap * 0.5)
+            if len(inset) >= 3:
+                items.append(self._face_poly_prism(inset, axis, u, v, plane, sign, depth))
         return G.Group(items)
 
     def _xf_inset(self, subj, call):

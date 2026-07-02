@@ -1654,9 +1654,9 @@ def test_fill_and_faces():
 
 
 def test_detail_ops():
-    # panelize/inset are SUGAR: additive box composites on a cardinal face (measured
-    # from the analytic AABB), not booleans. panelize = base ∪ rows×cols raised plates;
-    # inset = base ∪ 4 frame bars + a recessed plate.
+    # `panel`/`inset` are SUGAR: additive composites on a cardinal face (from the
+    # analytic AABB), not booleans. panel dist:grid = rows×cols raised plates; panel
+    # dist:voronoi = organic cells (half-plane-clip → inset → extrude); inset = a frame.
     from aitna.parser import parse as _parse
 
     def nf(src):
@@ -1666,21 +1666,26 @@ def test_detail_ops():
 
     try:
         # base cube (6) + 3×3 = 9 plates × 6 = 54  → 60
-        pan_ok = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(0,0,1)) "
-                    "rows:3 cols:3 gap:0.06 }") == 60
+        grid_ok = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
+                     "rows:3 cols:3 gap:0.06 }") == 60
         # base cube (6) + 4 frame bars (24) + 1 plate (6) = 36
         ins_ok = nf("t = shape { part p = cube 1 |> inset on (planar normal:(0,0,1)) "
                     "size:(0.7,0.5) }") == 36
         # a side face works too (any cardinal): base + 4 plates = 30
-        side_ok = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(1,0,0)) "
-                     "rows:2 cols:2 gap:0.05 }") == 30
+        side_ok = nf("t = shape { part p = cube 1 |> panel on (planar normal:(1,0,0)) "
+                     "dist:grid rows:2 cols:2 gap:0.05 }") == 30
         # gaps swallow the face → graceful (base only)
-        graceful = nf("t = shape { part p = cube 1 |> panelize on (planar normal:(0,0,1)) "
+        graceful = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
                       "rows:3 cols:3 gap:0.5 }") == 6
-        if pan_ok and ins_ok and side_ok and graceful:
-            PASS.append("detail: panelize grid + inset frame (sugar, any cardinal face)")
+        # dist:voronoi → organic cell panels: base (6) + N cell prisms (each >6 faces)
+        vor = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
+                 "dist:voronoi count:12 gap:0.02 seed:3 }")
+        vor_ok = vor > 60          # clearly more than the base + a few grid plates
+        if grid_ok and ins_ok and side_ok and graceful and vor_ok:
+            PASS.append("detail: panel dist:grid + dist:voronoi cells + inset (sugar, any cardinal)")
         else:
-            FAIL.append(f"detail: panelize={pan_ok} inset={ins_ok} side={side_ok} graceful={graceful}")
+            FAIL.append(f"detail: grid={grid_ok} inset={ins_ok} side={side_ok} "
+                        f"graceful={graceful} voronoi={vor_ok}({vor})")
     except Exception as exc:
         FAIL.append(f"detail ops: raised {type(exc).__name__}: {exc}")
 

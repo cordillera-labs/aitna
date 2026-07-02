@@ -122,11 +122,14 @@ def _scatter(r):
 
 
 def _detail(r):
-    """A detail op (panelize/inset) on a cardinal face of a cube — desugars to raised
-    plate/frame boxes on the face (all cardinals present on a cube)."""
+    """A detail op (panel/inset) on a cardinal face of a cube. `panel` tiles the face with
+    raised panels — dist:grid (rects) or dist:voronoi/poisson (organic cells); `inset` is a
+    framed panel. All additive box/prism composites on the face (cube has all cardinals)."""
     sel = f"planar normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}"
     op = r.choice([
-        f"panelize on ({sel}) rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_f(r, 0.03, 0.08)}",
+        f"panel on ({sel}) rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_f(r, 0.03, 0.08)}",
+        (f"panel on ({sel}) dist:{r.choice(['voronoi', 'poisson'])} "
+         f"count:{r.randint(8, 20)} gap:{_f(r, 0.02, 0.05)} seed:{r.randint(0, 20)}"),
         f"inset on ({sel}) size:({_f(r, 0.4, 0.7)}, {_f(r, 0.4, 0.7)})",
     ])
     return f"(cube 1) |> {op}"
@@ -447,13 +450,13 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
     # geometry / layout / detail ops promoted after they were confirmed to build
-    "fill", "faces", "skin", "place", "connect", "map", "panelize", "inset", "scatter",
+    "fill", "faces", "skin", "place", "connect", "map", "panel", "inset", "scatter",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
 #   `edges(…)[k]` (`unsupported head 'edges'` — Path-valued, consumed as a rail/selector).
-#   Re-add once its realizer lands — as fill/faces/skin and panelize/inset (desugared to
+#   Re-add once its realizer lands — as fill/faces/skin and panel/inset (desugared to
 #   face boxes) were once theirs landed. (`greeble` was RETIRED — an authorship intent,
 #   not a geometry op; `scatter` is the real operator for structured random arrangements.)
 # Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
