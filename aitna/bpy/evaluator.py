@@ -1413,8 +1413,21 @@ class Env:
         return self._apply_mat(subj, G.Mat4.scale(s))
 
     def _xf_bevel(self, subj, call):
-        w = float(self.eval(call.pos[0])) if call.pos else 0.02
-        return G.Bevel(w, subj)
+        # GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edge-selector> radius:r`
+        # (only the selector's edges). Dispatch on pos[0]: an `Edges` value → selective
+        # (width from radius:/fillet:); a scalar → global width.
+        sel, w = None, 0.02
+        if call.pos:
+            p0 = self.eval(call.pos[0])
+            if isinstance(p0, G.Edges):
+                sel = p0
+                w = float(self.named(call, "radius",
+                                     self.named(call, "fillet", 0.02)))
+            else:
+                w = float(p0)
+        else:
+            w = float(self.named(call, "radius", 0.02))
+        return G.Bevel(w, subj, sel=sel)
     _xf_round = _xf_bevel
 
     def _xf_shell(self, subj, call):

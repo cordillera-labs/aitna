@@ -506,6 +506,33 @@ def _boolean(a, b, op):
     return a
 
 
+def _bevel_selective(obj, width, sel, mat):
+    """Bevel/round ONLY the edges named by the selector `sel` (an `Edges` value),
+    resolved against this solid's bmesh by EXACT position match — robust because both the
+    solid and the selector come from the same deterministic solid expression, so endpoints
+    coincide to full precision. `bmesh.ops.bevel` handles corners where several selected
+    edges meet (a full corner patch) AND partial corners (only some edges selected — the
+    bevel runs along those and terminates cleanly at the vertex)."""
+    # selector edges as world segments = consecutive points of the assembled paths (so
+    # `shared`/`index`/family filtering all flow through the one assembler).
+    segs = [(path[i], path[i + 1])
+            for path in _edges_paths(sel, mat) for i in range(len(path) - 1)]
+    if not segs:
+        return obj
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    key = lambda co: (round(co[0], 5), round(co[1], 5), round(co[2], 5))
+    emap = {frozenset((key(e.verts[0].co), key(e.verts[1].co))): e for e in bm.edges}
+    chosen = {emap[k] for k in (frozenset((key(a), key(b))) for a, b in segs) if k in emap}
+    if not chosen:
+        bm.free(); return obj
+    bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
+                    segments=2, profile=0.5, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    bm.to_mesh(obj.data); bm.free()
+    return obj
+
+
 def _bevel(obj, width):
     mod = obj.modifiers.new("bevel", "BEVEL")
     mod.width = max(1e-4, width)
@@ -1288,7 +1315,11 @@ def realize(g, mat: G.Mat4 = None):
 
     if t == "Bevel":
         obj = realize(g.child, mat)
-        return _bevel(obj, g.width)
+        if obj is None:
+            return None
+        if getattr(g, "sel", None) is None:
+            return _bevel(obj, g.width)          # global — all edges
+        return _bevel_selective(obj, g.width, g.sel, mat)
 
     if t == "Op":
         a = realize(g.a, mat)

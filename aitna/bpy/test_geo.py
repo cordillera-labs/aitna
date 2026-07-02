@@ -1634,6 +1634,44 @@ def test_edges():
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 
 
+def test_selective_bevel():
+    # SELECTIVE bevel/round — chamfer/fillet only the edges a selector names, resolved
+    # against the solid's bmesh by exact position match. Must handle corners where several
+    # selected edges meet AND partial corners (only some edges selected). Global bevel
+    # (all edges) is unchanged.
+    from aitna.parser import parse as _parse
+    def nf(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return sum(len(o.data.polygons) for o in objs)
+    try:
+        base = nf("t = shape { part p = cube 1 }")                       # 6
+        glob = nf("t = shape { part p = cube 1 |> bevel 0.08 }")         # all 12 edges
+        top = nf("t = shape { part p = cube 1 |> round "
+                 "(∂ (planar on (cube 1) normal:(0,0,1))) radius:0.08 }")  # 4-edge rim + corners
+        vert = nf("t = shape { part p = cube 1 |> bevel "
+                  "(edges (cube 1) direction:(0,0,1)) radius:0.08 }")      # 4 verticals
+        one = nf("t = shape { part p = cube 1 |> bevel "
+                 "((∂ (planar on (cube 1) normal:(0,0,1))) ∩ "
+                 "(∂ (planar on (cube 1) normal:(1,0,0)))) radius:0.08 }")  # 1 shared edge
+        # partial corner on a triangular prism (3-edge apex; select just the 3 side edges)
+        prism = nf("t = shape { part p = prism 3 0.5 0.8 |> bevel "
+                   "(edges (prism 3 0.5 0.8) direction:(0,0,1)) radius:0.05 }")
+        prism_base = nf("t = shape { part p = prism 3 0.5 0.8 }")
+        # ordering: each selective count sits strictly between base and global; a single
+        # shared edge is the smallest change; the prism gained geometry from its bevel.
+        ok = (base < one < top <= glob and base < one < vert < glob
+              and top > base and prism > prism_base)
+        if ok:
+            PASS.append("selective bevel: rim / family / shared edge + prism corner (partial), "
+                        f"global unchanged (base={base} one={one} rim={top} vert={vert} glob={glob})")
+        else:
+            FAIL.append(f"selective bevel: base={base} one={one} top={top} vert={vert} "
+                        f"glob={glob} prism={prism}/{prism_base}")
+    except Exception as exc:
+        FAIL.append(f"selective bevel: raised {type(exc).__name__}: {exc}")
+
+
 def test_bridge():
     # E7 P3: `bridge a b` auto-skins a zero-DOF wall between two built solids' nearest
     # usable faces and returns ONE solid spanning both — no profile/face args.
@@ -1931,6 +1969,7 @@ def main():
     test_scatter()
     test_map_element()
     test_edges()
+    test_selective_bevel()
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()
