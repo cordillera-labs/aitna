@@ -385,6 +385,8 @@ cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axi
       mount on, so build a real hollow band with `annulus |> extrude` instead (its wall is solid)
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
+    · a hollow pipe (`sweep (annulus …) along rail`) mounts on its OUTER wall (real material,
+      = the annulus outer radius swept — the swept sibling of `annulus |> extrude`)
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)

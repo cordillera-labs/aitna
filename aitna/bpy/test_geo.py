@@ -1744,6 +1744,41 @@ def test_planar_chart_tracks_rotation():
         FAIL.append(f"planar rotation: raised {type(exc).__name__}: {exc}")
 
 
+def test_annulus_sweep_mounts_outer_wall():
+    # An annulus swept along a rail is a hollow pipe / torus; `tubular on` it charts the
+    # OUTER wall (a real analytic surface — the annulus outer radius swept), the swept
+    # sibling of `annulus |> extrude`. Fittings must sit on the OUTER wall, not the inner.
+    # (Was uncharted: `_prim_rim` has no annulus loop → the section wasn't a closed loop.)
+    import math as _m
+    from aitna.parser import parse as _parse
+    host = "sweep (annulus 0.15 0.3) along (circle 1.0)"
+    src = (f"t = shape {{ part body = {host}\n"
+           f"  part m = grid rows:2 cols:8 spread:(0.3,0.3) on (tubular on ({host})) "
+           f"of {{ cube 0.04 }} }}")
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        m = next((o for o in objs if o.name == "m"), None)
+        if m is None or len(m.data.vertices) == 0:
+            FAIL.append("annulus sweep mount: fittings missing (hollow-pipe wall not charted)"); return
+        # distance of each fitting vertex from the ring CENTERLINE (the R=1 circle in z=0):
+        # the OUTER wall is at ~0.3, the inner at ~0.15 — fittings must hug the outer.
+        ds = []
+        for v in m.data.vertices:
+            w = m.matrix_world @ v.co
+            ds.append(_m.hypot(_m.hypot(w.x, w.y) - 1.0, w.z))
+        lo, hi = min(ds), max(ds)
+        if lo < 0.22:
+            FAIL.append(f"annulus sweep mount: fittings reach the INNER wall (dist {lo:.2f} < 0.22 "
+                        f"→ charted radius 0.15 not the outer 0.3)"); return
+        if hi > 0.4:
+            FAIL.append(f"annulus sweep mount: fittings off the wall (dist {hi:.2f})"); return
+        PASS.append("annulus sweep mount: a hollow-pipe (`sweep (annulus) along rail`) mounts on "
+                    "its OUTER wall via `tubular on` (fittings hug r≈outer, not the inner hole)")
+    except Exception as exc:
+        FAIL.append(f"annulus sweep mount: raised {type(exc).__name__}: {exc}")
+
+
 def test_boolean_wall_not_charted():
     # SOUNDNESS: a boolean-difference host (`A ∖ B`) is NOT charted as a cylindrical wall.
     # It's tempting ("A's outer wall survives a subtraction") but false — if B is a shell of
@@ -2431,6 +2466,7 @@ def main():
     test_surf_at_mount()
     test_mount_on_extruded_band()
     test_planar_chart_tracks_rotation()
+    test_annulus_sweep_mounts_outer_wall()
     test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()

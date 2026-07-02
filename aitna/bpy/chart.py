@@ -389,7 +389,20 @@ def _sweep_tube_chart(ev, sweep):
     rail = list(sweep.rail.pts) if sweep.rail else []
     if len(rail) < 2:
         return None
-    sec = ev._geo_path_pts(sweep.profile) or []
+    prof_base, prof_mat = _peel_xf(sweep.profile)
+    if isinstance(prof_base, G.Prim) and prof_base.kind == "annulus":
+        # A hollow (annulus) section sweeps to a hollow pipe / torus. Chart its OUTER wall —
+        # a genuinely real, analytic surface (the annulus OUTER radius swept along the rail):
+        # the swept sibling of `annulus |> extrude` charting its outer wall. Sample it as a
+        # disc of that outer radius (`_prim_rim` has no annulus loop); the inner wall isn't
+        # mounted on (which of the two walls is ambiguous, and the outer is the natural face).
+        # Keep the profile's own transform so a moved/scaled section still lands on the mesh.
+        ro = prof_base.params.get("outer", 0.5)
+        local = ev._geo_path_pts(G.Prim("disc", {"r": ro})) or []
+        sec = ([prof_mat.xform_point(p) for p in local]
+               if not mat_is_identity(prof_mat) else local)
+    else:
+        sec = ev._geo_path_pts(sweep.profile) or []
     if not _closed_loop(sec):
         return None
     sec2d = [(p[0], p[1]) for p in sec[:-1]]        # drop the repeated closing point

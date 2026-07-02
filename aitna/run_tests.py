@@ -665,6 +665,16 @@ edge_ops = shape {
 }
 """
 
+POS["r21_mount_on_annulus_pipe"] = """
+pipe = shape {
+  -- a hollow pipe (annulus swept along a rail) mounts on its OUTER wall via `tubular on`
+  -- (the swept sibling of `annulus |> extrude`; the outer wall is real material).
+  part body = sweep (annulus 0.15 0.3) along (circle 1.0)
+  part bolts = grid rows:2 cols:8 spread:(0.3,0.3)
+               on (tubular on (sweep (annulus 0.15 0.3) along (circle 1.0))) of { cube 0.04 }
+}
+"""
+
 POS["r21_mount_on_extruded_band"] = """
 collar = shape {
   -- a disc/annulus extruded into a band charts as a cylinder wall — mount a ring of
