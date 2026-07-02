@@ -106,6 +106,9 @@ class Xf:
 class Bevel:
     width: float
     child: "GeoNode" = None
+    sel: "GeoNode" = None            # None → GLOBAL bevel (all edges); an `Edges`
+    #                                  selector → bevel ONLY its edges (resolved against
+    #                                  this solid's bmesh by exact position match).
 
 
 @dataclass
@@ -220,6 +223,17 @@ class Fracture:                      # destructively split ONE solid into a Grou
     nz: int = 1
     gap: float = 0.0                 # kerf/crack width — fragments shrink inward by gap/2
     seed: int = 0
+
+
+@dataclass
+class Edges:                         # a solid's edges as PATH geometry (a Group of Paths),
+    child: "GeoNode" = None          # first-class: usable as a sweep rail / map target OR
+    by: str = "all"                  # as a bevel/round selector. Assembly (connectivity →
+    vec: object = None               # maximal polylines/loops, "M1") lives in the realizer.
+    other: "GeoNode" = None          # by: all | direction | normal | boundary | shared
+    index: object = None             # vec: direction/normal filter (by=direction|normal)
+    #                                  other: the 2nd Edges for by=shared (∂A ∩ ∂B)
+    #                                  index: None → all paths; int → the k-th (for `map`)
 
 
 @dataclass

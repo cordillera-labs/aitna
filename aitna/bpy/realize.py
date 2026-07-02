@@ -922,6 +922,154 @@ def _fracture(src, g):
     return _join(frags) if frags else None
 
 
+# --------------------------------------------------------------------------- #
+#  edges — a solid's edges as PATH geometry (rail / map / bevel selector)      #
+# --------------------------------------------------------------------------- #
+def _edge_passes(e, by, vec):
+    """Does bmesh edge `e` match the `edges` filter? `all` = every edge; `direction`
+    = edge ∥ vec; `normal` = incident to a face whose normal ≈ vec."""
+    if by == "all" or vec is None:
+        return True
+    v = Vector(vec)
+    if v.length < 1e-9:
+        return True
+    v = v.normalized()
+    d = e.verts[1].co - e.verts[0].co
+    if by == "direction":
+        return d.length > 1e-9 and abs((d / d.length).dot(v)) > 0.966
+    if by == "normal":
+        return any(f.normal.length > 1e-9 and f.normal.normalized().dot(v) > 0.966
+                   for f in e.link_faces)
+    return True
+
+
+def _face_host(facesel):
+    if isinstance(facesel, G.SurfaceSel):
+        return facesel.host
+    if isinstance(facesel, G.Faces):
+        return facesel.child
+    return facesel
+
+
+def _selected_faces(facesel, bm):
+    """The bmesh faces named by a SurfaceSel(planar) or a Faces selector — same
+    normal-dot + canonical-order rule the `Faces` realizer uses, so `∂` picks the same
+    faces `faces`/`planar` do."""
+    polys = list(bm.faces)
+    nrm = index = None
+    if isinstance(facesel, G.SurfaceSel):
+        nrm = facesel.params.get("normal")
+    elif isinstance(facesel, G.Faces):
+        nrm, index = facesel.normal, facesel.index
+    if nrm is not None:
+        nv = Vector(nrm)
+        if nv.length > 1e-9:
+            nv = nv.normalized()
+            polys = [f for f in polys if f.normal.length > 1e-9
+                     and f.normal.normalized().dot(nv) > 0.966]
+    def _fkey(f):
+        n, c = f.normal, f.calc_center_median()
+        return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
+                round(c.x, 3), round(c.y, 3), round(c.z, 3))
+    polys.sort(key=_fkey)
+    if index is not None and polys:
+        polys = [polys[int(index) % len(polys)]]
+    return polys
+
+
+def _raw_segments(g, mat):
+    """World-space edge segments selected by a non-shared `Edges` node → list of
+    ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
+    if g.by == "boundary":
+        obj = realize(_face_host(g.child), mat)
+        if obj is None:
+            return []
+        bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
+        bm.faces.ensure_lookup_table()
+        segs, seen = [], set()
+        for f in _selected_faces(g.child, bm):
+            for e in f.edges:
+                k = frozenset((e.verts[0].index, e.verts[1].index))
+                if k in seen:
+                    continue
+                seen.add(k)
+                segs.append((tuple(e.verts[0].co), tuple(e.verts[1].co)))
+        bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
+        return segs
+    obj = realize(g.child, mat)
+    if obj is None:
+        return []
+    bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
+    segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co))
+            for e in bm.edges if _edge_passes(e, g.by, g.vec)]
+    bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
+    return segs
+
+
+def _seg_key(p):
+    return (round(p[0], 5), round(p[1], 5), round(p[2], 5))
+
+
+def _assemble_polylines(segs):
+    """Connectivity assembly (M1): join segments sharing an endpoint into maximal
+    polylines/loops → a list of point-lists. Disjoint families stay separate; a face
+    rim comes back as one closed loop."""
+    from collections import defaultdict
+    adj, coords, edges = defaultdict(set), {}, set()
+    for a, b in segs:
+        ka, kb = _seg_key(a), _seg_key(b)
+        if ka == kb:
+            continue
+        coords[ka] = a; coords[kb] = b
+        edges.add(frozenset((ka, kb)))
+        adj[ka].add(kb); adj[kb].add(ka)
+    used, paths = set(), []
+
+    def trace(start, nxt):
+        chain = [start, nxt]
+        used.add(frozenset((start, nxt)))
+        cur, prev = nxt, start
+        while True:
+            cands = [k for k in adj[cur] if frozenset((cur, k)) not in used]
+            if not cands:
+                break
+            nk = cands[0]
+            used.add(frozenset((cur, nk)))
+            chain.append(nk)
+            prev, cur = cur, nk
+            if cur == start:
+                break
+        return chain
+
+    for k in list(adj):                       # open chains from degree-1 endpoints first
+        if len(adj[k]) == 1:
+            for nb in [n for n in adj[k] if frozenset((k, n)) not in used]:
+                paths.append([coords[c] for c in trace(k, nb)])
+    for ek in edges:                          # closed loops / leftovers
+        if ek not in used:
+            a, b = tuple(ek)
+            paths.append([coords[c] for c in trace(a, b)])
+    return paths
+
+
+def _edges_paths(g, mat=None):
+    """The public assembler: `Edges` node → list of world-space polyline point-lists.
+    Handles `shared` (∂A ∩ ∂B = edges in both sets) and `index` (the k-th path)."""
+    mat = mat or G.Mat4()
+    if g.by == "shared":
+        A = {frozenset((_seg_key(a), _seg_key(b))): (a, b)
+             for a, b in _raw_segments(g.child, mat)}
+        B = {frozenset((_seg_key(a), _seg_key(b)))
+             for a, b in _raw_segments(g.other, mat)}
+        segs = [v for k, v in A.items() if k in B]
+    else:
+        segs = _raw_segments(g, mat)
+    paths = _assemble_polylines(segs)
+    if getattr(g, "index", None) is not None and paths:
+        return [paths[int(g.index) % len(paths)]]
+    return paths
+
+
 def _section(obj, point, normal):
     """The planar cross-section where a plane cuts a Solid → a flat Surface (bisect
     the solid, fill the cut loop, keep only that face)."""
@@ -1187,9 +1335,23 @@ def realize(g, mat: G.Mat4 = None):
         return _solidify(obj, g.height)
 
     if t == "Sweep":
+        if type(g.rail).__name__ == "Edges":
+            # edges as a rail: sweep the profile along EACH assembled path (M2 group-map).
+            # `_edges_paths` already bakes `mat` into world coords, so no second _bake.
+            objs = []
+            for pts in _edges_paths(g.rail, mat):
+                if len(pts) < 2:
+                    continue
+                objs.append(_heal_sweep(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube")))
+            return _join([o for o in objs if o is not None])
         bm = _bm_sweep(g.profile, g.rail.pts if g.rail else [])
         _bake(bm, mat)
         return _heal_sweep(_obj_from_bm(bm, "sweep"))
+
+    if t == "Edges":
+        # a bare edge value is PATH geometry — not renderable on its own (like Path).
+        # It becomes visible through `sweep` (tubes) or drives a selective `bevel`.
+        return None
 
     if t == "Path":
         return None  # a bare path is not renderable on its own

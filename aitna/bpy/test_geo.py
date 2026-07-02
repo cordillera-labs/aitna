@@ -1564,6 +1564,46 @@ def test_frame_joint_poses():
         FAIL.append(f"frame→joint pose: raised {type(exc).__name__}: {exc}")
 
 
+def test_edges():
+    # `edges`/`∂`/`∩` are first-class PATH geometry (a Group of Paths), assembled by
+    # connectivity (M1): a direction/normal family stays disjoint; a face rim (`∂`) is
+    # one closed loop; `∂A ∩ ∂B` is the shared edge. Bare edges render nothing (like a
+    # Path); solid `∩` still booleans (regression).
+    from aitna.parser import parse as _parse
+    from aitna.bpy import realize as _RZ
+    from aitna.bpy import evaluator as _E
+
+    def paths(src, name):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = name
+        prts, _, _ = _E.eval_assembly(Rnd.main_shape(_parse(src), name), {})
+        return [_RZ._edges_paths(g) for _, g in prts]
+
+    try:
+        # direction family: 4 vertical edges of a cube, disjoint → 4 paths of 2 pts
+        d = paths("s = shape { part e = edges (cube 1) direction:(0,0,1) }", "s")[0]
+        dir_ok = len(d) == 4 and all(len(p) == 2 for p in d)
+        # ∂ of the top face → one closed loop (5 pts: 4 edges + return)
+        b = paths("s = shape { part e = ∂ (planar on (cube 1) normal:(0,0,1)) }", "s")[0]
+        bnd_ok = len(b) == 1 and len(b[0]) == 5
+        # ∂top ∩ ∂front → one shared edge (2 pts)
+        sh = paths("s = shape { part e = (∂ (planar on (cube 1) normal:(0,0,1))) "
+                   "∩ (∂ (planar on (cube 1) normal:(1,0,0))) }", "s")[0]
+        shr_ok = len(sh) == 1 and len(sh[0]) == 2
+        # regression: two solids still boolean to a real solid (not an edge value)
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
+        from aitna.bpy import evaluator as _E
+        prts, _, _ = _E.eval_assembly(
+            Rnd.main_shape(_parse("s = shape { part e = (cube 1) ∩ (sphere 0.6) }"), "s"), {})
+        obj = _RZ.realize(prts[0][1])
+        bool_ok = obj is not None and len(obj.data.polygons) > 50
+        if dir_ok and bnd_ok and shr_ok and bool_ok:
+            PASS.append("edges: direction family + ∂ loop + ∩ shared (paths) + solid ∩ regression")
+        else:
+            FAIL.append(f"edges: dir={dir_ok} boundary={bnd_ok} shared={shr_ok} bool={bool_ok}")
+    except Exception as exc:
+        FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
+
+
 def test_bridge():
     # E7 P3: `bridge a b` auto-skins a zero-DOF wall between two built solids' nearest
     # usable faces and returns ONE solid spanning both — no profile/face args.
@@ -1860,6 +1900,7 @@ def main():
     test_fracture()
     test_scatter()
     test_map_element()
+    test_edges()
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()

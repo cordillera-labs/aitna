@@ -213,13 +213,26 @@ class Env:
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
             return -self.eval(n.operand)
-        # boundary/∂ — not geometric-render-relevant; pass child through
+        if n.op == "∂":
+            # boundary: the rim of a FACE selector → real edge geometry (a Group of
+            # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
+            # loop. Anything else (a closed solid, already-edge value) passes through —
+            # the checker forbids `∂` of a closed shell (no single boundary).
+            v = self.eval(n.operand)
+            if isinstance(v, (G.SurfaceSel, G.Faces)):
+                return G.Edges(child=v, by="boundary")
+            return v
         return self.eval(n.operand)
 
     def _ev_Bin(self, n: A.Bin):
         op = n.op
         if op in ("∪", "∩", "∖", "union", "intersect", "difference"):
             a, b = self.eval(n.left), self.eval(n.right)
+            # `(∂ A) ∩ (∂ B)` — the edges shared by two face rims (§10): an EDGE value,
+            # not a solid boolean. Only ∩ of two edge values takes this path; every
+            # other combination is the ordinary solid CSG.
+            if op in ("∩", "intersect") and isinstance(a, G.Edges) and isinstance(b, G.Edges):
+                return G.Edges(by="shared", child=a, other=b)
             return self._boolean(op, a, b)
         if op == "bare=":
             return self.eval(n.right)
@@ -1026,6 +1039,10 @@ class Env:
     def _call_sweep(self, n: A.Call):
         prof = self.eval(n.pos[0])
         rail = self.eval(n.clause_expr["along"])
+        if isinstance(rail, G.Edges):
+            # edges as a rail: a multi-path edge value sweeps EACH assembled path (M2 —
+            # the group-map rule); a single loop → one tube. The realizer expands it.
+            return G.Sweep(prof, rail)
         if not isinstance(rail, G.Path):
             # `circle`/`rect` are closed Paths in the type system but evaluate to a
             # filled Prim — take their rim as the rail loop (handles a transformed one).
@@ -1511,9 +1528,27 @@ class Env:
             nrm = self._v3(self.eval(n.named["axis"]))
         return G.Faces(self.eval(src), normal=nrm)
 
+    def _call_edges(self, n: A.Call):
+        # `edges s` (or `edges from X`) → the solid's edges as PATH geometry (a Group of
+        # Paths, assembled by connectivity in the realizer). `direction:`/`normal:`
+        # narrows to an edge family (edges along a direction, or incident to a face with
+        # that normal). Usable as a sweep rail / map target OR a bevel/round selector.
+        src = n.clause_expr.get("from")
+        if src is None:
+            src = n.pos[0] if n.pos else None
+        by, vec = "all", None
+        if "direction" in n.named:
+            by, vec = "direction", self._v3(self.eval(n.named["direction"]))
+        elif "normal" in n.named:
+            by, vec = "normal", self._v3(self.eval(n.named["normal"]))
+        return G.Edges(child=self.eval(src), by=by, vec=vec)
+
     def _ev_Subscript(self, n: A.Subscript):
         base = self.eval(n.base)
         idx = int(self.eval(n.index))
+        if isinstance(base, G.Edges):             # edges(s)[k] → the k-th assembled path
+            return G.Edges(base.child, by=base.by, vec=base.vec,
+                           other=base.other, index=idx)
         if isinstance(base, G.Faces):             # faces(s)[k] → the k-th face (canonical
             return G.Faces(base.child, index=idx, normal=base.normal)   # order preserved)
         if isinstance(base, G.Group):
@@ -2086,6 +2121,11 @@ class Env:
             # single-face node per face — same canonical order/filter as subscripting.
             return [G.Faces(arg.child, index=k, normal=arg.normal)
                     for k in range(self._faces_count(arg))]
+        if isinstance(arg, G.Edges):
+            # same lazy-realize pattern: count the assembled paths (connectivity lives in
+            # the realizer, the one source of truth), hand the closure one per path.
+            return [G.Edges(arg.child, by=arg.by, vec=arg.vec, other=arg.other, index=k)
+                    for k in range(self._edges_count(arg))]
         return None
 
     def _faces_count(self, fn: "G.Faces") -> int:
@@ -2108,6 +2148,14 @@ class Env:
         count = len(polys)
         sb.free(); bpy.data.objects.remove(obj, do_unlink=True)
         return count
+
+    def _edges_count(self, en: "G.Edges") -> int:
+        """How many assembled edge-paths `en` yields — a build-time measurement (lazy
+        realize; only `map (edges …)` pays the bmesh cost, and only in Blender). The
+        connectivity assembly is the realizer's, kept as one source of truth."""
+        from . import realize as R
+        return len(R._edges_paths(G.Edges(en.child, by=en.by, vec=en.vec,
+                                          other=en.other), G.Mat4()))
 
     def _map_over(self, elems, closure) -> "G.Group":
         """Apply `closure` to each element, binding the sole param to the VALUE (not an
