@@ -325,13 +325,27 @@ def _bm_sweep(prof_geo, rail_pts):
     bm = bmesh.new()
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in _section_frames(pts)]
+    # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
+    # travelling emissive trace scrolls along. V wraps around the section. Continuous
+    # across an assembled polyline (M1), so a trace flows smoothly down the whole edge.
+    seglen = [(pts[i + 1] - pts[i]).length for i in range(len(pts) - 1)]
+    total = sum(seglen) or 1.0
+    acc, u_ring = 0.0, [0.0]
+    for s in seglen:
+        acc += s; u_ring.append(acc / total)
+    nsec = max(len(verts2d), 1)
+    uv = bm.loops.layers.uv.new("UVMap")
     for i in range(len(rings) - 1):          # side walls: bridge each loop
         a, b = rings[i], rings[i + 1]
+        ui, uj = u_ring[i], u_ring[i + 1]
         for loop, closed in loops:
             L = len(loop)
             for k in (range(L) if closed else range(L - 1)):
                 p, q = loop[k], loop[(k + 1) % L]
-                bm.faces.new([a[p], a[q], b[q], b[p]])
+                f = bm.faces.new([a[p], a[q], b[q], b[p]])
+                vp, vq = p / nsec, q / nsec
+                for lp, (uu, vv) in zip(f.loops, ((ui, vp), (ui, vq), (uj, vq), (uj, vp))):
+                    lp[uv].uv = (uu, vv)
     for f in faces:                          # caps: closed sections only
         bm.faces.new([rings[0][vid] for vid in reversed(f)])
         bm.faces.new([rings[-1][vid] for vid in f])
@@ -1338,11 +1352,15 @@ def realize(g, mat: G.Mat4 = None):
         if type(g.rail).__name__ == "Edges":
             # edges as a rail: sweep the profile along EACH assembled path (M2 group-map).
             # `_edges_paths` already bakes `mat` into world coords, so no second _bake.
+            # NO _heal_sweep: an edge trace is a THIN decorative tube; at a sharp corner
+            # (a closed rim's 90° turn) the tube overlaps by a hair, but the voxel remesh
+            # that would "fix" it explodes the face count AND discards the arc-length UVs a
+            # travelling trace rides. The hairline overlap is invisible; keep clean topo+UVs.
             objs = []
             for pts in _edges_paths(g.rail, mat):
                 if len(pts) < 2:
                     continue
-                objs.append(_heal_sweep(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube")))
+                objs.append(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube"))
             return _join([o for o in objs if o is not None])
         bm = _bm_sweep(g.profile, g.rail.pts if g.rail else [])
         _bake(bm, mat)

@@ -1591,15 +1591,45 @@ def test_edges():
         shr_ok = len(sh) == 1 and len(sh[0]) == 2
         # regression: two solids still boolean to a real solid (not an edge value)
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
-        from aitna.bpy import evaluator as _E
         prts, _, _ = _E.eval_assembly(
             Rnd.main_shape(_parse("s = shape { part e = (cube 1) ∩ (sphere 0.6) }"), "s"), {})
         obj = _RZ.realize(prts[0][1])
         bool_ok = obj is not None and len(obj.data.polygons) > 50
-        if dir_ok and bnd_ok and shr_ok and bool_ok:
-            PASS.append("edges: direction family + ∂ loop + ∩ shared (paths) + solid ∩ regression")
+
+        # edges as a SWEEP RAIL (M2 group-map): 4 vertical edges → 4 tubes; a closed rim
+        # → one loop tube; both carry an arc-length U (0..1) for a travelling trace.
+        import bmesh as _bm
+        def sweep_stats(src):
+            Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
+            objs, _ = Rnd.build(_parse(src), {})
+            o = objs[0]
+            b = _bm.new(); b.from_mesh(o.data)
+            seen, isl = set(), 0
+            for v in b.verts:
+                if v.index in seen:
+                    continue
+                isl += 1; st = [v]
+                while st:
+                    x = st.pop()
+                    if x.index in seen:
+                        continue
+                    seen.add(x.index)
+                    st.extend(e.other_vert(x) for e in x.link_edges)
+            uvl = b.loops.layers.uv.active
+            us = [l[uvl].uv.x for f in b.faces for l in f.loops] if uvl else []
+            b.free()
+            return isl, (min(us), max(us)) if us else None
+        i4, u4 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
+                             "(edges (cube 1) direction:(0,0,1)) }")
+        i1, u1 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
+                             "(∂ (planar on (cube 1) normal:(0,0,1))) }")
+        sweep_ok = (i4 == 4 and u4 is not None and u4[1] > 0.9
+                    and i1 == 1 and u1 is not None and u1[1] > 0.9)
+        if dir_ok and bnd_ok and shr_ok and bool_ok and sweep_ok:
+            PASS.append("edges: direction/∂/∩ paths + solid∩ regression + sweep-rail (M2) + arc-length UV")
         else:
-            FAIL.append(f"edges: dir={dir_ok} boundary={bnd_ok} shared={shr_ok} bool={bool_ok}")
+            FAIL.append(f"edges: dir={dir_ok} boundary={bnd_ok} shared={shr_ok} "
+                        f"bool={bool_ok} sweep={sweep_ok} (i4={i4} u4={u4} i1={i1} u1={u1})")
     except Exception as exc:
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 

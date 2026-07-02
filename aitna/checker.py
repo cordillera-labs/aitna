@@ -2614,7 +2614,9 @@ class Checker:
                     return T(EMPTY)
                 # rim of a solid face (Incident) is a solid edge; rim of a free
                 # surface (a bare disc) is just a curve — carry the facet through.
-                return T(PATH, CLOSED, INCIDENT) if t.has(INCIDENT) else T(PATH, CLOSED)
+                # FRAMED so the rim is usable as a sweep rail (like `edges`).
+                return (T(PATH, CLOSED, INCIDENT, FRAMED) if t.has(INCIDENT)
+                        else T(PATH, CLOSED, FRAMED))
             if t.sort == PATH:
                 if t.has(CLOSED):
                     return T(EMPTY)
