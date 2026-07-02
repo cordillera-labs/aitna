@@ -250,7 +250,8 @@ mirror    mirror axis:x of { wing }                    (reflected copies)
 panel     solid |> panel on (planar normal:n) rows:3 cols:3 gap:0.08              raised panels tiling the face; gaps = seams
           solid |> panel on (planar normal:n) dist:voronoi count:24 gap:0.02 seed:3   ORGANIC irregular cell panels
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
-            (irregular cells, more varied). depth: sets the raise. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
+            (irregular cells, more varied). `depth:` sets the raise on EVERY dist (default 0.04 — bump it for a big
+            panel so the seams read); `gap:` the seam width. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
 inset     solid |> inset on (planar normal:n) size:(.7,.4)               a framed inset panel (border bars + recessed plate)
             (`panelize` RETIRED → `panel`; `greeble` RETIRED → `scatter`. All name the OUTPUT, not the algorithm.)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
