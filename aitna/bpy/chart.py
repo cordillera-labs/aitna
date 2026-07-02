@@ -403,7 +403,14 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     realizer uses (`P + e_u·x + e_v·y`), so the chart sits on the realized mesh.
     Returns None when the section is NOT a closed loop — an OPEN profile sweeps to a
     flat ribbon, so the caller uses `_sweep_ribbon`'s ribbon chart instead. `facing:inward`
-    charts a HOLLOW (annulus) section's INNER wall (returns None for a solid disc section)."""
+    charts a HOLLOW (annulus) section's INNER wall (returns None for a solid disc section).
+
+    v-SEAM CONVENTION (a torus, circle rail): v=0 (the seam) is the INNER equator — the side
+    facing the rail's centre of curvature (ring axis) — and v increases inner→top→outer→
+    bottom, so v=0.5 is the OUTER equator, v=0.25 the top, v=0.75 the bottom. To band the
+    inward-facing side of a SOLID torus, sub-range `v` around 0 (`@ (0..1, 0.9..1.0)` or a
+    row `at:(_, 0)`); the outward side is around v=0.5. (`facing:` picks a distinct WALL of a
+    HOLLOW section; this v-seam is how you reach a region of one skin.)"""
     rail = list(sweep.rail.pts) if sweep.rail else []
     if len(rail) < 2:
         return None

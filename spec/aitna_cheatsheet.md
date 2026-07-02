@@ -396,6 +396,8 @@ sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, 
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
     · a hollow pipe (`sweep (annulus …) along rail`) mounts on its OUTER wall (real material,
       = the annulus outer radius swept — the swept sibling of `annulus |> extrude`)
+    · v-seam on a TORUS: v=0 is the INNER equator (faces the ring axis), v=0.5 the OUTER, winding
+      inner→top(0.25)→outer(0.5)→bottom(0.75). Band the inward side with `@ (0..1, 0.9..1.0)`
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
