@@ -231,6 +231,10 @@ scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]  
             snapped (`yaw:quarter`, or `yaw:free`), `scale:(lo,hi)` size band. Deterministic per `seed` (a
             discrete optimization knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
             the operator for "greebling" — greeble the verb is an INTENT; `scatter` is the geometry op.
+            Order-free: the `on <face>` and `of {…}`/`of […]` clauses and all count:/density:/seed:/yaw:/scale:
+            args may appear in ANY order (like every combinator). `of { e }` = one element; `of [a,b,…]` = a kit
+            (per-slot hashed pick). A single element and a kit are both fine; the element may be a `let`, an
+            inline prim, or a `fn` call. Multiple passes (different `seed`) mix detail families believably.
 map       THREE modes: `map count:n with { i: index -> … }` = n copies parameterized by the INDEX (placement
             computed from i); `place fs with { f: Frame -> … }` = one per layout FRAME; `map coll with { x -> f(x) }`
             = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) with { f: Surface -> f |>

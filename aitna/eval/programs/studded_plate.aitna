@@ -1,0 +1,66 @@
+-- studded_plate: heavy square access plate with bolt-head studs scattered
+-- across its front face and a couple of larger raised fittings mixed in.
+-- Plate sits in the XY plane, face pointing +Z.
+
+studded_plate = shape {
+  -- proportions: 1.0 × 1.0 face, 0.06 thick — a heavy but flat plate
+  let plate_side: distance = 1.0
+  let plate_thick: distance = 0.06
+
+  -- small bolt head: a short hex prism (6 sides) on a thin cylindrical collar
+  fn bolt_head(bolt_radius: distance, bolt_height: distance): Solid = {
+    let collar: Solid = cyl bolt_radius (bolt_height * 0.35)
+    let hex: Solid    = prism 6 (bolt_radius * 0.85) (bolt_height * 0.65)
+                          |> move (0, 0, bolt_height * 0.35)
+    result collar ∪ hex
+  }
+
+  -- larger raised fitting: a squat cylinder with a flat recessed top ring
+  fn fitting(fit_radius: distance, fit_height: distance): Solid = {
+    let body: Solid  = cyl fit_radius fit_height
+    let recess: Solid = cyl (fit_radius * 0.55) (fit_height * 0.25)
+                          |> move (0, 0, fit_height * 0.75)
+    result body ∪ recess
+  }
+
+  -- the plate body
+  part base_plate = cube (plate_side, plate_side, plate_thick)
+
+  -- surface selector for the front (+Z) face of the plate
+  surface front_face = planar on base_plate normal:(0, 0, 1)
+
+  -- scatter small bolt heads across the front face
+  -- density < 1.0 and seed keep them well-spaced and non-clumped
+  part studs = scatter on front_face of { bolt_head 0.042 0.04 }
+                 count:28 density:0.55 seed:7 yaw:quarter
+
+  -- two larger fittings placed by hand at offset positions on the face
+  -- using the front_face chart: (u,v) in [0,1]² maps the plate XY
+  part fitting_a = fitting 0.09 0.07
+                     |> move (base_plate @ center)  -- aitna-ignore: I-MOUNT
+  part fitting_b = fitting 0.07 0.06
+
+  attach fitting_a to:(front_face @ (0.28, 0.67))
+  attach fitting_b to:(front_face @ (0.72, 0.31))
+
+  -- materials
+  let plate_metal: Material = material
+        base_color:(0.38, 0.40, 0.42)
+        metallic:0.9
+        roughness:0.45
+
+  let bolt_metal: Material = material
+        base_color:(0.30, 0.32, 0.34)
+        metallic:1.0
+        roughness:0.25
+
+  let fitting_metal: Material = material
+        base_color:(0.42, 0.38, 0.34)
+        metallic:0.85
+        roughness:0.50
+
+  finish base_plate with:plate_metal
+  finish studs      with:bolt_metal
+  finish fitting_a  with:fitting_metal
+  finish fitting_b  with:fitting_metal
+}
