@@ -234,8 +234,8 @@ connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a fr
 mirror    mirror axis:x of { wing }                    (reflected copies)
 detail    solid |> panelize on (planar normal:n) rows:3 cols:3 gap:0.08   raised plate grid on that face (gaps = panel lines)
           solid |> inset on (planar normal:n) size:(.7,.4)                a framed inset panel (border bars + recessed plate)
-            (both are ADDITIVE composites on the face — the base solid ∪ boxes, no boolean. `greeble on face count:9`
-             is not yet realized — it needs a seeded scatter / hash fn.)
+            (both are ADDITIVE composites on the face — the base solid ∪ boxes, no boolean. `greeble` is RETIRED —
+             it named an authorship intent, not a geometry op; use `scatter` for a structured random arrangement.)
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 

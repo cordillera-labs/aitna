@@ -436,10 +436,10 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   `greeble` (`unsupported transform` — needs SEEDED scatter, and Aitna has no hash/rand
-#   scalar fn yet) and `edges(…)[k]` (`unsupported head 'edges'` — Path-valued, consumed
-#   as a rail/selector). Re-add each once its realizer lands — as fill/faces/skin and now
-#   panelize/inset (desugared to face boxes) were once theirs landed.
+#   `edges(…)[k]` (`unsupported head 'edges'` — Path-valued, consumed as a rail/selector).
+#   Re-add once its realizer lands — as fill/faces/skin and panelize/inset (desugared to
+#   face boxes) were once theirs landed. (`greeble` was RETIRED — an authorship intent,
+#   not a geometry op; `scatter` is the real operator for structured random arrangements.)
 # Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
 # `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
 # SOUNDNESS audit covers arg-typing regardless of coverage.

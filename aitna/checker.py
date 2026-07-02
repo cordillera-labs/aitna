@@ -41,7 +41,7 @@ _GEOM_PRIM_HEADS = {
     "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
     "rect", "polyline", "catmull", "arc", "elbow",
     "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panelize", "greeble", "inset", "section",
+    "hull", "skin", "panelize", "inset", "section",
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
@@ -1058,7 +1058,7 @@ class Checker:
          "extrude", "revolve", "thicken", "shell", "offset", "round", "bevel",
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
-         "mirror", "panelize", "greeble", "inset", "connect", "scale",
+         "mirror", "panelize", "inset", "connect", "scale",
          "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
@@ -3519,7 +3519,10 @@ class Checker:
             return group_of(elem)
 
         # detail (need planar host)
-        if h in ("panelize", "greeble", "inset"):
+        if h in ("panelize", "inset"):
+            # additive detail composites on a planar face (greeble RETIRED — an
+            # authorship intent, not a geometry op; use `scatter` for a structured
+            # random arrangement of a real element kit).
             host = e.clause_expr.get("on")
             self._infer_named(e)
             for p in e.pos: self.infer(p)
