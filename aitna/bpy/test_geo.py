@@ -1685,6 +1685,41 @@ def test_detail_ops():
         FAIL.append(f"detail ops: raised {type(exc).__name__}: {exc}")
 
 
+def test_scatter():
+    # scatter: a structured random arrangement of an element (or kit) on a face —
+    # jittered/density-culled/flush, deterministic per seed.
+    from aitna.parser import parse as _parse
+
+    def counts(src):
+        # capture (nfaces, nverts) IMMEDIATELY — a later build clears the scene and
+        # invalidates prior object refs (StructRNA removed).
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return (sum(len(o.data.polygons) for o in objs),
+                sum(len(o.data.vertices) for o in objs))
+
+    try:
+        base = "t = shape { let s: Surface = quad 2 2\n  part p = "
+        a = counts(base + "scatter on s of { cube 0.15 } count:12 seed:3 }")
+        single_ok = a[0] > 6
+        # deterministic: same seed → identical face/vertex counts
+        b = counts(base + "scatter on s of { cube 0.15 } count:12 seed:3 }")
+        det_ok = a == b
+        # kit picks vary the element → still builds
+        k = counts(base + "scatter on s of [cube 0.12, sphere 0.1] count:14 seed:1 }")
+        kit_ok = k[0] > 6
+        # density < 1 culls slots → fewer faces than density 1.0
+        full = counts(base + "scatter on s of { cube 0.1 } count:16 density:1.0 seed:2 }")
+        sparse = counts(base + "scatter on s of { cube 0.1 } count:16 density:0.4 seed:2 }")
+        dens_ok = sparse[0] < full[0]
+        if single_ok and det_ok and kit_ok and dens_ok:
+            PASS.append("scatter: element + kit, deterministic per seed, density culls")
+        else:
+            FAIL.append(f"scatter: single={single_ok} det={det_ok} kit={kit_ok} dens={dens_ok}")
+    except Exception as exc:
+        FAIL.append(f"scatter: raised {type(exc).__name__}: {exc}")
+
+
 def test_map_element():
     # element-wise functional `map`: the closure gets each VALUE (a face-Surface, a
     # group member) — distinct from indexed `map count:` and frame-driven `place`.
@@ -1766,6 +1801,7 @@ def main():
     test_material_name_slot()
     test_fill_and_faces()
     test_detail_ops()
+    test_scatter()
     test_map_element()
     test_bridge()
     test_surface_offset()

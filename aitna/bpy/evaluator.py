@@ -1696,6 +1696,84 @@ class Env:
             frames.append(G.Frame(o, rot))
         return G.FrameSet(frames)
 
+    # ---- scatter: a structured random arrangement of an element kit on a face -------
+    def _scatter_coords(self, count, density, seed):
+        """Jittered-grid samples in the chart [0,1]²: an even, sparse, non-clumping
+        distribution (blue-noise-ish). A √count grid, each cell jittered + density-culled
+        by `hash` — so it reads as organic but placed, not random noise."""
+        g = max(1, int(math.ceil(math.sqrt(max(count, 1)))))
+        cell = 1.0 / g
+        out, idx = [], 0
+        for r in range(g):
+            for c in range(g):
+                if _vocab._hash01(idx, seed * 7 + 3) <= density:
+                    ju = (_vocab._hash01(idx, seed * 7 + 1) - 0.5) * cell * 0.8
+                    jv = (_vocab._hash01(idx, seed * 7 + 2) - 0.5) * cell * 0.8
+                    u = min(max((c + 0.5) * cell + ju, 0.02), 0.98)
+                    v = min(max((r + 0.5) * cell + jv, 0.02), 0.98)
+                    out.append((u, v))
+                idx += 1
+        return out[:count]
+
+    def _enum_word(self, n, key, default):
+        node = n.named.get(key)
+        return node.id if isinstance(node, A.Name) else default
+
+    def _scatter_elements(self, n):
+        """Element AST node(s): a single `of { e }` body, or the items of `of [a, b, …]`."""
+        if "of" in n.blocks:
+            return [n.blocks["of"].body]
+        ofx = n.clause_expr.get("of")
+        if isinstance(ofx, A.ListLit):
+            return list(ofx.items)
+        if ofx is not None:
+            return [ofx]
+        raise EvalError("scatter needs an element: `of { e }` or `of [a, b, …]`")
+
+    def _call_scatter(self, n: A.Call):
+        surf = self.eval(n.clause_expr["on"])
+        ch = _chart.surface_chart(self, surf)
+        if not ch.charted:
+            raise EvalError(f"E-CAP: cannot scatter on this surface — {ch.reason}")
+        count = int(round(self.named(n, "count", 12)))
+        density = max(0.0, min(1.0, float(self.named(n, "density", 1.0))))
+        seed = float(self.named(n, "seed", 0))
+        yaw = self._enum_word(n, "yaw", "quarter")
+        elems = self._scatter_elements(n)
+        # scale:(lo,hi) → a per-element size band; scale:s → fixed. (A bare `lo..hi`
+        # range can't be a named value — the `..` binds at expression level — so the
+        # size band is a 2-tuple.)
+        sc = self.named(n, "scale", None)
+        if isinstance(sc, (tuple, list)) and len(sc) >= 2:
+            slo, shi = float(sc[0]), float(sc[1])
+        elif isinstance(sc, (int, float)):
+            slo = shi = float(sc)
+        else:
+            slo, shi = 1.0, 1.0
+        items = []
+        for i, (u, v) in enumerate(self._scatter_coords(count, density, seed)):
+            o, nrm, tu, tv = ch.sample(u, v)
+            if yaw == "free":
+                th = _vocab._hash01(i, seed + 5) * TAU
+            elif yaw == "quarter":
+                th = int(_vocab._hash01(i, seed + 5) * 4) * (math.pi / 2)
+            else:
+                th = 0.0
+            c_, s_ = math.cos(th), math.sin(th)
+            au = (tu[0] * c_ + tv[0] * s_, tu[1] * c_ + tv[1] * s_, tu[2] * c_ + tv[2] * s_)
+            av = (-tu[0] * s_ + tv[0] * c_, -tu[1] * s_ + tv[1] * c_, -tu[2] * s_ + tv[2] * c_)
+            rot = G.Mat4([au[0], av[0], nrm[0], 0.0,
+                          au[1], av[1], nrm[1], 0.0,
+                          au[2], av[2], nrm[2], 0.0,
+                          0.0, 0.0, 0.0, 1.0])
+            mat = G.Mat4.translate(o) @ rot
+            if slo != 1.0 or shi != 1.0:
+                s = slo + (shi - slo) * _vocab._hash01(i, seed + 4)
+                mat = mat @ G.Mat4.scale((s, s, s))
+            pick = elems[int(_vocab._hash01(i, seed + 9) * len(elems)) % len(elems)]
+            items.append(self._apply_mat(self.eval(pick), mat))
+        return G.Group(items)
+
     @staticmethod
     def _split2(g):
         if isinstance(g, (int, float)):

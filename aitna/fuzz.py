@@ -107,6 +107,19 @@ def _extract(r):
     return f"(faces ({solid}))[{r.randint(0, 2)}] |> thicken {_f(r, 0.02, 0.05)}"
 
 
+def _scatter(r):
+    """Structured random arrangement of an element (or kit) on a cube face: jittered,
+    density-culled, flush-oriented — the real operator behind 'greebling'."""
+    face = f"planar on (cube 1.3) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}"
+    knobs = f"count:{r.randint(6, 16)} density:{_f(r, 0.5, 1.0)} seed:{r.randint(0, 20)}"
+    if r.random() < 0.5:
+        return (f"scatter on ({face}) of {{ cube {_f(r, 0.08, 0.16)} }} {knobs} "
+                f"yaw:{r.choice(['quarter', 'free'])}")
+    parts = [r.choice([f"cube {_f(r, 0.08, 0.16)}", f"cyl {_f(r, 0.05, 0.1)} {_f(r, 0.1, 0.25)}",
+                       f"sphere {_f(r, 0.05, 0.1)}"]) for _ in range(r.randint(2, 3))]
+    return f"scatter on ({face}) of [{', '.join(parts)}] {knobs} scale:({_f(r, 0.6, 0.8)}, {_f(r, 1.0, 1.3)})"
+
+
 def _detail(r):
     """A detail op (panelize/inset) on a cardinal face of a cube — desugars to raised
     plate/frame boxes on the face (all cardinals present on a cube)."""
@@ -236,10 +249,12 @@ def _part_expr(r):
         return _surface(r, r.randint(0, 2))
     if k < 0.80:
         return _stamp(r)
-    if k < 0.88:
+    if k < 0.86:
         return _extract(r)                        # faces(solid)[k] |> thicken
-    if k < 0.94:
+    if k < 0.91:
         return _detail(r)                         # panelize/inset on a face (sugar)
+    if k < 0.96:
+        return _scatter(r)                        # structured random arrangement
     return _map_element(r)                        # map over faces/group (functional)
 
 
@@ -431,7 +446,7 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     "material", "texture", "finish", "anchor", "joint", "hinge", "slide", "travel",
     "attach", "animate", "chain", "on", "elbow",
     # geometry / layout / detail ops promoted after they were confirmed to build
-    "fill", "faces", "skin", "place", "connect", "map", "panelize", "inset",
+    "fill", "faces", "skin", "place", "connect", "map", "panelize", "inset", "scatter",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that

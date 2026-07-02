@@ -3467,6 +3467,19 @@ class Checker:
             return self.infer(e.pos[0]) if e.pos else ANY
 
         # arrays / pose
+        if h == "scatter":
+            # structured random arrangement of an element kit on a face: `scatter on
+            # (planar …) of { e }` (or `of [kit]`) count: density: seed: scale: with the
+            # enum words yaw:/dist: (NOT references, so not resolved).
+            for p in e.pos: self.infer(p)
+            for k, v in e.named.items():
+                if k not in ("yaw", "dist"):
+                    self.infer(v)
+            if e.clause_expr.get("of") is not None:      # of [kit] (a list)
+                self.infer(e.clause_expr["of"])
+            self._check_mount(e)
+            self._block_elem(e)                          # of { e }
+            return group_of(T(SOLID, FIELD, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             self._infer_named(e)

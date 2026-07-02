@@ -80,7 +80,7 @@ SCALAR_FNS = set(MATH1) | set(MATH2) | set(MATHV)
 # `chain` is the odd one out — a sequential accumulating fold, not a frame-set
 # stamp — but it shares the per-copy closure body, so it rides the same instance
 # detection (E-INSTANCE / I-INERT) and rig-harvest path.
-STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain"}
+STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain", "scatter"}
 
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
 RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate"}

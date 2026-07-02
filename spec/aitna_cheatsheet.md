@@ -225,6 +225,12 @@ grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
 place     place fs of { pod }  ·  place fs with { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
+scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
+            A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
+            jittered-grid distribution (even, sparse — density culls slots), flush to the face normal, yaw
+            snapped (`yaw:quarter`, or `yaw:free`), `scale:(lo,hi)` size band. Deterministic per `seed` (a
+            discrete optimization knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
+            the operator for "greebling" — greeble the verb is an INTENT; `scatter` is the geometry op.
 map       THREE modes: `map count:n with { i: index -> … }` = n copies parameterized by the INDEX (placement
             computed from i); `place fs with { f: Frame -> … }` = one per layout FRAME; `map coll with { x -> f(x) }`
             = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) with { f: Surface -> f |>
