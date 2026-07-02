@@ -340,6 +340,15 @@ sized = shape {
 }
 """
 
+POS["hash_rand"] = """
+seeded = shape {
+  -- deterministic pseudo-random: hash(i)/hash(i,k) in [0,1), rand(lo,hi,i)
+  part scatter = map count:6 with { i: index ->
+    cube (rand 0.1 0.25 (hash i 2))
+      |> move (rand -0.5 0.5 (hash i 0), rand -0.5 0.5 (hash i 1), 0) }
+}
+"""
+
 POS["weld_variadic"] = """
 welds = shape {
   -- weld folds a Group/list OR loose operands (uniform solids)

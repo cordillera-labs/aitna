@@ -3122,6 +3122,10 @@ class Checker:
                 hint = (" — a space makes `(a,b)` ONE vector arg; write it glued: "
                         f"`{h}(a,b)`") if n == 1 else ""
                 self.err("E-ARG", f"`{h}` takes 2+ scalar args, got {n}{hint}", e)
+            elif h in getattr(vocab, "MATHV", {}):
+                lo, hi = vocab.MATHV[h][1], vocab.MATHV[h][2]
+                if not (lo <= n <= hi):
+                    self.err("E-ARG", f"`{h}` takes {lo}–{hi} scalar args, got {n}", e)
             for pt in argts:
                 if pt.sort not in (SCALAR, "Any", EMPTY, *NUMERIC):
                     self.err("E-SORT", f"`{h}` takes scalar args, got {pt.sort}", e)

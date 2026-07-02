@@ -965,3 +965,10 @@ ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2 dy d
 recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`
 converts). For a radial array of N copies, prefer `place (ring count:n radius:0) of { e }`
 (each copy auto-rotated `k·tau/n`) over emitting per-copy trig.
+
+DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —
+x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
+so it's reproducible — no stateful RNG. Pair with `map count:n with { i: index -> … }` for
+per-copy variation: `cube (rand 0.1 0.25 (hash i 2)) |> move (rand -0.5 0.5 (hash i 0), …)`.
+The `seed` you feed is a DISCRETE optimization knob (the forge can search arrangements),
+NOT an animatable channel.

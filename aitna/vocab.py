@@ -48,7 +48,31 @@ MATH1 = {
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
 }
 MATH2 = {"atan2": math.atan2, "min": min, "max": max}
-SCALAR_FNS = set(MATH1) | set(MATH2)
+
+
+def _hash01(*args):
+    """A DETERMINISTIC pseudo-random float in [0,1) from its args (FNV-1a mix + an
+    avalanche finalizer). Pure — same args → same value — so it fits Aitna's functional
+    model and the forge's reproducibility need (no stateful RNG). Args quantized to
+    milli-units so integer indices/seeds AND fractional inputs both decorrelate."""
+    h = 2166136261
+    for a in args:
+        x = int(round(float(a) * 1000.0)) & 0xFFFFFFFF
+        h = ((h ^ x) * 16777619) & 0xFFFFFFFF
+    h ^= h >> 15; h = (h * 0x2c1b3c6d) & 0xFFFFFFFF
+    h ^= h >> 13; h = (h * 0x297a2d39) & 0xFFFFFFFF
+    h ^= h >> 16
+    return (h & 0xFFFFFFFF) / 4294967296.0
+
+
+def _rand(lo, hi, *seed):
+    return lo + (hi - lo) * _hash01(*seed)
+
+
+# variadic scalar fns: name -> (callable, min_arity, max_arity). `hash(i)` / `hash(i,k)`
+# (k = a decorrelated stream — x vs y vs size); `rand(lo,hi,i)` / `rand(lo,hi,i,k)`.
+MATHV = {"hash": (_hash01, 1, 2), "rand": (_rand, 3, 4)}
+SCALAR_FNS = set(MATH1) | set(MATH2) | set(MATHV)
 
 # stamping combinators: lay down a FrameSet and stamp a body per frame.  The
 # evaluator dispatches each to a `_call_<head>` method; the checker keys instance

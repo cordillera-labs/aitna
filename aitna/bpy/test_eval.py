@@ -2560,6 +2560,20 @@ def test_material_name():
        f"got {getattr(plain, 'name', None)!r}")
 
 
+def test_hash_rand():
+    # deterministic pseudo-random scalar fns — pure (same args → same value), uniform
+    # [0,1), decorrelated streams. The foundation for seeded scatter/variation; `seed`
+    # is a discrete optimization knob, not an animatable channel.
+    from ..vocab import _hash01, _rand
+    ok("hash is deterministic", _hash01(3) == _hash01(3))
+    ok("hash streams decorrelate", _hash01(3, 1) != _hash01(3, 2))
+    vals = [_hash01(i) for i in range(3000)]
+    ok("hash range [0,1)", min(vals) >= 0.0 and max(vals) < 1.0)
+    ok("hash ~uniform", abs(sum(vals) / len(vals) - 0.5) < 0.02, f"mean {sum(vals)/len(vals):.3f}")
+    r = _rand(2.0, 5.0, 7)
+    ok("rand in [lo,hi)", 2.0 <= r < 5.0 and _rand(2.0, 5.0, 7) == r)
+
+
 def test_fuzz_audits():
     # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
     # accepts must appear in a VALID generated program (no generator↔checker drift — how
@@ -2580,6 +2594,7 @@ def test_fuzz_audits():
 def main():
     test_parser()
     test_material_name()
+    test_hash_rand()
     test_fuzz_audits()
     test_eval()
     test_easing()

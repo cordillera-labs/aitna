@@ -376,6 +376,8 @@ class Env:
             return MATH1[h](self.eval(n.pos[0]))
         if h in MATH2:
             return MATH2[h](self.eval(n.pos[0]), self.eval(n.pos[1]))
+        if h in _vocab.MATHV:                        # hash / rand (deterministic, variadic)
+            return _vocab.MATHV[h][0](*[float(self.eval(p)) for p in n.pos])
         if h == "sqrt":
             return math.sqrt(self.eval(n.pos[0]))
         # Ease constructors + curve algebra (§9) — value sort Ease
