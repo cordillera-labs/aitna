@@ -349,6 +349,10 @@ revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably 
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
 S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
 ```
+A sub-patch (`S @ (…)`) or side (`.front/.back`) inherits its parent's METRIC character:
+a sub-range of a cone/sphere/tube is still spread-only, so a metric `gap`/`offset` on it
+E-CAPs (at check) exactly as on the whole face — the sub-range escapes a HOLE, not the
+curvature. (`linear`'s pitch `offset:` is metric like `gap:`; on a curved face use `spread`.)
 Not mountable (`E-CAP`/`E-SORT`, with a hint): a holed/annular face (`annulus`,
 `quad ∖ disc` — use a standalone `radial count:N radius:r of {…}` with no `on`, or a
 hole-free **sub-range**), a closed

@@ -165,6 +165,55 @@ def _detail(r):
     return f"(cube 1) |> {op}"
 
 
+def _metric_surface(r):
+    """A metric-rectangular charted surface (§3.8): a flat prim, a solid's cardinal face,
+    or a cylinder wall. `gap`/`offset` (metric pitch) AND `spread` (normalized) both mount."""
+    return r.choice([
+        lambda: f"quad {_f(r, 1.0, 1.6)} {_f(r, 1.0, 1.6)}",
+        lambda: f"disc {_f(r, 0.5, 0.9)}",
+        lambda: f"ngon {r.randint(4, 8)} {_f(r, 0.5, 0.9)}",
+        lambda: f"planar on (cube {_f(r, 1.0, 1.5)}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
+        lambda: f"cylindrical on (cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)})",
+    ])()
+
+
+def _curved_surface(r):
+    """A doubly/variably-curved charted surface: sphere/cone/tubular faces. `spread`-ONLY
+    (a metric `gap`/`offset` E-CAPs — circumference/curvature varies), but `@`-seating a
+    single frame works — those are the cases that must pair with `spread`, never a pitch."""
+    return r.choice([
+        lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
+        lambda: f"conical on (cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)})",
+        lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
+    ])()
+
+
+def _surf_mount(r):
+    """Surface `@` mounting (§3.8 keystone) — the operator the flat fuzzer never emitted.
+    `surf @ (u,v)` samples the chart to a Frame that seats one part; `surf @ (a..b,c..d)`
+    restricts+rescales it to a hole-free sub-patch that a small layout rides. Both drive
+    `chart.py` the same way an `on S` host does, but through `@`. Pitch↔surface is kept
+    SOUND (metric `gap`/`offset` only on metric-rectangular surfaces; `spread` on any) so
+    every emit is checker-valid — the metric-on-curved divergence is guarded by the
+    soundness audit (`_bad_metric_mount`) instead, not left to leak realize drops."""
+    curved = r.random() < 0.45
+    surf = _curved_surface(r) if curved else _metric_surface(r)
+    if r.random() < 0.55:                             # seat a single part at a chart point
+        u, v = _f(r, 0.25, 0.75), _f(r, 0.25, 0.75)
+        elem = r.choice([f"sphere {_f(r, 0.04, 0.09)}", f"cyl {_f(r, 0.04, 0.08)} {_f(r, 0.1, 0.2)}",
+                         f"box {_box_args(r)}"])
+        return f"({elem}) |> move (({surf}) @ ({u}, {v}))"
+    # region-mount a small centred bank on a rescaled sub-patch. Curved surfaces take
+    # `spread` (normalized) only; metric ones may also take a metric pitch (gap/offset).
+    a, b = _f(r, 0.1, 0.3), _f(r, 0.7, 0.9)
+    if curved:
+        stamp = "grid rows:2 cols:2 spread:(0.3,0.3)"
+    else:
+        stamp = r.choice(["grid rows:2 cols:2 spread:(0.3,0.3)", "grid rows:2 cols:2 gap:(0.12,0.12)",
+                          "linear count:3 offset:(0.12,0,0)"])
+    return f"{stamp} on (({surf}) @ ({a}..{b}, {a}..{b})) of {{ sphere {_f(r, 0.04, 0.07)} }}"
+
+
 # Solid→Solid pipe unaries (sort-preserving): the SHELL-family ops the old fuzzer
 # never emitted. `bevel`/`round`/`offset`/`shell` all take one number on a solid.
 def _solid_unary(r, inner):
@@ -291,8 +340,10 @@ def _part_expr(r):
         return _scatter(r)                        # structured random arrangement
     if k < 0.95:
         return _fracture(r)                       # destructive split into shards
-    if k < 0.98:
+    if k < 0.96:
         return _edges_expr(r)                     # edges as sweep rail / bevel selector
+    if k < 0.98:
+        return _surf_mount(r)                     # `surf @ (u,v)` seat / sub-patch mount
     return _map_element(r)                        # map over faces/group (functional)
 
 
@@ -428,6 +479,26 @@ def _bad_prim_sort(r):
     return f"  part p = {snippet}", why
 
 
+def _bad_metric_mount(r):
+    """A metric pitch (`gap`/`offset`) on a SPREAD-ONLY (doubly/variably-curved) surface —
+    or its `@`-sub-patch, which inherits the curvature. The chart has no metric-rectangular
+    development, so this E-CAPs; it must be caught at CHECK time, not left to a build drop
+    (the class the surf-mount fuzz FOUND). Half the time wrap the host in a sub-patch to
+    exercise the `@`-unwrap path in `_mount_curved_head`."""
+    surf = r.choice([
+        "spherical on (sphere 0.7)",
+        "conical on (cone 0.5 0.2 1.0)",
+        "tubular on (sweep (disc 0.1) along (circle 0.6))",
+    ])
+    host = f"({surf}) @ (0.2..0.8, 0.2..0.8)" if r.random() < 0.5 else surf
+    pitch, why = r.choice([
+        ("grid rows:2 cols:2 gap:(0.1,0.1)", "grid metric `gap`"),
+        ("linear count:3 offset:(0.12,0,0)", "linear metric `offset`"),
+    ])
+    body = f"  part p = {pitch} on ({host}) of {{ sphere 0.04 }}"
+    return body, f"{why} on a spread-only {surf.split()[0]} surface (curvature varies)"
+
+
 def _bad_attach_target(r):
     """`attach X to:<Solid>` — a solid is not an anchor (the evaluator needs a
     Frame/Surface/Path). Type-checked silently until the structured fuzzer caught it;
@@ -443,6 +514,7 @@ def _bad_attach_target(r):
 _INVALID_GENS = (
     ("prim-arg-sort", _bad_prim_sort),
     ("attach-target-sort", _bad_attach_target),
+    ("metric-mount-on-curved", _bad_metric_mount),
 )
 
 
@@ -486,6 +558,10 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # geometry / layout / detail ops promoted after they were confirmed to build
     "fill", "faces", "skin", "place", "connect", "map", "panel", "inset", "scatter",
     "fracture", "edges", "∂",
+    # `@ (` is the surface-mounting keystone: `surf @ (u,v)` seat / `@ (a..b,c..d)`
+    # sub-patch. The paren discriminates it from the `@ center`/`@ axis` derived anchors
+    # (no paren) so this token fires ONLY when `_surf_mount` actually emits a mount.
+    "@ (",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
@@ -494,7 +570,10 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
 #   selective bevel selector), the last of the fill/faces/skin/panel-inset set. (`greeble`
 #   was RETIRED — an authorship intent, not a geometry op; `scatter` is the real operator
 #   for structured random arrangements.)
-# Still NOT generated (no realizer hole known, just unscaffolded): `surf @` keystone.
+# `surf @` LANDED — `_surf_mount` emits both the single-frame seat (`surf @ (u,v)` |>
+#   move) and the sub-patch region-mount (`surf @ (a..b,c..d)` under an `on … of` layout),
+#   across flat / cardinal-face / cylinder-wall / curved (sphere/cone/tubular) charts. It
+#   BUILDS on all of them (no chart↔`@` divergence found), so it's an emit-and-guard op.
 # `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
 # SOUNDNESS audit covers arg-typing regardless of coverage.
 

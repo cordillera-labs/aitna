@@ -379,10 +379,39 @@ class Checker:
             self.err("E-CAP", f"a {hd} is holed / non-convex — its chart centre is in "
                      "the void; use a standalone `radial count:N radius:r of {…}` (no "
                      "`on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)", e)
-        _sel = vocab.surface_selector(hd)
-        if _sel is not None and not _sel["metric"] and "gap" in e.named:
-            self.err("E-CAP", f"metric `gap` needs a metric-rectangular surface — a "
-                     f"{hd} face is normalized-only; use `spread` (§3.8)", e)
+        # Curvature/metric check: a metric pitch (`gap` for grid, `offset` for linear)
+        # needs a metric-rectangular chart. Resolve the selector head THROUGH sub-patch
+        # (`S @ (a..b,c..d)`) and side (`.front/.back`) wrappers — both INHERIT the
+        # parent's curvature (unlike the holed-flat check above, whose fix IS a sub-range,
+        # so that one deliberately does not see through `@`). Else the divergence only
+        # trips at build (chart.py E-CAPs `conical/spherical/tubular`).
+        cd = self._mount_curved_head(host)
+        _sel = vocab.surface_selector(cd)
+        metric_kw = "gap" if "gap" in e.named else ("offset" if "offset" in e.named else None)
+        if _sel is not None and not _sel["metric"] and metric_kw is not None:
+            self.err("E-CAP", f"metric `{metric_kw}` needs a metric-rectangular surface — a "
+                     f"{cd} face is normalized-only (circumference/curvature varies); use "
+                     f"`spread` (a sub-patch `S @ (…)` inherits this) (§3.8)", e)
+
+    def _mount_curved_head(self, host) -> Optional[str]:
+        """The surface-selector head of a mount host, seen through `@`-sub-patch and
+        `.front/.back` wrappers and one let-hop — for the curvature/metric check (which a
+        sub-patch/side inherits from its parent surface). None if not a selector head."""
+        for _ in range(8):
+            if isinstance(host, A.At):
+                host = host.base
+            elif isinstance(host, A.FieldAcc) and host.name in ("front", "back"):
+                host = host.base
+            elif isinstance(host, A.Name) and self._sd is not None:
+                rhs = refgraph.defmap(self._sd).get(host.id)
+                if rhs is None:
+                    return None
+                host = rhs
+            elif isinstance(host, A.Call):
+                return host.head
+            else:
+                return None
+        return None
 
     # -- scope --
     def push(self): self.scopes.append({})

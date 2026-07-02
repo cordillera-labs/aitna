@@ -1574,6 +1574,48 @@ def test_periodic_mount_wraps():
         FAIL.append(f"periodic mount wraps: raised {type(exc).__name__}: {exc}")
 
 
+def test_surf_at_mount():
+    # `surf @ (u,v)` seats a part at a CHART point (not the origin); `surf @ (a..b,c..d)`
+    # restricts+rescales the surface to a sub-patch a layout rides. And the divergence the
+    # surf-mount fuzz FOUND: a metric pitch (`gap`/`offset`) on a curved surface — or its
+    # `@`-sub-patch, which inherits the curvature — must E-CAP at CHECK, not drop at build.
+    import math as _m
+    from aitna.parser import parse as _parse
+    src = """t = shape {
+      part base = quad 1.4 1.4
+      part seat = sphere 0.06 |> move ((quad 1.4 1.4) @ (0.3, 0.7))
+      part bank = grid rows:2 cols:2 spread:(0.3,0.3)
+                  on ((quad 1.4 1.4) @ (0.2..0.8, 0.2..0.8)) of { sphere 0.05 }
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        seat = next((o for o in objs if o.name == "seat"), None)
+        bank = next((o for o in objs if o.name == "bank"), None)
+        if seat is None or bank is None:
+            FAIL.append("surf @ mount: missing seat/bank part"); return
+        # quad 1.4 chart: (u,v) → world ((u-.5)·1.4, (v-.5)·1.4). (0.3,0.7) → (-0.28,+0.28)
+        sv = [seat.matrix_world @ v.co for v in seat.data.vertices]
+        cx = sum(p.x for p in sv) / len(sv); cy = sum(p.y for p in sv) / len(sv)
+        if _m.hypot(cx + 0.28, cy - 0.28) > 0.05:
+            FAIL.append(f"surf @ mount: seat centroid ({cx:.2f},{cy:.2f}) not at chart "
+                        f"point (-0.28,0.28) — `@` didn't sample the chart"); return
+        bv = [bank.matrix_world @ v.co for v in bank.data.vertices]
+        if not bv or max(abs(p.x) for p in bv) > 0.7 or max(abs(p.y) for p in bv) > 0.7:
+            FAIL.append("surf @ mount: sub-patch bank empty or spilled off the face"); return
+        from aitna.checker import check_text
+        bad = ("t2 = shape { part p = grid rows:2 cols:2 gap:(0.1,0.1) on "
+               "((conical on (cone 0.5 0.2 1.0)) @ (0.2..0.8,0.2..0.8)) of { sphere 0.04 } }")
+        codes = [d.code for d in check_text(bad, "t2").diagnostics if d.severity == "error"]
+        if "E-CAP" not in codes:
+            FAIL.append(f"surf @ mount: metric `gap` on a curved sub-patch not caught at "
+                        f"check (got {codes}) — checker↔realize divergence"); return
+        PASS.append("surf @ mount: seat lands at the chart point, a sub-patch bank stays on "
+                    "the face, and a metric pitch on a curved sub-patch E-CAPs at check")
+    except Exception as exc:
+        FAIL.append(f"surf @ mount: raised {type(exc).__name__}: {exc}")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -2192,6 +2234,7 @@ def main():
     test_material_cycle_anim()
     test_cycle_survives_transform()
     test_periodic_mount_wraps()
+    test_surf_at_mount()
     test_coupled_composition()
     test_subshape_value_build()
     test_geo_review_keeps_subshape_scope()
