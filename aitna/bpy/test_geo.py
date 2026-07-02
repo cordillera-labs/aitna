@@ -1685,6 +1685,56 @@ def test_edges():
         FAIL.append(f"edges: raised {type(exc).__name__}: {exc}")
 
 
+def test_curved_boundary():
+    # `∂ (planar on <curved solid> normal:n)` on a CURVED solid. `normal:` selects a
+    # CONE of tessellation facets (those within ~15° of n), so a curved wall resolves to
+    # a strip of facets; the region-boundary rule (edges on exactly one selected facet)
+    # then merges that strip into ONE clean rim and drops the interior tessellation seams
+    # — the same fix that excludes boolean seams. Asserts real geometry, not facet counts.
+    from aitna.parser import parse as _parse
+    from aitna.bpy import realize as _RZ
+    from aitna.bpy import evaluator as _E
+    import math
+
+    def loops(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "s"
+        prts, _, _ = _E.eval_assembly(Rnd.main_shape(_parse(src), "s"), {})
+        return _RZ._edges_paths(prts[0][1])
+
+    def closed(p):
+        return _RZ._seg_key(p[0]) == _RZ._seg_key(p[-1])
+
+    try:
+        # (1) cyl top rim: one closed circle in the top plane (z≈0.5, radius≈0.5)
+        top = loops("s = shape { part e = ∂ (planar on (cyl 0.5 1.0) normal:(0,0,1)) }")
+        tp = [pt for p in top for pt in p]
+        top_ok = (len(top) == 1 and closed(top[0])
+                  and all(abs(pt[2] - 0.5) < 1e-3 for pt in tp)
+                  and all(abs(math.hypot(pt[0], pt[1]) - 0.5) < 1e-2 for pt in tp))
+        # (2) cyl side (∂ +X) on the CURVED wall: the facet cone merges into ONE loop
+        # (no leaked vertical tessellation seams), spanning the full height, on the wall.
+        side = loops("s = shape { part e = ∂ (planar on (cyl 0.5 1.0) normal:(1,0,0)) }")
+        sp = [pt for p in side for pt in p]
+        side_ok = (len(side) == 1 and closed(side[0])
+                   and min(q[2] for q in sp) < -0.4 and max(q[2] for q in sp) > 0.4
+                   and all(math.hypot(q[0], q[1]) > 0.48 and q[0] > 0 for q in sp))
+        # (3) sphere cap (∂ +Z): one closed latitude circle above the equator
+        sph = loops("s = shape { part e = ∂ (planar on (sphere 0.6) normal:(0,0,1)) }")
+        hp = [pt for p in sph for pt in p]
+        z0 = hp[0][2]
+        sph_ok = (len(sph) == 1 and closed(sph[0]) and z0 > 0.5
+                  and all(abs(pt[2] - z0) < 1e-3 for pt in hp))
+
+        if top_ok and side_ok and sph_ok:
+            PASS.append("curved ∂: cyl-top circle + cyl-side facet-cone merged to one "
+                        "full-height loop + sphere-cap latitude (tessellation seams dropped)")
+        else:
+            FAIL.append(f"curved ∂: top={top_ok}({len(top)}) side={side_ok}({len(side)}) "
+                        f"sphere={sph_ok}({len(sph)})")
+    except Exception as exc:
+        FAIL.append(f"curved ∂: raised {type(exc).__name__}: {exc}")
+
+
 def test_edge_wireframe_anim():
     # The marquee composition: edges → sweep → emissive tube wireframe, animated two
     # ways. (1) PULSING: emission_strength as a param keyframes uniformly (composes with
@@ -2083,6 +2133,7 @@ def main():
     test_scatter()
     test_map_element()
     test_edges()
+    test_curved_boundary()
     test_selective_bevel()
     test_edge_wireframe_anim()
     test_bridge()

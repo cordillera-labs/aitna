@@ -234,6 +234,15 @@ Multiplicity — an edge value is many edges, so:
 A swept edge-tube carries an **arc-length U** (0..1 along the rail), continuous across an
 assembled loop — the coordinate a travelling emissive trace scrolls along (§ animation).
 
+`∂` on a **curved** face selects a *cone* of facets (those within ~15° of `normal:`), then
+assembly merges them into ONE rim and drops the tessellation seams — so `∂ (planar on cyl
+normal:(1,0,0))` is a full-height loop on the +X strip of the wall, not a single facet nor a
+seam-riddled patch. Prefer the shape selectors (`cylindrical`/`spherical`/`faces from …`)
+when you mean a whole curved face; `planar … normal:` on a curved wall gives a facet-cone
+rim whose width tracks the ~15° cone, so it's a *region* rim, not an exact geometric edge.
+On a **closed rail** (a rim loop, `circle`, `rect`) the sweep mitres the seam corner like
+every other corner and emits an endless tube (no end caps) — a clean 2-manifold torus.
+
 ### Combinators
 
 ```
