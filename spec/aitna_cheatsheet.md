@@ -237,6 +237,9 @@ scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]  
             args may appear in ANY order (like every combinator). `of { e }` = one element; `of [a,b,…]` = a kit
             (per-slot hashed pick). A single element and a kit are both fine; the element may be a `let`, an
             inline prim, or a `fn` call. Multiple passes (different `seed`) mix detail families believably.
+            SEATING: an element's local ORIGIN lands on the face point — model it so its base is at z=0 to sit ON
+            the surface, or centred to half-embed (e.g. cobbles). COUNT: `count` is a TARGET, not a guarantee —
+            jittered/voronoi honour density×count; `poisson` may place FEWER if the min-spacing can't fit them all.
 map       THREE modes: `map count:n with { i: index -> … }` = n copies parameterized by the INDEX (placement
             computed from i); `place fs with { f: Frame -> … }` = one per layout FRAME; `map coll with { x -> f(x) }`
             = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) with { f: Surface -> f |>
