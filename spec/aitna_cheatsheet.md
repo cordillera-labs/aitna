@@ -226,8 +226,12 @@ sweep (disc 0.02) along (∂ top)                          a tube around the top
 map (edges frame) with { e -> … }                        one result per assembled edge-path
 ```
 Multiplicity — an edge value is many edges, so:
-- **Assembly (M1):** connected edges join into maximal polylines/loops. `∂ face` → ONE
-  closed loop; `edges cube direction:(0,0,1)` → 4 DISJOINT paths (they don't touch).
+- **Assembly (M1):** connected edges join into maximal polylines/loops. `∂ face` → the
+  face's boundary: a simple face → one closed loop; a face with a HOLE punched through it
+  (a boolean cut) → the outer rim AND each hole loop (∂ tracks the true region boundary,
+  so `sweep … along (∂ top)` beads the outer edge and every hole edge and never crosses
+  the flat face — reach for `∂`, don't hand-place a `rect` per rim). `edges cube
+  direction:(0,0,1)` → 4 DISJOINT paths (they don't touch).
 - **Group→map (M2):** a multi-path value used where one Path is expected MAPS — `sweep …
   along (edges …)` sweeps each path → a Group of tubes (the ordinary group-map rule).
 - **Bevel union (M3):** a group selector bevels ALL its edges in one pass.

@@ -1,0 +1,55 @@
+-- Halo Ring: a seamless torus with a single warm-gold charge travelling continuously around it.
+-- The torus is built by sweeping a filled disc along a closed circular rail — the closed
+-- rail produces a watertight manifold with no seam, joint, or kink. The travelling charge
+-- uses a `flow` material channel whose U coordinate maps to the torus rail arc-length;
+-- because the rail is a closed circle, U wraps periodically, so the charge glides past
+-- the join with no stutter or gap.
+
+halo_ring = shape {
+  -- Proportions: a wide halo, slender tube cross-section.
+  param ring_radius: distance in 0.6..1.8 = 1.2
+  param tube_radius: distance in 0.04..0.2 = 0.09
+
+  -- Animation: one charge position scrolls around [0..1) on the rail.
+  param charge_phase: ratio in 0..1 = 0
+
+  -- The torus body: disc (filled Surface) swept along a closed circle (Path) → Solid.
+  -- `circle` is a closed Path, so the sweep emits a seamless solid torus with no end caps.
+  let rail: Path    = circle ring_radius
+  let profile: Surface = disc tube_radius
+  part torus_body  = sweep profile along rail
+
+  -- Base material: warm dark-gold ambient glow, so the ring reads as lit even without the charge.
+  let gold_ambient: Material = material
+    base_color:(0.9, 0.65, 0.1)
+    metallic:0.7
+    roughness:0.25
+    emission:(1.0, 0.6, 0.05)
+    emission_strength:1.2
+
+  -- Charge material: the same gold shifted toward white-gold at peak.
+  -- `flow` scrolls a bright band along the U arc-length of the swept tube wall.
+  -- `flow_width` keeps the charge tight and localised (about 12% of circumference).
+  -- `emission_strength` is the band PEAK; the rest of the tube keeps its ambient glow
+  -- from the base coat (finish precedence: tubular selector overrides the whole-part coat).
+  let charge_mat: Material = material
+    base_color:(1.0, 0.85, 0.4)
+    metallic:0.8
+    roughness:0.15
+    emission:(1.0, 0.82, 0.35)
+    emission_strength:(14.0)
+    flow:charge_phase
+    flow_width:0.10
+
+  -- Paint the torus wall.
+  -- Whole-part base coat first (lower specificity — ambient glow on the whole ring).
+  finish torus_body with:gold_ambient
+
+  -- Charge band on the tubular wall (higher specificity — wins on the wall, leaves end topology alone).
+  -- `tubular on` selects the wall of a solid swept tube, with U = rail arc-length (periodic).
+  finish (tubular on torus_body) with:charge_mat
+
+  -- Drive the charge around the ring continuously.
+  -- `loop` wraps 0→1→0→… ; the closed rail's periodic U ensures no stutter at the seam.
+  animate charge_phase loop period:2.4 ease:linear
+}
