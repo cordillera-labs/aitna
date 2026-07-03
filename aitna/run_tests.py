@@ -1443,6 +1443,43 @@ scanner = shape {
   part head = box (-0.1,-0.1,0) (0.1,0.1,0.2) |> rotx tilt |> rotz spin
 }
 """)
+LINT["where constraint false at rest defaults (W-WHERE-REST)"] = ("W-WHERE-REST", """
+squat_tank = shape {
+  param body_w: distance in 0.1..1 = 0.8
+  param body_h: distance in 0.1..1 = 0.2
+  where body_h > body_w
+  part body = cube (body_w, body_w, body_h)
+}
+""")
+LINT["mirror of a jointed sub-shape folds the rig (W-MIRROR-RIG)"] = ("W-MIRROR-RIG", """
+flapper = shape {
+  param wave: angle in 0..tau = 0
+  part stalk = cyl radius:0.03 height:0.3 |> move (0.2, 0, 0.15)
+  anchor stalk_root = axis (segment (0.16, 0, 0.02) (0.24, 0, 0.02))
+  joint flap = hinge of stalk to:stalk_root -> bend = sin(wave) * 0.4
+}
+
+winged = shape {
+  param wave: angle in 0..tau = 0
+  part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
+  part wings = mirror axis:x of { flapper(wave: wave) }
+  animate wave loop period: 1.6
+}
+""")
+LINT["incommensurate periods blow up the shared loop (W-ANIM-LCM)"] = ("W-ANIM-LCM", """
+crawler_bot = shape {
+  param drive: angle in 0..tau = 0
+  param scan: angle in 0..tau = 0
+  part rotor = ngon 6 0.5 |> extrude 0.1
+  part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
+  anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
+  anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
+  joint whirl = hinge of rotor to:rotor_axis -> a = drive
+  joint pan = hinge of head to:head_axis -> yaw = sin(scan) * 0.5
+  animate drive loop period: 1.1
+  animate scan loop period: 3.4
+}
+""")
 LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
 panel = shape {
   part windows = ring count:6 radius:1.0
@@ -1875,6 +1912,37 @@ g = shape {
 NO_LINT = {}
 # a profile REORIENTED into the XZ plane (rotx) then revolved is a legit solid of
 # revolution (an offset disc → torus) — must NOT warn W-REVOLVE-FLAT.
+# divisor-chain periods share a short loop (lcm = the longest) — no warning; and
+# a mild precession pair (lcm <= 4x the longest) is a legitimate idle — no warning.
+NO_LINT["where satisfied at rest is not flagged (W-WHERE-REST)"] = ("W-WHERE-REST", """
+tall_tank = shape {
+  param body_w: distance in 0.1..1 = 0.3
+  param body_h: distance in 0.1..1 = 0.7
+  where body_h > body_w
+  where body_h < 2 * body_w + 0.2
+  part body = cube (body_w, body_w, body_h)
+}
+""")
+NO_LINT["mirror of plain geometry is not flagged W-MIRROR-RIG"] = ("W-MIRROR-RIG", """
+craft = shape {
+  part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
+  part wings = mirror axis:x of { cube (0.3, 0.1, 0.02) |> move (0.3, 0, 0.08) }
+}
+""")
+NO_LINT["commensurate periods are not flagged W-ANIM-LCM"] = ("W-ANIM-LCM", """
+rover_like = shape {
+  param drive: angle in 0..tau = 0
+  param scan: angle in 0..tau = 0
+  part rotor = ngon 6 0.5 |> extrude 0.1
+  part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
+  anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
+  anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
+  joint whirl = hinge of rotor to:rotor_axis -> a = drive
+  joint pan = hinge of head to:head_axis -> yaw = sin(scan) * 0.5
+  animate drive loop period: 1.2
+  animate scan loop period: 4.8
+}
+""")
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 torus = shape {
   part t = disc 0.2 |> rotx (1.5708) |> move (1,0,0) |> revolve tau

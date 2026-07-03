@@ -105,6 +105,15 @@ argument is an error.
 Rule of thumb: `move` = position; `align` = position + orientation, standalone; `attach` =
 position + orientation + parenting. There is no `move |> rotate` composition to reach for.
 
+⚠ **Rotating a rigged instance rotates its JOINT AXES too** (anchors ride the transform —
+that's what keeps a posed limb's hinge on the limb). The trap: placing mirrored/radial copies
+with DIFFERENT flip rotations (`rotx pi` for north, `roty pi` for east) gives each copy a
+differently-oriented hinge plane — the copies visibly swing in different planes. The idiom:
+apply ONE canonical tilt/flip, then place copies with `rotz` (which spins the whole assembly —
+axes and geometry together — about the up axis):
+`tendril(…) |> rotx (pi - tilt) |> rotz (-pi/2) |> move (x, 0, z)` — every copy keeps the same
+local swing plane, rotated to its compass position.
+
 ### Capabilities — what gates each (the op that needs/adds/drops it)
 
 (How each op transforms the whole row — the preserve/drop/add table — is §3.3.)
@@ -580,7 +589,9 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) with { e -> sweep p along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
-                              a < b / relation must hold → `where a < b`  (pure check, compile-time)
+                              a < b / relation must hold → `where a < b`  (pure check, compile-time;
+                              the checker also FOLDS each predicate at the param DEFAULTS —
+                              a constraint false at rest is W-WHERE-REST, an authoring bug)
                               mate / alignment → `attach`/anchors (§10), not a constraint
                               (no solver: `where` is checked not solved; narrowing is a search-layer job)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
@@ -645,6 +656,13 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
     combinator frames (ring `at:`/`radius:`, linear `offset:`) for placement; `|>` is for an extra
     per-copy offset. (A FOLD like `weld` drops the rig — then it's plain geometry, not a rig.)
+  · ⚠ **`mirror` FOLDS the rig too** (W-MIRROR-RIG): it duplicates one evaluated value with no
+    closure, so a mirrored jointed sub-shape stops animating natively (GLB export skips the
+    channel entirely) and the two sides can't take different phases. For symmetric limb PAIRS
+    use one instance per side with a reflection param instead:
+    `param side: scale in <-1, 1> = 1` feeding the mirrored offsets
+    (`move (0.045 * side, …)`), then `part left = leg(side: -1, phase: …) |> move (-x, 0, 0)`.
+    `mirror` is for plain geometry (wings, hull halves).
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
@@ -927,6 +945,13 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   -- 0.5 cycles/sec, 
   periods run at their real relative rates and PRECESS against each other (a slow
   azimuth + a faster nod that lands at a different spot each turn) while still
   seaming — pick non-integer-ratio periods for a non-repeating idle.
+  ⚠ **The lcm is the trap**: near-miss periods explode it — 1.1/3.4/5.1 s only
+  seam every 112.2 s, so a fixed-frame GIF or a baked GLB export clip gives each
+  cycle a handful of frames (wheels alias, gaits strobe). For a SHORT seamless
+  loop (any game-engine export) make every period a clean divisor of the longest
+  (a divisor chain: L, L/2, L/4 → loop = L; e.g. 1.2/2.4/4.8). W-ANIM-LCM fires
+  when the loop exceeds 4× the longest period; suppress it only when the
+  precession is deliberate.
 - **`ease:` an Ease curve** shapes the normalized progress (default `linear`).
   Timebase and shape are orthogonal: `period` sets *how fast*, `ease` *how it
   accelerates*. An `Ease` is a value, so bind/import it like any other.

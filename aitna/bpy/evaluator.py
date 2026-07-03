@@ -202,6 +202,13 @@ class Env:
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
             return G.SideRef(base, n.name)
+        # scalar component of a plain point/vector value (`f.origin.z`) — the
+        # checker already types .x/.y/.z as Scalar; groundwork for measured
+        # `where` constraints (DEFERRED: posed-extent queries).
+        if (isinstance(base, tuple) and len(base) == 3
+                and all(isinstance(c, (int, float)) for c in base)
+                and n.name in ("x", "y", "z")):
+            return base[("x", "y", "z").index(n.name)]
         raise EvalError(f"cannot evaluate member access '.{n.name}'")
 
     def _ev_VecLit(self, n: A.VecLit):

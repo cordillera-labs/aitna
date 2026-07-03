@@ -635,6 +635,9 @@ class Checker:
         self.check_relation_resolution(sd)
         self.check_instances(sd)
         self.check_anim_composition(sd)
+        self.check_anim_timebase(sd)
+        self.check_mirror_rig(sd)
+        self.check_where_rest(sd)
         self.check_style(sd)
         self.pop()
 
@@ -1906,6 +1909,183 @@ class Checker:
                      f"compose). For multi-axis motion drive JOINTS (hinge/slide "
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
+
+    def check_where_rest(self, sd: A.ShapeDef):
+        """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
+        rest values.  `where` is the optimizer's design-space declaration
+        (checked, not solved — §11), but until now "checked" meant TYPE-checked
+        only: nothing anywhere evaluated the predicate, so a program whose own
+        param DEFAULTS violate its constraint built silently outside its
+        declared design space.  Fold each predicate at the rest environment
+        (param defaults + `let` values, best-effort over arithmetic /
+        comparisons / the scalar math fns); a predicate that folds to False is
+        almost certainly an authoring bug.  Non-foldable predicates (free
+        geometry values, future measured-extent queries) are skipped."""
+        env = {}
+        for st in sd.body:
+            if isinstance(st, A.ParamStmt):
+                v = self._const(st.default)
+                if v is not None:
+                    env[st.name] = v
+        lets = {st.name: st.expr for st in sd.body if isinstance(st, A.LetStmt)}
+
+        def fold(n, seen):
+            if isinstance(n, A.Num):
+                return n.val
+            if isinstance(n, A.Name):
+                if n.id in env:
+                    return env[n.id]
+                if n.id in CONSTS:
+                    return CONSTS[n.id]
+                b = vocab.BOOLS.get(n.id)
+                if b is not None:
+                    return b
+                if n.id in lets and n.id not in seen:
+                    return fold(lets[n.id], seen | {n.id})
+                return None
+            if isinstance(n, A.Unary) and n.op == "neg":
+                x = fold(n.operand, seen)
+                return None if x is None else -x
+            if isinstance(n, A.Bin):
+                a, b = fold(n.left, seen), fold(n.right, seen)
+                if a is None or b is None or isinstance(a, bool) != isinstance(b, bool):
+                    return None
+                try:
+                    return {
+                        "+": lambda: a + b, "-": lambda: a - b,
+                        "*": lambda: a * b, "/": lambda: a / b,
+                        "<": lambda: a < b, ">": lambda: a > b,
+                        "<=": lambda: a <= b, ">=": lambda: a >= b,
+                        "==": lambda: a == b, "!=": lambda: a != b,
+                    }[n.op]()
+                except (KeyError, ZeroDivisionError):
+                    return None
+            if isinstance(n, A.Call) and not n.named and not n.blocks:
+                fn1 = vocab.MATH1.get(n.head)
+                fn2 = vocab.MATH2.get(n.head)
+                args = [fold(a, seen) for a in n.pos]
+                if any(a is None for a in args):
+                    return None
+                try:
+                    if fn1 is not None and len(args) == 1:
+                        return fn1(args[0])
+                    if fn2 is not None and len(args) == 2:
+                        return fn2(args[0], args[1])
+                except (ValueError, ZeroDivisionError):
+                    return None
+            return None
+
+        for st in sd.body:
+            if not isinstance(st, A.WhereStmt):
+                continue
+            v = fold(st.expr, set())
+            if v is False:
+                self.err("W-WHERE-REST",
+                         f"this `where` constraint is FALSE at the declared rest "
+                         f"values (the param defaults) — the shape you build by "
+                         f"default sits OUTSIDE its own design space. Fix the "
+                         f"defaults or the constraint. (`where` is a declaration "
+                         f"the optimizer searches under; nothing enforces it at "
+                         f"build, so this is the only diagnostic you get.)", st)
+
+    def check_mirror_rig(self, sd: A.ShapeDef):
+        """W-MIRROR-RIG — `mirror` of a JOINTED sub-shape folds the rig.
+
+        mirror duplicates one evaluated value into a plain Group (evaluator
+        `_call_mirror`), so the copies' joints stop being native rig channels:
+        the renderer degrades the driver to a per-frame geometry rebuild and
+        the GLB exporter SKIPS it outright ("no rig channel found") — the
+        asset ships with its animation silently dead.  Found live: a mirrored
+        flapper exported as static geometry with zero clips.
+
+        mirror also can't phase the two sides apart (one evaluation, no
+        closure), which articulated pairs almost always want.  The working
+        idiom is one instance per side with a reflection param
+        (`param side: scale in <-1,1>` feeding the geometry, like the rover's
+        hub_side) — each side is its own rig copy AND can take its own phase."""
+        for st in sd.body:
+            if not isinstance(st, A.PartStmt):
+                continue
+            call = st.expr
+            while isinstance(call, A.Pipe):
+                call = call.left
+            if not (isinstance(call, A.Call) and call.head == "mirror"):
+                continue
+            body = call.blocks["of"].body if "of" in call.blocks else \
+                (call.pos[0] if call.pos else None)
+            if body is None:
+                continue
+            sname, sub, iface, _, _, _ = self._instanced_subshape(body)
+            if sub is None and iface is None:
+                continue
+            self.err("W-MIRROR-RIG",
+                     f"part '{st.name}': `mirror` of the jointed sub-shape "
+                     f"'{sname}' folds its rig into plain geometry — the joints "
+                     f"stop being native channels (the renderer falls back to a "
+                     f"per-frame rebuild and GLB export skips the animation "
+                     f"entirely). Instance one copy per side instead, with a "
+                     f"reflection param for the mirrored geometry "
+                     f"(`param side: scale in <-1,1>` feeding the offsets) — "
+                     f"each side then keeps its own rig and can take its own "
+                     f"phase.", st)
+
+    def check_anim_timebase(self, sd: A.ShapeDef):
+        """W-ANIM-LCM — declared periods whose COMMON loop blows up.  Every
+        channel plays inside one shared seamless loop of T = lcm(periods)
+        seconds (rationals), so nearly-equal-but-incommensurate periods
+        (1.1 / 3.4 / 5.1 → T = 112.2 s) make T tens of times the slowest
+        channel: a GIF or a baked GLB clip must span all of T, and a fixed
+        frame budget leaves each cycle a handful of frames (wheels alias, the
+        gait strobes).  Found live: the first game-chassis export shipped a
+        112 s clip before its periods were made commensurate.
+
+        Deliberate slow precession (a non-repeating idle) is a real technique
+        — so this fires only when T exceeds 4× the longest period, and it is
+        suppressible (`-- aitna-ignore`).  The suggestion keeps the longest
+        period and snaps the rest to it over powers of two (a divisor chain:
+        L, L/2, L/4 … always gives T = L)."""
+        from fractions import Fraction
+        chans = []   # (name, period_seconds, stmt)
+        for s in sd.body:
+            if not isinstance(s, A.AnimateStmt):
+                continue
+            p = None
+            if isinstance(s.period, A.Num):
+                p = float(s.period.val)
+            elif isinstance(s.rate, A.Num) and float(s.rate.val) > 0:
+                p = 1.0 / float(s.rate.val)
+            if p is not None and p > 0:
+                chans.append((s.name, p, s))
+        if len(chans) < 2:
+            return
+        fr = [Fraction(p).limit_denominator(1000) for _, p, _ in chans]
+        num, den = 1, 0
+        for f in fr:
+            num = _math.lcm(num, f.numerator)
+            den = _math.gcd(den, f.denominator)
+        loop_secs = float(Fraction(num, den or 1))
+        longest = max(p for _, p, _ in chans)
+        if loop_secs <= 4 * longest + 1e-9:
+            return
+        suggested = []
+        for nm, p, _ in chans:
+            if abs(p - longest) < 1e-9:
+                suggested.append((nm, longest))
+            else:
+                halvings = max(0, round(_math.log2(longest / p)))
+                suggested.append((nm, longest / (2 ** halvings)))
+        stext = ", ".join(f"{nm}: {q:g}" for nm, q in suggested)
+        plist = ", ".join(f"{p:g}" for _, p, _ in chans)
+        self.err("W-ANIM-LCM",
+                 f"periods ({plist}) only complete whole cycles together every "
+                 f"{loop_secs:g} s (their lcm) — {loop_secs / longest:.0f}× the "
+                 f"longest channel. A seamless loop (GIF / exported GLB clip) "
+                 f"must span all of it, so each cycle gets very few frames. For "
+                 f"a short loop make every period a clean divisor of the "
+                 f"longest, e.g. {stext} (loop = {longest:g} s). If the slow "
+                 f"precession is deliberate (a non-repeating idle), suppress "
+                 f"with -- aitna-ignore.",
+                 chans[-1][2])
 
     def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
         tainted = {seed}
