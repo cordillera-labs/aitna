@@ -716,6 +716,21 @@ collar = shape {
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
+POS["align_to_pose"] = """
+dock = shape {
+  part stand = cube (0.4, 0.4, 0.6)
+  -- align_to = orient + translate onto a frame, NO parenting (a resting pose, independent).
+  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.5)
+             |> align_to ((planar on stand normal:(0,0,1)) @ (0.5, 0.9))
+}
+"""
+
+NEG["E-SORT align_to needs a Frame not a vector"] = ("E-SORT", """
+asset = shape {
+  part p = cube 0.3 |> align_to (0, 0, 1)
+}
+""")
+
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
 asset = shape {
   part m = grid rows:2 cols:2 spread:(0.3,0.3)

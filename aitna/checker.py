@@ -3118,11 +3118,21 @@ class Checker:
             return T(PATH, FRAMED)
 
         # transforms — positional only (no named args / clauses)
-        if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local"):
+        if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local", "align_to"):
             t = parg(0)
             self._no_named(e, h, "transforms are positional: "
-                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z)")
+                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
+                          "align_to (<frame>)")
             for p in e.pos[1:]: self.infer(p)
+            if h == "align_to" and len(e.pos) > 1:
+                # align_to needs a FRAME (it aligns to the frame's orientation) — a bare
+                # vector has none. Steer: `move` for a plain translate, `attach` to also PARENT.
+                at = self.infer(e.pos[1])
+                if at.sort not in (FRAME, "Any", EMPTY):
+                    self.err("E-SORT", "`align_to` needs a Frame (a `surf @ (u,v)`, a `pivot`, "
+                             f"or `part @ center`) — it orients to the frame's normal AND "
+                             f"translates onto it, without parenting; got {at.sort}. For a "
+                             f"plain translate use `move`; to also make it a CHILD use `attach`.", e)
             # arity from vocab.TRANSFORM_SIG (the SAME source the evaluator extracts
             # from) — e.pos[0] is the piped subject, so the arg count is len-1. Catches
             # the silent-wrong class: `rotate a x y` (incomplete axis) or `move 1 2 3`

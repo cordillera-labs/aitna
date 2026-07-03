@@ -1414,6 +1414,20 @@ class Env:
         axis = self._v3(self.eval(call.pos[1]))
         return self._apply_mat(subj, G.Mat4.axis_angle(axis, a))
 
+    def _xf_align_to(self, subj, call):
+        # the GEOMETRIC half of `attach`: pose the part AT a frame (orient local +Z → the
+        # frame's normal AND translate onto its origin), as a pure Mat4 baked into the part.
+        # NO relation edge — unlike `attach` the part does not become the target's child, so
+        # it's a resting pose, not tree membership. Reuses attach's frame→mat, source = the
+        # part's default (identity) frame.
+        tgt = self.eval(call.pos[0])
+        if not (isinstance(tgt, tuple) and len(tgt) >= 5 and tgt[0] == "frame"):
+            raise EvalError("E-SORT: `align_to` needs a Frame (e.g. `surf @ (u,v)`, `pivot`, "
+                            "`part @ center`); for a plain translate use `move`")
+        src = self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        mat = self._frame_mat(tgt) @ self._frame_inv(src)
+        return self._apply_mat(subj, mat)
+
     def _xf_scale(self, subj, call):
         v = self.eval(call.pos[0])
         s = self._v3(v) if isinstance(v, tuple) else float(v)

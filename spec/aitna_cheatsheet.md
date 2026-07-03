@@ -84,6 +84,7 @@ move (x,y,z)                cube 1 |> move (0,0,1)          translate
 rotx a · roty a · rotz a    cyl 0.3 1 |> rotz (pi/4)        rotate about ONE axis (a in radians)
 rotate a (x,y,z)            part |> rotate (pi/2) (0,0,1)   rotate angle a about axis VECTOR (x,y,z)
 scale (x,y,z)               part |> scale (1,1,2)           uniform keeps Field; non-uniform drops it
+align_to (<frame>)          arm |> align_to (dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
 ```
 
 There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz angle`
@@ -91,13 +92,18 @@ There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz
 like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
 argument is an error.
 
-**Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`): `move (<frame>)`
-uses only the frame's POSITION — it translates the part's origin there and **discards the
-frame's orientation** (`move` is a translation; there is no `rotate <frame>` — `rotate` takes
-an angle + axis only). To seat a part ONTO a frame — its local `+Z` turned to the frame's
-normal AND translated (+ optional `roll:θ`) — use `attach <part> to:(<frame>)`. So `attach to:`
-IS the "translate-and-orient onto a frame" op; there is no `move |> rotate` equivalent to
-reach for. Use `move (<frame>)` only when the part is symmetric or already oriented.
+**Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`) — three ops, by intent:
+- `part |> move (<frame>)` — translate to the frame's POSITION only; **discards orientation**
+  (`move` is a translation; there is no `rotate <frame>` — `rotate` is angle + axis). Use for a
+  symmetric / already-oriented part.
+- `part |> align_to (<frame>)` — the GEOMETRIC seat: orient the part's `+Z` → the frame's normal
+  AND translate onto it, as a pure transform — **but the part stays INDEPENDENT** (no parent/child
+  edge). This is a resting POSE (`arm |> align_to (dock @ center)`: the arm sits on the dock but
+  isn't carried by it; it keeps its own joints/animation).
+- `attach <part> to:(<frame>)` — the same geometric seat AND makes the part a CHILD of the target
+  (tree membership: it rides the target when the target moves/animates; a STATEMENT, not a pipe).
+Rule of thumb: `move` = position; `align_to` = position + orientation, standalone; `attach` =
+position + orientation + parenting. There is no `move |> rotate` composition to reach for.
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
 
