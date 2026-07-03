@@ -213,6 +213,13 @@ thicken  : Surface{…}      → Solid{Field,Faces,Edges}
 shell    : Surface{…}      → Solid{Field,Faces,Edges}        (lift to slab; = thicken)
          | Solid{Φ}        → Solid{Φ}                        (hollow to a wall; row unchanged)
 revolve  : Surface | Path{Closed} → Solid{Field} ; open Path → Surface{OneSided,Edges} (shell)
+           DEGENERATE-FOLD: a profile whose plane is ⊥ the screw axis (normal ∥ Z — any
+           untipped XY-planar region) sweeps within its own plane; the swept set IS the flat
+           region. The evaluator statically folds such a revolve to its profile and warns
+           ("revolve dropped (flat no-op)"), rather than realizing coincident-copy soup whose
+           exact booleans can hang. The profile normal is transported by the covector law
+           (§3.2.1), so `rotz`/`move` keep the fold and a `rotx` tip-up restores a true
+           solid of revolution. Static twin: W-REVOLVE-FLAT.
 loft a b : cappable = Surface | Path{Closed}; open = Path (¬Closed)
            both cappable → Solid{Field} (capped); both open → Surface{OneSided,Edges}
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)

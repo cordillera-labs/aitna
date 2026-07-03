@@ -1524,7 +1524,12 @@ class Checker:
     # generatrix). The flat XY prims can't carry that, and `polygon` even drops z.
     _REV_PASS = {"move", "scale", "round", "bevel"}    # transforms that keep the plane
     _REV_ROT = {"rotx", "roty", "rotz", "rotate"}      # a rotation reorients → legit
-    _FLAT_PRIMS = {"polygon", "disc", "quad", "square", "ngon"}
+    # annulus/sector are the WORST members of this set: their boundary circles are
+    # rotation-invariant about +Z, so the screw stacks coincident copies (over-
+    # manifold soup) whose exact booleans can hang Blender for minutes — the
+    # evaluator now FOLDS any flat-profile revolve to the profile (with a build
+    # warning), and this lint is the matching static heads-up.
+    _FLAT_PRIMS = {"polygon", "disc", "quad", "square", "ngon", "annulus", "sector"}
 
     def _polygon_dropped_z(self, e: A.Call) -> bool:
         """True if a `polygon` call has a point with a non-zero (or non-literal) z —

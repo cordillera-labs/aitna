@@ -1544,7 +1544,7 @@ class Env:
             return G.Extrude(subj, height)
         if h == "revolve":
             angle = float(self.eval(call.pos[0])) if call.pos else TAU
-            return G.Revolve(subj, angle)
+            return self._revolve_or_fold(subj, angle)
         if h == "thicken":
             t = float(self.eval(call.pos[0])) if call.pos else 0.04
             return G.Extrude(subj, t)
@@ -1578,6 +1578,51 @@ class Env:
     def _call_revolve(self, n: A.Call):
         prof = self.eval(n.pos[0])
         angle = float(self.eval(n.pos[1])) if len(n.pos) > 1 else TAU
+        return self._revolve_or_fold(prof, angle)
+
+    _PLANAR_XY_PRIMS = {"disc", "quad", "ngon", "polygon", "annulus", "sector"}
+
+    def _profile_plane_normal(self, g):
+        """The unit plane normal of a KNOWN-planar profile Geo value, or None when
+        the profile's plane can't be determined statically. Planar prims are built
+        in the XY plane (normal +Z); transforms push the normal through by the
+        covector law (opsem §3.2.1 — a plane normal is not a plain vector)."""
+        if isinstance(g, G.Prim) and g.kind in self._PLANAR_XY_PRIMS:
+            if g.kind == "polygon":            # flat by construction (z dropped)
+                return (0.0, 0.0, 1.0)
+            return (0.0, 0.0, 1.0)
+        if isinstance(g, G.Xf):
+            n = self._profile_plane_normal(g.child)
+            if n is None:
+                return None
+            n2 = g.mat.xform_dir(n, "covector")
+            ln = math.sqrt(sum(c * c for c in n2))
+            return tuple(c / ln for c in n2) if ln > 1e-12 else None
+        if isinstance(g, G.Op):                # planar CSG stays in the shared plane
+            na = self._profile_plane_normal(g.a)
+            nb = self._profile_plane_normal(g.b)
+            if na is not None and nb is not None \
+                    and abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) > 0.999:
+                return na
+            return None
+        return None
+
+    def _revolve_or_fold(self, prof, angle):
+        """Drop a DEGENERATE revolve: a profile lying flat in the lathe's spin
+        plane (normal ∥ the Z screw axis) sweeps onto itself — the swept set is
+        the flat region, not a solid. Realizing it anyway stacks coincident
+        copies (over-manifold soup) that can hang exact booleans for minutes
+        (the seed-28 swap storm). Fold to the profile + warn; the tip-up idiom
+        (`|> rotx (pi/2)`, or a path of (radius, 0, height) points) is the fix
+        the warning points at. Statically flagged as W-REVOLVE-FLAT too."""
+        n = self._profile_plane_normal(prof)
+        if n is not None and abs(n[2]) > 0.999:
+            print("  ! revolve dropped (flat no-op): the profile lies in the "
+                  "lathe's spin plane, so revolving sweeps it onto itself — "
+                  "built as the flat profile instead. Tip the profile upright "
+                  "first (e.g. `|> rotx (pi/2)`) or author it as a path of "
+                  "(radius, 0, height) points.")
+            return prof
         return G.Revolve(prof, angle)
 
     def _call_thicken(self, n: A.Call):

@@ -730,16 +730,16 @@ COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   OPEN (r24): `revolve` of an AXIS-STRADDLING profile (annulus/sector centered on the
-#   revolve axis) realizes to an over-manifold self-intersecting solid (annulus tau-
-#   revolve: every edge has >2 faces) with NO error — and a subsequent exact boolean can
-#   HANG Blender for 10+ minutes with heavy allocation (swap storm; found via seed 28,
-#   `(annulus 0.07 0.32 |> revolve 3.43) ∖ (quad |> extrude)`). The revolve branch emits
-#   only non-straddling profiles until realize caps/rejects these (candidates: weld+
-#   self-intersection resolve in realize, or a checker lint "profile straddles the
-#   revolve axis"). fuzz_build should also learn an over-manifold degeneracy check
-#   (edges with >2 link_faces on a Solid result) + a per-seed subprocess watchdog so a
-#   hung boolean fails one seed instead of the whole sweep/box.
+#   RESOLVED (r24, same day): `revolve` of a FLAT XY-plane profile (the annulus/sector
+#   soup: boundary circles rotation-invariant about +Z → coincident-copy stacks whose
+#   exact booleans could HANG Blender 10+ min, the seed-28 swap storm) is now a
+#   DEGENERATE-FOLD in the evaluator — the Revolve node is dropped for the flat profile
+#   with a build warning (opsem revolve note; covector-law normal transport, so a rotx
+#   tip-up still revolves). Static twin W-REVOLVE-FLAT covers annulus/sector too now.
+#   fuzz_build gained the over-manifold check (edges >2 faces = degenerate) and
+#   aitna.fuzz_drive is the isolated per-seed driver (wall-clock kill + cgroup mem cap).
+#   The revolve branch still prefers non-flat profiles (better corpus programs), but a
+#   flat one reaching the realizer is now safe by construction.
 #   (previously none open) — `edges`/`∂`/`∩` LANDED as first-class Path geometry (sweep rail / map /
 #   selective bevel selector), the last of the fill/faces/skin/panel-inset set. (`greeble`
 #   was RETIRED — an authorship intent, not a geometry op; `scatter` is the real operator

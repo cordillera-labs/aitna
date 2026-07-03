@@ -814,6 +814,34 @@ dome = shape {
            abs(lo[2] - 2.0) < 1e-9 and hi[2] > lo[2], f"lo={lo} hi={hi}")
 
 
+def test_revolve_flat_fold():
+    # A revolve whose profile lies FLAT in the lathe's spin plane (normal ∥ the Z
+    # screw axis) is a geometric no-op — the swept set is the flat region itself.
+    # Realizing it anyway stacks coincident copies (over-manifold soup) whose exact
+    # booleans can hang Blender for minutes (the seed-28 swap storm). The evaluator
+    # must FOLD the Revolve away (keep the profile, warn); a tipped-up profile
+    # (rotx) is a genuine solid of revolution and must keep its Revolve node. The
+    # profile normal is pushed through transforms by the COVECTOR law, so rotz/move
+    # stay folded and rotx unfolds.
+    def core_of(expr):
+        nodes = parse(f"t = shape {{ part p = {expr} }}")
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        parts, _, _ = E.eval_assembly(sd, {}, nodes, ".")
+        g = parts[0][1]
+        while isinstance(g, G.Xf):
+            g = g.child
+        return g
+    folded = core_of("(annulus 0.07 0.32) |> revolve 3.43")
+    ok("revolve-fold: flat annulus revolve folds to the profile",
+       isinstance(folded, G.Prim) and folded.kind == "annulus", str(type(folded)))
+    kept = core_of("(annulus 0.07 0.32) |> rotx (pi/2) |> revolve 3.43")
+    ok("revolve-fold: tipped-up profile keeps its Revolve",
+       isinstance(kept, G.Revolve), str(type(kept)))
+    rotz = core_of("(quad 0.3 0.4) |> rotz 0.4 |> revolve tau")
+    ok("revolve-fold: rotz stays in-plane, still folds",
+       isinstance(rotz, G.Prim) and rotz.kind == "quad", str(type(rotz)))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -1046,9 +1074,12 @@ def test_derived_anchor():
        any(name == "probe" for name, _ in parts), str([n for n, _ in parts]))
 
     # a solid of revolution: @axis = the screw axis (Z through origin), tracked.
+    # The profile is TIPPED into the XZ plane first (rotx) — an untipped XY quad
+    # merely moved off-axis stays flat in the spin plane and now DEGENERATE-FOLDS
+    # (test_revolve_flat_fold), so it would never reach the Revolve @axis path.
     src3 = """t = shape {
       param z0: distance in 0.0..2.0 = 0.5
-      part bowl = revolve (quad 0.2 0.4 |> move (0.6,0,0)) |> move (0,0,z0)
+      part bowl = revolve (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> move (0,0,z0)
       joint spin = hinge of bowl to:(bowl @ axis) -> a: angle in 0.0..6.28 = 0
     }"""
     sd3 = _shape(src3)
@@ -2947,6 +2978,7 @@ def main():
     test_animate_domain_preserved()
     test_file_scope_fn()
     test_halfspace_prim()
+    test_revolve_flat_fold()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

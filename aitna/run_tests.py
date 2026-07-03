@@ -1413,6 +1413,16 @@ washer = shape {
   part w = disc 0.5 |> revolve tau
 }
 """)
+LINT["annulus revolved about Z is the soup landmine (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
+ring = shape {
+  part r = (annulus 0.07 0.32) |> revolve 3.43
+}
+""")
+LINT["sector revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
+wedge = shape {
+  part w = (sector 0.3 0 2.0) |> revolve tau
+}
+""")
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0
