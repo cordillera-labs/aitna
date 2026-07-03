@@ -28,6 +28,20 @@ def _bad_coords(obj):
     return False
 
 
+def _overmanifold_edges(obj):
+    """Edges shared by MORE than 2 faces — coincident-face soup (e.g. an axis-
+    straddling revolve stacking N coplanar copies of its profile). Renders
+    deceptively fine but sends exact booleans into minutes-long allocation
+    grinds (the seed-28 swap storm); never a legitimate build. Boundary edges
+    (1 face) stay fine — open Surface parts are legal."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    n = sum(1 for e in bm.edges if len(e.link_faces) > 2)
+    bm.free()
+    return n
+
+
 def _collapsed_axes(obj, eps=1e-4):
     """How many bbox axes the part has collapsed to ~zero extent. A flat SURFACE
     legitimately collapses in ONE axis (its plane); collapsing in TWO+ (a line/point)
@@ -52,7 +66,12 @@ def build_one(seed):
     got = F.valid_program(seed)
     if got is None:
         return ("no-valid", "")
-    name, src = got
+    return build_src(got[1])
+
+
+def build_src(src):
+    """The build_one classifier over given SOURCE (shared by seed mode and the
+    `--one-src <file>` repro mode)."""
     nodes = parse(src)
     Rnd.clear_scene()
     E.EVAL_SKIPS.clear()
@@ -82,11 +101,30 @@ def build_one(seed):
         if _collapsed_axes(o) >= 2:
             return ("degenerate", f"part {o.name}: collapsed to a line/point "
                     f"(zero volume in 2+ axes)\n{src}")
+        om = _overmanifold_edges(o)
+        if om:
+            return ("degenerate", f"part {o.name}: {om} over-manifold edges "
+                    f"(>2 faces/edge — coincident-face soup)\n{src}")
     return ("ok", "")
 
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if argv and argv[0] == "--one":
+        # single-seed mode for the ISOLATING driver (aitna.fuzz_drive): one seed per
+        # blender process, machine-readable result line, so a hung/OOM'd build kills
+        # one subprocess instead of the whole sweep (or the whole box).
+        kind, detail = build_one(int(argv[1]))
+        head = detail.splitlines()[0] if detail else ""
+        print(f"FUZZ-ONE {argv[1]} {kind} {head}", flush=True)
+        return
+    if argv and argv[0] == "--one-src":
+        # same classifier over a program FILE — one-liner repro for any dumped
+        # failing program (and the driver's regression hook for known landmines)
+        kind, detail = build_src(open(argv[1]).read())
+        head = detail.splitlines()[0] if detail else ""
+        print(f"FUZZ-ONE src {kind} {head}", flush=True)
+        return
     n = int(argv[0]) if argv else 200
     dump = argv[1] if len(argv) > 1 else None
     if dump:
