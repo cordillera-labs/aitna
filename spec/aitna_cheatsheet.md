@@ -373,8 +373,10 @@ selector defaults to the OUTER wall; add `facing:inward` to mount on the INNER b
 (radius = the annulus inner, normal facing the axis): `cylindrical on (annulus 0.4 0.6 |> extrude
 1) facing:inward`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical on
 bore facing:inward) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
-annulus-extrude — no `faces from` handle needed). `facing:inward` on a SOLID host (a plain `cyl`,
-a disc-swept tube) or a `cone`/`sphere` (whose hollow form is an un-charted boolean) → E-CAP.
+annulus-extrude — no `faces from` handle needed). `finish (tubular on <hollow pipe> facing:inward)`
+likewise paints only the swept pipe's BORE wall (facing:outward, the default, only its outer wall).
+`facing:inward` on a SOLID host (a plain `cyl`, a disc-swept tube) or a `cone`/`sphere` (whose
+hollow form is an un-charted boolean) → E-CAP for a mount; a finish just selects nothing.
 More hollow hosts: a **`|> shell`ed** solid has a real inner wall at `radius − thickness` —
 `cylindrical on (cyl 0.5 1 |> shell 0.06) facing:inward` mounts on the shelled bore. A **`revolve`
 shell** (a vase/lathe) is a DIRECT surface, so its `facing:` rides the mount combinator instead of

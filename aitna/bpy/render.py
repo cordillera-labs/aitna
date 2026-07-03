@@ -342,26 +342,44 @@ def _mesh_center(obj):
     return (lo + hi) * 0.5
 
 
-def _polys_tubular(obj, caps, tol_deg=30.0):
+def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
     """The WALL of a swept tube: every face NOT on an end cap. A cap face's normal is
     ~parallel to the rail end-tangent AND its centre lies ~in that end plane; a closed
-    rail (torus) has no caps, so the whole skin is the wall. `caps` = [(point, normal)]."""
-    if not caps:
-        return {p.index for p in obj.data.polygons}
+    rail (torus) has no caps, so the whole skin is the wall. `caps` = [(point, normal)].
+
+    A HOLLOW (annulus-section) pipe has an OUTER wall and an inner BORE wall; the two are
+    NOT distinguishable by normal direction (the mesh gives both outward normals), but they
+    ARE cleanly separated by DISTANCE from the rail centreline — each wall face's distance
+    to its nearest rail point IS its section radius (bore = inner r, outer = outer r), a clean
+    bimodal split. `facing:inward` keeps the near (bore) cluster, `facing:outward` the far
+    (outer) one; a SOLID disc-section tube is unimodal → outward is the whole skin, inward
+    keeps nothing. Needs the rail centreline (`rail`); without it, the whole wall."""
     cap_c = math.cos(math.radians(tol_deg))
     dtol = max(1e-3, 0.02 * max(obj.dimensions))
-    keep = set()
+    wall = set()
     for p in obj.data.polygons:
         if p.normal.length < 1e-9:
-            keep.add(p.index)
+            wall.add(p.index)
             continue
         n = p.normal.normalized()
-        on_cap = any(abs(n.dot(Vector(nr))) > cap_c
-                     and abs((p.center - Vector(pt)).dot(Vector(nr))) < dtol
-                     for (pt, nr) in caps)
+        on_cap = caps and any(abs(n.dot(Vector(nr))) > cap_c
+                              and abs((p.center - Vector(pt)).dot(Vector(nr))) < dtol
+                              for (pt, nr) in caps)
         if not on_cap:
-            keep.add(p.index)
-    return keep
+            wall.add(p.index)
+    if not rail or len(rail) < 2:
+        return wall
+    rpts = [Vector(q) for q in rail]
+    dist = {idx: min((obj.data.polygons[idx].center - q).length for q in rpts) for idx in wall}
+    if not dist:
+        return wall
+    lo, hi = min(dist.values()), max(dist.values())
+    if hi - lo < 0.12 * (hi or 1.0):                 # unimodal → a SOLID tube (no bore)
+        return set() if facing == "inward" else wall
+    mid = (lo + hi) / 2                              # split the bore / outer clusters
+    if facing == "inward":
+        return {idx for idx, d in dist.items() if d < mid}
+    return {idx for idx, d in dist.items() if d >= mid}
 
 
 def _polys_from_geo(obj, geo, bdir=None):
@@ -419,7 +437,8 @@ def _select_polys(obj, sel, bdir=None):
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
-        return _polys_tubular(obj, sel.get("caps") or [])
+        return _polys_tubular(obj, sel.get("caps") or [],
+                              sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
         return _polys_from_geo(obj, sel.get("geo"), bdir)
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part

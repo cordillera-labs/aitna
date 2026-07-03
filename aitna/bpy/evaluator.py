@@ -2953,6 +2953,11 @@ def eval_joints(sd: A.ShapeDef, params: Dict[str, float],
     return _eval_direct_joints(sd, env, graph)
 
 
+# named args whose VALUE is an enum word / policy, never a part reference — `_first_name`
+# must skip them or it grabs e.g. `facing:outward`'s `outward` as the finished part.
+_ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern"}
+
+
 def _first_name(node):
     """The first identifier referenced anywhere in an AST node (the part a selector
     or surface binding ultimately reads faces of)."""
@@ -2972,7 +2977,9 @@ def _first_name(node):
                     if isinstance(x, A.Node):
                         walk(x)
             elif isinstance(v, dict):
-                for x in v.values():
+                for k, x in v.items():
+                    if k in _ENUM_ARG_KEYS:      # `facing:`/`dist:`… value is an enum, not a part
+                        continue
                     if isinstance(x, A.Node):
                         walk(x)
     walk(node)
@@ -3010,6 +3017,20 @@ def _tube_caps(env, on_node):
         return (d[0] / m, d[1] / m, d[2] / m)
     return [(tuple(pts[0]), _unit(pts[1], pts[0])),
             (tuple(pts[-1]), _unit(pts[-2], pts[-1]))]
+
+
+def _tube_rail(env, on_node):
+    """The rail centreline points of a swept tube (in the baked mesh frame), so a
+    `facing:inward` tubular finish can tell the BORE wall (its normal points TOWARD the
+    nearest rail point) from the OUTER wall (points away). None if not a rail."""
+    if env is None or on_node is None:
+        return None
+    try:
+        g = env.eval(on_node)
+    except EvalError:
+        return None
+    pts = env._geo_path_pts(g)
+    return [tuple(p) for p in pts] if pts and len(pts) >= 2 else None
 
 
 def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
@@ -3066,7 +3087,12 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
                 facing = _fc.id if isinstance(_fc, A.Name) else "outward"
                 sel = {"kind": "lateral", "axis": ax, "shape": h, "facing": facing}
             else:                                 # tubular: the wall of a swept tube
-                sel = {"kind": "tubular", "caps": _tube_caps(env, on)}
+                _fc = node.named.get("facing")
+                # `facing:inward` paints only the BORE wall of a HOLLOW (annulus-section) pipe —
+                # the rail centreline tells bore (normal toward it) from outer (away).
+                facing = _fc.id if isinstance(_fc, A.Name) else "outward"
+                sel = {"kind": "tubular", "caps": _tube_caps(env, on),
+                       "facing": facing, "rail": _tube_rail(env, on)}
             return ("region", owner if owner else _first_name(node), sel)
         if h == "faces" and "from" in node.clause_expr:
             geo = None

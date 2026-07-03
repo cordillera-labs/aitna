@@ -1864,6 +1864,49 @@ def test_align_poses_without_parenting():
         FAIL.append(f"align: raised {type(exc).__name__}: {exc}")
 
 
+def test_tubular_finish_facing():
+    # `finish (tubular on <hollow pipe> facing:inward|outward)` paints the BORE vs OUTER wall
+    # of an annulus-swept tube. The two walls aren't distinguishable by normal (both point
+    # outward), but each wall face's distance to the nearest rail point IS its section radius
+    # (bore = inner, outer = outer) — a clean bimodal split. A SOLID (disc) tube: outward =
+    # whole skin, inward = nothing.
+    import math as _m
+    from aitna.parser import parse as _parse
+
+    def glow_radii(target, facing):
+        fc = f" facing:{facing}" if facing else ""
+        src = ("t = shape {\n  part pipe = sweep (annulus 0.15 0.3) along (circle 1.0)\n"
+               "  let base: Material = material base_color:(0.5,0.5,0.5)\n"
+               "  let glow: Material = material base_color:(0.1,0.9,1.0) "
+               "emission:(0.1,0.9,1.0) emission_strength:6\n"
+               "  finish pipe with:base\n"
+               f"  finish ({target}{fc}) with:glow\n}}")
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        me = objs[0].data
+        gl = [p for p in me.polygons if p.material_index == 1]
+        return [_m.hypot(_m.hypot(p.center[0], p.center[1]) - 1.0, p.center[2]) for p in gl]
+    try:
+        inn = glow_radii("tubular on pipe", "inward")
+        out = glow_radii("tubular on pipe", "outward")
+        if not inn or not out:
+            FAIL.append("tubular finish facing: a wall painted nothing"); return
+        if max(inn) > 0.22:
+            FAIL.append(f"tubular finish inward: painted past the bore (max r {max(inn):.2f})"); return
+        if min(out) < 0.24:
+            FAIL.append(f"tubular finish outward: painted the bore (min r {min(out):.2f})"); return
+        # the `_first_name` fix: an INLINE sweep + facing must not grab the enum as a part name
+        inl = glow_radii("tubular on (sweep (annulus 0.15 0.3) along (circle 1.0))", "inward")
+        if not inl or max(inl) > 0.22:
+            FAIL.append("tubular finish facing: inline-sweep target + facing misfired "
+                        "(_first_name grabbed the enum?)"); return
+        PASS.append("tubular finish facing: `facing:inward` paints only the bore wall, "
+                    "`facing:outward` only the outer wall of a hollow swept pipe (bimodal "
+                    "rail-distance split); works on a named or inline target")
+    except Exception as exc:
+        FAIL.append(f"tubular finish facing: raised {type(exc).__name__}: {exc}")
+
+
 def test_facing_shell_and_revolve():
     # `facing:` extends past the annulus forms: a `|> shell`ed solid has a real inner wall
     # (outer − thickness) — `cylindrical on (cyl |> shell t) facing:inward` mounts on it; and a
@@ -2642,6 +2685,7 @@ def main():
     test_annulus_sweep_mounts_outer_wall()
     test_facing_inner_outer_wall()
     test_facing_shell_and_revolve()
+    test_tubular_finish_facing()
     test_align_poses_without_parenting()
     test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
