@@ -20,6 +20,21 @@ def _m4(mat: G.Mat4) -> Matrix:
 
 def _bake(bm, mat: G.Mat4):
     bm.transform(_m4(mat))
+    # a REFLECTING transform (det < 0) turns every face inside-out — flip the
+    # winding back so normals stay outward (shading, booleans, and the B-*
+    # geometry review all assume outward faces). The re-derive half of the
+    # transform-law rule (opsem §3.2.1) applied to meshes.
+    if mat.linear_det() < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        bm.normal_update()
+
+
+def _xform_mesh(obj, mat: G.Mat4):
+    """Bake `mat` into a mesh datablock; a reflection (det < 0) flips the
+    winding back so faces stay outward (see _bake)."""
+    obj.data.transform(_m4(mat))
+    if mat.linear_det() < 0:
+        obj.data.flip_normals()
 
 
 def _obj_from_bm(bm, name="geo"):
@@ -247,7 +262,7 @@ def _extrude_wall(prof_geo, height, mat):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     obj = _obj_from_bm(bm, "extrude_wall")
-    obj.data.transform(_m4(mat))
+    _xform_mesh(obj, mat)
     return obj
 
 
@@ -1597,7 +1612,7 @@ def realize(g, mat: G.Mat4 = None):
         mod.steps = 48
         mod.use_merge_vertices = True
         _apply_mod(obj, mod)
-        obj.data.transform(_m4(mat))
+        _xform_mesh(obj, mat)
         return obj
 
     if isinstance(g, (int, float, tuple)):

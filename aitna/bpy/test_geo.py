@@ -2644,8 +2644,114 @@ def test_material_name_slot():
         FAIL.append(f"material name slot: raised {type(exc).__name__}: {exc}")
 
 
+MIRROR_PADDLES = """
+paddle_unit = shape {
+  param stroke: angle in 0..tau = 0
+  part hub = cyl radius:0.04 height:0.1 |> roty (pi / 2) |> move (0.2, 0, 0.3)
+  part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
+  joint row = hinge of blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
+}
+rower = shape {
+  param stroke: angle in 0..tau = 0
+  animate stroke loop
+  part hull_box = cube (0.3, 0.5, 0.2) |> move (0, 0, 0.3)
+  part paddles = mirror axis:x of { paddle_unit(stroke: stroke) }
+}
+"""
+
+
+def test_mirror_pose_world_symmetry():
+    # END-TO-END transform-law check (opsem 3.2.1): a mirrored pair driven to a
+    # NONZERO, ASYMMETRIC pose must occupy mirror-image positions in WORLD
+    # space — same y/z reach, x negated. Before hinge axes were treated as
+    # pseudovectors, the reflected copy swung the opposite way (anti-mirror)
+    # and its blade ended up at a different height.
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(MIRROR_PADDLES)
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "rower")
+        Rnd.MAIN_SHAPE = "rower"
+        objs, rig = Rnd.build(nodes, {})
+        blades = sorted((o for o in objs if "blade" in o.name), key=lambda o: o.name)
+        if len(blades) != 2:
+            FAIL.append(f"mirror-pose: expected 2 blades, got {[o.name for o in blades]}")
+            return
+        Rnd.pose_rig(sd, rig, nodes, None, requested="stroke", nframes=8)
+        bpy.context.scene.frame_set(3)   # ~quarter cycle: bend well off rest
+        cents = []
+        for ob in blades:
+            pts = Rnd._eval_world_pts([ob])
+            n = len(pts) or 1
+            cents.append(tuple(sum(p[k] for p in pts) / n for k in range(3)))
+        c0, c1 = cents
+        mirror_ok = (abs(c0[0] + c1[0]) < 1e-4
+                     and abs(c0[1] - c1[1]) < 1e-4
+                     and abs(c0[2] - c1[2]) < 1e-4)
+        moved = abs(c0[1] - 0.33) + abs(c0[2] - 0.3)   # off the rest centroid
+        if not mirror_ok:
+            FAIL.append(f"mirror-pose: posed blades are not mirror images: {c0} vs {c1}")
+        elif moved < 0.02:
+            FAIL.append(f"mirror-pose: pose did not move the blades (centroid {c0})")
+        else:
+            PASS.append("mirror-pose: posed mirrored pair is a true world mirror image")
+        _save_render("mirror_pose_symmetry")
+    except Exception as exc:
+        FAIL.append(f"mirror-pose: raised {type(exc).__name__}: {exc}")
+
+
+def test_mirror_winding_outward():
+    # The re-derive rule's mesh half: a reflecting bake flips winding back so
+    # faces stay outward (shading, booleans, B-* review all assume it).
+    # Discriminator: SIGNED volume — an inside-out lobe contributes negative
+    # volume, so a mirrored pair with one inverted copy sums to ~0 while a
+    # correct pair sums to ~2x the single lobe. (A naive per-poly outwardness
+    # check against the merged centroid false-positives on the inner faces of
+    # a two-lobe object.)
+    import bmesh as _bmesh
+
+    def signed_volume(src):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(src), {})
+        total = 0.0
+        for ob in objs:
+            if getattr(ob, "data", None) is None or not hasattr(ob.data, "polygons"):
+                continue
+            bm = _bmesh.new()
+            bm.from_mesh(ob.data)
+            total += bm.calc_volume(signed=True)
+            bm.free()
+        return total
+
+    try:
+        single = signed_volume("""w = shape {
+          part fin = cube 0.3 |> bevel 0.04 |> move (0.4, 0, 0.15)
+        }""")
+        pair = signed_volume("""w = shape {
+          part fins = mirror axis:x of { cube 0.3 |> bevel 0.04 |> move (0.4, 0, 0.15) }
+        }""")
+        if single <= 0.01:
+            FAIL.append(f"mirror-winding: single lobe volume degenerate ({single:.4f})")
+        elif abs(pair - 2 * single) < 0.1 * single:
+            PASS.append("mirror-winding: reflected copy keeps outward faces (signed volume 2x)")
+        else:
+            FAIL.append(f"mirror-winding: pair signed volume {pair:.4f} vs single "
+                        f"{single:.4f} — a reflected lobe is inside-out")
+    except Exception as exc:
+        FAIL.append(f"mirror-winding: raised {type(exc).__name__}: {exc}")
+
+
+def _parse_src(src):
+    from aitna.parser import parse as _p
+    return _p(src)
+
+
 def main():
     test_frame_joint_poses()
+    test_mirror_pose_world_symmetry()
+    test_mirror_winding_outward()
     test_chain_composition()
     test_chain_tentacle_curls()
     test_travel_follows_curve()

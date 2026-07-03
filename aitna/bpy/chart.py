@@ -101,16 +101,22 @@ class Chart:
         return -1e-9 <= u <= 1 + 1e-9 and -1e-9 <= v <= 1 + 1e-9
 
     def transformed(self, mat):
-        """Push the whole chart through a Mat4 (an `Xf` wrapper on the surface)."""
+        """Push the whole chart through a Mat4 (an `Xf` wrapper on the surface).
+        Each frame component by its transformation law (opsem §3.2.1): the
+        NORMAL is a covector (plain transport tilts it off the surface under
+        non-uniform scale — a squashed sphere's normals must steepen), the
+        u-tangent lies IN the surface (true vector), and t_v is RE-DERIVED
+        (n × t_u, the construction invariant a few lines below) so the basis
+        stays right-handed and orthogonal even when `mat` reflects — a
+        transported t_v would hand mounting a left-handed frame."""
         s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0   # ~uniform scale factor
         inner = self._sample
 
         def smp(u, v):
             o, n, tu, tv = inner(u, v)
-            return (mat.xform_point(o),
-                    _norm(_xform_dir(mat, n)),
-                    _norm(_xform_dir(mat, tu)),
-                    _norm(_xform_dir(mat, tv)))
+            n2 = _norm(mat.xform_dir(n, "covector"))
+            tu2 = _norm(mat.xform_dir(tu, "vector"))
+            return (mat.xform_point(o), n2, tu2, _norm(_cross(n2, tu2)))
         return Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
                      reason=self.reason, metric=self.metric,
                      metric_reason=self.metric_reason, simply=self.simply,

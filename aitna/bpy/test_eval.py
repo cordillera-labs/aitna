@@ -346,6 +346,126 @@ def test_instanced_rig():
        len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
 
 
+def test_law_edge_cases():
+    # The reflection / non-uniform-scale edge cases from the transform-law audit
+    # (opsem §3.2.1) — each one hits a distinct storage path for a direction.
+    import aitna.bpy.chart as _C
+    mirror = G.Mat4.scale((-1, 1, 1))
+    squash = G.Mat4.scale((1, 1, 0.5))
+
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+
+    def cross(a, b):
+        return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0])
+
+    def _sub3(a, b):
+        return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+    def _len3(a):
+        return math.sqrt(dot(a, a))
+
+    # ── 1. FRAME ANCHOR under reflection: basis stays right-handed/orthogonal
+    sd = _shape("t = shape { part b = cube 0.1 }")
+    env = E.Env(sd, {})
+    fr = env._make_frame((0.1, 0.2, 0.3), (0.0, 0.6, 0.8))
+    _, o1, n1, u1, r1 = env._apply_mat(fr, mirror)
+    ok("edge: reflected frame origin mirrors", abs(o1[0] + 0.1) < 1e-9, str(o1))
+    ok("edge: reflected frame basis orthogonal",
+       abs(dot(n1, u1)) < 1e-9 and abs(dot(n1, r1)) < 1e-9 and abs(dot(u1, r1)) < 1e-9,
+       str((n1, u1, r1)))
+    ok("edge: reflected frame basis right-handed (right = up x normal)",
+       dot(r1, cross(u1, n1)) > 0.99, str(dot(r1, cross(u1, n1))))
+
+    # ── 2. FRAME ANCHOR under non-uniform scale: normal is a covector, so the
+    # normal-perp-up invariant SURVIVES the squash (plain transport breaks it —
+    # (M n)·(M u) != 0 for non-orthogonal M; (M^-T n)·(M u) = n·u = 0 exactly)
+    fr2 = env._make_frame((0, 0, 0), (0.0, 0.6, 0.8))
+    _, _, n2, u2, r2 = env._apply_mat(fr2, squash)
+    ok("edge: squashed frame keeps normal perp up (covector law)",
+       abs(dot(n2, u2)) < 1e-9, str(dot(n2, u2)))
+    ok("edge: squashed frame basis right-handed",
+       dot(r2, cross(u2, n2)) > 0.99, str(dot(r2, cross(u2, n2))))
+
+    # ── 3. FRAMESET under reflection: the documented sentinel — stamp poses may
+    # be IMPROPER (det < 0, copies genuinely reflected); consumers must check
+    # linear_det() before any quaternion conversion (opsem §3.2.1 pt 4)
+    fs = G.FrameSet([G.Frame((0.3, 0, 0), G.Mat4())])
+    fs2 = env._apply_mat(fs, mirror)
+    ok("edge: reflected FrameSet position mirrors",
+       abs(fs2.frames[0].pos[0] + 0.3) < 1e-9, str(fs2.frames[0].pos))
+    ok("edge: reflected FrameSet pose is improper (documented, det<0)",
+       fs2.frames[0].mat().linear_det() < 0, str(fs2.frames[0].mat().linear_det()))
+
+    # ── 4. CHART on a tilted host under non-uniform scale: sampled normals must
+    # stay perpendicular to the (squashed) surface — the pre-fix plain transport
+    # tilted them off it
+    src4 = """t = shape {
+      let deck: Surface = quad 0.8 0.6 |> rotx (pi / 4) |> scale (1, 1, 0.5)
+    }"""
+    sd4 = _shape(src4)
+    env4 = E.Env(sd4, {})
+    deck = env4.eval(next(st.expr for st in sd4.body
+                          if isinstance(st, A.LetStmt) and st.name == "deck"))
+    ch = _C.surface_chart(env4, deck)
+    ok("edge: squashed tilted quad still charts", ch.charted, ch.reason)
+    # the discriminating check: the sampled normal against ACTUAL SURFACE
+    # CHORDS (origin differences — points always transform correctly). A
+    # tangent-based check is tautological here (t_v is re-derived from the
+    # normal, and t_u happens to be squash-invariant on this host).
+    o_mid, n_mid, _, _ = ch.sample(0.5, 0.5)
+    chord_u = _sub3(ch.sample(0.9, 0.5)[0], ch.sample(0.1, 0.5)[0])
+    chord_v = _sub3(ch.sample(0.5, 0.9)[0], ch.sample(0.5, 0.1)[0])
+    cu = dot(n_mid, chord_u) / (_len3(chord_u) or 1.0)
+    cv = dot(n_mid, chord_v) / (_len3(chord_v) or 1.0)
+    ok("edge: squashed chart normal perp to real surface chords",
+       abs(cu) < 1e-6 and abs(cv) < 1e-6, f"n·û={cu:.4f} n·v̂={cv:.4f}")
+
+    # ── 5. CHART under reflection: mount frames stay right-handed
+    src5 = """t = shape {
+      let deck: Surface = quad 0.8 0.6 |> scale (-1, 1, 1)
+    }"""
+    sd5 = _shape(src5)
+    env5 = E.Env(sd5, {})
+    deck5 = env5.eval(next(st.expr for st in sd5.body
+                           if isinstance(st, A.LetStmt) and st.name == "deck"))
+    ch5 = _C.surface_chart(env5, deck5)
+    o, n, tu, tv = ch5.sample(0.3, 0.7)
+    ok("edge: reflected chart basis right-handed",
+       dot(tv, cross(n, tu)) > 0.99, str(dot(tv, cross(n, tu))))
+
+    # ── 6. MEASURED `@ axis` through a mirrored copy (the derived-anchor path,
+    # distinct from segment anchors): a bounded ASYMMETRIC hinge on a measured
+    # cylinder axis — both sides' joint axes must keep the same world sense
+    src6 = """
+    paddle_unit = shape {
+      param stroke: angle in 0..tau = 0
+      part hub = cyl radius:0.04 height:0.1 |> roty (pi / 2) |> move (0.2, 0, 0.3)
+      part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
+      joint row = hinge of blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
+    }
+    rower = shape {
+      param stroke: angle in 0..tau = 0
+      animate stroke loop
+      part hull_box = cube (0.3, 0.5, 0.2) |> move (0, 0, 0.3)
+      part paddles = mirror axis:x of { paddle_unit(stroke: stroke) }
+    }"""
+    nodes6 = parse(src6)
+    sd6 = next(n for n in nodes6 if isinstance(n, A.ShapeDef) and n.name == "rower")
+    joints6, _ = E.eval_rig(sd6, {}, program=nodes6)
+    rows = [j for j in joints6 if j["name"].endswith("row")]
+    ok("edge: mirrored measured-axis pair exists", len(rows) == 2, str(len(rows)))
+    if len(rows) == 2:
+        a0, a1 = rows[0]["axis"], rows[1]["axis"]
+        ok("edge: measured hinge axes keep world sense across the mirror",
+           all(abs(x - y) < 1e-6 for x, y in zip(a0, a1)), f"{a0} vs {a1}")
+        p0, p1 = rows[0]["pivot"], rows[1]["pivot"]
+        ok("edge: measured hinge pivots mirror",
+           abs(p0[0] + p1[0]) < 1e-6 and abs(p0[1] - p1[1]) < 1e-6,
+           f"{p0} vs {p1}")
+
+
 def test_transform_laws():
     # Mat4.xform_dir — the three directional transformation laws (opsem §2.4).
     # They coincide on proper isometries (why plumbing that picks one blindly
@@ -2734,6 +2854,7 @@ def main():
     test_coupled_dof()
     test_instanced_rig()
     test_transform_laws()
+    test_law_edge_cases()
     test_mirror_rig()
     test_rig_teeth()
     test_nested_instancing()
