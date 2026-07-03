@@ -1451,21 +1451,6 @@ squat_tank = shape {
   part body = cube (body_w, body_w, body_h)
 }
 """)
-LINT["mirror of a jointed sub-shape folds the rig (W-MIRROR-RIG)"] = ("W-MIRROR-RIG", """
-flapper = shape {
-  param wave: angle in 0..tau = 0
-  part stalk = cyl radius:0.03 height:0.3 |> move (0.2, 0, 0.15)
-  anchor stalk_root = axis (segment (0.16, 0, 0.02) (0.24, 0, 0.02))
-  joint flap = hinge of stalk to:stalk_root -> bend = sin(wave) * 0.4
-}
-
-winged = shape {
-  param wave: angle in 0..tau = 0
-  part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
-  part wings = mirror axis:x of { flapper(wave: wave) }
-  animate wave loop period: 1.6
-}
-""")
 LINT["incommensurate periods blow up the shared loop (W-ANIM-LCM)"] = ("W-ANIM-LCM", """
 crawler_bot = shape {
   param drive: angle in 0..tau = 0
@@ -1921,12 +1906,6 @@ tall_tank = shape {
   where body_h > body_w
   where body_h < 2 * body_w + 0.2
   part body = cube (body_w, body_w, body_h)
-}
-""")
-NO_LINT["mirror of plain geometry is not flagged W-MIRROR-RIG"] = ("W-MIRROR-RIG", """
-craft = shape {
-  part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
-  part wings = mirror axis:x of { cube (0.3, 0.1, 0.02) |> move (0.3, 0, 0.08) }
 }
 """)
 NO_LINT["commensurate periods are not flagged W-ANIM-LCM"] = ("W-ANIM-LCM", """

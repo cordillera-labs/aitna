@@ -2304,7 +2304,26 @@ class Env:
         else:
             subj = self.eval(n.pos[0])
         scale = self._mirror_scale(n)
-        mirrored = self._apply_mat(subj, G.Mat4.scale(scale))
+        reflect = G.Mat4.scale(scale)
+        # A RIGGED subject replicates like the stamp combinators (`place`/`ring`):
+        # each side gets a namespaced rig copy (0__/1__) and the pose is pushed
+        # through the copy's rig payload (pivots, axes, travel paths) by
+        # _apply_mat/_pose_rig — so a mirrored articulated pair keeps BOTH rigs
+        # live instead of folding to plain geometry.  One evaluation, two poses:
+        # the sides share every driver (a reflected hinge axis gives the mirrored
+        # swing); for PER-SIDE phase use one sub-shape instance per side.
+        if isinstance(subj, G.Group) and subj.rig is not None:
+            rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
+            for idx, mat in enumerate((G.Mat4(), reflect)):
+                posed = self._apply_mat(self._namespace_rig(subj, idx), mat)
+                rig_parts += posed.rig.parts
+                rig_joints += posed.rig.joints
+                rig_owner.update(posed.rig.part_owner)
+                rig_fins += posed.rig.finishes
+            return G.Group(items=[g for _, g in rig_parts],
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner,
+                                     finishes=rig_fins))
+        mirrored = self._apply_mat(subj, reflect)
         return G.Group([subj, mirrored])
 
     def _mirror_scale(self, n: A.Call):

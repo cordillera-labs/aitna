@@ -656,13 +656,14 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
     combinator frames (ring `at:`/`radius:`, linear `offset:`) for placement; `|>` is for an extra
     per-copy offset. (A FOLD like `weld` drops the rig — then it's plain geometry, not a rig.)
-  · ⚠ **`mirror` FOLDS the rig too** (W-MIRROR-RIG): it duplicates one evaluated value with no
-    closure, so a mirrored jointed sub-shape stops animating natively (GLB export skips the
-    channel entirely) and the two sides can't take different phases. For symmetric limb PAIRS
-    use one instance per side with a reflection param instead:
-    `param side: scale in <-1, 1> = 1` feeding the mirrored offsets
-    (`move (0.045 * side, …)`), then `part left = leg(side: -1, phase: …) |> move (-x, 0, 0)`.
-    `mirror` is for plain geometry (wings, hull halves).
+  · **`mirror` replicates a rig like the stamp combinators**: each side gets its own
+    namespaced rig copy (`0__`/`1__`) with the reflection pushed through pivots and axes, so a
+    mirrored pair animates natively — with the MIRRORED swing (the reflected hinge axis flips
+    the rotation sense, which is what a symmetric pair wants). One evaluation, no closure: both
+    sides share every driver value, so they move in mirrored LOCKSTEP. For per-side PHASE
+    (a trot's antiphase legs, alternating arms) use one sub-shape instance per side with a
+    reflection param: `param side: scale in <-1, 1> = 1` feeding the mirrored offsets, then
+    `part left = leg(side: -1, phase: stride + pi) |> move (-x, 0, 0)`.
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an

@@ -636,7 +636,6 @@ class Checker:
         self.check_instances(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
-        self.check_mirror_rig(sd)
         self.check_where_rest(sd)
         self.check_style(sd)
         self.pop()
@@ -1987,47 +1986,6 @@ class Checker:
                          f"defaults or the constraint. (`where` is a declaration "
                          f"the optimizer searches under; nothing enforces it at "
                          f"build, so this is the only diagnostic you get.)", st)
-
-    def check_mirror_rig(self, sd: A.ShapeDef):
-        """W-MIRROR-RIG — `mirror` of a JOINTED sub-shape folds the rig.
-
-        mirror duplicates one evaluated value into a plain Group (evaluator
-        `_call_mirror`), so the copies' joints stop being native rig channels:
-        the renderer degrades the driver to a per-frame geometry rebuild and
-        the GLB exporter SKIPS it outright ("no rig channel found") — the
-        asset ships with its animation silently dead.  Found live: a mirrored
-        flapper exported as static geometry with zero clips.
-
-        mirror also can't phase the two sides apart (one evaluation, no
-        closure), which articulated pairs almost always want.  The working
-        idiom is one instance per side with a reflection param
-        (`param side: scale in <-1,1>` feeding the geometry, like the rover's
-        hub_side) — each side is its own rig copy AND can take its own phase."""
-        for st in sd.body:
-            if not isinstance(st, A.PartStmt):
-                continue
-            call = st.expr
-            while isinstance(call, A.Pipe):
-                call = call.left
-            if not (isinstance(call, A.Call) and call.head == "mirror"):
-                continue
-            body = call.blocks["of"].body if "of" in call.blocks else \
-                (call.pos[0] if call.pos else None)
-            if body is None:
-                continue
-            sname, sub, iface, _, _, _ = self._instanced_subshape(body)
-            if sub is None and iface is None:
-                continue
-            self.err("W-MIRROR-RIG",
-                     f"part '{st.name}': `mirror` of the jointed sub-shape "
-                     f"'{sname}' folds its rig into plain geometry — the joints "
-                     f"stop being native channels (the renderer falls back to a "
-                     f"per-frame rebuild and GLB export skips the animation "
-                     f"entirely). Instance one copy per side instead, with a "
-                     f"reflection param for the mirrored geometry "
-                     f"(`param side: scale in <-1,1>` feeding the offsets) — "
-                     f"each side then keeps its own rig and can take its own "
-                     f"phase.", st)
 
     def check_anim_timebase(self, sd: A.ShapeDef):
         """W-ANIM-LCM — declared periods whose COMMON loop blows up.  Every

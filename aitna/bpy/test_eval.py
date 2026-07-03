@@ -346,6 +346,47 @@ def test_instanced_rig():
        len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
 
 
+def test_mirror_rig():
+    # `mirror` of a jointed sub-shape replicates the rig like the stamp
+    # combinators: one namespaced copy per side (0__/1__), the reflection pushed
+    # through pivots AND axes, one driver feeding both sides' DOFs. (Before
+    # 2026-07-03 mirror folded the rig to plain geometry — the renderer degraded
+    # to per-frame rebuild and GLB export shipped zero clips.)
+    src = """
+    flapper = shape {
+      param wave: angle in 0..tau = 0
+      part stalk = cyl radius:0.03 height:0.3 |> move (0.2, 0, 0.15)
+      anchor stalk_root = axis (segment (0.16, 0, 0.02) (0.24, 0, 0.02))
+      joint flap = hinge of stalk to:stalk_root -> bend = sin(wave) * 0.4
+    }
+    winged = shape {
+      param wave: angle in 0..tau = 0
+      animate wave loop
+      part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
+      part wings = mirror axis:x of { flapper(wave: wave) }
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "winged")
+
+    parts = E.eval_shape(sd, {}, program=nodes)
+    names = [nm for nm, _ in parts]
+    ok("mirror-rig: body + 2 namespaced stalks emitted",
+       names == ["body", "wings__0__stalk", "wings__1__stalk"], str(names))
+
+    joints, owner = E.eval_rig(sd, {}, program=nodes)
+    ok("mirror-rig: one hinge per side", len(joints) == 2, str(len(joints)))
+    xs = sorted(round(j["pivot"][0], 3) for j in joints)
+    ok("mirror-rig: pivots reflected across x=0",
+       abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.1, str(xs))
+    axs = sorted(round(j["axis"][0], 3) for j in joints)
+    ok("mirror-rig: hinge axes reflected (mirrored swing sense)",
+       abs(axs[0] + axs[1]) < 1e-6 and axs[1] != 0, str(axs))
+
+    drv = E.assembly_drivers(sd, {}, program=nodes)
+    ok("mirror-rig: one driver `wave` feeds both sides' DOFs",
+       len(drv.get("wave", [])) == 2, str(drv.get("wave")))
+
+
 def test_rig_teeth():
     # Rig rides the VALUE: folding an instanced jointed sub-shape (weld) collapses
     # its Group{rig} to a Solid, so the rig is GONE by sort change — no joints, no
@@ -2626,6 +2667,7 @@ def main():
     test_on_validation()
     test_coupled_dof()
     test_instanced_rig()
+    test_mirror_rig()
     test_rig_teeth()
     test_nested_instancing()
     test_chain_combinator()
