@@ -1590,11 +1590,25 @@ class Checker:
                          f"got {st}.", node)
                 return
 
-    def _revolve_flat_base(self, node, depth: int = 0):
-        """If a revolve profile is a FLAT XY-plane primitive (disc/quad/ngon/polygon)
-        reached with NO reorientation, return (head, prim_call) — it will lathe a flat
-        washer about +Z. A rotation into another plane (rotx/roty/…) makes it a genuine
-        solid of revolution (an offset disc → torus), so bail then. Peels pipes/wrappers
+    @staticmethod
+    def _move_xy(call):
+        """(dx, dy) of a `move` call with a fully-literal vector arg, else None."""
+        if not (isinstance(call, A.Call) and call.pos):
+            return None
+        v = call.pos[0]
+        if isinstance(v, A.VecLit) and len(v.items) >= 2 \
+                and all(isinstance(it, A.Num) for it in v.items[:2]):
+            return (float(v.items[0].val), float(v.items[1].val))
+        return None
+
+    def _revolve_flat_base(self, node, depth: int = 0, off=(0.0, 0.0), certain=True):
+        """If a revolve profile is a FLAT XY-plane primitive reached with NO
+        reorientation, return (head, prim_call, off, certain) — it lathes FLAT about
+        +Z. `off` accumulates literal in-plane `move` offsets (the off-axis case
+        sweeps a flat ring BAND — geometrically real, but better authored directly:
+        I-REVOLVE-BAND); `certain` drops when a peeled transform's effect on the
+        offset can't be read statically. A rotation into another plane (rotx/roty/…)
+        makes it a genuine solid of revolution, so bail then. Peels pipes/wrappers
         and resolves a `let`/`part` name to its defining expression."""
         if node is None or depth > 24:
             return None
@@ -1605,33 +1619,83 @@ class Checker:
             if head in self._REV_ROT:
                 return None
             if head in self._REV_PASS or head is None:
-                return self._revolve_flat_base(node.left, depth + 1)
+                if head == "move":
+                    d = self._move_xy(r)
+                    if d is None:
+                        certain = False
+                    else:
+                        off = (off[0] + d[0], off[1] + d[1])
+                elif head == "scale" and (abs(off[0]) > 1e-9 or abs(off[1]) > 1e-9):
+                    certain = False           # scaling relocates an off-axis profile
+                return self._revolve_flat_base(node.left, depth + 1, off, certain)
             return None
         if isinstance(node, A.Call):
             if node.head in self._REV_ROT:
                 return None
             if node.head in self._REV_PASS:
-                return self._revolve_flat_base(node.pos[0], depth + 1) if node.pos else None
+                if node.head == "move":
+                    d = self._move_xy(node)
+                    if d is None:
+                        certain = False
+                    else:
+                        off = (off[0] + d[0], off[1] + d[1])
+                elif node.head == "scale" and (abs(off[0]) > 1e-9 or abs(off[1]) > 1e-9):
+                    certain = False
+                return self._revolve_flat_base(node.pos[0], depth + 1, off, certain) \
+                    if node.pos else None
             if node.head in self._FLAT_PRIMS:
-                return (node.head, node)
+                return (node.head, node, off, certain)
             return None
         if isinstance(node, A.Name):
             for s in getattr(self._sd, "body", []):
                 if isinstance(s, (A.LetStmt, A.PartStmt)) and s.name == node.id:
-                    return self._revolve_flat_base(s.expr, depth + 1)
+                    return self._revolve_flat_base(s.expr, depth + 1, off, certain)
         return None
 
-    def _lint_revolve_flat(self, profile):
-        """W-REVOLVE-FLAT — a flat XY-plane primitive (disc/quad/ngon/polygon) revolved
-        directly about +Z lathes a FLAT washer (the profile has no height). Steer to a
-        `polyline`/`catmull` generatrix in the XZ plane. A polygon that already trips
-        W-POLYGON-FLAT (a z-bearing point) is left to that lint (no double-warn)."""
+    def _lint_revolve_flat(self, e):
+        """Flat-profile revolve lints (the profile never leaves the spin plane):
+
+        W-REVOLVE-FLAT — centred (or unknown offset): the lathe sweeps the profile
+        onto itself / a flat washer; the evaluator DEGENERATE-FOLDS the invariant
+        cases. Steer to a `polyline`/`catmull` generatrix in the XZ plane.
+
+        I-REVOLVE-BAND (improvement) — moved OFF the axis by a known offset: the
+        sweep is geometrically REAL (a flat ring band) and builds correctly, but the
+        same geometry is a one-prim `annulus` (full turn) or a path revolve — fewer
+        mesh ops, and the construction says what it means. Improvement lints steer
+        agents to better constructions with identical geometry.
+
+        A polygon that already trips W-POLYGON-FLAT (a z-bearing point) is left to
+        that lint (no double-warn)."""
+        profile = e.pos[0]
         base = self._revolve_flat_base(profile)
         if base is None:
             return
-        head, call = base
+        head, call, off, certain = base
         if head == "polygon" and self._polygon_dropped_z(call):
             return                              # W-POLYGON-FLAT owns this one
+        d = _math.hypot(off[0], off[1])
+        if certain and d > 1e-9:
+            # full turn? (no explicit angle, or a literal `tau` / 6.28…)
+            ang = e.pos[1] if len(e.pos) > 1 else None
+            full = (ang is None
+                    or (isinstance(ang, A.Name) and ang.id == "tau")
+                    or (isinstance(ang, A.Num) and abs(ang.val - 2 * _math.pi) < 1e-2))
+            example = "`annulus inner outer`"
+            if full and head == "disc" and call.pos and isinstance(call.pos[0], A.Num):
+                r = float(call.pos[0].val)
+                example = (f"`annulus {max(d - r, 0.0):.2f} {d + r:.2f}`"
+                           if d > r else f"`disc {d + r:.2f}`")
+            self.err("I-REVOLVE-BAND",
+                     f"`{head}` here is flat in the spin plane and centred OFF the lathe "
+                     f"axis — revolving it sweeps a flat ring band. Same geometry, cleaner "
+                     f"and cheaper: write the band directly ({example}"
+                     f"{'' if full else ', or a `sector ∖ disc` wedge for this partial sweep'}) "
+                     f"— no revolve, no mesh sweep. If you meant a RAISED ring (a torus / "
+                     f"bowl wall), tip the profile upright first (`|> rotx (pi/2)`) or "
+                     f"revolve a path of (radius, 0, height) points. "
+                     f"(--no-improve to silence.)", call)
+            return
         self.err("W-REVOLVE-FLAT",
                  f"`revolve` lathes about +Z, but `{head}` is a FLAT profile in the XY "
                  f"plane — revolving it directly lathes a flat washer (no height). "
@@ -3414,7 +3478,7 @@ class Checker:
         if h == "revolve":
             t = parg(0)
             if e.pos:
-                self._lint_revolve_flat(e.pos[0])
+                self._lint_revolve_flat(e)
             for p in e.pos[1:]: self.infer(p)
             # dimension-raising by SORT (like extrude/sweep): a Path generatrix (any
             # outline) revolves to a Surface of revolution — an open profile → a

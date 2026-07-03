@@ -815,14 +815,14 @@ dome = shape {
 
 
 def test_revolve_flat_fold():
-    # A revolve whose profile lies FLAT in the lathe's spin plane (normal ∥ the Z
-    # screw axis) is a geometric no-op — the swept set is the flat region itself.
-    # Realizing it anyway stacks coincident copies (over-manifold soup) whose exact
-    # booleans can hang Blender for minutes (the seed-28 swap storm). The evaluator
-    # must FOLD the Revolve away (keep the profile, warn); a tipped-up profile
-    # (rotx) is a genuine solid of revolution and must keep its Revolve node. The
-    # profile normal is pushed through transforms by the COVECTOR law, so rotz/move
-    # stay folded and rotx unfolds.
+    # DEGENERATE-FOLD scope (refined): fold ONLY where the swept set is statically
+    # known — an axis-CENTERED disc/annulus is rotation-invariant (swept set == the
+    # profile: the coincident-copy soup class whose exact booleans hung Blender,
+    # the seed-28 swap storm), and a centered sector sweeps to the sector GROWN by
+    # the angle (a full wrap → a disc). Everything else must KEEP its Revolve:
+    # an off-axis flat profile genuinely sweeps a flat ring band (correct output
+    # requires actually revolving — I-REVOLVE-BAND only suggests the cleaner
+    # equivalent), and a tipped-up profile is a true solid of revolution.
     def core_of(expr):
         nodes = parse(f"t = shape {{ part p = {expr} }}")
         sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
@@ -832,14 +832,30 @@ def test_revolve_flat_fold():
             g = g.child
         return g
     folded = core_of("(annulus 0.07 0.32) |> revolve 3.43")
-    ok("revolve-fold: flat annulus revolve folds to the profile",
+    ok("revolve-fold: centered annulus folds to the profile",
        isinstance(folded, G.Prim) and folded.kind == "annulus", str(type(folded)))
+    rotz = core_of("(annulus 0.07 0.32) |> rotz 0.4 |> revolve tau")
+    ok("revolve-fold: rotz keeps it centered — still folds",
+       isinstance(rotz, G.Prim) and rotz.kind == "annulus", str(type(rotz)))
+    grown = core_of("(sector 0.3 0 2.0) |> revolve 1.0")
+    ok("revolve-fold: centered sector folds to the GROWN sector",
+       isinstance(grown, G.Prim) and grown.kind == "sector"
+       and abs(grown.params["a1"] - 3.0) < 1e-9, str(grown))
+    closed = core_of("(sector 0.3 0 2.0) |> revolve tau")
+    ok("revolve-fold: sector + full wrap closes to a disc",
+       isinstance(closed, G.Prim) and closed.kind == "disc", str(closed))
     kept = core_of("(annulus 0.07 0.32) |> rotx (pi/2) |> revolve 3.43")
     ok("revolve-fold: tipped-up profile keeps its Revolve",
        isinstance(kept, G.Revolve), str(type(kept)))
-    rotz = core_of("(quad 0.3 0.4) |> rotz 0.4 |> revolve tau")
-    ok("revolve-fold: rotz stays in-plane, still folds",
-       isinstance(rotz, G.Prim) and rotz.kind == "quad", str(type(rotz)))
+    band = core_of("(disc 0.2 |> move (0.6,0,0)) |> revolve tau")
+    ok("revolve-fold: off-axis flat profile KEEPS its Revolve (real flat band sweep)",
+       isinstance(band, G.Revolve), str(type(band)))
+    quadk = core_of("(quad 0.3 0.4) |> revolve tau")
+    ok("revolve-fold: centered quad is NOT invariant — keeps its Revolve",
+       isinstance(quadk, G.Revolve), str(type(quadk)))
+    squash = core_of("(annulus 0.07 0.32) |> scale (1, 0.5, 1) |> revolve tau")
+    ok("revolve-fold: non-uniform in-plane scale (ellipse band) keeps its Revolve",
+       isinstance(squash, G.Revolve), str(type(squash)))
 
 
 def test_animate_domain_preserved():

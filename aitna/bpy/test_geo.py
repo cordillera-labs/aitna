@@ -2748,10 +2748,75 @@ def _parse_src(src):
     return _p(src)
 
 
+def test_revolve_offaxis_and_angled():
+    # The revolves that must NOT fold have to produce CORRECT geometry:
+    #  - ANGLED (tipped into a plane containing the axis, then moved out): a true
+    #    square-section ring — radial band d±(w/2), REAL height h, clean manifold.
+    #  - OFF-AXIS FLAT (moved off the axis, still in the spin plane): a genuinely
+    #    swept flat ring band — radial band d±r, z≡0, no over-manifold soup, no
+    #    boundary holes. (I-REVOLVE-BAND suggests authoring it as an `annulus`,
+    #    but when written this way it must still be REVOLVED, not folded.)
+    #  - CENTERED SECTOR folds to its statically-computed swept set (a disc).
+    import bmesh as _bmesh
+    import math as _m
+
+    def measure(src):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(src), {})
+        obs = [o for o in objs if getattr(o, "data", None) is not None
+               and hasattr(o.data, "polygons")]
+        bm = _bmesh.new()
+        bm.from_mesh(obs[0].data)
+        rads = [_m.hypot(v.co.x, v.co.y) for v in bm.verts]
+        zs = [v.co.z for v in bm.verts]
+        farside = sum(1 for v in bm.verts if v.co.x < -0.3)
+        over = sum(1 for e in bm.edges if len(e.link_faces) > 2)
+        bound = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+        bm.free()
+        return min(rads), max(rads), min(zs), max(zs), over, bound, farside
+
+    try:
+        # angled: quad 0.2x0.4 tipped upright, moved to x=0.6, full turn
+        rmin, rmax, zmin, zmax, over, bound, farside = measure(
+            "t = shape { part p = (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> revolve tau }")
+        if not (abs(rmin - 0.5) < 0.02 and abs(rmax - 0.7) < 0.02
+                and abs(zmin + 0.2) < 0.02 and abs(zmax - 0.2) < 0.02
+                and over == 0 and bound == 0 and farside > 0):
+            FAIL.append(f"revolve-angled: ring wrong: r=[{rmin:.2f},{rmax:.2f}] "
+                        f"z=[{zmin:.2f},{zmax:.2f}] over={over} bound={bound}")
+        else:
+            PASS.append("revolve-angled: tipped off-axis quad lathes a clean square-section ring")
+
+        # off-axis flat: disc r=0.2 at d=0.6, full turn -> flat band [0.4, 0.8]
+        rmin, rmax, zmin, zmax, over, bound, farside = measure(
+            "t = shape { part p = (disc 0.2 |> move (0.6,0,0)) |> revolve tau }")
+        # `farside` (verts at x < -0.3) is the anti-fold discriminator: a WRONGLY
+        # folded off-axis disc has the same radial extents but never reaches the
+        # far side of the ring — the true swept band wraps the whole way round.
+        if not (abs(rmin - 0.4) < 0.02 and abs(rmax - 0.8) < 0.02
+                and abs(zmin) < 1e-4 and abs(zmax) < 1e-4 and over == 0
+                and farside > 0):
+            FAIL.append(f"revolve-offaxis: band wrong: r=[{rmin:.2f},{rmax:.2f}] "
+                        f"z=[{zmin:.3f},{zmax:.3f}] over={over} farside={farside}")
+        else:
+            PASS.append("revolve-offaxis: off-axis flat disc sweeps the correct flat ring band")
+
+        # centered sector + full wrap folds to a disc (radius kept, no soup)
+        rmin, rmax, zmin, zmax, over, bound, farside = measure(
+            "t = shape { part p = (sector 0.3 0 2.0) |> revolve tau }")
+        if not (abs(rmax - 0.3) < 0.02 and over == 0):
+            FAIL.append(f"revolve-sector-fold: r=[{rmin:.2f},{rmax:.2f}] over={over}")
+        else:
+            PASS.append("revolve-sector-fold: centered sector folds to its swept disc, no soup")
+    except Exception as exc:
+        FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
+
+
 def main():
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
+    test_revolve_offaxis_and_angled()
     test_chain_composition()
     test_chain_tentacle_curls()
     test_travel_follows_curve()

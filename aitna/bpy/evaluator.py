@@ -1580,50 +1580,79 @@ class Env:
         angle = float(self.eval(n.pos[1])) if len(n.pos) > 1 else TAU
         return self._revolve_or_fold(prof, angle)
 
-    _PLANAR_XY_PRIMS = {"disc", "quad", "ngon", "polygon", "annulus", "sector"}
-
-    def _profile_plane_normal(self, g):
-        """The unit plane normal of a KNOWN-planar profile Geo value, or None when
-        the profile's plane can't be determined statically. Planar prims are built
-        in the XY plane (normal +Z); transforms push the normal through by the
-        covector law (opsem §3.2.1 — a plane normal is not a plain vector)."""
-        if isinstance(g, G.Prim) and g.kind in self._PLANAR_XY_PRIMS:
-            if g.kind == "polygon":            # flat by construction (z dropped)
-                return (0.0, 0.0, 1.0)
-            return (0.0, 0.0, 1.0)
-        if isinstance(g, G.Xf):
-            n = self._profile_plane_normal(g.child)
-            if n is None:
-                return None
-            n2 = g.mat.xform_dir(n, "covector")
-            ln = math.sqrt(sum(c * c for c in n2))
-            return tuple(c / ln for c in n2) if ln > 1e-12 else None
-        if isinstance(g, G.Op):                # planar CSG stays in the shared plane
-            na = self._profile_plane_normal(g.a)
-            nb = self._profile_plane_normal(g.b)
-            if na is not None and nb is not None \
-                    and abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) > 0.999:
-                return na
-            return None
-        return None
+    def _axis_symmetric_xf(self, mats):
+        """True when the COMPOSED transform keeps a Z-axis-centered planar prim
+        centered on the world Z axis, in a z=const plane, and circular: linear ẑ
+        column ∥ ẑ, z row has no x/y coupling, zero x/y translation, and the
+        in-plane 2×2 block is a similarity (rotation/reflection × uniform scale
+        — a non-uniform scale would turn the disc into an ellipse, whose swept
+        set is NOT the profile). Fold-validity gate, so err conservative."""
+        full = G.Mat4()
+        for m in mats:                       # prof = Xf(m0, Xf(m1, prim)) → m0 @ m1
+            full = full @ m
+        m = full.m
+        eps = 1e-9
+        if abs(m[2]) > eps or abs(m[6]) > eps:          # ẑ image tilts
+            return False
+        if abs(m[8]) > eps or abs(m[9]) > eps:          # plane leaves z=const
+            return False
+        if abs(m[3]) > eps or abs(m[7]) > eps:          # centre leaves the axis
+            return False
+        a, b, c, d = m[0], m[1], m[4], m[5]             # in-plane block rows
+        col_dot = a * b + c * d
+        col_n0, col_n1 = a * a + c * c, b * b + d * d
+        return abs(col_dot) < 1e-9 and abs(col_n0 - col_n1) < 1e-9
 
     def _revolve_or_fold(self, prof, angle):
-        """Drop a DEGENERATE revolve: a profile lying flat in the lathe's spin
-        plane (normal ∥ the Z screw axis) sweeps onto itself — the swept set is
-        the flat region, not a solid. Realizing it anyway stacks coincident
-        copies (over-manifold soup) that can hang exact booleans for minutes
-        (the seed-28 swap storm). Fold to the profile + warn; the tip-up idiom
-        (`|> rotx (pi/2)`, or a path of (radius, 0, height) points) is the fix
-        the warning points at. Statically flagged as W-REVOLVE-FLAT too."""
-        n = self._profile_plane_normal(prof)
-        if n is not None and abs(n[2]) > 0.999:
-            print("  ! revolve dropped (flat no-op): the profile lies in the "
-                  "lathe's spin plane, so revolving sweeps it onto itself — "
-                  "built as the flat profile instead. Tip the profile upright "
-                  "first (e.g. `|> rotx (pi/2)`) or author it as a path of "
-                  "(radius, 0, height) points.")
-            return prof
-        return G.Revolve(prof, angle)
+        """Statically FOLD a degenerate revolve of an axis-symmetric flat profile.
+
+        A disc/annulus centered on the Z screw axis is rotation-INVARIANT: its
+        swept set IS the profile, and realizing the revolve anyway stacks
+        coincident copies (over-manifold soup) whose exact booleans can hang
+        Blender for minutes (the seed-28 swap storm). A centered sector isn't
+        invariant but its swept set is exactly computable: the sector GROWN by
+        the sweep angle (a full wrap closes to a disc). Both fold, with a build
+        warning pointing at the real idioms.
+
+        Everything else KEEPS its Revolve — including a flat profile merely
+        MOVED off the axis: that genuinely sweeps a different flat region (an
+        annular band), so it must actually be revolved to produce correct
+        output (even though a path generatrix is the better way to author it —
+        W-REVOLVE-FLAT still nudges). A tipped-up profile (rotx into a plane
+        containing the axis) is the true solid of revolution and never folds."""
+        core, mats = prof, []
+        while isinstance(core, G.Xf):
+            mats.append(core.mat)
+            core = core.child
+        if not (isinstance(core, G.Prim) and core.kind in ("disc", "annulus", "sector")):
+            return G.Revolve(prof, angle)
+        if not self._axis_symmetric_xf(mats):
+            return G.Revolve(prof, angle)
+        if core.kind == "sector":
+            # reflections flip the sector's angular orientation; growing then
+            # reflecting ≠ reflecting then growing — keep the Revolve there
+            full = G.Mat4()
+            for m in mats:
+                full = full @ m
+            if full.linear_det() < 0:
+                return G.Revolve(prof, angle)
+            a0, a1, rr = core.params["a0"], core.params["a1"], core.params["r"]
+            if (a1 - a0) + angle >= TAU - 1e-9:
+                folded = G.Prim("disc", {"r": rr})
+            else:
+                folded = G.Prim("sector", {"r": rr, "a0": a0, "a1": a1 + angle})
+        else:
+            folded = core                    # disc/annulus: swept set == profile
+        print("  ! revolve dropped (flat no-op): this profile is centred on the "
+              "lathe axis and flat in its spin plane, so revolving sweeps it "
+              "onto itself — built as the swept flat region instead. For a real "
+              "solid of revolution tip the profile upright first (e.g. "
+              "`|> rotx (pi/2)`) or author it as a path of (radius, 0, height) "
+              "points.")
+        out = folded
+        for m in reversed(mats):
+            out = G.Xf(m, out)
+        return out
 
     def _call_thicken(self, n: A.Call):
         prof = self.eval(n.pos[0])

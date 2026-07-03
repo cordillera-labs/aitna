@@ -1729,6 +1729,11 @@ gripper = shape {
 
 # I-INERT: an animated driver passed into a rig whose joints are all INDEPENDENT
 # (no `-> dof = …driver…`), so the instances can't move — a valid-but-dead rig.
+IMPROVE["off-axis flat revolve suggests the annulus equivalent (I-REVOLVE-BAND)"] = ("I-REVOLVE-BAND", """
+halo = shape {
+  part h = (disc 0.2 |> move (0.6,0,0)) |> revolve tau
+}
+""")
 IMPROVE["inert driver into an uncoupled rig instance"] = ("I-INERT", """
 ileg = shape {
   param phase: angle in 0..tau = 0
@@ -1930,6 +1935,16 @@ rover_like = shape {
   joint pan = hinge of head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.2
   animate scan loop period: 4.8
+}
+""")
+NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """
+halo = shape {
+  part h = (disc 0.2 |> move (0.6,0,0)) |> revolve tau
+}
+""")
+NO_LINT["tipped off-axis revolve is a true ring — no band improvement to offer"] = ("I-REVOLVE-BAND", """
+ring = shape {
+  part r = (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> revolve tau
 }
 """)
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
