@@ -604,7 +604,10 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
-        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
+        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
+          A slide's `s` is an absolute DISTANCE along the axis direction — NOT a fraction of the anchor
+          segment's length; the rail's length never scales the motion. For a stroke proportional to a
+          part's own size, put the size in the expression: `-> s = extend * stroke_len`.)
         joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)
