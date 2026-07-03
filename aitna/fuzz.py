@@ -165,26 +165,66 @@ def _detail(r):
     return f"(cube 1) |> {op}"
 
 
+def _facing(r):
+    """A `facing:inward|outward` selector arg — only ever attached to a HOLLOW host (an inner
+    bore wall is real material there), so every emit stays sound (facing:inward on a solid host
+    E-CAPs). Half the time picks the inner wall, sometimes the (default) outer explicitly."""
+    return f" facing:{r.choice(['inward', 'outward'])}" if r.random() < 0.6 else ""
+
+
+def _hollow_cyl(r):
+    """A HOLLOW cylinder wall — an `annulus`-extruded band or a `|> shell`ed cyl/prism — plus an
+    optional `facing:` (inner bore vs outer wall). Metric (a cylinder wall); a real inner wall."""
+    ri = _f(r, 0.25, 0.4)
+    ro = round(ri + _f(r, 0.12, 0.22), 3)
+    hollow = r.choice([
+        f"(annulus {ri} {ro}) |> extrude {_f(r, 0.6, 1.1)}",
+        f"cyl {ro} {_f(r, 0.8, 1.2)} |> shell {_f(r, 0.05, 0.09)}",
+        f"prism {r.randint(6, 8)} {ro} {_f(r, 0.8, 1.2)} |> shell {_f(r, 0.05, 0.09)}",
+    ])
+    return f"cylindrical on ({hollow}){_facing(r)}"
+
+
+def _hollow_tube(r):
+    """A HOLLOW swept-tube wall — an `annulus` swept along a closed rail (a hollow torus) — plus
+    an optional `facing:` (the cross-section bore vs the outer wall). Curved (spread-only)."""
+    ri = _f(r, 0.1, 0.16)
+    ro = round(ri + _f(r, 0.08, 0.14), 3)
+    return f"tubular on (sweep (annulus {ri} {ro}) along (circle {_f(r, 0.5, 0.8)})){_facing(r)}"
+
+
+def _revolve_shell(r):
+    """A `revolve` SHELL (a lathe / vase wall) — a DIRECT curved surface (no selector); its
+    `facing:` rides the mount combinator, handled by `_surf_mount`. A monotone open meridian."""
+    n = r.randint(3, 5)
+    pts = ", ".join(f"({_f(r, 0.35, 0.7)}, 0, {round(0.32 * i, 2)})" for i in range(n))
+    return f"revolve (polyline [{pts}]) tau"
+
+
 def _metric_surface(r):
-    """A metric-rectangular charted surface (§3.8): a flat prim, a solid's cardinal face,
-    or a cylinder wall. `gap`/`offset` (metric pitch) AND `spread` (normalized) both mount."""
+    """A metric-rectangular charted surface (§3.8): a flat prim, a solid's cardinal face, a
+    cylinder wall, or a HOLLOW cylinder band/shell (with optional `facing:`). `gap`/`offset`
+    (metric pitch) AND `spread` (normalized) both mount."""
     return r.choice([
         lambda: f"quad {_f(r, 1.0, 1.6)} {_f(r, 1.0, 1.6)}",
         lambda: f"disc {_f(r, 0.5, 0.9)}",
         lambda: f"ngon {r.randint(4, 8)} {_f(r, 0.5, 0.9)}",
         lambda: f"planar on (cube {_f(r, 1.0, 1.5)}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
         lambda: f"cylindrical on (cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)})",
+        lambda: _hollow_cyl(r),
+        lambda: _hollow_cyl(r),                       # weight the hollow-host + facing cases
     ])()
 
 
 def _curved_surface(r):
-    """A doubly/variably-curved charted surface: sphere/cone/tubular faces. `spread`-ONLY
-    (a metric `gap`/`offset` E-CAPs — circumference/curvature varies), but `@`-seating a
-    single frame works — those are the cases that must pair with `spread`, never a pitch."""
+    """A doubly/variably-curved charted surface: sphere/cone/tubular faces, incl. a HOLLOW
+    swept tube (with optional `facing:`). `spread`-ONLY (a metric `gap`/`offset` E-CAPs —
+    circumference/curvature varies), but `@`-seating a single frame works."""
     return r.choice([
         lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
         lambda: f"conical on (cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
+        lambda: _hollow_tube(r),
     ])()
 
 
@@ -231,17 +271,28 @@ def _surf_mount(r):
     Pitch↔surface is kept SOUND (metric `gap`/`offset` only on metric-rectangular surfaces) so
     every emit is checker-valid; the metric-on-curved divergence is guarded by the soundness
     audit (`_bad_metric_mount`) instead. A realize drop here is a chart↔`@`/`on` divergence."""
+    if r.random() < 0.15:                             # a `revolve` SHELL — a DIRECT surface whose
+        surf = _revolve_shell(r)                      # `facing:` rides the mount COMBINATOR
+        fc = f" facing:{r.choice(['inward', 'outward'])}" if r.random() < 0.5 else ""
+        # a spread bank (never radial: a revolve's varying extent + radial radius overruns);
+        # no sub-patch either — the compounding tips frames off the lathe wall (W-LAYOUT noise).
+        lo, hi = _f(r, 0.25, 0.35), _f(r, 0.6, 0.75)
+        lay = r.choice([f"grid rows:2 cols:2 spread:(0.25,0.25)",
+                        f"grid rows:2 cols:2 spread:({lo}..{hi}, {lo}..{hi})",
+                        f"linear count:3 spread:0.25"])
+        return f"{lay}{fc} on ({surf}) of {{ {_mount_elem(r)} }}"
     curved = r.random() < 0.45
     surf = _curved_surface(r) if curved else _metric_surface(r)
-    if r.random() < 0.4:                              # mount on a named SIDE (.back flips n̂)
+    # a named SIDE (.back flips n̂) — but not on a host that already picked a wall via `facing:`
+    if "facing:" not in surf and r.random() < 0.4:
         surf = f"({surf}).{r.choice(['front', 'back'])}"
     small = r.random() < 0.35
     if small:                                         # restrict to a hole-free sub-patch
         a, b = _f(r, 0.1, 0.3), _f(r, 0.7, 0.9)
         surf = f"({surf}) @ ({a}..{b}, {a}..{b})"
-    if r.random() < 0.35:                             # seat ONE part at a chart point
-        u, v = _f(r, 0.25, 0.75), _f(r, 0.25, 0.75)
-        return f"({_mount_elem(r)}) |> move (({surf}) @ ({u}, {v}))"
+    if r.random() < 0.35:                             # SEAT one part: `move` (translate) OR `align`
+        u, v = _f(r, 0.25, 0.75), _f(r, 0.25, 0.75)   # (orient the part's +Z to the chart normal)
+        return f"({_mount_elem(r)}) |> {r.choice(['move', 'align'])} (({surf}) @ ({u}, {v}))"
     return f"{_mount_layout(r, curved, small)} on ({surf}) of {{ {_mount_elem(r)} }}"
 
 
@@ -598,6 +649,10 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # (`.back` flips n̂), the block re-anchor `at:`, and a ring's `start:` phase. radial/ring
     # ON a surface reuse the already-listed `radial`/`ring` heads (build-fuzzed + geo-tested).
     ".back", "at:", "start:",
+    # inner/outer wall selection on a HOLLOW host (`facing:inward|outward` — on a selector or,
+    # for a `revolve` shell, the combinator) and the `align` seat (orient +Z→n̂ + translate onto
+    # a frame, no parenting). Hollow hosts themselves reuse the listed `shell`/`revolve` heads.
+    "facing:", "align",
 })
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
