@@ -1134,7 +1134,7 @@ intent*; no defect asserted, no fix prescribed: `N-MATERIAL-COUNT` a `finish` ma
 list longer than its array, `N-FINISH-OVERRIDE` two finishes on the same target (later
 wins), `N-SINGLETON-ARRAY` a combinator `count:1`) › **style**
 `S-*` (taste — `S-BEVEL` chamfer, `S-SMOOTH`, `S-NAMEDARGS` name ≥3 positional
-args, `S-CONSTS` use `pi`/`tau`/`e`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
+args, `S-CONSTS` use `pi`/`tau`/`euler`/`phi`, `S-ANNOTATE`, `S-NAMING`, `S-MAGIC`).
 warn+improve+notice are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
@@ -1146,10 +1146,11 @@ directive in a comment: `-- aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences build-tier `B-*` rules from
-the renderer (e.g. `B-CARRY`). Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
-(3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Don't reuse these as
-param/let/DOF names — your declaration would win (shadowing the constant, W-NAME-CONST);
-pick another name.
+the renderer (e.g. `B-CARRY`). Named math constants: `pi`, `tau`, `euler`/`ℯ`, `phi`, `plastic`
+(3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Bare `e` is NOT a
+constant — it is a free author name (edge, elevation, …). Don't reuse the constant
+names as param/let/DOF names — your declaration would win (shadowing the constant,
+W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
 Scalar functions (all return a number, usable in any coordinate/size expression):
 `sin cos tan asin acos atan atan2 sqrt abs min max deg`. Use them to derive

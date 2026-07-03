@@ -249,7 +249,7 @@ CONSTS = vocab.CONSTS
 NAMED_VALUES = [
     (TAU, "tau"), (_math.pi, "pi"), (_math.pi / 2, "pi/2"), (3 * _math.pi / 2, "3*pi/2"),
     (_math.pi / 3, "pi/3"), (_math.pi / 4, "pi/4"), (_math.pi / 6, "pi/6"),
-    (PHI, "phi"), (_math.e, "e"),
+    (PHI, "phi"), (_math.e, "euler"),
     (PLASTIC, "plastic"), (SUPERGOLDEN, "supergolden"), (LEMNISCATE, "varpi"),
 ]
 # heads whose positional argument order is canonical/documented (S-NAMEDARGS skips)
@@ -1165,6 +1165,8 @@ class Checker:
     def _did_you_mean(self, name: str) -> str:
         """' — did you mean `X`?' for an unresolved head, via an alias table then a
         Levenshtein(≤2) match over the builtin heads, else ''."""
+        if name == "e":       # freed for author names; Euler moved (agent-forward
+            return " — Euler's constant is `euler` / `ℯ` (bare `e` is a free author name; declare it if you meant a variable)"
         if name in self._ALIASES:
             return f" — did you mean `{self._ALIASES[name]}`?"
         if name in self._BUILTIN_HEADS:

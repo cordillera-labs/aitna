@@ -1420,8 +1420,8 @@ ring = shape {
 """)
 LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
-  param e: ratio in 0..1 = 0
-  part p = cube (0.2 + e * 0.1)
+  param phi: ratio in 0..1 = 0
+  part p = cube (0.2 + phi * 0.1)
 }
 """)
 LINT["joint DOF named after a constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
@@ -1980,6 +1980,12 @@ ring = shape {
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = (circle 0.12 |> rotx (pi/2) |> move (0.5,0,0)) |> revolve tau
+}
+""")
+NO_LINT["param `e` is a FREE name now (euler/ℯ own the constant)"] = ("W-NAME-CONST", """
+t = shape {
+  param e: ratio in 0..1 = 0
+  part p = cube (0.2 + e * 0.1)
 }
 """)
 NO_LINT["ordinary names near constant use don't warn (W-NAME-CONST)"] = ("W-NAME-CONST", """

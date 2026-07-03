@@ -914,28 +914,35 @@ def test_dof_units_by_sort():
 
 def test_const_shadowing_flip():
     # Declared names shadow built-in constants (Env.lookup resolves CONSTS LAST,
-    # at the root scope). Before the flip, `param e` was legal + bindable but
-    # every use silently read Euler's 2.718… — found by tripping over it in the
-    # units-by-sort tests. W-NAME-CONST (checker) warns against creating such
-    # shadows at all; this guards the RESOLUTION order itself.
+    # at the root scope). Historically `param e` was silently read as Euler's
+    # 2.718… — since fixed twice over: declared names win, AND bare `e` left
+    # CONSTS entirely (`euler` / `ℯ` own the constant now; `e` is a free name).
     src = """t = shape {
-  param e: ratio in 0..1 = 0
+  param phi: ratio in 0..1 = 0
   part seg = cyl radius:0.1 height:1 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.12))
-  joint raise = slide of seg to:rail -> s = e
+  joint raise = slide of seg to:rail -> s = phi
 }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
-    d = E.dof_values(sd, {"e": 1.0}, nodes, ".")["raise"]
-    ok("const-shadow: `param e` reads the PARAM, not Euler's constant",
-       abs(d - 0.82) < 1e-9, str(d))    # old order: 2.718 * 0.82 = 2.229
-    # and an UNdeclared constant still resolves at the root
-    src2 = "t = shape { part p = cyl radius:0.1 height:(tau / 6.2831853) }"
-    nodes2 = parse(src2)
-    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef))
-    parts, _, _ = E.eval_assembly(sd2, {}, nodes2, ".")
-    ok("const-shadow: bare `tau` still resolves when nothing declares it",
-       len(parts) == 1)
+    d = E.dof_values(sd, {"phi": 1.0}, nodes, ".")["raise"]
+    ok("const-shadow: `param phi` reads the PARAM, not the golden ratio",
+       abs(d - 0.82) < 1e-9, str(d))    # CONSTS-first order: 1.618 * 0.82 = 1.327
+    # undeclared constants still resolve at the root — both Euler spellings
+    for name in ("tau / 6.2831853", "euler / 2.7182818", "ℯ / 2.7182818"):
+        srcN = "t = shape { part p = cyl radius:0.1 height:(%s) }" % name
+        nodesN = parse(srcN)
+        sdN = next(n for n in nodesN if isinstance(n, A.ShapeDef))
+        parts, _, _ = E.eval_assembly(sdN, {}, nodesN, ".")
+        ok(f"const-shadow: `{name.split(' ')[0]}` resolves at root scope",
+           len(parts) == 1)
+    # bare `e` is a FREE author name: usable as a param with no shadow at all
+    src3 = src.replace("phi", "e")
+    nodes3 = parse(src3)
+    sd3 = next(n for n in nodes3 if isinstance(n, A.ShapeDef))
+    d3 = E.dof_values(sd3, {"e": 1.0}, nodes3, ".")["raise"]
+    ok("const-shadow: bare `e` is a free author name (no Euler in sight)",
+       abs(d3 - 0.82) < 1e-9, str(d3))
 
 
 def test_animate_domain_preserved():

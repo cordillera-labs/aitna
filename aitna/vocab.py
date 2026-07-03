@@ -16,7 +16,15 @@ LEMNISCATE = 2.6220575542921198      # lemniscate constant ϖ — "π of the lem
 # named numeric constants usable as values (the checker suggests them via S-CONSTS,
 # the evaluator resolves them — so both MUST draw from this one table).
 CONSTS = {
-    "pi": math.pi, "tau": TAU, "e": math.e, "phi": PHI,
+    "pi": math.pi, "tau": TAU, "phi": PHI,
+    # Euler's constant is `euler` (easy-typed) / `ℯ` (U+212F, the dedicated
+    # symbol) — NOT bare `e`, which is deliberately FREE for author names
+    # (edge, elevation, …; it was the most collision-prone name in the set).
+    # UNICODE POLICY: every unicode spelling has an easy-typed twin (ℯ/euler,
+    # ϖ/varpi, √/sqrt) — the symbols are first-class for agents (this is an
+    # agent-forward language; agents emit unicode fine), the ASCII twins are
+    # for human keyboards and autoreplace.
+    "euler": math.e, "ℯ": math.e,
     "plastic": PLASTIC, "supergolden": SUPERGOLDEN,
     "varpi": LEMNISCATE, "ϖ": LEMNISCATE,    # ϖ lexes as a letter → a name alias
 }

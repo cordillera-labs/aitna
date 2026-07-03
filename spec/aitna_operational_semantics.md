@@ -974,7 +974,7 @@ N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array
 S-BEVEL      a hard-cornered solid with no chamfer — `|> bevel` (opt-in style)
 S-SMOOTH     a smooth/field blend vs the flat-shaded look (opt-in style)
 S-NAMEDARGS  a call with ≥3 positional args — name them (opt-in style)
-S-CONSTS     a literal ≈ π/τ/e/φ — use the named constant (opt-in style)
+S-CONSTS     a literal ≈ π/τ/ℯ/φ — use the named constant (opt-in style)
 S-ANNOTATE   a non-obvious `let` with no sort annotation (opt-in style)
 S-NAMING     a 1–2-char param/let/part name (opt-in style)
 S-MAGIC      a literal repeated 3+ times — extract a name (opt-in style)
@@ -982,8 +982,12 @@ S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
 Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
-constants: `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias;
-provisional — tracked for usage, may be cut). SCOPING: constants resolve LAST, at
+constants: `pi`, `tau`, `euler` (`ℯ` alias — bare `e` is deliberately a FREE
+author name), `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias; provisional —
+tracked for usage, may be cut). UNICODE POLICY: every unicode spelling has an
+easy-typed twin (`ℯ`/`euler`, `ϖ`/`varpi`, `√`/`sqrt`) — symbols are first-class
+for agents (an agent-forward language), ASCII twins serve human keyboards and
+autoreplace. SCOPING: constants resolve LAST, at
 the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
 CONSTS), so a program means what its author declared. Creating such a shadow is
