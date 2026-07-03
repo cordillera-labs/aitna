@@ -3724,7 +3724,9 @@ class Checker:
         if h == "mirror":
             self._infer_named(e)
             elem = self._block_elem(e)
-            return group_of(elem)
+            # a mirrored RIGGED sub-shape replicates its rig per side (like place);
+            # a `with {i: index -> …}` closure gives the sides per-instance args.
+            return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else ()))
 
         # detail (need planar host)
         if h == "fracture":

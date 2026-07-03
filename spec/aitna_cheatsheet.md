@@ -659,11 +659,12 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
   · **`mirror` replicates a rig like the stamp combinators**: each side gets its own
     namespaced rig copy (`0__`/`1__`) with the reflection pushed through pivots and axes, so a
     mirrored pair animates natively — with the MIRRORED swing (the reflected hinge axis flips
-    the rotation sense, which is what a symmetric pair wants). One evaluation, no closure: both
-    sides share every driver value, so they move in mirrored LOCKSTEP. For per-side PHASE
-    (a trot's antiphase legs, alternating arms) use one sub-shape instance per side with a
-    reflection param: `param side: scale in <-1, 1> = 1` feeding the mirrored offsets, then
-    `part left = leg(side: -1, phase: stride + pi) |> move (-x, 0, 0)`.
+    the rotation sense, which is what a symmetric pair wants). Two tiers, like every stamper:
+    `of { leg(…) }` evaluates ONCE and mirrors it (uniform — the sides move in mirrored
+    lockstep); `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side
+    (i = 0 original, 1 reflected) — per-side args, so a trot's antiphase pair is one line.
+    (A reflection param on a per-side instance is still the tool when the two sides differ
+    GEOMETRICALLY beyond reflection, e.g. asymmetric hub bosses.)
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an

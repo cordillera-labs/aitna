@@ -386,6 +386,37 @@ def test_mirror_rig():
     ok("mirror-rig: one driver `wave` feeds both sides' DOFs",
        len(drv.get("wave", [])) == 2, str(drv.get("wave")))
 
+    # `with { i: index -> … }` gives the sides PER-INSTANCE args (the stampers'
+    # per-copy tier): antiphase legs from one mirrored pair.
+    src2 = """
+    walker_leg = shape {
+      param phase: angle in 0..tau = 0
+      part limb = box (-0.04, -0.04, 0) (0.04, 0.04, 0.4) |> move (0.2, 0, 0)
+      anchor limb_root = axis (segment (0.14, 0, 0.36) (0.26, 0, 0.36))
+      joint swing = hinge of limb to:limb_root -> bend = sin(phase) * 0.4
+    }
+    strutter = shape {
+      param stride: angle in 0..tau = 0
+      animate stride loop
+      part body = cube (0.24, 0.2, 0.14) |> move (0, 0, 0.42)
+      part legs = mirror axis:x with { i: index -> walker_leg(phase: stride + i * pi) }
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "strutter")
+    names2 = [nm for nm, _ in E.eval_shape(sd2, {}, program=nodes2)]
+    ok("mirror-with: body + 2 namespaced limbs",
+       names2 == ["body", "legs__0__limb", "legs__1__limb"], str(names2))
+    drv2 = E.assembly_drivers(sd2, {}, program=nodes2)
+    ok("mirror-with: `stride` drives both sides' DOFs",
+       len(drv2.get("stride", [])) == 2, str(drv2.get("stride")))
+    # antiphase: at stride=pi/2 side 0 bends sin(pi/2)*0.4 = +0.4, side 1
+    # bends sin(3pi/2)*0.4 = -0.4 — read off the value-level DOFs
+    dv = E.dof_values(sd2, {"stride": 1.5707963}, program=nodes2)
+    b0 = dv.get("legs__0__swing"); b1 = dv.get("legs__1__swing")
+    ok("mirror-with: per-side phase (antiphase bends)",
+       b0 is not None and b1 is not None and abs(b0 + b1) < 1e-6 and abs(b0 - 0.4) < 1e-6,
+       f"{b0} vs {b1}")
+
 
 def test_rig_teeth():
     # Rig rides the VALUE: folding an instanced jointed sub-shape (weld) collapses

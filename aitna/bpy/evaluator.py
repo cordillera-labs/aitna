@@ -2299,10 +2299,24 @@ class Env:
         return G.Group([items])
 
     def _call_mirror(self, n: A.Call):
-        if "of" in n.blocks:
-            subj = self.eval(n.blocks["of"].body)
+        # `with { i: index -> … }` re-evaluates the body PER SIDE (i = 0 original,
+        # 1 reflected) so the sides can differ — per-side phase for an articulated
+        # pair (`mirror axis:x with { i -> leg(phase: stride + i*pi) }`), matching
+        # the other stampers' per-instance tier.  `of { … }`/positional evaluates
+        # once and mirrors that one value (the uniform tier).
+        closure = n.blocks.get("with")
+        if isinstance(closure, A.Closure) and closure.params:
+            sides = []
+            for idx in range(2):
+                self.push({closure.params[0][0]: float(idx)})
+                try:
+                    sides.append(self.eval(closure.body))
+                finally:
+                    self.pop()
         else:
-            subj = self.eval(n.pos[0])
+            blk = closure if isinstance(closure, A.Closure) else n.blocks.get("of")
+            subj = self.eval(blk.body) if isinstance(blk, A.Closure) else self.eval(n.pos[0])
+            sides = [subj, subj]
         scale = self._mirror_scale(n)
         reflect = G.Mat4.scale(scale)
         # A RIGGED subject replicates like the stamp combinators (`place`/`ring`):
@@ -2312,10 +2326,10 @@ class Env:
         # live instead of folding to plain geometry.  One evaluation, two poses:
         # the sides share every driver (a reflected hinge axis gives the mirrored
         # swing); for PER-SIDE phase use one sub-shape instance per side.
-        if isinstance(subj, G.Group) and subj.rig is not None:
+        if all(isinstance(v, G.Group) and v.rig is not None for v in sides):
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
-            for idx, mat in enumerate((G.Mat4(), reflect)):
-                posed = self._apply_mat(self._namespace_rig(subj, idx), mat)
+            for idx, (val, mat) in enumerate(zip(sides, (G.Mat4(), reflect))):
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
@@ -2323,8 +2337,8 @@ class Env:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
                                      finishes=rig_fins))
-        mirrored = self._apply_mat(subj, reflect)
-        return G.Group([subj, mirrored])
+        mirrored = self._apply_mat(sides[1], reflect)
+        return G.Group([sides[0], mirrored])
 
     def _mirror_scale(self, n: A.Call):
         # `mirror axis:x …` (a named x/y/z) or `mirror normal:(v) …` (a vector).
