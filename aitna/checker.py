@@ -639,6 +639,7 @@ class Checker:
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
         self.check_dof_units(sd)
+        self.check_name_const(sd)
         self.check_style(sd)
         self.pop()
 
@@ -858,6 +859,32 @@ class Checker:
                          f"param>`.", st)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
+    def check_name_const(self, sd: A.ShapeDef):
+        """W-NAME-CONST — a declared value name (param / let / fn arg / joint DOF)
+        collides with a built-in constant (pi, tau, e, phi, …, true/false).
+        Declared names WIN (scope shadows builtins, same as Env.lookup), so the
+        program means what its author wrote — but every later reader (and any
+        expression elsewhere expecting the constant) now has a `pi` that isn't π.
+        Rename it; the constants are short and their names are load-bearing."""
+        builtins = set(CONSTS) | set(vocab.BOOLS)
+
+        def warn(name, node, what):
+            if name in builtins:
+                self.err("W-NAME-CONST",
+                         f"{what} '{name}' shadows the built-in constant `{name}` — "
+                         f"the declaration wins everywhere in scope, so `{name}` no "
+                         f"longer means the constant here. Rename it (readers and "
+                         f"pasted expressions expect `{name}` to be the builtin).",
+                         node)
+
+        for st in sd.body:
+            if isinstance(st, A.ParamStmt):
+                warn(st.name, st, "param")
+            elif isinstance(st, A.LetStmt):
+                warn(st.name, st, "let")
+            elif isinstance(st, A.JointStmt) and st.dof_name:
+                warn(st.dof_name, st, "joint DOF")
+
     def check_dof_units(self, sd: A.ShapeDef):
         """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
         a `ratio` DOF is a FRACTION of its anchor rail/path (0→1 = the whole
@@ -2824,13 +2851,13 @@ class Checker:
         return T(EMPTY, elem=T(e.sort) if e.sort else None)
 
     def _inf_Name(self, e: A.Name) -> Type:
-        if e.id in CONSTS or e.id in vocab.BOOLS:
-            return T(BOOL) if e.id in vocab.BOOLS else T(SCALAR)
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
         b = self.lookup(e.id)
-        if b is not None:
-            return b[1]
+        if b is not None:      # a DECLARED name shadows built-in constants —
+            return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
+        if e.id in CONSTS or e.id in vocab.BOOLS:
+            return T(BOOL) if e.id in vocab.BOOLS else T(SCALAR)
         # a bare easing-family name (sine, back, …) is an Ease value == its .inOut
         # view (§9); a user binding of the same name would have won above.
         if e.id in _easing.FAMILIES:

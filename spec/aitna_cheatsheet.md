@@ -1147,7 +1147,9 @@ directive in a comment: `-- aitna-ignore: I-MOUNT, S-MAGIC` (this line),
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences build-tier `B-*` rules from
 the renderer (e.g. `B-CARRY`). Named math constants: `pi`, `tau`, `e`, `phi`, `plastic`
-(3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional).
+(3-D φ), `supergolden`, `varpi`/`ϖ` (lemniscate, provisional). Don't reuse these as
+param/let/DOF names — your declaration would win (shadowing the constant, W-NAME-CONST);
+pick another name.
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
 Scalar functions (all return a number, usable in any coordinate/size expression):
 `sin cos tan asin acos atan atan2 sqrt abs min max deg`. Use them to derive

@@ -912,6 +912,32 @@ def test_dof_units_by_sort():
        str((j["dof_value"], j.get("dof_units"))))
 
 
+def test_const_shadowing_flip():
+    # Declared names shadow built-in constants (Env.lookup resolves CONSTS LAST,
+    # at the root scope). Before the flip, `param e` was legal + bindable but
+    # every use silently read Euler's 2.718… — found by tripping over it in the
+    # units-by-sort tests. W-NAME-CONST (checker) warns against creating such
+    # shadows at all; this guards the RESOLUTION order itself.
+    src = """t = shape {
+  param e: ratio in 0..1 = 0
+  part seg = cyl radius:0.1 height:1 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.12))
+  joint raise = slide of seg to:rail -> s = e
+}"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    d = E.dof_values(sd, {"e": 1.0}, nodes, ".")["raise"]
+    ok("const-shadow: `param e` reads the PARAM, not Euler's constant",
+       abs(d - 0.82) < 1e-9, str(d))    # old order: 2.718 * 0.82 = 2.229
+    # and an UNdeclared constant still resolves at the root
+    src2 = "t = shape { part p = cyl radius:0.1 height:(tau / 6.2831853) }"
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef))
+    parts, _, _ = E.eval_assembly(sd2, {}, nodes2, ".")
+    ok("const-shadow: bare `tau` still resolves when nothing declares it",
+       len(parts) == 1)
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -3050,6 +3076,7 @@ def main():
     test_halfspace_prim()
     test_revolve_flat_fold()
     test_dof_units_by_sort()
+    test_const_shadowing_flip()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

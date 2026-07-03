@@ -106,8 +106,6 @@ class Env:
         for sc in reversed(self.locals):
             if name in sc:
                 return sc[name]
-        if name in CONSTS:
-            return CONSTS[name]
         if name in self.params:
             return self.params[name]
         if name in self.cache:
@@ -116,6 +114,13 @@ class Env:
             return self._resolve_def(name)
         if self.outer is not None:          # fall through to file-scope defs
             return self.outer.lookup(name)
+        # built-in constants resolve LAST, at the root scope: a declared name
+        # (param/let/DOF) at ANY scope shadows them. Before this flip, CONSTS
+        # resolved BEFORE params — `param e` was legal, bindable, and silently
+        # read as Euler's 2.718… everywhere (found via the units-by-sort tests;
+        # W-NAME-CONST now also warns against creating such shadows at all).
+        if name in CONSTS:
+            return CONSTS[name]
         raise EvalError(f"unbound name '{name}'")
 
     def _resolve_def(self, name: str):

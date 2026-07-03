@@ -1418,6 +1418,19 @@ ring = shape {
   part r = (annulus 0.07 0.32) |> revolve 3.43
 }
 """)
+LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
+t = shape {
+  param e: ratio in 0..1 = 0
+  part p = cube (0.2 + e * 0.1)
+}
+""")
+LINT["joint DOF named after a constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
+t = shape {
+  part p = cube 0.2 |> move (0,0,0.3)
+  anchor r = axis (segment (0,0,0.3) (0,0,1.0))
+  joint j = slide of p to:r -> tau: distance in 0..0.5 = 0
+}
+""")
 LINT["untyped slide DOF can't pick units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
 pusher = shape {
   param go: ratio in 0..1 = 0
@@ -1967,6 +1980,12 @@ ring = shape {
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = (circle 0.12 |> rotx (pi/2) |> move (0.5,0,0)) |> revolve tau
+}
+""")
+NO_LINT["ordinary names near constant use don't warn (W-NAME-CONST)"] = ("W-NAME-CONST", """
+t = shape {
+  param ext: ratio in 0..1 = 0
+  part p = cube (0.2 + ext * 0.1) |> rotz (pi / 3)
 }
 """)
 NO_LINT["ratio slide DOF has clear units — fraction of the rail"] = ("W-DOF-UNITS", """

@@ -983,7 +983,11 @@ S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
 constants: `pi`, `tau`, `e`, `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias;
-provisional — tracked for usage, may be cut).
+provisional — tracked for usage, may be cut). SCOPING: constants resolve LAST, at
+the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
+constant of the same name (Env.lookup: locals → params → cache → defs → outer →
+CONSTS), so a program means what its author declared. Creating such a shadow is
+itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
 
 **Five severity tiers** (wrong > probably-wrong > a-better-op > reconcile-intent > taste):
 
