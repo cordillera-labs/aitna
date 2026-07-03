@@ -43,7 +43,12 @@ def _collapsed_axes(obj, eps=1e-4):
 
 
 def build_one(seed):
-    """Returns (kind, detail) — kind in {ok, empty, crash, drop, degenerate}."""
+    """Returns (kind, detail) — kind in {ok, annihilated, empty, empty-part, crash, drop,
+    degenerate}. `annihilated` is the BENIGN empty class: a program with a `∖`/`∩` that a
+    clean build (no drops/crash — those are caught first) realized to nothing, i.e. a random
+    subtraction/intersection that legitimately empties. NOT a failure — the checker can't
+    prove a boolean annihilates and the realizer correctly produced empty. A clean-empty
+    build with NO annihilating op is a real anomaly → stays `empty`/`empty-part`."""
     got = F.valid_program(seed)
     if got is None:
         return ("no-valid", "")
@@ -63,17 +68,15 @@ def build_one(seed):
         objs = R.realize_parts(parts)
     except Exception as exc:
         return ("crash", f"realize {type(exc).__name__}: {exc}\n{src}")
-    if not objs:
-        return ("empty", src)
-    total_v = sum(len(o.data.vertices) for o in objs)
-    if total_v == 0:
-        return ("empty", src)
+    # only `∖`/`∩` can legitimately empty a clean (drop-free) build; if one is present, an
+    # empty result is an expected annihilation, not a hole (a realizer bug drops/crashes above).
+    annih = ("∖" in src) or ("∩" in src)
+    if not objs or sum(len(o.data.vertices) for o in objs) == 0:
+        return ("annihilated" if annih else "empty", src)
     for o in objs:
         if len(o.data.vertices) == 0:
-            # a part built NOTHING (annihilating boolean, missed section) — benign for
-            # random CSG and now surfaced to authors as B-EMPTY. Distinct from a non-empty
-            # zero-VOLUME sliver below (a real realizer bug); don't conflate the two.
-            return ("empty-part", f"part {o.name}: realized empty (annihilating boolean?)\n{src}")
+            return ("annihilated" if annih else "empty-part",
+                    f"part {o.name}: realized empty\n{src}")
         if _bad_coords(o):
             return ("degenerate", f"part {o.name}: non-finite/huge coords\n{src}")
         if _collapsed_axes(o) >= 2:
@@ -91,13 +94,17 @@ def main():
     from collections import Counter
     tally = Counter()
     fails = []
+    # FAILURES = real holes: a crash, a checker-accepts/realize-drops divergence, a degenerate
+    # (non-empty zero-volume) build, OR a clean-empty build with NO annihilating op (a program
+    # that mysteriously produced nothing). `annihilated`/`ok`/`no-valid` are NOT failures.
+    FAIL_KINDS = ("crash", "drop", "degenerate", "empty", "empty-part")
     for s in range(n):
         kind, detail = build_one(s)
         tally[kind] += 1
         # Flush per-seed progress: a build is ~seconds under software GL, so a long or
         # timed-out sweep still shows how far it got and every failure seen so far
         # (else a SIGTERM at the timeout loses the whole report).
-        if kind in ("crash", "drop", "degenerate"):
+        if kind in FAIL_KINDS:
             fails.append((s, kind, detail))
             print(f"[seed {s}] {kind.upper()}: {detail.splitlines()[0]}", flush=True)
             if dump:
@@ -107,6 +114,9 @@ def main():
             print(f"  … {s + 1}/{n} built  {dict(tally)}", flush=True)
     print("\n" + "=" * 64)
     print("FUZZ RESULTS over", n, "seeds:", dict(tally))
+    if tally.get("annihilated"):
+        print(f"  ({tally['annihilated']} benign boolean annihilation(s) — a random ∖/∩ that "
+              f"legitimately emptied; NOT a failure)")
     print("=" * 64)
     for s, kind, detail in fails[:40]:
         head = detail.split("\n", 1)[0]
@@ -115,7 +125,8 @@ def main():
         for ln in body.splitlines():
             print("    " + ln)
     if not fails:
-        print("\nNo crashes/drops/degenerate output. Realizer held over", n, "random valid programs.")
+        print("\nNo failures (crash/drop/degenerate/unexplained-empty). Realizer held over",
+              n, "random valid programs.")
     print()
 
 
