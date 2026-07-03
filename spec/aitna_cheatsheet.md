@@ -106,7 +106,7 @@ Rule of thumb: `move` = position; `align` = position + orientation, standalone; 
 position + orientation + parenting. There is no `move |> rotate` composition to reach for.
 
 ⚠ **Rotating a rigged instance rotates its JOINT AXES too** (anchors ride the transform —
-that's what keeps a posed limb's hinge on the limb). The trap: placing mirrored/radial copies
+that's what keeps a posed limb's hinge on the limb). The trap: hand-placing radial copies
 with DIFFERENT flip rotations (`rotx pi` for north, `roty pi` for east) gives each copy a
 differently-oriented hinge plane — the copies visibly swing in different planes. The idiom:
 apply ONE canonical tilt/flip, then place copies with `rotz` (which spins the whole assembly —
@@ -656,15 +656,15 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
     combinator frames (ring `at:`/`radius:`, linear `offset:`) for placement; `|>` is for an extra
     per-copy offset. (A FOLD like `weld` drops the rig — then it's plain geometry, not a rig.)
-  · **`mirror` replicates a rig like the stamp combinators**: each side gets its own
-    namespaced rig copy (`0__`/`1__`) with the reflection pushed through pivots and axes, so a
-    mirrored pair animates natively — with the MIRRORED swing (the reflected hinge axis flips
-    the rotation sense, which is what a symmetric pair wants). Two tiers, like every stamper:
-    `of { leg(…) }` evaluates ONCE and mirrors it (uniform — the sides move in mirrored
-    lockstep); `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side
-    (i = 0 original, 1 reflected) — per-side args, so a trot's antiphase pair is one line.
-    (A reflection param on a per-side instance is still the tool when the two sides differ
-    GEOMETRICALLY beyond reflection, e.g. asymmetric hub bosses.)
+  · **`mirror` replicates a rig like the stamp combinators**, and the copy is the TRUE
+    mirror image — motion included, no caveats: a mirrored knee bends the same way, a
+    mirrored wheel rolls forward, outboard details land outboard on both sides. Model ONE
+    side as if the other didn't exist; mirror does the rest. Two tiers, like every stamper:
+    `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
+    `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
+    1 reflected) — per-side args, so a trot's antiphase pair is one line. (A reflection
+    param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
+    beyond reflection, e.g. only one side carries an antenna.)
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an

@@ -126,10 +126,13 @@ Intuitions for the two divergences:
   *steepen*, not squash — `M⁻ᵀ` is what keeps a normal perpendicular to every
   transformed in-plane tangent (the defining invariant).
 
-**Where the laws live.** NOT in the surface type system: the same `(0,0,1)`
-literal is legitimately a move offset, a hinge axis, and a selector normal
-within one program, and the law only becomes meaningful at the site that
-*consumes* the direction. The contract is therefore an IR/backend obligation:
+**Where the laws live.** NOT in the surface type system, and NOT in author-
+facing docs: the same `(0,0,1)` literal is legitimately a move offset, a hinge
+axis, and a selector normal within one program, and the law only becomes
+meaningful at the site that *consumes* the direction. Authors get the
+BEHAVIORAL guarantee ("a mirrored limb moves as the true mirror image; model
+one side and mirror it") — the cheatsheet must never say "pseudovector". The
+laws are an IR/backend obligation:
 
 1. Every stored direction in the Geo IR / rig payload transforms via
    `Mat4.xform_dir(v, law)` with its OWN law — never a hand-rolled
