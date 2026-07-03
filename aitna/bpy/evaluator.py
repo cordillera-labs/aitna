@@ -1182,16 +1182,29 @@ class Env:
         SLIDE's travel (its DOF is a distance along its axis, so it must stretch with
         the geometry — incl. its domain); a HINGE's angle is scale-invariant.  The
         stretch is read off the axis (|posed axis| / |axis|), so it is exactly the
-        scale along the slide's own direction (uniform or not)."""
+        scale along the slide's own direction (uniform or not).
+
+        **Reflections (mirror): hinge axes are PSEUDOVECTORS.**  A rotation axis
+        is not an ordinary direction — it is the axial (pseudo)vector of a
+        rotation, and under a reflection those transform with an extra sign:
+        axis' = det(M)·M·axis.  The physical intuition: the mirror image of a
+        motion happening in a plane PERPENDICULAR to the mirror is the SAME
+        motion (an x-mirror maps (x,y,z)→(−x,y,z), so a rotation sweeping
+        through y/z is untouched) — a mirrored dog knee still hocks backward, a
+        mirrored wheel still rolls forward.  But naively transforming the axis
+        VECTOR flips it (X-aligned axis → −X under an x-mirror), which negates
+        the rotation sense and produces the ANTI-mirror: the mirrored knee
+        folding forward, the mirrored wheel rolling backward.  That was a real
+        bug — the first mirrored `dog_leg` hocked the wrong way — fixed by the
+        det factor below (applied to hinge axes only).  Per joint kind:
+          hinge  — pseudovector: axis gets the det(M) sign flip.
+          slide  — TRUE vector: a translation direction mirrors plainly
+                   (a piston extending +x mirrors to extending −x).
+          travel — rides its path, whose points transform as points; the
+                   follower's orientation comes from the posed tangent.
+        Mesh geometry is untouched by this (it transforms as points; realize
+        handles reflected winding)."""
         o = mat.xform_point((0.0, 0.0, 0.0))
-        # det of the linear part: a REFLECTION (det < 0) reverses a plain
-        # transformed axis's rotation sense, but a hinge axis is a PSEUDOVECTOR —
-        # the true mirror image of a rotation in a plane perpendicular to the
-        # mirror keeps its world sense (a mirrored knee still bends backward, a
-        # mirrored wheel still rolls forward). So hinge axes transform with the
-        # det factor (axis' = det·M·axis); slide directions are true vectors
-        # (a piston extending +x mirrors to extending −x) and travel rides its
-        # (point-transformed) path, so both stay plain.
         m = mat.m
         det3 = (m[0] * (m[5] * m[10] - m[6] * m[9])
                 - m[1] * (m[4] * m[10] - m[6] * m[8])
