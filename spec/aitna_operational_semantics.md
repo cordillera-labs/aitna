@@ -668,6 +668,30 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
                           axis is an ERROR
 ```
 
+### DOF units by sort (slide / travel)
+
+A translational DOF's NUMERIC KIND picks its units — the same sort-keyed move as
+`surf @ (u,v)` fractional coordinates vs absolute anchors:
+
+```
+ratio             → FRACTION of the anchor's extent (0 → 1 = the whole rail /
+                    the whole path arc)
+distance | length → ABSOLUTE units along the axis / arc
+undecidable       → historic default (slide: absolute, travel: fraction) + W-DOF-UNITS
+```
+
+The kind is read from the DOF annotation (independent form), else inferred from
+the coupled expression's numeric-kind arithmetic (a bare driver param carries its
+kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
+is a distance; distance / distance is a ratio; anything opaque — fn calls, mixed
+kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
+by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
+behavior cannot disagree. Scaling happens at the joint-row source (fraction
+slides multiply by |axis|; absolute travels divide by arc length), so
+`dof_values`, rest poses, keyframes, export, and the instancing slide-rescale
+(§3.2 — a fraction times a rescaled rail IS the rescaled distance) all inherit
+it with no per-site cases.
+
 `spin` is PARSE-TIME SUGAR for a `hinge` whose DOF defaults to a full-turn cyclic
 angle (`0..tau`) and which auto-adds `animate <dof> loop` when nothing else
 animates it (a bare spin spins); downstream only ever sees `hinge`/`slide`.

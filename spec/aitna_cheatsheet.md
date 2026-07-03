@@ -605,9 +605,12 @@ anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Pa
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
         joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
-          A slide's `s` is an absolute DISTANCE along the axis direction — NOT a fraction of the anchor
-          segment's length; the rail's length never scales the motion. For a stroke proportional to a
-          part's own size, put the size in the expression: `-> s = extend * stroke_len`.)
+          UNITS BY SORT: a `ratio`-typed DOF/driver slides a FRACTION of its anchor rail (0→1 = the whole
+          segment — resize the rail and the motion follows); a `distance`/`length` one slides ABSOLUTE
+          units. Same law for `travel` along a path. Kind flows through arithmetic (`drive + 0.02` stays
+          ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
+          off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
+          driver instead of guessing.)
         joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)

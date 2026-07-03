@@ -21,6 +21,7 @@ from .. import instancing as _instancing
 from .. import relation_resolution
 from .. import vocab as _vocab
 from . import geo as G
+from .. import units as _units
 from . import chart as _chart
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
@@ -3060,6 +3061,18 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 # and it rides EVAL_SKIPS so fuzz_build flags it as a divergence
                 print(f"  ! joint '{st.name}' dof frozen at 0: {e}")
                 EVAL_SKIPS.append((sd.name, f"joint {st.name}", f"dof frozen: {e}"))
+        # UNITS BY SORT (opsem § joints): a slide/travel DOF in `ratio` means a
+        # FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/
+        # `length` means absolute units along it. Undecidable keeps the historic
+        # default (slide: absolute, travel: fraction) — W-DOF-UNITS nudges a type.
+        # The scaling happens HERE, at the row source, so dof_values()/build_rig/
+        # keyframes/export and the instancing rescale all inherit it unchanged.
+        dof_units = None
+        if st.jkind in ("slide", "travel"):
+            dof_units, _ = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            if st.jkind == "slide" and dof_units == "fraction":
+                alen = math.sqrt(sum(c * c for c in axis))
+                dof_value *= alen                # fraction of the rail → distance
         if travel and st.to is not None:
             try:
                 pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))
@@ -3067,6 +3080,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 pts = None
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
+                if dof_units == "absolute":      # distance-typed travel: arc
+                    plen = sum(math.dist(a, b)   # units → arc-length fraction
+                               for a, b in zip(path, path[1:]))
+                    if plen > 1e-12:
+                        dof_value /= plen
                 s = env._path_sample_at(path, dof_value)
                 if s is not None:
                     pivot, axis = s[0], s[1]
@@ -3094,7 +3112,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,
-               "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic}
+               "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
+               "dof_units": dof_units}
         if path is not None:
             row["path"] = path
         out.append(row)

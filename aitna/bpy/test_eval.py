@@ -868,6 +868,50 @@ def test_revolve_flat_fold():
        isinstance(squash, G.Revolve), str(type(squash)))
 
 
+def test_dof_units_by_sort():
+    # UNITS BY SORT (opsem § joints, aitna.units — the r25 fix-loop finding: two
+    # independent cold authors assumed a slide's `s` was a fraction of its rail):
+    # a ratio DOF = FRACTION of the anchor rail (0→1 = whole extent); distance/
+    # length = ABSOLUTE units; kind flows through coupled-expr arithmetic
+    # (ratio×distance→distance, +literal keeps ratio); undecidable → historic
+    # default (slide absolute, travel fraction) with W-DOF-UNITS at check time.
+    RAIL = """  part seg = cyl radius:0.1 height:1 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.12))
+  joint raise = slide of seg to:rail -> s = {expr}
+}}"""
+
+    def dof(head, expr, params):
+        src = "t = shape {\n" + head + RAIL.format(expr=expr)
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        return E.dof_values(sd, params, nodes, ".")["raise"]
+
+    ok("dof-units: ratio slide is a fraction of the 0.82 rail",
+       abs(dof("  param ext: ratio in 0..1 = 0\n", "ext", {"ext": 1.0}) - 0.82) < 1e-9)
+    ok("dof-units: distance slide is absolute",
+       abs(dof("  param ext: distance in 0..1 = 0\n", "ext", {"ext": 0.5}) - 0.5) < 1e-9)
+    ok("dof-units: ratio × typed length → absolute stroke",
+       abs(dof("  param ext: ratio in 0..1 = 0\n  let stroke: distance = 0.4\n",
+               "ext * stroke", {"ext": 1.0}) - 0.4) < 1e-9)
+    ok("dof-units: ratio arithmetic with literals stays a fraction",
+       abs(dof("  param ext: ratio in 0..1 = 0\n", "ext * 0.5 + 0.1", {"ext": 1.0})
+           - 0.6 * 0.82) < 1e-9)
+    # travel: a distance DOF converts to an arc-length fraction of its path
+    src = """t = shape {
+  param d: distance in 0..2 = 0
+  part bead = sphere 0.05
+  let track: Path = polyline [(0,0,0), (2,0,0)]
+  joint run = travel of bead to:track -> t = d
+}"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    _, joints, _ = E.eval_assembly(sd, {"d": 1.0}, nodes, ".")
+    j = next(x for x in joints if x["name"] == "run")
+    ok("dof-units: distance travel converts to arc fraction (1.0 of 2.0 → 0.5)",
+       abs(j["dof_value"] - 0.5) < 1e-9 and j.get("dof_units") == "absolute",
+       str((j["dof_value"], j.get("dof_units"))))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -3005,6 +3049,7 @@ def main():
     test_file_scope_fn()
     test_halfspace_prim()
     test_revolve_flat_fold()
+    test_dof_units_by_sort()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

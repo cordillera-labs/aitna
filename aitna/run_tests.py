@@ -1418,6 +1418,23 @@ ring = shape {
   part r = (annulus 0.07 0.32) |> revolve 3.43
 }
 """)
+LINT["untyped slide DOF can't pick units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
+pusher = shape {
+  param go: ratio in 0..1 = 0
+  part ram = cube 0.2 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  joint push = slide of ram to:rail -> s = 0.5
+  animate go loop
+}
+""")
+LINT["angle-typed slide DOF has no rail units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
+swayer = shape {
+  param a: angle in 0..1 = 0
+  part ram = cube 0.2 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  joint push = slide of ram to:rail -> s = a
+}
+""")
 LINT["sector revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 wedge = shape {
   part w = (sector 0.3 0 2.0) |> revolve tau
@@ -1950,6 +1967,23 @@ ring = shape {
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
   part ring = (circle 0.12 |> rotx (pi/2) |> move (0.5,0,0)) |> revolve tau
+}
+""")
+NO_LINT["ratio slide DOF has clear units — fraction of the rail"] = ("W-DOF-UNITS", """
+lifter = shape {
+  param ext: ratio in 0..1 = 0
+  part ram = cube 0.2 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  joint push = slide of ram to:rail -> s = ext
+}
+""")
+NO_LINT["ratio × typed length slide DOF is a clear absolute stroke"] = ("W-DOF-UNITS", """
+strider = shape {
+  param ext: ratio in 0..1 = 0
+  let stroke_len: distance = 0.4
+  part ram = cube 0.2 |> move (0,0,0.3)
+  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  joint push = slide of ram to:rail -> s = ext * stroke_len
 }
 """)
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """

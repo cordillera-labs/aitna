@@ -23,6 +23,7 @@ from .types import (Type, T, group_of, subtype, accepts, DIM,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE)
 import math as _math
+from . import units as _units
 
 ANY = T("Any")
 
@@ -637,6 +638,7 @@ class Checker:
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
+        self.check_dof_units(sd)
         self.check_style(sd)
         self.pop()
 
@@ -856,6 +858,34 @@ class Checker:
                          f"param>`.", st)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
+    def check_dof_units(self, sd: A.ShapeDef):
+        """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
+        a `ratio` DOF is a FRACTION of its anchor rail/path (0→1 = the whole
+        extent); `distance`/`length` is ABSOLUTE units along it. When neither
+        can be read off the DOF (untyped driver, opaque expression), the
+        historic default applies (slide: absolute, travel: fraction) — warn so
+        the author types the driver instead of guessing units. Decision comes
+        from the SAME shared decider the evaluator uses (aitna.units), so the
+        warning and the behavior can never disagree."""
+        for st in sd.body:
+            if not isinstance(st, A.JointStmt) or st.jkind not in ("slide", "travel"):
+                continue
+            units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
+            if kind is None:
+                self.err("W-DOF-UNITS",
+                         f"can't tell whether this {st.jkind}'s DOF is a FRACTION of its "
+                         f"rail or an ABSOLUTE distance — building with the default "
+                         f"({'absolute units' if units == 'absolute' else 'a fraction of the path'}). "
+                         f"Type the driver to say what you mean: a `ratio` param/DOF = "
+                         f"fraction of the rail (0→1 = the whole extent), a `distance` "
+                         f"one = units along it (scale a ratio by a typed length for a "
+                         f"proportional stroke: `-> s = extend * stroke_len`).", st)
+            elif kind not in _units.RATIO_KINDS + _units.ABS_KINDS:
+                self.err("W-DOF-UNITS",
+                         f"a {st.jkind} DOF typed `{kind}` has no rail units — use `ratio` "
+                         f"(fraction of the rail) or `distance` (absolute units along it); "
+                         f"building with the default ({units}).", st)
+
     def check_style(self, sd: A.ShapeDef):
         # naming + annotation conventions on bindings (§16.1/§16.6)
         for st in sd.body:
