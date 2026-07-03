@@ -1,0 +1,45 @@
+-- bore_roller_sleeve: a heavy hollow sleeve / bushing with a ring of guide rollers
+-- on the inside wall of the bore. The outer surface is smooth; rollers stand inward
+-- toward the centre axis, seated on the inner cylindrical wall.
+
+bore_roller_sleeve = shape {
+  -- Proportions: outer radius 0.5, bore radius 0.28, height 0.6
+  -- Wall thickness = 0.22 (heavy / industrial feel)
+  let sleeve_outer: distance = 0.5
+  let sleeve_inner: distance = 0.28
+  let sleeve_height: distance = 0.6
+
+  -- Roller geometry: small cylinder whose +Z (axis) points radially inward.
+  -- When mounted on the inner bore wall with facing:inward, the frame's +Z
+  -- points toward the centre axis — so the roller's cylindrical axis IS radial.
+  -- Roller protrudes inward: half its length sits proud of the inner wall surface.
+  let roller_radius: distance = 0.035
+  let roller_length: distance = 0.12
+
+  -- The sleeve body: extrude an annulus profile → a hollow band with a real inner wall.
+  part sleeve = annulus sleeve_inner sleeve_outer |> extrude sleeve_height
+                  |> move (0, 0, -(sleeve_height / 2))   -- centre vertically on origin
+
+  -- The inner bore wall selector (facing:inward = inner cylindrical surface).
+  -- linear count:N on a periodic u-axis (circumference) wraps evenly → a ring of frames.
+  -- Each frame's +Z = inward normal (toward the axis); roller axis aligns with it.
+  let bore_wall = cylindrical on sleeve axis:(0,0,1) facing:inward
+
+  -- 12 equally-spaced guide rollers around the inner bore, seated at mid-height (v=0.5).
+  -- spread:(0..1, 0.45..0.55) fills the full circumference and pins the axial band.
+  part rollers = linear count:12
+                   on (bore_wall @ (0..1, 0.45..0.55))
+                   of { cyl roller_radius roller_length }
+
+  -- Materials
+  let brushed_steel: Material = material base_color:(0.55, 0.58, 0.62)
+                                           metallic:1.0 roughness:0.35
+  let dark_steel: Material    = material base_color:(0.30, 0.32, 0.36)
+                                           metallic:1.0 roughness:0.45
+  let roller_steel: Material  = material base_color:(0.70, 0.68, 0.60)
+                                           metallic:1.0 roughness:0.25
+
+  finish sleeve with:brushed_steel
+  finish (cylindrical on sleeve axis:(0,0,1) facing:inward) with:dark_steel
+  finish rollers with:roller_steel
+}

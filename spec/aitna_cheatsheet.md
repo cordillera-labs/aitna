@@ -379,9 +379,14 @@ likewise paints only the swept pipe's BORE wall (facing:outward, the default, on
 hollow form is an un-charted boolean) → E-CAP for a mount; a finish just selects nothing.
 More hollow hosts: a **`|> shell`ed** solid has a real inner wall at `radius − thickness` —
 `cylindrical on (cyl 0.5 1 |> shell 0.06) facing:inward` mounts on the shelled bore. A **`revolve`
-shell** (a vase/lathe) is a DIRECT surface, so its `facing:` rides the mount combinator instead of
-a selector: `grid … on (revolve … tau) facing:inward of { … }` seats on the concave (interior)
-side (default `outward` = the convex outside).
+shell** (a vase/lathe/bowl/dish/dome) is a DIRECT surface, so its `facing:` rides the mount
+combinator instead of a selector: `grid … on (revolve … tau) facing:inward of { … }` seats on the
+concave (interior) side (default `outward` = the convex outside). To make a bowl/dish you can mount INSIDE, revolve
+the wall's **outline** — a `polyline`/`catmull` is a Path, so `revolve (Path) tau` → a SHELL
+Surface (mountable, both concave/convex sides), by SORT not closedness. Then `grid … on
+(revolve (polyline […bowl wall…]) tau) facing:inward of {…}`. (A revolve of a FILLED region —
+`disc`/`quad`/… — → a Solid; and don't `round` a curved shell, that's `E-CAP` — the shell needs
+no rounding to mount on.)
 
 Spacing is the combinator's OWN parameter, reinterpreted in the chart (two keywords,
 unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
