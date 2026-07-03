@@ -378,9 +378,12 @@ def test_mirror_rig():
     xs = sorted(round(j["pivot"][0], 3) for j in joints)
     ok("mirror-rig: pivots reflected across x=0",
        abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.1, str(xs))
+    # hinge axes are PSEUDOVECTORS: under the x-mirror an X-aligned hinge keeps
+    # its world sense (the true mirror image of a YZ-plane rotation is the SAME
+    # rotation — a mirrored knee still bends backward), so both sides' axes match.
     axs = sorted(round(j["axis"][0], 3) for j in joints)
-    ok("mirror-rig: hinge axes reflected (mirrored swing sense)",
-       abs(axs[0] + axs[1]) < 1e-6 and axs[1] != 0, str(axs))
+    ok("mirror-rig: hinge axes preserved (pseudovector under reflection)",
+       abs(axs[0] - axs[1]) < 1e-6 and axs[1] != 0, str(axs))
 
     drv = E.assembly_drivers(sd, {}, program=nodes)
     ok("mirror-rig: one driver `wave` feeds both sides' DOFs",

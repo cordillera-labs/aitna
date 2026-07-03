@@ -1184,12 +1184,27 @@ class Env:
         stretch is read off the axis (|posed axis| / |axis|), so it is exactly the
         scale along the slide's own direction (uniform or not)."""
         o = mat.xform_point((0.0, 0.0, 0.0))
+        # det of the linear part: a REFLECTION (det < 0) reverses a plain
+        # transformed axis's rotation sense, but a hinge axis is a PSEUDOVECTOR —
+        # the true mirror image of a rotation in a plane perpendicular to the
+        # mirror keeps its world sense (a mirrored knee still bends backward, a
+        # mirrored wheel still rolls forward). So hinge axes transform with the
+        # det factor (axis' = det·M·axis); slide directions are true vectors
+        # (a piston extending +x mirrors to extending −x) and travel rides its
+        # (point-transformed) path, so both stay plain.
+        m = mat.m
+        det3 = (m[0] * (m[5] * m[10] - m[6] * m[9])
+                - m[1] * (m[4] * m[10] - m[6] * m[8])
+                + m[2] * (m[4] * m[9] - m[5] * m[8]))
+        flip = -1.0 if det3 < 0 else 1.0
         posed = []
         for j in rig.joints:
             nj = dict(j)
             nj["pivot"] = mat.xform_point(j["pivot"])
             tip = mat.xform_point(j["axis"])
             new_axis = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
+            if j.get("kind") == "hinge" and flip < 0:
+                new_axis = (-new_axis[0], -new_axis[1], -new_axis[2])
             nj["axis"] = new_axis
             if j.get("path") is not None:        # a travel curve rides the pose too
                 nj["path"] = [mat.xform_point(p) for p in j["path"]]
