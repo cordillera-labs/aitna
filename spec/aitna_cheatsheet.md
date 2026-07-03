@@ -91,6 +91,14 @@ There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz
 like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
 argument is an error.
 
+**Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`): `move (<frame>)`
+uses only the frame's POSITION — it translates the part's origin there and **discards the
+frame's orientation** (`move` is a translation; there is no `rotate <frame>` — `rotate` takes
+an angle + axis only). To seat a part ONTO a frame — its local `+Z` turned to the frame's
+normal AND translated (+ optional `roll:θ`) — use `attach <part> to:(<frame>)`. So `attach to:`
+IS the "translate-and-orient onto a frame" op; there is no `move |> rotate` equivalent to
+reach for. Use `move (<frame>)` only when the part is symmetric or already oriented.
+
 ### Capabilities — what gates each (the op that needs/adds/drops it)
 
 (How each op transforms the whole row — the preserve/drop/add table — is §3.3.)
