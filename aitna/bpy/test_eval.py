@@ -346,6 +346,38 @@ def test_instanced_rig():
        len(drv.get("phase", [])) == 8, str(len(drv.get("phase", []))))
 
 
+def test_transform_laws():
+    # Mat4.xform_dir — the three directional transformation laws (opsem §2.4).
+    # They coincide on proper isometries (why plumbing that picks one blindly
+    # works until a mirror or non-uniform scale shows up) and diverge exactly
+    # where each matters.
+    mirror = G.Mat4.scale((-1, 1, 1))
+    squash = G.Mat4.scale((1, 1, 0.5))
+    turn = G.Mat4.rot("z", 0.7)
+    shear = G.Mat4([1, 0.4, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+
+    ok("laws: reflection is improper (det<0)", mirror.linear_det() < 0,
+       str(mirror.linear_det()))
+    ok("laws: true vector reflects plainly",
+       mirror.xform_dir((1, 0, 0), "vector") == (-1, 0, 0), "")
+    ok("laws: pseudovector keeps world sense under reflection",
+       mirror.xform_dir((1, 0, 0), "pseudovector") == (1, 0, 0), "")
+    n = squash.xform_dir((0, 0, 1), "covector")
+    ok("laws: covector steepens under squash (M^-T)",
+       abs(n[2] - 2.0) < 1e-9, str(n))
+    for law in ("vector", "pseudovector", "covector"):
+        a = turn.xform_dir((1, 2, 3), law)
+        b = turn.xform_dir((1, 2, 3), "vector")
+        ok(f"laws: {law} == vector on a proper rotation",
+           all(abs(x - y) < 1e-9 for x, y in zip(a, b)), str((a, b)))
+    # the covector's defining invariant: a transformed normal stays
+    # perpendicular to any transformed in-plane tangent, under ANY linear map
+    t = shear.xform_dir((1, 0, 0), "vector")
+    nv = shear.xform_dir((0, 1, 0), "covector")
+    ok("laws: normal-perp-tangent invariant under shear",
+       abs(sum(x * y for x, y in zip(t, nv))) < 1e-9, str((t, nv)))
+
+
 def test_mirror_rig():
     # `mirror` of a jointed sub-shape replicates the rig like the stamp
     # combinators: one namespaced copy per side (0__/1__), the reflection pushed
@@ -2701,6 +2733,7 @@ def main():
     test_on_validation()
     test_coupled_dof()
     test_instanced_rig()
+    test_transform_laws()
     test_mirror_rig()
     test_rig_teeth()
     test_nested_instancing()

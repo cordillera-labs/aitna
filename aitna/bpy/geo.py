@@ -29,6 +29,70 @@ class Mat4:
             0.0, 0.0, 0.0, 1.0,
         ]
 
+    def linear_det(self) -> float:
+        """Determinant of the 3x3 linear part. det < 0 = the transform REFLECTS
+        (improper); the sign every pseudovector transform needs (see xform_dir)."""
+        m = self.m
+        return (m[0] * (m[5] * m[10] - m[6] * m[9])
+                - m[1] * (m[4] * m[10] - m[6] * m[8])
+                + m[2] * (m[4] * m[9] - m[5] * m[8]))
+
+    def xform_dir(self, v: Vec, law: str = "vector") -> Vec:
+        """Transform a DIRECTION by its transformation law. Directions are not
+        one kind of thing — three laws exist, and they only coincide on proper
+        isometries (rotation + translation), which is why plumbing that picks
+        one blindly works everywhere until a mirror or a non-uniform scale
+        shows up:
+
+          "vector"        v' = M·v          a true direction: translation /
+                          slide axis / velocity. A piston extending +x
+                          mirrors to extending −x.
+          "pseudovector"  v' = det(M)·M·v   a ROTATION axis (hinge/spin,
+                          angular velocity, any cross product of two true
+                          vectors). The mirror image of a rotation in a plane
+                          perpendicular to the mirror is the SAME rotation —
+                          a mirrored knee still hocks backward — so the axis
+                          takes the det sign the plain transform loses.
+          "covector"      v' = M⁻ᵀ·v        a plane NORMAL (a gradient: it
+                          measures across a surface, not along one). Equal to
+                          the vector law for isometries, diverges under
+                          non-uniform scale — squash a sphere and its normals
+                          must steepen, not squash.
+
+        M is this matrix's linear 3x3 part (translation never touches a
+        direction). Results are NOT normalized — scale legitimately stretches
+        directions and some callers (slide travel) read that magnitude.
+        The companion rule for anything not covered here: RE-DERIVE from
+        transformed geometry (mesh normals, frame handedness via a fresh
+        cross product) instead of transforming a stored copy — re-derivation
+        is immune to the law question by construction."""
+        m = self.m
+        x, y, z = v
+        if law == "covector":
+            # inverse-transpose of the linear part, via the cofactor matrix:
+            # M^-T = cof(M) / det(M); the 1/det factor only rescales (callers
+            # that need unit normals normalize), but keep it so the vector-law
+            # equality holds exactly on isometries.
+            det = self.linear_det() or 1.0
+            c00 = m[5] * m[10] - m[6] * m[9]
+            c01 = m[6] * m[8] - m[4] * m[10]
+            c02 = m[4] * m[9] - m[5] * m[8]
+            c10 = m[2] * m[9] - m[1] * m[10]
+            c11 = m[0] * m[10] - m[2] * m[8]
+            c12 = m[1] * m[8] - m[0] * m[9]
+            c20 = m[1] * m[6] - m[2] * m[5]
+            c21 = m[2] * m[4] - m[0] * m[6]
+            c22 = m[0] * m[5] - m[1] * m[4]
+            return ((c00 * x + c01 * y + c02 * z) / det,
+                    (c10 * x + c11 * y + c12 * z) / det,
+                    (c20 * x + c21 * y + c22 * z) / det)
+        out = (m[0] * x + m[1] * y + m[2] * z,
+               m[4] * x + m[5] * y + m[6] * z,
+               m[8] * x + m[9] * y + m[10] * z)
+        if law == "pseudovector" and self.linear_det() < 0:
+            return (-out[0], -out[1], -out[2])
+        return out
+
     @staticmethod
     def translate(v: Vec) -> "Mat4":
         x, y, z = v

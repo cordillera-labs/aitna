@@ -1159,20 +1159,26 @@ class Env:
         # point (full transform); direction is a free vector (rotation only — no
         # translation). Bare 3-tuples (plain vectors) are left alone.
         if isinstance(subj, tuple) and len(subj) == 3 and subj[0] == "axis":
-            o = mat.xform_point((0.0, 0.0, 0.0))
-            pivot = mat.xform_point(subj[1])
-            tip = mat.xform_point(subj[2])
-            d = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
-            return ("axis", pivot, d)
+            # a bare axis anchor's LAW is decided by the joint that consumes it
+            # (hinge → pseudovector, slide → vector), which happens at joint
+            # creation inside the shape — after any composition-level pipe. So
+            # transport it as a true vector here; _pose_rig applies the real
+            # law once the joint (and its kind) exists.
+            return ("axis", mat.xform_point(subj[1]),
+                    mat.xform_dir(subj[2], "vector"))
         # a frame anchor rides a transform too (`pivot(p) about:(v) |> move …`):
-        # origin is a point, the three basis axes are free directions.
+        # origin is a point; the NORMAL is a covector (it must stay
+        # perpendicular to the surface it charts — plain transport tilts it
+        # under non-uniform scale); UP is a true vector; RIGHT is RE-DERIVED
+        # (up × normal, the _make_frame invariant) rather than transported, so
+        # the basis stays right-handed and orthogonal even when the transform
+        # reflects — a transported right would flip the handedness and poison
+        # any downstream proper-rotation assumption (quaternion conversion).
         if isinstance(subj, tuple) and len(subj) == 5 and subj[0] == "frame":
-            o = mat.xform_point((0.0, 0.0, 0.0))
-            def _dir(v):
-                tip = mat.xform_point(v)
-                return (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
-            return ("frame", mat.xform_point(subj[1]),
-                    _dir(subj[2]), _dir(subj[3]), _dir(subj[4]))
+            nrm = mat.xform_dir(subj[2], "covector")
+            up = mat.xform_dir(subj[3], "vector")
+            right = self._cross3(up, nrm)
+            return ("frame", mat.xform_point(subj[1]), nrm, up, right)
         return G.Xf(mat, subj)
 
     def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
@@ -1203,21 +1209,21 @@ class Env:
           travel — rides its path, whose points transform as points; the
                    follower's orientation comes from the posed tangent.
         Mesh geometry is untouched by this (it transforms as points; realize
-        handles reflected winding)."""
-        o = mat.xform_point((0.0, 0.0, 0.0))
-        m = mat.m
-        det3 = (m[0] * (m[5] * m[10] - m[6] * m[9])
-                - m[1] * (m[4] * m[10] - m[6] * m[8])
-                + m[2] * (m[4] * m[9] - m[5] * m[8]))
-        flip = -1.0 if det3 < 0 else 1.0
+        handles reflected winding).
+
+        The full law catalogue (vector / pseudovector / covector, and the
+        re-derive-over-transport rule) is opsem §3.2.1; the single transform
+        entry point is `Mat4.xform_dir(v, law)` — never hand-roll a
+        tip-minus-origin direction transform."""
         posed = []
         for j in rig.joints:
             nj = dict(j)
             nj["pivot"] = mat.xform_point(j["pivot"])
-            tip = mat.xform_point(j["axis"])
-            new_axis = (tip[0] - o[0], tip[1] - o[1], tip[2] - o[2])
-            if j.get("kind") == "hinge" and flip < 0:
-                new_axis = (-new_axis[0], -new_axis[1], -new_axis[2])
+            # each direction by ITS law (Mat4.xform_dir): hinge axes are
+            # pseudovectors, slide directions true vectors, travel rides its
+            # point-transformed path.
+            law = "pseudovector" if j.get("kind") == "hinge" else "vector"
+            new_axis = mat.xform_dir(j["axis"], law)
             nj["axis"] = new_axis
             if j.get("path") is not None:        # a travel curve rides the pose too
                 nj["path"] = [mat.xform_point(p) for p in j["path"]]

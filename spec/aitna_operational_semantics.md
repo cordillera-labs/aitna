@@ -99,6 +99,64 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+### 3.2.1 Directional quantities — three transformation laws
+
+A transform acts on *positions* one way (the affine map) and on *directions*
+three different ways, depending on what the direction MEANS. The laws coincide
+on proper isometries — rotation + translation, i.e. every transform in the
+language except a reflection (`mirror`, negative scale) and non-uniform
+`scale` — which is exactly why plumbing that transforms all directions one way
+works everywhere until one of those two shows up. For the linear part `M` of
+the transform:
+
+| law | rule | what it is | canonical instance |
+|---|---|---|---|
+| **true vector** | `v′ = M·v` | a displacement direction | translation, **slide axis**, velocity, path tangents |
+| **pseudovector** | `v′ = det(M)·M·v` | a ROTATION axis (axial vector; any cross product of two true vectors) | **hinge/spin axis**, angular velocity |
+| **covector** | `v′ = M⁻ᵀ·v` | a plane NORMAL (a gradient — it measures *across* a surface, not along one) | **frame normal**, chart normal |
+
+Intuitions for the two divergences:
+- *Reflection vs pseudovector*: the mirror image of a rotation happening in a
+  plane perpendicular to the mirror is the SAME rotation (an x-mirror maps
+  (x,y,z)→(−x,y,z) and never touches y/z) — a mirrored knee still hocks
+  backward, a mirrored wheel still rolls forward. Plain `M·v` flips the axis
+  and produces the ANTI-mirror (the knee folding forward): a real shipped bug,
+  found the first time `mirror` replicated a rig.
+- *Non-uniform scale vs covector*: squash a sphere and its surface normals must
+  *steepen*, not squash — `M⁻ᵀ` is what keeps a normal perpendicular to every
+  transformed in-plane tangent (the defining invariant).
+
+**Where the laws live.** NOT in the surface type system: the same `(0,0,1)`
+literal is legitimately a move offset, a hinge axis, and a selector normal
+within one program, and the law only becomes meaningful at the site that
+*consumes* the direction. The contract is therefore an IR/backend obligation:
+
+1. Every stored direction in the Geo IR / rig payload transforms via
+   `Mat4.xform_dir(v, law)` with its OWN law — never a hand-rolled
+   tip-minus-origin. Current table: hinge/spin axis = pseudovector; slide
+   axis = true vector; travel = its path's points transform as points and the
+   follower re-derives orientation from the posed tangent; frame origin =
+   point, frame normal = covector, frame up = true vector.
+2. **Re-derive over transport** wherever possible: a quantity recomputed from
+   transformed geometry is immune to the law question by construction. This is
+   why mesh face normals are recalculated after realize (reflected winding
+   comes out outward), why a frame's RIGHT axis is re-derived (`up × normal`,
+   the `_make_frame` invariant) instead of transported — a transported right
+   flips the basis handedness under reflection and poisons any later
+   proper-rotation assumption (quaternion conversion) — and why boolean-
+   provenance and face selectors resolve against the realized mesh.
+3. A bare `axis` ANCHOR transports as a true vector: its law is decided by the
+   joint that eventually consumes it (hinge vs slide), and `_pose_rig` applies
+   the real law once the joint kind exists.
+4. FrameSet stamp poses may be IMPROPER after a reflection (`mat @ f.rot`,
+   det < 0): copies stamped through them are genuinely reflected, which is the
+   intended mirror semantics — but consumers must not convert such poses to
+   quaternions without checking `linear_det()`.
+
+New backend code that touches a direction must either name its law at the
+`xform_dir` call site or re-derive the quantity downstream; there is no third
+option that stays correct under `mirror` and non-uniform `scale`.
+
 ### 3.3 Booleans & blend
 
 ```
