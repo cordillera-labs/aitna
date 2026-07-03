@@ -758,6 +758,62 @@ def test_imported_rig():
        str(d1))
 
 
+def test_file_scope_fn():
+    # r24 finding: file-scope `fn`s were invisible inside shapes — checker-valid
+    # programs built with parts silently skipped and joints silently FROZEN at 0
+    # (_maybe_fn never chased Env.outer the way lookup() does). Both contexts:
+    src = """
+fn hgt(a: ratio): distance = 0.2 + 0.3 * a
+fn gait(s: angle): angle = 0.15 + 0.5 * sin(s)
+tower = shape {
+  param k: ratio in 0..1 = 0.5
+  param stroke: angle in 0..tau = 0
+  part body = cyl radius:0.1 height:(hgt(k))
+  part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
+  joint row = hinge of blade to:(axis (segment (0,0,0) (1,0,0))) -> b = gait(stroke)
+}
+"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts, _, _ = E.eval_assembly(sd, {"k": 0.5, "stroke": 1.0}, nodes, ".")
+    ok("file-scope fn: geometry expression resolves (part not skipped)",
+       len(parts) == 2, str([p[0] for p in parts]))
+    d = E.dof_values(sd, {"stroke": 1.0}, nodes, ".")
+    want = 0.15 + 0.5 * math.sin(1.0)
+    ok("file-scope fn: joint driver resolves (rig not frozen)",
+       abs(d.get("row", 0.0) - want) < 1e-9, str(d))
+
+
+def test_halfspace_prim():
+    # r24 finding: `halfspace plane` is in the cheatsheet/opsem/checker but the
+    # evaluator had no _call_halfspace — checker-valid programs shipped with the
+    # part skipped (unsupported head). It must yield a Solid whose slab covers
+    # the side the normal points into, seated at the plane point.
+    src = """
+dome = shape {
+  part cap = (sphere 0.3 |> move (0,0,1.0)) ∩ (halfspace (plane normal:(0,0,1) at:(0,0,1.0)))
+}
+"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts, _, _ = E.eval_assembly(sd, {}, nodes, ".")
+    ok("halfspace: part builds (no unsupported-head skip)",
+       len(parts) == 1, str([p[0] for p in parts]))
+    hs = E.Env(sd, {}).eval(A.Call(0, 0, head="halfspace", pos=[
+        A.Call(0, 0, head="plane", pos=[],
+               named={"normal": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 1.0)]),
+                      "at": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 2.0)])})], named={}))
+    ok("halfspace: value is a transformed Solid slab", isinstance(hs, G.Xf)
+       and isinstance(hs.child, G.Prim) and hs.child.kind == "box", str(type(hs)))
+    if isinstance(hs, G.Xf):
+        # slab local z∈[0, L/2] mapped by the Xf: plane point on the boundary,
+        # and the covered side is where the normal points (z above 2.0)
+        lo = hs.mat.xform_point((0.0, 0.0, 0.0))
+        hi = hs.mat.xform_point((0.0, 0.0, 1.0))
+        ok("halfspace: boundary sits at the plane point, fill follows the normal",
+           abs(lo[2] - 2.0) < 1e-9 and hi[2] > lo[2], f"lo={lo} hi={hi}")
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -2889,6 +2945,8 @@ def main():
     test_signature_single_source()
     test_compound_arg_hint()
     test_animate_domain_preserved()
+    test_file_scope_fn()
+    test_halfspace_prim()
     for f in FAIL:
         print("  FAIL", f)
     print("=" * 60)

@@ -37,7 +37,8 @@ Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · 
                 corner slot is E-SORT). For a sized W×D×H box use `cube (0.6,0.4,1.2)`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
               cone r_base height [r_top] (r_top optional & trailing → frustum) · prism sides radius height
-              sphere radius · superfrustum … · halfspace plane
+              sphere radius · superfrustum … · halfspace (plane normal:(0,0,1) at:(0,0,h))
+                (halfspace fills the side the normal points INTO — `∩` it to cap/crop, e.g. sphere → dome)
 Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
               annulus inner outer   (flat ring; sugar for `disc outer ∖ disc inner`)
               sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
@@ -593,7 +594,9 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               the checker also FOLDS each predicate at the param DEFAULTS —
                               a constraint false at rest is W-WHERE-REST, an authoring bug)
                               mate / alignment → `attach`/anchors (§10), not a constraint
-                              (no solver: `where` is checked not solved; narrowing is a search-layer job)
+                              (no solver: `where` is checked not solved; narrowing is a search-layer job.
+                              The rule travels with the model — later automatic tuning re-checks it per
+                              candidate, so an out-of-rule tuning is rejected, not silently built)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
@@ -662,7 +665,9 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     side as if the other didn't exist; mirror does the rest. Two tiers, like every stamper:
     `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
     `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
-    1 reflected) — per-side args, so a trot's antiphase pair is one line. (A reflection
+    1 reflected) — per-side args, so a trot's antiphase pair is one line. EVERYTHING in the
+    block reflects, transforms included: `leg(…) |> move (0.2, 0, 0.7)` seats the pair at
+    ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
     param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
     beyond reflection, e.g. only one side carries an antenna.)
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.

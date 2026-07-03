@@ -430,6 +430,8 @@ class Env:
             return self.lookup(name)
         if name in self.cache and isinstance(self.cache[name], FnVal):
             return self.cache[name]
+        if self.outer is not None:          # fall through to file-scope fns,
+            return self.outer._maybe_fn(name)   # mirroring lookup()'s chain
         return None
 
     def call_fn(self, fn: FnVal, n: A.Call) -> Any:
@@ -502,6 +504,37 @@ class Env:
     def _call_box(self, n: A.Call):
         a = self._pargs(n, "box")
         return G.Prim("box", {"min": self._v3(a["min"]), "max": self._v3(a["max"])})
+
+    def _call_halfspace(self, n: A.Call):
+        # halfspace plane — the Solid filling the side the plane's normal points
+        # INTO (p with (p-at)·normal >= 0), realized as a large bounded box (the
+        # backend has no true infinite solids; ±50 units dwarfs any asset).
+        point, normal = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        pl = n.pos[0] if n.pos else None
+        if isinstance(pl, A.Call) and pl.head == "plane":
+            if "normal" in pl.named:
+                normal = self._v3(self.eval(pl.named["normal"]))
+            if "at" in pl.named:
+                point = self._v3(self.eval(pl.named["at"]))
+        elif pl is not None:
+            pv = self.eval(pl)               # a Frame anchor → origin + normal
+            if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
+                point, normal = self._v3(pv[1]), self._v3(pv[2])
+        L = 100.0
+        slab = G.Prim("box", {"min": (-L / 2, -L / 2, 0.0),
+                              "max": (L / 2, L / 2, L / 2)})
+        nx, ny, nz = normal
+        nn = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        nx, ny, nz = nx / nn, ny / nn, nz / nn
+        # rotate +z onto the normal (stable perpendicular axis; ±z handled)
+        d = max(-1.0, min(1.0, nz))
+        if d > 1.0 - 1e-9:
+            rot = G.Mat4()
+        elif d < -1.0 + 1e-9:
+            rot = G.Mat4.rot("x", math.pi)
+        else:
+            rot = G.Mat4.axis_angle((-ny, nx, 0.0), math.acos(d))
+        return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
         s = float(self.eval(n.pos[0]))
@@ -2940,8 +2973,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         if dof_node is not None:
             try:
                 dof_value = float(env.eval(dof_node))
-            except EvalError:
-                pass
+            except EvalError as e:
+                # a joint whose DOF expr fails to evaluate silently FREEZES —
+                # this must be loud (a frozen rig looks like an animation bug)
+                print(f"  ! joint '{st.name}' dof frozen at 0: {e}")
         if travel and st.to is not None:
             try:
                 pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))
