@@ -1807,8 +1807,8 @@ def test_facing_inner_outer_wall():
         FAIL.append(f"facing: raised {type(exc).__name__}: {exc}")
 
 
-def test_align_to_poses_without_parenting():
-    # `align_to (<frame>)` is the GEOMETRIC half of `attach`: orient (local +Z → the frame
+def test_align_poses_without_parenting():
+    # `align (<frame>)` is the GEOMETRIC half of `attach`: orient (local +Z → the frame
     # normal) AND translate onto the frame origin, as a pure pipe transform — but it creates
     # NO parent/child edge (unlike `attach`), so the part stays independent (a resting pose,
     # not tree membership). A robot arm can rest on a stand without the stand carrying it.
@@ -1828,23 +1828,23 @@ def test_align_to_poses_without_parenting():
         ce = [sum(p[i] for p in wv) / len(wv) for i in range(3)]
         return "XYZ"[ext.index(max(ext))], ce
     try:
-        # a cone (local +Z long axis) on the +X face: align_to orients it to +X and seats it;
+        # a cone (local +Z long axis) on the +X face: align orients it to +X and seats it;
         # move only translates (stays +Z).
-        a = long_axis(f"cone 0.06 0.3 |> align_to ({F})")
+        a = long_axis(f"cone 0.06 0.3 |> align ({F})")
         m = long_axis(f"cone 0.06 0.3 |> move ({F})")
         if a is None or m is None:
-            FAIL.append("align_to: a part dropped"); return
+            FAIL.append("align: a part dropped"); return
         if a[0] != "X":
-            FAIL.append(f"align_to: didn't orient to the +X face normal (long axis {a[0]})"); return
+            FAIL.append(f"align: didn't orient to the +X face normal (long axis {a[0]})"); return
         if a[1][0] < 0.25:                      # translated well toward the +X face (from x=0)
-            FAIL.append(f"align_to: didn't translate onto the face (centre x {a[1][0]:.2f})"); return
+            FAIL.append(f"align: didn't translate onto the face (centre x {a[1][0]:.2f})"); return
         if m[0] != "Z":
-            FAIL.append(f"align_to: `move` unexpectedly reoriented (long axis {m[0]})"); return
-        # the key contract: align_to creates NO attach_parent edge; attach does.
+            FAIL.append(f"align: `move` unexpectedly reoriented (long axis {m[0]})"); return
+        # the key contract: align creates NO attach_parent edge; attach does.
         al = """asm = shape {
           part stand = cube (0.4,0.4,0.6)
           part arm = box (-0.05,-0.05,0) (0.05,0.05,0.5)
-                     |> align_to ((planar on (cube (0.4,0.4,0.6)) normal:(0,0,1)) @ (0.5,0.5))
+                     |> align ((planar on (cube (0.4,0.4,0.6)) normal:(0,0,1)) @ (0.5,0.5))
         }"""
         at = """asm = shape {
           part stand = cube (0.4,0.4,0.6)
@@ -1854,14 +1854,14 @@ def test_align_to_poses_without_parenting():
         sd_al = next(n for n in _parse(al) if type(n).__name__ == "ShapeDef")
         sd_at = next(n for n in _parse(at) if type(n).__name__ == "ShapeDef")
         if dict(_RR.analyze_shape_relations(sd_al).attach_parent):
-            FAIL.append("align_to: created a parent edge — must be relation-free (a pose, not a child)"); return
+            FAIL.append("align: created a parent edge — must be relation-free (a pose, not a child)"); return
         if _RR.analyze_shape_relations(sd_at).attach_parent.get("arm") != "stand":
-            FAIL.append("align_to test: control `attach` didn't parent (test invalid)"); return
-        PASS.append("align_to: poses a part at a frame (orient +Z→n̂ + translate) with NO parent "
+            FAIL.append("align test: control `attach` didn't parent (test invalid)"); return
+        PASS.append("align: poses a part at a frame (orient +Z→n̂ + translate) with NO parent "
                     "edge — a resting pose independent of the reference; `attach` parents, `move` "
                     "only translates")
     except Exception as exc:
-        FAIL.append(f"align_to: raised {type(exc).__name__}: {exc}")
+        FAIL.append(f"align: raised {type(exc).__name__}: {exc}")
 
 
 def test_facing_shell_and_revolve():
@@ -2642,7 +2642,7 @@ def main():
     test_annulus_sweep_mounts_outer_wall()
     test_facing_inner_outer_wall()
     test_facing_shell_and_revolve()
-    test_align_to_poses_without_parenting()
+    test_align_poses_without_parenting()
     test_boolean_wall_not_charted()
     test_seat_attach_orients_move_translates()
     test_coupled_composition()

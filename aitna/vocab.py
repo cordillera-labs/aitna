@@ -83,7 +83,7 @@ SCALAR_FNS = set(MATH1) | set(MATH2) | set(MATHV)
 STAMP_HEADS = {"place", "map", "ring", "radial", "linear", "grid", "chain", "scatter"}
 
 # rigid isometries: pose a value without changing its sort (evaluator `_xf_<head>`).
-RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate", "align_to"}
+RIGID_HEADS = {"move", "rotx", "roty", "rotz", "rotate", "align"}
 
 # --- signature single-source (anti-drift) -------------------------------------
 # The arg signature of a builtin must be encoded ONCE, or the checker (arity/sort
@@ -103,12 +103,12 @@ TRANSFORM_SIG = {
     "roty":  ("angle",),
     "rotz":  ("angle",),
     "rotate": ("angle", "vec"),
-    # `align_to (<frame>)` — the GEOMETRIC half of `attach`: orient (local +Z → the frame's
+    # `align (<frame>)` — the GEOMETRIC half of `attach`: orient (local +Z → the frame's
     # normal) AND translate onto the frame's origin, as a pure transform. Unlike `attach` it
     # creates NO parent/child relationship (the part stays independent — a resting pose, not
     # tree membership); unlike `move` it also orients. Arg is a Frame (a `surf @ (u,v)`,
     # `part @ center`, a `pivot`), not a bare vector.
-    "align_to": ("frame",),
+    "align": ("frame",),
 }
 
 

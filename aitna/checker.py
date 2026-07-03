@@ -3118,18 +3118,18 @@ class Checker:
             return T(PATH, FRAMED)
 
         # transforms — positional only (no named args / clauses)
-        if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local", "align_to"):
+        if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local", "align"):
             t = parg(0)
             self._no_named(e, h, "transforms are positional: "
                           "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
-                          "align_to (<frame>)")
+                          "align (<frame>)")
             for p in e.pos[1:]: self.infer(p)
-            if h == "align_to" and len(e.pos) > 1:
-                # align_to needs a FRAME (it aligns to the frame's orientation) — a bare
+            if h == "align" and len(e.pos) > 1:
+                # align needs a FRAME (it aligns to the frame's orientation) — a bare
                 # vector has none. Steer: `move` for a plain translate, `attach` to also PARENT.
                 at = self.infer(e.pos[1])
                 if at.sort not in (FRAME, "Any", EMPTY):
-                    self.err("E-SORT", "`align_to` needs a Frame (a `surf @ (u,v)`, a `pivot`, "
+                    self.err("E-SORT", "`align` needs a Frame (a `surf @ (u,v)`, a `pivot`, "
                              f"or `part @ center`) — it orients to the frame's normal AND "
                              f"translates onto it, without parenting; got {at.sort}. For a "
                              f"plain translate use `move`; to also make it a CHILD use `attach`.", e)
