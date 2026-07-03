@@ -520,7 +520,7 @@ class Env:
             pv = self.eval(pl)               # a Frame anchor → origin + normal
             if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
                 point, normal = self._v3(pv[1]), self._v3(pv[2])
-        L = 100.0
+        L = 8.0
         slab = G.Prim("box", {"min": (-L / 2, -L / 2, 0.0),
                               "max": (L / 2, L / 2, L / 2)})
         nx, ny, nz = normal
@@ -2975,8 +2975,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 dof_value = float(env.eval(dof_node))
             except EvalError as e:
                 # a joint whose DOF expr fails to evaluate silently FREEZES —
-                # this must be loud (a frozen rig looks like an animation bug)
+                # this must be loud (a frozen rig looks like an animation bug),
+                # and it rides EVAL_SKIPS so fuzz_build flags it as a divergence
                 print(f"  ! joint '{st.name}' dof frozen at 0: {e}")
+                EVAL_SKIPS.append((sd.name, f"joint {st.name}", f"dof frozen: {e}"))
         if travel and st.to is not None:
             try:
                 pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))

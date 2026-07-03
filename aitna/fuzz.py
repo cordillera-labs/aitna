@@ -36,7 +36,8 @@ checker-soundness audit. Both audits also run in the test suite (test_eval).
 from __future__ import annotations
 import random
 import re
-from .checker import check_text, DISTRIBUTIVE_UNARY
+from math import cos as _cos, sin as _sin
+from .checker import check_text, DISTRIBUTIVE_UNARY, _GEOM_PRIM_HEADS
 
 
 def _f(r, lo, hi, nd=2):
@@ -72,7 +73,21 @@ def _planar_surface(r):
         lambda: f"ngon {r.randint(3, 8)} {_f(r, 0.1, 0.5)}",
         lambda: f"annulus {_f(r, 0.05, 0.15)} {_f(r, 0.2, 0.45)}",
         lambda: f"sector {_f(r, 0.2, 0.5)} 0 {_f(r, 1.0, 5.0)}",
+        lambda: _polygon(r),
     ])()
+
+
+def _polygon(r):
+    # a convex flat polygon: 3-5 points sampled at ascending angles, z = 0
+    # (nonzero z would trip W-POLYGON-FLAT — polygon is deliberately planar)
+    n = r.randint(3, 5)
+    base = r.uniform(0, 6.28)
+    pts = []
+    for i in range(n):
+        th = base + 6.283 * i / n + r.uniform(0, 3.0 / n)
+        rad = _f(r, 0.15, 0.45)
+        pts.append(f"({round(rad * _cos(th), 2)}, {round(rad * _sin(th), 2)}, 0)")
+    return f"polygon [{', '.join(pts)}]"
 
 
 def _closed_path(r):
@@ -328,14 +343,30 @@ def _solid(r, depth):
     if k < 0.46:                                  # SHELL-family unary on a solid
         return _solid_unary(r, _solid(r, depth - 1))
     if k < 0.58:                                  # boolean of two solids
+        if r.random() < 0.22:                     # halfspace crop/cap — ONLY under ∩/∖
+            op = r.choice(["∩", "∖"])             # (∪ would union in a world-size slab)
+            nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)",
+                            f"({_f(r, -1, 1)}, {_f(r, -1, 1)}, 1)"])
+            return (f"({_solid(r, depth - 1)}) {op} "
+                    f"(halfspace (plane normal:{nrm} at:{_vec(r, -0.1, 0.1)}))")
         op = r.choice(["∪", "∩", "∖"])
         return f"({_solid(r, depth - 1)}) {op} ({_solid(r, depth - 1)})"
     if k < 0.66:                                  # extrude a planar surface
         return f"({_planar_surface(r)}) |> extrude {_f(r, 0.1, 0.6)}"
     if k < 0.72:                                  # thicken a planar surface → slab
         return f"({_planar_surface(r)}) |> thicken {_f(r, 0.02, 0.12)}"
-    if k < 0.78:                                  # revolve a planar surface
-        return f"({_planar_surface(r)}) |> revolve {_f(r, 1.0, 6.2)}"
+    if k < 0.78:                                  # revolve a planar surface — but NOT an
+        # axis-straddling profile (annulus/sector at origin): those realize to over-
+        # manifold self-intersecting solids (annulus tau-revolve: 4608/4608 edges >2
+        # faces), and an exact boolean against that soup can HANG Blender for tens of
+        # minutes (found via seed 28's `(annulus|>revolve 3.43) ∖ (quad|>extrude)`,
+        # which swap-stormed an 11GB box). See the gap ledger below.
+        prof = r.choice([
+            lambda: f"disc {_f(r, 0.1, 0.5)}",
+            lambda: f"quad {_f(r, 0.2, 0.8)} {_f(r, 0.2, 0.8)}",
+            lambda: f"ngon {r.randint(3, 8)} {_f(r, 0.1, 0.5)}",
+        ])()
+        return f"({prof}) |> revolve {_f(r, 1.0, 6.2)}"
     if k < 0.86:                                  # sweep: closed profile → solid tube
         prof = r.choice([_planar_surface, _closed_path])(r)
         return f"sweep ({prof}) along ({_rail(r)})"
@@ -344,8 +375,8 @@ def _solid(r, depth):
     if k < 0.93:                                  # hull a group of prims → convex solid
         n = r.randint(2, 3)
         return f"hull (group [{', '.join(_solid_prim(r) for _ in range(n))}])"
-    if k < 0.94:                                  # weld a group of solids
-        n = r.randint(2, 3)
+    if k < 0.955:                                 # weld a group of solids (band ≥2% —
+        n = r.randint(2, 3)                       # a 1% band is a coin flip per 400 seeds
         items = ", ".join(_solid(r, 0) for _ in range(n))
         return f"weld (group [{items}])"
     if k < 0.97:                                  # bridge two solids (zero-DOF auto-face
@@ -420,10 +451,10 @@ def _part_expr(r):
         return _detail(r)                         # panel/inset on a face (sugar)
     if k < 0.92:
         return _scatter(r)                        # structured random arrangement
-    if k < 0.95:
+    if k < 0.945:
         return _fracture(r)                       # destructive split into shards
-    if k < 0.96:
-        return _edges_expr(r)                     # edges as sweep rail / bevel selector
+    if k < 0.965:                                 # (band ≥2% — a 1% band is a coin
+        return _edges_expr(r)                     # flip per 400 coverage seeds)
     if k < 0.98:
         return _surf_mount(r)                     # `surf @ (u,v)` seat / sub-patch mount
     return _map_element(r)                        # map over faces/group (functional)
@@ -515,13 +546,39 @@ def generate_structured(seed: int):
     return name, f"{name} = shape {{\n" + "\n".join(body) + "\n}"
 
 
+def generate_fnscope(seed: int):
+    """A program whose numbers flow through FILE-SCOPE `fn`s — in a geometry slot
+    AND a coupled joint driver. This is the r24 drift class: the checker resolved
+    file-scope fns for 23 rounds while the evaluator silently skipped the part /
+    froze the joint (both now ride EVAL_SKIPS, so fuzz_build flags a regression)."""
+    r = random.Random(seed ^ 0x5EED)
+    name = f"fuzzfn{seed}"
+    zj = _f(r, 0.2, 0.5)
+    src = f"""fn fz_len(a: ratio): distance = {_f(r, 0.1, 0.3)} + {_f(r, 0.2, 0.5)} * a
+fn fz_gait(s: angle): angle = {_f(r, 0.1, 0.4)} + {_f(r, 0.2, 0.5)} * sin(s)
+{name} = shape {{
+  param k: ratio in 0..1 = {_f(r, 0.1, 0.9)}
+  param phase: angle in 0..tau = 0
+  part body = cyl radius:{_f(r, 0.1, 0.3)} height:(fz_len(k))
+  part arm = cube ({_f(r, 0.03, 0.08)}, {_f(r, 0.1, 0.35)}, {_f(r, 0.03, 0.08)}) |> move (0, {_f(r, 0.08, 0.2)}, {zj})
+  anchor ax = axis (segment (-0.1, 0, {zj}) (0.1, 0, {zj}))
+  joint j = hinge of arm to:ax -> b = fz_gait(phase)
+  animate phase loop
+}}"""
+    return name, src
+
+
 def generate(seed: int):
     """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
-    the STRUCTURED generator (appearance/rig/animation/mounting); the rest stay on the
-    flat op-ladder that stresses the realizer. Returns (name, src)."""
+    the STRUCTURED generator (appearance/rig/animation/mounting), ~5% to the file-scope
+    `fn` template; the rest stay on the flat op-ladder that stresses the realizer.
+    Returns (name, src)."""
     r = random.Random(seed)
-    if r.random() < 0.45:
+    k = r.random()
+    if k < 0.45:
         return generate_structured(seed)
+    if k < 0.50:
+        return generate_fnscope(seed)
     name = f"fuzz{seed}"
     nparts = r.randint(1, 4)
     lines = [f"{name} = shape {{"]
@@ -653,11 +710,37 @@ COVERAGE_OPS = (set(DISTRIBUTIVE_UNARY) | {
     # for a `revolve` shell, the combinator) and the `align` seat (orient +Z→n̂ + translate onto
     # a frame, no parenting). Hollow hosts themselves reuse the listed `shell`/`revolve` heads.
     "facing:", "align",
+    # file-scope `fn` defs — the r24 drift class (checker resolved them for 23 rounds
+    # while the evaluator skipped parts / froze joints that used them)
+    "fn",
 })
+# The GEOMETRY-PRIM anchor is DERIVED from the checker's own head vocabulary, so a
+# head added to the language (documented + checker-accepted) that the generator never
+# emits fails --coverage loudly instead of hiding for 23 rounds (the `halfspace` hole:
+# COVERAGE_OPS was hand-curated and inherited the very omission it existed to catch).
+# Anything deliberately un-emitted must be excused HERE, with a reason.
+COVERAGE_EXCLUDED = {
+    "superfrustum",   # 8-param SDF prim: needs its own arg generator; tracked separately
+    "square",         # pure sugar for `quad s s` (same checker+eval path as quad)
+    "cube",           # sugar over `box` corners (same Prim node; box is emitted)
+    "plane",          # not free-standing geometry: only an argument to section/halfspace
+                      # (both emitters include it, so it still appears in programs)
+}
+COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
-#   (none open) — `edges`/`∂`/`∩` LANDED as first-class Path geometry (sweep rail / map /
+#   OPEN (r24): `revolve` of an AXIS-STRADDLING profile (annulus/sector centered on the
+#   revolve axis) realizes to an over-manifold self-intersecting solid (annulus tau-
+#   revolve: every edge has >2 faces) with NO error — and a subsequent exact boolean can
+#   HANG Blender for 10+ minutes with heavy allocation (swap storm; found via seed 28,
+#   `(annulus 0.07 0.32 |> revolve 3.43) ∖ (quad |> extrude)`). The revolve branch emits
+#   only non-straddling profiles until realize caps/rejects these (candidates: weld+
+#   self-intersection resolve in realize, or a checker lint "profile straddles the
+#   revolve axis"). fuzz_build should also learn an over-manifold degeneracy check
+#   (edges with >2 link_faces on a Solid result) + a per-seed subprocess watchdog so a
+#   hung boolean fails one seed instead of the whole sweep/box.
+#   (previously none open) — `edges`/`∂`/`∩` LANDED as first-class Path geometry (sweep rail / map /
 #   selective bevel selector), the last of the fill/faces/skin/panel-inset set. (`greeble`
 #   was RETIRED — an authorship intent, not a geometry op; `scatter` is the real operator
 #   for structured random arrangements.)
