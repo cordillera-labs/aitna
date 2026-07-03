@@ -520,6 +520,13 @@ class Env:
             pv = self.eval(pl)               # a Frame anchor → origin + normal
             if isinstance(pv, tuple) and len(pv) >= 3 and pv[0] in ("frame", "axis"):
                 point, normal = self._v3(pv[1]), self._v3(pv[2])
+        # the DIRECT named form `halfspace normal:(…) at:(…)` — what cold authors
+        # write unprompted; before this it silently fell back to the default plane
+        # (r25 sheared_monolith built a visibly UNsheared block from valid source)
+        if "normal" in n.named:
+            normal = self._v3(self.eval(n.named["normal"]))
+        if "at" in n.named:
+            point = self._v3(self.eval(n.named["at"]))
         L = 8.0
         slab = G.Prim("box", {"min": (-L / 2, -L / 2, 0.0),
                               "max": (L / 2, L / 2, L / 2)})

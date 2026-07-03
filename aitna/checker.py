@@ -3269,7 +3269,18 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SOLID, FIELD)
         if h == "halfspace":
+            # two accepted forms: `halfspace (plane normal:… at:…)` and the direct
+            # `halfspace normal:(…) at:(…)` (what cold authors write unprompted —
+            # r25's sheared_monolith used it and the evaluator silently fell back
+            # to the default plane, building an UNsheared block)
             for p in e.pos: self.infer(p)
+            for k in ("normal", "at"):
+                if k in e.named:
+                    kt = self.infer(e.named[k])
+                    if kt.sort not in (VEC, POINT, "Any", EMPTY):
+                        self.err("E-SORT",
+                                 f"halfspace {k}: expects a vector/point, got {kt.sort}",
+                                 e.named[k])
             return T(SOLID, FIELD, FACES)
         if h in ("disc", "quad", "square", "ngon", "polygon", "plane", "annulus", "sector"):
             # annulus inner outer — sugar for `disc outer ∖ disc inner` (§9.5);
@@ -3480,12 +3491,17 @@ class Checker:
             if e.pos:
                 self._lint_revolve_flat(e)
             for p in e.pos[1:]: self.infer(p)
-            # dimension-raising by SORT (like extrude/sweep): a Path generatrix (any
-            # outline) revolves to a Surface of revolution — an open profile → a
-            # lathed shell (cone/vase), a closed outline → a revolved tube shell; a
-            # Surface region revolves to a Solid. Want a solid of revolution? revolve
-            # the filled region (`disc`/…), not its outline.
+            # dimension-raising by SORT, not closedness (the r14 law: Path outline →
+            # Surface shell, Surface fill → Solid; want a solid of revolution →
+            # revolve the filled region). Closedness only decides SIDEDNESS: an open
+            # generatrix lathes an open sheet (OneSided — opsem §3.4 covers exactly
+            # the open-profile results), while a CLOSED loop lathes a WATERTIGHT
+            # shell (circle → torus) with no exposed back face — so it must NOT
+            # carry OneSided, or I-DOUBLE-SIDED misfires on it (r25 turned_vase
+            # finding; the docs' Closed→Solid remnants were the stale side).
             if t.sort == PATH:
+                if t.has(CLOSED):
+                    return T(SURFACE, EDGES)
                 return T(SURFACE, ONESIDED, EDGES)
             # a revolved Surface region → a hard-surface solid of revolution: it has
             # bevel-able/selectable EDGES (rim seams) — the realizer bevels/rounds it and

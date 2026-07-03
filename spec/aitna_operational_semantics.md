@@ -212,7 +212,10 @@ extrude  : Surface{Planar} → Solid{Field,Faces,Edges}        (needs Planar)
 thicken  : Surface{…}      → Solid{Field,Faces,Edges}
 shell    : Surface{…}      → Solid{Field,Faces,Edges}        (lift to slab; = thicken)
          | Solid{Φ}        → Solid{Φ}                        (hollow to a wall; row unchanged)
-revolve  : Surface | Path{Closed} → Solid{Field} ; open Path → Surface{OneSided,Edges} (shell)
+revolve  : Surface → Solid{Field} ; Path → Surface (dimension by SORT, not closedness:
+           a closed loop lathes a WATERTIGHT shell{Edges} — circle → torus — with no OneSided
+           flag; an open generatrix lathes an open sheet{OneSided,Edges}. Want a solid of
+           revolution: revolve the filled region)
            DEGENERATE-FOLD: an untipped flat profile CENTERED on the screw axis with a
            statically-known swept set folds — a centered disc/annulus is rotation-INVARIANT
            (swept set == the profile; realizing it stacks coincident copies whose exact
@@ -226,8 +229,9 @@ revolve  : Surface | Path{Closed} → Solid{Field} ; open Path → Surface{OneSi
            composed transform (ẑ fixed, centre on the axis, in-plane similarity); the flat
            check transports the profile normal by the covector law (§3.2.1). Static twins:
            W-REVOLVE-FLAT (centered/unknown) · I-REVOLVE-BAND (known off-axis).
-loft a b : cappable = Surface | Path{Closed}; open = Path (¬Closed)
-           both cappable → Solid{Field} (capped); both open → Surface{OneSided,Edges}
+loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); both Paths →
+           Surface (closed loops → a seamless tube{Edges}, open chains → a sheet{OneSided,Edges});
+           topology must agree (both closed or both open)
            (ruled, uncapped); one of each → E-CAP (a loop can't rule onto an arc)
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid{Field}        (tube)

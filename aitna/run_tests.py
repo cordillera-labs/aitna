@@ -1947,6 +1947,11 @@ ring = shape {
   part r = (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> revolve tau
 }
 """)
+NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
+halo_tube = shape {
+  part ring = (circle 0.12 |> rotx (pi/2) |> move (0.5,0,0)) |> revolve tau
+}
+""")
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 torus = shape {
   part t = disc 0.2 |> rotx (1.5708) |> move (1,0,0) |> revolve tau

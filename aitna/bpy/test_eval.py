@@ -803,6 +803,16 @@ dome = shape {
         A.Call(0, 0, head="plane", pos=[],
                named={"normal": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 1.0)]),
                       "at": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 2.0)])})], named={}))
+    # the DIRECT named form (`halfspace normal:… at:…`) must bind the same plane —
+    # r25's sheared_monolith wrote it this way and the evaluator silently used the
+    # DEFAULT plane, building an unsheared block from checker-valid source
+    hs2 = E.Env(sd, {}).eval(A.Call(0, 0, head="halfspace", pos=[], named={
+        "normal": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 1.0)]),
+        "at": A.VecLit(0, 0, [A.Num(0, 0, 0.0), A.Num(0, 0, 0.0), A.Num(0, 0, 2.0)])}))
+    ok("halfspace: direct named form binds the plane (no silent default)",
+       isinstance(hs2, G.Xf)
+       and abs(hs2.mat.xform_point((0.0, 0.0, 0.0))[2] - 2.0) < 1e-9,
+       str(type(hs2)))
     ok("halfspace: value is a transformed Solid slab", isinstance(hs, G.Xf)
        and isinstance(hs.child, G.Prim) and hs.child.kind == "box", str(type(hs)))
     if isinstance(hs, G.Xf):

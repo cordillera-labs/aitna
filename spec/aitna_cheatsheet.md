@@ -37,8 +37,10 @@ Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · 
                 corner slot is E-SORT). For a sized W×D×H box use `cube (0.6,0.4,1.2)`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
               cone r_base height [r_top] (r_top optional & trailing → frustum) · prism sides radius height
-              sphere radius · superfrustum … · halfspace (plane normal:(0,0,1) at:(0,0,h))
-                (halfspace fills the side the normal points INTO — `∩` it to cap/crop, e.g. sphere → dome)
+              sphere radius · superfrustum … · halfspace normal:(0,0,1) at:(0,0,h)
+                (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
+                `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
+                Also accepts a plane arg: `halfspace (plane normal:… at:…)`)
 Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
               annulus inner outer   (flat ring; sugar for `disc outer ∖ disc inner`)
               sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
@@ -125,7 +127,7 @@ local swing plane, rotated to its compass position.
 | `Faces` | `surface`/`loft`/`faces s` need it · `smoothmin`, `superfrustum` have none |
 | `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
-| `Closed` | `extrude` profiles & `fill` need it; `loft`/`sweep`/`revolve` switch on it (Closed→Solid, open→Surface) · `∂ closed = ∅` |
+| `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
 | `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:a back:b` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
 | `Framed` | `sweep … along p` / `place (along p …)` need it |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
@@ -151,7 +153,9 @@ local swing plane, rotated to its compass position.
 extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
 thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
 revolve   prof |> revolve tau                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
-            from the axis, z = height); disc(Surface)→Solid of revolution, open/closed Path→lathed Surface (shell/vase).
+            from the axis, z = height); disc(Surface)→Solid of revolution; an OPEN Path silhouette→an open
+            lathed sheet (vase wall — `thicken` for a rim); a CLOSED Path loop→a WATERTIGHT lathed shell
+            (circle→torus; physically solid-walled, sort Surface — want a true Solid, revolve the filled region).
             ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile (→ W-REVOLVE-FLAT): they are built
             FLAT in the XY plane and `polygon` SILENTLY DROPS the z of every point (→ a flat washer, W-POLYGON-FLAT).
             Author the
