@@ -16,7 +16,7 @@ LEMNISCATE = 2.6220575542921198      # lemniscate constant ϖ — "π of the lem
 # named numeric constants usable as values (the checker suggests them via S-CONSTS,
 # the evaluator resolves them — so both MUST draw from this one table).
 CONSTS = {
-    "pi": math.pi, "tau": TAU, "phi": PHI,
+    "pi": math.pi, "π": math.pi, "tau": TAU, "τ": TAU, "phi": PHI, "φ": PHI,
     # Euler's constant is `euler` (easy-typed) / `ℯ` (U+212F, the dedicated
     # symbol) — NOT bare `e`, which is deliberately FREE for author names
     # (edge, elevation, …; it was the most collision-prone name in the set).

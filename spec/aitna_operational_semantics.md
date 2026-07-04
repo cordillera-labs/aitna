@@ -982,10 +982,10 @@ S-SQRT       `sqrt(x)` — use the `√x` shorthand (opt-in style)
 ```
 Style rules are opt-in individually or via a **profile**: `art` (bevel, smooth),
 `house` (namedargs, consts, annotate, naming, magic), or `all`. Named math
-constants: `pi`, `tau`, `euler` (`ℯ` alias — bare `e` is deliberately a FREE
-author name), `phi`, `plastic`, `supergolden`, `varpi` (`ϖ` alias; provisional —
+constants: `pi`/`π`, `tau`/`τ`, `euler`/`ℯ` (bare `e` is deliberately a FREE
+author name), `phi`/`φ`, `plastic`, `supergolden`, `varpi`/`ϖ` (provisional —
 tracked for usage, may be cut). UNICODE POLICY: every unicode spelling has an
-easy-typed twin (`ℯ`/`euler`, `ϖ`/`varpi`, `√`/`sqrt`) — symbols are first-class
+easy-typed twin (`π`/`pi`, `ℯ`/`euler`, `ϖ`/`varpi`, `√`/`sqrt`) — symbols are first-class
 for agents (an agent-forward language), ASCII twins serve human keyboards and
 autoreplace. SCOPING: constants resolve LAST, at
 the root scope — a declared name (param / let / DOF) at any scope SHADOWS a

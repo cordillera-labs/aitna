@@ -929,7 +929,8 @@ def test_const_shadowing_flip():
     ok("const-shadow: `param phi` reads the PARAM, not the golden ratio",
        abs(d - 0.82) < 1e-9, str(d))    # CONSTS-first order: 1.618 * 0.82 = 1.327
     # undeclared constants still resolve at the root — both Euler spellings
-    for name in ("tau / 6.2831853", "euler / 2.7182818", "ℯ / 2.7182818"):
+    for name in ("tau / 6.2831853", "euler / 2.7182818", "ℯ / 2.7182818",
+                 "π / 3.1415926", "τ / 6.2831853", "φ / 1.6180339"):
         srcN = "t = shape { part p = cyl radius:0.1 height:(%s) }" % name
         nodesN = parse(srcN)
         sdN = next(n for n in nodesN if isinstance(n, A.ShapeDef))
