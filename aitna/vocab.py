@@ -139,6 +139,13 @@ PRIM_PARAMS = {
     "cone": ["r_base", "height", "r_top?"],
     "prism": ["sides", "radius", "height"],
     "sphere": ["radius"],
+    # planar surfaces + closed paths — in the table so NAMED args work end to
+    # end (r26: `sector radius:… a0:… a1:…` was checker-accepted but crashed
+    # the evaluator's raw-positional read with IndexError; same named-vs-
+    # positional drift class as r25's halfspace)
+    "disc": ["radius"], "quad": ["w", "h?"], "ngon": ["sides", "radius"],
+    "annulus": ["inner", "outer"], "sector": ["radius", "a0?", "a1?"],
+    "circle": ["radius"], "rect": ["w", "h?"],
 }
 
 

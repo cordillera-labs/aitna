@@ -1,0 +1,77 @@
+drawer_cabinet = shape {
+  -- ONE control: 0 = every drawer fully seated, 1 = every drawer fully
+  -- extended along its OWN runner length (see the coupled slide joints below).
+  param pull: ratio in 0..1 = 0
+
+  let cabinet_width: distance  = 0.6
+  let cabinet_height: distance = 0.9
+  let cabinet_depth: distance  = 0.56
+  let wall_thickness: distance = 0.02
+
+  let tray_width: distance  = 0.5
+  let tray_height: distance = 0.26
+  let tray_gap: distance    = 0.02
+
+  -- three different runner depths — the whole point of the brief: each
+  -- drawer's stroke is exactly its own depth, so they open by different
+  -- amounts for the same `pull`.
+  let bottom_drawer_depth: distance = 0.5
+  let middle_drawer_depth: distance = 0.42
+  let top_drawer_depth: distance    = 0.32
+
+  let bottom_shelf_z: distance = wall_thickness
+  let middle_shelf_z: distance = bottom_shelf_z + tray_height + tray_gap
+  let top_shelf_z: distance    = middle_shelf_z + tray_height + tray_gap
+
+  fn make_drawer(drawer_depth: distance, shelf_z: distance, tray_width: distance, tray_height: distance): Solid = {
+    -- the tray body: front face flush with the cabinet opening at y=0,
+    -- reaching back by exactly `drawer_depth` — this is the runner's
+    -- own full length, and the part's authored (closed) position.
+    let body: Solid = box (-tray_width/2, -drawer_depth, shelf_z) (tray_width/2, 0, shelf_z + tray_height)
+
+    -- a proud front panel (a small lip past the cabinet face)
+    let front_panel: Solid = box
+      (-tray_width/2 - 0.008, -0.004, shelf_z - 0.008)
+      (tray_width/2 + 0.008, 0.02, shelf_z + tray_height + 0.008)
+
+    let handle: Solid = cyl 0.01 0.16 |> roty (pi/2) |> move (0, 0.035, shelf_z + tray_height/2)
+
+    result body ∪ front_panel ∪ handle
+  }
+
+  part drawer_bottom = make_drawer(bottom_drawer_depth, bottom_shelf_z, tray_width, tray_height)
+  part drawer_middle = make_drawer(middle_drawer_depth, middle_shelf_z, tray_width, tray_height)
+  part drawer_top    = make_drawer(top_drawer_depth, top_shelf_z, tray_width, tray_height)
+
+  let carcass_outer: Solid = box (-cabinet_width/2, -cabinet_depth, 0) (cabinet_width/2, 0, cabinet_height)
+  -- hollow the body AND open the whole front face in one cut (the interior
+  -- cut runs a hair past y=0 so no sliver of front wall survives)
+  let carcass_hollow: Solid = box
+    (-cabinet_width/2 + wall_thickness, -cabinet_depth + wall_thickness, wall_thickness)
+    (cabinet_width/2 - wall_thickness, 0.02, cabinet_height - wall_thickness)
+  part carcass = carcass_outer ∖ carcass_hollow
+
+  -- one runner axis per drawer, laid along +Y (out of the cabinet) at each
+  -- drawer's own centre height, with length == that drawer's own depth —
+  -- so a ratio DOF of 1 slides the part by exactly `b - a`, i.e. the whole
+  -- runner, however deep it is.
+  anchor rail_bottom = axis (segment (0, 0, bottom_shelf_z + tray_height/2) (0, bottom_drawer_depth, bottom_shelf_z + tray_height/2))
+  anchor rail_middle = axis (segment (0, 0, middle_shelf_z + tray_height/2) (0, middle_drawer_depth, middle_shelf_z + tray_height/2))
+  anchor rail_top    = axis (segment (0, 0, top_shelf_z + tray_height/2) (0, top_drawer_depth, top_shelf_z + tray_height/2))
+
+  -- coupled DOF: all three joints derive off the SAME driver `pull`, so one
+  -- control opens/closes every drawer together, each filling its own range.
+  joint slide_bottom = slide of drawer_bottom to:rail_bottom -> s = pull
+  joint slide_middle = slide of drawer_middle to:rail_middle -> s = pull
+  joint slide_top    = slide of drawer_top    to:rail_top    -> s = pull
+
+  animate pull pingpong period:2.4 ease:sine.inOut
+
+  let cabinet_wood: Material = material base_color:(0.42, 0.28, 0.16) roughness:0.55
+  let drawer_wood: Material  = material base_color:(0.52, 0.35, 0.21) roughness:0.5
+
+  finish carcass with:cabinet_wood
+  finish drawer_bottom with:drawer_wood
+  finish drawer_middle with:drawer_wood
+  finish drawer_top with:drawer_wood
+}

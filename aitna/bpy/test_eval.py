@@ -896,6 +896,12 @@ def test_dof_units_by_sort():
     ok("dof-units: ratio arithmetic with literals stays a fraction",
        abs(dof("  param ext: ratio in 0..1 = 0\n", "ext * 0.5 + 0.1", {"ext": 1.0})
            - 0.6 * 0.82) < 1e-9)
+    # constants carry kinds (CONST_KINDS): angle/tau is a pure fraction — the
+    # block_and_tackle idiom `-> t = phase / tau` is statically DECIDED (ratio),
+    # not warned; declared names still shadow (test_const_shadowing_flip).
+    ok("dof-units: angle param / tau decides ratio (fraction of the rail)",
+       abs(dof("  param phase: angle in 0..tau = 0\n", "phase / tau",
+               {"phase": 6.283185307179586}) - 0.82) < 1e-6)
     # travel: a distance DOF converts to an arc-length fraction of its path
     src = """t = shape {
   param d: distance in 0..2 = 0

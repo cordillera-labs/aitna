@@ -11,6 +11,14 @@ from . import ast as A
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
 
+# numeric KINDS of the built-in constants: the circle constants are angles
+# (`phase / tau` is angle/angle → a ratio — the block_and_tackle idiom), the
+# proportion/growth constants are unitless multipliers.
+CONST_KINDS = {"pi": "angle", "π": "angle", "tau": "angle", "τ": "angle",
+               "euler": "unitless", "ℯ": "unitless", "phi": "unitless",
+               "φ": "unitless", "plastic": "unitless",
+               "supergolden": "unitless", "varpi": "unitless", "ϖ": "unitless"}
+
 
 def dof_expr_kind(sd: A.ShapeDef, node, depth: int = 0):
     """Best-effort NUMERIC KIND of a coupled-DOF expression — the units-by-sort
@@ -37,7 +45,8 @@ def dof_expr_kind(sd: A.ShapeDef, node, depth: int = 0):
             if isinstance(m, A.JointStmt) and m.dof_name == node.id \
                     and m.dof_expr is None and m.dof_kind:
                 return m.dof_kind
-        return None
+        # constants AFTER declared names — same shadowing order as Env.lookup
+        return CONST_KINDS.get(node.id)
     if isinstance(node, A.Bin):
         a = dof_expr_kind(sd, node.left, depth + 1)
         b = dof_expr_kind(sd, node.right, depth + 1)
@@ -63,8 +72,8 @@ def dof_expr_kind(sd: A.ShapeDef, node, depth: int = 0):
                 return None
             if b == "unitless":
                 return a
-            if a == b and a in ("distance", "length", "ratio"):
-                return "ratio"
+            if a == b and a in ("distance", "length", "ratio", "angle"):
+                return "ratio"           # same-kind quotient is a pure fraction
             return None
         return None
     return None

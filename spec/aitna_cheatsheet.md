@@ -553,6 +553,8 @@ replacing a joint that has live `on`-dependents → hard error
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
 fn      fn cap(r: Distance): Surface = disc r     reusable typed function (returns a VALUE)
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
+        Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);
+        a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.
         locals then `result <expr>`. A fn/closure denotes a value, never a part — no `part`/
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
         `with { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no

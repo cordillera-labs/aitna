@@ -618,29 +618,32 @@ class Env:
         return G.Prim("prism", {"sides": int(round(a["sides"])),
                                 "r": float(a["radius"]), "h": float(a["height"])})
 
+    # planar prims route through _pargs (vocab.PRIM_PARAMS) so NAMED args work
+    # exactly like the solid prims' — r26: `sector radius:… a0:…` was checker-
+    # valid but IndexError'd the old raw-positional reads.
     def _call_disc(self, n: A.Call):
-        return G.Prim("disc", {"r": float(self.eval(n.pos[0]))})
+        return G.Prim("disc", {"r": float(self._pargs(n, "disc")["radius"])})
 
     def _call_quad(self, n: A.Call):
-        w = float(self.eval(n.pos[0]))
-        h = float(self.eval(n.pos[1])) if len(n.pos) > 1 else w
+        a = self._pargs(n, "quad")
+        w = float(a["w"])
+        h = float(a["h"]) if a["h"] is not None else w
         return G.Prim("quad", {"w": w, "h": h})
 
     def _call_annulus(self, n: A.Call):
-        inner = float(self.eval(n.pos[0]))
-        outer = float(self.eval(n.pos[1]))
-        return G.Prim("annulus", {"inner": inner, "outer": outer})
+        a = self._pargs(n, "annulus")
+        return G.Prim("annulus", {"inner": float(a["inner"]),
+                                  "outer": float(a["outer"])})
 
     def _call_sector(self, n: A.Call):
-        r = float(self.eval(n.pos[0]))
-        a0 = float(self.eval(n.pos[1])) if len(n.pos) > 1 else 0.0
-        a1 = float(self.eval(n.pos[2])) if len(n.pos) > 2 else TAU
-        return G.Prim("sector", {"r": r, "a0": a0, "a1": a1})
+        a = self._pargs(n, "sector")
+        return G.Prim("sector", {"r": float(a["radius"]),
+                                 "a0": float(a["a0"]) if a["a0"] is not None else 0.0,
+                                 "a1": float(a["a1"]) if a["a1"] is not None else TAU})
 
     def _call_ngon(self, n: A.Call):
-        sides = int(round(self.eval(n.pos[0])))
-        r = float(self.eval(n.pos[1]))
-        return G.Prim("ngon", {"sides": sides, "r": r})
+        a = self._pargs(n, "ngon")
+        return G.Prim("ngon", {"sides": int(round(a["sides"])), "r": float(a["radius"])})
 
     def _call_polygon(self, n: A.Call):
         # filled 2-D polygon from an explicit point list (the irregular sibling of
@@ -657,15 +660,16 @@ class Env:
         # distinction is geometrically load-bearing: extrude/sweep of a Path give a
         # Surface (wall/shell), of a Surface (disc) a Solid. So circle is a genuine
         # closed Path (a ring of points, first≈last); `disc` is the filled sibling.
-        r = float(self.eval(n.pos[0]))
+        r = float(self._pargs(n, "circle")["radius"])
         seg = 48
         return G.Path([(r * math.cos(TAU * i / seg), r * math.sin(TAU * i / seg), 0.0)
                        for i in range(seg + 1)])
 
     def _call_rect(self, n: A.Call):
         # `rect w h` — a closed rectangular OUTLINE (a Path); `quad` is the filled sibling.
-        w = float(self._parg(n, 0, "w")) / 2.0
-        h = float(self._parg(n, 1, "h")) / 2.0
+        a = self._pargs(n, "rect")
+        w = float(a["w"]) / 2.0
+        h = (float(a["h"]) if a["h"] is not None else float(a["w"])) / 2.0
         return G.Path([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)])
 
     def _call_plane(self, n: A.Call):
