@@ -411,6 +411,10 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Aitna IDE service")
     ap.add_argument("--port", type=int, default=5177)
+    ap.add_argument("--host", default="0.0.0.0",
+                    help="bind address (default all interfaces — reachable "
+                         "from the LAN like the game dev server; use "
+                         "127.0.0.1 to keep it VM-local)")
     ap.add_argument("--root", default=CFG["root"])
     ap.add_argument("--blender", default=CFG["blender"])
     ap.add_argument("--ui", default=None)
@@ -418,8 +422,8 @@ def main(argv=None):
     CFG["root"] = os.path.abspath(o.root)
     CFG["blender"] = o.blender
     CFG["ui"] = os.path.abspath(o.ui) if o.ui else None
-    srv = ThreadingHTTPServer(("127.0.0.1", o.port), Handler)
-    print(f"aitna IDE service on http://127.0.0.1:{o.port}  "
+    srv = ThreadingHTTPServer((o.host, o.port), Handler)
+    print(f"aitna IDE service on http://{o.host}:{o.port}  "
           f"(root {CFG['root']}, ui {CFG['ui'] or '—'})")
     try:
         srv.serve_forever()
