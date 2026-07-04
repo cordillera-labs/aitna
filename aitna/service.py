@@ -62,6 +62,7 @@ CFG = {
 }
 CACHE_DIR = tempfile.mkdtemp(prefix="aitna-ide-")
 GLB_CACHE: dict = {}              # (path, shape) -> {"hash": h, "glb": bytes}
+_JOB_IDS = __import__("itertools").count(1)
 
 _worker = {"proc": None}
 
@@ -146,10 +147,13 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24):
             vals = [lo + (hi - lo) * i / (samples - 1) for i in range(samples)]
             joints: dict = {}
             for v in vals:
+                # dof_values speaks the FLAT projection (evaluator assembly
+                # names); the IR speaks canonical `::` ids — bridge explicitly.
                 dv = E.dof_values(sd, {ch.name: v}, program=nodes,
                                   base_dir=base_dir)
                 for jn in asset.drivers[ch.name]:
-                    joints.setdefault(jn, []).append(round(dv.get(jn, 0.0), 9))
+                    joints.setdefault(jn, []).append(
+                        round(dv.get(ir.flat_name(jn), 0.0), 9))
             out["channels"][ch.name] = {"domain": [lo, hi], "values": vals,
                                         "joints": joints}
         TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "tracks": out}
@@ -228,14 +232,22 @@ def build_glb(source: str, rel_path: str, shape=None, params=None):
         return hit["glb"], ghash, shape_name, True
     # the worker reads a FILE so imports resolve against the real directory:
     # scratch file lives NEXT TO the original (same base_dir), explicit shape.
+    # Per-job unique name — concurrent builds must not clobber each other's
+    # scratch (first finisher's cleanup deleted the shared file mid-job).
     src_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
-    scratch = os.path.join(src_dir, ".ide_scratch.aitna")
-    out = os.path.join(CACHE_DIR, f"{shape_name}.glb")
+    jid = next(_JOB_IDS)
+    scratch = os.path.join(src_dir, f".ide_scratch_{jid}.aitna")
+    out = os.path.join(CACHE_DIR, f"{shape_name}_{jid}.glb")
     with open(scratch, "w") as fh:
         fh.write(source)
     try:
-        res = worker_job({"src": scratch, "shape": shape_name, "out": out,
-                          "params": dict(params or {})})
+        job = {"src": scratch, "shape": shape_name, "out": out,
+               "params": dict(params or {})}
+        res = worker_job(job)
+        if not res.get("ok"):          # cold-start hiccup → one respawn+retry
+            print(f"  [service] worker retry after: {res.get('error')}",
+                  file=sys.stderr)
+            res = worker_job(job)
     finally:
         try:
             os.unlink(scratch)

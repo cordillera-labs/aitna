@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Aitna IDE</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header id="topbar">
+    <span class="brand">AITNA</span>
+    <select id="file-select"></select>
+    <button id="save-btn" title="Ctrl+S">save</button>
+    <span id="pill-check" class="pill">—</span>
+    <span id="pill-build" class="pill">—</span>
+    <span id="pill-mesh" class="pill">—</span>
+  </header>
+  <main id="layout">
+    <section id="editor-pane"></section>
+    <section id="view-pane">
+      <canvas id="gl"></canvas>
+      <aside id="controls"></aside>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
