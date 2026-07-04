@@ -1678,6 +1678,30 @@ thing = shape {
 IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
 thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
 """)
+# ---- I-TRAVEL-SEG: a rigid part too long ALONG a curving travel path ----
+# a full-width swept-back chevron riding a smooth catmull loop: its along-
+# travel footprint (~0.25) spans 29 deg of the r=0.5 circle everywhere -> the
+# rigid piece chords the curve for the whole cycle (the pre-fix conveyor_bend
+# cleat, distilled).
+IMPROVE["long rigid chevron on a smooth travel loop (I-TRAVEL-SEG)"] = ("I-TRAVEL-SEG", """
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
+                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
+                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
+  part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.06)
+  joint run = travel of cleat to:loop -> t = drive
+}
+""")
+# boundary bracket, OVER: on a 90-deg r=0.5 arc a 0.12 footprint turns 13.7
+# deg inside the window -- past the 10-deg threshold for ~85% of the arc.
+IMPROVE["arc footprint just past the turn threshold (I-TRAVEL-SEG)"] = ("I-TRAVEL-SEG", """
+slider = shape {
+  param drive: ratio in 0..1 = 0
+  part shoe = box (-0.02,-0.02,-0.06) (0.02,0.02,0.06)
+  joint run = travel of shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+}
+""")
 # a declared param that nothing reads is dead — the author hardcoded the value it
 # should have driven (the parametric-helix-with-literal-knots degradation).
 IMPROVE["dangling param suggests wiring it in (I-UNUSED-PARAM)"] = ("I-UNUSED-PARAM", """
@@ -1905,6 +1929,73 @@ t = shape {
 # A sub-expression that is one operator wrapping a SINGLE already-bound name
 # (`move mount_frame`) is already factored — re-binding the reference factors
 # nothing, so I-LET must NOT fire even when the long name clears the size gate.
+# ---- I-TRAVEL-SEG boundaries: everything here must stay SILENT ----
+# same smooth loop, but the cleat is a SHORT segment (footprint ~0.057 ->
+# 6.5 deg of turn inside it): the segmented-cleat idiom the lint steers to.
+NO_IMPROVE["short segment on a smooth travel loop is fine"] = ("I-TRAVEL-SEG", """
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
+                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
+                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
+  part seg = box (-0.05,0,-0.01) (0.05,0.02,0.01) |> roty (pi/8)
+  joint run = travel of seg to:loop -> t = drive
+}
+""")
+# boundary bracket, UNDER: 0.07 footprint on the same 90-deg arc turns 8.0
+# deg inside the window -- under the 10-deg threshold. (Pairs with the OVER
+# bracket in IMPROVE; together they pin the firing threshold.)
+NO_IMPROVE["arc footprint just under the turn threshold"] = ("I-TRAVEL-SEG", """
+slider = shape {
+  param drive: ratio in 0..1 = 0
+  part shoe = box (-0.02,-0.02,-0.035) (0.02,0.02,0.035)
+  joint run = travel of shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+}
+""")
+# a dead-straight path never turns: any footprint length is fine.
+NO_IMPROVE["long part on a straight travel path is fine"] = ("I-TRAVEL-SEG", """
+rail = shape {
+  param drive: ratio in 0..1 = 0
+  part carriage = box (-0.05,-0.05,-0.4) (0.05,0.05,0.4)
+  joint run = travel of carriage to:(polyline [(0,0,0),(0,1,0),(0,2,0)]) -> t = drive
+}
+""")
+# a rectangular loop bends ONLY at sharp corners (>= 45 deg at one vertex):
+# those are wrap points (conveyor end rollers) where a rigid piece pivots
+# legitimately -- the belt itself kinks there. Must never fire.
+NO_IMPROVE["sharp-corner loop is the roller-wrap idiom, not a curve"] = ("I-TRAVEL-SEG", """
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  let loop: Path = polyline [(0,-0.4,0.06),(0,0.4,0.06),(0,0.4,0.02),
+                             (0,-0.4,0.02),(0,-0.4,0.06)]
+  part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.07)
+  joint run = travel of cleat to:loop -> t = drive
+}
+""")
+# long ACROSS the belt, thin ALONG travel: across maps to the path's radial
+# direction (exact on an arc) -- only the along-travel footprint chords.
+NO_IMPROVE["part long across but thin along travel is fine"] = ("I-TRAVEL-SEG", """
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
+                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
+                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
+  part bar = box (-0.3,0,-0.01) (0.3,0.02,0.01)
+  joint run = travel of bar to:loop -> t = drive
+}
+""")
+# geometry the static folder can't bound (a boolean difference) -> the lint
+# must stay conservative-silent, even on a tight loop.
+NO_IMPROVE["statically unreadable part stays silent"] = ("I-TRAVEL-SEG", """
+belt = shape {
+  param drive: ratio in 0..1 = 0
+  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
+                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
+                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
+  part cleat = (box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8)) ∖ (box (0,0,-1) (0.01,0.01,1))
+  joint run = travel of cleat to:loop -> t = drive
+}
+""")
 NO_IMPROVE["I-LET not fired for a trivial wrap of one bound name"] = ("I-LET", """
 t = shape {
   part deck = cube 0.4

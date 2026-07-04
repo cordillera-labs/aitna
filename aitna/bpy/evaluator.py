@@ -20,6 +20,7 @@ from .. import easing as _easing
 from .. import instancing as _instancing
 from .. import relation_resolution
 from .. import vocab as _vocab
+from .. import pathmath as _pathmath
 from . import geo as G
 from .. import units as _units
 from . import chart as _chart
@@ -1083,22 +1084,9 @@ class Env:
 
     @staticmethod
     def _catmull_rom(P, spp=10):
-        if len(P) < 2:
-            return list(P)
-        ext = [P[0]] + list(P) + [P[-1]]
-        out = []
-        for i in range(1, len(ext) - 2):
-            p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
-            for s in range(spp):
-                t = s / spp
-                t2, t3 = t * t, t * t * t
-                out.append(tuple(
-                    0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t
-                           + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2
-                           + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)
-                    for k in range(3)))
-        out.append(tuple(P[-1]))
-        return out
+        # single-sourced in pathmath so the checker reasons about the SAME
+        # curve the realizer builds (I-TRAVEL-SEG samples it statically)
+        return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
         prof = self.eval(n.pos[0])

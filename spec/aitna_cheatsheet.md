@@ -620,7 +620,12 @@ joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (inde
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
-          → I-TRAVEL). Followers on one curve = `map count:n with { i -> cart(t: drive + i/n) }` (see instancing).)
+          → I-TRAVEL). Followers on one curve = `map count:n with { i -> cart(t: drive + i/n) }` (see instancing).
+          A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
+          that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
+          surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
+          short segments, one travel joint each, at staggered t offsets: the path then draws the shape and the
+          pieces articulate. Sharp corners (end rollers) are fine — a rigid piece pivots there legitimately.)
 a `slide` DOF MULTIPLIES the anchor segment vector: `slide … to:(axis (segment a b)) -> s` moves the part `s·(b−a)`,
         so size the segment = the full stroke and `s` is a 0..1 fraction, OR use a unit-length segment and `s` is a
         raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).

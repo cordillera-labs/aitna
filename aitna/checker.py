@@ -14,6 +14,7 @@ from . import relation_resolution
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
+from . import pathmath
 from .lexer import LexError
 from .parser import parse, ParseError
 from .types import (Type, T, group_of, subtype, accepts, DIM,
@@ -640,6 +641,7 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_name_const(sd)
+        self.check_travel_seg(sd)
         self.check_style(sd)
         self.pop()
 
@@ -2037,17 +2039,12 @@ class Checker:
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
 
-    def check_where_rest(self, sd: A.ShapeDef):
-        """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
-        rest values.  `where` is the optimizer's design-space declaration
-        (checked, not solved — §11), but until now "checked" meant TYPE-checked
-        only: nothing anywhere evaluated the predicate, so a program whose own
-        param DEFAULTS violate its constraint built silently outside its
-        declared design space.  Fold each predicate at the rest environment
-        (param defaults + `let` values, best-effort over arithmetic /
-        comparisons / the scalar math fns); a predicate that folds to False is
-        almost certainly an authoring bug.  Non-foldable predicates (free
-        geometry values, future measured-extent queries) are skipped."""
+    def _scalar_folder(self, sd: A.ShapeDef):
+        """Best-effort literal folder at the shape's REST environment (param
+        defaults + `let` values + constants), over arithmetic / comparisons /
+        the scalar math fns.  Returns fold(node, seen) -> value | None.
+        Shared by W-WHERE-REST and the static-geometry lints (I-TRAVEL-SEG) —
+        one notion of "what the checker can read off the source"."""
         env = {}
         for st in sd.body:
             if isinstance(st, A.ParamStmt):
@@ -2102,6 +2099,249 @@ class Checker:
                     return None
             return None
 
+        return fold
+
+    def _fold_v3(self, fold, node):
+        """A literal 3-vector `(x, y, z)` folded to floats, else None."""
+        if isinstance(node, A.VecLit) and len(node.items) == 3:
+            v = [fold(c, set()) for c in node.items]
+            if all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                   for x in v):
+                return tuple(float(x) for x in v)
+        return None
+
+    # transforms whose effect on an AABB the static folder can apply
+    _AABB_ROT = {"rotx": 0, "roty": 1, "rotz": 2}
+
+    def _static_aabb(self, sd, node, fold, depth: int = 0):
+        """Literal axis-aligned bounding box of a part expression, or None
+        where anything is not statically readable (conservative-silent: a
+        lint built on this must NEVER guess).  Handles the literal prims,
+        `∪`, and pipe chains of move / rotx|roty|rotz / bevel; resolves
+        `let`/`part` names.  Returns ((xmin,ymin,zmin), (xmax,ymax,zmax))."""
+        if node is None or depth > 24:
+            return None
+        if isinstance(node, A.Pipe):
+            inner = self._static_aabb(sd, node.left, fold, depth + 1)
+            if inner is None:
+                return None
+            r = node.right
+            head = (r.head if isinstance(r, A.Call)
+                    else r.id if isinstance(r, A.Name) else None)
+            if head == "bevel":                     # never grows the box
+                return inner
+            if head == "move" and isinstance(r, A.Call) and r.pos:
+                d = self._fold_v3(fold, r.pos[0])
+                if d is None:
+                    return None
+                lo, hi = inner
+                return (tuple(lo[k] + d[k] for k in range(3)),
+                        tuple(hi[k] + d[k] for k in range(3)))
+            if head in self._AABB_ROT and isinstance(r, A.Call) and r.pos:
+                a = fold(r.pos[0], set())
+                if not isinstance(a, (int, float)) or isinstance(a, bool):
+                    return None
+                ax = self._AABB_ROT[head]
+                ca, sa = _math.cos(a), _math.sin(a)
+                lo, hi = inner
+                corners = [(x, y, z) for x in (lo[0], hi[0])
+                           for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+                rot = []
+                for x, y, z in corners:
+                    if ax == 0:
+                        rot.append((x, y * ca - z * sa, y * sa + z * ca))
+                    elif ax == 1:
+                        rot.append((x * ca + z * sa, y, -x * sa + z * ca))
+                    else:
+                        rot.append((x * ca - y * sa, x * sa + y * ca, z))
+                return (tuple(min(p[k] for p in rot) for k in range(3)),
+                        tuple(max(p[k] for p in rot) for k in range(3)))
+            return None
+        if isinstance(node, A.Bin) and node.op == "∪":
+            a = self._static_aabb(sd, node.left, fold, depth + 1)
+            b = self._static_aabb(sd, node.right, fold, depth + 1)
+            if a is None or b is None:
+                return None
+            return (tuple(min(a[0][k], b[0][k]) for k in range(3)),
+                    tuple(max(a[1][k], b[1][k]) for k in range(3)))
+        if isinstance(node, A.Call):
+            h = node.head
+
+            def parg(i, name):
+                if name in node.named:
+                    return fold(node.named[name], set())
+                if i < len(node.pos):
+                    return fold(node.pos[i], set())
+                return None
+
+            if h == "box" and len(node.pos) >= 2:
+                lo = self._fold_v3(fold, node.pos[0])
+                hi = self._fold_v3(fold, node.pos[1])
+                if lo is None or hi is None:
+                    return None
+                return (tuple(min(lo[k], hi[k]) for k in range(3)),
+                        tuple(max(lo[k], hi[k]) for k in range(3)))
+            if h in ("cyl", "prism"):
+                i = 1 if h == "prism" else 0
+                r, ht = parg(i, "radius"), parg(i + 1, "height")
+                if r is None or ht is None:
+                    return None
+                return ((-r, -r, -ht / 2), (r, r, ht / 2))
+            if h == "cone":
+                r0, ht = parg(0, "r_base"), parg(1, "height")
+                r1 = parg(2, "r_top")
+                if r0 is None or ht is None:
+                    return None
+                r = max(r0, r1 or 0.0)
+                return ((-r, -r, -ht / 2), (r, r, ht / 2))
+            if h == "sphere":
+                r = parg(0, "radius")
+                if r is None:
+                    return None
+                return ((-r, -r, -r), (r, r, r))
+            if h in ("disc", "circle"):
+                r = parg(0, "radius")
+                if r is None:
+                    return None
+                return ((-r, -r, 0.0), (r, r, 0.0))
+            if h == "annulus":
+                r = parg(1, "outer")
+                if r is None:
+                    return None
+                return ((-r, -r, 0.0), (r, r, 0.0))
+            if h in ("quad", "rect"):
+                w = parg(0, "w")
+                ht = parg(1, "h")
+                if w is None:
+                    return None
+                ht = w if ht is None else ht
+                return ((-w / 2, -ht / 2, 0.0), (w / 2, ht / 2, 0.0))
+            return None
+        if isinstance(node, A.Name):
+            for s in sd.body:
+                if isinstance(s, (A.LetStmt, A.PartStmt)) and s.name == node.id:
+                    return self._static_aabb(sd, s.expr, fold, depth + 1)
+        return None
+
+    # I-TRAVEL-SEG thresholds — tuned on the shipped conveyor corpus: the
+    # pre-fix bend cleat (footprint 0.126 on the r=0.5 arc, misaligned >10°
+    # over 78% of its loop) must fire; the segmented fix (21.5%) and both
+    # belt variants (sharp roller corners only → 0%) must not.
+    _TSEG_ANGLE = _math.radians(10)     # tangent turn a rigid piece can hide
+    _TSEG_SHARP = _math.radians(45)     # ≥ this at ONE vertex = a wrap point
+    _TSEG_FRAC = 1 / 3                  # of the path misaligned → worth a lint
+
+    def check_travel_seg(self, sd: A.ShapeDef):
+        """I-TRAVEL-SEG — a rigid part rides a travel joint whose path bends
+        significantly WITHIN the part's own along-travel footprint.  A travel
+        joint gives the whole part ONE frame (point + tangent), so geometry
+        far from the frame origin along the path direction cuts curves as a
+        chord — belt cleats visibly disconnect from the surface around a
+        smooth bend (found live: the conveyor_bend chevrons).  The fix with
+        identical intent is SEGMENTATION: split the part into short pieces,
+        one travel joint each, staggered t offsets — the path then draws the
+        shape and the pieces articulate.
+
+        Deliberately NOT fired: sharp single-vertex corners (a conveyor end
+        roller / belt kink — a rigid piece legitimately pivots there, the
+        belt itself kinks) and anything not statically readable (part or
+        path with non-literal numbers)."""
+        fold = self._scalar_folder(sd)
+        lets = {st.name: st.expr
+                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
+        fired = set()
+        for st in sd.body:
+            if not isinstance(st, A.JointStmt) or st.jkind != "travel":
+                continue
+            # resolve the path anchor to its defining call
+            pexpr, seen = st.to, set()
+            while isinstance(pexpr, A.Name) and pexpr.id in lets \
+                    and pexpr.id not in seen:
+                seen.add(pexpr.id)
+                pexpr = lets[pexpr.id]
+            if not isinstance(pexpr, A.Call):
+                continue
+            if pexpr.head in ("polyline", "catmull"):
+                if not (pexpr.pos and isinstance(pexpr.pos[0], A.ListLit)):
+                    continue
+
+                def pt(p, hop=0):
+                    # a point may be a `let`-bound name (the loop-pin idiom)
+                    while isinstance(p, A.Name) and p.id in lets and hop < 8:
+                        p, hop = lets[p.id], hop + 1
+                    return self._fold_v3(fold, p)
+
+                pts = [pt(p) for p in pexpr.pos[0].items]
+                if any(p is None for p in pts) or len(pts) < 3:
+                    continue
+                closed = all(abs(pts[0][k] - pts[-1][k]) < 1e-9 for k in range(3))
+                samples = (pathmath.catmull_rom(pts)
+                           if pexpr.head == "catmull" else pts)
+            elif pexpr.head == "arc":
+                if not pexpr.pos:
+                    continue
+                c = self._fold_v3(fold, pexpr.pos[0])
+
+                def aarg(i, name):
+                    if name in pexpr.named:
+                        return fold(pexpr.named[name], set())
+                    if i < len(pexpr.pos):
+                        return fold(pexpr.pos[i], set())
+                    return None
+
+                r, a0, a1 = aarg(1, "radius"), aarg(2, "a0"), aarg(3, "a1")
+                if c is None or None in (r, a0, a1):
+                    continue
+                samples = pathmath.arc_points(c, r, a0, a1)
+                closed = abs(abs(a1 - a0) - 2 * _math.pi) < 1e-6
+            else:
+                continue
+            # the part's static footprint ALONG travel (local Z)
+            part = st.of.id if isinstance(st.of, A.Name) else None
+            pdef = next((s for s in sd.body if isinstance(s, A.PartStmt)
+                         and s.name == part), None)
+            if pdef is None:
+                continue
+            aabb = self._static_aabb(sd, pdef.expr, fold)
+            if aabb is None:
+                continue
+            w = aabb[1][2] - aabb[0][2]
+            frac, max_turn, L = pathmath.sustained_turn_fraction(
+                samples, closed, w, self._TSEG_ANGLE, self._TSEG_SHARP)
+            if L < 1e-9 or frac <= self._TSEG_FRAC:
+                continue
+            # identical stamped parts (part cN = same let) → one lint
+            key = (pdef.expr.id if isinstance(pdef.expr, A.Name) else part,
+                   id(pexpr))
+            if key in fired:
+                continue
+            fired.add(key)
+            self.err("I-TRAVEL-SEG",
+                     f"part '{part}' spans {w:.3f} ALONG its travel path, but "
+                     f"the path's tangent turns >{_math.degrees(self._TSEG_ANGLE):.0f}° "
+                     f"inside that footprint over {frac * 100:.0f}% of its length "
+                     f"(worst window {_math.degrees(max_turn):.0f}°) — a travel "
+                     f"joint gives the whole part ONE frame, so it cuts those "
+                     f"bends as a rigid chord and visibly disconnects from the "
+                     f"surface it rides. Split it into short segments (each a "
+                     f"few % of the path long), one travel joint per segment "
+                     f"with staggered t offsets: the path then draws the shape "
+                     f"and the pieces articulate (belt-cleat idiom). Sharp "
+                     f"corners (end rollers) are wrap points and don't count — "
+                     f"rigid pieces pivot there legitimately.", st)
+
+    def check_where_rest(self, sd: A.ShapeDef):
+        """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
+        rest values.  `where` is the optimizer's design-space declaration
+        (checked, not solved — §11), but until now "checked" meant TYPE-checked
+        only: nothing anywhere evaluated the predicate, so a program whose own
+        param DEFAULTS violate its constraint built silently outside its
+        declared design space.  Fold each predicate at the rest environment
+        (param defaults + `let` values, best-effort over arithmetic /
+        comparisons / the scalar math fns); a predicate that folds to False is
+        almost certainly an authoring bug.  Non-foldable predicates (free
+        geometry values, future measured-extent queries) are skipped."""
+        fold = self._scalar_folder(sd)
         for st in sd.body:
             if not isinstance(st, A.WhereStmt):
                 continue
