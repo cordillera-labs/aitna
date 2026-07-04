@@ -29,6 +29,7 @@ from aitna.checker import scan_suppressions          # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
+from aitna import rigmath as _rigmath                # noqa: E402
 
 
 def _args():
@@ -1208,19 +1209,21 @@ def keyframe_joint(info, vals):
         if info["kind"] == "travel":
             # ride the curve: sample point + tangent at arc-fraction `val` (a cyclic
             # travel's wrap is already applied to `val` by the sweep), seat the empty
-            # there with +Z along the tangent — the same curve `@ t` samples.
+            # there with +Z along the tangent — the same curve `@ t` samples.  The
+            # frame law is OWNED by rigmath (pure, shared with every backend);
+            # Blender only records the keyframes.
             s = E.sample_polyline(pts or [], val)
             if s is not None:
                 pt, tang = s
                 empty.location = Vector(pt)
-                empty.rotation_quaternion = Vector(tang).to_track_quat("Z", "Y")
+                empty.rotation_quaternion = Quaternion(_rigmath.track_z_y(tang))
                 empty.keyframe_insert("location", frame=f)
                 empty.keyframe_insert("rotation_quaternion", frame=f)
         elif info["kind"] == "slide":
             empty.location = pivot + axis * val
             empty.keyframe_insert("location", frame=f)
         else:                                   # hinge
-            empty.rotation_quaternion = Quaternion(axis, val)
+            empty.rotation_quaternion = Quaternion(_rigmath.quat_axis_angle(tuple(axis), val))
             empty.keyframe_insert("rotation_quaternion", frame=f)
 
 

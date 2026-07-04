@@ -32,24 +32,30 @@ def main(argv):
     from aitna import test_ir
     results.append(("canonical asset IR", test_ir.main()))
 
+    from aitna import test_rigmath
+    results.append(("rigmath (pure pose core)", test_rigmath.main()))
+
     from aitna import library_compat
     lib_args = ["--with-blender"] if "--lib-geo" in argv else []
     results.append(("library compatibility", library_compat.main(lib_args)))
 
     if "--no-geo" not in argv:
-        script = os.path.join(HERE, "bpy", "test_geo.py")
-        r = subprocess.run([BLENDER, "-b", "-P", script], cwd=SKILL,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True)
-        line = next((l for l in r.stdout.splitlines() if "geometry (B-*) tests:" in l),
-                    "geometry (B-*) tests: <no output>")
-        print(line)
-        for l in r.stdout.splitlines():
-            if l.strip().startswith("FAIL"):
-                print(l)
-        results.append(("geometry (Blender)", r.returncode))
+        for label, marker, script in (
+                ("geometry (Blender)", "geometry (B-*) tests:", "test_geo.py"),
+                ("rig parity (Blender)", "rig parity tests:", "test_rig_parity.py")):
+            r = subprocess.run([BLENDER, "-b", "-P",
+                                os.path.join(HERE, "bpy", script)], cwd=SKILL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True)
+            line = next((l for l in r.stdout.splitlines() if marker in l),
+                        f"{marker} <no output>")
+            print(line)
+            for l in r.stdout.splitlines():
+                if l.strip().startswith("FAIL"):
+                    print(l)
+            results.append((label, r.returncode))
     else:
-        print("geometry (B-*) tests: SKIPPED (--no-geo)")
+        print("Blender suites (geometry, rig parity): SKIPPED (--no-geo)")
 
     print("=" * 60)
     bad = [n for n, rc in results if rc != 0]

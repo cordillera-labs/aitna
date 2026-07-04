@@ -9,6 +9,7 @@ import mathutils
 from mathutils import Matrix, Vector, Quaternion
 
 from . import geo as G
+from .. import rigmath as _rigmath
 
 _CYL_SEG = 48
 _SPH_SEG = 32
@@ -1664,13 +1665,15 @@ def build_rig(objs_by_name, joints, part_owner=None):
             # follow a curve: seat the empty at the rest sample (point + tangent).
             # eval_joints already sampled pivot=point, axis=tangent at the rest
             # fraction; +Z tracks the tangent (the cyl/spine forward convention).
+            # The frame law is OWNED by rigmath (pure, backend-shared) — Blender
+            # only writes the resulting quaternion.
             empty.location = pivot
             empty.rotation_mode = "QUATERNION"
-            empty.rotation_quaternion = axis.to_track_quat("Z", "Y")
+            empty.rotation_quaternion = Quaternion(_rigmath.track_z_y(tuple(axis)))
         else:                                   # hinge: rest-rotate about the pivot
             empty.location = pivot
             empty.rotation_mode = "QUATERNION"
-            empty.rotation_quaternion = Quaternion(axis, dof)
+            empty.rotation_quaternion = Quaternion(_rigmath.quat_axis_angle(tuple(axis), dof))
         empties[j["name"]] = empty
         pivots[j["name"]] = pivot
         info = {"empty": empty, "kind": j["kind"], "pivot": pivot,

@@ -29,6 +29,40 @@ def catmull_rom(P, spp: int = 10):
     return out
 
 
+def sample_polyline(pts, t):
+    """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline.  The
+    ONE parameterization shared by `@ t` spine sampling (evaluator), the `travel`
+    joint's per-frame pose (realizer AND rigmath), and any runtime port — so a
+    `travel` rides exactly the curve `@ t` samples.  Clamps t for an OPEN path; a
+    closed path's wrap is the caller's (the realizer feeds t mod 1 for a cyclic
+    travel).  Moved verbatim from bpy/evaluator (which delegates here)."""
+    if not pts:
+        return None
+    if len(pts) == 1:
+        return (tuple(pts[0]), (0.0, 0.0, 1.0))
+
+    def _unit(v):
+        n = math.sqrt(sum(c * c for c in v)) or 1.0
+        return tuple(c / n for c in v)
+    # a CLOSED path (first≈last) WRAPS the fraction (a loop — a travel circulates
+    # past 1, and per-instance offsets push t>1); an open path CLAMPS at the ends.
+    closed = math.dist(pts[0], pts[-1]) < 1e-9
+    t = (t % 1.0) if closed else max(0.0, min(1.0, t))
+    seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(seglen)
+    target = t * total
+    acc = 0.0
+    for (a, b), d in zip(zip(pts, pts[1:]), seglen):
+        if acc + d >= target:
+            f = (target - acc) / d if d > 1e-12 else 0.0
+            p = tuple(a[k] + (b[k] - a[k]) * f for k in range(3))
+            tang = (_unit(tuple(b[k] - a[k] for k in range(3)))
+                    if d > 1e-12 else (0.0, 0.0, 1.0))
+            return (p, tang)
+        acc += d
+    return (tuple(pts[-1]), _unit(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
+
+
 def arc_points(center, radius: float, a0: float, a1: float, n: int = 48):
     """Sample an `arc` (circle segment in the XY plane at center[2])."""
     cx, cy, cz = center
