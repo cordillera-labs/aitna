@@ -4,6 +4,8 @@
     blender -b -P export.py -- FILE.aitna OUT.glb --anim          # + node-TRS clips
     blender -b -P export.py -- FILE.aitna OUT.glb --anim phase --frames 48
     blender -b -P export.py -- FILE.aitna OUT.glb --name robot_dog
+    blender -b -P export.py -- FILE.aitna OUT.glb --anim \
+        --clip walk=stride,scan --clip idle=scan        # named engine clips
 
 The game-engine export path (ANIMATION_CARRY_UNIFICATION_PLAN "GLB export of the
 node-TRS representation"). What ships:
@@ -21,6 +23,12 @@ node-TRS representation"). What ships:
   exports as glTF animation clips. Scene fps is set so clip DURATION equals the
   loop period in real seconds — an engine that plays the clip at speed 1 sees
   the authored rate.
+  With --clip NAME=chan,chan (repeatable) the channels bake into NAMED glTF
+  animations instead (NLA-track path): each clip loops over the lcm of only
+  ITS channels' periods, non-member joints are rest-keyed (a full-rig pose
+  track — fading to idle returns legs to rest), one shared --fps (default 15)
+  keeps every clip's glTF duration equal to its real loop period. Channels in
+  no clip are not exported (printed). The game crossfades clips by state.
   Material channels (emission pulses etc.) are NOT exported: glTF has no core
   material animation and the game runtime drives shared materials procedurally.
   They are listed in the summary so the consumer knows to wire them.
@@ -45,10 +53,11 @@ def _args():
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     if len(argv) < 2:
         print("usage: blender -b -P export.py -- FILE.aitna OUT.glb "
-              "[--anim [chan]] [--frames N] [--name PREFAB]")
+              "[--anim [chan]] [--frames N] [--name PREFAB] "
+              "[--clip NAME=chan1,chan2 …] [--fps F]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "frames": 24, "name": None}
+            "frames": 24, "name": None, "clips": [], "fps": 15.0}
     i = 2
     while i < len(argv):
         a = argv[i]
@@ -61,6 +70,14 @@ def _args():
             opts["frames"] = int(argv[i + 1]); i += 1
         elif a == "--name":
             opts["name"] = argv[i + 1]; i += 1
+        elif a == "--clip":
+            # --clip walk=stride,scan   (repeatable; implies --anim)
+            nm, _, chans = argv[i + 1].partition("=")
+            opts["clips"].append((nm, [c for c in chans.split(",") if c]))
+            opts["anim_flag"] = True
+            i += 1
+        elif a == "--fps":
+            opts["fps"] = float(argv[i + 1]); i += 1
         i += 1
     return opts
 
@@ -72,7 +89,92 @@ def _gltf_kwargs(**want):
     return {k: v for k, v in want.items() if k in props}
 
 
-def export(path, root_name, anim):
+def _rig_empties(rig):
+    """Every distinct joint empty in the rig (rig maps joint name → info)."""
+    seen = {}
+    for info in rig.values():
+        e = info.get("empty")
+        if e is not None:
+            seen[e.name] = e
+    return list(seen.values())
+
+
+def _snapshot_rest(empties):
+    return {e.name: (e.location.copy(), e.rotation_mode,
+                     e.rotation_quaternion.copy(), e.rotation_euler.copy(),
+                     e.scale.copy()) for e in empties}
+
+
+def _restore_rest(empties, snap):
+    for e in empties:
+        loc, rmode, quat, eul, sc = snap[e.name]
+        e.location, e.rotation_mode, e.scale = loc.copy(), rmode, sc.copy()
+        e.rotation_quaternion = quat.copy()
+        e.rotation_euler = eul.copy()
+
+
+def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
+    """Bake each named clip as its own NLA track set (glTF NLA_TRACKS mode
+    turns same-named tracks into one named glTF animation).
+
+    A clip is a FULL-RIG pose track: member channels animate over the clip's
+    own loop (lcm of only ITS channels' periods — the per-clip timebase the
+    game crossfades between), and every non-member joint is rest-keyed, so
+    fading to `idle` genuinely returns the legs to rest instead of freezing
+    them mid-stride. One shared fps across clips keeps every clip's glTF
+    duration equal to its real loop period.
+
+    Returns [(name, loop_secs, nframes, labels)] for the summary."""
+    empties = _rig_empties(rig)
+    rest = _snapshot_rest(empties)
+    out = []
+    for cname, chans in clips:
+        jk = [(n, m) for n, m in joint_keyed if n in chans]
+        cp = [(p, m, ts) for p, m, ts in coupled if p in chans]
+        missing = set(chans) - {n for n, _ in jk} - {p for p, _, _ in cp}
+        if missing:
+            print(f"note: clip '{cname}': channel(s) {sorted(missing)} not found "
+                  f"among the rig channels — skipped in this clip")
+        if not (jk or cp):
+            print(f"note: clip '{cname}' has no rig channels — skipped")
+            continue
+        _restore_rest(empties, rest)
+        metas = [m for _, m in jk] + [m for _, m, _ in cp]
+        T = RD._loop_timebase([m.get("period") for m in metas]) or 1.6
+        nframes = max(2, round(T * fps))
+        RD.drive_rig(sd, rig, jk, cp, nframes, nodes, base_dir, loop_secs=T)
+        # rest-key every joint the clip does NOT animate (full-rig pose track)
+        _restore_hold = [e for e in empties
+                         if not (e.animation_data and e.animation_data.action)]
+        for e in _restore_hold:
+            loc, rmode, quat, eul, sc = rest[e.name]
+            e.location = loc.copy()
+            e.rotation_mode = rmode
+            e.rotation_quaternion = quat.copy()
+            e.rotation_euler = eul.copy()
+            e.keyframe_insert("location", frame=1)
+            if rmode == "QUATERNION":
+                e.keyframe_insert("rotation_quaternion", frame=1)
+            else:
+                e.keyframe_insert("rotation_euler", frame=1)
+        # push every action onto an NLA track named after the clip
+        for e in empties:
+            ad = e.animation_data
+            if not (ad and ad.action):
+                continue
+            act = ad.action
+            act.name = f"{cname}.{e.name}"
+            tr = ad.nla_tracks.new()
+            tr.name = cname
+            tr.strips.new(act.name, 1, act)
+            ad.action = None
+        labels = [n for n, _ in jk] + [f"{p}→{'+'.join(ts)}" for p, _, ts in cp]
+        out.append((cname, T, nframes, labels))
+    _restore_rest(empties, rest)
+    return out
+
+
+def export(path, root_name, anim, nla=False):
     # Root everything under one prefab-named empty (the consuming engine's clone
     # handle). keep_transform preserves world placement for already-parented trees.
     root = bpy.data.objects.new(root_name, None)
@@ -94,7 +196,10 @@ def export(path, root_name, anim):
         export_format="GLB",
         use_selection=True,
         export_animations=anim,
-        export_animation_mode="SCENE",      # one clip: the whole baked loop
+        # single-clip: SCENE mode bakes the whole loop into one animation;
+        # multi-clip (--clip): NLA_TRACKS turns each named track into a named
+        # glTF animation (same-named tracks across empties merge into one).
+        export_animation_mode=("NLA_TRACKS" if nla else "SCENE"),
         export_anim_scene_split_object=False,   # …not one clip per object
         export_bake_animation=True,
         export_force_sampling=True,
@@ -122,6 +227,7 @@ def main():
 
     loop_secs = None
     labels = []
+    clip_summary = []
     if o["anim_flag"]:
         joint_keyed, coupled, material, geom = RD.resolve_channels(
             sd, rig, o["anim"], nodes, RD.BASE_DIR)
@@ -132,7 +238,26 @@ def main():
             print(f"note: material channel(s) {[n for n, _ in material]} are not "
                   f"exported (glTF core has no material animation) — drive the "
                   f"named material(s) at runtime instead")
-        if joint_keyed or coupled:
+        if o["clips"]:
+            # named clips: bake each onto its own NLA track set. Any channel
+            # in no clip is left out ON PURPOSE (say so, don't silently drop).
+            clipped = {c for _, chans in o["clips"] for c in chans}
+            allch = ({n for n, _ in joint_keyed}
+                     | {p for p, _, _ in coupled})
+            orphan = sorted(allch - clipped)
+            if orphan:
+                print(f"note: rig channel(s) {orphan} appear in no --clip — "
+                      f"not exported")
+            scene = bpy.context.scene
+            fps = o["fps"]
+            scene.render.fps = max(1, round(fps))
+            scene.render.fps_base = scene.render.fps / fps
+            clip_summary = bake_clips(sd, rig, o["clips"], joint_keyed,
+                                      coupled, fps, nodes, RD.BASE_DIR)
+            scene.frame_start = 1
+            scene.frame_end = max((nf for _, _, nf, _ in clip_summary),
+                                  default=2)
+        elif joint_keyed or coupled:
             nframes = o["frames"]
             loop_secs = RD.drive_rig(sd, rig, joint_keyed, coupled, nframes,
                                      nodes, RD.BASE_DIR)
@@ -150,7 +275,8 @@ def main():
         else:
             print("note: --anim requested but no rig channel found")
 
-    export(o["out"], root_name, anim=bool(labels))
+    export(o["out"], root_name, anim=bool(labels or clip_summary),
+           nla=bool(clip_summary))
 
     mats = sorted({m.name for m in bpy.data.materials
                    if m.users and not m.name.startswith("aitna_clay")})
@@ -159,6 +285,9 @@ def main():
     if labels:
         print(f"  clips: 1 baked loop [{', '.join(labels)}]"
               + (f", {loop_secs}s period" if loop_secs else ""))
+    for cname, T, nf, clabels in clip_summary:
+        print(f"  clip '{cname}': [{', '.join(clabels)}]  {T}s loop, "
+              f"{nf} frames")
 
 
 if __name__ == "__main__":
