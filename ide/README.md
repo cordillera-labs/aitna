@@ -9,9 +9,9 @@ interactive controls.
 
 ```bash
 # backend (compiler + warm Blender geometry service):
-python3 -m aitna.service --port 8093 --ui ide/dist
+python3 -m aitna.service --port 5177 --ui ide/dist
 
-# open http://127.0.0.1:8093/
+# open http://127.0.0.1:5177/
 #
 # UI development with hot reload instead:
 cd ide && npm install && npm run dev        # http://127.0.0.1:5199, proxies /api

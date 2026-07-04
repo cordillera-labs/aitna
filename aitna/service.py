@@ -1,6 +1,6 @@
 """Aitna IDE service — the local compiler+geometry backend for the web IDE.
 
-    python -m aitna.service [--port 8093] [--root aitna/assets/reroute]
+    python -m aitna.service [--port 5177] [--root aitna/assets/reroute]
                             [--blender blender] [--ui ide/dist]
 
 Pure-Python HTTP (stdlib only). Fast endpoints run the pure compiler in-process;
@@ -410,7 +410,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Aitna IDE service")
-    ap.add_argument("--port", type=int, default=8093)
+    ap.add_argument("--port", type=int, default=5177)
     ap.add_argument("--root", default=CFG["root"])
     ap.add_argument("--blender", default=CFG["blender"])
     ap.add_argument("--ui", default=None)
