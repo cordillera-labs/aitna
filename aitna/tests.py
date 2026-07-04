@@ -29,6 +29,9 @@ def main(argv):
     from aitna.bpy import test_eval
     results.append(("eval/parser/suppression", test_eval.main()))
 
+    from aitna import test_ir
+    results.append(("canonical asset IR", test_ir.main()))
+
     from aitna import library_compat
     lib_args = ["--with-blender"] if "--lib-geo" in argv else []
     results.append(("library compatibility", library_compat.main(lib_args)))

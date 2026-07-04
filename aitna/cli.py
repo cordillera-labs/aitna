@@ -1,9 +1,12 @@
 """Aitna checker CLI:
-    python -m aitna.cli FILE [FILE…] [--library] [--json] [--manifest] [--no-improve] [--style=RULES]
+    python -m aitna.cli FILE [FILE…] [--library] [--json] [--manifest] [--ir] [--no-improve] [--style=RULES]
 
 - --manifest emits the serializable RIG manifest per shape (the per-copy expanded
   joint tree, DOF domains + cyclic bits, driver fan-out, and animation channels) —
   a consuming engine's view of the rig, not a validity check.
+- --ir emits the full canonical asset IR per shape as versioned JSON (parts with
+  Geo payloads, joints, instances, edges, finishes, channels — the backend-neutral
+  wire format; see references/aitna_asset_ir.md).
 
 Severity tiers: error > warn > improve > style.
 - errors block; a file with zero errors is VALID.
@@ -38,11 +41,30 @@ def _manifests(files):
     return out
 
 
+def _asset_irs(files):
+    """`--ir`: emit the canonical backend-neutral asset IR (versioned JSON wire
+    format) for every shape — the compiler's public boundary (aitna/ir.py)."""
+    from .parser import parse
+    from . import ast as A
+    from . import ir
+    out = []
+    for f in files:
+        with open(f) as fh:
+            nodes = parse(fh.read())
+        bdir = os.path.dirname(os.path.abspath(f))
+        for n in nodes:
+            if isinstance(n, A.ShapeDef):
+                out.append(ir.asset_to_json(
+                    ir.compile_ir(n, {}, program=nodes, base_dir=bdir, source=f)))
+    return out
+
+
 def main(argv=None):
     argv = argv if argv is not None else sys.argv[1:]
     library = "--library" in argv
     as_json = "--json" in argv
     manifest = "--manifest" in argv
+    asset_ir = "--ir" in argv
     improve = "--no-improve" not in argv
     styles = set()
     for a in argv:
@@ -55,6 +77,9 @@ def main(argv=None):
         return 2
     if manifest:
         print(json.dumps(_manifests(files), indent=2))
+        return 0
+    if asset_ir:
+        print(json.dumps(_asset_irs(files), indent=2))
         return 0
     results = [check_file(f, library=library, improvements=improve, styles=styles) for f in files]
     if as_json:
