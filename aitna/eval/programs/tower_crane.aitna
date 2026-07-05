@@ -11,6 +11,14 @@
 --   3. hoist   : hook block raises/lowers beneath the trolley
 --   4. blink   : the red beacon's EMISSION pulses (material-channel animation)
 
+-- ── GAME EXPORT NOTE · material names ──────────────────────────────────────
+-- These finishes currently export as ANONYMOUS GLB slots (aitna_finish.NNN), so
+-- the game can't re-bind them. Before the final export + wiring, give each a
+-- STABLE name so it survives to a same-named GLB material slot and the runtime
+-- palette (src/lib/board3d/assets.ts MAT_DEFS, keyed by Blender material name)
+-- can restyle it by name:  `material name:"crane_yellow" base_color:… `
+-- Suggested names: crane_yellow / crane_steel_dark / crane_steel_mid /
+-- crane_concrete / crane_cable / crane_glass / cab_white / beacon_red.
 let paint_yellow: Material = material base_color:(0.92, 0.72, 0.05) metallic:0.2 roughness:0.55
 let steel_dark:   Material = material base_color:(0.19, 0.21, 0.24) metallic:1.0 roughness:0.45
 let steel_mid:    Material = material base_color:(0.55, 0.58, 0.62) metallic:1.0 roughness:0.4
@@ -154,6 +162,15 @@ tower_crane = shape {
   -- A small dark housing + a static red lens whose EMISSION pulses — no moving
   -- part; the renderer keyframes the shading input each frame (blink² → sharp
   -- flash, mostly dark). On-axis, so it needn't slew.
+  --
+  -- GAME EXPORT NOTE · wiring the blink: this is a MATERIAL-CHANNEL animation.
+  -- glTF has no core material animation, so export.py does NOT bake it into the
+  -- GLB (it's listed in the export summary, not shipped). The game must drive it
+  -- at RUNTIME, exactly like the station warning beacons: see themes.ts
+  -- `lib.fx.beacon.emissiveIntensity = sin(clock*2.3) > 0.86 ? 3.4 : 0.04`.
+  -- So: name the lens material (see the material-names note — e.g. beacon_red),
+  -- grab that shared material at load, and pulse its emissiveIntensity per frame.
+  -- The joint DOFs (slew / trolley / hoist) DO ship as a baked GLB clip.
   param beacon_blink: ratio in 0..1 = 0
   let beacon_lamp: Material = material base_color:(0.55, 0.03, 0.03)
                              emission:(1.0, 0.06, 0.05) emission_strength:(0.3 + 13.0 * beacon_blink * beacon_blink)
