@@ -195,6 +195,11 @@ class Rig:
     - `joints`    — eval_joints-shaped dicts (name, dof, kind, part, pivot, axis,
                     parent); part/parent names are namespaced to match `parts`.
     - `part_owner`— {part_name: joint_name}: deepest joint that moves each part.
+    - `attach_parent`— {part_name: host_part}: a sub-shape's OWN surviving attach
+                    relations, namespaced with `parts`. Rides the value so a stamp
+                    (mirror/ring/…) of a jointed+attached sub-shape carries its seat
+                    provenance into the assembly IR per copy (else instanced parts
+                    lose their parentage — see relation_resolution / the IR harvest).
     """
     parts: List[Tuple[str, "GeoNode"]] = field(default_factory=list)
     joints: List[dict] = field(default_factory=list)
@@ -203,6 +208,7 @@ class Rig:
     # part carries its default appearance into the assembly (namespaced per copy like
     # parts). Composition-site finishes then override them (lower base specificity).
     finishes: list = field(default_factory=list)
+    attach_parent: dict = field(default_factory=dict)
 
 
 @dataclass

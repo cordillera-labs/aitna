@@ -1278,7 +1278,7 @@ class Env:
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
-                     finishes=list(rig.finishes))
+                     finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent))
 
     # ---- detail ops as SUGAR (desugar to base solid ∪ boxes on the selected face) ----
     # panelize/inset are the forge's surface_panelize / inset_detail: additive composites
@@ -1794,6 +1794,7 @@ class Env:
         # flat-statement pre-pass; nested instances expand by recursion.
         items = []
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
+        rig_attach: dict = {}
         rigged = False
         for idx, f in enumerate(fs.frames):
             scope = {}
@@ -1813,11 +1814,13 @@ class Env:
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
                 rig_fins += posed.rig.finishes
+                rig_attach.update(posed.rig.attach_parent)
             else:
                 items.append(self._apply_mat(val, f.mat()))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins))
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
+                                     attach_parent=rig_attach))
         return G.Group(items)
 
     def _file_nodes(self):
@@ -1926,8 +1929,14 @@ class Env:
         # expanded to per-part so it namespaces with the copy prefix.
         fin = _propagated_finishes(
             eval_materials(sub, params, program=prog, base_dir=bdir), sub)
+        # the sub-shape's OWN surviving attach seats ride the rig (namespaced per
+        # copy like parts/joints) so a stamp of this sub-shape carries its seat
+        # provenance into the assembly IR (host-less/opaque attaches are dropped —
+        # only concrete part→host parentage is meaningful downstream).
+        ap = {p: h for p, h in
+              relation_resolution.analyze_shape_relations(sub).attach_parent.items() if h}
         return G.Group(items=[g for _, g in parts],
-                       rig=G.Rig(parts, joints, owner, finishes=fin))
+                       rig=G.Rig(parts, joints, owner, finishes=fin, attach_parent=ap))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -1948,8 +1957,9 @@ class Env:
             joints.append(nj)
         owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
         fins = [_ns_finish(f, ns) for f in grp.rig.finishes]
+        aparent = {ns(p): ns(h) for p, h in grp.rig.attach_parent.items()}
         return G.Group(items=[g for _, g in parts],
-                       rig=G.Rig(parts, joints, owner, finishes=fins))
+                       rig=G.Rig(parts, joints, owner, finishes=fins, attach_parent=aparent))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -2403,6 +2413,7 @@ class Env:
         closure = self._closure_arg(n)
         items = []
         rig_parts, rig_joints, rig_owner = [], [], {}
+        rig_attach: dict = {}
         rigged = False
         acc_z = 0.0          # the running top of the laid-down chain (segment bases)
         prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
@@ -2431,12 +2442,13 @@ class Env:
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
+                rig_attach.update(posed.rig.attach_parent)
             else:
                 items.append(self._apply_mat(val, mat))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner))
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner, attach_parent=rig_attach))
         return G.Group(items)
 
     def _call_group(self, n: A.Call):
@@ -2475,15 +2487,17 @@ class Env:
         # swing); for PER-SIDE phase use one sub-shape instance per side.
         if all(isinstance(v, G.Group) and v.rig is not None for v in sides):
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
+            rig_attach: dict = {}
             for idx, (val, mat) in enumerate(zip(sides, (G.Mat4(), reflect))):
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
                 rig_fins += posed.rig.finishes
+                rig_attach.update(posed.rig.attach_parent)
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
-                                     finishes=rig_fins))
+                                     finishes=rig_fins, attach_parent=rig_attach))
         mirrored = self._apply_mat(sides[1], reflect)
         return G.Group([sides[0], mirrored])
 
@@ -2917,6 +2931,19 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                 ))
             for f in val.rig.finishes:
                 finishes.append(_ns_finish(f, ns))
+            # carry the sub-shape's OWN attach seats into the assembly, namespaced
+            # under this instancing part (graph-local `::` names; projection flattens
+            # them to export names alongside the parts they parent). Gives instanced
+            # copies real seat provenance in the IR instead of a flattened relation.
+            for child, host in val.rig.attach_parent.items():
+                graph.attach_parent[ns(child)] = ns(host)
+                edges.append(_AssemblyEdge(
+                    kind="attach",
+                    child=ns(child),
+                    parent=ns(host),
+                    part=ns(child),
+                    host_part=st_name,
+                ))
         else:
             parts.append((st_name, val))
     graph.assembly_parts = parts
@@ -2944,6 +2971,12 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
     graph.assembly_part_owner = {
         _export_graph_name(p): _export_graph_name(o)
         for p, o in graph.assembly_part_owner.items()
+    }
+    # attach_parent is keyed by the SAME names as assembly_parts, so it flattens with
+    # them (top-level plain names are unchanged; instanced `::` seats become `__`).
+    graph.attach_parent = {
+        _export_graph_name(p): _export_graph_name(h)
+        for p, h in graph.attach_parent.items()
     }
     graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes]
     graph.assembly_edges = [

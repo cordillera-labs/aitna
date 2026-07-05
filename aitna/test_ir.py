@@ -825,6 +825,43 @@ def test_mount_component_refs():
            isinstance(by_id2["tilt"].mount_normal_x_source_ref, ir.SourceRef))
 
 
+_INLINE_STAMPED_ATTACH_PROVENANCE = """
+leg = shape {
+  part hip  = cube 0.2
+  part shin = box (-0.03, -0.03, -0.4) (0.03, 0.03, 0)
+  surface base = planar on hip normal:(0, 0, -1)
+  attach shin to:(base @ (0.5, 0.5))
+}
+
+robot = shape {
+  part body = cube 1
+  part legs = mirror axis:x of { leg }
+}
+"""
+
+
+def test_stamped_attach_member_provenance():
+    # A stamped (mirror) sub-shape carries its OWN internal attach seat per copy:
+    # each namespaced shin must point at its OWN namespaced hip, not lose the
+    # relation (the prereq-2b provenance carry). Both mirror copies get their seat.
+    nodes = parse(_INLINE_STAMPED_ATTACH_PROVENANCE)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "robot")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    by_id = {p.id: p for p in a.parts}
+    for copy in (0, 1):
+        shin = by_id.get(f"legs::{copy}__shin")
+        _check(f"stamped copy {copy} shin exists", shin is not None,
+               sorted(by_id))
+        _check(f"stamped copy {copy} shin keeps its seat to its own hip",
+               shin is not None and shin.attach_parent == f"legs::{copy}__hip",
+               shin.attach_parent if shin else None)
+    # a top-level part with no attach stays parentless (no false provenance).
+    body = by_id.get("body")
+    _check("unattached top-level part has no attach_parent",
+           body is not None and body.attach_parent is None,
+           body.attach_parent if body else None)
+
+
 def test_local_instance_member_provenance():
     nodes = parse(_INLINE_LOCAL_INSTANCE_PROVENANCE)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
@@ -1094,6 +1131,7 @@ def main():
               test_anchor_component_refs,
               test_mount_component_refs,
               test_local_instance_member_provenance,
+              test_stamped_attach_member_provenance,
               test_imported_instance_member_provenance,
               test_rewrite_scalar_component_literals,
               test_rewrite_frame_component_orientation_literals,
