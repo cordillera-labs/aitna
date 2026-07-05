@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node test/pose-conformance.mjs"
+    "test": "node test/pose-conformance.mjs",
+    "smoke": "node test/interactive-smoke.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.6.0",
@@ -19,6 +20,7 @@
     "three": "^0.169.0"
   },
   "devDependencies": {
+    "playwright-core": "^1.61.1",
     "vite": "^5.4.0"
   }
 }

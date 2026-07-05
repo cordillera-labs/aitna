@@ -53,7 +53,7 @@ class Env:
     (fn-call frames, closure bodies, block locals)."""
 
     def __init__(self, scope, params: Dict[str, float], base_dir=None,
-                 outer: "Env" = None, _loadcache=None):
+                 outer: "Env" = None, _loadcache=None, source_path=None):
         # `scope` is a ShapeDef (a shape's body) OR a list of top-level nodes (a
         # file/module scope). A module scope owns its imports; a shape scope gets
         # them from `outer` (the file scope), since imports live at file level.
@@ -62,6 +62,7 @@ class Env:
         self.nodes = list(body)       # raw scope nodes (a file scope's = the program)
         self.params = dict(params)
         self.base_dir = base_dir
+        self.source_path = source_path
         self.outer = outer            # enclosing file scope (None at file level)
         self._loadcache = _loadcache if _loadcache is not None else {}
         self.defs: Dict[str, A.Node] = {}
@@ -89,7 +90,7 @@ class Env:
             return
         self.modules[_modules.alias_of(st)] = Env(
             mod.nodes, {}, base_dir=os.path.dirname(mod.path),
-            _loadcache=self._loadcache)
+            _loadcache=self._loadcache, source_path=mod.path)
 
     def _find_module(self, alias: str) -> "Env":
         if alias in self.modules:
@@ -1834,11 +1835,11 @@ class Env:
 
     def _resolved_subshape_call(self, node):
         """If `node` references a SHAPE (a local sibling or an imported
-        `alias.shape`), return (shape_def, program_nodes, base_dir) — the program +
-        dir to evaluate it against (the module's, for an import; the file's, for a
-        local).  Otherwise None (a builtin/fn/primitive).  The syntactic read is
-        the SHARED `instancing.shape_ref`, so the checker and evaluator agree on
-        what counts as a shape reference."""
+        `alias.shape`), return (shape_def, program_nodes, base_dir, source_path) —
+        the program + dir to evaluate it against (the module's, for an import;
+        the file's, for a local). Otherwise None (a builtin/fn/primitive). The
+        syntactic read is the SHARED `instancing.shape_ref`, so the checker and
+        evaluator agree on what counts as a shape reference."""
         resolved = _instancing.resolve_shape_call(
             node, self._lookup_local_fn, self._lookup_import_fn
         )
@@ -1854,12 +1855,12 @@ class Env:
             return None
         sub = next((n for n in menv.nodes
                     if isinstance(n, A.ShapeDef) and n.name == name), None)
-        return ((sub, menv.nodes, menv.base_dir), named, pos) if sub else None
+        return ((sub, menv.nodes, menv.base_dir, menv.source_path), named, pos) if sub else None
 
     def _local_shape(self, name):
         sub = next((n for n in self._file_nodes()
                     if isinstance(n, A.ShapeDef) and n.name == name), None)
-        return (sub, self._file_nodes(), self.base_dir) if sub else None
+        return (sub, self._file_nodes(), self.base_dir, self.source_path) if sub else None
 
     @staticmethod
     def _call_args(node):

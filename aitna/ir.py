@@ -22,6 +22,7 @@ Pure Python, no bpy: importable in any runtime (CLI, tests, a web service).
 from __future__ import annotations
 
 import dataclasses
+import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -58,12 +59,52 @@ def flat_name(node_id: Optional[str]) -> Optional[str]:
 #  Canonical node records
 # ---------------------------------------------------------------------------
 @dataclass
+class SourceRef:
+    """Source-level provenance for one authored declaration."""
+    path: Optional[str] = None
+    line: int = 0
+    col: int = 0
+    end_line: int = 0
+    end_col: int = 0
+    kind: str = ""
+    name: str = ""
+
+
+@dataclass
 class PartNode:
     id: str                              # graph-local name (identity)
     geo: Any = None                      # the part's Geo value tree (geo.py nodes)
     owner: Optional[str] = None          # deepest joint that moves this part
     attach_parent: Optional[str] = None  # host part of a surviving attach relation
     instance: Optional[str] = None       # owning InstanceNode id (None = direct part)
+    placement_target: Optional[str] = None
+    placement_kind: Optional[str] = None
+    placement_anchor_kind: Optional[str] = None
+    placement_value: Optional[Any] = None
+    placement_basis_u: Optional[Tuple[float, ...]] = None
+    placement_basis_v: Optional[Tuple[float, ...]] = None
+    placement_origin_x_source_ref: Optional[SourceRef] = None
+    placement_origin_y_source_ref: Optional[SourceRef] = None
+    placement_origin_z_source_ref: Optional[SourceRef] = None
+    placement_normal_x_source_ref: Optional[SourceRef] = None
+    placement_normal_y_source_ref: Optional[SourceRef] = None
+    placement_normal_z_source_ref: Optional[SourceRef] = None
+    placement_up_x_source_ref: Optional[SourceRef] = None
+    placement_up_y_source_ref: Optional[SourceRef] = None
+    placement_up_z_source_ref: Optional[SourceRef] = None
+    placement_x_source_ref: Optional[SourceRef] = None
+    placement_y_source_ref: Optional[SourceRef] = None
+    placement_z_source_ref: Optional[SourceRef] = None
+    rotate_x_source_ref: Optional[SourceRef] = None
+    rotate_y_source_ref: Optional[SourceRef] = None
+    rotate_z_source_ref: Optional[SourceRef] = None
+    scale_kind: Optional[str] = None
+    scale_source_ref: Optional[SourceRef] = None
+    scale_x_source_ref: Optional[SourceRef] = None
+    scale_y_source_ref: Optional[SourceRef] = None
+    scale_z_source_ref: Optional[SourceRef] = None
+    source_ref: Optional[SourceRef] = None
+    placement_source_ref: Optional[SourceRef] = None
 
 
 @dataclass
@@ -72,6 +113,23 @@ class JointNode:
     kind: str                            # hinge / slide / travel
     part: Optional[str] = None           # the part this joint actuates
     parent: Optional[str] = None         # articulated parent joint (None = world)
+    mount: Optional[str] = None          # direct named anchor this joint mounts to
+    mount_kind: Optional[str] = None     # anchor / pivot / frame / ...
+    mount_value: Optional[Any] = None    # sampled mount parameter(s), e.g. t or (u,v)
+    mount_basis_u: Optional[Tuple[float, ...]] = None   # world delta per +1 param-u / +1 t
+    mount_basis_v: Optional[Tuple[float, ...]] = None   # world delta per +1 param-v
+    mount_origin_x_source_ref: Optional[SourceRef] = None
+    mount_origin_y_source_ref: Optional[SourceRef] = None
+    mount_origin_z_source_ref: Optional[SourceRef] = None
+    mount_normal_x_source_ref: Optional[SourceRef] = None
+    mount_normal_y_source_ref: Optional[SourceRef] = None
+    mount_normal_z_source_ref: Optional[SourceRef] = None
+    mount_up_x_source_ref: Optional[SourceRef] = None
+    mount_up_y_source_ref: Optional[SourceRef] = None
+    mount_up_z_source_ref: Optional[SourceRef] = None
+    mount_axis_x_source_ref: Optional[SourceRef] = None
+    mount_axis_y_source_ref: Optional[SourceRef] = None
+    mount_axis_z_source_ref: Optional[SourceRef] = None
     pivot: Tuple[float, ...] = (0.0, 0.0, 0.0)
     axis: Tuple[float, ...] = (0.0, 0.0, 1.0)            # travel: rest tangent
     rest: float = 0.0                    # actuated DOF magnitude at compile params
@@ -81,6 +139,34 @@ class JointNode:
     cyclic: bool = False
     drivers: Tuple[str, ...] = ()        # params that actuate this joint
     path: Optional[List[Tuple[float, ...]]] = None       # travel: sampled curve
+    source_ref: Optional[SourceRef] = None
+    mount_source_ref: Optional[SourceRef] = None
+
+
+@dataclass
+class AnchorNode:
+    id: str
+    kind: str                            # point / axis / frame
+    origin: Tuple[float, ...] = (0.0, 0.0, 0.0)
+    axis: Optional[Tuple[float, ...]] = None
+    up: Optional[Tuple[float, ...]] = None
+    right: Optional[Tuple[float, ...]] = None
+    origin_x_source_ref: Optional[SourceRef] = None
+    origin_y_source_ref: Optional[SourceRef] = None
+    origin_z_source_ref: Optional[SourceRef] = None
+    axis_x_source_ref: Optional[SourceRef] = None
+    axis_y_source_ref: Optional[SourceRef] = None
+    axis_z_source_ref: Optional[SourceRef] = None
+    up_x_source_ref: Optional[SourceRef] = None
+    up_y_source_ref: Optional[SourceRef] = None
+    up_z_source_ref: Optional[SourceRef] = None
+    axis_start_x_source_ref: Optional[SourceRef] = None
+    axis_start_y_source_ref: Optional[SourceRef] = None
+    axis_start_z_source_ref: Optional[SourceRef] = None
+    axis_end_x_source_ref: Optional[SourceRef] = None
+    axis_end_y_source_ref: Optional[SourceRef] = None
+    axis_end_z_source_ref: Optional[SourceRef] = None
+    source_ref: Optional[SourceRef] = None
 
 
 @dataclass
@@ -88,6 +174,7 @@ class InstanceNode:
     id: str                              # the instancing part's name
     parent_part: Optional[str] = None    # host part it attaches to (if any)
     parent_joint: Optional[str] = None   # joint whose motion carries the instance
+    source_ref: Optional[SourceRef] = None
 
 
 @dataclass
@@ -120,6 +207,7 @@ class AssetIR:
     channels: List[ChannelRec] = field(default_factory=list)
     drivers: Dict[str, List[str]] = field(default_factory=dict)    # param -> [joint id]
     parts: List[PartNode] = field(default_factory=list)
+    anchors: List[AnchorNode] = field(default_factory=list)
     joints: List[JointNode] = field(default_factory=list)
     instances: List[InstanceNode] = field(default_factory=list)
     edges: List[EdgeRec] = field(default_factory=list)
@@ -197,7 +285,8 @@ def geo_from_json(v: Any) -> Any:
 # ---------------------------------------------------------------------------
 def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, program=None,
                base_dir=None, strict: bool = False,
-               source: Optional[str] = None) -> AssetIR:
+               source: Optional[str] = None,
+               source_root: Optional[str] = None) -> AssetIR:
     """Compile one shape to its canonical asset IR at `params` (build-time param
     binding; omitted params take their declared defaults).
 
@@ -216,26 +305,798 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     inst_of = {e.child: e.parent for e in graph.assembly_edges
                if e.kind == "instance-part"}
     owner = graph.assembly_part_owner
-    parts = [PartNode(id=n, geo=g, owner=owner.get(n),
-                      attach_parent=graph.attach_parent.get(n),
-                      instance=inst_of.get(n))
-             for n, g in graph.assembly_parts]
+
+    def _src_path(path: Optional[str]) -> Optional[str]:
+        if not isinstance(path, str) or not path:
+            return path
+        if source_root and os.path.isabs(path):
+            rel = os.path.relpath(path, source_root)
+            if not rel.startswith("..") and not os.path.isabs(rel):
+                return rel.replace("\\", "/")
+        return path.replace("\\", "/")
+
+    def _src(st, kind, name, path: Optional[str] = source) -> SourceRef:
+        return SourceRef(path=_src_path(path), line=st.line, col=st.col,
+                         end_line=st.end_line, end_col=st.end_col,
+                         kind=kind, name=name)
+
+    part_src = {st.name: _src(st, "part", st.name)
+                for st in sd.body if isinstance(st, A.PartStmt)}
+    anchor_src = {st.name: _src(st, "anchor", st.name)
+                  for st in sd.body if isinstance(st, A.AnchorStmt)}
+    let_src = {st.name: _src(st, "let", st.name)
+               for st in sd.body if isinstance(st, A.LetStmt)}
+    joint_src = {st.name: _src(st, "joint", st.name)
+                 for st in sd.body if isinstance(st, A.JointStmt)}
+    joint_stmt = {st.name: st for st in sd.body if isinstance(st, A.JointStmt)}
+    let_stmt = {st.name: st for st in sd.body if isinstance(st, A.LetStmt)}
+
+    def _resolve_name_expr(name: str, seen=None):
+        seen = set() if seen is None else seen
+        if name in seen:
+            return None
+        seen.add(name)
+        st = let_stmt.get(name)
+        if not isinstance(st, A.LetStmt):
+            return None
+        expr = st.expr
+        if isinstance(expr, A.Name):
+            return _resolve_name_expr(expr.id, seen) or expr
+        return expr
+
+    def _resolve_name_expr_ref(name: str, seen=None):
+        seen = set() if seen is None else seen
+        if name in seen:
+            return None, None
+        seen.add(name)
+        st = let_stmt.get(name)
+        if not isinstance(st, A.LetStmt):
+            if name in anchor_src:
+                return A.Name(id=name), anchor_src.get(name)
+            if name in part_src:
+                return A.Name(id=name), part_src.get(name)
+            return None, None
+        expr = st.expr
+        if isinstance(expr, A.Name):
+            inner_expr, inner_ref = _resolve_name_expr_ref(expr.id, seen)
+            if inner_expr is not None:
+                return inner_expr, inner_ref
+        return expr, let_src.get(name)
+
+    def _resolve_name_ref(name: str, seen=None):
+        seen = set() if seen is None else seen
+        if name in seen:
+            return None
+        seen.add(name)
+        if name in part_src:
+            return part_src.get(name)
+        if name in anchor_src:
+            return anchor_src.get(name)
+        st = let_stmt.get(name)
+        if isinstance(st, A.LetStmt):
+            ref = _resolve_expr_ref(st.expr, seen)
+            if ref is not None:
+                return ref
+        if name in let_src:
+            return let_src.get(name)
+        return None
+
+    def _literal_mount_value(expr):
+        if isinstance(expr, A.At):
+            if isinstance(expr.coord, A.Num):
+                return float(expr.coord.val)
+            if isinstance(expr.coord, A.VecLit) and len(expr.coord.items) == 2 \
+                    and all(isinstance(it, A.Num) for it in expr.coord.items):
+                return tuple(float(it.val) for it in expr.coord.items)
+        return None
+
+    def _literal_vec3(expr):
+        if isinstance(expr, A.VecLit) and len(expr.items) == 3 \
+                and all(isinstance(it, A.Num) for it in expr.items):
+            return tuple(float(it.val) for it in expr.items)
+        return None
+
+    def _literal_scalar(expr):
+        if isinstance(expr, A.Num):
+            return float(expr.val)
+        if isinstance(expr, A.Unary) and expr.op == "neg" and isinstance(expr.operand, A.Num):
+            return -float(expr.operand.val)
+        return None
+
+    def _derived_mount_kind(expr):
+        if isinstance(expr, A.At) and isinstance(expr.coord, A.Name) \
+                and expr.coord.id in ("axis", "center", "centre", "centroid"):
+            return "derived-axis" if expr.coord.id == "axis" else "derived-center"
+        return None
+
+    def _resolve_base_name(expr, seen=None):
+        seen = set() if seen is None else seen
+        if isinstance(expr, A.Name):
+            if expr.id in seen:
+                return expr.id
+            seen.add(expr.id)
+            st = let_stmt.get(expr.id)
+            if isinstance(st, A.LetStmt):
+                return _resolve_base_name(st.expr, seen) or expr.id
+            return expr.id
+        if isinstance(expr, A.At):
+            return _resolve_base_name(expr.base, seen)
+        return None
+
+    def _resolve_expr_ref(expr, seen=None):
+        bname = _resolve_base_name(expr, seen)
+        if bname is not None:
+            return _resolve_name_ref(bname)
+        return None
+
+    def _sample_mount_basis(expr):
+        if not isinstance(expr, A.At):
+            return None, None
+        val = _literal_mount_value(expr)
+        if isinstance(val, float):
+            base = env.eval(expr.base)
+            pts = env._geo_path_pts(base)
+            if not pts or len(pts) < 2:
+                return None, None
+            plen = sum((((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2) ** 0.5)
+                       for a, b in zip(pts, pts[1:]))
+            s = env._path_sample_at(pts, val)
+            if not s or plen <= 1e-12:
+                return None, None
+            tan = tuple(float(c) for c in s[1])
+            return tuple(c * plen for c in tan), None
+        if isinstance(val, tuple) and len(val) == 2:
+            base = env.eval(expr.base)
+            ch = E._chart.surface_chart(env, base)
+            if not ch.charted:
+                return None, None
+            u, v = float(val[0]), float(val[1])
+            du = dv = 1e-3
+            u0 = max(0.0, u - du); u1 = min(1.0, u + du)
+            v0 = max(0.0, v - dv); v1 = min(1.0, v + dv)
+            pu0 = ch.sample(u0, v)[0]; pu1 = ch.sample(u1, v)[0]
+            pv0 = ch.sample(u, v0)[0]; pv1 = ch.sample(u, v1)[0]
+            bu = tuple((pu1[i] - pu0[i]) / max(1e-9, (u1 - u0)) for i in range(3))
+            bv = tuple((pv1[i] - pv0[i]) / max(1e-9, (v1 - v0)) for i in range(3))
+            return bu, bv
+        return None, None
+
+    def _local_ref(node_id: str, direct: Dict[str, SourceRef]) -> Optional[SourceRef]:
+        if node_id in direct:
+            return direct[node_id]
+        root = id_path(node_id)[0]
+        return direct.get(root)
 
     def _vec(x):
         return tuple(float(c) for c in x)
 
+    def _scalar_ref(expr):
+        if isinstance(expr, A.Name):
+            resolved, resolved_ref = _resolve_name_expr_ref(expr.id)
+            resolved = resolved or let_stmt.get(expr.id).expr if isinstance(let_stmt.get(expr.id), A.LetStmt) else resolved
+            resolved_ref = resolved_ref or _resolve_name_ref(expr.id)
+            if _literal_scalar(resolved) is not None and resolved_ref is not None:
+                return resolved_ref
+        return None
+
+    def _vec_component_refs(expr):
+        if not isinstance(expr, A.VecLit) or len(expr.items) != 3:
+            return None
+        refs = []
+        for item in expr.items:
+            ref = _scalar_ref(item)
+            if ref is None:
+                return None
+            refs.append(ref)
+        return refs
+
+    def _resolved_vec_component_refs(expr):
+        if isinstance(expr, A.Name):
+            resolved, _ = _resolve_name_expr_ref(expr.id)
+            expr = resolved or let_stmt.get(expr.id).expr if isinstance(let_stmt.get(expr.id), A.LetStmt) else resolved
+        return _vec_component_refs(expr)
+
+    def _axis_segment_component_refs(expr):
+        if not (isinstance(expr, A.Call) and expr.head == "axis" and expr.pos):
+            return None, None
+        seg = expr.pos[0]
+        if not (isinstance(seg, A.Call) and seg.head == "segment" and len(seg.pos) >= 2):
+            return None, None
+        return _resolved_vec_component_refs(seg.pos[0]), _resolved_vec_component_refs(seg.pos[1])
+
+    def _frame_component_refs(expr):
+        if not (isinstance(expr, A.Call) and expr.head == "frame"):
+            return None, None, None
+        return (
+            _resolved_vec_component_refs(expr.named.get("origin")),
+            _resolved_vec_component_refs(expr.named.get("normal")),
+            _resolved_vec_component_refs(expr.named.get("up")),
+        )
+
+    def _point_component_refs(expr):
+        if isinstance(expr, A.Call) and expr.head == "point" and expr.pos:
+            return _resolved_vec_component_refs(expr.pos[0])
+        return None
+
+    def _pivot_component_refs(expr):
+        if not (isinstance(expr, A.Call) and expr.head == "pivot"):
+            return None, None
+        origin_refs = _resolved_vec_component_refs(expr.pos[0]) if expr.pos else None
+        axis_refs = _resolved_vec_component_refs(expr.named.get("about"))
+        return origin_refs, axis_refs
+
+    env = E.Env(sd, params, base_dir=base_dir, outer=E._file_scope(program, base_dir),
+                source_path=source)
+
+    direct_anchors = []
+    for st in sd.body:
+        if not isinstance(st, A.AnchorStmt):
+            continue
+        origin_refs = None
+        axis_refs = None
+        up_refs = None
+        axis_start_refs = None
+        axis_end_refs = None
+        if isinstance(st.expr, A.Call):
+            if st.expr.head == "axis":
+                axis_start_refs, axis_end_refs = _axis_segment_component_refs(st.expr)
+            elif st.expr.head == "frame":
+                origin_refs, axis_refs, up_refs = _frame_component_refs(st.expr)
+            elif st.expr.head == "point":
+                origin_refs = _point_component_refs(st.expr)
+        try:
+            val = env.eval(st.expr)
+        except Exception:
+            continue
+        if isinstance(val, tuple) and len(val) == 3 and val and val[0] == "axis":
+            direct_anchors.append(AnchorNode(
+                id=st.name, kind="axis",
+                origin=_vec(val[1]), axis=_vec(val[2]),
+                axis_start_x_source_ref=(axis_start_refs or [None, None, None])[0],
+                axis_start_y_source_ref=(axis_start_refs or [None, None, None])[1],
+                axis_start_z_source_ref=(axis_start_refs or [None, None, None])[2],
+                axis_end_x_source_ref=(axis_end_refs or [None, None, None])[0],
+                axis_end_y_source_ref=(axis_end_refs or [None, None, None])[1],
+                axis_end_z_source_ref=(axis_end_refs or [None, None, None])[2],
+                source_ref=anchor_src.get(st.name),
+            ))
+        elif isinstance(val, tuple) and len(val) == 5 and val and val[0] == "frame":
+            direct_anchors.append(AnchorNode(
+                id=st.name, kind="frame",
+                origin=_vec(val[1]), axis=_vec(val[2]),
+                up=_vec(val[3]), right=_vec(val[4]),
+                origin_x_source_ref=(origin_refs or [None, None, None])[0],
+                origin_y_source_ref=(origin_refs or [None, None, None])[1],
+                origin_z_source_ref=(origin_refs or [None, None, None])[2],
+                axis_x_source_ref=(axis_refs or [None, None, None])[0],
+                axis_y_source_ref=(axis_refs or [None, None, None])[1],
+                axis_z_source_ref=(axis_refs or [None, None, None])[2],
+                up_x_source_ref=(up_refs or [None, None, None])[0],
+                up_y_source_ref=(up_refs or [None, None, None])[1],
+                up_z_source_ref=(up_refs or [None, None, None])[2],
+                source_ref=anchor_src.get(st.name),
+            ))
+        elif isinstance(val, tuple) and len(val) == 3 \
+                and all(isinstance(c, (int, float)) for c in val):
+            direct_anchors.append(AnchorNode(
+                id=st.name, kind="point",
+                origin=_vec(val),
+                origin_x_source_ref=(origin_refs or [None, None, None])[0],
+                origin_y_source_ref=(origin_refs or [None, None, None])[1],
+                origin_z_source_ref=(origin_refs or [None, None, None])[2],
+                source_ref=anchor_src.get(st.name),
+            ))
+    anchors = list(direct_anchors)
+    anchor_kind_map = {a.id: a.kind for a in direct_anchors}
+
+    def _last_move_arg(expr):
+        cur = expr
+        found = None
+        while isinstance(cur, A.Pipe):
+            if isinstance(cur.right, A.Call) and cur.right.head == "move" and len(cur.right.pos) == 1:
+                found = cur.right.pos[0]
+            cur = cur.left
+        return found
+
+    def _last_scale_arg(expr):
+        cur = expr
+        found = None
+        while isinstance(cur, A.Pipe):
+            if isinstance(cur.right, A.Call) and cur.right.head == "scale" and len(cur.right.pos) == 1:
+                found = cur.right.pos[0]
+            cur = cur.left
+        return found
+
+    def _resolved_part_expr_ref(expr, default_ref):
+        if isinstance(expr, A.Name):
+            resolved, resolved_ref = _resolve_name_expr_ref(expr.id)
+            resolved = resolved or expr
+            resolved_ref = resolved_ref or _resolve_name_ref(expr.id) or default_ref
+            return resolved, resolved_ref
+        return expr, default_ref
+
+    def _classify_part_scale(expr, default_ref):
+        if expr is None:
+            return None, None, None
+        if isinstance(expr, A.Name):
+            resolved, resolved_ref = _resolve_name_expr_ref(expr.id)
+            resolved = resolved or let_stmt.get(expr.id).expr if isinstance(let_stmt.get(expr.id), A.LetStmt) else resolved
+            resolved_ref = resolved_ref or _resolve_name_ref(expr.id)
+            if _literal_scalar(resolved) is not None:
+                return "scalar", resolved_ref, None
+            if _literal_vec3(resolved) is not None:
+                return "vec", resolved_ref, None
+            comp_refs = _vec_component_refs(resolved)
+            if comp_refs is not None:
+                return "vec", None, comp_refs
+            return None, None, None
+        if _literal_scalar(expr) is not None:
+            return "scalar", default_ref, None
+        if _literal_vec3(expr) is not None:
+            return "vec", default_ref, None
+        return None, None, None
+
+    def _rotation_targets(expr, default_ref):
+        cur = expr
+        found: Dict[str, SourceRef] = {}
+        while isinstance(cur, A.Pipe):
+            if isinstance(cur.right, A.Call) and cur.right.head in ("rotx", "roty", "rotz") \
+                    and len(cur.right.pos) == 1:
+                axis = cur.right.head[-1]
+                arg = cur.right.pos[0]
+                if isinstance(arg, A.Name):
+                    resolved, resolved_ref = _resolve_name_expr_ref(arg.id)
+                    resolved = resolved or let_stmt.get(arg.id).expr if isinstance(let_stmt.get(arg.id), A.LetStmt) else resolved
+                    resolved_ref = resolved_ref or _resolve_name_ref(arg.id)
+                    if _literal_scalar(resolved) is not None and resolved_ref is not None:
+                        found[axis] = resolved_ref
+                elif _literal_scalar(arg) is not None:
+                    found[axis] = default_ref
+            cur = cur.left
+        return found
+
+    def _classify_part_placement(expr, default_ref):
+        target = None
+        kind = None
+        anchor_kind = None
+        value = None
+        basis_u = None
+        basis_v = None
+        ref = None
+        comp_refs = None
+        origin_comp_refs = None
+        normal_comp_refs = None
+        up_comp_refs = None
+        if isinstance(expr, A.Name):
+            target = expr.id
+            if expr.id in anchor_src:
+                kind = "anchor"
+                anchor_kind = anchor_kind_map.get(expr.id)
+                ref = anchor_src.get(expr.id)
+            else:
+                resolved, resolved_ref = _resolve_name_expr_ref(expr.id)
+                resolved = resolved or let_stmt.get(expr.id).expr if isinstance(let_stmt.get(expr.id), A.LetStmt) else resolved
+                resolved_ref = resolved_ref or _resolve_name_ref(expr.id)
+                if isinstance(resolved, A.Name) and resolved.id in anchor_src:
+                    target = resolved.id
+                    kind = "anchor"
+                    anchor_kind = anchor_kind_map.get(target)
+                    ref = anchor_src.get(target)
+                elif isinstance(resolved, A.Call) and resolved.head in ("frame", "point"):
+                    kind = resolved.head
+                    ref = resolved_ref
+                    if resolved.head == "frame":
+                        origin_comp_refs = _resolved_vec_component_refs(resolved.named.get("origin"))
+                        normal_comp_refs = _resolved_vec_component_refs(resolved.named.get("normal"))
+                        up_comp_refs = _resolved_vec_component_refs(resolved.named.get("up"))
+                    elif resolved.head == "point" and resolved.pos:
+                        origin_comp_refs = _resolved_vec_component_refs(resolved.pos[0])
+                elif _literal_vec3(resolved) is not None:
+                    kind = "vec"
+                    ref = resolved_ref
+                    value = _literal_vec3(resolved)
+                elif isinstance(resolved, A.At):
+                    val = _literal_mount_value(resolved)
+                    if isinstance(val, tuple):
+                        kind = "surface-sample"
+                        ref = resolved_ref
+                        value = val
+                        basis_u, basis_v = _sample_mount_basis(resolved)
+                    elif isinstance(val, float):
+                        kind = "path-sample"
+                        ref = resolved_ref
+                        value = val
+                        basis_u, basis_v = _sample_mount_basis(resolved)
+                else:
+                    comp_refs = _vec_component_refs(resolved)
+                    if comp_refs is not None:
+                        kind = "vec"
+        elif isinstance(expr, A.Call) and expr.head in ("frame", "point"):
+            kind = expr.head
+            ref = default_ref
+            if expr.head == "frame":
+                origin_comp_refs = _resolved_vec_component_refs(expr.named.get("origin"))
+                normal_comp_refs = _resolved_vec_component_refs(expr.named.get("normal"))
+                up_comp_refs = _resolved_vec_component_refs(expr.named.get("up"))
+            elif expr.head == "point" and expr.pos:
+                origin_comp_refs = _resolved_vec_component_refs(expr.pos[0])
+        elif _literal_vec3(expr) is not None:
+            kind = "vec"
+            ref = default_ref
+            value = _literal_vec3(expr)
+        elif isinstance(expr, A.At):
+            val = _literal_mount_value(expr)
+            if isinstance(val, tuple):
+                kind = "surface-sample"
+                ref = default_ref
+                value = val
+                basis_u, basis_v = _sample_mount_basis(expr)
+            elif isinstance(val, float):
+                kind = "path-sample"
+                ref = default_ref
+                value = val
+                basis_u, basis_v = _sample_mount_basis(expr)
+        return {
+            "target": target,
+            "kind": kind,
+            "anchor_kind": anchor_kind,
+            "value": value,
+            "basis_u": basis_u,
+            "basis_v": basis_v,
+            "source_ref": ref,
+            "origin_component_refs": origin_comp_refs,
+            "normal_component_refs": normal_comp_refs,
+            "up_component_refs": up_comp_refs,
+            "component_refs": comp_refs,
+        }
+
+    part_stmt = {st.name: st for st in sd.body if isinstance(st, A.PartStmt)}
+
+    def _resolved_instance_expr(expr):
+        cur = expr
+        seen = set()
+        while True:
+            if isinstance(cur, A.Pipe):
+                cur = cur.left
+                continue
+            if isinstance(cur, A.Name):
+                if cur.id in seen:
+                    return cur
+                seen.add(cur.id)
+                resolved, _ = _resolve_name_expr_ref(cur.id)
+                nxt = resolved or (let_stmt.get(cur.id).expr
+                                   if isinstance(let_stmt.get(cur.id), A.LetStmt) else None)
+                if nxt is None:
+                    return cur
+                cur = nxt
+                continue
+            return cur
+
+    def _instance_asset(root_name: str):
+        st = part_stmt.get(root_name)
+        if st is None:
+            return None
+        expr = _resolved_instance_expr(st.expr)
+        resolved = env._resolved_subshape_call(expr) if expr is not None else None
+        if resolved is None:
+            return None
+        (tgt, named, pos) = resolved
+        sub, prog, bdir, src_path = tgt
+        if sub is None or prog is None:
+            return None
+        same_file = any(n is sub for n in (program or []))
+        if not same_file and not src_path:
+            return None
+        sparams = [s for s in sub.body if isinstance(s, A.ParamStmt)]
+        bind = {}
+        for i, pst in enumerate(sparams):
+            ae = named.get(pst.name)
+            if ae is None and i < len(pos):
+                ae = pos[i]
+            if ae is None:
+                ae = pst.default
+            bind[pst.name] = env.eval(ae) if ae is not None else 0.0
+        return compile_ir(sub, bind, program=prog, base_dir=bdir, source=src_path or source,
+                          source_root=source_root)
+
+    instance_assets = {
+        inst.name: sub_asset for inst in graph.assembly_instances
+        if (sub_asset := _instance_asset(inst.name)) is not None
+    }
+
+    def _ns_inner(root: str, local_id: Optional[str]) -> Optional[str]:
+        return f"{root}{ID_SEP}{local_id}" if isinstance(local_id, str) and local_id else local_id
+
+    def _inst_part_meta(node_id: str):
+        path = id_path(node_id)
+        if len(path) < 2:
+            return None
+        root = path[0]
+        asset = instance_assets.get(root)
+        if asset is None:
+            return None
+        local_id = ID_SEP.join(path[1:])
+        part = asset.part(local_id)
+        return (root, asset, part) if part is not None else None
+
+    def _inst_joint_meta(node_id: str):
+        path = id_path(node_id)
+        if len(path) < 2:
+            return None
+        root = path[0]
+        asset = instance_assets.get(root)
+        if asset is None:
+            return None
+        local_id = ID_SEP.join(path[1:])
+        joint = asset.joint(local_id)
+        return (root, asset, joint) if joint is not None else None
+
+    for root, asset2 in instance_assets.items():
+        for local in asset2.anchors:
+            anchors.append(AnchorNode(
+                id=_ns_inner(root, local.id), kind=local.kind,
+                origin=local.origin, axis=local.axis, up=local.up, right=local.right,
+                origin_x_source_ref=local.origin_x_source_ref,
+                origin_y_source_ref=local.origin_y_source_ref,
+                origin_z_source_ref=local.origin_z_source_ref,
+                axis_x_source_ref=local.axis_x_source_ref,
+                axis_y_source_ref=local.axis_y_source_ref,
+                axis_z_source_ref=local.axis_z_source_ref,
+                up_x_source_ref=local.up_x_source_ref,
+                up_y_source_ref=local.up_y_source_ref,
+                up_z_source_ref=local.up_z_source_ref,
+                axis_start_x_source_ref=local.axis_start_x_source_ref,
+                axis_start_y_source_ref=local.axis_start_y_source_ref,
+                axis_start_z_source_ref=local.axis_start_z_source_ref,
+                axis_end_x_source_ref=local.axis_end_x_source_ref,
+                axis_end_y_source_ref=local.axis_end_y_source_ref,
+                axis_end_z_source_ref=local.axis_end_z_source_ref,
+                source_ref=local.source_ref,
+            ))
+
+    parts = []
+    for n, g in graph.assembly_parts:
+        ps = _local_ref(n, part_src)
+        inst_meta = _inst_part_meta(n)
+        if inst_meta is not None:
+            root, asset2, local = inst_meta
+            anchor_ids = {a.id for a in asset2.anchors}
+            part_ids = {p.id for p in asset2.parts}
+            target = local.placement_target
+            if target in anchor_ids or target in part_ids:
+                target = _ns_inner(root, target)
+            parts.append(PartNode(
+                id=n, geo=g, owner=owner.get(n),
+                attach_parent=graph.attach_parent.get(n),
+                instance=inst_of.get(n),
+                placement_target=target,
+                placement_kind=local.placement_kind,
+                placement_anchor_kind=local.placement_anchor_kind,
+                placement_value=local.placement_value,
+                placement_basis_u=local.placement_basis_u,
+                placement_basis_v=local.placement_basis_v,
+                placement_origin_x_source_ref=local.placement_origin_x_source_ref,
+                placement_origin_y_source_ref=local.placement_origin_y_source_ref,
+                placement_origin_z_source_ref=local.placement_origin_z_source_ref,
+                placement_normal_x_source_ref=local.placement_normal_x_source_ref,
+                placement_normal_y_source_ref=local.placement_normal_y_source_ref,
+                placement_normal_z_source_ref=local.placement_normal_z_source_ref,
+                placement_up_x_source_ref=local.placement_up_x_source_ref,
+                placement_up_y_source_ref=local.placement_up_y_source_ref,
+                placement_up_z_source_ref=local.placement_up_z_source_ref,
+                placement_x_source_ref=local.placement_x_source_ref,
+                placement_y_source_ref=local.placement_y_source_ref,
+                placement_z_source_ref=local.placement_z_source_ref,
+                rotate_x_source_ref=local.rotate_x_source_ref,
+                rotate_y_source_ref=local.rotate_y_source_ref,
+                rotate_z_source_ref=local.rotate_z_source_ref,
+                scale_kind=local.scale_kind,
+                scale_source_ref=local.scale_source_ref,
+                scale_x_source_ref=local.scale_x_source_ref,
+                scale_y_source_ref=local.scale_y_source_ref,
+                scale_z_source_ref=local.scale_z_source_ref,
+                source_ref=local.source_ref,
+                placement_source_ref=local.placement_source_ref,
+            ))
+            continue
+        move_expr = None
+        scale_expr = None
+        root = id_path(n)[0]
+        st = part_stmt.get(n) or part_stmt.get(root)
+        if st is not None:
+            part_expr, part_expr_ref = _resolved_part_expr_ref(st.expr, ps)
+            move_expr = _last_move_arg(part_expr)
+            scale_expr = _last_scale_arg(part_expr)
+        else:
+            part_expr, part_expr_ref = None, ps
+        placement = _classify_part_placement(move_expr, part_expr_ref) if move_expr is not None else {}
+        rot_targets = _rotation_targets(part_expr, part_expr_ref) if part_expr is not None else {}
+        scale_kind, scale_ref, scale_comp_refs = _classify_part_scale(scale_expr, part_expr_ref)
+        parts.append(PartNode(
+            id=n, geo=g, owner=owner.get(n),
+            attach_parent=graph.attach_parent.get(n),
+            instance=inst_of.get(n),
+            placement_target=placement.get("target"),
+            placement_kind=placement.get("kind"),
+            placement_anchor_kind=placement.get("anchor_kind"),
+            placement_value=placement.get("value"),
+            placement_basis_u=placement.get("basis_u"),
+            placement_basis_v=placement.get("basis_v"),
+            placement_origin_x_source_ref=(placement.get("origin_component_refs")
+                                           or [None, None, None])[0],
+            placement_origin_y_source_ref=(placement.get("origin_component_refs")
+                                           or [None, None, None])[1],
+            placement_origin_z_source_ref=(placement.get("origin_component_refs")
+                                           or [None, None, None])[2],
+            placement_normal_x_source_ref=(placement.get("normal_component_refs")
+                                           or [None, None, None])[0],
+            placement_normal_y_source_ref=(placement.get("normal_component_refs")
+                                           or [None, None, None])[1],
+            placement_normal_z_source_ref=(placement.get("normal_component_refs")
+                                           or [None, None, None])[2],
+            placement_up_x_source_ref=(placement.get("up_component_refs")
+                                       or [None, None, None])[0],
+            placement_up_y_source_ref=(placement.get("up_component_refs")
+                                       or [None, None, None])[1],
+            placement_up_z_source_ref=(placement.get("up_component_refs")
+                                       or [None, None, None])[2],
+            placement_x_source_ref=(placement.get("component_refs") or [None, None, None])[0],
+            placement_y_source_ref=(placement.get("component_refs") or [None, None, None])[1],
+            placement_z_source_ref=(placement.get("component_refs") or [None, None, None])[2],
+            rotate_x_source_ref=rot_targets.get("x"),
+            rotate_y_source_ref=rot_targets.get("y"),
+            rotate_z_source_ref=rot_targets.get("z"),
+            scale_kind=scale_kind,
+            scale_source_ref=scale_ref,
+            scale_x_source_ref=(scale_comp_refs or [None, None, None])[0],
+            scale_y_source_ref=(scale_comp_refs or [None, None, None])[1],
+            scale_z_source_ref=(scale_comp_refs or [None, None, None])[2],
+            source_ref=ps,
+            placement_source_ref=placement.get("source_ref"),
+        ))
+
     joints = []
     for j in graph.assembly_joints:
         dom = j.get("domain")
+        inst_meta = _inst_joint_meta(j["name"])
+        if inst_meta is not None:
+            root, asset2, local = inst_meta
+            anchor_ids = {a.id for a in asset2.anchors}
+            part_ids = {p.id for p in asset2.parts}
+            mount = local.mount
+            if mount in anchor_ids or mount in part_ids:
+                mount = _ns_inner(root, mount)
+            joints.append(JointNode(
+                id=j["name"], kind=j["kind"], part=j.get("part"),
+                parent=j.get("parent"), mount=mount, mount_kind=local.mount_kind,
+                mount_value=local.mount_value,
+                mount_basis_u=local.mount_basis_u, mount_basis_v=local.mount_basis_v,
+                mount_origin_x_source_ref=local.mount_origin_x_source_ref,
+                mount_origin_y_source_ref=local.mount_origin_y_source_ref,
+                mount_origin_z_source_ref=local.mount_origin_z_source_ref,
+                mount_normal_x_source_ref=local.mount_normal_x_source_ref,
+                mount_normal_y_source_ref=local.mount_normal_y_source_ref,
+                mount_normal_z_source_ref=local.mount_normal_z_source_ref,
+                mount_up_x_source_ref=local.mount_up_x_source_ref,
+                mount_up_y_source_ref=local.mount_up_y_source_ref,
+                mount_up_z_source_ref=local.mount_up_z_source_ref,
+                mount_axis_x_source_ref=local.mount_axis_x_source_ref,
+                mount_axis_y_source_ref=local.mount_axis_y_source_ref,
+                mount_axis_z_source_ref=local.mount_axis_z_source_ref,
+                pivot=_vec(j["pivot"]), axis=_vec(j["axis"]),
+                rest=float(j.get("dof_value", 0.0) or 0.0), dof=j.get("dof") or None,
+                dof_kind=j.get("dof_kind") or None,
+                domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
+                cyclic=bool(j.get("cyclic")),
+                drivers=tuple(sorted(j.get("drivers", ()))),
+                path=[_vec(p) for p in j["path"]] if j.get("path") is not None else None,
+                source_ref=local.source_ref,
+                mount_source_ref=local.mount_source_ref,
+            ))
+            continue
+        st = joint_stmt.get(j["name"])
+        mount = st.to.id if st is not None and isinstance(st.to, A.Name) else None
+        mount_kind = None
+        mount_ref = None
+        mount_value = None
+        mount_basis_u = None
+        mount_basis_v = None
+        mount_origin_refs = None
+        mount_normal_refs = None
+        mount_up_refs = None
+        mount_axis_refs = None
+        if st is not None and st.to is not None:
+            if isinstance(st.to, A.Name):
+                if mount in anchor_src:
+                    mount_kind = "anchor"
+                    mount_ref = anchor_src.get(mount)
+                else:
+                    letv = let_stmt.get(mount)
+                    if isinstance(letv, A.LetStmt):
+                        resolved, resolved_ref = _resolve_name_expr_ref(mount)
+                        resolved = resolved or letv.expr
+                        resolved_ref = resolved_ref or let_src.get(mount)
+                        if isinstance(resolved, A.Name) and resolved.id in anchor_src:
+                            mount_kind = "anchor"
+                            mount = resolved.id
+                            mount_ref = anchor_src.get(mount)
+                        if isinstance(resolved, A.Call) and resolved.head in ("pivot", "frame"):
+                            mount_kind = resolved.head
+                            mount_ref = resolved_ref
+                            if resolved.head == "frame":
+                                mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(resolved)
+                            elif resolved.head == "pivot":
+                                mount_origin_refs, mount_axis_refs = _pivot_component_refs(resolved)
+                        elif isinstance(resolved, A.At):
+                            val = _literal_mount_value(resolved)
+                            if isinstance(val, tuple):
+                                mount_kind = "surface-sample"
+                                mount_ref = resolved_ref
+                                mount_value = val
+                                mount_basis_u, mount_basis_v = _sample_mount_basis(resolved)
+                            elif isinstance(val, float):
+                                mount_kind = "path-sample"
+                                mount_ref = resolved_ref
+                                mount_value = val
+                                mount_basis_u, mount_basis_v = _sample_mount_basis(resolved)
+                            else:
+                                dkind = _derived_mount_kind(resolved)
+                                bname = _resolve_base_name(resolved)
+                                if dkind and bname:
+                                    mount_kind = dkind
+                                    mount = bname
+                                    mount_ref = _resolve_name_ref(mount)
+            elif isinstance(st.to, A.Call) and st.to.head in ("pivot", "frame"):
+                mount_kind = st.to.head
+                mount_ref = joint_src.get(st.name)
+                if st.to.head == "frame":
+                    mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(st.to)
+                elif st.to.head == "pivot":
+                    mount_origin_refs, mount_axis_refs = _pivot_component_refs(st.to)
+            elif isinstance(st.to, A.At):
+                val = _literal_mount_value(st.to)
+                if isinstance(val, tuple):
+                    mount_kind = "surface-sample"
+                    mount_ref = joint_src.get(st.name)
+                    mount_value = val
+                    mount_basis_u, mount_basis_v = _sample_mount_basis(st.to)
+                elif isinstance(val, float):
+                    mount_kind = "path-sample"
+                    mount_ref = joint_src.get(st.name)
+                    mount_value = val
+                    mount_basis_u, mount_basis_v = _sample_mount_basis(st.to)
+                else:
+                    dkind = _derived_mount_kind(st.to)
+                    bname = _resolve_base_name(st.to)
+                    if dkind and bname:
+                        mount_kind = dkind
+                        mount = bname
+                        mount_ref = _resolve_name_ref(mount)
         joints.append(JointNode(
             id=j["name"], kind=j["kind"], part=j.get("part"),
-            parent=j.get("parent"), pivot=_vec(j["pivot"]), axis=_vec(j["axis"]),
+            parent=j.get("parent"), mount=mount, mount_kind=mount_kind, mount_value=mount_value,
+            mount_basis_u=mount_basis_u, mount_basis_v=mount_basis_v,
+            mount_origin_x_source_ref=(mount_origin_refs or [None, None, None])[0],
+            mount_origin_y_source_ref=(mount_origin_refs or [None, None, None])[1],
+            mount_origin_z_source_ref=(mount_origin_refs or [None, None, None])[2],
+            mount_normal_x_source_ref=(mount_normal_refs or [None, None, None])[0],
+            mount_normal_y_source_ref=(mount_normal_refs or [None, None, None])[1],
+            mount_normal_z_source_ref=(mount_normal_refs or [None, None, None])[2],
+            mount_up_x_source_ref=(mount_up_refs or [None, None, None])[0],
+            mount_up_y_source_ref=(mount_up_refs or [None, None, None])[1],
+            mount_up_z_source_ref=(mount_up_refs or [None, None, None])[2],
+            mount_axis_x_source_ref=(mount_axis_refs or [None, None, None])[0],
+            mount_axis_y_source_ref=(mount_axis_refs or [None, None, None])[1],
+            mount_axis_z_source_ref=(mount_axis_refs or [None, None, None])[2],
+            pivot=_vec(j["pivot"]), axis=_vec(j["axis"]),
             rest=float(j.get("dof_value", 0.0) or 0.0), dof=j.get("dof") or None,
             dof_kind=j.get("dof_kind") or None,
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
             cyclic=bool(j.get("cyclic")),
             drivers=tuple(sorted(j.get("drivers", ()))),
             path=[_vec(p) for p in j["path"]] if j.get("path") is not None else None,
+            source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
+            mount_source_ref=mount_ref,
         ))
 
     drivers: Dict[str, List[str]] = {}
@@ -257,9 +1118,10 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     return AssetIR(
         shape=sd.name, source=source, param_values=params,
         params={n: dict(m) for n, m in E.shape_params(sd).items()},
-        channels=channels, drivers=drivers, parts=parts, joints=joints,
+        channels=channels, drivers=drivers, parts=parts, anchors=anchors, joints=joints,
         instances=[InstanceNode(id=i.name, parent_part=i.parent_part,
-                                parent_joint=i.parent_joint)
+                                parent_joint=i.parent_joint,
+                                source_ref=part_src.get(i.name))
                    for i in graph.assembly_instances],
         edges=[EdgeRec(kind=e.kind, child=e.child, parent=e.parent,
                        part=e.part, host_part=e.host_part)
@@ -276,10 +1138,15 @@ def asset_to_json(ir: AssetIR) -> dict:
     """The versioned JSON wire form. Everything geo_to_json can carry, plus the
     asset envelope. Deterministic for a given compile (no timestamps, no ids
     invented at serialization time)."""
+    def wire(v):
+        if isinstance(v, SourceRef):
+            return {f.name: getattr(v, f.name) for f in dataclasses.fields(v)}
+        return geo_to_json(v)
+
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
-            d[f.name] = geo_to_json(getattr(x, f.name))
+            d[f.name] = wire(getattr(x, f.name))
         return d
 
     return {
@@ -291,6 +1158,7 @@ def asset_to_json(ir: AssetIR) -> dict:
         "channels": [rec(c) for c in ir.channels],
         "drivers": {k: list(v) for k, v in sorted(ir.drivers.items())},
         "parts": [rec(p) for p in ir.parts],
+        "anchors": [rec(a) for a in ir.anchors],
         "joints": [rec(j) for j in ir.joints],
         "instances": [rec(i) for i in ir.instances],
         "edges": [rec(e) for e in ir.edges],
@@ -301,7 +1169,38 @@ def asset_to_json(ir: AssetIR) -> dict:
 
 def _rec_from(cls, d: dict):
     names = {f.name for f in dataclasses.fields(cls)}
-    return cls(**{k: geo_from_json(v) for k, v in d.items() if k in names})
+    vals = {}
+    for k, v in d.items():
+        if k not in names:
+            continue
+        if k in ("source_ref", "mount_source_ref", "placement_source_ref",
+                 "origin_x_source_ref", "origin_y_source_ref", "origin_z_source_ref",
+                 "axis_x_source_ref", "axis_y_source_ref", "axis_z_source_ref",
+                 "up_x_source_ref", "up_y_source_ref", "up_z_source_ref",
+                 "axis_start_x_source_ref", "axis_start_y_source_ref", "axis_start_z_source_ref",
+                 "axis_end_x_source_ref", "axis_end_y_source_ref", "axis_end_z_source_ref",
+                 "mount_origin_x_source_ref", "mount_origin_y_source_ref",
+                 "mount_origin_z_source_ref",
+                 "mount_normal_x_source_ref", "mount_normal_y_source_ref",
+                 "mount_normal_z_source_ref",
+                 "mount_up_x_source_ref", "mount_up_y_source_ref",
+                 "mount_up_z_source_ref",
+                 "mount_axis_x_source_ref", "mount_axis_y_source_ref",
+                 "mount_axis_z_source_ref",
+                 "placement_origin_x_source_ref", "placement_origin_y_source_ref",
+                 "placement_origin_z_source_ref",
+                 "placement_normal_x_source_ref", "placement_normal_y_source_ref",
+                 "placement_normal_z_source_ref",
+                 "placement_up_x_source_ref", "placement_up_y_source_ref",
+                 "placement_up_z_source_ref",
+                 "rotate_x_source_ref", "rotate_y_source_ref", "rotate_z_source_ref",
+                 "scale_source_ref",
+                 "placement_x_source_ref", "placement_y_source_ref", "placement_z_source_ref",
+                 "scale_x_source_ref", "scale_y_source_ref", "scale_z_source_ref"):
+            vals[k] = SourceRef(**v) if isinstance(v, dict) else None
+        else:
+            vals[k] = geo_from_json(v)
+    return cls(**vals)
 
 
 def asset_from_json(data: dict) -> AssetIR:
@@ -326,6 +1225,7 @@ def asset_from_json(data: dict) -> AssetIR:
         channels=[_rec_from(ChannelRec, c) for c in data.get("channels", [])],
         drivers={k: list(v) for k, v in data.get("drivers", {}).items()},
         parts=[_rec_from(PartNode, p) for p in data.get("parts", [])],
+        anchors=[_rec_from(AnchorNode, a) for a in data.get("anchors", [])],
         joints=[fix_joint(_rec_from(JointNode, j)) for j in data.get("joints", [])],
         instances=[_rec_from(InstanceNode, i) for i in data.get("instances", [])],
         edges=[_rec_from(EdgeRec, e) for e in data.get("edges", [])],

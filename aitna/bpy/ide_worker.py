@@ -17,6 +17,7 @@ and part-named nodes. Never exits on a job error — the service owns lifecycle.
 """
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -30,6 +31,8 @@ if SKILL not in sys.path:
 
 from aitna.parser import parse                       # noqa: E402
 from aitna import ast as A                           # noqa: E402
+from aitna import ir as AIR                          # noqa: E402
+from aitna import modules as MOD                     # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
 from aitna.bpy import export as EX                   # noqa: E402
 
@@ -56,12 +59,24 @@ def run_job(job):
     t0 = time.time()
     src, out = job["src"], job["out"]
     RD.BASE_DIR = os.path.dirname(os.path.abspath(src))
-    nodes = parse(open(src).read())
-    RD.PROGRAM = nodes
-    sd = _pick_shape(nodes, src, job.get("shape"))
-    RD.MAIN_SHAPE = sd.name
-    RD.clear_scene()
-    objs, _rig = RD.build(nodes, job.get("params") or {})
+    with MOD.source_overlays(job.get("overlay_root") or RD.BASE_DIR,
+                             job.get("overlays") or {}):
+        nodes = parse(open(src).read())
+        RD.PROGRAM = nodes
+        sd = _pick_shape(nodes, src, job.get("shape"))
+        RD.MAIN_SHAPE = sd.name
+        RD.clear_scene()
+        objs, _rig = RD.build(nodes, job.get("params") or {})
+        asset = AIR.compile_ir(sd, dict(job.get("params") or {}), program=nodes,
+                               base_dir=RD.BASE_DIR, source=src)
+    flat_to_id = {AIR.flat_name(p.id): p.id for p in asset.parts}
+    for obj in objs:
+        flat = re.sub(r"\.\d+$", "", obj.name)
+        part_id = flat_to_id.get(flat)
+        if not part_id:
+            continue
+        obj["aitna_part_id"] = part_id
+        obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
     return {"ok": True, "shape": sd.name, "parts": len(objs),
             "ms": int((time.time() - t0) * 1000)}

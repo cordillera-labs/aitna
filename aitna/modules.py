@@ -14,7 +14,9 @@ policy. The checker layers type-capture on top; the evaluator layers value
 evaluation on top.
 """
 from __future__ import annotations
+from contextlib import contextmanager
 import os
+import threading
 from typing import Dict, List, Optional
 
 from . import ast as A
@@ -36,6 +38,28 @@ class ImportFailure(Exception):
 
 # names that may appear at file (module) top level and form the export surface
 EXPORTABLE = (A.LetStmt, A.FnStmt, A.ShapeDef)
+_TLS = threading.local()
+
+
+def _active_overlays() -> Dict[str, str]:
+    return getattr(_TLS, "source_overlays", {}) or {}
+
+
+@contextmanager
+def source_overlays(root: str, overlays: Optional[Dict[str, str]] = None):
+    prev = _active_overlays()
+    mapped: Dict[str, str] = {}
+    if overlays:
+        base = os.path.abspath(root or os.getcwd())
+        for rel, src in overlays.items():
+            if not isinstance(rel, str) or not isinstance(src, str):
+                continue
+            mapped[os.path.normpath(os.path.join(base, rel))] = src
+    _TLS.source_overlays = mapped
+    try:
+        yield
+    finally:
+        _TLS.source_overlays = prev
 
 
 def resolve_path(spec: str, base_dir: str) -> str:
@@ -94,12 +118,15 @@ def load(path: str,
         raise ImportFailure(f"import cycle: {chain}", *pos)
     if path in cache:
         return cache[path]
-    if not os.path.isfile(path):
+    overlays = _active_overlays()
+    src = overlays.get(path)
+    if src is None and not os.path.isfile(path):
         raise ImportFailure(f"cannot find imported file '{path}'", *pos)
 
     try:
-        with open(path) as f:
-            src = f.read()
+        if src is None:
+            with open(path) as f:
+                src = f.read()
         nodes = parse(src)
     except (ParseError, LexError) as ex:
         raise ImportFailure(

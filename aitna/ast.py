@@ -8,6 +8,9 @@ from typing import List, Optional, Dict, Tuple, Any
 class Node:
     line: int = 0
     col: int = 0
+    # keyword-only so subclass positional signatures stay (line, col, <fields…>)
+    end_line: int = field(default=0, kw_only=True)
+    end_col: int = field(default=0, kw_only=True)
 
 
 # ---- expressions ----

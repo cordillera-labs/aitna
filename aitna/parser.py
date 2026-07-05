@@ -70,6 +70,22 @@ class Parser:
             raise ParseError(f"expected {kind}, got '{t.val or t.kind}'", t.line, t.col)
         return self.next()
 
+    def _tok_end(self, t: Tok):
+        if t.kind == "EOF":
+            return (t.line, t.col)
+        if t.kind == "KEYARG":
+            w = len(t.val) + 1
+        elif t.kind == "STR":
+            w = len(t.val) + 2
+        else:
+            w = len(t.val)
+        return (t.line, t.col + w)
+
+    def _finish(self, node: A.Node) -> A.Node:
+        end = self.toks[max(0, self.i - 1)]
+        node.end_line, node.end_col = self._tok_end(end)
+        return node
+
     # name possibly written as KEYARG (name:) or IDENT then ':'
     def name_colon(self) -> str:
         t = self.peek()
@@ -120,7 +136,7 @@ class Parser:
         if self.at_word("as"):
             self.next()
             alias = self.expect_kind("IDENT").val
-        return A.ImportStmt(t.line, t.col, path=path, alias=alias)
+        return self._finish(A.ImportStmt(t.line, t.col, path=path, alias=alias))
 
     def parse_shape(self, name, t) -> A.Node:
         self.next()  # shape
@@ -132,7 +148,7 @@ class Parser:
             body.append(self.parse_shape_stmt())
         self.expect_sym("}")
         body = self._desugar_spins(body)
-        return A.ShapeDef(t.line, t.col, name=name, body=body)
+        return self._finish(A.ShapeDef(t.line, t.col, name=name, body=body))
 
     def _desugar_spins(self, body):
         """`spin` joints → `hinge` (downstream sees only hinge/slide).  A spin that
@@ -157,7 +173,7 @@ class Parser:
             return self.parse_param()
         if self.at_word("where"):
             self.next()
-            return A.WhereStmt(t.line, t.col, expr=self.parse_expr())
+            return self._finish(A.WhereStmt(t.line, t.col, expr=self.parse_expr()))
         if self.at_word("animate"):
             return self.parse_animate()
         if self.at_word("let"):
@@ -166,13 +182,13 @@ class Parser:
             return self.parse_fn()
         if self.at_word("part"):
             self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
-            return A.PartStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+            return self._finish(A.PartStmt(t.line, t.col, name=nm, expr=self.parse_expr()))
         if self.at_word("anchor"):
             self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
-            return A.AnchorStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+            return self._finish(A.AnchorStmt(t.line, t.col, name=nm, expr=self.parse_expr()))
         if self.at_word("surface"):
             self.next(); nm = self.expect_kind("IDENT").val; self.expect_sym("=")
-            return A.SurfaceStmt(t.line, t.col, name=nm, expr=self.parse_expr())
+            return self._finish(A.SurfaceStmt(t.line, t.col, name=nm, expr=self.parse_expr()))
         if self.at_word("joint"):
             return self.parse_joint()
         if self.at_word("attach"):
@@ -185,8 +201,8 @@ class Parser:
         # parse it so the checker can report it cleanly)
         if t.kind == "IDENT" and self.peek(1).kind == "SYM" and self.peek(1).val == "=":
             nm = self.next().val; self.expect_sym("=")
-            return A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
-                              left=A.Name(t.line, t.col, id=nm), right=self.parse_expr()))
+            return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
+                              left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -204,7 +220,7 @@ class Parser:
         if self.at_sym("="):
             self.next()
             default = self.parse_expr()
-        return A.ParamStmt(t.line, t.col, name=nm, kind=kind, domain=domain, default=default)
+        return self._finish(A.ParamStmt(t.line, t.col, name=nm, kind=kind, domain=domain, default=default))
 
     def parse_animate(self) -> A.Node:
         # animate <name> [over] [<range>] [loop|pingpong|once]
@@ -238,8 +254,8 @@ class Parser:
                     ease = val
             else:
                 break
-        return A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
-                             period=period, rate=rate, ease=ease)
+        return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
+                             period=period, rate=rate, ease=ease))
 
     def parse_domain(self) -> A.Node:
         t = self.peek()
@@ -266,7 +282,7 @@ class Parser:
             if self.at_sym(":"):
                 self.next(); ann = self.parse_ann()
         self.expect_sym("=")
-        return A.LetStmt(t.line, t.col, name=name, ann=ann, expr=self.parse_expr())
+        return self._finish(A.LetStmt(t.line, t.col, name=name, ann=ann, expr=self.parse_expr()))
 
     def parse_ann(self) -> str:
         # a type annotation head: a Sort name (Solid/Surface/Frame/Group/Path/Distance/...)
@@ -296,7 +312,7 @@ class Parser:
             self.expect_sym("}")
         else:
             body = self.parse_expr()
-        return A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body)
+        return self._finish(A.FnStmt(t.line, t.col, name=name, params=params, ret=ret, body=body))
 
     # locals (`let`/`fn`) + one result expression, between an already-consumed
     # `{` … `}` (a fn block body, or a closure body after `->`). The result is
@@ -337,7 +353,7 @@ class Parser:
             self._block_depth -= 1
         if not stmts:
             return result
-        return A.Block(result.line, result.col, stmts=stmts, result=result)
+        return self._finish(A.Block(result.line, result.col, stmts=stmts, result=result))
 
     def parse_fn_param(self):
         tk = self.peek()
@@ -424,10 +440,10 @@ class Parser:
                 dof_domain = A.Range(t.line, t.col,
                                      lo=A.Num(t.line, t.col, val=0.0),
                                      hi=A.Num(t.line, t.col, val=1.0))
-        return A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
+        return self._finish(A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
                            on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
-                           dof_default=dof_default, dof_expr=dof_expr)
+                           dof_default=dof_default, dof_expr=dof_expr))
 
     def parse_attach(self) -> A.Node:
         t = self.next()  # attach
@@ -448,7 +464,7 @@ class Parser:
                 self.next(); flip = True
             else:
                 break
-        return A.AttachStmt(t.line, t.col, shape=shape, to=to, by=by, at=at, roll=roll, flip=flip)
+        return self._finish(A.AttachStmt(t.line, t.col, shape=shape, to=to, by=by, at=at, roll=roll, flip=flip))
 
     def parse_finish(self) -> A.Node:
         # finish <region> with:<material> [uv:box|triplanar|generated]
@@ -471,16 +487,16 @@ class Parser:
         if material is None:
             raise ParseError("finish needs a material: `finish <region> with:<material>`",
                              t.line, t.col)
-        return A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv)
+        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
 
     def parse_emit(self) -> A.Node:
         t = self.next()  # emit
         if self.at_sym("["):
             lst = self.parse_list()
-            return A.EmitStmt(t.line, t.col, items=lst.items, expr=None)
+            return self._finish(A.EmitStmt(t.line, t.col, items=lst.items, expr=None))
         # emit (expr)
         expr = self.parse_expr()
-        return A.EmitStmt(t.line, t.col, items=[], expr=expr)
+        return self._finish(A.EmitStmt(t.line, t.col, items=[], expr=expr))
 
     # ===================== expressions =====================
     def parse_expr(self) -> A.Node:
@@ -491,7 +507,7 @@ class Parser:
         if self.at_sym(".."):
             t = self.next()
             hi = self.parse_or()
-            return A.Range(t.line, t.col, lo=lo, hi=hi)
+            return self._finish(A.Range(t.line, t.col, lo=lo, hi=hi))
         return lo
 
     def parse_or(self) -> A.Node:
@@ -505,7 +521,7 @@ class Parser:
             else:
                 break
             right = self.parse_and()
-            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def parse_and(self) -> A.Node:
@@ -519,7 +535,7 @@ class Parser:
             else:
                 break
             right = self.parse_cmp()
-            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def parse_cmp(self) -> A.Node:
@@ -527,7 +543,7 @@ class Parser:
         while self.peek().kind == "SYM" and self.peek().val in CMP:
             op = self.next().val
             right = self.parse_add()
-            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def parse_add(self) -> A.Node:
@@ -535,7 +551,7 @@ class Parser:
         while self.peek().kind == "SYM" and self.peek().val in ("+", "-"):
             op = self.next().val
             right = self.parse_mul()
-            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def parse_mul(self) -> A.Node:
@@ -543,7 +559,7 @@ class Parser:
         while self.peek().kind == "SYM" and self.peek().val in ("*", "/"):
             op = self.next().val
             right = self.parse_pipe()
-            left = A.Bin(left.line, left.col, op=op, left=left, right=right)
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def parse_pipe(self) -> A.Node:
@@ -551,7 +567,7 @@ class Parser:
         while self.at_sym("|>"):
             self.next()
             right = self.parse_app()
-            left = A.Pipe(left.line, left.col, left=left, right=right)
+            left = self._finish(A.Pipe(left.line, left.col, left=left, right=right))
         return left
 
     def starts_arg(self) -> bool:
@@ -576,6 +592,7 @@ class Parser:
         if isinstance(head, A.Name):
             call = A.Call(head.line, head.col, head=head.id)
             self._gather_args(call)
+            self._finish(call)
             node = call if (call.pos or call.named or call.blocks or call.clause_expr) else head
         elif isinstance(head, A.FieldAcc):
             # a qualified member may be CALLED by juxtaposition too (`hw.bolt 0.06
@@ -584,6 +601,7 @@ class Parser:
             # (`p.tank`).
             call = A.Call(head.line, head.col, head="@apply", pos=[head])
             self._gather_args(call)
+            self._finish(call)
             node = call if (len(call.pos) > 1 or call.named or call.blocks
                             or call.clause_expr) else head
         else:
@@ -592,7 +610,7 @@ class Parser:
         while self.at_sym("@"):
             self.next()
             coord = self.parse_at_coord()
-            node = A.At(node.line, node.col, base=node, coord=coord)
+            node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
         # A VALUE (number / paren-expr / vector / list) can't take arguments, so one
         # immediately followed by `(`/`[`/a number is the tail of a SPLIT compound
         # argument: `head a/b (x,y,z)` parses as `(head a)/(b (x,y,z))` because operators
@@ -670,7 +688,7 @@ class Parser:
                 if named or len(pos) <= 1:
                     call.pos.extend(pos)            # arg-list (or single grouped expr)
                 else:
-                    call.pos.append(A.VecLit(t.line, t.col, items=pos))  # (a,b,c) vector
+                    call.pos.append(self._finish(A.VecLit(t.line, t.col, items=pos)))  # (a,b,c) vector
                 continue
             # stop conditions
             if t.kind == "SYM" and t.val in ("|>", "∪", "∩", "∖", "•", "@", "..",
@@ -740,9 +758,9 @@ class Parser:
                 pos, named = self.parse_call_parens()
                 head = node.id if isinstance(node, A.Name) else None
                 if head is not None:
-                    node = A.Call(node.line, node.col, head=head, pos=pos, named=named)
+                    node = self._finish(A.Call(node.line, node.col, head=head, pos=pos, named=named))
                 else:
-                    node = A.Call(node.line, node.col, head="@apply", pos=[node] + pos, named=named)
+                    node = self._finish(A.Call(node.line, node.col, head="@apply", pos=[node] + pos, named=named))
                 continue
             # `[k]` is a subscript only when single-element (no top-level comma);
             # `[a, b]` is a list literal and belongs to a fresh atom/argument.
@@ -750,11 +768,11 @@ class Parser:
                 self.next()
                 idx = self.parse_expr()
                 self.expect_sym("]")
-                node = A.Subscript(node.line, node.col, base=node, index=idx)
+                node = self._finish(A.Subscript(node.line, node.col, base=node, index=idx))
             elif self.peek().kind == "SYM" and self.peek().val == "." :
                 self.next()
                 nm = self.expect_kind("IDENT").val
-                node = A.FieldAcc(node.line, node.col, base=node, name=nm)
+                node = self._finish(A.FieldAcc(node.line, node.col, base=node, name=nm))
             else:
                 break
         return node
@@ -763,18 +781,18 @@ class Parser:
         t = self.peek()
         if t.kind == "NUM":
             self.next()
-            return A.Num(t.line, t.col, val=float(t.val))
+            return self._finish(A.Num(t.line, t.col, val=float(t.val)))
         if t.kind == "STR":
             self.next()
-            return A.Str(t.line, t.col, val=t.val)
+            return self._finish(A.Str(t.line, t.col, val=t.val))
         if t.kind == "SYM" and t.val == "-":
             self.next()
             # unary minus binds looser than a glued call/postfix so `-deg(20)`,
             # `-cos(θ)`, `-foo.bar` negate the WHOLE value, not just the head.
-            return A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix())
+            return self._finish(A.Unary(t.line, t.col, op="neg", operand=self.parse_postfix()))
         if t.kind == "SYM" and t.val in ("∂",):
             self.next()
-            return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
         if t.kind == "SYM" and t.val == "∅":
             self.next()
             return A.EmptyLit(t.line, t.col, sort=None)
@@ -786,10 +804,10 @@ class Parser:
                 raise ParseError("√ must sit directly against a number or '(' — "
                                  "write √2 or √(…), not √ 2 / √x", t.line, t.col)
             operand = self.parse_postfix()
-            return A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True)
+            return self._finish(A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
-            return A.Unary(t.line, t.col, op="∂", operand=self.parse_app())
+            return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))
         if t.kind == "IDENT" and t.val == "empty":
             self.next()
             srt = None
@@ -802,7 +820,7 @@ class Parser:
             return self.parse_list()
         if t.kind in ("IDENT", "SORT"):
             self.next()
-            return A.Name(t.line, t.col, id=t.val)
+            return self._finish(A.Name(t.line, t.col, id=t.val))
         if t.kind == "KEYARG":
             # `name:` is a named-argument LABEL; here it sits where a value is
             # expected, with nothing to label. Fail loud with the fix rather than
@@ -824,7 +842,7 @@ class Parser:
         self.expect_sym(")")
         if len(items) == 1:
             return items[0]            # grouping
-        return A.VecLit(t.line, t.col, items=items)
+        return self._finish(A.VecLit(t.line, t.col, items=items))
 
     def parse_list(self) -> A.ListLit:
         t = self.expect_sym("[")
@@ -834,7 +852,7 @@ class Parser:
             while self.at_sym(","):
                 self.next(); items.append(self.parse_expr())
         self.expect_sym("]")
-        return A.ListLit(t.line, t.col, items=items)
+        return self._finish(A.ListLit(t.line, t.col, items=items))
 
     def parse_closure(self) -> A.Closure:
         t = self.expect_sym("{")
