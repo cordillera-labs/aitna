@@ -337,6 +337,8 @@ syntax as paths and frames, just one dimension up:
 surf @ (u,v)                       a single Frame on the face (the keystone)
 surf @ (a..b, c..d)                a sub-patch: a restricted+rescaled Surface (region-mount)
 attach e to:(surf @ (u,v))         SEAT one part on the face: orient e's +Z → n̂ AND translate
+attach cover to:(planar on plate normal:(0,0,1)) at:(0.5,0.5)   the WHOLE idiom: seat cover CENTERED & square on
+                                   plate's TOP face (select host face by normal → attach on it; center = (0.5,0.5))
 e |> move (surf @ (u,v))           only TRANSLATE e's origin to the chart point (NO reorient)
 grid  rows:R cols:C … on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
 linear count:N …      on S of {e}  a row of e along the chart u-axis
@@ -350,6 +352,15 @@ only moves `e`'s ORIGIN there (a `move` is a translation) — `e` keeps its worl
 on a tilted or side face it pokes the wrong way. Use `move` only for an already-oriented or
 rotationally-symmetric part (a knob, a light); reach for `attach … to:` to seat something that
 must face out of the surface.
+
+**Seating on a HOST'S face — the canonical idiom.** To put part B on solid A's face, select
+the face by normal and attach on it: `attach B to:(planar on A normal:N) at:(u,v)`. A face
+seat needs a chart coord — there's NO bare-`Surface` default (`attach B to:(planar on A
+normal:N)` alone → `E-DOF`, "add `at:(u,v)`"); **center = `at:(0.5,0.5)`**. The seat lands
+SQUARE: with `roll:0`, `at:(u,v)` aligns B's +X/+Y to the face's OWN in-plane axes (top face
+N=+Z → +X/+Y; +X side → +Y/+Z) — no hidden yaw, so a rectangular B keeps its orientation
+relative to A. Prefer this to hand-computed `box`/`move` coordinates whenever B sits ON a
+face: the seat then tracks A's size and pose (resize or `|> rotx` A and B rides along).
 
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any

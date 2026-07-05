@@ -1,0 +1,27 @@
+nameplate_box = shape {
+  param enclosure_width:  distance in 0.3..0.6 = 0.4    -- X extent (left-right)
+  param enclosure_depth:  distance in 0.2..0.4 = 0.25   -- Y extent (front-back)
+  param enclosure_height: distance in 0.2..0.4 = 0.3    -- Z extent (up-down)
+
+  let plate_span:      distance = 0.16   -- long (horizontal) edge of the nameplate
+  let plate_rise:      distance = 0.05   -- short (vertical) edge of the nameplate
+  let plate_thickness: distance = 0.01   -- how proud the plate stands off the face
+
+  part enclosure = box
+    (-enclosure_width/2, -enclosure_depth/2, -enclosure_height/2)
+    ( enclosure_width/2,  enclosure_depth/2,  enclosure_height/2)
+    |> bevel 0.01
+
+  -- origin at the plate's BACK (local z=0) so it sits flush against the host
+  -- face and stands proud along local +Z, rather than being centred through it
+  part nameplate = box
+    (-plate_span/2, -plate_rise/2, 0)
+    ( plate_span/2,  plate_rise/2,  plate_thickness)
+
+  -- seat it square & centred on the box's right-hand (+X) face: attach orients
+  -- the plate's local +Z to the face normal and its +X/+Y to the face's own
+  -- in-plane axes (world +Y/+Z on a +X face), so the plate's long (local +X)
+  -- edge reads horizontal and its short (local +Y) edge reads vertical, with
+  -- no residual tilt or yaw
+  attach nameplate to:(planar on enclosure normal:(1,0,0)) at:(0.5,0.5)
+}

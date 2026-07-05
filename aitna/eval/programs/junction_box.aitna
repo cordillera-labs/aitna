@@ -1,63 +1,40 @@
--- Wall-mounted electrical junction box — background prop.
--- Orientation: box sits flush against a wall on its +Y face.
---   Front face (ports, faces outward) = -Y normal.
---   Back  face (mounting tabs, against wall) = +Y normal.
--- Body is 0.40 wide × 0.08 deep × 0.30 tall.
-
+-- Wall junction box: a shallow back-plate flush against the wall (wall = the
+-- world XY plane, +Z = outward from the wall), and an oblong cover panel
+-- centered on the plate's outward face, long edge horizontal (+X).
 junction_box = shape {
+  param plate_width:  distance = 0.16   -- horizontal (X) extent of the back-plate
+  param plate_height: distance = 0.16   -- vertical   (Y) extent of the back-plate
+  param plate_depth:  distance = 0.03   -- how far the back-plate stands off the wall
 
-  -- ── Materials ────────────────────────────────────────────────
-  let box_metal: Material = material base_color:(0.25, 0.28, 0.30)
-                                     metallic:0.6
-                                     roughness:0.55
-  let port_body: Material = material base_color:(0.18, 0.18, 0.20)
-                                     metallic:0.4
-                                     roughness:0.6
-  let port_bore: Material = material base_color:(0.08, 0.08, 0.08)
-                                     metallic:0.0
-                                     roughness:0.9
-  let tab_metal: Material = material base_color:(0.30, 0.33, 0.36)
-                                     metallic:0.7
-                                     roughness:0.45
+  param cover_width:  distance = 0.12   -- horizontal (X) extent of the cover — the LONG side
+  param cover_height: distance = 0.045  -- vertical   (Y) extent of the cover — the SHORT side
+  param cover_depth:  distance = 0.018  -- cover thickness, stacked outward from the plate face
 
-  -- ── Main body ────────────────────────────────────────────────
-  -- cube (w, d, h): 0.40 × 0.08 × 0.30, centred at origin.
-  part body = cube (0.40, 0.08, 0.30) |> bevel 0.006
+  where cover_width  < plate_width      -- cover stays within the plate's footprint
+  where cover_height < plate_height
+  where cover_width  > cover_height * 2 -- distinctly oblong: long edge clearly longer than short edge
 
-  -- ── Connector port (reusable sub-shape) ──────────────────────
-  -- A port: a small square housing with a central round bore.
-  -- Sized to fit comfortably in a grid on the lower front area.
-  -- Housing: 0.040 wide × 0.016 deep × 0.040 tall (flush on front face, points out -Y).
-  -- The bore is a cylinder cut through the housing thickness.
-  let port_housing: Solid = cube (0.040, 0.016, 0.040)
-  let port_bore_cyl: Solid = cyl 0.011 0.020 |> roty (pi/2)   -- axis along Y (depth)
-  let port_solid: Solid = port_housing difference port_bore_cyl
+  -- Back-plate: flush against the wall at z = 0, standing outward to z = plate_depth,
+  -- centred on the wall-mount point (0,0).
+  let backplate: Solid =
+    box min:(-plate_width / 2,  -plate_height / 2,  0)
+        max:( plate_width / 2,   plate_height / 2,  plate_depth)
 
-  -- ── Port bank on the front face, lower region ─────────────────
-  -- Front face normal is (0, -1, 0).
-  -- Chart: u = X axis, v = Z axis (bottom to top).
-  -- Restrict to bottom 42% of face height: v in 0.03..0.45
-  -- (small margin from bottom edge, stops about mid-face).
-  -- Use spread: so the grid fills the normalised sub-patch evenly.
-  let front_face: Surface = planar on body normal:(0, -1, 0)
-  let port_zone: Surface = front_face @ (0.05..0.95, 0.03..0.45)
-  part ports = grid rows:2 cols:5 spread:(0.8, 0.75) on port_zone of { port_solid }
+  -- Cover: centred in X and Y on the plate's outward face (z = plate_depth), long
+  -- edge along X, flush against that face and squared to it (no rotation — same
+  -- frame as the plate, so its edges run parallel to the plate's own edges).
+  let cover: Solid =
+    box min:(-cover_width / 2,  -cover_height / 2,  plate_depth)
+        max:( cover_width / 2,   cover_height / 2,  plate_depth + cover_depth)
 
-  -- ── Mounting tab (small rectangular plate proud of back face) ──
-  -- Tab: 0.055 wide × 0.012 proud × 0.035 tall, with a bolt hole.
-  let tab_plate: Solid = cube (0.055, 0.012, 0.035)
-  let bolt_hole: Solid = cyl 0.006 0.014 |> roty (pi/2)   -- bore along Y
-  let tab_solid: Solid = tab_plate difference bolt_hole
+  part back_plate  = backplate
+  part cover_panel = cover
 
-  -- ── Four mounting tabs on the back face, one near each corner ──
-  -- Back face normal is (0, +1, 0).
-  -- 2×2 grid spread wide to corners.
-  let back_face: Surface = planar on body normal:(0, 1, 0)
-  part tabs = grid rows:2 cols:2 spread:(0.72, 0.72) on back_face of { tab_solid }
+  let housing_steel: Material =
+    material base_color:(0.62, 0.64, 0.67) metallic:0.8 roughness:0.35
+  let cover_plastic: Material =
+    material base_color:(0.85, 0.85, 0.82) metallic:0.0 roughness:0.5
 
-  -- ── Finish ───────────────────────────────────────────────────
-  finish body  with:box_metal
-  finish ports with:port_body
-  finish (cylindrical on ports axis:(0,1,0)) with:port_bore
-  finish tabs  with:tab_metal
+  finish back_plate  with:housing_steel
+  finish cover_panel with:cover_plastic
 }

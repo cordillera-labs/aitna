@@ -1,0 +1,37 @@
+-- Reception desk: one flat worktop with three identical oblong card readers,
+-- evenly spaced in a row across the width, the row shifted toward the right end.
+
+cardreader_desk = shape {
+  param desk_width: distance in 1.2..2.2 = 1.6
+  param desk_depth: distance in 0.5..0.9 = 0.65
+
+  let desk_thickness: distance = 0.05
+
+  let reader_width: distance  = 0.10   -- across the desk (X)
+  let reader_length: distance = 0.22   -- front-to-back, the reader's long axis (Y)
+  let reader_height: distance = 0.14   -- upright, standing on the worktop (Z)
+
+  let reader_gap: distance   = 0.18    -- pitch between adjacent reader centres
+  let right_margin: distance = 0.18    -- gap from the rightmost reader to the desk's right edge
+
+  -- centre-X of the 3-reader row, derived so the row sits `right_margin` in
+  -- from the desk's right edge instead of centred on the desk
+  let row_center_x: distance = desk_width / 2 - right_margin - reader_gap
+
+  let desk_laminate: Material = material base_color:(0.82, 0.80, 0.75) metallic:0.05 roughness:0.35
+  let reader_housing: Material = material base_color:(0.12, 0.12, 0.14) metallic:0.3 roughness:0.4
+
+  -- one reader, standing upright with its base seated exactly on the worktop's
+  -- top surface (desk_thickness / 2 above the desk's centre plane)
+  let reader: Solid = cube (reader_width, reader_length, reader_height)
+    |> bevel 0.012
+    |> move (0, 0, desk_thickness / 2 + reader_height / 2)
+
+  part worktop = cube (desk_width, desk_depth, desk_thickness) |> bevel 0.015
+
+  part readers = linear count:3 offset:(reader_gap, 0, 0) of { reader }
+    |> move (row_center_x - reader_gap, 0, 0)
+
+  finish worktop with:desk_laminate
+  finish readers with:reader_housing
+}

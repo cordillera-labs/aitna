@@ -1,0 +1,37 @@
+-- Camera dolly: a central chassis with a wheel-arm assembly seated against
+-- each side, left and right assemblies genuinely mirrored (not duplicated).
+-- Each wheel_arm is a sub-assembly (arm bar + wheel hub) with a real spin
+-- joint on the hub, so the wheels are riggable, not baked-transform geometry.
+
+wheel_arm = shape {
+  param arm_length:    distance in 0.15..0.35 = 0.22
+  param arm_thickness: distance in 0.03..0.06 = 0.04
+  param wheel_radius:  distance in 0.06..0.14 = 0.09
+  param wheel_width:   distance in 0.03..0.08 = 0.05
+
+  part arm_bar = box (-arm_thickness/2, 0, -arm_thickness/2)
+                     (arm_thickness/2, arm_length, arm_thickness/2)
+                 |> bevel 0.01
+
+  part wheel_hub = cyl wheel_radius wheel_width
+                   |> rotx (pi/2)
+                   |> move (0, arm_length, 0)
+
+  anchor wheel_axle = axis (segment (0, arm_length - wheel_width/2, 0)
+                                     (0, arm_length + wheel_width/2, 0))
+
+  joint wheel_roll = spin of wheel_hub to:wheel_axle
+}
+
+camera_dolly = shape {
+  param chassis_length: distance in 0.30..0.60 = 0.42
+  param chassis_width:  distance in 0.20..0.40 = 0.28
+  param chassis_height: distance in 0.08..0.20 = 0.12
+
+  part chassis = cube (chassis_length, chassis_width, chassis_height)
+                 |> bevel 0.015
+
+  part wheel_assemblies = mirror axis:y of {
+    wheel_arm |> move (0, chassis_width/2, -chassis_height/2)
+  }
+}
