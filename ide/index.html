@@ -15,6 +15,7 @@
     <span id="pill-build" class="pill">—</span>
     <span id="pill-mesh" class="pill">—</span>
     <span id="pill-source" class="pill">source: —</span>
+    <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
   </header>
   <main id="layout">
     <section id="editor-pane">
@@ -31,6 +32,31 @@
       <canvas id="gl"></canvas>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
+    </section>
+    <section id="side-pane">
+      <div id="side-rail">
+        <button id="side-rail-btn" title="open docs / chat">&laquo;</button>
+      </div>
+      <div id="side-body">
+        <nav id="side-tabs">
+          <button id="side-tab-cheatsheet" class="on" data-tab="cheatsheet">cheat sheet</button>
+          <button id="side-tab-docs" data-tab="docs">docs</button>
+          <button id="side-tab-chat" data-tab="chat">chat</button>
+          <button id="side-collapse-btn" title="hide panel">&raquo;</button>
+        </nav>
+        <div id="side-content">
+          <div id="side-cheatsheet" class="side-doc" data-panel="cheatsheet"></div>
+          <div id="side-docs" class="side-doc" data-panel="docs" hidden></div>
+          <div id="side-chat" data-panel="chat" hidden>
+            <div id="chat-log"></div>
+            <div id="chat-input-row">
+              <textarea id="chat-input" rows="2" placeholder="ask aitna…"></textarea>
+              <button id="chat-send">send</button>
+            </div>
+            <div class="note">agent backend not wired yet</div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
   <script type="module" src="/src/main.js"></script>

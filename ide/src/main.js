@@ -23,6 +23,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 
@@ -2077,6 +2078,102 @@ function tick(now) {
   renderer.render(scene, camera);
 }
 
+// ------------------------------------------------------------ side pane -----
+// RHS docs/chat panel: cheat sheet + full opsem docs (lazily fetched, cached)
+// and a chat stub (sendChat is the single seam a real agent endpoint plugs
+// into later). Open/active-tab persists in localStorage.
+const SIDE_TABS = ["cheatsheet", "docs", "chat"];
+const SIDE_DOC_NAME = { cheatsheet: "cheatsheet", docs: "opsem" };
+const SIDE_KEY = "aitna-ide-side";
+const sideState = { open: false, tab: "cheatsheet" };
+try {
+  const saved = JSON.parse(localStorage.getItem(SIDE_KEY) || "null");
+  if (saved && typeof saved === "object") {
+    sideState.open = !!saved.open;
+    if (SIDE_TABS.includes(saved.tab)) sideState.tab = saved.tab;
+  }
+} catch { /* ignore malformed saved state */ }
+
+const docCache = new Map();   // doc name -> Promise<{name, markdown}>
+
+function loadDoc(name, el) {
+  if (!docCache.has(name)) {
+    docCache.set(name, fetch(`/api/docs?name=${name}`).then((r) => {
+      if (!r.ok) throw new Error(r.statusText);
+      return r.json();
+    }));
+  }
+  el.innerHTML = '<div class="doc-loading">loading…</div>';
+  docCache.get(name).then((doc) => {
+    el.innerHTML = `<div class="md">${marked.parse(doc.markdown)}</div>`;
+  }).catch((e) => {
+    docCache.delete(name);
+    el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
+  });
+}
+
+function applySideDom() {
+  $("layout").classList.toggle("side-open", sideState.open);
+  for (const t of SIDE_TABS) {
+    $(`side-tab-${t}`).classList.toggle("on", t === sideState.tab);
+    $(`side-${t}`).hidden = t !== sideState.tab;
+  }
+  const docName = SIDE_DOC_NAME[sideState.tab];
+  if (docName) loadDoc(docName, $(`side-${sideState.tab}`));
+}
+
+function setSideOpen(open) {
+  sideState.open = !!open;
+  localStorage.setItem(SIDE_KEY, JSON.stringify(sideState));
+  applySideDom();
+}
+function setSideTab(tab) {
+  if (!SIDE_TABS.includes(tab)) return;
+  sideState.tab = tab;
+  localStorage.setItem(SIDE_KEY, JSON.stringify(sideState));
+  applySideDom();
+}
+
+$("docs-toggle").onclick = () => setSideOpen(!sideState.open);
+$("side-rail-btn").onclick = () => setSideOpen(true);
+$("side-collapse-btn").onclick = () => setSideOpen(false);
+for (const t of SIDE_TABS) $(`side-tab-${t}`).onclick = () => setSideTab(t);
+applySideDom();
+
+function appendChatMsg(who, text) {
+  const row = document.createElement("div");
+  row.className = `chat-msg ${who}`;
+  row.innerHTML = `<span class="who">${who === "user" ? "you" : "agent"}</span>`;
+  const body = document.createElement("div");
+  body.className = "body";
+  body.textContent = text;
+  row.appendChild(body);
+  const log = $("chat-log");
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+}
+
+// single seam for wiring a real agent backend later
+function sendChat(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  appendChatMsg("user", trimmed);
+  appendChatMsg("agent", "— agent not connected —");
+}
+
+$("chat-send").onclick = () => {
+  const input = $("chat-input");
+  sendChat(input.value);
+  input.value = "";
+  input.focus();
+};
+$("chat-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    $("chat-send").click();
+  }
+});
+
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
@@ -2195,6 +2292,9 @@ window.__ideTest = {
   setHandlesVisible,
   setPaneView,
   getOutline: () => outlineData,
+  setRightPanel: (open) => setSideOpen(open),
+  getRightPanel: () => ({ open: sideState.open, tab: sideState.tab }),
+  setRightTab: (name) => setSideTab(name),
 };
 // ------------------------------------------------ number hover + scrub ----
 // Learnable-Programming affordances: hovering a numeric literal shows what it

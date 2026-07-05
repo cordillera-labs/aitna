@@ -14,6 +14,7 @@ API (JSON unless noted; CORS open — the vite dev server runs on another port):
 
   GET  /api/files                     → {"files": ["robot_rover.aitna", …]}
   GET  /api/file?path=REL             → {"path", "source"}
+  GET  /api/docs?name=cheatsheet|opsem → {"name", "markdown"}  (whitelisted)
   PUT  /api/file      {path, source}  → {"ok": true}   (workspace-jailed)
   POST /api/check     {source, path}  → {"valid", "diagnostics":[{code,msg,line,
                                           col,severity}], "shapes", "rigs"}
@@ -72,6 +73,10 @@ CFG = {
     "blender": os.environ.get("BLENDER", "blender"),
     "ui": None,
     "job_timeout": 300.0,
+}
+DOCS = {                          # /api/docs?name=... -> references/*.md (whitelist, no path traversal)
+    "cheatsheet": "aitna_cheatsheet.md",
+    "opsem": "aitna_operational_semantics.md",
 }
 CACHE_DIR = tempfile.mkdtemp(prefix="aitna-ide-")
 GLB_CACHE: dict = {}              # (path, shape) -> {"hash": h, "glb": bytes}
@@ -389,6 +394,14 @@ class Handler(BaseHTTPRequestHandler):
                                      if "=" in p).get("path", ""))
                 src = open(os.path.join(CFG["root"], rel)).read()
                 return self._json(200, {"path": rel, "source": src})
+            if path == "/api/docs":
+                name = dict(p.split("=", 1) for p in query.split("&")
+                            if "=" in p).get("name", "")
+                fname = DOCS.get(name)
+                if not fname:
+                    return self._json(400, {"error": f"unknown doc {name!r}"})
+                md = open(os.path.join(SKILL, "references", fname)).read()
+                return self._json(200, {"name": name, "markdown": md})
             return self._static(path)
         except FileNotFoundError:
             self._json(404, {"error": "not found"})

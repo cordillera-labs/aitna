@@ -17,6 +17,7 @@
     "@codemirror/state": "^6.4.0",
     "@codemirror/theme-one-dark": "^6.1.0",
     "@codemirror/view": "^6.28.0",
+    "marked": "^18.0.5",
     "three": "^0.169.0"
   },
   "devDependencies": {
