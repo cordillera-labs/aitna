@@ -65,11 +65,12 @@ npm test                                    # pose-engine conformance vs golden 
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).
 - Backend endpoints: see `aitna/service.py` docstring.
 
-## Not yet (deliberate v0 cuts)
+## Not yet
 
-- Direct modelling on the viewport that writes back to source (the plan's
-  end-goal) — needs code↔scene selection mapping first (IR provenance has the
-  data; the editor side is unbuilt).
+Outstanding IDE work is tracked in `../IDE_BACKLOG.md` (chat agent backend,
+imported sub-shapes in the tree, motion-path ghosts, param-hover values,
+the rotate-commit pivot caveat). Deliberate v0 cuts still standing:
+
 - Material-channel animation preview (`flow`/emission pulses) — the game
   drives those procedurally; the IDE shows static materials.
 - Incremental compile (BACKEND_IR_AND_IDE_PLAN phases 4–5): every edit
