@@ -203,12 +203,28 @@ def _flat_chart(ev, prim):
 
 def _axis_basis(N):
     """Two in-plane unit axes (t_u, t_v) for a face whose outward normal is N,
-    right-handed so N = t_u × t_v."""
+    right-handed so N = t_u × t_v.
+
+    Opsem §3.8 law: a boundary-less face's basis is CONSTRUCTION-LOCAL, never a
+    global axis or bbox. Since `_planar_on_solid` charts in the host's peeled
+    (local) frame, the host's own axes are the cardinal (X, Y, Z) here. We take
+    t_u = the FIRST local axis (X, then Y, then Z) not parallel to N, projected
+    into the face plane; t_v = N × t_u closes a right-handed frame. This yields
+    the intuitive layout — top face (N=+Z) → u=+X, v=+Y; side face (N=+X) →
+    u=+Y, v=+Z — so `attach … at:(u,v)` with roll:0 seats a part's +Y along +Y,
+    with no silent yaw.
+
+    (The old rule derived t_u from a cardinal `ref` chosen by |N_z|, which for
+    the top face gave t_u=−Y, t_v=+X — a −90° yaw on the commonest mount, and a
+    discontinuous flip as a face tilted past |N_z|=0.9.)"""
     N = _norm(N)
-    ref = (0.0, 0.0, 1.0) if abs(N[2]) < 0.9 else (1.0, 0.0, 0.0)
-    t_u = _norm(_cross(ref, N))
-    t_v = _norm(_cross(N, t_u))
-    return t_u, t_v
+    for a in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
+        if abs(_dot(a, N)) < 1.0 - 1e-9:            # first axis not (anti)parallel to N
+            t_u = _norm(_sub(a, _mul(N, _dot(a, N))))  # project it into the face plane
+            t_v = _norm(_cross(N, t_u))
+            return t_u, t_v
+    # N is not a unit vector / degenerate — unreachable for a real face normal.
+    raise ValueError(f"_axis_basis: no local axis transverse to normal {N}")
 
 
 def _planar_on_solid(ev, host, N):

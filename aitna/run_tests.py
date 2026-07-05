@@ -2695,6 +2695,31 @@ def main():
     fails = []
     ip, ifl, ifails = _import_tests()
     npass += ip; nfail += ifl; fails += ifails
+    # CHART BASIS (opsem §3.8, construction-local): `_planar_on_solid` must lay a
+    # top face's (t_u, t_v) as (+X, +Y) — NOT the old (−Y, +X), which yawed every
+    # top-face attach −90°. Pure vector math (no bpy), so it runs in this suite.
+    try:
+        from .bpy.chart import _axis_basis, _cross, _dot
+        _ap = lambda a, b: all(abs(x - y) < 1e-9 for x, y in zip(a, b))
+        _basis_cases = {
+            "top   N=+Z": ((0, 0, 1), (1, 0, 0), (0, 1, 0)),
+            "right N=+X": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+            "front N=+Y": ((0, 1, 0), (1, 0, 0), (0, 0, -1)),
+            "bot   N=-Z": ((0, 0, -1), (1, 0, 0), (0, -1, 0)),
+        }
+        for _name, (_N, _eu, _ev) in _basis_cases.items():
+            _tu, _tv = _axis_basis(_N)
+            _rh = _ap(_cross(_tu, _tv), _N)                                  # N = t_u × t_v
+            _orth = abs(_dot(_tu, _tv)) < 1e-9 and abs(_dot(_tu, _N)) < 1e-9 and abs(_dot(_tv, _N)) < 1e-9
+            if _ap(_tu, _eu) and _ap(_tv, _ev) and _rh and _orth:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"CHART BASIS {_name}",
+                              f"t_u={_tu} t_v={_tv} expected u={_eu} v={_ev} rh={_rh} orth={_orth}"))
+    except Exception as _e:                                                 # pragma: no cover
+        nfail += 1
+        fails.append(("CHART BASIS import/eval", repr(_e)))
     # an ANIMATED length channel resting at 0 must NOT raise the degenerate-zero
     # W-RANGE (0 is the rest position, not a zero-size geometry).
     _anim0 = check_text("""t = shape {

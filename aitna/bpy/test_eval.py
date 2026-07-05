@@ -1298,6 +1298,43 @@ def test_attach_mounts():
        f'{j3.get("path")} / {j3["pivot"]}')
 
 
+def test_planar_chart_basis():
+    # A top-face seat (roll:0) must NOT yaw the part: opsem §3.8 construction-local
+    # basis lays (t_u, t_v) = (+X, +Y), so the seat frame is the identity rotation.
+    # The old `_axis_basis` used t_u=−Y, t_v=+X → a silent −90° yaw. The face-CENTRE
+    # seat position is basis-INVARIANT (origin = face centre regardless), so this
+    # asserts the ROTATION columns and an OFF-CENTRE offset direction, which are
+    # exactly what the bug corrupted. See DEFERRED "Planar chart basis…".
+    src = """t = shape {
+      part deck = cube (4,4,0.2)
+      part flag = box (-0.02,-0.02,0.0) (0.02,0.02,0.3)
+      surface top = planar on deck normal:(0,0,1)
+      attach flag to:(top @ (0.5,0.5))
+    }"""
+    flag = dict(E.eval_shape(_shape(src), {}))["flag"]
+    m = flag.mat.m if isinstance(flag, G.Xf) else None
+    xcol = (m[0], m[4], m[8]) if m else None       # image of the part's local +X = t_u
+    ycol = (m[1], m[5], m[9]) if m else None       # image of the part's local +Y = t_v
+    ok("planar basis: top-face seat has no yaw (local +X→world +X, +Y→+Y)",
+       m is not None and _close(xcol, (1.0, 0.0, 0.0)) and _close(ycol, (0.0, 1.0, 0.0)),
+       f"Xcol={xcol} Ycol={ycol}")
+
+    # `at:(u,v)` offset runs along +X (t_u), not −Y: u=0.75 on a 4-wide deck →
+    # +0.25·E_u = +1.0 in x (the bug put it at y=−1.0).
+    src2 = """t = shape {
+      part deck = cube (4,4,0.2)
+      part flag = box (-0.02,-0.02,0.0) (0.02,0.02,0.3)
+      surface top = planar on deck normal:(0,0,1)
+      attach flag to:(top @ (0.75,0.5))
+    }"""
+    flag2 = dict(E.eval_shape(_shape(src2), {}))["flag"]
+    m2 = flag2.mat.m if isinstance(flag2, G.Xf) else None
+    trans = (m2[3], m2[7], m2[11]) if m2 else None
+    ok("planar basis: +u offset runs along +X, not −Y",
+       m2 is not None and abs(trans[0] - 1.0) < 1e-6 and abs(trans[1]) < 1e-6,
+       f"translation={trans}")
+
+
 def test_relation_resolution():
     # Same-part repeated attach is replacement, not cumulative seating.
     src = """t = shape {
@@ -1831,9 +1868,13 @@ def test_attach_membership_remaining_edge_cases():
       attach probe to:(top @ (1.0,0.5))
     }"""
     probe4 = dict(E.eval_shape(_shape(src4), {}))["probe"]
+    # Seat = face_c(0.2,0.1,0.2) + t_u·0.5·E_u, then the host's +1x move rides through.
+    # Under the construction-local basis (t_u=+X, E_u=0.4) → local (0.4,0.1,0.2) → world
+    # (1.4,0.1,0.2). (The pre-fix t_u=−Y basis put it at (1.2,0.0,0.2); see the chart-basis
+    # fix in DEFERRED — this test carries the MOVE frame, the basis is incidental.)
     ok("carry-remain: attached descendant rides the host's authored local move frame",
        isinstance(probe4, G.Xf)
-       and _close((probe4.mat.m[3], probe4.mat.m[7], probe4.mat.m[11]), (1.2, 0.0, 0.2)),
+       and _close((probe4.mat.m[3], probe4.mat.m[7], probe4.mat.m[11]), (1.4, 0.1, 0.2)),
        str(getattr(probe4, "mat", None).m if isinstance(probe4, G.Xf) else type(probe4).__name__))
 
     # 4) Attach-parent derivation must survive multiple binding hops.
@@ -3063,6 +3104,7 @@ def main():
     test_frame_joint()
     test_derived_anchor()
     test_attach_mounts()
+    test_planar_chart_basis()
     test_relation_resolution()
     test_attach_membership_carry()
     test_attach_membership_carry_next_batch()
