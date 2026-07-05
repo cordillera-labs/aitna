@@ -15,9 +15,12 @@
 import json
 import math
 import os
+import tempfile
+from dataclasses import fields
 
 from . import ast as A
 from . import ir
+from . import service
 from .parser import parse
 from .bpy import geo as G
 
@@ -38,6 +41,14 @@ def _check(name, cond, detail=""):
     else:
         _FAILS.append(name)
         print(f"  FAIL  {name}  {detail}")
+
+
+def _ref_dict(ref):
+    return {f.name: getattr(ref, f.name) for f in fields(ir.SourceRef)}
+
+
+def _vec_close(a, b, eps=1e-6):
+    return len(a) == len(b) and all(abs(float(x) - float(y)) <= eps for x, y in zip(a, b))
 
 
 def _compile(fname, shape):
@@ -113,13 +124,14 @@ def test_asset_roundtrip():
     for fname, shape in FIXTURES:
         sd, nodes, bdir = _compile(fname, shape)
         a = ir.compile_ir(sd, {}, program=nodes, base_dir=bdir, source=fname)
+        wants_anchors = any(isinstance(st, A.AnchorStmt) for st in sd.body)
         s1 = json.dumps(ir.asset_to_json(a), sort_keys=True)
         a2 = ir.asset_from_json(json.loads(s1))
         s2 = json.dumps(ir.asset_to_json(a2), sort_keys=True)
         _check(f"asset round-trip {shape}", s1 == s2)
         _check(f"asset non-trivial {shape}",
-               a.parts and a.joints and a.edges,
-               f"parts={len(a.parts)} joints={len(a.joints)}")
+               a.parts and a.joints and a.edges and (a.anchors if wants_anchors else True),
+               f"parts={len(a.parts)} anchors={len(a.anchors)} joints={len(a.joints)}")
 
 
 # --------------------------------------------------------------------------- #
@@ -229,6 +241,225 @@ gizmo = shape {
 }
 """
 
+_INLINE_MOUNT = """
+rig = shape {
+  part body = cube 1
+  part wheel = cyl 0.2 0.1
+  anchor mast = axis (segment (0, 0, 0) (0, 0, 1))
+  joint pan = hinge of body to:(pivot (0, 0, 0.2) about:(0, 1, 0)) -> a: angle in 0..1 = 0
+  let seat: Frame = frame origin:(1, 2, 3) normal:(0, 0, 1) up:(0, 1, 0)
+  joint tilt = hinge of body on pan to:seat -> b: angle in 0..1 = 0
+  let seat_alias: Frame = seat
+  joint alias_tilt = hinge of body on pan to:seat_alias -> g: angle in 0..1 = 0
+  let rail: Path = polyline [(0,0,0), (0,0,1)]
+  joint slide = hinge of body to:(rail @ 0.25) -> c: angle in 0..1 = 0
+  let rail_ref: Path = rail
+  let rail_pose: Frame = rail_ref @ 0.75
+  let rail_pose_alias: Frame = rail_pose
+  joint alias_slide = hinge of body to:rail_pose_alias -> h: angle in 0..1 = 0
+  let face: Surface = planar on body normal:(0,0,1)
+  joint perch = hinge of body to:(face @ (0.4, 0.6)) -> d: angle in 0..1 = 0
+  let face_ref: Surface = face
+  let face_pose: Frame = face_ref @ (0.2, 0.8)
+  let face_pose_alias: Frame = face_pose
+  joint alias_perch = hinge of body to:face_pose_alias -> i: angle in 0..1 = 0
+  joint spin = hinge of body to:(wheel @ axis) -> e: angle in 0..1 = 0
+  let wheel_ref: Solid = wheel
+  let wheel_axis: Frame = wheel_ref @ axis
+  joint alias_spin = hinge of body to:wheel_axis -> f: angle in 0..1 = 0
+  let mast_alias: Path = mast
+  joint mast_spin = hinge of body to:mast_alias -> j: angle in 0..1 = 0
+}
+"""
+
+_INLINE_PART_PLACEMENT = """
+rig = shape {
+  part body = cube 1
+  anchor mast = point (0, 0, 1)
+  let mast_alias: Point = mast
+  let seat: Frame = frame origin:(1, 2, 3) normal:(0, 0, 1) up:(0, 1, 0)
+  let seat_alias: Frame = seat
+  let off = (4, 5, 6)
+  let rail: Path = polyline [(0,0,0), (0,0,1)]
+  let rail_pose: Frame = rail @ 0.25
+  let rail_pose_alias: Frame = rail_pose
+  let face: Surface = planar on body normal:(0,0,1)
+  let face_pose: Frame = face @ (0.2, 0.8)
+  let face_pose_alias: Frame = face_pose
+  part cap_anchor = sphere 0.2 |> move mast_alias
+  part cap_frame = sphere 0.2 |> move seat_alias
+  part cap_vec = sphere 0.2 |> move off
+  part cap_path = sphere 0.2 |> move rail_pose_alias
+  part cap_surface = sphere 0.2 |> move face_pose_alias
+}
+"""
+
+_INLINE_PART_ROTATION = """
+rig = shape {
+  let tilt = 0.3
+  let tilt_alias = tilt
+  let yaw = -0.4
+  let yaw_alias = yaw
+  part cap = cube 1 |> rotx tilt_alias |> roty yaw_alias |> rotz 0.2
+}
+"""
+
+_INLINE_PART_SCALE = """
+rig = shape {
+  let s = 1.2
+  let s_alias = s
+  let dims = (1, 2, 3)
+  let dims_alias = dims
+  part cap_scalar = cube 1 |> scale s_alias
+  part cap_vec = cube 1 |> scale dims_alias
+  part cap_inline = cube 1 |> scale (1, 1, 1)
+}
+"""
+
+_INLINE_PART_ALIAS_TRANSFORMS = """
+rig = shape {
+  let tilt = 0.3
+  let s = 1.2
+  let off = (1, 2, 3)
+  let core: Solid = cube 1 |> rotx tilt |> scale s |> move off
+  let core_alias: Solid = core
+  part cap = core_alias
+}
+"""
+
+_INLINE_PART_COMPONENT_TRANSFORMS = """
+rig = shape {
+  let x = 1
+  let y = 2
+  let z = 3
+  let off = (x, y, z)
+  let sx = 1
+  let sy = 2
+  let sz = 3
+  let dims = (sx, sy, sz)
+  part cap = cube 1 |> move off |> scale dims
+}
+"""
+
+_INLINE_PART_FRAME_COMPONENT_PLACEMENT = """
+rig = shape {
+  let ox = 1
+  let oy = 2
+  let oz = 3
+  let nx = 0
+  let ny = 0
+  let nz = 1
+  let ux = 0
+  let uy = 1
+  let uz = 0
+  let off = (ox, oy, oz)
+  let normal = (nx, ny, nz)
+  let upv = (ux, uy, uz)
+  let seat: Frame = frame origin:off normal:normal up:upv
+  part cap = cube 1 |> move seat
+}
+"""
+
+_INLINE_ANCHOR_COMPONENTS = """
+rig = shape {
+  let px = 1
+  let py = 2
+  let pz = 3
+  let p = (px, py, pz)
+  anchor pointy = point p
+  let ox = 4
+  let oy = 5
+  let oz = 6
+  let nx = 0
+  let ny = 0
+  let nz = 1
+  let ux = 0
+  let uy = 1
+  let uz = 0
+  let off = (ox, oy, oz)
+  let normal = (nx, ny, nz)
+  let upv = (ux, uy, uz)
+  anchor framey = frame origin:off normal:normal up:upv
+  let ax0 = 0
+  let ay0 = 0
+  let az0 = 0
+  let ax1 = 0
+  let ay1 = 0
+  let az1 = 1
+  let a0 = (ax0, ay0, az0)
+  let a1 = (ax1, ay1, az1)
+  anchor mast = axis (segment a0 a1)
+}
+"""
+
+_INLINE_MOUNT_COMPONENTS = """
+rig = shape {
+  part body = cube 1
+  let ox = 1
+  let oy = 2
+  let oz = 3
+  let nx = 0
+  let ny = 0
+  let nz = 1
+  let ux = 0
+  let uy = 1
+  let uz = 0
+  let off = (ox, oy, oz)
+  let normal = (nx, ny, nz)
+  let upv = (ux, uy, uz)
+  let seat: Frame = frame origin:off normal:normal up:upv
+  joint tilt = hinge of body to:seat -> a: angle in 0..1 = 0
+  let px = 4
+  let py = 5
+  let pz = 6
+  let ax = 0
+  let ay = 1
+  let az = 0
+  let pivot_pos = (px, py, pz)
+  let pivot_axis = (ax, ay, az)
+  let pin: Frame = pivot pivot_pos about:pivot_axis
+  joint pan = hinge of body to:pin -> b: angle in 0..1 = 0
+}
+"""
+
+_INLINE_LOCAL_INSTANCE_PROVENANCE = """
+inner = shape {
+  let inner_s = 1.5
+  let inner_off = (1, 2, 3)
+  let inner_px = 4
+  let inner_py = 5
+  let inner_pz = 6
+  let inner_point = (inner_px, inner_py, inner_pz)
+  anchor tip_point = point inner_point
+  part tip = cube 1 |> move inner_off |> scale inner_s
+  joint pan = hinge of tip to:(pivot (0, 0, 0) about:(0, 1, 0)) -> a: angle in 0..1 = 0
+}
+
+rig = shape {
+  part arm = inner
+}
+"""
+
+_IMPORTED_INSTANCE_LIB = """
+inner = shape {
+  let inner_s = 1.5
+  let inner_px = 4
+  let inner_py = 5
+  let inner_pz = 6
+  let inner_point = (inner_px, inner_py, inner_pz)
+  anchor tip_point = point inner_point
+  part tip = cube 1 |> scale inner_s
+}
+"""
+
+_IMPORTED_INSTANCE_MAIN = """
+import "./lib.aitna" as lib
+
+rig = shape {
+  part arm = lib.inner
+}
+"""
+
 
 def test_stable_ids():
     ids = []
@@ -244,8 +475,604 @@ def test_stable_ids():
 
 
 # --------------------------------------------------------------------------- #
-#  6. wire version gate                                                        #
+#  6. source provenance                                                        #
 # --------------------------------------------------------------------------- #
+def test_source_refs():
+    for fname, shape in FIXTURES:
+        sd, nodes, bdir = _compile(fname, shape)
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=bdir, source=fname)
+
+        bad = [p.id for p in a.parts if p.source_ref is None]
+        _check(f"source refs parts {shape}", not bad, str(bad[:3]))
+
+        bad = [an.id for an in a.anchors if an.source_ref is None]
+        _check(f"source refs anchors {shape}", not bad, str(bad[:3]))
+
+        bad = [j.id for j in a.joints if j.source_ref is None]
+        _check(f"source refs joints {shape}", not bad, str(bad[:3]))
+
+        for p in a.parts[:3]:
+            _check(f"source ref path part {shape}:{p.id}",
+                   isinstance(p.source_ref.path, str) and p.source_ref.path.endswith(".aitna"),
+                   repr(p.source_ref))
+            _check(f"source ref span part {shape}:{p.id}",
+                   (p.source_ref.end_line, p.source_ref.end_col)
+                   >= (p.source_ref.line, p.source_ref.col))
+        for an in a.anchors[:3]:
+            _check(f"source ref path anchor {shape}:{an.id}",
+                   isinstance(an.source_ref.path, str) and an.source_ref.path.endswith(".aitna"),
+                   repr(an.source_ref))
+            _check(f"source ref span anchor {shape}:{an.id}",
+                   (an.source_ref.end_line, an.source_ref.end_col)
+                   >= (an.source_ref.line, an.source_ref.col))
+        for j in a.joints[:3]:
+            _check(f"source ref path joint {shape}:{j.id}",
+                   isinstance(j.source_ref.path, str) and j.source_ref.path.endswith(".aitna"),
+                   repr(j.source_ref))
+            _check(f"source ref span joint {shape}:{j.id}",
+                   (j.source_ref.end_line, j.source_ref.end_col)
+                   >= (j.source_ref.line, j.source_ref.col))
+        mounted = next((j for j in a.joints if j.mount and j.mount_source_ref), None)
+        if mounted is not None:
+            _check(f"joint mount ref present {shape}:{mounted.id}",
+                   mounted.mount_source_ref.path is not None
+                   and (mounted.mount_source_ref.end_line, mounted.mount_source_ref.end_col)
+                   >= (mounted.mount_source_ref.line, mounted.mount_source_ref.col))
+
+        roots = {i.id: i for i in a.instances}
+        inst_part = next((p for p in a.parts if "::" in p.id and p.source_ref), None)
+        if inst_part is not None:
+            root = ir.id_path(inst_part.id)[0]
+            iref = roots[root].source_ref if root in roots else None
+            _check(f"source refs instanced part has path {shape}",
+                   inst_part.source_ref.path is not None, repr(inst_part.source_ref))
+            _check(f"source refs instanced part source kind {shape}",
+                   inst_part.source_ref.kind in ("part", "let"), repr(inst_part.source_ref))
+            if iref is not None and inst_part.source_ref.path == iref.path:
+                _check(f"source refs instanced part host fallback {shape}",
+                       inst_part.source_ref.line == iref.line
+                       and inst_part.source_ref.col == iref.col)
+
+        inst_joint = next((j for j in a.joints if "::" in j.id and j.source_ref), None)
+        if inst_joint is not None:
+            root = ir.id_path(inst_joint.id)[0]
+            iref = roots[root].source_ref if root in roots else None
+            _check(f"source refs instanced joint has path {shape}",
+                   inst_joint.source_ref.path is not None, repr(inst_joint.source_ref))
+            _check(f"source refs instanced joint source kind {shape}",
+                   inst_joint.source_ref.kind in ("joint", "part"), repr(inst_joint.source_ref))
+            if iref is not None and inst_joint.source_ref.path == iref.path:
+                _check(f"source refs instanced joint host fallback {shape}",
+                       inst_joint.source_ref.line == iref.line
+                       and inst_joint.source_ref.col == iref.col)
+
+
+def test_mount_source_refs():
+    nodes = parse(_INLINE_MOUNT)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    pan = next(j for j in a.joints if j.id == "pan")
+    tilt = next(j for j in a.joints if j.id == "tilt")
+    alias_tilt = next(j for j in a.joints if j.id == "alias_tilt")
+    slide = next(j for j in a.joints if j.id == "slide")
+    alias_slide = next(j for j in a.joints if j.id == "alias_slide")
+    perch = next(j for j in a.joints if j.id == "perch")
+    alias_perch = next(j for j in a.joints if j.id == "alias_perch")
+    spin = next(j for j in a.joints if j.id == "spin")
+    alias_spin = next(j for j in a.joints if j.id == "alias_spin")
+    mast_spin = next(j for j in a.joints if j.id == "mast_spin")
+    _check("inline pivot mount kind", pan.mount_kind == "pivot", pan.mount_kind)
+    _check("inline pivot mount source ref", pan.mount_source_ref is not None
+           and pan.mount_source_ref.kind == "joint")
+    _check("let frame mount kind", tilt.mount_kind == "frame", tilt.mount_kind)
+    _check("let frame mount source ref", tilt.mount_source_ref is not None
+           and tilt.mount_source_ref.kind == "let"
+           and tilt.mount_source_ref.name == "seat")
+    _check("aliased frame mount kind", alias_tilt.mount_kind == "frame", alias_tilt.mount_kind)
+    _check("aliased frame mount source ref", alias_tilt.mount_source_ref is not None
+           and alias_tilt.mount_source_ref.kind == "let"
+           and alias_tilt.mount_source_ref.name == "seat")
+    _check("path sample mount kind", slide.mount_kind == "path-sample", slide.mount_kind)
+    _check("path sample mount value", slide.mount_value == 0.25, repr(slide.mount_value))
+    _check("path sample mount basis", slide.mount_basis_u is not None, repr(slide.mount_basis_u))
+    _check("aliased path sample mount kind",
+           alias_slide.mount_kind == "path-sample", alias_slide.mount_kind)
+    _check("aliased path sample source ref", alias_slide.mount_source_ref is not None
+           and alias_slide.mount_source_ref.kind == "let"
+           and alias_slide.mount_source_ref.name == "rail_pose")
+    _check("surface sample mount kind", perch.mount_kind == "surface-sample", perch.mount_kind)
+    _check("surface sample mount value", perch.mount_value == (0.4, 0.6), repr(perch.mount_value))
+    _check("surface sample mount basis u", perch.mount_basis_u is not None, repr(perch.mount_basis_u))
+    _check("surface sample mount basis v", perch.mount_basis_v is not None, repr(perch.mount_basis_v))
+    _check("aliased surface sample mount kind",
+           alias_perch.mount_kind == "surface-sample", alias_perch.mount_kind)
+    _check("aliased surface sample source ref", alias_perch.mount_source_ref is not None
+           and alias_perch.mount_source_ref.kind == "let"
+           and alias_perch.mount_source_ref.name == "face_pose")
+    _check("derived axis mount kind", spin.mount_kind == "derived-axis", spin.mount_kind)
+    _check("derived axis mount source ref", spin.mount_source_ref is not None
+           and spin.mount_source_ref.kind == "part"
+           and spin.mount_source_ref.name == "wheel")
+    _check("aliased derived axis mount kind", alias_spin.mount_kind == "derived-axis",
+           alias_spin.mount_kind)
+    _check("aliased derived axis mount source ref", alias_spin.mount_source_ref is not None
+           and alias_spin.mount_source_ref.kind == "part"
+           and alias_spin.mount_source_ref.name == "wheel")
+    _check("aliased anchor mount kind", mast_spin.mount_kind == "anchor", mast_spin.mount_kind)
+    _check("aliased anchor mount name", mast_spin.mount == "mast", repr(mast_spin.mount))
+    _check("aliased anchor mount source ref", mast_spin.mount_source_ref is not None
+           and mast_spin.mount_source_ref.kind == "anchor"
+           and mast_spin.mount_source_ref.name == "mast")
+    _check("mount source refs decode as SourceRef", isinstance(
+        next(j for j in a2.joints if j.id == "alias_spin").mount_source_ref, ir.SourceRef))
+
+
+def test_part_placement_refs():
+    nodes = parse(_INLINE_PART_PLACEMENT)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    by_id = {p.id: p for p in a.parts}
+    _check("part anchor placement kind", by_id["cap_anchor"].placement_kind == "anchor",
+           by_id["cap_anchor"].placement_kind)
+    _check("part anchor placement target", by_id["cap_anchor"].placement_target == "mast",
+           repr(by_id["cap_anchor"].placement_target))
+    _check("part anchor placement ref", by_id["cap_anchor"].placement_source_ref is not None
+           and by_id["cap_anchor"].placement_source_ref.kind == "anchor"
+           and by_id["cap_anchor"].placement_source_ref.name == "mast")
+    _check("part frame placement kind", by_id["cap_frame"].placement_kind == "frame",
+           by_id["cap_frame"].placement_kind)
+    _check("part frame placement ref", by_id["cap_frame"].placement_source_ref is not None
+           and by_id["cap_frame"].placement_source_ref.kind == "let"
+           and by_id["cap_frame"].placement_source_ref.name == "seat")
+    _check("part vec placement kind", by_id["cap_vec"].placement_kind == "vec",
+           by_id["cap_vec"].placement_kind)
+    _check("part vec placement ref", by_id["cap_vec"].placement_source_ref is not None
+           and by_id["cap_vec"].placement_source_ref.kind == "let"
+           and by_id["cap_vec"].placement_source_ref.name == "off")
+    _check("part path placement kind", by_id["cap_path"].placement_kind == "path-sample",
+           by_id["cap_path"].placement_kind)
+    _check("part path placement value", by_id["cap_path"].placement_value == 0.25,
+           repr(by_id["cap_path"].placement_value))
+    _check("part path placement ref", by_id["cap_path"].placement_source_ref is not None
+           and by_id["cap_path"].placement_source_ref.kind == "let"
+           and by_id["cap_path"].placement_source_ref.name == "rail_pose")
+    _check("part surface placement kind", by_id["cap_surface"].placement_kind == "surface-sample",
+           by_id["cap_surface"].placement_kind)
+    _check("part surface placement value", by_id["cap_surface"].placement_value == (0.2, 0.8),
+           repr(by_id["cap_surface"].placement_value))
+    _check("part surface placement ref", by_id["cap_surface"].placement_source_ref is not None
+           and by_id["cap_surface"].placement_source_ref.kind == "let"
+           and by_id["cap_surface"].placement_source_ref.name == "face_pose")
+    _check("part placement refs decode as SourceRef", isinstance(
+        next(p for p in a2.parts if p.id == "cap_frame").placement_source_ref, ir.SourceRef))
+
+
+def test_part_rotation_refs():
+    nodes = parse(_INLINE_PART_ROTATION)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    cap = next(p for p in a.parts if p.id == "cap")
+    _check("part rot x ref", cap.rotate_x_source_ref is not None
+           and cap.rotate_x_source_ref.kind == "let"
+           and cap.rotate_x_source_ref.name == "tilt")
+    _check("part rot y ref", cap.rotate_y_source_ref is not None
+           and cap.rotate_y_source_ref.kind == "let"
+           and cap.rotate_y_source_ref.name == "yaw")
+    _check("part rot z inline ref", cap.rotate_z_source_ref is not None
+           and cap.rotate_z_source_ref.kind == "part"
+           and cap.rotate_z_source_ref.name == "cap")
+    _check("part rot refs decode as SourceRef", isinstance(
+        next(p for p in a2.parts if p.id == "cap").rotate_x_source_ref, ir.SourceRef))
+
+
+def test_part_scale_refs():
+    nodes = parse(_INLINE_PART_SCALE)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    by_id = {p.id: p for p in a.parts}
+    _check("part scalar scale kind", by_id["cap_scalar"].scale_kind == "scalar",
+           repr(by_id["cap_scalar"].scale_kind))
+    _check("part scalar scale ref", by_id["cap_scalar"].scale_source_ref is not None
+           and by_id["cap_scalar"].scale_source_ref.kind == "let"
+           and by_id["cap_scalar"].scale_source_ref.name == "s")
+    _check("part vec scale kind", by_id["cap_vec"].scale_kind == "vec",
+           repr(by_id["cap_vec"].scale_kind))
+    _check("part vec scale ref", by_id["cap_vec"].scale_source_ref is not None
+           and by_id["cap_vec"].scale_source_ref.kind == "let"
+           and by_id["cap_vec"].scale_source_ref.name == "dims")
+    _check("part inline scale ref", by_id["cap_inline"].scale_source_ref is not None
+           and by_id["cap_inline"].scale_source_ref.kind == "part"
+           and by_id["cap_inline"].scale_source_ref.name == "cap_inline")
+    _check("part scale refs decode as SourceRef", isinstance(
+        next(p for p in a2.parts if p.id == "cap_scalar").scale_source_ref, ir.SourceRef))
+
+
+def test_part_alias_transform_refs():
+    nodes = parse(_INLINE_PART_ALIAS_TRANSFORMS)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    cap = next(p for p in a.parts if p.id == "cap")
+    _check("part alias placement kind", cap.placement_kind == "vec", repr(cap.placement_kind))
+    _check("part alias placement ref", cap.placement_source_ref is not None
+           and cap.placement_source_ref.kind == "let"
+           and cap.placement_source_ref.name == "off")
+    _check("part alias rot x ref", cap.rotate_x_source_ref is not None
+           and cap.rotate_x_source_ref.kind == "let"
+           and cap.rotate_x_source_ref.name == "tilt")
+    _check("part alias scale kind", cap.scale_kind == "scalar", repr(cap.scale_kind))
+    _check("part alias scale ref", cap.scale_source_ref is not None
+           and cap.scale_source_ref.kind == "let"
+           and cap.scale_source_ref.name == "s")
+
+
+def test_part_component_transform_refs():
+    nodes = parse(_INLINE_PART_COMPONENT_TRANSFORMS)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    cap = next(p for p in a.parts if p.id == "cap")
+    _check("part component placement kind", cap.placement_kind == "vec", repr(cap.placement_kind))
+    _check("part component placement ref absent", cap.placement_source_ref is None,
+           repr(cap.placement_source_ref))
+    _check("part component placement x ref", cap.placement_x_source_ref is not None
+           and cap.placement_x_source_ref.kind == "let"
+           and cap.placement_x_source_ref.name == "x")
+    _check("part component placement y ref", cap.placement_y_source_ref is not None
+           and cap.placement_y_source_ref.kind == "let"
+           and cap.placement_y_source_ref.name == "y")
+    _check("part component placement z ref", cap.placement_z_source_ref is not None
+           and cap.placement_z_source_ref.kind == "let"
+           and cap.placement_z_source_ref.name == "z")
+    _check("part component scale kind", cap.scale_kind == "vec", repr(cap.scale_kind))
+    _check("part component scale ref absent", cap.scale_source_ref is None,
+           repr(cap.scale_source_ref))
+    _check("part component scale x ref", cap.scale_x_source_ref is not None
+           and cap.scale_x_source_ref.kind == "let"
+           and cap.scale_x_source_ref.name == "sx")
+    _check("part component scale y ref", cap.scale_y_source_ref is not None
+           and cap.scale_y_source_ref.kind == "let"
+           and cap.scale_y_source_ref.name == "sy")
+    _check("part component scale z ref", cap.scale_z_source_ref is not None
+           and cap.scale_z_source_ref.kind == "let"
+           and cap.scale_z_source_ref.name == "sz")
+    cap2 = next(p for p in a2.parts if p.id == "cap")
+    _check("part component placement refs decode as SourceRef",
+           isinstance(cap2.placement_x_source_ref, ir.SourceRef))
+    _check("part component scale refs decode as SourceRef",
+           isinstance(cap2.scale_x_source_ref, ir.SourceRef))
+
+
+def test_part_frame_component_placement_refs():
+    nodes = parse(_INLINE_PART_FRAME_COMPONENT_PLACEMENT)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    cap = next(p for p in a.parts if p.id == "cap")
+    _check("part frame component placement kind", cap.placement_kind == "frame",
+           repr(cap.placement_kind))
+    _check("part frame component placement ref", cap.placement_source_ref is not None
+           and cap.placement_source_ref.kind == "let"
+           and cap.placement_source_ref.name == "seat")
+    _check("part frame component origin x ref", cap.placement_origin_x_source_ref is not None
+           and cap.placement_origin_x_source_ref.kind == "let"
+           and cap.placement_origin_x_source_ref.name == "ox")
+    _check("part frame component origin y ref", cap.placement_origin_y_source_ref is not None
+           and cap.placement_origin_y_source_ref.kind == "let"
+           and cap.placement_origin_y_source_ref.name == "oy")
+    _check("part frame component origin z ref", cap.placement_origin_z_source_ref is not None
+           and cap.placement_origin_z_source_ref.kind == "let"
+           and cap.placement_origin_z_source_ref.name == "oz")
+    _check("part frame component normal z ref", cap.placement_normal_z_source_ref is not None
+           and cap.placement_normal_z_source_ref.kind == "let"
+           and cap.placement_normal_z_source_ref.name == "nz")
+    _check("part frame component up y ref", cap.placement_up_y_source_ref is not None
+           and cap.placement_up_y_source_ref.kind == "let"
+           and cap.placement_up_y_source_ref.name == "uy")
+    cap2 = next(p for p in a2.parts if p.id == "cap")
+    _check("part frame component origin refs decode as SourceRef",
+           isinstance(cap2.placement_origin_x_source_ref, ir.SourceRef))
+    _check("part frame component normal refs decode as SourceRef",
+           isinstance(cap2.placement_normal_x_source_ref, ir.SourceRef))
+    _check("part frame component up refs decode as SourceRef",
+           isinstance(cap2.placement_up_x_source_ref, ir.SourceRef))
+
+
+def test_anchor_component_refs():
+    nodes = parse(_INLINE_ANCHOR_COMPONENTS)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    by_id = {an.id: an for an in a.anchors}
+    _check("anchor point origin x ref", by_id["pointy"].origin_x_source_ref is not None
+           and by_id["pointy"].origin_x_source_ref.name == "px")
+    _check("anchor frame normal z ref", by_id["framey"].axis_z_source_ref is not None
+           and by_id["framey"].axis_z_source_ref.name == "nz")
+    _check("anchor frame up y ref", by_id["framey"].up_y_source_ref is not None
+           and by_id["framey"].up_y_source_ref.name == "uy")
+    _check("anchor axis start z ref", by_id["mast"].axis_start_z_source_ref is not None
+           and by_id["mast"].axis_start_z_source_ref.name == "az0")
+    _check("anchor axis end z ref", by_id["mast"].axis_end_z_source_ref is not None
+           and by_id["mast"].axis_end_z_source_ref.name == "az1")
+    by_id2 = {an.id: an for an in a2.anchors}
+    _check("anchor origin refs decode as SourceRef",
+           isinstance(by_id2["pointy"].origin_x_source_ref, ir.SourceRef))
+    _check("anchor axis endpoint refs decode as SourceRef",
+           isinstance(by_id2["mast"].axis_end_x_source_ref, ir.SourceRef))
+
+
+def test_mount_component_refs():
+    nodes = parse(_INLINE_MOUNT_COMPONENTS)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    by_id = {j.id: j for j in a.joints}
+    _check("mount frame origin x ref", by_id["tilt"].mount_origin_x_source_ref is not None
+           and by_id["tilt"].mount_origin_x_source_ref.name == "ox")
+    _check("mount frame normal z ref", by_id["tilt"].mount_normal_z_source_ref is not None
+           and by_id["tilt"].mount_normal_z_source_ref.name == "nz")
+    _check("mount frame up y ref", by_id["tilt"].mount_up_y_source_ref is not None
+           and by_id["tilt"].mount_up_y_source_ref.name == "uy")
+    _check("mount pivot origin z ref", by_id["pan"].mount_origin_z_source_ref is not None
+           and by_id["pan"].mount_origin_z_source_ref.name == "pz")
+    _check("mount pivot axis y ref", by_id["pan"].mount_axis_y_source_ref is not None
+           and by_id["pan"].mount_axis_y_source_ref.name == "ay")
+    by_id2 = {j.id: j for j in a2.joints}
+    _check("mount component refs decode as SourceRef",
+           isinstance(by_id2["tilt"].mount_normal_x_source_ref, ir.SourceRef))
+
+
+def test_local_instance_member_provenance():
+    nodes = parse(_INLINE_LOCAL_INSTANCE_PROVENANCE)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    tip = next(p for p in a.parts if p.id == "arm::tip")
+    tip_point = next(an for an in a.anchors if an.id == "arm::tip_point")
+    pan = next(j for j in a.joints if j.id == "arm::pan")
+    _check("local instance part source ref", tip.source_ref is not None
+           and tip.source_ref.kind == "part"
+           and tip.source_ref.name == "tip")
+    _check("local instance anchor source ref", tip_point.source_ref is not None
+           and tip_point.source_ref.kind == "anchor"
+           and tip_point.source_ref.name == "tip_point")
+    _check("local instance anchor origin x source ref", tip_point.origin_x_source_ref is not None
+           and tip_point.origin_x_source_ref.kind == "let"
+           and tip_point.origin_x_source_ref.name == "inner_px")
+    _check("local instance part placement source ref", tip.placement_source_ref is not None
+           and tip.placement_source_ref.kind == "let"
+           and tip.placement_source_ref.name == "inner_off")
+    _check("local instance part scale source ref", tip.scale_source_ref is not None
+           and tip.scale_source_ref.kind == "let"
+           and tip.scale_source_ref.name == "inner_s")
+    _check("local instance joint source ref", pan.source_ref is not None
+           and pan.source_ref.kind == "joint"
+           and pan.source_ref.name == "pan")
+    _check("local instance mount source ref", pan.mount_source_ref is not None
+           and pan.mount_source_ref.kind == "joint"
+           and pan.mount_source_ref.name == "pan")
+
+
+def test_imported_instance_member_provenance():
+    with tempfile.TemporaryDirectory() as tmp:
+        lib_path = os.path.join(tmp, "lib.aitna")
+        main_path = os.path.join(tmp, "rig.aitna")
+        with open(lib_path, "w") as fh:
+            fh.write(_IMPORTED_INSTANCE_LIB)
+        with open(main_path, "w") as fh:
+            fh.write(_IMPORTED_INSTANCE_MAIN)
+        nodes = parse(open(main_path).read())
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=tmp,
+                          source=main_path, source_root=tmp)
+    tip = next(p for p in a.parts if p.id == "arm::tip")
+    tip_point = next(an for an in a.anchors if an.id == "arm::tip_point")
+    _check("imported instance part source ref", tip.source_ref is not None
+           and tip.source_ref.kind == "part"
+           and tip.source_ref.name == "tip")
+    _check("imported instance anchor source ref", tip_point.source_ref is not None
+           and tip_point.source_ref.kind == "anchor"
+           and tip_point.source_ref.name == "tip_point")
+    _check("imported instance anchor source path", tip_point.source_ref is not None
+           and tip_point.source_ref.path == "lib.aitna", repr(tip_point.source_ref))
+    _check("imported instance part source path", tip.source_ref is not None
+           and tip.source_ref.path == "lib.aitna", repr(tip.source_ref))
+    _check("imported instance scale source ref", tip.scale_source_ref is not None
+           and tip.scale_source_ref.kind == "let"
+           and tip.scale_source_ref.name == "inner_s")
+    _check("imported instance scale source path", tip.scale_source_ref is not None
+           and tip.scale_source_ref.path == "lib.aitna", repr(tip.scale_source_ref))
+
+
+def test_rewrite_scalar_component_literals():
+    src = _INLINE_PART_COMPONENT_TRANSFORMS
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    cap = next(p for p in a.parts if p.id == "cap")
+    moved, moved_vals = service.rewrite_scalar_components_literal(src, {
+        "x": _ref_dict(cap.placement_x_source_ref),
+        "y": _ref_dict(cap.placement_y_source_ref),
+        "z": _ref_dict(cap.placement_z_source_ref),
+    }, {"x": 0.5, "y": -1.0, "z": 2.0}, "add")
+    _check("rewrite scalar components add values",
+           moved_vals == {"x": 1.5, "y": 1.0, "z": 5.0}, repr(moved_vals))
+    _check("rewrite scalar components add source",
+           "let x = 1.5" in moved and "let y = 1" in moved and "let z = 5" in moved, moved)
+    scaled, scaled_vals = service.rewrite_scalar_components_literal(src, {
+        "x": _ref_dict(cap.scale_x_source_ref),
+        "y": _ref_dict(cap.scale_y_source_ref),
+        "z": _ref_dict(cap.scale_z_source_ref),
+    }, {"x": 2.0, "y": 0.5, "z": 4.0}, "mul")
+    _check("rewrite scalar components mul values",
+           scaled_vals == {"x": 2.0, "y": 1.0, "z": 12.0}, repr(scaled_vals))
+    _check("rewrite scalar components mul source",
+           "let sx = 2" in scaled and "let sy = 1" in scaled and "let sz = 12" in scaled, scaled)
+
+
+def test_rewrite_frame_component_orientation_literals():
+    src = _INLINE_PART_FRAME_COMPONENT_PLACEMENT
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    cap = next(p for p in a.parts if p.id == "cap")
+    q = {"x": 0.70710678, "y": 0.0, "z": 0.0, "w": 0.70710678}
+    rotated, vals = service.rewrite_frame_orientation_components(src, {
+        "x": _ref_dict(cap.placement_normal_x_source_ref),
+        "y": _ref_dict(cap.placement_normal_y_source_ref),
+        "z": _ref_dict(cap.placement_normal_z_source_ref),
+    }, {
+        "x": _ref_dict(cap.placement_up_x_source_ref),
+        "y": _ref_dict(cap.placement_up_y_source_ref),
+        "z": _ref_dict(cap.placement_up_z_source_ref),
+    }, q)
+    _check("rewrite frame component normal",
+           _vec_close(vals["normal"], (0.0, -1.0, 0.0)), repr(vals["normal"]))
+    _check("rewrite frame component up",
+           _vec_close(vals["up"], (0.0, 0.0, 1.0)), repr(vals["up"]))
+    _check("rewrite frame component source",
+           "let ny = -1" in rotated and "let nz = 0" in rotated and "let uy = 0" in rotated
+           and "let uz = 1" in rotated, rotated)
+
+
+def test_rewrite_axis_segment_component_literals():
+    src = _INLINE_ANCHOR_COMPONENTS
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    mast = next(an for an in a.anchors if an.id == "mast")
+    moved, vals = service.rewrite_axis_segment_components_move(src, {
+        "x": _ref_dict(mast.axis_start_x_source_ref),
+        "y": _ref_dict(mast.axis_start_y_source_ref),
+        "z": _ref_dict(mast.axis_start_z_source_ref),
+    }, {
+        "x": _ref_dict(mast.axis_end_x_source_ref),
+        "y": _ref_dict(mast.axis_end_y_source_ref),
+        "z": _ref_dict(mast.axis_end_z_source_ref),
+    }, {"x": 1.0, "y": 2.0, "z": 3.0})
+    _check("rewrite axis segment move start", vals["start"] == (1.0, 2.0, 3.0), repr(vals))
+    _check("rewrite axis segment move end", vals["end"] == (1.0, 2.0, 4.0), repr(vals))
+    _check("rewrite axis segment move source",
+           "let ax0 = 1" in moved and "let ay0 = 2" in moved and "let az1 = 4" in moved, moved)
+    q = {"x": 0.70710678, "y": 0.0, "z": 0.0, "w": 0.70710678}
+    rotated, vals2 = service.rewrite_axis_segment_components_rotate(src, {
+        "x": _ref_dict(mast.axis_start_x_source_ref),
+        "y": _ref_dict(mast.axis_start_y_source_ref),
+        "z": _ref_dict(mast.axis_start_z_source_ref),
+    }, {
+        "x": _ref_dict(mast.axis_end_x_source_ref),
+        "y": _ref_dict(mast.axis_end_y_source_ref),
+        "z": _ref_dict(mast.axis_end_z_source_ref),
+    }, q)
+    _check("rewrite axis segment rotate end",
+           _vec_close(vals2["end"], (0.0, -1.0, 0.0)), repr(vals2["end"]))
+    _check("rewrite axis segment rotate source",
+           "let ay1 = -1" in rotated and "let az1 = 0" in rotated, rotated)
+
+
+def test_rewrite_mount_pivot_axis_components():
+    src = _INLINE_MOUNT_COMPONENTS
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    pan = next(j for j in a.joints if j.id == "pan")
+    q = {"x": 0.70710678, "y": 0.0, "z": 0.0, "w": 0.70710678}
+    rotated, vec = service.rewrite_rotated_vec_components(src, {
+        "x": _ref_dict(pan.mount_axis_x_source_ref),
+        "y": _ref_dict(pan.mount_axis_y_source_ref),
+        "z": _ref_dict(pan.mount_axis_z_source_ref),
+    }, q)
+    _check("rewrite mount pivot axis vec",
+           _vec_close(vec, (0.0, 0.0, 1.0)), repr(vec))
+    _check("rewrite mount pivot axis source",
+           "let ay = 0" in rotated and "let az = 1" in rotated, rotated)
+
+
+# --------------------------------------------------------------------------- #
+#  7. wire version gate                                                        #
+# --------------------------------------------------------------------------- #
+
+def test_rewrite_span_exactness():
+    # the regex era re-found literals by pattern + last-match inside the whole
+    # statement text; these are the cases that mis-targeted. Spans must be exact.
+    src = """rig = shape {
+  let off = 0.5
+  part deck = cube (9, 8, 7) |> rotz 0.25 |> move (1, 2, 3) |> move (4, 5, 6)  -- keep 0.9 clear
+  part strut = cube (0.1, 0.2, 0.3) |> move (0, off, 1)
+}
+"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    deck = next(pt for pt in a.parts if pt.id == "deck")
+    strut = next(pt for pt in a.parts if pt.id == "strut")
+
+    # 1. two `|> move`: only the LAST vector moves; cube dims + first move intact
+    out, vals = service.rewrite_move_literal(src, _ref_dict(deck.source_ref), "x", 10.0)
+    _check("span rewrite edits last move only",
+           "move (14, 5, 6)" in out and "move (1, 2, 3)" in out
+           and "cube (9, 8, 7)" in out, out)
+    _check("span rewrite move values", vals == [14.0, 5.0, 6.0], repr(vals))
+
+    # 2. the trailing comment's number is untouchable (it is outside every span)
+    _check("span rewrite leaves comments alone", "keep 0.9 clear" in out, out)
+
+    # 3. rotz literal is edited exactly, not "some number in the statement"
+    out2, val2 = service.rewrite_rotate_literal(src, _ref_dict(deck.source_ref), "z", 0.25)
+    _check("span rewrite rotz exact", "rotz 0.5" in out2
+           and "cube (9, 8, 7)" in out2, out2)
+    _check("span rewrite rotz value", abs(val2 - 0.5) < 1e-9, repr(val2))
+
+    # 4. a named component resolves to ITS let literal (authored parameterization)
+    out3, vals3 = service.rewrite_move_literal(src, _ref_dict(strut.source_ref), "y", 0.25)
+    _check("span rewrite resolves let component",
+           "let off = 0.75" in out3 and "move (0, off, 1)" in out3, out3)
+    _check("span rewrite let component value", vals3 == [0.0, 0.75, 1.0], repr(vals3))
+
+    # 5. a non-literal component refuses instead of guessing
+    src_expr = """rig = shape {
+  param k: angle in 0..1 = 0.5
+  part deck = cube (1, 1, 1) |> move (0, k * 2, 1)
+}
+"""
+    nodes2 = parse(src_expr)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a2 = ir.compile_ir(sd2, {}, program=nodes2, source="inline.aitna")
+    deck2 = next(pt for pt in a2.parts if pt.id == "deck")
+    try:
+        service.rewrite_move_literal(src_expr, _ref_dict(deck2.source_ref), "y", 1.0)
+        _check("span rewrite refuses non-literal", False, "edited an expression")
+    except ValueError as ex:
+        _check("span rewrite refuses non-literal", "not a literal" in str(ex), str(ex))
+
+
+def test_outline_authored_structure():
+    # the IDE tree view: one node per SOURCE construct — a mirrored assembly
+    # is ONE part node referencing its sub-shape, never per-stamp copies
+    from aitna.outline import build_outline
+    src = open(os.path.join(HERE, "assets", "reroute", "robot_rover.aitna")).read()
+    o = build_outline(src)
+    names = [s["name"] for s in o["shapes"]]
+    _check("outline lists both shapes", names == ["rover_side", "robot_rover"], names)
+    rover = next(s for s in o["shapes"] if s["name"] == "robot_rover")
+    sides = next(m for m in rover["members"] if m["name"] == "sides")
+    _check("mirror part is one authored node",
+           sides["kind"] == "part" and sides["combinators"] == ["mirror"]
+           and sides["instances"] == ["rover_side"], repr(sides))
+    _check("no per-stamp outline nodes",
+           not any("::" in (m.get("name") or "") for s in o["shapes"]
+                   for m in s["members"]))
+    side = next(s for s in o["shapes"] if s["name"] == "rover_side")
+    kinds = {m["kind"] for m in side["members"]}
+    _check("sub-shape members typed",
+           {"param", "let", "part", "anchor", "joint", "finish"} <= kinds, kinds)
+    spans_ok = all(m["span"]["end_line"] >= m["span"]["line"] > 0
+                   for s in o["shapes"] for m in s["members"])
+    _check("outline member spans populated", spans_ok)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -256,7 +1083,25 @@ def test_version_gate():
 
 def main():
     for t in (test_geo_codec, test_asset_roundtrip, test_projection_purity,
-              test_completeness, test_stable_ids, test_version_gate):
+              test_completeness, test_stable_ids, test_source_refs,
+              test_mount_source_refs,
+              test_part_placement_refs,
+              test_part_rotation_refs,
+              test_part_scale_refs,
+              test_part_alias_transform_refs,
+              test_part_component_transform_refs,
+              test_part_frame_component_placement_refs,
+              test_anchor_component_refs,
+              test_mount_component_refs,
+              test_local_instance_member_provenance,
+              test_imported_instance_member_provenance,
+              test_rewrite_scalar_component_literals,
+              test_rewrite_frame_component_orientation_literals,
+              test_rewrite_axis_segment_component_literals,
+              test_rewrite_mount_pivot_axis_components,
+              test_rewrite_span_exactness,
+              test_outline_authored_structure,
+              test_version_gate):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

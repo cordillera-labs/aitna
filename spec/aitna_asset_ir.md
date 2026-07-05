@@ -26,9 +26,10 @@ a build-time param binding and captures the **fully resolved** asset:
 | `params`       | declared param metas `{kind, domain, default}`                      |
 | `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
-| `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance   |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances)     |
-| `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes)   |
+| `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
+| `anchors`      | `AnchorNode`: resolved point/axis/frame anchors with source_ref |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`) |
+| `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets, composition-site overrides applied     |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
@@ -73,6 +74,13 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
    dataclasses only — the codec raises on any unknown object type rather than
    silently encoding junk.
 
+6. **Source provenance is declaration-level.** `source_ref` points at the
+   authored declaration site (`path`, `line`, `col`, `end_line`, `end_col`,
+   `kind`, `name`) for
+   direct parts/joints/instances. Harvested `::` members inherit the instancing
+   site's part declaration for now, which is enough for mesh-click → source
+   highlight even before sub-shape-local spans are threaded through the rig.
+
 ## Wire format
 
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
@@ -80,7 +88,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 ```json
 { "aitna_ir": 1, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
-  "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
+  "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
 ```
 
@@ -99,6 +107,25 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   fidelity is defined as **re-encode equality**
   (`encode(decode(encode(x))) == encode(x)`), which `test_ir` asserts on real
   assets — not Python object identity.
+- **Source refs** encode inline as plain JSON objects:
+  `{"path","line","col","end_line","end_col","kind","name"}`.
+- **Rewrites are span-exact.** The IDE's direct-modelling endpoints
+  (`aitna/rewrite.py`) re-parse the current source, locate the statement a
+  `source_ref` names, and walk its AST to the exact literal node carrying the
+  requested channel (last `|> move` vector, `rot*` angle, frame basis, pivot
+  axis, `@` sample, or a name resolved to its literal `let`). Edits splice new
+  numbers over those nodes' parser end-spans; a non-literal target refuses with
+  an error instead of pattern-matching for "the last number in the statement".
+- **Part placement metadata** is optional and describes the authored upstream
+  target for a part's final `|> move …` placement when that target is
+  rewriteable from the IDE. `placement_kind ∈ {"anchor","frame","point","vec",
+  "path-sample","surface-sample"}` with optional `placement_target`,
+  `placement_anchor_kind`, `placement_value`, `placement_basis_u`,
+  `placement_basis_v`, and `placement_source_ref`.
+- **Anchors** encode as resolved runtime geometry, not AST payloads:
+  `{"id","kind","origin","axis?","up?","right?","source_ref"}` where
+  `kind ∈ {"point","axis","frame"}` and `axis` is the axis direction /
+  frame normal.
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 

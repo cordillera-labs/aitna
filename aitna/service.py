@@ -45,8 +45,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import ast as A
 from . import ir
+from . import modules
 from .checker import check_text
 from .parser import parse
+# span-exact source rewrites (AST-located literals; no pattern matching) --
+# re-exported under the same names the endpoints and tests call
+from .rewrite import (
+    rewrite_move_literal, rewrite_move_literal_vec, rewrite_rotate_literal,
+    rewrite_scalar_literal, rewrite_scale_literal_vec, rewrite_scale_value_literal,
+    rewrite_scalar_components_literal, rewrite_frame_orientation_components,
+    rewrite_rotated_vec_components, rewrite_axis_segment_components_move,
+    rewrite_axis_segment_components_rotate, rewrite_anchor_origin_literal,
+    rewrite_mount_origin_literal, rewrite_mount_sample_literal,
+    rewrite_placement_literal, rewrite_frame_orientation_literal,
+    rewrite_anchor_orientation_literal, rewrite_mount_orientation_literal,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
@@ -95,22 +108,36 @@ def _geo_hash(asset: ir.AssetIR) -> str:
         json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
 
 
-def compile_asset(source: str, rel_path: str, shape=None, params=None):
+def _request_overlays(body) -> dict[str, str]:
+    raw = body.get("overlays") or {}
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for rel, src in raw.items():
+        if isinstance(rel, str) and isinstance(src, str):
+            out[_safe_rel(rel)] = src
+    return out
+
+
+def compile_asset(source: str, rel_path: str, shape=None, params=None, overlays=None):
     """(asset_json, geo_hash, shape_name) for the editor's CURRENT text at an
     optional build-time param binding (the IDE's geometry-param sliders)."""
     base_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
-    nodes = parse(source)
-    sd = _pick_shape(nodes, rel_path, shape)
-    with EVAL_LOCK:
-        asset = ir.compile_ir(sd, dict(params or {}), program=nodes,
-                              base_dir=base_dir, source=rel_path)
+    with modules.source_overlays(CFG["root"], overlays):
+        nodes = parse(source)
+        sd = _pick_shape(nodes, rel_path, shape)
+        with EVAL_LOCK:
+            asset = ir.compile_ir(sd, dict(params or {}), program=nodes,
+                                  base_dir=base_dir,
+                                  source=os.path.join(CFG["root"], rel_path),
+                                  source_root=CFG["root"])
     return ir.asset_to_json(asset), _geo_hash(asset), sd.name
 
 
 TRACK_CACHE: dict = {}
 
 
-def channel_tracks(source: str, rel_path: str, shape=None, samples=24):
+def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=None):
     """Per-channel DOF tracks: for each `animate` channel, sample the whole
     assembly's joint DOF magnitudes across the channel's domain (via
     evaluator.dof_values — the same per-frame re-assembly drive_rig uses), so a
@@ -119,45 +146,46 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24):
     table (the client drives the DOF straight); they're included anyway for
     uniformity when listed as drivers."""
     base_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
-    nodes = parse(source)
-    sd = _pick_shape(nodes, rel_path, shape)
-    with EVAL_LOCK:
-        from .bpy import evaluator as E
-        asset = ir.compile_ir(sd, {}, program=nodes, base_dir=base_dir)
-        key = hashlib.sha256(json.dumps(
-            [rel_path, sd.name, samples,
-             [[j.id, j.kind, j.dof, j.rest, j.domain, list(j.drivers)]
-              for j in asset.joints],
-             [[c.name, c.mode, c.domain, c.period] for c in asset.channels],
-             sorted(asset.drivers)], sort_keys=True, default=str).encode()
-        ).hexdigest()[:24]
-        hit = TRACK_CACHE.get((rel_path, sd.name))
-        if hit and hit["key"] == key:
-            return hit["tracks"]
-        metas = {n: dict(m) for n, m in E.shape_params(sd).items()}
-        out = {"rig_key": key, "samples": samples, "channels": {}}
-        for ch in asset.channels:
-            if ch.name not in asset.drivers:
-                continue                      # direct joint channel — no table
-            dom = ch.domain or metas.get(ch.name, {}).get("domain")
-            if not isinstance(dom, (tuple, list)):
-                dom = (0.0, 2 * math.pi) \
-                    if metas.get(ch.name, {}).get("kind") == "angle" else (0.0, 1.0)
-            lo, hi = float(dom[0]), float(dom[1])
-            vals = [lo + (hi - lo) * i / (samples - 1) for i in range(samples)]
-            joints: dict = {}
-            for v in vals:
-                # dof_values speaks the FLAT projection (evaluator assembly
-                # names); the IR speaks canonical `::` ids — bridge explicitly.
-                dv = E.dof_values(sd, {ch.name: v}, program=nodes,
-                                  base_dir=base_dir)
-                for jn in asset.drivers[ch.name]:
-                    joints.setdefault(jn, []).append(
-                        round(dv.get(ir.flat_name(jn), 0.0), 9))
-            out["channels"][ch.name] = {"domain": [lo, hi], "values": vals,
-                                        "joints": joints}
-        TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "tracks": out}
-        return out
+    with modules.source_overlays(CFG["root"], overlays):
+        nodes = parse(source)
+        sd = _pick_shape(nodes, rel_path, shape)
+        with EVAL_LOCK:
+            from .bpy import evaluator as E
+            asset = ir.compile_ir(sd, {}, program=nodes, base_dir=base_dir)
+            key = hashlib.sha256(json.dumps(
+                [rel_path, sd.name, samples,
+                 [[j.id, j.kind, j.dof, j.rest, j.domain, list(j.drivers)]
+                  for j in asset.joints],
+                 [[c.name, c.mode, c.domain, c.period] for c in asset.channels],
+                 sorted(asset.drivers)], sort_keys=True, default=str).encode()
+            ).hexdigest()[:24]
+            hit = TRACK_CACHE.get((rel_path, sd.name))
+            if hit and hit["key"] == key:
+                return hit["tracks"]
+            metas = {n: dict(m) for n, m in E.shape_params(sd).items()}
+            out = {"rig_key": key, "samples": samples, "channels": {}}
+            for ch in asset.channels:
+                if ch.name not in asset.drivers:
+                    continue                      # direct joint channel — no table
+                dom = ch.domain or metas.get(ch.name, {}).get("domain")
+                if not isinstance(dom, (tuple, list)):
+                    dom = (0.0, 2 * math.pi) \
+                        if metas.get(ch.name, {}).get("kind") == "angle" else (0.0, 1.0)
+                lo, hi = float(dom[0]), float(dom[1])
+                vals = [lo + (hi - lo) * i / (samples - 1) for i in range(samples)]
+                joints: dict = {}
+                for v in vals:
+                    # dof_values speaks the FLAT projection (evaluator assembly
+                    # names); the IR speaks canonical `::` ids — bridge explicitly.
+                    dv = E.dof_values(sd, {ch.name: v}, program=nodes,
+                                      base_dir=base_dir)
+                    for jn in asset.drivers[ch.name]:
+                        joints.setdefault(jn, []).append(
+                            round(dv.get(ir.flat_name(jn), 0.0), 9))
+                out["channels"][ch.name] = {"domain": [lo, hi], "values": vals,
+                                            "joints": joints}
+            TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "tracks": out}
+            return out
 
 
 # --------------------------------------------------------------------------- #
@@ -221,11 +249,12 @@ def worker_job(job: dict) -> dict:
         return res
 
 
-def build_glb(source: str, rel_path: str, shape=None, params=None):
+def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None):
     """Compile → geometry hash → cached GLB or a warm-worker build. `params`
     is a build-time binding (geometry sliders); it flows into the hash via the
     compiled part geometry, so the cache stays sound."""
-    asset_json, ghash, shape_name = compile_asset(source, rel_path, shape, params)
+    asset_json, ghash, shape_name = compile_asset(
+        source, rel_path, shape, params, overlays=overlays)
     key = (rel_path, shape_name)
     hit = GLB_CACHE.get(key)
     if hit and hit["hash"] == ghash:
@@ -242,7 +271,9 @@ def build_glb(source: str, rel_path: str, shape=None, params=None):
         fh.write(source)
     try:
         job = {"src": scratch, "shape": shape_name, "out": out,
-               "params": dict(params or {})}
+               "params": dict(params or {}),
+               "overlays": dict(overlays or {}),
+               "overlay_root": CFG["root"]}
         res = worker_job(job)
         if not res.get("ok"):          # cold-start hiccup → one respawn+retry
             print(f"  [service] worker retry after: {res.get('error')}",
@@ -268,6 +299,50 @@ def _safe_rel(rel: str) -> str:
     if p.startswith("..") or os.path.isabs(p):
         raise ValueError("path escapes workspace")
     return p
+
+
+def _rewrite_target_paths(request_rel: str, refs) -> list[str]:
+    found = set()
+
+    def _visit(ref):
+        if not isinstance(ref, dict):
+            return
+        path = ref.get("path")
+        if isinstance(path, str) and path:
+            found.add(_safe_rel(path))
+
+    if isinstance(refs, dict):
+        if any(isinstance(v, dict) and "line" in v for v in refs.values()):
+            for ref in refs.values():
+                _visit(ref)
+        else:
+            _visit(refs)
+            for ref in refs.values():
+                if isinstance(ref, dict):
+                    _visit(ref)
+    elif isinstance(refs, (list, tuple)):
+        for ref in refs:
+            _visit(ref)
+    return sorted(found or {request_rel})
+
+
+def _rewrite_request_source(body, refs):
+    request_rel = _safe_rel(body.get("path", "buffer.aitna"))
+    overlays = _request_overlays(body)
+    targets = _rewrite_target_paths(request_rel, refs)
+    if len(targets) > 1:
+        raise ValueError("rewrite refs must target one source file")
+    target_rel = targets[0]
+    if target_rel == request_rel:
+        return target_rel, body["source"]
+    if target_rel in overlays:
+        return target_rel, overlays[target_rel]
+    target_full = os.path.join(CFG["root"], target_rel)
+    return target_rel, open(target_full).read()
+
+
+def _rewrite_response(target_rel: str, source: str, **extra):
+    return {"path": target_rel, "source": source, **extra}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -341,12 +416,52 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             if self.path == "/api/check":
                 return self._check(body)
+            if self.path == "/api/probe":
+                return self._probe(body)
+            if self.path == "/api/outline":
+                return self._outline(body)
             if self.path == "/api/ir":
                 return self._ir(body)
             if self.path == "/api/glb":
                 return self._glb(body)
             if self.path == "/api/tracks":
                 return self._tracks(body)
+            if self.path == "/api/rewrite_move":
+                return self._rewrite_move(body)
+            if self.path == "/api/rewrite_move_vec":
+                return self._rewrite_move_vec(body)
+            if self.path == "/api/rewrite_rotate":
+                return self._rewrite_rotate(body)
+            if self.path == "/api/rewrite_scalar":
+                return self._rewrite_scalar(body)
+            if self.path == "/api/rewrite_scale":
+                return self._rewrite_scale(body)
+            if self.path == "/api/rewrite_scale_value":
+                return self._rewrite_scale_value(body)
+            if self.path == "/api/rewrite_scalar_components":
+                return self._rewrite_scalar_components(body)
+            if self.path == "/api/rewrite_frame_components_rotate":
+                return self._rewrite_frame_components_rotate(body)
+            if self.path == "/api/rewrite_rotated_vec_components":
+                return self._rewrite_rotated_vec_components(body)
+            if self.path == "/api/rewrite_axis_segment_components_move":
+                return self._rewrite_axis_segment_components_move(body)
+            if self.path == "/api/rewrite_axis_segment_components_rotate":
+                return self._rewrite_axis_segment_components_rotate(body)
+            if self.path == "/api/rewrite_anchor_move":
+                return self._rewrite_anchor_move(body)
+            if self.path == "/api/rewrite_anchor_rotate":
+                return self._rewrite_anchor_rotate(body)
+            if self.path == "/api/rewrite_mount_move":
+                return self._rewrite_mount_move(body)
+            if self.path == "/api/rewrite_mount_rotate":
+                return self._rewrite_mount_rotate(body)
+            if self.path == "/api/rewrite_mount_sample":
+                return self._rewrite_mount_sample(body)
+            if self.path == "/api/rewrite_placement_move":
+                return self._rewrite_placement_move(body)
+            if self.path == "/api/rewrite_placement_rotate":
+                return self._rewrite_placement_rotate(body)
             self._json(404, {"error": "not found"})
         except Exception as e:                          # noqa: BLE001
             self._json(500, {"error": f"{type(e).__name__}: {e}"})
@@ -355,8 +470,9 @@ class Handler(BaseHTTPRequestHandler):
     def _check(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
         base_dir = os.path.dirname(os.path.join(CFG["root"], rel))
-        with EVAL_LOCK:
-            r = check_text(body["source"], name=rel, base_dir=base_dir)
+        with modules.source_overlays(CFG["root"], _request_overlays(body)):
+            with EVAL_LOCK:
+                r = check_text(body["source"], name=rel, base_dir=base_dir)
         self._json(200, {
             "valid": r.valid,
             "parsed": r.parsed,
@@ -367,10 +483,31 @@ class Handler(BaseHTTPRequestHandler):
                  "severity": d.severity} for d in r.diagnostics],
         })
 
+    def _probe(self, body):
+        # hover introspection: the numeric literal at (line, col) + its role
+        # (enclosing call head, arg slot, vector component, owning statement)
+        from .rewrite import probe_literal
+        try:
+            r = probe_literal(body["source"], int(body.get("line") or 0),
+                              int(body.get("col") or 0))
+        except ValueError:
+            r = None                      # mid-edit parse break: just no hover
+        self._json(200, {"probe": r})
+
+    def _outline(self, body):
+        # authored-structure tree (parse-only; one node per SOURCE construct)
+        from .outline import build_outline
+        try:
+            out = build_outline(body["source"])
+        except ValueError as ex:
+            return self._json(200, {"outline": None, "error": str(ex)})
+        self._json(200, {"outline": out})
+
     def _ir(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
         asset_json, ghash, shape = compile_asset(
-            body["source"], rel, body.get("shape"), body.get("params"))
+            body["source"], rel, body.get("shape"), body.get("params"),
+            overlays=_request_overlays(body))
         self._json(200, {"asset": asset_json, "geo_hash": ghash,
                          "shape": shape})
 
@@ -378,18 +515,144 @@ class Handler(BaseHTTPRequestHandler):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
         self._json(200, channel_tracks(
             body["source"], rel, body.get("shape"),
-            int(body.get("samples") or 24)))
+            int(body.get("samples") or 24),
+            overlays=_request_overlays(body)))
 
     def _glb(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
         glb, ghash, shape, cached = build_glb(
-            body["source"], rel, body.get("shape"), body.get("params"))
+            body["source"], rel, body.get("shape"), body.get("params"),
+            overlays=_request_overlays(body))
         if body.get("geo_hash") == ghash:      # client already has these meshes
             return self._json(200, {"geo_hash": ghash, "unchanged": True},
                               extra={"X-Geo-Hash": ghash})
         self._send(200, glb, ctype="model/gltf-binary",
                    extra={"X-Geo-Hash": ghash, "X-Shape": shape,
                           "X-Cache": "hit" if cached else "build"})
+
+    def _rewrite_move(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_move_literal(
+            source, ref, body.get("axis"), float(body.get("delta") or 0.0))
+        self._json(200, _rewrite_response(rel, src2, move=vals))
+
+    def _rewrite_move_vec(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_move_literal_vec(source, ref, body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, move=vals))
+
+    def _rewrite_rotate(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, val = rewrite_rotate_literal(
+            source, ref, body.get("axis"), float(body.get("delta") or 0.0))
+        self._json(200, _rewrite_response(rel, src2, angle=val))
+
+    def _rewrite_scalar(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, val = rewrite_scalar_literal(source, ref, float(body.get("delta") or 0.0))
+        self._json(200, _rewrite_response(rel, src2, value=val))
+
+    def _rewrite_scale(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_scale_literal_vec(source, ref, body.get("scale") or {})
+        self._json(200, _rewrite_response(rel, src2, scale=vals))
+
+    def _rewrite_scale_value(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_scale_value_literal(
+            source, ref, body.get("scale") or {}, body.get("scale_kind") or "")
+        self._json(200, _rewrite_response(rel, src2, scale=vals))
+
+    def _rewrite_scalar_components(self, body):
+        refs = body.get("refs") or {}
+        rel, source = _rewrite_request_source(body, refs)
+        src2, vals = rewrite_scalar_components_literal(
+            source, refs, body.get("values") or {}, body.get("op") or "add")
+        self._json(200, _rewrite_response(rel, src2, values=vals))
+
+    def _rewrite_frame_components_rotate(self, body):
+        normal_refs = body.get("normal_refs") or {}
+        up_refs = body.get("up_refs") or {}
+        rel, source = _rewrite_request_source(body, [normal_refs, up_refs])
+        src2, vals = rewrite_frame_orientation_components(
+            source, normal_refs, up_refs, body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, basis=vals))
+
+    def _rewrite_rotated_vec_components(self, body):
+        refs = body.get("refs") or {}
+        rel, source = _rewrite_request_source(body, refs)
+        src2, vals = rewrite_rotated_vec_components(source, refs, body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, vec=vals))
+
+    def _rewrite_axis_segment_components_move(self, body):
+        start_refs = body.get("start_refs") or {}
+        end_refs = body.get("end_refs") or {}
+        rel, source = _rewrite_request_source(body, [start_refs, end_refs])
+        src2, vals = rewrite_axis_segment_components_move(
+            source, start_refs, end_refs, body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, segment=vals))
+
+    def _rewrite_axis_segment_components_rotate(self, body):
+        start_refs = body.get("start_refs") or {}
+        end_refs = body.get("end_refs") or {}
+        rel, source = _rewrite_request_source(body, [start_refs, end_refs])
+        src2, vals = rewrite_axis_segment_components_rotate(
+            source, start_refs, end_refs, body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, segment=vals))
+
+    def _rewrite_anchor_move(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_anchor_origin_literal(
+            source, ref, body.get("anchor_kind"), body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, origin=vals))
+
+    def _rewrite_anchor_rotate(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_anchor_orientation_literal(
+            source, ref, body.get("anchor_kind"), body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, basis=vals))
+
+    def _rewrite_mount_move(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_mount_origin_literal(
+            source, ref, body.get("mount_kind"), body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, origin=vals))
+
+    def _rewrite_mount_rotate(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_mount_orientation_literal(
+            source, ref, body.get("mount_kind"), body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, basis=vals))
+
+    def _rewrite_mount_sample(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_mount_sample_literal(
+            source, ref, body.get("mount_kind"), body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, sample=vals))
+
+    def _rewrite_placement_move(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_placement_literal(
+            source, ref, body.get("placement_kind"), body.get("delta") or {})
+        self._json(200, _rewrite_response(rel, src2, origin=vals))
+
+    def _rewrite_placement_rotate(self, body):
+        ref = body.get("source_ref") or {}
+        rel, source = _rewrite_request_source(body, ref)
+        src2, vals = rewrite_frame_orientation_literal(source, ref, body.get("quat") or {})
+        self._json(200, _rewrite_response(rel, src2, basis=vals))
 
     # -- static UI ----------------------------------------------------------
     MIME = {".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
