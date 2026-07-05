@@ -1334,6 +1334,21 @@ def test_planar_chart_basis():
        m2 is not None and abs(trans[0] - 1.0) < 1e-6 and abs(trans[1]) < 1e-6,
        f"translation={trans}")
 
+    # `face @ center` == `face @ (0.5,0.5)` — same seat matrix (chart centre keyword).
+    def _seat(coord):
+        s = ("t = shape {\n"
+             "  part deck = cube (4,4,0.2)\n"
+             "  part flag = box (-0.02,-0.02,0.0) (0.02,0.02,0.3)\n"
+             "  surface top = planar on deck normal:(0,0,1)\n"
+             f"  attach flag to:(top @ {coord})\n"
+             "}")
+        f = dict(E.eval_shape(_shape(s), {}))["flag"]
+        return f.mat.m if isinstance(f, G.Xf) else None
+    mc, muv = _seat("center"), _seat("(0.5,0.5)")
+    ok("planar basis: `@ center` seats identically to `@ (0.5,0.5)`",
+       mc is not None and muv is not None and all(abs(a - b) < 1e-9 for a, b in zip(mc, muv)),
+       f"center={mc} uv={muv}")
+
 
 def test_relation_resolution():
     # Same-part repeated attach is replacement, not cumulative seating.

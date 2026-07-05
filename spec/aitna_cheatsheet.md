@@ -356,7 +356,9 @@ must face out of the surface.
 **Seating on a HOST'S face — the canonical idiom.** To put part B on solid A's face, select
 the face by normal and attach on it: `attach B to:(planar on A normal:N) at:(u,v)`. A face
 seat needs a chart coord — there's NO bare-`Surface` default (`attach B to:(planar on A
-normal:N)` alone → `E-DOF`, "add `at:(u,v)`"); **center = `at:(0.5,0.5)`**. The seat lands
+normal:N)` alone → `E-DOF`, "add `at:(u,v)`"); **center = `at:(0.5,0.5)`, or the sugar
+`@ center`** (`attach cover to:((planar on plate normal:(0,0,1)) @ center)` ≡ `… @ (0.5,0.5)`
+— `@ center` is the face-chart centre, matching `solid @ center`). The seat lands
 SQUARE: with `roll:0`, `at:(u,v)` aligns B's +X/+Y to the face's OWN in-plane axes (top face
 N=+Z → +X/+Y; +X side → +Y/+Z) — no hidden yaw, so a rectangular B keeps its orientation
 relative to A. Prefer this to hand-computed `box`/`move` coordinates whenever B sits ON a

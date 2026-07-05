@@ -301,6 +301,14 @@ class Env:
         if isinstance(n.coord, A.Name) and n.coord.id in (
                 "center", "centre", "centroid", "axis"):
             base = self.eval(n.base)
+            # a Surface's `center` is its chart (0.5,0.5) seat — the SAME Frame as
+            # `surf @ (0.5,0.5)` (real face normal + in-plane tangents), not the
+            # flattened centroid frame (which would force up = +Z and lose the seat).
+            if n.coord.id in ("center", "centre") and self._is_surface_value(base):
+                ch = _chart.surface_chart(self, base)
+                if ch.charted:
+                    o, nrm, tu, tv = ch.sample(0.5, 0.5)
+                    return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
             if n.coord.id == "axis":
                 ax = self._geo_axis(base)
                 if ax is not None:

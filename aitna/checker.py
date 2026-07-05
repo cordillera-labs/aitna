@@ -3228,6 +3228,11 @@ class Checker:
             # point (`spherical on s center:(other @ center)`) or animation pivot for
             # a group (§10). Not a name reference.
             return T(FRAME)
+        if (isinstance(e.coord, A.Name) and e.coord.id in ("center", "centre")
+                and base.sort == SURFACE):
+            # `face @ center` — the chart CENTRE (0.5,0.5) seat: the SAME Frame as
+            # `face @ (0.5,0.5)`, a natural spelling for the middle of a face.
+            return T(FRAME)
         is_range = isinstance(e.coord, A.Range) or (
             isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
         self.infer(e.coord)

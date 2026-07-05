@@ -388,6 +388,16 @@ panel = shape {
 }
 """
 
+POS["attach_to_face_center_keyword"] = """
+box = shape {
+  part plate = cube (1, 1, 0.1)
+  part cover = box (-0.2, -0.1, 0) (0.2, 0.1, 0.05)
+  -- `face @ center` is the chart-centre seat, same Frame as `@ (0.5,0.5)`
+  surface top = planar on plate normal:(0,0,1)
+  attach cover to:(top @ center)
+}
+"""
+
 POS["mount_metric_gap_on_cylinder"] = """
 tank = shape {
   let body = cyl 1.0 2.0
