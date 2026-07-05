@@ -1570,6 +1570,15 @@ t = shape {
   attach pod to:mount
 }
 """)
+LINT["attaching then stamping a part drops its seat (W-REL-STAMP)"] = ("W-REL-STAMP", """
+t = shape {
+  part deck = cube 1
+  part pod  = cube 0.2
+  surface top = planar on deck normal:(0,0,1)
+  attach pod to:(top @ (0.5,0.5))
+  part pods = mirror axis:x of { pod }
+}
+""")
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}
@@ -2031,6 +2040,27 @@ g = shape {
 # NO_LINT — assert a WARNING/lint code does NOT fire (the no-false-positive guard for
 # lints, as NO_IMPROVE is for improvements).
 NO_LINT = {}
+# W-REL-STAMP fires only on the AND of (surviving attach subject) ∧ (referenced in a
+# stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
+# never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not
+# false-positive.
+NO_LINT["plain mirror of an unattached part is not flagged (W-REL-STAMP)"] = ("W-REL-STAMP", """
+t = shape {
+  part deck = cube 1
+  part pod  = cube 0.2
+  part pods = mirror axis:x of { pod }
+}
+""")
+NO_LINT["a stamp of a different part near an attach is not flagged (W-REL-STAMP)"] = ("W-REL-STAMP", """
+t = shape {
+  part deck = cube 1
+  part pod  = cube 0.2
+  part stud = cube 0.05
+  surface top = planar on deck normal:(0,0,1)
+  attach pod to:(top @ (0.5,0.5))
+  part studs = ring count:6 radius:0.4 of { stud }
+}
+""")
 # a profile REORIENTED into the XZ plane (rotx) then revolved is a legit solid of
 # revolution (an offset disc → torus) — must NOT warn W-REVOLVE-FLAT.
 # divisor-chain periods share a short loop (lcm = the longest) — no warning; and

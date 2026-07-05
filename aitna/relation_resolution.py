@@ -37,6 +37,10 @@ class RelationAnalysis:
     blocked_attach_errors: List[Tuple[str, A.AttachStmt, Tuple[str, ...]]] = field(default_factory=list)
     override_warnings: List[OverrideWarning] = field(default_factory=list)
     attach_cycles: List[Tuple[str, ...]] = field(default_factory=list)
+    # (part, stamp-call node, combinator head) — an attached part (surviving seat)
+    # is ALSO referenced inside a body-combinator's `of {…}`/`with {…}` block, which
+    # re-emits it UNSEATED per copy while the seated original remains. See the lint.
+    stamped_attach_warnings: List[Tuple[str, A.Call, str]] = field(default_factory=list)
 
 
 def _attach_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
@@ -132,6 +136,22 @@ def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
     return set()
 
 
+def _body_combinator_calls(node, _out=None):
+    """Every `Call` in `node` carrying an `of {…}`/`with {…}` block — a stamp /
+    mirror / reflect combinator that re-emits its block body as INDEPENDENT copies.
+    (Colon args like `finish … with:m` are named args, not blocks, so they never
+    appear in `.blocks` — only true closure bodies do.)"""
+    if _out is None:
+        _out = []
+    if node is None:
+        return _out
+    if isinstance(node, A.Call) and node.blocks:
+        _out.append(node)
+    for c in refgraph.child_nodes(node):
+        _body_combinator_calls(c, _out)
+    return _out
+
+
 def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
     """Resolve same-part attach/joint replacement for one shape body."""
     out = RelationAnalysis()
@@ -216,4 +236,27 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
             if nxt is None:
                 break
             cur = nxt
+
+    # footgun: a part with a SURVIVING seat that is also referenced inside a
+    # body-combinator (`mirror`/`ring`/… `of {…}`) — the stamp re-emits it unseated
+    # at its local origin, the seated original stays, so copies duplicate/misplace.
+    # (A part attached INSIDE the stamped sub-shape is NOT flagged: that attach is in
+    # the sub-shape's own body, so it never becomes a surviving attach HERE.)
+    subjects = set(out.attach_parent.keys())        # parts with a surviving attach
+    if subjects:
+        seen_pairs = set()
+        for st in sd.body:
+            expr = getattr(st, "expr", None)
+            if expr is None or isinstance(st, A.AttachStmt):
+                continue
+            for call in _body_combinator_calls(expr):
+                body_names: set = set()
+                for clause in call.blocks.values():
+                    body_names |= refgraph.refd_names(getattr(clause, "body", None))
+                for s in sorted(subjects & body_names):
+                    key = (s, id(call))
+                    if key in seen_pairs:
+                        continue
+                    seen_pairs.add(key)
+                    out.stamped_attach_warnings.append((s, call, call.head))
     return out

@@ -2688,6 +2688,17 @@ class Checker:
                 self.err("W-REL-OVERRIDE",
                          f"attach on '{ov.part}' replaces earlier joint relation(s) "
                          f"{names}; the earlier relation is dead code.", ov.node)
+        for part, st, head in rel.stamped_attach_warnings:
+            # NOTE: when attach-distributes-over-stamps ships (DEFERRED), this
+            # upgrades to "attach distributes over stamps — mirror first, then
+            # attach the pair". Until then the seat genuinely does not carry.
+            self.err("W-REL-STAMP",
+                     f"'{part}' has a surviving attach (a seated relation) but is also "
+                     f"stamped by `{head}` — a stamp re-emits '{part}' UNSEATED at its "
+                     f"local origin for every copy while the seated original remains, so "
+                     f"you get duplicate/misplaced parts. An attach seat does NOT carry "
+                     f"through a stamp. Model the seat INSIDE the stamped sub-shape "
+                     f"(attach within the `of {{…}}` body), then stamp.", st)
 
     def check_param(self, st: A.ParamStmt):
         if st.kind not in PARAM_KINDS:
