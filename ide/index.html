@@ -14,11 +14,22 @@
     <span id="pill-check" class="pill">—</span>
     <span id="pill-build" class="pill">—</span>
     <span id="pill-mesh" class="pill">—</span>
+    <span id="pill-source" class="pill">source: —</span>
   </header>
   <main id="layout">
-    <section id="editor-pane"></section>
+    <section id="editor-pane">
+      <div id="pane-content">
+        <div id="tree-view" hidden></div>
+        <div id="source-view"></div>
+      </div>
+      <nav id="pane-modes">
+        <button id="mode-source" class="on" title="show source view">source</button>
+        <button id="mode-tree" title="show structure tree">tree</button>
+      </nav>
+    </section>
     <section id="view-pane">
       <canvas id="gl"></canvas>
+      <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>
   </main>

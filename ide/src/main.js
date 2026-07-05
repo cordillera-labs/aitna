@@ -11,10 +11,10 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import {
-  EditorView, keymap, lineNumbers, highlightActiveLine,
+  Decoration, EditorView, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter,
 } from "@codemirror/view";
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching }
@@ -22,6 +22,7 @@ import { syntaxHighlighting, defaultHighlightStyle, bracketMatching }
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 
@@ -36,6 +37,7 @@ const api = async (ep, body, raw = false) => {
   return raw ? r : r.json();
 };
 
+let scenePath = null;
 let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
 let owner = {};            // part id -> joint id
@@ -46,11 +48,40 @@ let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
 let dirty = false;
+let selectedTarget = null;
+let previewDelta = null;
+let previewQuat = null;
+let previewScale = null;
+let gizmoMode = "select";
+let suppressSourcePick = false;
+const bufferSources = new Map();
+const dirtyPaths = new Set();
 
 // ------------------------------------------------------------ editor -------
+// background band over the selected target's source span — a plain background
+// tint so syntax colours stay readable on top of it
+const setTargetHighlight = StateEffect.define();
+const targetHighlightField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    deco = deco.map(tr.changes);
+    for (const e of tr.effects) if (e.is(setTargetHighlight)) deco = e.value;
+    return deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+const targetMark = Decoration.mark({ class: "cm-target-sel" });
+const targetHighlightTheme = EditorView.baseTheme({
+  ".cm-target-sel": {
+    backgroundColor: "rgba(87, 209, 140, 0.16)",
+    outline: "1px solid rgba(87, 209, 140, 0.35)",
+    borderRadius: "2px",
+  },
+});
+
 let suppress = false;
 const editor = new EditorView({
-  parent: $("editor-pane"),
+  parent: $("source-view"),
   state: EditorState.create({
     doc: "-- loading…",
     extensions: [
@@ -58,12 +89,15 @@ const editor = new EditorView({
       history(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       aitnaLanguage, oneDark,
+      targetHighlightField, targetHighlightTheme,
       keymap.of([
         { key: "Mod-s", run: () => (saveFile(), true) },
         ...defaultKeymap, ...historyKeymap, ...searchKeymap,
       ]),
       EditorView.updateListener.of((u) => {
+        if (u.docChanged) docGen++;
         if (u.docChanged && !suppress) { dirty = true; scheduleCompile(); }
+        if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
       }),
     ],
   }),
@@ -75,11 +109,608 @@ function scheduleCompile() {
   compileTimer = setTimeout(recompile, 400);
 }
 
+function replaceEditorSource(source) {
+  suppress = true;
+  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
+  suppress = false;
+}
+
+function currentSource() {
+  return editor.state.doc.toString();
+}
+
+function getSourceForPath(path) {
+  if (!path) return "";
+  if (path === curPath) return currentSource();
+  return bufferSources.get(path) || "";
+}
+
+function getOverlays() {
+  if (dirty && curPath) dirtyPaths.add(curPath);
+  const overlays = {};
+  for (const path of dirtyPaths) {
+    const source = path === curPath ? currentSource() : bufferSources.get(path);
+    if (typeof source === "string") overlays[path] = source;
+  }
+  return overlays;
+}
+
+function stashCurrentBuffer() {
+  if (!curPath) return;
+  const source = currentSource();
+  bufferSources.set(curPath, source);
+  if (dirty) dirtyPaths.add(curPath);
+}
+
+async function readFileSource(path) {
+  if (bufferSources.has(path)) return bufferSources.get(path);
+  const { source } = await api(`file?path=${encodeURIComponent(path)}`);
+  bufferSources.set(path, source);
+  return source;
+}
+
+function currentEditRequest() {
+  return {
+    path: curPath,
+    source: currentSource(),
+    overlays: getOverlays(),
+  };
+}
+
+async function loadEditorBuffer(path, source, { markDirty = false, recompileScene = false } = {}) {
+  curPath = path;
+  bufferSources.set(path, source);
+  dirty = markDirty;
+  if (markDirty) dirtyPaths.add(path);
+  else dirtyPaths.delete(path);
+  sourcePill(null);
+  replaceEditorSource(source);
+  if (recompileScene) {
+    paramVals = {}; dofOverrides = {}; channels.clear();
+    tracks = null; geoHash = null; dirty = markDirty;
+    selectedTarget = null;
+    await recompile();
+  }
+}
+
+async function applyRewriteResponse(r) {
+  if (!r?.source) return;
+  const path = r.path || curPath;
+  bufferSources.set(path, r.source);
+  dirtyPaths.add(path);
+  if (path === curPath) {
+    replaceEditorSource(r.source);
+    dirty = true;
+  }
+  await recompile();
+  if (path !== curPath) return;
+}
+
+async function rewriteSelectedRotate(axis, delta) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "part") return;
+  if (!["x", "y", "z"].includes(axis) || Math.abs(delta || 0) <= 1e-6) return;
+  try {
+    const target = selectedTarget;
+    const upstreamRef = axis === "x" ? target.rotate_x_source_ref
+      : axis === "y" ? target.rotate_y_source_ref
+        : target.rotate_z_source_ref;
+    const r = upstreamRef
+      ? await api("rewrite_scalar", {
+        ...currentEditRequest(),
+        source_ref: upstreamRef,
+        delta,
+      })
+      : await api("rewrite_rotate", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        axis,
+        delta,
+      });
+    await applyRewriteResponse(r);
+    if (upstreamRef) {
+      sourcePill({ source_ref: upstreamRef }, ` ← ${target.id} rot${axis}`);
+    } else {
+      setEditorSourceRef(target, `← ${target.id}`);
+    }
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedMoveVec(delta) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "part" || !delta) return;
+  if (Math.abs(delta.x || 0) <= 1e-6
+      && Math.abs(delta.y || 0) <= 1e-6
+      && Math.abs(delta.z || 0) <= 1e-6) return;
+  try {
+    const target = selectedTarget;
+    const r = await api("rewrite_move_vec", {
+      ...currentEditRequest(),
+      source_ref: target.source_ref,
+      delta,
+    });
+    await applyRewriteResponse(r);
+    setEditorSourceRef(target, `← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedPlacementMove(delta) {
+  if (selectedTarget?.kind !== "part" || !delta) return;
+  if (Math.abs(delta.x || 0) <= 1e-6
+      && Math.abs(delta.y || 0) <= 1e-6
+      && Math.abs(delta.z || 0) <= 1e-6) return;
+  // no placement metadata (inline literal move) — this IS a plain move edit
+  if (!selectedTarget.placement_kind) return rewriteSelectedMoveVec(delta);
+  try {
+    const target = selectedTarget;
+    const componentRef = target.placement_x_source_ref
+      || target.placement_y_source_ref
+      || target.placement_z_source_ref;
+    const originComponentRef = target.placement_origin_x_source_ref
+      || target.placement_origin_y_source_ref
+      || target.placement_origin_z_source_ref;
+    if (originComponentRef) {
+      const r = await api("rewrite_scalar_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.placement_origin_x_source_ref,
+          y: target.placement_origin_y_source_ref,
+          z: target.placement_origin_z_source_ref,
+        },
+        values: delta,
+        op: "add",
+      });
+      await applyRewriteResponse(r);
+    } else if (target.placement_kind === "vec" && !target.placement_source_ref
+        && (target.placement_x_source_ref || target.placement_y_source_ref
+          || target.placement_z_source_ref)) {
+      const r = await api("rewrite_scalar_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.placement_x_source_ref,
+          y: target.placement_y_source_ref,
+          z: target.placement_z_source_ref,
+        },
+        values: delta,
+        op: "add",
+      });
+      await applyRewriteResponse(r);
+    } else if (target.placement_kind === "anchor") {
+      const r = await api("rewrite_anchor_move", {
+        ...currentEditRequest(),
+        source_ref: target.placement_source_ref,
+        anchor_kind: target.placement_anchor_kind,
+        delta,
+      });
+      await applyRewriteResponse(r);
+    } else {
+      const r = await api("rewrite_placement_move", {
+        ...currentEditRequest(),
+        source_ref: target.placement_source_ref,
+        placement_kind: target.placement_kind,
+        delta,
+      });
+      await applyRewriteResponse(r);
+    }
+    sourcePill({ source_ref: originComponentRef || target.placement_source_ref || componentRef },
+      ` ← ${target.id} placement`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedPlacementSample(delta) {
+  if (selectedTarget?.kind !== "part" || !selectedTarget?.placement_source_ref || !delta) return;
+  try {
+    const target = selectedTarget;
+    const r = await api("rewrite_mount_sample", {
+      ...currentEditRequest(),
+      source_ref: target.placement_source_ref,
+      mount_kind: target.placement_kind,
+      delta,
+    });
+    await applyRewriteResponse(r);
+    sourcePill({ source_ref: target.placement_source_ref },
+      ` ← ${target.id} placement`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+function placementRotationEditable(target) {
+  if (target?.kind !== "part" || !target?.placement_source_ref) return false;
+  if (target.placement_kind === "frame") return true;
+  return target.placement_kind === "anchor"
+    && ["axis", "frame"].includes(target.placement_anchor_kind);
+}
+
+async function rewriteSelectedPlacementRotate(quat) {
+  if (selectedTarget?.kind !== "part" || !selectedTarget?.placement_source_ref || !quat) return;
+  try {
+    const target = selectedTarget;
+    const basisComponentRef = target.placement_normal_x_source_ref
+      || target.placement_normal_y_source_ref
+      || target.placement_normal_z_source_ref
+      || target.placement_up_x_source_ref
+      || target.placement_up_y_source_ref
+      || target.placement_up_z_source_ref;
+    if (target.placement_kind === "frame" && basisComponentRef) {
+      const r = await api("rewrite_frame_components_rotate", {
+        ...currentEditRequest(),
+        normal_refs: {
+          x: target.placement_normal_x_source_ref,
+          y: target.placement_normal_y_source_ref,
+          z: target.placement_normal_z_source_ref,
+        },
+        up_refs: {
+          x: target.placement_up_x_source_ref,
+          y: target.placement_up_y_source_ref,
+          z: target.placement_up_z_source_ref,
+        },
+        quat,
+      });
+      await applyRewriteResponse(r);
+    } else if (target.placement_kind === "anchor") {
+      const r = await api("rewrite_anchor_rotate", {
+        ...currentEditRequest(),
+        source_ref: target.placement_source_ref,
+        anchor_kind: target.placement_anchor_kind,
+        quat,
+      });
+      await applyRewriteResponse(r);
+    } else {
+      const r = await api("rewrite_placement_rotate", {
+        ...currentEditRequest(),
+        source_ref: target.placement_source_ref,
+        placement_kind: target.placement_kind,
+        quat,
+      });
+      await applyRewriteResponse(r);
+    }
+    sourcePill({ source_ref: basisComponentRef || target.placement_source_ref },
+      ` ← ${target.id} placement`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedScale(scale) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "part" || !scale) return;
+  const sx = scale.x ?? 1;
+  const sy = scale.y ?? 1;
+  const sz = scale.z ?? 1;
+  if (Math.abs(sx - 1) <= 1e-6
+      && Math.abs(sy - 1) <= 1e-6
+      && Math.abs(sz - 1) <= 1e-6) return;
+  try {
+    const target = selectedTarget;
+    const upstreamRef = target.scale_source_ref;
+    const r = !upstreamRef && target.scale_kind === "vec"
+      && (target.scale_x_source_ref || target.scale_y_source_ref
+        || target.scale_z_source_ref)
+      ? await api("rewrite_scalar_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.scale_x_source_ref,
+          y: target.scale_y_source_ref,
+          z: target.scale_z_source_ref,
+        },
+        values: scale,
+        op: "mul",
+      })
+      : upstreamRef
+      ? await api("rewrite_scale_value", {
+        ...currentEditRequest(),
+        source_ref: upstreamRef,
+        scale_kind: selectedTarget.scale_kind,
+        scale,
+      })
+      : await api("rewrite_scale", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        scale,
+      });
+    await applyRewriteResponse(r);
+    if (upstreamRef) {
+      sourcePill({ source_ref: upstreamRef }, ` ← ${target.id} scale`);
+    } else if (target.scale_kind === "vec"
+        && (target.scale_x_source_ref || target.scale_y_source_ref
+          || target.scale_z_source_ref)) {
+      sourcePill({ source_ref: target.scale_x_source_ref
+        || target.scale_y_source_ref
+        || target.scale_z_source_ref }, ` ← ${target.id} scale`);
+    } else {
+      setEditorSourceRef(target, `← ${target.id}`);
+    }
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedAnchorMove(delta) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "anchor" || !delta) return;
+  if (Math.abs(delta.x || 0) <= 1e-6
+      && Math.abs(delta.y || 0) <= 1e-6
+      && Math.abs(delta.z || 0) <= 1e-6) return;
+  try {
+    const target = selectedTarget;
+    const originComponentRef = target.origin_x_source_ref
+      || target.origin_y_source_ref
+      || target.origin_z_source_ref;
+    const axisStartRef = target.axis_start_x_source_ref
+      || target.axis_start_y_source_ref
+      || target.axis_start_z_source_ref;
+    const axisEndRef = target.axis_end_x_source_ref
+      || target.axis_end_y_source_ref
+      || target.axis_end_z_source_ref;
+    const r = axisStartRef && axisEndRef
+      ? await api("rewrite_axis_segment_components_move", {
+        ...currentEditRequest(),
+        start_refs: {
+          x: target.axis_start_x_source_ref,
+          y: target.axis_start_y_source_ref,
+          z: target.axis_start_z_source_ref,
+        },
+        end_refs: {
+          x: target.axis_end_x_source_ref,
+          y: target.axis_end_y_source_ref,
+          z: target.axis_end_z_source_ref,
+        },
+        delta,
+      })
+      : originComponentRef
+      ? await api("rewrite_scalar_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.origin_x_source_ref,
+          y: target.origin_y_source_ref,
+          z: target.origin_z_source_ref,
+        },
+        values: delta,
+        op: "add",
+      })
+      : await api("rewrite_anchor_move", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        anchor_kind: target.anchor_kind,
+        delta,
+      });
+    await applyRewriteResponse(r);
+    sourcePill({ source_ref: axisStartRef || originComponentRef || target.source_ref },
+      ` ← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+function anchorRotationEditable(target) {
+  return target?.kind === "anchor" && ["axis", "frame"].includes(target.anchor_kind);
+}
+
+async function rewriteSelectedAnchorRotate(quat) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "anchor" || !quat) return;
+  if (!anchorRotationEditable(selectedTarget)) return;
+  try {
+    const target = selectedTarget;
+    const basisComponentRef = target.axis_x_source_ref
+      || target.axis_y_source_ref
+      || target.axis_z_source_ref
+      || target.up_x_source_ref
+      || target.up_y_source_ref
+      || target.up_z_source_ref;
+    const axisStartRef = target.axis_start_x_source_ref
+      || target.axis_start_y_source_ref
+      || target.axis_start_z_source_ref;
+    const axisEndRef = target.axis_end_x_source_ref
+      || target.axis_end_y_source_ref
+      || target.axis_end_z_source_ref;
+    const r = axisStartRef && axisEndRef
+      ? await api("rewrite_axis_segment_components_rotate", {
+        ...currentEditRequest(),
+        start_refs: {
+          x: target.axis_start_x_source_ref,
+          y: target.axis_start_y_source_ref,
+          z: target.axis_start_z_source_ref,
+        },
+        end_refs: {
+          x: target.axis_end_x_source_ref,
+          y: target.axis_end_y_source_ref,
+          z: target.axis_end_z_source_ref,
+        },
+        quat,
+      })
+      : basisComponentRef && target.anchor_kind === "frame"
+      ? await api("rewrite_frame_components_rotate", {
+        ...currentEditRequest(),
+        normal_refs: {
+          x: target.axis_x_source_ref,
+          y: target.axis_y_source_ref,
+          z: target.axis_z_source_ref,
+        },
+        up_refs: {
+          x: target.up_x_source_ref,
+          y: target.up_y_source_ref,
+          z: target.up_z_source_ref,
+        },
+        quat,
+      })
+      : await api("rewrite_anchor_rotate", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        anchor_kind: target.anchor_kind,
+        quat,
+      });
+    await applyRewriteResponse(r);
+    sourcePill({ source_ref: axisStartRef || basisComponentRef || target.source_ref },
+      ` ← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedMountMove(delta) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "mount" || !delta) return;
+  if (Math.abs(delta.x || 0) <= 1e-6
+      && Math.abs(delta.y || 0) <= 1e-6
+      && Math.abs(delta.z || 0) <= 1e-6) return;
+  try {
+    const target = selectedTarget;
+    const originComponentRef = target.mount_origin_x_source_ref
+      || target.mount_origin_y_source_ref
+      || target.mount_origin_z_source_ref;
+    const r = originComponentRef
+      ? await api("rewrite_scalar_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.mount_origin_x_source_ref,
+          y: target.mount_origin_y_source_ref,
+          z: target.mount_origin_z_source_ref,
+        },
+        values: delta,
+        op: "add",
+      })
+      : await api("rewrite_mount_move", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        mount_kind: target.mount_kind,
+        delta,
+      });
+    await applyRewriteResponse(r);
+    sourcePill({ source_ref: originComponentRef || target.source_ref },
+      ` ← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+function mountRotationEditable(target) {
+  return target?.kind === "mount" && ["pivot", "frame"].includes(target.mount_kind);
+}
+
+async function rewriteSelectedMountRotate(quat) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "mount" || !quat) return;
+  if (!mountRotationEditable(selectedTarget)) return;
+  try {
+    const target = selectedTarget;
+    const frameBasisComponentRef = target.mount_normal_x_source_ref
+      || target.mount_normal_y_source_ref
+      || target.mount_normal_z_source_ref
+      || target.mount_up_x_source_ref
+      || target.mount_up_y_source_ref
+      || target.mount_up_z_source_ref;
+    const axisComponentRef = target.mount_axis_x_source_ref
+      || target.mount_axis_y_source_ref
+      || target.mount_axis_z_source_ref;
+    const r = frameBasisComponentRef && target.mount_kind === "frame"
+      ? await api("rewrite_frame_components_rotate", {
+        ...currentEditRequest(),
+        normal_refs: {
+          x: target.mount_normal_x_source_ref,
+          y: target.mount_normal_y_source_ref,
+          z: target.mount_normal_z_source_ref,
+        },
+        up_refs: {
+          x: target.mount_up_x_source_ref,
+          y: target.mount_up_y_source_ref,
+          z: target.mount_up_z_source_ref,
+        },
+        quat,
+      })
+      : axisComponentRef && target.mount_kind === "pivot"
+      ? await api("rewrite_rotated_vec_components", {
+        ...currentEditRequest(),
+        refs: {
+          x: target.mount_axis_x_source_ref,
+          y: target.mount_axis_y_source_ref,
+          z: target.mount_axis_z_source_ref,
+        },
+        quat,
+      })
+      : await api("rewrite_mount_rotate", {
+        ...currentEditRequest(),
+        source_ref: target.source_ref,
+        mount_kind: target.mount_kind,
+        quat,
+      });
+    await applyRewriteResponse(r);
+    sourcePill({ source_ref: frameBasisComponentRef || axisComponentRef || target.source_ref },
+      ` ← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+async function rewriteSelectedMountSample(delta) {
+  if (!selectedTarget?.source_ref || selectedTarget.kind !== "mount" || !delta) return;
+  try {
+    const target = selectedTarget;
+    const r = await api("rewrite_mount_sample", {
+      ...currentEditRequest(),
+      source_ref: target.source_ref,
+      mount_kind: target.mount_kind,
+      delta,
+    });
+    await applyRewriteResponse(r);
+    setEditorSourceRef(target, `← ${target.id}`);
+  } catch (e) {
+    pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
+  }
+}
+
+function projectMountSampleDelta(target, worldDelta) {
+  if (!target || !worldDelta) return null;
+  const bu = target.mount_basis_u ? new THREE.Vector3(...target.mount_basis_u)
+    : target.placement_basis_u ? new THREE.Vector3(...target.placement_basis_u) : null;
+  const bv = target.mount_basis_v ? new THREE.Vector3(...target.mount_basis_v)
+    : target.placement_basis_v ? new THREE.Vector3(...target.placement_basis_v) : null;
+  const d = new THREE.Vector3(worldDelta.x || 0, worldDelta.y || 0, worldDelta.z || 0);
+  const kind = target.mount_kind || target.placement_kind;
+  if (kind === "path-sample" && bu && bu.lengthSq() > 1e-9) {
+    return { t: d.dot(bu) / bu.lengthSq() };
+  }
+  if (kind === "surface-sample" && bu && bv) {
+    const a11 = bu.dot(bu);
+    const a12 = bu.dot(bv);
+    const a22 = bv.dot(bv);
+    const b1 = d.dot(bu);
+    const b2 = d.dot(bv);
+    const det = a11 * a22 - a12 * a12;
+    if (Math.abs(det) <= 1e-9) return null;
+    return {
+      u: (b1 * a22 - b2 * a12) / det,
+      v: (a11 * b2 - a12 * b1) / det,
+    };
+  }
+  return null;
+}
+
 // ------------------------------------------------------------ pills --------
 function pill(id, text, cls) {
   const el = $(id);
   el.textContent = text;
   el.className = `pill ${cls || ""}`;
+}
+
+function sourcePill(target, extra = "") {
+  if (!target?.source_ref) {
+    pill("pill-source", "source: —");
+    return;
+  }
+  const ref = target.source_ref;
+  const tag = ref.kind && ref.name ? `${ref.kind} ${ref.name}` : `${ref.line}:${ref.col}`;
+  pill("pill-source", `source: ${tag}${extra ? ` ${extra}` : ""}`, "ok");
+}
+
+function sourceButton(target, extra = "", title = "jump to source") {
+  const btn = document.createElement("button");
+  btn.className = "src-jump";
+  btn.textContent = "↦";
+  btn.title = title;
+  btn.disabled = !target?.source_ref;
+  btn.onclick = () => { setEditorSourceRef(target, extra, { focusEditor: true }); };
+  return btn;
 }
 
 // ------------------------------------------------------------ files --------
@@ -99,19 +730,20 @@ async function loadFileList() {
 }
 
 async function openFile(path) {
-  const { source } = await api(`file?path=${encodeURIComponent(path)}`);
-  curPath = path;
-  paramVals = {}; dofOverrides = {}; channels.clear();
-  tracks = null; geoHash = null; dirty = false;
-  suppress = true;
-  editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
-  suppress = false;
-  recompile();
+  stashCurrentBuffer();
+  scenePath = path;
+  const sel = $("file-select");
+  if (sel) sel.value = path;
+  const source = await readFileSource(path);
+  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true });
 }
 
 async function saveFile() {
   if (!curPath) return;
-  await api("file", { path: curPath, source: editor.state.doc.toString() });
+  const source = currentSource();
+  await api("file", { path: curPath, source });
+  bufferSources.set(curPath, source);
+  dirtyPaths.delete(curPath);
   dirty = false;
   pill("pill-check", "saved", "ok");
   setTimeout(recompile, 50);
@@ -122,10 +754,12 @@ const SEV = { error: "error", lint: "warning", warn: "warning",
               improve: "info", notice: "info", style: "info" };
 
 async function recompile() {
-  const source = editor.state.doc.toString();
+  const editorSource = currentSource();
+  const sceneSource = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
   let check;
   try {
-    check = await api("check", { path: curPath, source });
+    check = await api("check", { path: curPath, source: editorSource, overlays });
   } catch (e) {
     pill("pill-check", "service?", "err");
     return;
@@ -146,28 +780,242 @@ async function recompile() {
   if (!check.parsed || errs) return;      // keep the last good model
 
   try {
-    const ir = await api("ir", { path: curPath, source, params: paramVals });
+    const ir = await api("ir", {
+      path: scenePath || curPath,
+      source: sceneSource,
+      params: paramVals,
+      overlays,
+    });
     asset = ir.asset;
     owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
                                           .map((p) => [flat(p.id), p.owner]));
+    rebuildAnchorOverlays();
+    rebuildMountOverlays();
     buildControls();
-    refreshTracks(source);
+    refreshTracks(sceneSource, overlays);
+    refreshOutline(sceneSource);
     if (ir.geo_hash !== geoHash) {
       geoHash = ir.geo_hash;
-      rebuildMeshes(source);
+      rebuildMeshes(sceneSource, overlays);
     }
   } catch (e) {
     pill("pill-build", `compile: ${e.message}`.slice(0, 60), "err");
   }
 }
 
-async function refreshTracks(source) {
+async function refreshTracks(source, overlays) {
   try {
-    tracks = await api("tracks", { path: curPath, source });
+    tracks = await api("tracks", { path: scenePath || curPath, source, overlays });
   } catch { /* coupled channels stay at rest until tracks arrive */ }
 }
 
 const flat = (id) => id.replaceAll("::", "__");
+const anchorById = (id) => asset?.anchors?.find((a) => a.id === id) || null;
+const jointById = (id) => asset?.joints?.find((j) => j.id === id) || null;
+const partById = (id) => asset?.parts?.find((p) => p.id === id) || null;
+const sourceSpanKey = (ref) => {
+  const start = ((ref?.line || 0) * 100000) + (ref?.col || 0);
+  const end = ((ref?.end_line || 0) * 100000) + (ref?.end_col || 0);
+  return { start, end, span: Math.max(0, end - start) };
+};
+const sourceRefContains = (ref, line, col) => {
+  if (!ref || !ref.path || ref.path !== curPath) return false;
+  if (line < (ref.line || 0) || line > (ref.end_line || 0)) return false;
+  if (line === (ref.line || 0) && col < (ref.col || 0)) return false;
+  if (line === (ref.end_line || 0) && col > (ref.end_col || 0)) return false;
+  return true;
+};
+const refsForTarget = (...refs) => refs.filter((ref) => !!ref);
+const makePartTarget = (part) => part ? {
+  kind: "part",
+  id: part.id,
+  source_ref: part.source_ref,
+  placement_target: part.placement_target,
+  placement_kind: part.placement_kind,
+  placement_anchor_kind: part.placement_anchor_kind,
+  placement_value: part.placement_value,
+  placement_basis_u: part.placement_basis_u,
+  placement_basis_v: part.placement_basis_v,
+  placement_source_ref: part.placement_source_ref,
+  placement_origin_x_source_ref: part.placement_origin_x_source_ref,
+  placement_origin_y_source_ref: part.placement_origin_y_source_ref,
+  placement_origin_z_source_ref: part.placement_origin_z_source_ref,
+  placement_normal_x_source_ref: part.placement_normal_x_source_ref,
+  placement_normal_y_source_ref: part.placement_normal_y_source_ref,
+  placement_normal_z_source_ref: part.placement_normal_z_source_ref,
+  placement_up_x_source_ref: part.placement_up_x_source_ref,
+  placement_up_y_source_ref: part.placement_up_y_source_ref,
+  placement_up_z_source_ref: part.placement_up_z_source_ref,
+  placement_x_source_ref: part.placement_x_source_ref,
+  placement_y_source_ref: part.placement_y_source_ref,
+  placement_z_source_ref: part.placement_z_source_ref,
+  rotate_x_source_ref: part.rotate_x_source_ref,
+  rotate_y_source_ref: part.rotate_y_source_ref,
+  rotate_z_source_ref: part.rotate_z_source_ref,
+  scale_kind: part.scale_kind,
+  scale_source_ref: part.scale_source_ref,
+  scale_x_source_ref: part.scale_x_source_ref,
+  scale_y_source_ref: part.scale_y_source_ref,
+  scale_z_source_ref: part.scale_z_source_ref,
+} : null;
+const makeAnchorTarget = (anchor, sourceRef = anchor?.source_ref) => anchor ? {
+  kind: "anchor",
+  id: anchor.id,
+  anchor_kind: anchor.kind,
+  source_ref: sourceRef,
+  origin_x_source_ref: anchor.origin_x_source_ref,
+  origin_y_source_ref: anchor.origin_y_source_ref,
+  origin_z_source_ref: anchor.origin_z_source_ref,
+  axis_x_source_ref: anchor.axis_x_source_ref,
+  axis_y_source_ref: anchor.axis_y_source_ref,
+  axis_z_source_ref: anchor.axis_z_source_ref,
+  up_x_source_ref: anchor.up_x_source_ref,
+  up_y_source_ref: anchor.up_y_source_ref,
+  up_z_source_ref: anchor.up_z_source_ref,
+  axis_start_x_source_ref: anchor.axis_start_x_source_ref,
+  axis_start_y_source_ref: anchor.axis_start_y_source_ref,
+  axis_start_z_source_ref: anchor.axis_start_z_source_ref,
+  axis_end_x_source_ref: anchor.axis_end_x_source_ref,
+  axis_end_y_source_ref: anchor.axis_end_y_source_ref,
+  axis_end_z_source_ref: anchor.axis_end_z_source_ref,
+} : null;
+const jointMountTarget = (joint) => {
+  if (!joint?.mount_source_ref) return null;
+  if (joint.mount_kind === "anchor" && joint.mount) {
+    const anchor = anchorById(joint.mount);
+    if (!anchor?.source_ref) return null;
+    return makeAnchorTarget(anchor, joint.mount_source_ref);
+  }
+  if (["derived-axis", "derived-center"].includes(joint.mount_kind) && joint.mount) {
+    const part = asset?.parts?.find((p) => p.id === joint.mount);
+    if (!part?.source_ref) return null;
+    return {
+      kind: "part",
+      id: part.id,
+      source_ref: part.source_ref,
+    };
+  }
+  if (["pivot", "frame"].includes(joint.mount_kind)) {
+    return {
+      kind: "mount",
+      id: `${joint.id}:mount`,
+      joint_id: joint.id,
+      mount_kind: joint.mount_kind,
+      mount_value: joint.mount_value,
+      mount_basis_u: joint.mount_basis_u,
+      mount_basis_v: joint.mount_basis_v,
+      mount_origin_x_source_ref: joint.mount_origin_x_source_ref,
+      mount_origin_y_source_ref: joint.mount_origin_y_source_ref,
+      mount_origin_z_source_ref: joint.mount_origin_z_source_ref,
+      mount_normal_x_source_ref: joint.mount_normal_x_source_ref,
+      mount_normal_y_source_ref: joint.mount_normal_y_source_ref,
+      mount_normal_z_source_ref: joint.mount_normal_z_source_ref,
+      mount_up_x_source_ref: joint.mount_up_x_source_ref,
+      mount_up_y_source_ref: joint.mount_up_y_source_ref,
+      mount_up_z_source_ref: joint.mount_up_z_source_ref,
+      mount_axis_x_source_ref: joint.mount_axis_x_source_ref,
+      mount_axis_y_source_ref: joint.mount_axis_y_source_ref,
+      mount_axis_z_source_ref: joint.mount_axis_z_source_ref,
+      editable_3d: true,
+      editable_rotate: true,
+      source_ref: joint.mount_source_ref,
+    };
+  }
+  if (["path-sample", "surface-sample"].includes(joint.mount_kind)) {
+    return {
+      kind: "mount",
+      id: `${joint.id}:mount`,
+      joint_id: joint.id,
+      mount_kind: joint.mount_kind,
+      mount_value: joint.mount_value,
+      mount_basis_u: joint.mount_basis_u,
+      mount_basis_v: joint.mount_basis_v,
+      editable_3d: !!joint.mount_basis_u,
+      editable_rotate: false,
+      source_ref: joint.mount_source_ref,
+    };
+  }
+  return null;
+};
+
+function sourceTargetAtCursor() {
+  if (!asset) return null;
+  const head = editor.state.selection.main.head;
+  const line = editor.state.doc.lineAt(head);
+  const col = head - line.from + 1;
+  const candidates = [];
+  const pushTarget = (target, ref, priority) => {
+    if (!target?.source_ref || !sourceRefContains(ref, line.number, col)) return;
+    candidates.push({ target, priority, ...sourceSpanKey(ref) });
+  };
+  for (const part of asset.parts || []) {
+    const target = makePartTarget(part);
+    for (const ref of refsForTarget(
+      part.scale_source_ref,
+      part.scale_x_source_ref, part.scale_y_source_ref, part.scale_z_source_ref,
+      part.rotate_x_source_ref, part.rotate_y_source_ref, part.rotate_z_source_ref,
+      part.placement_source_ref,
+      part.placement_x_source_ref, part.placement_y_source_ref, part.placement_z_source_ref,
+      part.placement_origin_x_source_ref, part.placement_origin_y_source_ref, part.placement_origin_z_source_ref,
+      part.placement_normal_x_source_ref, part.placement_normal_y_source_ref, part.placement_normal_z_source_ref,
+      part.placement_up_x_source_ref, part.placement_up_y_source_ref, part.placement_up_z_source_ref,
+    )) {
+      pushTarget(target, ref, 1);
+    }
+    if (part.source_ref && sourceRefContains(part.source_ref, line.number, col)) {
+      candidates.push({ target, priority: 3, ...sourceSpanKey(part.source_ref) });
+    }
+  }
+  for (const anchor of asset.anchors || []) {
+    const target = makeAnchorTarget(anchor);
+    for (const ref of refsForTarget(
+      anchor.origin_x_source_ref, anchor.origin_y_source_ref, anchor.origin_z_source_ref,
+      anchor.axis_x_source_ref, anchor.axis_y_source_ref, anchor.axis_z_source_ref,
+      anchor.up_x_source_ref, anchor.up_y_source_ref, anchor.up_z_source_ref,
+      anchor.axis_start_x_source_ref, anchor.axis_start_y_source_ref, anchor.axis_start_z_source_ref,
+      anchor.axis_end_x_source_ref, anchor.axis_end_y_source_ref, anchor.axis_end_z_source_ref,
+    )) {
+      pushTarget(target, ref, 1);
+    }
+    if (anchor.source_ref && sourceRefContains(anchor.source_ref, line.number, col)) {
+      candidates.push({ target, priority: 2, ...sourceSpanKey(anchor.source_ref) });
+    }
+  }
+  for (const joint of asset.joints || []) {
+    const mountTarget = jointMountTarget(joint);
+    for (const ref of refsForTarget(
+      joint.mount_source_ref,
+      joint.mount_origin_x_source_ref, joint.mount_origin_y_source_ref, joint.mount_origin_z_source_ref,
+      joint.mount_normal_x_source_ref, joint.mount_normal_y_source_ref, joint.mount_normal_z_source_ref,
+      joint.mount_up_x_source_ref, joint.mount_up_y_source_ref, joint.mount_up_z_source_ref,
+      joint.mount_axis_x_source_ref, joint.mount_axis_y_source_ref, joint.mount_axis_z_source_ref,
+    )) {
+      if (mountTarget) pushTarget(mountTarget, ref, 0);
+    }
+    if (joint.source_ref && sourceRefContains(joint.source_ref, line.number, col)) {
+      if (mountTarget) {
+        candidates.push({ target: mountTarget, priority: 4, ...sourceSpanKey(joint.source_ref) });
+      } else if (joint.part) {
+        const part = partById(joint.part);
+        if (part) candidates.push({ target: makePartTarget(part), priority: 4, ...sourceSpanKey(joint.source_ref) });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.span - b.span || b.start - a.start);
+  return candidates[0]?.target || null;
+}
+
+function syncSelectionFromEditor() {
+  if (!asset) return;
+  const target = sourceTargetAtCursor();
+  if (!target?.source_ref) return;
+  const same = selectedTarget?.kind === target.kind
+    && selectedTarget?.id === target.id
+    && selectedTarget?.joint_id === target.joint_id;
+  if (same) return;
+  // editor-originated: select the target but leave the user's cursor alone
+  setEditorSourceRef(target, `← ${target.id}`, { moveCursor: false });
+}
 
 // ------------------------------------------------------------ three --------
 const canvas = $("gl");
@@ -196,6 +1044,190 @@ scene.add(grid);
 let modelRoot = new THREE.Group();
 scene.add(modelRoot);
 const partMeshes = new Map();                 // flat part name -> [Mesh]
+let anchorRoot = new THREE.Group();
+scene.add(anchorRoot);
+const anchorHandles = new Map();
+let mountRoot = new THREE.Group();
+scene.add(mountRoot);
+const mountHandles = new Map();
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const gizmoAnchor = new THREE.Object3D();
+gizmoAnchor.visible = false;
+scene.add(gizmoAnchor);
+const transform = new TransformControls(camera, canvas);
+transform.setMode("translate");   // real mode set per-selection; "select" is ours, not three's
+transform.setSpace("world");
+transform.size = 0.8;
+transform.enabled = false;
+transform.attach(gizmoAnchor);
+// three r169+: TransformControls is no longer an Object3D — add its helper.
+// `transform.visible` is a dead property now; drive gizmoHelper.visible instead
+// (tick() recomputes it from transform.enabled + gizmoAnchor.visible).
+const gizmoHelper = transform.getHelper();
+gizmoHelper.visible = false;
+scene.add(gizmoHelper);
+
+// selected-part outline: wireframe bbox tracking the posed meshes each frame
+const selBox = new THREE.Box3();
+const selBoxHelper = new THREE.Box3Helper(selBox, 0xffc857);
+selBoxHelper.visible = false;
+selBoxHelper.material.depthTest = false;
+selBoxHelper.renderOrder = 999;
+scene.add(selBoxHelper);
+
+// ---- hover annotations (Learnable Programming: what does this number DO?) -
+// hovering a numeric literal in the editor probes its role server-side and
+// draws a dimension line / offset arrow on the affected part in the scene
+const hoverBox = new THREE.Box3();
+const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0x27c7ff);
+hoverBoxHelper.visible = false;
+hoverBoxHelper.material.depthTest = false;
+hoverBoxHelper.renderOrder = 998;
+scene.add(hoverBoxHelper);
+
+const AXIS_COLORS = [0xff5d6c, 0x3ddc84, 0x4aa3ff];
+const dimLine = new THREE.LineSegments(
+  new THREE.BufferGeometry().setAttribute("position",
+    new THREE.BufferAttribute(new Float32Array(6 * 3), 3)),
+  new THREE.LineBasicMaterial({ color: 0x27c7ff, depthTest: false }),
+);
+dimLine.renderOrder = 1000;
+dimLine.visible = false;
+dimLine.frustumCulled = false;
+scene.add(dimLine);
+
+const labelCanvas = document.createElement("canvas");
+labelCanvas.width = 256; labelCanvas.height = 64;
+const labelCtx = labelCanvas.getContext("2d");
+const labelTex = new THREE.CanvasTexture(labelCanvas);
+const labelSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: labelTex, depthTest: false, transparent: true,
+}));
+labelSprite.renderOrder = 1001;
+labelSprite.scale.set(0.36, 0.09, 1);
+labelSprite.visible = false;
+scene.add(labelSprite);
+
+let hoverProbe = null;      // /api/probe result currently annotated
+let hoverFlats = [];        // flat part names the probe anchors to
+
+function setLabel(text, colorHex) {
+  labelCtx.clearRect(0, 0, 256, 64);
+  labelCtx.font = "600 30px 'JetBrains Mono', ui-monospace, monospace";
+  labelCtx.textAlign = "center";
+  labelCtx.textBaseline = "middle";
+  labelCtx.fillStyle = "#" + colorHex.toString(16).padStart(6, "0");
+  labelCtx.fillText(text, 128, 32);
+  labelTex.needsUpdate = true;
+}
+
+function clearHoverAnnotation() {
+  hoverProbe = null;
+  hoverFlats = [];
+  hoverBoxHelper.visible = false;
+  dimLine.visible = false;
+  labelSprite.visible = false;
+}
+
+function setHoverAnnotation(probe) {
+  hoverProbe = probe;
+  const name = probe?.stmt_name;
+  hoverFlats = name
+    ? [...partMeshes.keys()].filter((n) => n === name || n.endsWith("__" + name))
+    : [];
+  if (probe) setLabel(fmt(probe.value), annotColor(probe));
+}
+
+const fmt = (v) => {
+  const s = (+v.toFixed(4)).toString();
+  return s === "-0" ? "0" : s;
+};
+const annotColor = (probe) =>
+  probe.component != null && probe.vec_len === 3
+    ? AXIS_COLORS[probe.component] : 0x27c7ff;
+
+// per-frame: anchor the annotation to the (possibly animating) part meshes
+const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0),
+              new THREE.Vector3(0, 0, 1)];
+function updateHoverAnnotation() {
+  if (!hoverProbe) return;
+  const p = hoverProbe;
+  let c = null;
+  if (hoverFlats.length) {
+    hoverBox.makeEmpty();
+    const tmp = new THREE.Box3();
+    for (const flatName of hoverFlats) {
+      for (const mesh of partMeshes.get(flatName) || []) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        tmp.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix);
+        hoverBox.union(tmp);
+      }
+    }
+    if (!hoverBox.isEmpty()) {
+      hoverBoxHelper.visible = true;
+      c = hoverBox.getCenter(new THREE.Vector3());
+    }
+  } else {
+    hoverBoxHelper.visible = false;
+  }
+  if (!c && p.stmt_kind === "anchor") {
+    const a = anchorById(p.stmt_name) || asset?.anchors?.find(
+      (x) => x.id.endsWith("__" + p.stmt_name));
+    if (a) c = new THREE.Vector3(...a.origin);
+  }
+  if (!c && p.stmt_kind === "joint") {
+    const j = jointById(p.stmt_name) || asset?.joints?.find(
+      (x) => x.id.endsWith("__" + p.stmt_name));
+    if (j) c = new THREE.Vector3(...j.pivot);
+  }
+  if (!c) { dimLine.visible = false; labelSprite.visible = false; return; }
+
+  // dimension endpoints by role
+  const v = p.value;
+  const comp = p.component;
+  let p0 = null, p1 = null;
+  if (comp != null && p.vec_len === 3) {
+    const a = AXES[comp];
+    if (p.head === "move") {
+      p0 = c.clone().addScaledVector(a, -v);
+      p1 = c.clone();
+    } else if (["cube", "box", "scale"].includes(p.head)) {
+      p0 = c.clone().addScaledVector(a, -Math.abs(v) / 2);
+      p1 = c.clone().addScaledVector(a, Math.abs(v) / 2);
+    }
+  } else if (p.named === "radius") {
+    p0 = c.clone();
+    p1 = c.clone().addScaledVector(AXES[0], Math.abs(v));
+  } else if (p.named === "height") {
+    p0 = c.clone().addScaledVector(AXES[2], -Math.abs(v) / 2);
+    p1 = c.clone().addScaledVector(AXES[2], Math.abs(v) / 2);
+  }
+  const color = annotColor(p);
+  dimLine.material.color.setHex(color);
+  labelSprite.material.color.setHex(0xffffff);
+  if (p0 && p1 && p0.distanceToSquared(p1) > 1e-10) {
+    // main line + perpendicular end ticks
+    const dir = p1.clone().sub(p0).normalize();
+    const up = Math.abs(dir.z) < 0.9 ? new THREE.Vector3(0, 0, 1)
+      : new THREE.Vector3(0, 1, 0);
+    const tick = up.clone().cross(dir).normalize().multiplyScalar(0.02);
+    const pos = dimLine.geometry.attributes.position;
+    const pts = [
+      p0.clone().add(tick), p0.clone().sub(tick),
+      p0, p1,
+      p1.clone().add(tick), p1.clone().sub(tick),
+    ];
+    for (let i = 0; i < 6; i++) pos.setXYZ(i, pts[i].x, pts[i].y, pts[i].z);
+    pos.needsUpdate = true;
+    dimLine.visible = true;
+    labelSprite.position.copy(p0).lerp(p1, 0.5).add(new THREE.Vector3(0, 0, 0.06));
+    labelSprite.visible = true;
+  } else {
+    dimLine.visible = false;
+    labelSprite.position.copy(c).add(new THREE.Vector3(0, 0, 0.1));
+    labelSprite.visible = true;
+  }
+}
 
 function sizeViewport() {
   const pane = $("view-pane");
@@ -209,14 +1241,284 @@ new ResizeObserver(sizeViewport).observe($("view-pane"));
 
 const loader = new GLTFLoader();
 let fitted = false;
+const raycaster = new THREE.Raycaster();
+// default Line pick threshold is 1 WORLD UNIT — half the scene for these
+// assets; keep handle lines pickable only when actually under the pointer
+raycaster.params.Line.threshold = 0.02;
+raycaster.params.Points.threshold = 0.02;
+const pointer = new THREE.Vector2();
+let clickStart = null;
+let dragStart = null;
+let dragStartQuat = null;
+let dragStartScale = null;
 
-async function rebuildMeshes(source) {
+// ------------------------------------------------------- tools / toolbar ---
+// One mode drives everything: select (pick only) / move / rotate / scale.
+// Rotate/scale fall back to move when the selection can't do them; the
+// toolbar disables the buttons so the fallback is visible, not surprising.
+function targetGizmoCaps(t) {
+  if (!t) return { move: false, rotate: false, scale: false };
+  if (t.kind === "part") return { move: true, rotate: true, scale: true };
+  if (t.kind === "anchor") {
+    return { move: !!anchorById(t.id)?.source_ref,
+             rotate: anchorRotationEditable(t), scale: false };
+  }
+  if (t.kind === "mount") {
+    return { move: !!t.editable_3d, rotate: mountRotationEditable(t), scale: false };
+  }
+  return { move: false, rotate: false, scale: false };
+}
+
+function applyGizmo() {
+  const caps = targetGizmoCaps(selectedTarget);
+  const effective = gizmoMode === "rotate" && caps.rotate ? "rotate"
+    : gizmoMode === "scale" && caps.scale ? "scale"
+    : gizmoMode !== "select" && caps.move ? "translate"
+    : null;
+  transform.enabled = !!effective;
+  if (effective) transform.setMode(effective);
+  else gizmoAnchor.visible = false;
+  updateToolbar();
+}
+
+function setGizmoMode(mode) {
+  gizmoMode = ["select", "translate", "rotate", "scale"].includes(mode) ? mode : "select";
+  applyGizmo();
+}
+
+const TOOLS = [
+  ["select", "\u2316", "select \u2014 pick, no gizmo (Q)"],
+  ["translate", "\u2725", "move (W)"],
+  ["rotate", "\u27f2", "rotate (E)"],
+  ["scale", "\u2922", "scale (R)"],
+];
+const toolBtns = new Map();
+let handlesBtn = null;
+let handlesVisible = true;
+
+function buildToolbar() {
+  const bar = $("vtoolbar");
+  for (const [mode, icon, tip] of TOOLS) {
+    const btn = document.createElement("button");
+    btn.textContent = icon;
+    btn.title = tip;
+    btn.onclick = () => setGizmoMode(mode);
+    bar.appendChild(btn);
+    toolBtns.set(mode, btn);
+  }
+  const sep = document.createElement("div");
+  sep.className = "sep";
+  bar.appendChild(sep);
+  handlesBtn = document.createElement("button");
+  handlesBtn.textContent = "\u25c9";
+  handlesBtn.title = "anchor / mount handles (H)";
+  handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
+  bar.appendChild(handlesBtn);
+  updateToolbar();
+}
+
+function updateToolbar() {
+  const caps = targetGizmoCaps(selectedTarget);
+  for (const [mode, btn] of toolBtns) {
+    btn.classList.toggle("on", gizmoMode === mode);
+    btn.disabled = !!selectedTarget
+      && ((mode === "rotate" && !caps.rotate) || (mode === "scale" && !caps.scale));
+  }
+  handlesBtn?.classList.toggle("on", handlesVisible);
+}
+
+function setHandlesVisible(v) {
+  handlesVisible = !!v;
+  anchorRoot.visible = handlesVisible;
+  mountRoot.visible = handlesVisible;
+  updateToolbar();
+}
+
+function refToRange(ref) {
+  // 1-based line/col span → doc offsets, clamped to the current doc
+  if (!ref?.line) return null;
+  const doc = editor.state.doc;
+  const l0 = Math.max(1, Math.min(doc.lines, ref.line));
+  const from = Math.min(doc.line(l0).from + Math.max(0, (ref.col || 1) - 1),
+    doc.line(l0).to);
+  const l1 = Math.max(l0, Math.min(doc.lines, ref.end_line || l0));
+  const to = Math.min(doc.line(l1).from + Math.max(0, (ref.end_col || 1) - 1),
+    doc.line(l1).to);
+  return to > from ? { from, to } : { from, to: from };
+}
+
+function applyTargetHighlight(ref) {
+  const range = ref && ref.path === curPath ? refToRange(ref) : null;
+  editor.dispatch({
+    effects: setTargetHighlight.of(range && range.to > range.from
+      ? Decoration.set([targetMark.range(range.from, range.to)])
+      : Decoration.none),
+  });
+}
+
+async function setEditorSourceRef(target, extra = "",
+                                  { moveCursor = true, focusEditor = false } = {}) {
+  selectedTarget = target || null;
+  previewDelta = null;
+  previewQuat = null;
+  previewScale = null;
+  sourcePill(selectedTarget, extra);
+  buildControls();
+  applyGizmo();
+  highlightOutlineSelection();
+  if (!target?.source_ref) {
+    applyTargetHighlight(null);
+    return;
+  }
+  const ref = target.source_ref;
+  if (ref.path && ref.path !== curPath) {
+    stashCurrentBuffer();
+    const source = await readFileSource(ref.path);
+    await loadEditorBuffer(ref.path, source, { markDirty: dirtyPaths.has(ref.path) });
+    sourcePill({ source_ref: ref }, extra);
+  }
+  applyTargetHighlight(ref);
+  if (!moveCursor) return;
+  const range = refToRange(ref);
+  if (!range) return;
+  suppressSourcePick = true;
+  editor.dispatch({
+    selection: EditorSelection.single(range.from),
+    scrollIntoView: true,
+  });
+  suppressSourcePick = false;
+  // viewer picks scroll + highlight but leave focus in the viewport so tool
+  // keys (Q/W/E/R, Esc) keep working; explicit source jumps focus the editor
+  if (focusEditor) editor.focus();
+}
+
+function pickTarget(clientX, clientY) {
+  // nearest hit wins ACROSS anchors / mounts / parts — categorical priority
+  // here made clicks land on handles hidden behind the model (wrong source
+  // jump). Handles only get a small distance bias so a handle sitting ON a
+  // surface is still clickable.
+  const HANDLE_BIAS = 0.02;
+  if (!asset) return null;
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const candidates = [];
+  for (const hit of handlesVisible ? raycaster.intersectObjects(anchorRoot.children, true) : []) {
+    const anchorId = hit.object.userData.anchorId || hit.object.parent?.userData?.anchorId;
+    const target = anchorId ? makeAnchorTarget(anchorById(anchorId)) : null;
+    if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
+  }
+  for (const hit of handlesVisible ? raycaster.intersectObjects(mountRoot.children, true) : []) {
+    const jointId = hit.object.userData.jointId || hit.object.parent?.userData?.jointId;
+    const target = jointId ? jointMountTarget(jointById(jointId)) : null;
+    if (target?.source_ref) candidates.push({ target, dist: hit.distance - HANDLE_BIAS });
+  }
+  for (const hit of raycaster.intersectObjects(modelRoot.children, false)) {
+    const partId = hit.object.userData.partId;
+    const name = hit.object.userData.partName;
+    const part = partId ? partById(partId)
+      : name ? asset.parts.find((p) => flat(p.id) === name) : null;
+    const target = makePartTarget(part);
+    if (target?.source_ref) candidates.push({ target, dist: hit.distance });
+  }
+  candidates.sort((a, b) => a.dist - b.dist);
+  return candidates[0]?.target || null;
+}
+
+function clearAnchorOverlays() {
+  scene.remove(anchorRoot);
+  anchorRoot.traverse((o) => {
+    o.geometry?.dispose?.();
+    o.material?.dispose?.();
+  });
+  anchorRoot = new THREE.Group();
+  anchorRoot.visible = handlesVisible;
+  anchorHandles.clear();
+  scene.add(anchorRoot);
+}
+
+function rebuildAnchorOverlays() {
+  clearAnchorOverlays();
+  if (!asset?.anchors?.length) return;
+  for (const anchor of asset.anchors) {
+    const group = new THREE.Group();
+    group.userData.anchorId = anchor.id;
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.016, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0x66aaff }),
+    );
+    sphere.userData.anchorId = anchor.id;
+    group.add(sphere);
+    let line = null;
+    if (anchor.axis) {
+      line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, -0.08),
+          new THREE.Vector3(0, 0, 0.08),
+        ]),
+        new THREE.LineBasicMaterial({ color: 0x66aaff }),
+      );
+      line.userData.anchorId = anchor.id;
+      group.add(line);
+    }
+    anchorRoot.add(group);
+    anchorHandles.set(anchor.id, { group, sphere, line });
+  }
+}
+
+function clearMountOverlays() {
+  scene.remove(mountRoot);
+  mountRoot.traverse((o) => {
+    o.geometry?.dispose?.();
+    o.material?.dispose?.();
+  });
+  mountRoot = new THREE.Group();
+  mountRoot.visible = handlesVisible;
+  mountHandles.clear();
+  scene.add(mountRoot);
+}
+
+function rebuildMountOverlays() {
+  clearMountOverlays();
+  if (!asset?.joints?.length) return;
+  for (const joint of asset.joints) {
+    if (!["pivot", "frame", "path-sample", "surface-sample"].includes(joint.mount_kind)
+        || !joint.mount_source_ref) continue;
+    const group = new THREE.Group();
+    group.userData.jointId = joint.id;
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0x57d18c }),
+    );
+    sphere.userData.jointId = joint.id;
+    group.add(sphere);
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, -0.06),
+        new THREE.Vector3(0, 0, 0.06),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x57d18c }),
+    );
+    line.userData.jointId = joint.id;
+    group.add(line);
+    mountRoot.add(group);
+    mountHandles.set(joint.id, { group, sphere, line });
+  }
+}
+
+async function rebuildMeshes(source, overlays) {
   building = true;
-  const want = curPath;
+  const want = scenePath || curPath;
   pill("pill-build", "building…", "busy");
   try {
-    const r = await api("glb", { path: curPath, source, params: paramVals }, true);
-    if (want !== curPath) return;      // user switched files mid-build — stale
+    const r = await api("glb", {
+      path: scenePath || curPath,
+      source,
+      params: paramVals,
+      overlays,
+    }, true);
+    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     if ((r.headers.get("Content-Type") || "").includes("json")) {
       pill("pill-build", "up to date", "ok");     // unchanged short-circuit
       return;
@@ -228,6 +1530,7 @@ async function rebuildMeshes(source) {
     const old = modelRoot;
     modelRoot = new THREE.Group();
     partMeshes.clear();
+    const knownIds = new Set(asset ? asset.parts.map((p) => p.id) : []);
     const known = new Set(asset ? asset.parts.map((p) => flat(p.id)) : []);
     // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
     // the pose engine (and aitna) are Z-up — rotate each geometry back once,
@@ -238,11 +1541,24 @@ async function rebuildMeshes(source) {
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
       let n = o;
+      let partId = null;
       let name = null;
-      while (n && !name) {
+      while (n && !(partId || name)) {
+        const cid = typeof n.userData?.aitna_part_id === "string" ? n.userData.aitna_part_id : null;
+        const cflat = typeof n.userData?.aitna_part_flat === "string" ? n.userData.aitna_part_flat : null;
+        if (cid && knownIds.has(cid)) {
+          partId = cid;
+          name = flat(cid);
+          break;
+        }
+        if (cflat && known.has(cflat)) name = cflat;
         const cand = n.name.replace(/\.\d+$/, "");
         if (known.has(cand)) name = cand;
         n = n.parent;
+      }
+      if (!partId && name) {
+        const part = asset?.parts?.find((p) => flat(p.id) === name);
+        partId = part?.id || null;
       }
       if (!converted.has(o.geometry)) {
         o.geometry.applyMatrix4(yupToZup);
@@ -250,6 +1566,8 @@ async function rebuildMeshes(source) {
       }
       const m = new THREE.Mesh(o.geometry, o.material);
       m.matrixAutoUpdate = false;
+      m.userData.partId = partId;
+      m.userData.partName = name;
       modelRoot.add(m);
       if (name) {
         if (!partMeshes.has(name)) partMeshes.set(name, []);
@@ -310,6 +1628,61 @@ function slider(labelText, lo, hi, value, oninput, fmt = (v) => v.toFixed(2)) {
   return { row, input, val };
 }
 
+const fmtVec = (v) => Array.isArray(v)
+  ? `(${v.map((n) => +Number(n).toFixed(3)).join(", ")})` : null;
+const fmtVal = (v) => Array.isArray(v) ? fmtVec(v)
+  : typeof v === "number" ? String(+v.toFixed(3)) : v ?? null;
+
+function propsTable(rows) {
+  const props = document.createElement("div");
+  props.className = "props";
+  for (const [k, v] of rows) {
+    if (v == null) continue;
+    const row = document.createElement("div");
+    row.className = "prop-row";
+    const key = document.createElement("span");
+    key.className = "prop-key";
+    key.textContent = k;
+    const val = document.createElement("span");
+    val.className = "prop-val";
+    val.textContent = String(v);
+    val.title = String(v);
+    row.append(key, val);
+    props.appendChild(row);
+  }
+  return props;
+}
+
+// precision steppers for authored sample coordinates (t / u,v) — the one edit
+// the gizmo can't always express (no drag basis on a degenerate sample)
+function sampleNudgeRows(kind, fn) {
+  const rows = [];
+  const mk = (label, steps) => {
+    const row = document.createElement("div");
+    row.className = "ctl-row";
+    const lab = document.createElement("label");
+    lab.textContent = label;
+    row.appendChild(lab);
+    for (const [text, payload] of steps) {
+      const btn = document.createElement("button");
+      btn.className = "play";
+      btn.textContent = text;
+      btn.onclick = () => fn(payload);
+      row.appendChild(btn);
+    }
+    rows.push(row);
+  };
+  if (kind === "path-sample") {
+    mk("sample t", [["\u2212", { t: -0.05 }], ["+", { t: 0.05 }]]);
+  } else if (kind === "surface-sample") {
+    mk("sample u", [["\u2212", { u: -0.05, v: 0 }], ["+", { u: 0.05, v: 0 }]]);
+    mk("sample v", [["\u2212", { u: 0, v: -0.05 }], ["+", { u: 0, v: 0.05 }]]);
+  }
+  return rows;
+}
+
+const EDIT_HINT = "drag the gizmo \u2014 edits write back to the source (Q/W/E/R tools)";
+
 function buildControls() {
   const box = $("controls");
   box.innerHTML = "";
@@ -361,6 +1734,73 @@ function buildControls() {
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
     .filter(([n]) => !chanNames.has(n) && !driverNames.has(n));
+  if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
+    const joint = jointById(selectedTarget.joint_id);
+    const ref = selectedTarget.source_ref;
+    const h = document.createElement("h3");
+    h.textContent = "mount";
+    box.appendChild(h);
+    box.appendChild(propsTable([
+      ["joint", selectedTarget.joint_id],
+      ["kind", selectedTarget.mount_kind],
+      ["value", fmtVal(selectedTarget.mount_value)],
+      ["pivot", fmtVec(joint?.pivot)],
+      ["source", `${ref.path || ""}:${ref.line}`],
+    ]));
+    for (const row of sampleNudgeRows(selectedTarget.mount_kind, rewriteSelectedMountSample)) {
+      box.appendChild(row);
+    }
+    const note = document.createElement("div");
+    note.className = "note";
+    note.textContent = EDIT_HINT;
+    box.appendChild(note);
+  }
+  if (selectedTarget?.kind === "anchor" && selectedTarget.source_ref) {
+    const anchor = anchorById(selectedTarget.id);
+    const ref = selectedTarget.source_ref;
+    const h = document.createElement("h3");
+    h.textContent = "anchor";
+    box.appendChild(h);
+    box.appendChild(propsTable([
+      ["anchor", selectedTarget.id],
+      ["kind", anchor?.kind],
+      ["origin", fmtVec(anchor?.origin)],
+      ["axis", fmtVec(anchor?.axis)],
+      ["source", `${ref.path || ""}:${ref.line}`],
+    ]));
+    const note = document.createElement("div");
+    note.className = "note";
+    note.textContent = EDIT_HINT;
+    box.appendChild(note);
+  }
+  if (selectedTarget?.kind === "part" && selectedTarget.source_ref) {
+    const part = partById(selectedTarget.id);
+    const ref = selectedTarget.source_ref;
+    const h = document.createElement("h3");
+    h.textContent = "part";
+    box.appendChild(h);
+    box.appendChild(propsTable([
+      ["part", selectedTarget.id],
+      ["geo", part?.geo?.$ || "\u2014"],
+      ["joint", part?.owner || "\u2014"],
+      ["attached to", part?.attach_parent || null],
+      ["instance of", part?.instance || null],
+      ["placement", selectedTarget.placement_kind
+        ? `${selectedTarget.placement_kind}${selectedTarget.placement_target
+          ? ` on ${selectedTarget.placement_target}` : ""}` : null],
+      ["source", `${ref.path || ""}:${ref.line}`],
+    ]));
+    if (selectedTarget.placement_source_ref) {
+      for (const row of sampleNudgeRows(selectedTarget.placement_kind,
+                                        rewriteSelectedPlacementSample)) {
+        box.appendChild(row);
+      }
+    }
+    const note = document.createElement("div");
+    note.className = "note";
+    note.textContent = EDIT_HINT;
+    box.appendChild(note);
+  }
   if (geoParams.length) {
     const h = document.createElement("h3");
     h.textContent = "params · rebuild";
@@ -377,6 +1817,61 @@ function buildControls() {
       });
       box.appendChild(row);
     }
+  }
+
+  // ---- instances -------------------------------------------------------
+  if (asset.instances.length) {
+    const det = document.createElement("details");
+    const sum = document.createElement("summary");
+    sum.textContent = `instances (${asset.instances.length})`;
+    det.appendChild(sum);
+    for (const inst of asset.instances) {
+      const row = document.createElement("div");
+      row.className = "ctl-row";
+      const label = document.createElement("label");
+      label.textContent = inst.id;
+      label.title = inst.id;
+      const meta = document.createElement("span");
+      meta.className = "val";
+      meta.textContent = inst.parent_joint || inst.parent_part || "root";
+      meta.title = inst.parent_joint ? `carried by joint ${inst.parent_joint}`
+        : inst.parent_part ? `attached to part ${inst.parent_part}` : "root instance";
+      row.append(label, sourceButton(
+        { kind: "instance", id: inst.id, source_ref: inst.source_ref },
+        `← ${inst.id}`), meta);
+      det.appendChild(row);
+    }
+    box.appendChild(det);
+  }
+
+  // ---- anchors ---------------------------------------------------------
+  if (asset.anchors?.length) {
+    const det = document.createElement("details");
+    const sum = document.createElement("summary");
+    sum.textContent = `anchors (${asset.anchors.length})`;
+    det.appendChild(sum);
+    for (const anchor of asset.anchors) {
+      const row = document.createElement("div");
+      row.className = "ctl-row";
+      const label = document.createElement("label");
+      label.textContent = anchor.id;
+      label.title = anchor.id;
+      const edit = document.createElement("button");
+      edit.textContent = "edit";
+      edit.className = "play";
+      edit.disabled = !anchor.source_ref;
+      edit.onclick = () => setEditorSourceRef(
+        { kind: "anchor", id: anchor.id, anchor_kind: anchor.kind, source_ref: anchor.source_ref },
+        `← ${anchor.id}`);
+      const meta = document.createElement("span");
+      meta.className = "val";
+      meta.textContent = anchor.kind;
+      row.append(label, sourceButton(
+        { kind: "anchor", id: anchor.id, anchor_kind: anchor.kind, source_ref: anchor.source_ref },
+        `← ${anchor.id}`), edit, meta);
+      det.appendChild(row);
+    }
+    box.appendChild(det);
   }
 
   // ---- joints ----------------------------------------------------------
@@ -396,6 +1891,18 @@ function buildControls() {
       clear.textContent = "×";
       clear.title = "release override";
       clear.onclick = () => { delete dofOverrides[j.id]; };
+      row.appendChild(sourceButton(
+        { kind: "joint", id: j.id, source_ref: j.source_ref },
+        `← ${j.id}`));
+      const mountTarget = jointMountTarget(j);
+      if (mountTarget) {
+        const edit = document.createElement("button");
+        edit.className = "play";
+        edit.textContent = "mount";
+        edit.title = `edit mount for ${j.id}`;
+        edit.onclick = () => setEditorSourceRef(mountTarget, `← ${mountTarget.id}`);
+        row.appendChild(edit);
+      }
       row.appendChild(clear);
       det.appendChild(row);
     }
@@ -433,20 +1940,728 @@ function tick(now) {
     Object.assign(dofs, dofOverrides);
     const pw = partWorlds(asset.joints, owner, dofs);
     window.__ide = { asset, owner, tracks, dofs, pw, partMeshes };
+    if (selectedTarget?.kind === "part") {
+      const sel = pw.get(flat(selectedTarget.id));
+      if (sel) {
+        gizmoAnchor.visible = true;
+        if (!dragStart) gizmoAnchor.position.set(sel[3], sel[7], sel[11]);
+      } else if (!selBox.isEmpty()) {
+        // unowned (static) part: no pose-map entry — anchor the gizmo to the
+        // selection bbox centre (selBox lags one frame; parts are static)
+        gizmoAnchor.visible = true;
+        if (!dragStart) selBox.getCenter(gizmoAnchor.position);
+      } else {
+        gizmoAnchor.visible = false;
+      }
+    } else if (selectedTarget?.kind === "anchor") {
+      const anchor = anchorById(selectedTarget.id);
+      if (anchor) {
+        gizmoAnchor.visible = true;
+        const pos = new THREE.Vector3(...anchor.origin);
+        if (!dragStart) gizmoAnchor.position.copy(pos);
+      } else {
+        gizmoAnchor.visible = false;
+      }
+    } else if (selectedTarget?.kind === "mount") {
+      const joint = jointById(selectedTarget.joint_id);
+      if (joint) {
+        gizmoAnchor.visible = true;
+        const pos = new THREE.Vector3(...joint.pivot);
+        if (!dragStart) gizmoAnchor.position.copy(pos);
+      } else {
+        gizmoAnchor.visible = false;
+      }
+    } else {
+      gizmoAnchor.visible = false;
+    }
+    for (const [anchorId, handle] of anchorHandles) {
+      const anchor = anchorById(anchorId);
+      if (!anchor) continue;
+      const pos = new THREE.Vector3(...anchor.origin);
+      if (previewDelta && selectedTarget?.kind === "anchor" && selectedTarget.id === anchorId) {
+        pos.add(new THREE.Vector3(previewDelta.x, previewDelta.y, previewDelta.z));
+      }
+      handle.group.position.copy(pos);
+      if (anchor.axis) {
+        const dir = new THREE.Vector3(...anchor.axis);
+        if (dir.lengthSq() > 1e-9) {
+          const q = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, dir.clone().normalize());
+          if (previewQuat && selectedTarget?.kind === "anchor" && selectedTarget.id === anchorId) {
+            q.premultiply(previewQuat);
+          }
+          handle.group.quaternion.copy(q);
+        } else {
+          handle.group.quaternion.identity();
+        }
+      } else {
+        handle.group.quaternion.identity();
+      }
+      const selected = selectedTarget?.kind === "anchor" && selectedTarget.id === anchorId;
+      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
+      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
+    }
+    for (const [jointId, handle] of mountHandles) {
+      const joint = jointById(jointId);
+      if (!joint) continue;
+      const pos = new THREE.Vector3(...joint.pivot);
+      if (previewDelta && selectedTarget?.kind === "mount" && selectedTarget.joint_id === jointId) {
+        pos.add(new THREE.Vector3(previewDelta.x, previewDelta.y, previewDelta.z));
+      }
+      handle.group.position.copy(pos);
+      const dir = new THREE.Vector3(...joint.axis);
+      if (dir.lengthSq() > 1e-9) {
+        const q = new THREE.Quaternion().setFromUnitVectors(Z_AXIS, dir.clone().normalize());
+        if (previewQuat && selectedTarget?.kind === "mount" && selectedTarget.joint_id === jointId) {
+          q.premultiply(previewQuat);
+        }
+        handle.group.quaternion.copy(q);
+      } else {
+        handle.group.quaternion.identity();
+      }
+      const selected = selectedTarget?.kind === "mount" && selectedTarget.joint_id === jointId;
+      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
+      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
+    }
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
       for (const mesh of meshes) {
-        if (m) mesh.matrix.set(...m);
+        if (m) {
+          mesh.matrix.set(...m);
+          if (previewDelta && selectedTarget?.kind === "part"
+              && name === flat(selectedTarget.id)) {
+            mesh.matrix.premultiply(new THREE.Matrix4().makeTranslation(
+              previewDelta.x, previewDelta.y, previewDelta.z));
+          }
+          if (previewQuat && selectedTarget?.kind === "part"
+              && name === flat(selectedTarget.id) && dragStart) {
+            const around = new THREE.Matrix4()
+              .makeTranslation(dragStart.x, dragStart.y, dragStart.z)
+              .multiply(new THREE.Matrix4().makeRotationFromQuaternion(previewQuat))
+              .multiply(new THREE.Matrix4().makeTranslation(-dragStart.x, -dragStart.y, -dragStart.z));
+            mesh.matrix.premultiply(around);
+          }
+          if (previewScale && selectedTarget?.kind === "part"
+              && name === flat(selectedTarget.id) && dragStart) {
+            const around = new THREE.Matrix4()
+              .makeTranslation(dragStart.x, dragStart.y, dragStart.z)
+              .multiply(new THREE.Matrix4().makeScale(
+                previewScale.x, previewScale.y, previewScale.z))
+              .multiply(new THREE.Matrix4().makeTranslation(
+                -dragStart.x, -dragStart.y, -dragStart.z));
+            mesh.matrix.premultiply(around);
+          }
+        }
         else mesh.matrix.identity();
       }
     }
+    // selection outline: bbox of the selected part's posed meshes (amber,
+    // drawn on top); anchors/mounts already recolour their handles
+    if (selectedTarget?.kind === "part") {
+      const meshes = partMeshes.get(flat(selectedTarget.id)) || [];
+      selBox.makeEmpty();
+      const tmp = new THREE.Box3();
+      for (const mesh of meshes) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        tmp.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrix);
+        selBox.union(tmp);
+      }
+      selBoxHelper.visible = !selBox.isEmpty();
+    } else {
+      selBoxHelper.visible = false;
+    }
+  } else {
+    selBoxHelper.visible = false;
   }
+  gizmoHelper.visible = transform.enabled && gizmoAnchor.visible;
+  updateHoverAnnotation();
   renderer.render(scene, camera);
 }
 
 // ------------------------------------------------------------ boot ---------
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
+window.__ideTest = {
+  openFile,
+  recompile,
+  getState: () => ({
+    path: scenePath,
+    editorPath: curPath,
+    asset,
+    selectedTarget,
+    source: currentSource(),
+    pillSource: $("pill-source")?.textContent || "",
+    pillCheck: $("pill-check")?.textContent || "",
+    pillBuild: $("pill-build")?.textContent || "",
+  }),
+  getMeshParts: () => modelRoot.children
+    .filter((o) => o.isMesh)
+    .map((o) => ({ partId: o.userData.partId || null, partName: o.userData.partName || null })),
+  selectSourceLine(lineNo, col = 1) {
+    const line = editor.state.doc.line(Math.max(1, Math.min(editor.state.doc.lines, lineNo)));
+    const pos = Math.min(line.from + Math.max(0, col - 1), line.to);
+    suppressSourcePick = false;
+    editor.dispatch({
+      selection: EditorSelection.single(pos),
+      scrollIntoView: true,
+    });
+    editor.focus();
+    return true;
+  },
+  selectPart(id) {
+    const part = partById(id);
+    if (!part?.source_ref) return false;
+    setEditorSourceRef({
+      kind: "part",
+      id: part.id,
+      source_ref: part.source_ref,
+      placement_target: part.placement_target,
+      placement_kind: part.placement_kind,
+      placement_anchor_kind: part.placement_anchor_kind,
+      placement_value: part.placement_value,
+      placement_basis_u: part.placement_basis_u,
+      placement_basis_v: part.placement_basis_v,
+      placement_source_ref: part.placement_source_ref,
+      placement_origin_x_source_ref: part.placement_origin_x_source_ref,
+      placement_origin_y_source_ref: part.placement_origin_y_source_ref,
+      placement_origin_z_source_ref: part.placement_origin_z_source_ref,
+      placement_normal_x_source_ref: part.placement_normal_x_source_ref,
+      placement_normal_y_source_ref: part.placement_normal_y_source_ref,
+      placement_normal_z_source_ref: part.placement_normal_z_source_ref,
+      placement_up_x_source_ref: part.placement_up_x_source_ref,
+      placement_up_y_source_ref: part.placement_up_y_source_ref,
+      placement_up_z_source_ref: part.placement_up_z_source_ref,
+      placement_x_source_ref: part.placement_x_source_ref,
+      placement_y_source_ref: part.placement_y_source_ref,
+      placement_z_source_ref: part.placement_z_source_ref,
+      rotate_x_source_ref: part.rotate_x_source_ref,
+      rotate_y_source_ref: part.rotate_y_source_ref,
+      rotate_z_source_ref: part.rotate_z_source_ref,
+      scale_kind: part.scale_kind,
+      scale_source_ref: part.scale_source_ref,
+      scale_x_source_ref: part.scale_x_source_ref,
+      scale_y_source_ref: part.scale_y_source_ref,
+      scale_z_source_ref: part.scale_z_source_ref,
+    }, `← ${part.id}`);
+    return true;
+  },
+  selectAnchor(id) {
+    const anchor = anchorById(id);
+    if (!anchor?.source_ref) return false;
+    setEditorSourceRef({
+      kind: "anchor",
+      id: anchor.id,
+      anchor_kind: anchor.kind,
+      source_ref: anchor.source_ref,
+      origin_x_source_ref: anchor.origin_x_source_ref,
+      origin_y_source_ref: anchor.origin_y_source_ref,
+      origin_z_source_ref: anchor.origin_z_source_ref,
+      axis_x_source_ref: anchor.axis_x_source_ref,
+      axis_y_source_ref: anchor.axis_y_source_ref,
+      axis_z_source_ref: anchor.axis_z_source_ref,
+      up_x_source_ref: anchor.up_x_source_ref,
+      up_y_source_ref: anchor.up_y_source_ref,
+      up_z_source_ref: anchor.up_z_source_ref,
+      axis_start_x_source_ref: anchor.axis_start_x_source_ref,
+      axis_start_y_source_ref: anchor.axis_start_y_source_ref,
+      axis_start_z_source_ref: anchor.axis_start_z_source_ref,
+      axis_end_x_source_ref: anchor.axis_end_x_source_ref,
+      axis_end_y_source_ref: anchor.axis_end_y_source_ref,
+      axis_end_z_source_ref: anchor.axis_end_z_source_ref,
+    }, `← ${anchor.id}`);
+    return true;
+  },
+  selectMount(jointId) {
+    const target = jointMountTarget(jointById(jointId));
+    if (!target?.source_ref) return false;
+    setEditorSourceRef(target, `← ${target.id}`);
+    return true;
+  },
+  rewriteSelectedPlacementMove,
+  rewriteSelectedPlacementRotate,
+  rewriteSelectedScale,
+  rewriteSelectedAnchorMove,
+  rewriteSelectedAnchorRotate,
+  rewriteSelectedMountMove,
+  rewriteSelectedMountRotate,
+  rewriteSelectedMountSample,
+  getHover: () => hoverProbe && {
+    value: hoverProbe.value, head: hoverProbe.head,
+    component: hoverProbe.component, stmt: hoverProbe.stmt_name,
+    flats: hoverFlats, dimVisible: dimLine.visible,
+    labelVisible: labelSprite.visible, boxVisible: hoverBoxHelper.visible,
+  },
+  setGizmoMode,
+  getGizmoMode: () => gizmoMode,
+  setHandlesVisible,
+  setPaneView,
+  getOutline: () => outlineData,
+};
+// ------------------------------------------------ number hover + scrub ----
+// Learnable-Programming affordances: hovering a numeric literal shows what it
+// controls in the scene; pressing and dragging horizontally scrubs it (step =
+// the literal's own precision; hold Shift for 10x finer). A plain click still
+// just places the cursor.
+function numberTokenAt(pos) {
+  const line = editor.state.doc.lineAt(pos);
+  const re = /\d+(?:\.\d+)?/g;
+  let m;
+  while ((m = re.exec(line.text)) !== null) {
+    let from = line.from + m.index;
+    let to = from + m[0].length;
+    // fold in a glued unary minus (`-0.02`), not a spaced subtraction
+    if (m.index > 0 && line.text[m.index - 1] === "-") {
+      const before = m.index > 1 ? line.text[m.index - 2] : " ";
+      if (" (,=<>*/".includes(before)) from -= 1;
+    }
+    if (pos >= from && pos <= to) {
+      return { from, to, text: editor.state.sliceDoc(from, to), line };
+    }
+    if (line.from + m.index > pos) break;
+  }
+  return null;
+}
+
+let probeTimer = null;
+let probeToken = null;      // last token we asked about (offsets + doc gen)
+let docGen = 0;             // bumped on every doc change (see updateListener)
+
+function requestProbe(tok) {
+  clearTimeout(probeTimer);
+  probeTimer = setTimeout(async () => {
+    const gen = docGen;
+    try {
+      const line = editor.state.doc.lineAt(tok.from);
+      const { probe } = await api("probe", {
+        source: currentSource(),
+        line: line.number,
+        col: tok.from - line.from + 2,   // 1-based, just inside the token
+      });
+      if (gen !== docGen) return;        // stale: doc changed since
+      if (probe) setHoverAnnotation(probe);
+      else clearHoverAnnotation();
+    } catch { clearHoverAnnotation(); }
+  }, 120);
+}
+
+function hoverAt(clientX, clientY) {
+  const pos = editor.posAtCoords({ x: clientX, y: clientY });
+  const tok = pos == null ? null : numberTokenAt(pos);
+  editor.contentDOM.style.cursor = tok ? "ew-resize" : "";
+  const key = tok ? `${tok.from}:${tok.to}:${docGen}` : null;
+  if (key === probeToken) return;
+  probeToken = key;
+  if (!tok) {
+    clearTimeout(probeTimer);
+    clearHoverAnnotation();
+    return;
+  }
+  requestProbe(tok);
+}
+
+let scrub = null;   // { from, len, startX, startValue, decimals, moved }
+function beginScrub(e, tok) {
+  const raw = tok.text;
+  const decimals = raw.includes(".") ? raw.split(".")[1].length : 0;
+  scrub = {
+    from: tok.from, len: tok.to - tok.from,
+    startX: e.clientX, startValue: parseFloat(raw),
+    decimals, moved: false, downPos: tok.from,
+  };
+  e.preventDefault();
+}
+
+function scrubMove(e) {
+  if (!scrub) return;
+  const dx = e.clientX - scrub.startX;
+  if (!scrub.moved && Math.abs(dx) < 4) return;
+  scrub.moved = true;
+  document.body.style.cursor = "ew-resize";
+  const decimals = scrub.decimals + (e.shiftKey ? 1 : 0);
+  const step = Math.pow(10, -decimals);
+  const val = scrub.startValue + Math.round(dx / 8) * step;
+  const clean = (+val.toFixed(decimals)).toString();
+  const insert = clean === "-0" ? "0" : clean;
+  if (insert === editor.state.sliceDoc(scrub.from, scrub.from + scrub.len)) return;
+  suppressSourcePick = true;
+  editor.dispatch({ changes: { from: scrub.from, to: scrub.from + scrub.len, insert } });
+  suppressSourcePick = false;
+  scrub.len = insert.length;
+  if (hoverProbe) { hoverProbe.value = +insert; setLabel(fmt(+insert), annotColor(hoverProbe)); }
+}
+
+function endScrub(e) {
+  if (!scrub) return;
+  const wasClick = !scrub.moved;
+  const pos = scrub.downPos;
+  scrub = null;
+  document.body.style.cursor = "";
+  if (wasClick) {
+    // plain click on a number: behave like a normal editor click
+    const at = editor.posAtCoords({ x: e.clientX, y: e.clientY }) ?? pos;
+    editor.dispatch({ selection: EditorSelection.single(at) });
+    editor.focus();
+  }
+}
+
+
+// ------------------------------------------------------------ tree view ----
+// Authored-structure tree: one node per SOURCE construct (a mirrored assembly
+// is ONE part node referencing its sub-shape once; the xN badge comes from
+// the IR's stamp count). Click = select in scene + jump/highlight in source.
+const paneViews = { source: true, tree: false };
+let outlineData = null;
+const treeExpanded = new Map();     // node key -> bool (persists re-renders)
+const treeRows = [];                // [{el, kind, name, root}] for sel sync
+
+function setPaneView(which, on) {
+  if (!on && !Object.entries(paneViews).some(([k, v]) => k !== which && v)) {
+    return;   // at least one view stays on
+  }
+  paneViews[which] = on;
+  $("source-view").hidden = !paneViews.source;
+  $("tree-view").hidden = !paneViews.tree;
+  $("tree-view").classList.toggle("solo", paneViews.tree && !paneViews.source);
+  $("mode-source").classList.toggle("on", paneViews.source);
+  $("mode-tree").classList.toggle("on", paneViews.tree);
+  if (paneViews.tree) renderOutline();
+}
+
+async function refreshOutline(source) {
+  try {
+    const r = await api("outline", { source, path: scenePath || curPath });
+    outlineData = r.outline;
+  } catch { outlineData = null; }
+  if (paneViews.tree) renderOutline();
+}
+
+const TREE_ICONS = {
+  shape: "\u25a4", part: "\u25a3", let: "\u00b7", anchor: "\u25c7",
+  surface: "\u25a7", joint: "\u229a", animate: "\u223f", param: "\u25e6",
+  finish: "\u2726",
+};
+
+function stampCount(partName) {
+  // how many stamps an instancing part produced (mirror x2, ring x6, ...)
+  if (!asset) return 0;
+  const idxs = new Set();
+  for (const p of asset.parts) {
+    if (p.id.startsWith(partName + "::")) {
+      idxs.add(p.id.slice(partName.length + 2).split("__")[0].split("::")[0]);
+    }
+  }
+  return idxs.size;
+}
+
+// scene objects a tree node stands for. root = the instancing part whose
+// sub-shape this member came from ("" for main-shape members).
+function treeCandidates(kind, name, root) {
+  const list = kind === "part" ? asset?.parts
+    : kind === "anchor" ? asset?.anchors
+    : kind === "joint" ? asset?.joints : null;
+  if (!list) return [];
+  if (!root) {
+    const exact = list.filter((o) => o.id === name);
+    return exact.length ? exact : [];
+  }
+  return list.filter((o) => o.id.startsWith(root + "::")
+    && (o.id.endsWith("__" + name) || o.id.endsWith("::" + name)));
+}
+
+function jumpToSpan(span) {
+  if (!span?.line || curPath !== (scenePath || curPath)) return;
+  const doc = editor.state.doc;
+  const l = Math.max(1, Math.min(doc.lines, span.line));
+  const pos = Math.min(doc.line(l).from + Math.max(0, (span.col || 1) - 1),
+    doc.line(l).to);
+  suppressSourcePick = true;
+  editor.dispatch({ selection: EditorSelection.single(pos), scrollIntoView: true });
+  suppressSourcePick = false;
+  applyTargetHighlight({ path: curPath, ...span });
+}
+
+function treeSelect(m, root) {
+  const cands = treeCandidates(m.kind, m.name, root);
+  const first = cands[0];
+  if (m.kind === "part" && first) {
+    setEditorSourceRef(makePartTarget(first), `\u2190 ${first.id}`, { moveCursor: false });
+  } else if (m.kind === "anchor" && first) {
+    setEditorSourceRef(makeAnchorTarget(first), `\u2190 ${first.id}`, { moveCursor: false });
+  } else if (m.kind === "joint" && first) {
+    const target = jointMountTarget(first);
+    if (target) setEditorSourceRef(target, `\u2190 ${target.id}`, { moveCursor: false });
+    else setEditorSourceRef(null);
+  } else {
+    setEditorSourceRef(null);
+  }
+  jumpToSpan(m.span);
+  highlightOutlineSelection();
+}
+
+function renderOutline() {
+  const box = $("tree-view");
+  box.innerHTML = "";
+  treeRows.length = 0;
+  if (!outlineData?.shapes?.length) {
+    const d = document.createElement("div");
+    d.className = "note";
+    d.style.padding = "6px";
+    d.textContent = "no outline (fix parse errors)";
+    box.appendChild(d);
+    return;
+  }
+  const byName = new Map(outlineData.shapes.map((s) => [s.name, s]));
+  const mainName = asset?.shape && byName.has(asset.shape)
+    ? asset.shape : outlineData.shapes[outlineData.shapes.length - 1].name;
+  renderShapeInto(box, byName.get(mainName), "", byName, new Set([mainName]), true);
+  const libs = outlineData.shapes.filter((s) => s.name !== mainName);
+  if (libs.length) {
+    const hdr = document.createElement("div");
+    hdr.className = "tree-row tree-shapehdr";
+    hdr.style.marginTop = "8px";
+    hdr.textContent = "library shapes";
+    box.appendChild(hdr);
+    for (const s of libs) {
+      renderShapeInto(box, s, "", byName, new Set([s.name]), false);
+    }
+  }
+  highlightOutlineSelection();
+}
+
+function renderShapeInto(container, shape, root, byName, visited, defaultOpen) {
+  const key = "shape:" + root + shape.name;
+  const open = treeExpanded.get(key) ?? defaultOpen;
+  const row = treeRow({ kind: "shape", name: shape.name, span: shape.span },
+    root, open, () => {
+      treeExpanded.set(key, !open);
+      renderOutline();
+    });
+  row.classList.add("tree-shapehdr");
+  container.appendChild(row);
+  if (!open) return;
+  const kids = document.createElement("div");
+  kids.className = "tree-kids";
+  container.appendChild(kids);
+  for (const m of shape.members) {
+    renderMemberInto(kids, m, root, byName, visited);
+  }
+}
+
+function renderMemberInto(container, m, root, byName, visited) {
+  const localRefs = (m.instances || []).filter(
+    (r) => byName.has(r) && !visited.has(r));
+  const expandable = m.kind === "part" && localRefs.length > 0;
+  const key = "m:" + root + ":" + m.name;
+  const open = treeExpanded.get(key) ?? true;
+  const row = treeRow(m, root, expandable ? open : null, expandable ? () => {
+    treeExpanded.set(key, !open);
+    renderOutline();
+  } : null);
+  container.appendChild(row);
+  if (!expandable || !open) return;
+  const kids = document.createElement("div");
+  kids.className = "tree-kids";
+  container.appendChild(kids);
+  const childRoot = root ? root + "::" + m.name : m.name;
+  for (const ref of localRefs) {
+    const sub = byName.get(ref);
+    const nextVisited = new Set(visited);
+    nextVisited.add(ref);
+    renderShapeInto(kids, sub, childRoot, byName, nextVisited, true);
+  }
+}
+
+function treeRow(m, root, open, onToggle) {
+  const row = document.createElement("div");
+  row.className = "tree-row";
+  if (["let", "param", "animate", "finish"].includes(m.kind)) row.classList.add("dim");
+  const tw = document.createElement("span");
+  tw.className = "tree-tw";
+  tw.textContent = open === null ? "" : open ? "\u25be" : "\u25b8";
+  if (onToggle) {
+    tw.style.cursor = "pointer";
+    tw.onclick = (e) => { e.stopPropagation(); onToggle(); };
+  }
+  const ico = document.createElement("span");
+  ico.className = "tree-ico";
+  ico.textContent = TREE_ICONS[m.kind] || "\u00b7";
+  const name = document.createElement("span");
+  name.className = "tree-name";
+  name.textContent = m.name;
+  const meta = document.createElement("span");
+  meta.className = "tree-meta";
+  const bits = [];
+  if (m.kind === "part" && m.combinators?.length) bits.push(m.combinators.join("+"));
+  else if (m.meta) bits.push(m.meta);
+  if (m.kind === "joint" && m.of) bits.push("of " + m.of);
+  if (m.kind === "part" && !root) {
+    const stamps = stampCount(m.name);
+    if (stamps > 1) bits.push("\u00d7" + stamps);
+  }
+  meta.textContent = bits.join(" \u00b7 ");
+  row.append(tw, ico, name, meta);
+  if (m.kind === "shape") {
+    row.onclick = () => { if (onToggle) onToggle(); };
+  } else {
+    row.onclick = () => treeSelect(m, root);
+  }
+  treeRows.push({ el: row, kind: m.kind, name: m.name, root });
+  return row;
+}
+
+function highlightOutlineSelection() {
+  const selId = selectedTarget?.id || null;
+  let firstHit = null;
+  for (const r of treeRows) {
+    const ids = treeCandidates(r.kind, r.name, r.root).map((o) => o.id);
+    const hit = !!selId && ids.includes(selId);
+    r.el.classList.toggle("sel", hit);
+    if (hit && !firstHit) firstHit = r.el;
+  }
+  firstHit?.scrollIntoView({ block: "nearest" });
+}
+
+$("mode-source").onclick = () => setPaneView("source", !paneViews.source);
+$("mode-tree").onclick = () => setPaneView("tree", !paneViews.tree);
+
+buildToolbar();
+window.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  if (t?.closest?.(".cm-editor") || ["INPUT", "TEXTAREA", "SELECT"].includes(t?.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === "q") setGizmoMode("select");
+  else if (k === "w") setGizmoMode("translate");
+  else if (k === "e") setGizmoMode("rotate");
+  else if (k === "r") setGizmoMode("scale");
+  else if (k === "h") setHandlesVisible(!handlesVisible);
+  else if (k === "escape") setEditorSourceRef(null);
+  else return;
+  e.preventDefault();
+});
+editor.contentDOM.addEventListener("mousemove", (e) => {
+  if (scrub) return;
+  hoverAt(e.clientX, e.clientY);
+});
+editor.contentDOM.addEventListener("mouseleave", () => {
+  if (scrub) return;
+  probeToken = null;
+  clearTimeout(probeTimer);
+  clearHoverAnnotation();
+  editor.contentDOM.style.cursor = "";
+});
+editor.contentDOM.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
+  const pos = editor.posAtCoords({ x: e.clientX, y: e.clientY });
+  const tok = pos == null ? null : numberTokenAt(pos);
+  if (tok) beginScrub(e, tok);
+});
+document.addEventListener("mousemove", scrubMove);
+document.addEventListener("mouseup", endScrub);
 requestAnimationFrame(tick);
 loadFileList().catch((e) => pill("pill-check", `service down: ${e.message}`, "err"));
 $("save-btn").onclick = saveFile;
+transform.addEventListener("dragging-changed", (e) => {
+  controls3d.enabled = !e.value;
+  if (e.value) {
+    dragStart = gizmoAnchor.position.clone();
+    dragStartQuat = gizmoAnchor.quaternion.clone();
+    dragStartScale = gizmoAnchor.scale.clone();
+    previewDelta = { x: 0, y: 0, z: 0 };
+    previewQuat = new THREE.Quaternion();
+    previewScale = { x: 1, y: 1, z: 1 };
+  } else if (dragStart) {
+    const delta = gizmoAnchor.position.clone().sub(dragStart);
+    const q = dragStartQuat ? dragStartQuat.clone().invert().multiply(gizmoAnchor.quaternion.clone())
+      : new THREE.Quaternion();
+    const s = dragStartScale ? {
+      x: gizmoAnchor.scale.x / (dragStartScale.x || 1),
+      y: gizmoAnchor.scale.y / (dragStartScale.y || 1),
+      z: gizmoAnchor.scale.z / (dragStartScale.z || 1),
+    } : { x: 1, y: 1, z: 1 };
+    previewDelta = null;
+    previewQuat = null;
+    previewScale = null;
+    gizmoAnchor.position.copy(dragStart);
+    gizmoAnchor.quaternion.identity();
+    gizmoAnchor.scale.set(1, 1, 1);
+    const commit = { x: delta.x, y: delta.y, z: delta.z };
+    const axis = (transform.axis || "").toUpperCase();
+    const quatCommit = { x: q.x, y: q.y, z: q.z, w: q.w };
+    dragStart = null;
+    dragStartQuat = null;
+    dragStartScale = null;
+    if (selectedTarget?.kind === "anchor" && gizmoMode === "rotate"
+        && anchorRotationEditable(selectedTarget)) {
+      rewriteSelectedAnchorRotate(quatCommit);
+    } else if (selectedTarget?.kind === "anchor") {
+      rewriteSelectedAnchorMove(commit);
+    } else if (selectedTarget?.kind === "mount" && gizmoMode === "rotate"
+        && mountRotationEditable(selectedTarget)) {
+      rewriteSelectedMountRotate(quatCommit);
+    } else if (selectedTarget?.kind === "mount") {
+      if (["path-sample", "surface-sample"].includes(selectedTarget.mount_kind)) {
+        const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
+        if (sampleDelta) rewriteSelectedMountSample(sampleDelta);
+      } else {
+        rewriteSelectedMountMove(commit);
+      }
+    } else if (gizmoMode === "scale") {
+      rewriteSelectedScale(s);
+    } else if (gizmoMode === "rotate" && placementRotationEditable(selectedTarget)) {
+      rewriteSelectedPlacementRotate({ x: q.x, y: q.y, z: q.z, w: q.w });
+    } else if (gizmoMode === "rotate" && ["X", "Y", "Z"].includes(axis)) {
+      const euler = new THREE.Euler().setFromQuaternion(q, "XYZ");
+      const angle = axis === "X" ? euler.x : axis === "Y" ? euler.y : euler.z;
+      rewriteSelectedRotate(axis.toLowerCase(), angle);
+    } else if (selectedTarget?.kind === "part" && selectedTarget.placement_source_ref) {
+      if (["path-sample", "surface-sample"].includes(selectedTarget.placement_kind)) {
+        const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
+        if (sampleDelta) rewriteSelectedPlacementSample(sampleDelta);
+      } else {
+        rewriteSelectedPlacementMove(commit);
+      }
+    } else {
+      rewriteSelectedMoveVec(commit);
+    }
+  }
+});
+transform.addEventListener("change", () => {
+  if (!dragStart) return;
+  if (["anchor", "mount"].includes(selectedTarget?.kind) && gizmoMode === "rotate") {
+    previewQuat = dragStartQuat ? dragStartQuat.clone().invert().multiply(gizmoAnchor.quaternion.clone())
+      : new THREE.Quaternion();
+  } else if (["anchor", "mount"].includes(selectedTarget?.kind)) {
+    const delta = gizmoAnchor.position.clone().sub(dragStart);
+    previewDelta = { x: delta.x, y: delta.y, z: delta.z };
+  } else if (gizmoMode === "rotate") {
+    previewQuat = dragStartQuat ? dragStartQuat.clone().invert().multiply(gizmoAnchor.quaternion.clone())
+      : new THREE.Quaternion();
+  } else if (gizmoMode === "scale") {
+    previewScale = dragStartScale ? {
+      x: gizmoAnchor.scale.x / (dragStartScale.x || 1),
+      y: gizmoAnchor.scale.y / (dragStartScale.y || 1),
+      z: gizmoAnchor.scale.z / (dragStartScale.z || 1),
+    } : { x: 1, y: 1, z: 1 };
+  } else {
+    const delta = gizmoAnchor.position.clone().sub(dragStart);
+    previewDelta = { x: delta.x, y: delta.y, z: delta.z };
+  }
+});
+canvas.addEventListener("pointerdown", (e) => {
+  clickStart = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener("pointerup", (e) => {
+  if (!clickStart) return;
+  const dx = e.clientX - clickStart.x;
+  const dy = e.clientY - clickStart.y;
+  clickStart = null;
+  if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  // pointer on (or just released from) the gizmo — not a scene pick
+  if (transform.dragging || (transform.enabled && transform.axis)) return;
+  const target = pickTarget(e.clientX, e.clientY);
+  if (!target?.source_ref) {
+    setEditorSourceRef(null);
+    return;
+  }
+  setEditorSourceRef(target, `← ${target.id}`);
+});

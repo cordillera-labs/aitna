@@ -29,6 +29,25 @@ npm test                                    # pose-engine conformance vs golden 
   (param defaults, `animate` lines, joint exprs, comments) → **no Blender at
   all** — E-ANIM guarantees animated params never change meshes, so posing is
   entirely client-side.
+- **Direct modelling**: the right-edge tool rail switches interaction modes —
+  select (Q), move (W), rotate (E), scale (R); H toggles the anchor/mount
+  handles, Esc deselects. Clicking geometry selects it (amber bbox + props
+  panel + source-span highlight in the editor); dragging the gizmo commits a
+  span-exact rewrite of the authored literal (`aitna/rewrite.py`) and the
+  model rebuilds. Rotate/scale grey out when the selection can't take them.
+- **Learnable-Programming affordances** (worrydream.com/LearnableProgramming):
+  hovering a numeric literal in the code probes its role (`/api/probe`: call
+  head, arg slot, vector component, owning statement) and draws an in-scene
+  dimension line / offset arrow on the affected part — instanced parts light
+  up ALL their stamps. Press-and-drag horizontally on any number to scrub it
+  (step = the literal's own decimal precision, Shift = 10x finer); the source
+  updates live and the model follows through the normal compile loop.
+- **Structure tree**: the left pane's bottom bar toggles source and tree views
+  independently (either or both, VS-Code style). The tree is the AUTHORED
+  structure (`/api/outline`, parse-only): one node per source construct — a
+  mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
+  per-stamp copies. Clicking a node selects the first stamp in the scene and
+  jumps/highlights the authored statement; scene selection highlights back.
 - **Posing** runs in `src/pose.mjs` — the JS port of `aitna/rigmath.py`,
   conformance-tested against `aitna/golden/rigmath_golden.json`
   (`npm test`). Coupled drivers (a param feeding joint DOF expressions)
