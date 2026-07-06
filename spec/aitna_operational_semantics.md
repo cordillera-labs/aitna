@@ -857,6 +857,51 @@ attach b to:(a @ center)
 is malformed (`E-REL-CYCLE`): static membership is a parent relation, not a
 constraint system.
 
+### 5.3 Attach distributes over a stamp
+
+When the target of an `attach` is a **stamped** part — a `Group` produced by a
+stamper (`mirror`/`ring`/`radial`/`linear`/`grid`/`chain`; §3.5) whose body is a
+rigged sub-shape — the seat does **not** apply once to the whole group (which
+would collapse every copy onto one anchor). It **distributes**: each copy is
+seated independently, its seat being the base seat *conjugated through that
+copy's stamp map*.
+
+Let `Mᵢ` be copy *i*'s stamp map (the placement transform the stamper gave it:
+a reflection for `mirror`, a rotation for `ring`/`radial`, a translation for
+`linear`/`grid`, a rotation+translation for `chain`) and let `S` be the base
+seat (`typeof(a)`-frame ← source frame; §5). Copy *i* is seated by
+
+```
+Tᵢ = Mᵢ · S · Mᵢ⁻¹                    (conjugation through the stamp map)
+```
+
+so one statement seats the whole family — `attach legs to:(F)` on
+`mirror of {leg}` puts copy 0 at `F` and copy 1 at `F` reflected across the
+mirror plane (left+right from one line); a `ring` of bolts lifts **each** bolt
+onto the target at its own ring angle. Conjugation **preserves determinant**, so
+every `Tᵢ` is a proper isometry even when `Mᵢ` reflects — the reflection's
+direction laws (pivots reflected, hinge axes pseudovector-preserved; §3.2.1)
+are applied once at the stamp step and survive distribution unchanged. `Mᵢ` must
+be orthogonal (rigid ± reflection, no scale) for `Mᵢ⁻¹ = Mᵢᵀ`; the stampers only
+ever produce such maps.
+
+**`by:` source = a sub-shape anchor.** The base seat `S` takes its **source**
+frame from `by:` (§5). `by:sub.anchor` reads the sub-shape's own `anchor NAME`
+mount handle — a `frame`/`axis`/`point` value the sub-shape declares — so each
+copy's HANDLE (not its local origin) lands on the target: `attach legs
+by:leg.hip to:(body_side)` mates every leg by its hip. The anchor rides the
+value (it is namespaced and posed per copy alongside parts/joints), so
+`sub.anchor` resolves at the composition site; a non-`frame` anchor coerces to a
+seat frame (an `axis` → frame at its pivot with the axis as normal; a point →
+frame there facing `+Z`).
+
+**Provenance.** The seat is baked per copy (it takes no whole-group seat matrix),
+and each copy's **root part** — one with no internal `attach` to a sibling within
+the sub-shape — records `attach_parent = the host part`. So the flat rig/IR
+shows every distributed copy riding its host directly (`legs::0__shin → body`),
+not merely the instance carrying the seat. This is the §5.2 carry rule applied
+per copy.
+
 ---
 
 ## 6. Constraints — routing by kind (§11; no solver)

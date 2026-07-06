@@ -862,6 +862,41 @@ def test_stamped_attach_member_provenance():
            body.attach_parent if body else None)
 
 
+_INLINE_DISTRIBUTED_ROOT_SEAT = """
+leg = shape {
+  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
+  part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
+  joint bend = hinge of shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+}
+critter = shape {
+  part body = cube (0.8, 0.4, 0.2)
+  part legs = mirror axis:x of { leg }
+  attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+}
+"""
+
+
+def test_distributed_attach_root_seat_provenance():
+    # A distributed attach (§5.3) bakes the seat per copy; each copy's ROOT part —
+    # here `shin`, moved by a joint with no internal seat to a sibling — must record
+    # attach_parent = the HOST part `body`, so the flat IR shows every leg copy riding
+    # the body directly (not just the instance carrying the seat).
+    nodes = parse(_INLINE_DISTRIBUTED_ROOT_SEAT)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    by_id = {p.id: p for p in a.parts}
+    for copy in (0, 1):
+        shin = by_id.get(f"legs::{copy}__shin")
+        _check(f"distributed copy {copy} shin exists", shin is not None, sorted(by_id))
+        _check(f"distributed copy {copy} root part seats to the host body",
+               shin is not None and shin.attach_parent == "body",
+               shin.attach_parent if shin else None)
+    body = by_id.get("body")
+    _check("host body itself stays parentless",
+           body is not None and body.attach_parent is None,
+           body.attach_parent if body else None)
+
+
 def test_local_instance_member_provenance():
     nodes = parse(_INLINE_LOCAL_INSTANCE_PROVENANCE)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
@@ -1132,6 +1167,7 @@ def main():
               test_mount_component_refs,
               test_local_instance_member_provenance,
               test_stamped_attach_member_provenance,
+              test_distributed_attach_root_seat_provenance,
               test_imported_instance_member_provenance,
               test_rewrite_scalar_component_literals,
               test_rewrite_frame_component_orientation_literals,

@@ -559,6 +559,18 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
+**Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
+`grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
+whole group onto one anchor). One line → the whole family:
+```
+part legs = mirror axis:x of { leg }
+attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5,0.5))   -- left+right, hips onto the body
+part bolts = ring count:6 radius:.4 of { bolt }
+attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))             -- each bolt lifted onto the face at its angle
+```
+`by:sub.anchor` seats each copy by the sub-shape's own `anchor NAME` handle (its HIP, not
+its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
+
 Relation resolution on ONE part:
 `attach` = static relation
 `joint`  = articulated relation

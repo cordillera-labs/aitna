@@ -1354,6 +1354,68 @@ def test_attach_distributes_over_mirror():
        len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
 
 
+def test_attach_by_anchor_distributes():
+    # `by:sub.anchor` on a distributed attach seats each copy by its OWN named mount
+    # handle (§5.3): the leg's `hip` anchor (not its origin) lands on the target and
+    # its mirror. The body's -Z face at (0.5,0.5) is (0,0,-0.1); hip is at z=0.2 with
+    # +Z normal, so the seat maps hip→that face (a z-flip), placing the knee pivot at
+    # its reflected spot — pivots ±x, hinge axes same-sign (pseudovector).
+    src = """
+    leg = shape {
+      anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
+      part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
+      joint bend = hinge of shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+    }
+    critter = shape {
+      part body = cube (0.8, 0.4, 0.2)
+      part legs = mirror axis:x of { leg }
+      attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    ok("by:anchor: both mirror copies emitted",
+       "legs__0__shin" in parts and "legs__1__shin" in parts, str(sorted(parts)))
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    xs = sorted(round(j["pivot"][0], 3) for j in joints)
+    zs = sorted(round(j["pivot"][2], 3) for j in joints)
+    axs = sorted(round(j["axis"][0], 3) for j in joints)
+    ok("by:anchor: hip seated onto face — knee pivots reflected across x",
+       len(joints) == 2 and abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.05, str(xs))
+    ok("by:anchor: hip's z=0.2 maps onto the -Z face (both knees at z=0.1)",
+       len(joints) == 2 and abs(zs[0] - 0.1) < 1e-6 and abs(zs[1] - 0.1) < 1e-6, str(zs))
+    ok("by:anchor: hinge axes pseudovector-preserved (same sign)",
+       len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
+
+
+def test_attach_distributes_over_ring():
+    # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
+    # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
+    # own ring position (not collapsed to the centre), each with its own live joint.
+    src = """
+    bolt = shape {
+      part pin = cyl radius:0.02 height:0.2
+      joint spin = hinge of pin to:(axis (segment (0,0,0) (0,0,0.1))) -> a: angle in -1..1 = 0
+    }
+    hub = shape {
+      part disc = cyl radius:0.5 height:0.1
+      part bolts = ring count:4 radius:0.4 of { bolt }
+      attach bolts to:(planar on disc normal:(0,0,1) @ (0.5, 0.5))
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "hub")
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    pins = sorted(p for p in parts if "pin" in p)
+    ok("ring-distribute: all 4 ring copies emitted", len(pins) == 4, str(pins))
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    radii = sorted(round((j["pivot"][0] ** 2 + j["pivot"][1] ** 2) ** 0.5, 3) for j in joints)
+    zs = {round(j["pivot"][2], 3) for j in joints}
+    ok("ring-distribute: 4 joints, each at ring radius 0.4 (not collapsed to centre)",
+       len(joints) == 4 and all(abs(r - 0.4) < 1e-6 for r in radii), str(radii))
+    ok("ring-distribute: every bolt lifted onto the disc's top face (z=0.1)",
+       zs == {0.1}, str(zs))
+
+
 def test_planar_chart_basis():
     # A top-face seat (roll:0) must NOT yaw the part: opsem §3.8 construction-local
     # basis lays (t_u, t_v) = (+X, +Y), so the seat frame is the identity rotation.
@@ -3176,6 +3238,8 @@ def main():
     test_derived_anchor()
     test_attach_mounts()
     test_attach_distributes_over_mirror()
+    test_attach_by_anchor_distributes()
+    test_attach_distributes_over_ring()
     test_planar_chart_basis()
     test_relation_resolution()
     test_attach_membership_carry()
