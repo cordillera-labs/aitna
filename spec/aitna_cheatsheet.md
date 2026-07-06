@@ -719,7 +719,9 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     block reflects, transforms included: `leg(…) |> move (0.2, 0, 0.7)` seats the pair at
     ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
     param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
-    beyond reflection, e.g. only one side carries an antenna.)
+    beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`, and
+    mirrors COMPOSE — nest them for higher symmetry: `mirror axis:y of { mirror axis:x of
+    { leg(…) |> move (0.2, 0.3, 0) } }` seats all four quadrant copies from one leg.
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
