@@ -1328,6 +1328,31 @@ def test_attach_distributes_over_mirror():
         ok("attach-distribute: copy 1 seated at the x-reflected target (−X)",
            o1 == (-0.2, 0.0, -0.1), str(o1))
 
+    # DIRECTION LAWS under distribution: the conjugated seat Ti = Mi·S·Mi⁻¹ is a PROPER
+    # isometry (conjugation preserves det), so it adds no reflection — the mirror's law
+    # handling (pivots reflected, hinge AXES pseudovector-preserved) rides through the
+    # stamp step and must survive distribution unchanged.
+    jsrc = """
+    leg = shape {
+      part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
+      anchor knee = axis (segment (0.25,0,0) (0.35,0,0))
+      joint bend = hinge of shin to:knee -> a: angle in -1..1 = 0
+    }
+    critter = shape {
+      part body = cube (0.8, 0.4, 0.2)
+      part legs = mirror axis:x of { leg }
+      attach legs to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+    }"""
+    jn = parse(jsrc)
+    jsd = next(n for n in jn if isinstance(n, A.ShapeDef) and n.name == "critter")
+    joints, _ = E.eval_rig(jsd, {}, program=jn)
+    xs = sorted(round(j["pivot"][0], 3) for j in joints)
+    axs = sorted(round(j["axis"][0], 3) for j in joints)
+    ok("attach-distribute: two hinges, pivots reflected across x",
+       len(joints) == 2 and abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.05, str(xs))
+    ok("attach-distribute: hinge axes pseudovector-preserved (same sign, not flipped)",
+       len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
+
 
 def test_planar_chart_basis():
     # A top-face seat (roll:0) must NOT yaw the part: opsem §3.8 construction-local
