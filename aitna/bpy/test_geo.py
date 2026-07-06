@@ -121,6 +121,32 @@ ZF_SUPPRESSED = """t = shape {
   part decal = cube (0.4, 0.4, 0.02) |> move (0, 0, 0.04)  -- aitna-ignore: B-ZFIGHT
 }"""
 
+# --- seam (B-SEAM, intensive): a small block hand-moved to hover a tiny gap above a
+# plate's top face, no attach — the "should have attached" footgun. Plate top at
+# z=0.05; block half-height 0.1, centre 0.16 → bottom 0.06 → a 0.01 gap.
+SEAM_GAP = """t = shape {
+  part plate = cube (1.0, 1.0, 0.1)
+  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)
+}"""
+# properly ATTACHED (related pair excluded) → no seam
+SEAM_ATTACHED = """t = shape {
+  part plate = cube (1.0, 1.0, 0.1)
+  part block = cube (0.3, 0.3, 0.2)
+  attach block to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
+}"""
+# a deliberately floating prop (wide gap) → not a missed seat
+SEAM_FLOATING = SEAM_GAP.replace("(0, 0, 0.16)", "(0, 0, 0.6)")
+# two comparable side-by-side runs a hair apart → coincidental adjacency, not a seat
+SEAM_PARALLEL = """t = shape {
+  part rail_a = box (-0.5, -0.02, 0) (0.5, 0.02, 0.04)
+  part rail_b = box (-0.5,  0.03, 0) (0.5, 0.07, 0.04)
+}"""
+# suppression on the seated part's line
+SEAM_SUPPRESSED = """t = shape {
+  part plate = cube (1.0, 1.0, 0.1)
+  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)  -- aitna-ignore: B-SEAM
+}"""
+
 
 # --- chain composition: a child joint rides its parent (the whole reason for
 # `on`/nesting). shoulder→upper, elbow→fore mounted `on shoulder`.
@@ -2894,6 +2920,18 @@ def main():
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
     check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
           absent=["B-ZFIGHT"])
+    check("seam fires on a static part hand-aligned off a face (intensive)",
+          SEAM_GAP, "intensive", present=["B-SEAM"])
+    check("seam not flagged in standard tier", SEAM_GAP, "standard",
+          absent=["B-SEAM"])
+    check("seam silent when the pair is properly attached", SEAM_ATTACHED,
+          "intensive", absent=["B-SEAM"])
+    check("seam silent for a deliberately floating prop (wide gap)", SEAM_FLOATING,
+          "intensive", absent=["B-SEAM"])
+    check("seam silent for comparable side-by-side runs (not a seat)", SEAM_PARALLEL,
+          "intensive", absent=["B-SEAM"])
+    check("suppression silences B-SEAM", SEAM_SUPPRESSED, "intensive",
+          absent=["B-SEAM"])
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m

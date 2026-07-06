@@ -1959,6 +1959,98 @@ def pair_contact(objs, pairs):
     return res
 
 
+def _bbox_gap_axes(a, b):
+    """Per-axis AABB gap (dx, dy, dz) between two parts, each 0 if the boxes
+    overlap on that axis."""
+    amn, amx = _world_bbox(a)
+    bmn, bmx = _world_bbox(b)
+    return (max(bmn.x - amx.x, amn.x - bmx.x, 0.0),
+            max(bmn.y - amx.y, amn.y - bmx.y, 0.0),
+            max(bmn.z - amx.z, amn.z - bmx.z, 0.0))
+
+
+def _axis_overlap(a, b, k):
+    """Overlap span of two parts' bboxes on axis k (0 if disjoint there)."""
+    amn, amx = _world_bbox(a)
+    bmn, bmx = _world_bbox(b)
+    return max(min(amx[k], bmx[k]) - max(amn[k], bmn[k]), 0.0)
+
+
+def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
+                    min_gap=1e-3, asym_frac=0.7):
+    """B-SEAM (intensive, heuristic improve-lint) — a STATIC part hovering a tiny
+    gap above another's face, aligned like a seat but with NO attach/joint between
+    them: the signature of a hand-typed `move` that didn't quite land flush. The
+    author almost certainly meant a relation — `attach` would seat it exactly onto
+    the host's face AND track it if the host moves/resizes (a raw move leaves the
+    gap and drifts under the optimizer).
+
+    The geometric signature is deliberately narrow, to bound false positives:
+    - exactly ONE axis separates the two bounding boxes by a gap in the band
+      (`min_gap` .. `band_frac`·face-dim) — below `min_gap` the parts are touching
+      (not the "left a gap" footgun; coincidence is B-ZFIGHT's job), above the band
+      the spacing is intentional;
+    - the other two axes OVERLAP substantially (≥ `min_overlap_frac`) — face-over-
+      face, not an edge/corner near-miss;
+    - and the two footprints must NOT be comparable on BOTH perpendicular axes: a
+      real seat is a detail on a host (differ in size on ≥1 axis), whereas two
+      near-equal footprints a hair apart are coincidental adjacency, not a seat —
+      parallel cable runs, stacked same-size graphic layers. (`asym_frac`: within
+      this ratio on BOTH axes ⇒ comparable ⇒ skip.)
+
+    `related` is the set of `frozenset({a, b})` pairs already joined by an attach
+    edge (articulated parts are excluded by the caller — B-CARRY/B-DETACH cover
+    them). So this only fires on genuinely unrelated static parts that look seated."""
+    names = [o.name for o in objs]
+    by = {o.name: o for o in objs}
+    out = []
+    for i in range(len(names)):
+        for k in range(i + 1, len(names)):
+            a, b = names[i], names[k]
+            if frozenset((a, b)) in related:
+                continue
+            # two copies of ONE instanced array (share the root before `__`) — their
+            # internal seams are the design's own, not a missed relation.
+            if "__" in a and "__" in b and a.split("__", 1)[0] == b.split("__", 1)[0]:
+                continue
+            oa, ob = by[a], by[b]
+            gaps = _bbox_gap_axes(oa, ob)
+            sep = [ax for ax, g in enumerate(gaps) if g > 1e-6]
+            if len(sep) != 1:                 # overlapping, touching, or corner/edge near-miss
+                continue
+            s = sep[0]
+            other = [x for x in range(3) if x != s]
+            amn, amx = _world_bbox(oa)
+            bmn, bmx = _world_bbox(ob)
+            ea = [amx[x] - amn[x] for x in range(3)]
+            eb = [bmx[x] - bmn[x] for x in range(3)]
+            face_scale = min(min(ea[other[0]], eb[other[0]]),
+                             min(ea[other[1]], eb[other[1]]))
+            if face_scale < 1e-6:
+                continue
+            if not (min_gap <= gaps[s] <= band_frac * face_scale):   # touching, or intentional spacing
+                continue
+            if any(_axis_overlap(oa, ob, x) < min_overlap_frac * min(ea[x], eb[x])
+                   for x in other):
+                continue                                   # not a real face-over-face seat
+            # comparable footprints on BOTH perpendicular axes ⇒ coincidental
+            # adjacency (parallel runs, same-size layers), not a detail-on-host seat.
+            if all(min(ea[x], eb[x]) >= asym_frac * max(ea[x], eb[x]) for x in other):
+                continue
+            # the DETAIL is the part with the smaller seat footprint (host is broader).
+            detail, host = (a, b) if (ea[other[0]] * ea[other[1]] <=
+                                      eb[other[0]] * eb[other[1]]) else (b, a)
+            out.append({"code": "B-SEAM", "parts": [a, b], "msg": (
+                f"part '{detail}' sits {gaps[s]:.4f} apart from '{host}' with aligned, "
+                f"overlapping faces but no attach/joint between them — a hand-placed seat "
+                f"that didn't quite land flush. Seat it with a relation instead: `attach "
+                f"{detail} to:(planar on {host} normal:… @ (u,v))` closes the gap exactly "
+                f"and tracks '{host}' if it moves or resizes; a raw `move` leaves this gap "
+                f"and drifts under the optimizer. (geo-review intensive heuristic; suppress "
+                f"with `-- aitna-ignore B-SEAM`.)")})
+    return out
+
+
 def unwrap_group(g):
     """Peel `Xf` (transform) wrappers off a part value to find a cycle-able `Group`
     underneath, accumulating the transform (in realize's outer→inner order). Returns

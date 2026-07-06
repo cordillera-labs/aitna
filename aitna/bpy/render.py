@@ -1110,7 +1110,9 @@ def geo_review(sd, src, objs, mode, anim_target=None):
                    + B-ZFIGHT (coincident coplanar faces — a visible defect, motion or not).
        intensive — full audit: B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN
                    (enclosed/wasted parts, an optimization concern) + the
-                   interpenetration metric. Opt-in (noisier + O(parts²))."""
+                   interpenetration metric + B-SEAM (a static part hand-aligned a
+                   tiny gap off another's face with no relation — "attach, don't
+                   raw-move"). Opt-in (noisier + O(parts²))."""
     out = []
     if mode == "off":
         return out
@@ -1124,7 +1126,8 @@ def geo_review(sd, src, objs, mode, anim_target=None):
                 continue
             out.append(a)
 
-    joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
+    all_joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
+    joints = all_joints
     if mode != "intensive":                           # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
@@ -1141,6 +1144,20 @@ def geo_review(sd, src, objs, mode, anim_target=None):
             out.append({"code": "B-OVERLAP", "parts": [], "msg":
                         (f"{n} interpenetrating part-pair(s) — high counts hint "
                          f"at anchors/booleans that could trim redundant volume.")})
+        # B-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
+        # relation (the "attach, don't raw-move" footgun). Skip articulated parts
+        # (rig-governed; B-CARRY/B-DETACH cover them) and already-attached pairs.
+        articulated = {j.get("part") for j in all_joints if j.get("part")}
+        static_objs = [o for o in objs if o.name not in articulated]
+        related = set()
+        try:
+            ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
+            for child, host in ap.items():
+                if host:
+                    related.add(frozenset((child, host)))
+        except Exception:
+            pass
+        keep(R.seam_advisories(static_objs, related))
     return out
 
 
