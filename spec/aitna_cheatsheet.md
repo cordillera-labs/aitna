@@ -66,7 +66,11 @@ Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
 FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empty Solid
 ```
 Argument order is fixed and positional (`cyl radius height`, `cone r_base height`,
-`box min max`). `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
+`box min max`). **`cube s` / `cube (w,d,h)` is CENTRED on the origin** (spans
+±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
+corners). So a part's local origin is its geometric centre; to seat a face flush on a
+mount, model it with `box (…,0)(…,t)` so its back sits at the origin instead.
+`cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
 `+Z`; to lay one along `+X` use `|> roty (pi/2)` (NOT `rotz`, which spins it about
 its own axis and leaves it vertical), along `+Y` use `|> rotx (pi/2)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
