@@ -87,9 +87,13 @@ def build_src(src):
         objs = R.realize_parts(parts)
     except Exception as exc:
         return ("crash", f"realize {type(exc).__name__}: {exc}\n{src}")
-    # only `∖`/`∩` can legitimately empty a clean (drop-free) build; if one is present, an
-    # empty result is an expected annihilation, not a hole (a realizer bug drops/crashes above).
-    annih = ("∖" in src) or ("∩" in src)
+    # `∖`/`∩` can legitimately empty a clean (drop-free) build; so can a Minkowski EROSION
+    # the checker can't prove non-empty without geometry — a NEGATIVE `offset` (erode by r)
+    # or a `shell` (hollow to a wall) larger than the solid's half-thickness both correctly
+    # empty a thin solid. All are geometry-dependent, NOT realizer bugs (a real hole
+    # drops/crashes above). Without this a benign thin-box erosion reads as an `empty-part`
+    # anomaly and masks a genuine one.
+    annih = any(t in src for t in ("∖", "∩", "offset -", "shell "))
     if not objs or sum(len(o.data.vertices) for o in objs) == 0:
         return ("annihilated" if annih else "empty", src)
     for o in objs:

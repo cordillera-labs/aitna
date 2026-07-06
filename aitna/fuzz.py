@@ -67,6 +67,31 @@ def _bev(r, expr, p=0.3):
     return expr
 
 
+def _body_solid(r, p=0.4):
+    """A combinator / joint / chain BODY: usually a prim, but ~p of the time a full
+    COMPOSED solid (`_solid`). The stamp/mount/chain/joint machinery must be exercised
+    over real compositions, not only bare prims — else `ring of { cyl ∖ box }`, a joint
+    on a beveled boolean, a chain of composed segments are all UNREACHABLE by random
+    sampling (the same hardcoded-slot dead-zone that hid `cylindrical on (cyl |> bevel)`,
+    now at every combinator body). Depth kept low (1–2) so yield/size stay sane."""
+    return _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+
+
+def _decorate_host(r, base, p=0.5):
+    """Compose CHART-PRESERVING wrappers onto a mount-host solid — `bevel`/`round` (edge
+    treatment), `move`/uniform `scale` (transforms the chart co-varies with via _peel_xf).
+    NOT booleans/hull/shell (would change or destroy the wall the chart reads) — those
+    stay out so the host remains chartable while the fuzzer still reaches
+    `cylindrical on (cyl |> bevel |> move …)`-style host compositions."""
+    expr, n = base, 0
+    while r.random() < p and n < 2:
+        op = r.choice([f"bevel {_f(r, 0.02, 0.05)}", f"round {_f(r, 0.02, 0.05)}",
+                       f"move {_vec(r, -0.25, 0.25)}", f"scale {_f(r, 0.8, 1.3)}"])
+        expr = f"({expr}) |> {op}"
+        n += 1
+    return expr
+
+
 # ---- generators by RESULT SORT --------------------------------------------- #
 def _solid_prim(r):
     return r.choice([
@@ -131,6 +156,7 @@ def _extract(r):
     subscript + thicken. Cube/cyl/box have well-formed faces (a sphere's are slivers)."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
+    solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
     return f"(faces ({solid}))[{r.randint(0, 2)}] |> thicken {_f(r, 0.02, 0.05)}"
 
 
@@ -236,8 +262,8 @@ def _metric_surface(r):
         lambda: f"quad {_f(r, 1.0, 1.6)} {_f(r, 1.0, 1.6)}",
         lambda: f"disc {_f(r, 0.5, 0.9)}",
         lambda: f"ngon {r.randint(4, 8)} {_f(r, 0.5, 0.9)}",
-        lambda: f"planar on ({_bev(r, f'cube {_f(r, 1.0, 1.5)}')}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
-        lambda: f"cylindrical on ({_bev(r, f'cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)}')})",
+        lambda: f"planar on ({_decorate_host(r, f'cube {_f(r, 1.0, 1.5)}')}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
+        lambda: f"cylindrical on ({_decorate_host(r, f'cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)}')})",
         lambda: _hollow_cyl(r),
         lambda: _hollow_cyl(r),                       # weight the hollow-host + facing cases
     ])()
@@ -256,9 +282,13 @@ def _curved_surface(r):
 
 
 def _mount_elem(r):
-    """A small element (or a `move`d box) to seat/bank on a surface."""
-    return r.choice([f"sphere {_f(r, 0.04, 0.07)}", f"cyl {_f(r, 0.03, 0.06)} {_f(r, 0.08, 0.16)}",
+    """A small element (or a `move`d box) to seat/bank on a surface — sometimes bevelled/
+    rounded so the mounted-body composition is exercised (kept SMALL so it doesn't overrun
+    the face into coincident-face soup; the free-standing `_stamp` bodies take the fuller
+    `_body_solid` composition)."""
+    base = r.choice([f"sphere {_f(r, 0.04, 0.07)}", f"cyl {_f(r, 0.03, 0.06)} {_f(r, 0.08, 0.16)}",
                      f"box {_box_args(r)}"])
+    return _bev(r, base, p=0.35)
 
 
 def _mount_layout(r, curved, small=False):
@@ -429,7 +459,7 @@ def _surface(r, depth):
 
 
 def _stamp(r):
-    body = _solid_prim(r)
+    body = _body_solid(r)
     return r.choice([
         f"ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
@@ -448,7 +478,7 @@ def _map_element(r):
         return (f"map (faces (cube {_f(r, 0.6, 1.2)})) "
                 f"with {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.06)} }}")
     n = r.randint(2, 3)
-    items = ", ".join(_solid_prim(r) for _ in range(n))
+    items = ", ".join(_body_solid(r, p=0.3) for _ in range(n))
     return f"map (group [{items}]) with {{ s -> s |> move {_vec(r, 0.3, 0.8)} }}"
 
 
@@ -494,7 +524,10 @@ def generate_structured(seed: int):
     pnames = [f"p{i}" for i in range(npart)]
     for i, pn in enumerate(pnames):
         sep = f" |> move {_vec(r, 0.5, 1.1)}" if i else ""
-        parts.append(f"  part {pn} = {_solid_prim(r)}{sep}")
+        # p0 (jointed/attached below) and the rest may be COMPOSED solids, not just prims,
+        # so joints/attach/finishes are exercised over real compositions (a hinge on a
+        # beveled boolean, a finish on a welded part) — not only bare prims.
+        parts.append(f"  part {pn} = {_body_solid(r, p=0.35)}{sep}")
     used = set()                                      # parts consumed by a joint (no reuse)
 
     if r.random() < 0.6:                              # material (+ maybe texture) + finish
@@ -536,9 +569,9 @@ def generate_structured(seed: int):
         a, b = r.sample(free, 2)                       # Frame/Surface, never a bare Solid)
         attaches.append(f"  attach {a} to:({b} @ center)")
 
-    if r.random() < 0.3:                              # chain fold
+    if r.random() < 0.3:                              # chain fold (composed segment sometimes)
         parts.append(f"  part ch{u} = chain count:{r.randint(3, 5)} of "
-                     f"{{ {_solid_prim(r)} }} |> move {_vec(r, 0.5, 1.1)}")
+                     f"{{ {_body_solid(r, p=0.3)} }} |> move {_vec(r, 0.5, 1.1)}")
 
     if r.random() < 0.3:                              # connect two rings with a strut truss
         nr = r.randint(4, 8); rr = _f(r, 0.4, 0.9)
@@ -767,6 +800,26 @@ COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 #   is now caught at CHECK and guarded by `_bad_metric_mount`. Emit-and-guard ops.
 # `cinematic` is intentionally absent — the keyword is unimplemented (E-NAME). The
 # SOUNDNESS audit covers arg-typing regardless of coverage.
+#
+# COMPOSITION AT COMBINATOR/JOINT/HOST SEAMS (2026-07-05). Coverage guarantees every OP
+# is reachable, NOT every COMPOSITION. Several slots used to embed a HARDCODED bare prim
+# instead of recursing into the composing generator — dead-zones that made e.g.
+# `cylindrical on (cyl |> bevel)`, `ring of { cyl ∖ box }`, a joint on a beveled boolean
+# all UNREACHABLE by random sampling (exactly how the `cyl |> bevel` mount drift hid).
+# Closed by `_body_solid` (combinator/joint/chain/map bodies + generate_structured parts
+# may be COMPOSED solids, not just prims) and `_decorate_host` (mount hosts take the
+# chart-PRESERVING wrapper set: bevel/round/move/uniform-scale — NOT booleans/hull, which
+# would change/destroy the wall). Coverage/soundness/yield unchanged (500/500); the widened
+# space added NO new drop/crash class — only MORE instances of the pre-existing coincident-
+# face `degenerate` (below), now reached inside combinators too.
+#   OPEN (pre-existing, realizer quality — NOT a fuzzer/checker hole): `hull (group [prim,
+#   prim])` of two overlapping/near-coincident prims can realize with over-manifold edges
+#   (coincident faces, 150–600+), and a `scatter`/`fracture`/`panel` voronoi/poisson carve
+#   shares cell-boundary faces the same way. Both are DEGENERATE (visible-quality), not a
+#   correctness divergence — the geometry builds, it's just coincident-face soup. Widening
+#   surfaces them at higher multiplicity (a `ring of { hull … }` multiplies the count).
+#   Left as a standing realizer-cleanup item; fuzz_build flags them for triage, they do not
+#   gate the suite (only the pure coverage+soundness audits do).
 
 
 def coverage(n: int = 400):
