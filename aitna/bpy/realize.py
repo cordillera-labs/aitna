@@ -1976,7 +1976,7 @@ def _axis_overlap(a, b, k):
     return max(min(amx[k], bmx[k]) - max(amn[k], bmn[k]), 0.0)
 
 
-def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
+def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
                     min_gap_frac=0.005, asym_frac=0.7):
     """B-SEAM (intensive, heuristic improve-lint) — a STATIC part hovering a tiny
     gap above another's face, aligned like a seat but with NO attach/joint between
@@ -2000,6 +2000,16 @@ def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
       near-equal footprints a hair apart are coincidental adjacency, not a seat —
       parallel cable runs, stacked same-size graphic layers. (`asym_frac`: within
       this ratio on BOTH axes ⇒ comparable ⇒ skip.)
+
+    Tuning (corpus-calibrated, 120 assets): `band_frac` 0.065 sits in the "hand-
+    alignment slop" range — a real intentional standoff is a bigger fraction — and
+    was raised from 0.05 to recover clearly-structural seats (a tower's base ring on
+    its plinth, a dish on a satellite bus) with no new false positives. The
+    comparable-footprint drop is deliberately conservative and NOT loosened: a
+    seated same-size stack (tanks on a skid) is geometrically identical to a
+    designed standoff (a gauge's glass cover floating above the dial), so flagging
+    one would flag the other — bbox evidence can't tell them apart, so both are left
+    to the author.
 
     `related` is the set of `frozenset({a, b})` pairs already joined by an attach
     edge (articulated parts are excluded by the caller — B-CARRY/B-DETACH cover

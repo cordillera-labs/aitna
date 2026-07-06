@@ -160,6 +160,13 @@ SEAM_LARGE_TOUCH = """t = shape {
   part plate = cube (1000, 1000, 100)
   part block = cube (300, 300, 200) |> move (0, 0, 150.05)
 }"""
+# a wider (but still hand-slop) gap: 0.018 = 6% of the 0.3 face — inside the 6.5%
+# band, so it fires. Pins the band raised from 5% → 6.5% (corpus-calibrated to
+# recover structural seats like a base ring on a plinth / a dish on a bus).
+SEAM_WIDER = """t = shape {
+  part plate = cube (1.0, 1.0, 0.1)
+  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.168)
+}"""
 
 
 # --- chain composition: a child joint rides its parent (the whole reason for
@@ -2950,6 +2957,8 @@ def main():
           SEAM_LARGE_GRID, "intensive", present=["B-SEAM"])
     check("seam floor is scale-relative — a flush pair on a large grid is not a seam",
           SEAM_LARGE_TOUCH, "intensive", absent=["B-SEAM"])
+    check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
+          SEAM_WIDER, "intensive", present=["B-SEAM"])
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
