@@ -226,6 +226,11 @@ class Rig:
     # parts). Composition-site finishes then override them (lower base specificity).
     finishes: list = field(default_factory=list)
     attach_parent: dict = field(default_factory=dict)
+    # a sub-shape's OWN `anchor NAME = …` mount handles (name → a frame/axis/point
+    # value), so `sub.anchor` resolves at the composition site (`attach legs
+    # by:leg.hip …`). Ride the value: namespaced per copy like parts/joints and
+    # posed by _pose_rig, so a stamped copy's anchor tracks its geometry.
+    anchors: dict = field(default_factory=dict)
 
 
 @dataclass

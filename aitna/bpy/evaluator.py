@@ -217,6 +217,12 @@ class Env:
                 return ("axis", o, right)
             if n.name in ("origin", "pos"):
                 return o
+        # `sub.anchor` — a rigged instance's own named mount handle (`anchor NAME =
+        # …` in the sub-shape). Rides the value: for a stamped/distributed subject
+        # each copy carries its own posed anchor; on a bare instance this is the
+        # bind-pose handle. Used as an `attach … by:` source frame (coerced there).
+        if isinstance(base, G.Group) and base.rig is not None and n.name in base.rig.anchors:
+            return base.rig.anchors[n.name]
         # `surf.front` / `surf.back` as a MOUNTABLE side (§3.8) — a charted side of
         # a surface value (the .back chart flips a tangent so n̂ stays outward).
         if n.name in ("front", "back") and self._is_surface_value(base):
@@ -819,9 +825,23 @@ class Env:
         if st.by is None:
             return self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         src = self.eval(st.by)
+        return self._coerce_source_frame(src)
+
+    def _coerce_source_frame(self, src):
+        """A `by:` source must be a Frame; coerce the mount-handle shapes an anchor
+        can carry. A `frame` tuple is used directly; an `("axis", pivot, dir)` anchor
+        becomes a frame at the pivot with the axis as its normal; a bare point becomes
+        a frame at that point facing +Z (a pure-translation seat)."""
         if isinstance(src, tuple) and src and src[0] == "frame":
             return src
-        raise EvalError("attach `by:` must evaluate to a Frame")
+        if isinstance(src, tuple) and len(src) == 3 and src[0] == "axis":
+            return self._make_frame(src[1], src[2])
+        if isinstance(src, tuple) and len(src) == 3 and all(
+                isinstance(c, (int, float)) for c in src):
+            return self._make_frame(src, (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        raise EvalError(
+            "attach `by:` must evaluate to a Frame (or an anchor: a frame, an "
+            "`axis`, or a point). Got " + type(src).__name__)
 
     def _attach_target_frame(self, st: A.AttachStmt):
         tgt = self.eval(st.to)
@@ -860,8 +880,14 @@ class Env:
         conjugated through its stamp map Mi (Ti = Mi·S·Mi⁻¹). So `attach legs to:F`
         on `mirror of {leg}` seats copy 0 at F and copy 1 at F reflected across the
         mirror plane: left+right from one statement. The sub-shape's own rig rides
-        along (joints already replicated per copy). v1: source anchor = the copy's
-        local origin (`by:` per-copy anchors are a follow-on)."""
+        along (joints already replicated per copy).
+
+        The base seat S comes from `_attach_mat(st)`, so `by:` composes for free:
+        with no `by:` the source is the copy's local origin; with `by:leg.hip` it is
+        the sub-shape's `hip` anchor (resolved once off a fresh instance — the same
+        bind-pose handle every copy shares), so each copy's HIP (not its origin)
+        lands on the target and its mirror. Conjugation preserves determinant, so
+        every Ti is a proper isometry even when a stamp Mi reflects."""
         S = self._attach_mat(st)
         stamps = group.stamps
         n = len(stamps)
@@ -869,7 +895,8 @@ class Env:
         def cidx(nm):
             return int(nm.split("__", 1)[0]) if nm and "__" in nm else 0
 
-        buckets = [{"parts": [], "joints": [], "owner": {}, "ap": {}} for _ in range(n)]
+        buckets = [{"parts": [], "joints": [], "owner": {}, "ap": {}, "anc": {}}
+                   for _ in range(n)]
         for nm, geo in group.rig.parts:
             buckets[cidx(nm)]["parts"].append((nm, geo))
         for j in group.rig.joints:
@@ -878,20 +905,24 @@ class Env:
             buckets[cidx(p)]["owner"][p] = o
         for p, h in group.rig.attach_parent.items():
             buckets[cidx(p)]["ap"][p] = h
+        for k, v in group.rig.anchors.items():
+            buckets[cidx(k)]["anc"][k] = v
 
-        parts, joints, owner, ap = [], [], {}, {}
+        parts, joints, owner, ap, anc = [], [], {}, {}, {}
         for i in range(n):
             Ti = stamps[i] @ S @ stamps[i].ortho_inverse()
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
-                        attach_parent=buckets[i]["ap"])
+                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
             posed = self._pose_rig(sub, Ti)
             parts += posed.parts
             joints += posed.joints
             owner.update(posed.part_owner)
             ap.update(posed.attach_parent)
+            anc.update(posed.anchors)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
-                                 finishes=list(group.rig.finishes), attach_parent=ap),
+                                 finishes=list(group.rig.finishes), attach_parent=ap,
+                                 anchors=anc),
                        stamps=stamps)
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
@@ -1336,8 +1367,20 @@ class Env:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
+        anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
-                     finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent))
+                     finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent),
+                     anchors=anchors)
+
+    def _pose_anchor_value(self, v, mat: G.Mat4):
+        """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
+        _apply_mat (their direction laws — covector normal, vector axis — live there);
+        a bare point is a position (full transform). Anything else is left as-is."""
+        if isinstance(v, tuple) and len(v) in (3, 5) and v and v[0] in ("frame", "axis"):
+            return self._apply_mat(v, mat)
+        if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, (int, float)) for c in v):
+            return mat.xform_point(v)
+        return v
 
     # ---- detail ops as SUGAR (desugar to base solid ∪ boxes on the selected face) ----
     # panelize/inset are the forge's surface_panelize / inset_detail: additive composites
@@ -1854,6 +1897,8 @@ class Env:
         items = []
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
+        rig_anchors: dict = {}
+        stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
         for idx, f in enumerate(fs.frames):
             scope = {}
@@ -1865,21 +1910,25 @@ class Env:
                 val = self.eval(closure.body)
             finally:
                 self.pop()
+            m = f.mat()
+            stamp_mats.append(m)
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
-                posed = self._apply_mat(self._namespace_rig(val, idx), f.mat())
+                posed = self._apply_mat(self._namespace_rig(val, idx), m)
                 items.append(posed)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
+                rig_anchors.update(posed.rig.anchors)
             else:
-                items.append(self._apply_mat(val, f.mat()))
+                items.append(self._apply_mat(val, m))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
-                                     attach_parent=rig_attach))
+                                     attach_parent=rig_attach, anchors=rig_anchors),
+                           stamps=stamp_mats)
         return G.Group(items)
 
     def _file_nodes(self):
@@ -1994,8 +2043,12 @@ class Env:
         # only concrete part→host parentage is meaningful downstream).
         ap = {p: h for p, h in
               relation_resolution.analyze_shape_relations(sub).attach_parent.items() if h}
+        # the sub-shape's OWN `anchor` mount handles, evaluated at the instance args —
+        # so `sub.anchor` resolves to this instance's handle (`attach … by:leg.hip`).
+        anchors = eval_anchors(sub, params, program=prog, base_dir=bdir)
         return G.Group(items=[g for _, g in parts],
-                       rig=G.Rig(parts, joints, owner, finishes=fin, attach_parent=ap))
+                       rig=G.Rig(parts, joints, owner, finishes=fin,
+                                 attach_parent=ap, anchors=anchors))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -2017,8 +2070,10 @@ class Env:
         owner = {pfx + p: pfx + o for p, o in grp.rig.part_owner.items()}
         fins = [_ns_finish(f, ns) for f in grp.rig.finishes]
         aparent = {ns(p): ns(h) for p, h in grp.rig.attach_parent.items()}
+        anchors = {ns(k): v for k, v in grp.rig.anchors.items()}
         return G.Group(items=[g for _, g in parts],
-                       rig=G.Rig(parts, joints, owner, finishes=fins, attach_parent=aparent))
+                       rig=G.Rig(parts, joints, owner, finishes=fins,
+                                 attach_parent=aparent, anchors=anchors))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -2473,6 +2528,8 @@ class Env:
         items = []
         rig_parts, rig_joints, rig_owner = [], [], {}
         rig_attach: dict = {}
+        rig_anchors: dict = {}
+        stamp_mats: list = []
         rigged = False
         acc_z = 0.0          # the running top of the laid-down chain (segment bases)
         prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
@@ -2488,6 +2545,7 @@ class Env:
             bb = self._geo_aabb(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
+            stamp_mats.append(mat)
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
@@ -2502,12 +2560,15 @@ class Env:
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
                 rig_attach.update(posed.rig.attach_parent)
+                rig_anchors.update(posed.rig.anchors)
             else:
                 items.append(self._apply_mat(val, mat))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
-                           rig=G.Rig(rig_parts, rig_joints, rig_owner, attach_parent=rig_attach))
+                           rig=G.Rig(rig_parts, rig_joints, rig_owner,
+                                     attach_parent=rig_attach, anchors=rig_anchors),
+                           stamps=stamp_mats)
         return G.Group(items)
 
     def _call_group(self, n: A.Call):
@@ -2547,6 +2608,7 @@ class Env:
         if all(isinstance(v, G.Group) and v.rig is not None for v in sides):
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
+            rig_anchors: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
             for idx, (val, mat) in enumerate(zip(sides, stamp_mats)):
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
@@ -2555,9 +2617,11 @@ class Env:
                 rig_owner.update(posed.rig.part_owner)
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
+                rig_anchors.update(posed.rig.anchors)
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
-                                     finishes=rig_fins, attach_parent=rig_attach),
+                                     finishes=rig_fins, attach_parent=rig_attach,
+                                     anchors=rig_anchors),
                            stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect)
         return G.Group([sides[0], mirrored])
@@ -3491,6 +3555,22 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
     because a child joint's empty parents under its parent joint's empty."""
     _, joints, part_owner = eval_assembly(sd, params, program, base_dir)
     return joints, part_owner
+
+
+def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],
+                 program=None, base_dir=None) -> Dict[str, object]:
+    """{anchor_name: value} for a shape's `anchor NAME = …` statements, evaluated in
+    the shape's scope with `params` bound. Exposed on Rig.anchors so a composition
+    site can read an instance's mount handle by name (`attach legs by:leg.hip …`).
+    Values are the same tagged shapes anchors already produce (a `frame` tuple, an
+    `("axis", pivot, dir)`, or a bare point) — coerced to a Frame where a `by:`
+    source frame is wanted."""
+    env = Env(sd, params, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    out: Dict[str, object] = {}
+    for st in sd.body:
+        if isinstance(st, A.AnchorStmt):
+            out[st.name] = env.eval(st.expr)
+    return out
 
 
 def assembly_drivers(sd: A.ShapeDef, params: Dict[str, float],
