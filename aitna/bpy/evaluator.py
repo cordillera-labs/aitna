@@ -3084,6 +3084,17 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=ns(child),
                     host_part=st_name,
                 ))
+            # ROOT-SEAT provenance: when the whole instance is seated onto a host
+            # (`attach legs to:(… on body …)`, incl. a distributed stamp whose seat
+            # is baked per copy), each copy's ROOT part — one with no INTERNAL seat
+            # to a sibling — rides that host directly. Record it in attach_parent
+            # (host is a real graph part, NOT namespaced) so the flat IR shows each
+            # leg copy parented to `body`, not just the instance edge.
+            if host_part:
+                internal = set(val.rig.attach_parent)
+                for n, _g in val.rig.parts:
+                    if n not in internal:
+                        graph.attach_parent[ns(n)] = host_part
         else:
             parts.append((st_name, val))
     graph.assembly_parts = parts
