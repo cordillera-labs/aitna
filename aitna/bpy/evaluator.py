@@ -123,6 +123,17 @@ class Env:
         # W-NAME-CONST now also warns against creating such shadows at all).
         if name in CONSTS:
             return CONSTS[name]
+        # A shape body with NO enclosing file scope (`sd` set, `outer` None) means it
+        # was evaluated without `program=` — its sibling sub-shapes and file-level
+        # fn/let bindings are invisible, so a reference to one reads as "unbound". Say
+        # so, since the bare "unbound name" looks like a typo. (With `program=` passed,
+        # an unbound name falls through to the file scope and raises there — `sd` None —
+        # so this hint never fires on a genuine typo.)
+        if self.sd is not None and self.outer is None:
+            raise EvalError(
+                f"unbound name '{name}' — this shape has no file scope. If '{name}' is a "
+                f"sibling sub-shape or a file-level fn/let, evaluate with the program: "
+                f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
 
     def _resolve_def(self, name: str):
