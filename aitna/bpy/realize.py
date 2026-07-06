@@ -1977,7 +1977,7 @@ def _axis_overlap(a, b, k):
 
 
 def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
-                    min_gap=1e-3, asym_frac=0.7):
+                    min_gap_frac=0.005, asym_frac=0.7):
     """B-SEAM (intensive, heuristic improve-lint) — a STATIC part hovering a tiny
     gap above another's face, aligned like a seat but with NO attach/joint between
     them: the signature of a hand-typed `move` that didn't quite land flush. The
@@ -1986,10 +1986,13 @@ def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
     gap and drifts under the optimizer).
 
     The geometric signature is deliberately narrow, to bound false positives:
-    - exactly ONE axis separates the two bounding boxes by a gap in the band
-      (`min_gap` .. `band_frac`·face-dim) — below `min_gap` the parts are touching
-      (not the "left a gap" footgun; coincidence is B-ZFIGHT's job), above the band
-      the spacing is intentional;
+    - exactly ONE axis separates the two bounding boxes by a gap in a band that is
+      RELATIVE to the seat's face size at BOTH ends (`min_gap_frac` .. `band_frac`
+      of the face dimension) — so the lint is scale-invariant: it reads a fractional
+      0..1 model and a large unitless-grid model the same way. Below the band the
+      parts are effectively touching (not the "left a gap" footgun; true coincidence
+      is B-ZFIGHT's job); above it the spacing is intentional. A tiny absolute floor
+      backstops pure float-roundoff on degenerate faces;
     - the other two axes OVERLAP substantially (≥ `min_overlap_frac`) — face-over-
       face, not an edge/corner near-miss;
     - and the two footprints must NOT be comparable on BOTH perpendicular axes: a
@@ -2028,7 +2031,8 @@ def seam_advisories(objs, related, band_frac=0.05, min_overlap_frac=0.35,
                              min(ea[other[1]], eb[other[1]]))
             if face_scale < 1e-6:
                 continue
-            if not (min_gap <= gaps[s] <= band_frac * face_scale):   # touching, or intentional spacing
+            lo = max(1e-6, min_gap_frac * face_scale)     # scale-relative floor (+ roundoff backstop)
+            if not (lo <= gaps[s] <= band_frac * face_scale):   # touching, or intentional spacing
                 continue
             if any(_axis_overlap(oa, ob, x) < min_overlap_frac * min(ea[x], eb[x])
                    for x in other):

@@ -146,6 +146,20 @@ SEAM_SUPPRESSED = """t = shape {
   part plate = cube (1.0, 1.0, 0.1)
   part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)  -- aitna-ignore: B-SEAM
 }"""
+# SCALE INVARIANCE: SEAM_GAP at a ×1000 grid — same PROPORTIONS (gap = 1% of the
+# face). The band is relative to face size at BOTH ends, so it must fire exactly
+# like the fractional-grid version (a large unitless coordinate grid reads the same).
+SEAM_LARGE_GRID = """t = shape {
+  part plate = cube (1000, 1000, 100)
+  part block = cube (300, 300, 200) |> move (0, 0, 160)
+}"""
+# a flush pair on the SAME large grid: a 0.05 gap is 0.017% of the 300-unit face —
+# effectively touching, below the relative floor → NOT a seam (the absolute-floor
+# bug would have false-fired here).
+SEAM_LARGE_TOUCH = """t = shape {
+  part plate = cube (1000, 1000, 100)
+  part block = cube (300, 300, 200) |> move (0, 0, 150.05)
+}"""
 
 
 # --- chain composition: a child joint rides its parent (the whole reason for
@@ -2932,6 +2946,10 @@ def main():
           "intensive", absent=["B-SEAM"])
     check("suppression silences B-SEAM", SEAM_SUPPRESSED, "intensive",
           absent=["B-SEAM"])
+    check("seam is scale-invariant — fires on a ×1000 coordinate grid too",
+          SEAM_LARGE_GRID, "intensive", present=["B-SEAM"])
+    check("seam floor is scale-relative — a flush pair on a large grid is not a seam",
+          SEAM_LARGE_TOUCH, "intensive", absent=["B-SEAM"])
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
