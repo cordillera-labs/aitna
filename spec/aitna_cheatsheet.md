@@ -559,6 +559,15 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
+⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
+`move (x,y,z)` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
+the host. Resize the host (or let the optimizer nudge a build param) and the moved part
+silently drifts off the surface — it floats or sinks in. `attach part to:(planar on host
+normal:… @ (u,v))` re-samples the host's ACTUAL geometry every build, so the seat co-varies
+for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for a raw `move`
+only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
+to land it on another part's face.
+
 **Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:
@@ -716,12 +725,16 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
     `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
     1 reflected) — per-side args, so a trot's antiphase pair is one line. EVERYTHING in the
-    block reflects, transforms included: `leg(…) |> move (0.2, 0, 0.7)` seats the pair at
+    block reflects, transforms included: `leg(…) |> move (0.2, 0, 0)` spreads the pair to
     ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
     param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
     beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`, and
     mirrors COMPOSE — nest them for higher symmetry: `mirror axis:y of { mirror axis:x of
-    { leg(…) |> move (0.2, 0.3, 0) } }` seats all four quadrant copies from one leg.
+    { leg(…) |> move (0.2, 0.3, 0) } }` seats all four quadrant copies from one leg. The
+    per-copy `move` is fine for the pair's SPREAD (a distance in the shape's own frame); to
+    land the copies ON a host face, `attach` the stamped part instead (it distributes — the
+    ⚠ note in the attach section — so the seat tracks the host, a raw move to its surface
+    does not).
   · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
     `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
