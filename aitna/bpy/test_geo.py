@@ -3003,6 +3003,32 @@ def main():
     }"""
     check_lift("seat lift: an embedded/penetrating part is left alone",
                LIFT_EMBED, "chip", (-1e-9, 1e-9))
+    # PROPAGATION: a flush chain base<-plate<-decal — each rides its ancestors' lift
+    # PLUS its own, so separations stay clean. plate own = 5e-4*2 = 1e-3; decal own =
+    # 5e-4*1 = 5e-4, riding plate's 1e-3 → total 1.5e-3.
+    LIFT_CHAIN = """t = shape {
+      part base = cube (2, 2, 0.2)
+      part plate = box (-0.5,-0.5,0) (0.5,0.5,0.1)
+      attach plate to:(planar on base normal:(0,0,1) @ (0.5,0.5))
+      part decal = box (-0.2,-0.2,0) (0.2,0.2,0.02)
+      attach decal to:(planar on plate normal:(0,0,1) @ (0.5,0.5))
+    }"""
+    check_lift("seat lift: chain — plate lifts by its own 1e-3", LIFT_CHAIN, "plate",
+               (0.99e-3, 1.01e-3))
+    check_lift("seat lift: chain — decal rides plate + its own (1.5e-3)", LIFT_CHAIN,
+               "decal", (1.49e-3, 1.51e-3))
+    # a jointed arm on a base that is itself flush-attached to a ground slab inherits
+    # the base's lift (own lift 0 — a pivot mate isn't a flush seat).
+    LIFT_JOINTED = """t = shape {
+      part ground = cube (3, 3, 0.2)
+      part base = box (-0.4,-0.4,0) (0.4,0.4,0.3)
+      attach base to:(planar on ground normal:(0,0,1) @ (0.5,0.5))
+      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0,0,0.3)
+      anchor ax = axis (segment (-0.1,0,0.3) (0.1,0,0.3))
+      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+    }"""
+    check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
+               "arm", (1.49e-3, 1.51e-3))
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m

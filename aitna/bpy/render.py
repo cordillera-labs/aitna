@@ -651,8 +651,8 @@ def lift_seated_parts(sd, objs):
         ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
     except Exception:
         return
-    artic = {j.get("part") for j in E.eval_joints(sd, {}, PROGRAM, BASE_DIR) if j.get("part")}
-    R.apply_seat_lift(objs, ap, artic)
+    joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
+    R.apply_seat_lift(objs, ap, joints)
 
 
 def _eval_world_pts(objs):

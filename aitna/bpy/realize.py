@@ -2065,7 +2065,47 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
     return out
 
 
-def apply_seat_lift(objs, attach_parent, articulated=frozenset(), frac=5e-4,
+def _part_at_point(bbox, pt, exclude):
+    """The SMALLEST realized part whose world bbox contains `pt` (a joint pivot),
+    other than `exclude` — i.e. the host a jointed part is anchored on."""
+    p = Vector(pt)
+    best = None
+    for n, (mn, mx) in bbox.items():
+        if n == exclude:
+            continue
+        if all(mn[i] - 1e-6 <= p[i] <= mx[i] + 1e-6 for i in range(3)):
+            vol = (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z)
+            if best is None or vol < best[0]:
+                best = (vol, n)
+    return best[1] if best else None
+
+
+def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
+    """The own lift VECTOR for a part `cbb` seated on host `hbb`, or None if it is
+    not a genuine flush face-coincidence (a gap, a deep penetration, or perpendicular
+    faces that don't overlap). Direction = the axis-aligned seat normal from bbox
+    adjacency; magnitude = frac × host's largest extent (scale-relative)."""
+    cmn, cmx = cbb
+    hmn, hmx = hbb
+    rank = []                              # (overlap_ratio, axis, overlap, min_ext)
+    for a in range(3):
+        ov = min(cmx[a], hmx[a]) - max(cmn[a], hmn[a])
+        ext = min(cmx[a] - cmn[a], hmx[a] - hmn[a])
+        rank.append((ov / ext if ext > 1e-12 else 1.0, a, ov, ext))
+    rank.sort()
+    _, s, ov_s, ext_s = rank[0]            # seat axis = least overlap (the stack axis)
+    if abs(ov_s) > contact_tol_frac * ext_s:        # not flush — a gap or deep penetration
+        return None
+    if any(rank[k][2] < min_overlap_frac * rank[k][3] for k in (1, 2)):
+        return None                        # perpendicular faces don't overlap → not a seat
+    eps = frac * max(hmx[i] - hmn[i] for i in range(3))
+    sgn = 1.0 if (cmn[s] + cmx[s]) >= (hmn[s] + hmx[s]) else -1.0
+    n = Vector((0.0, 0.0, 0.0))
+    n[s] = sgn
+    return eps * n
+
+
+def apply_seat_lift(objs, attach_parent, joints=(), frac=5e-4,
                     contact_tol_frac=0.02, min_overlap_frac=0.35):
     """Nudge each FLUSH-attached part a sub-visible distance along its host's face
     normal so the two coincident faces don't z-fight (the shimmer B-SEAM steers
@@ -2075,36 +2115,57 @@ def apply_seat_lift(objs, attach_parent, articulated=frozenset(), frac=5e-4,
     is why `attach` can offer it and a raw `move` cannot: the lift is a property of
     the RELATION, applied where the relation is known.
 
-    Scale-relative (frac of the host's largest extent) so it is invisible at any
-    coordinate grid — the same scale-invariance B-SEAM's band uses. The direction is
-    the axis-aligned seat normal read from part/host bbox adjacency: exact for the
-    flat axis-aligned seats that actually z-fight; a tilted seat still gets a nudge
-    along the dominant contact axis, enough to separate the depth. Only parts that
-    are genuinely FLUSH (seat-axis overlap ≈ 0, faces overlapping) are lifted, so a
-    joint-pivot attach or a deeply-penetrating part is left alone."""
+    The lift PROPAGATES down the mount tree: a part rides the sum of its ancestors'
+    lifts PLUS its own. So when a host is nudged, everything mounted on it — attached
+    OR jointed, at any depth — rides along, and a flush child still clears its parent
+    by exactly its own lift (both share the parent's inherited offset). The tree
+    unifies both edge kinds: static `attach_parent` (child→host), and each jointed
+    part riding the part its pivot sits in (so a limb on a lifted base rides too).
+    A jointed part takes no OWN lift (a pivot mate isn't a flush face seat); it only
+    inherits. Magnitude is scale-relative (invisible at any grid, like B-SEAM's band);
+    direction is the axis-aligned seat normal (exact for the flat seats that z-fight)."""
     by = {o.name: o for o in objs}
-    for child, host in attach_parent.items():
-        if not host or child in articulated or child not in by or host not in by:
+    bbox = {n: _world_bbox(o) for n, o in by.items()}
+
+    # unified mount tree (child → the part it is mounted on)
+    mount = {c: h for c, h in attach_parent.items() if h and h in by and c in by}
+    articulated = set()
+    for j in joints:
+        p = j.get("part")
+        if not p or p not in by:
             continue
-        co, ho = by[child], by[host]
-        cmn, cmx = _world_bbox(co)
-        hmn, hmx = _world_bbox(ho)
-        rank = []                          # (overlap_ratio, axis, overlap, min_ext)
-        for a in range(3):
-            ov = min(cmx[a], hmx[a]) - max(cmn[a], hmn[a])
-            ext = min(cmx[a] - cmn[a], hmx[a] - hmn[a])
-            rank.append((ov / ext if ext > 1e-12 else 1.0, a, ov, ext))
-        rank.sort()
-        _, s, ov_s, ext_s = rank[0]        # seat axis = least overlap (the stack axis)
-        if abs(ov_s) > contact_tol_frac * ext_s:    # not flush — a gap or deep penetration
+        articulated.add(p)
+        if p not in mount and j.get("pivot") is not None:
+            host = _part_at_point(bbox, j["pivot"], exclude=p)
+            if host:
+                mount[p] = host
+
+    # own lift per part (flush static seats only; jointed parts only inherit)
+    own = {}
+    for child, host in mount.items():
+        if child in articulated:
             continue
-        if any(rank[k][2] < min_overlap_frac * rank[k][3] for k in (1, 2)):
-            continue                        # perpendicular faces don't overlap → not a seat
-        eps = frac * max(hmx[i] - hmn[i] for i in range(3))     # scale-relative to the host
-        sgn = 1.0 if (cmn[s] + cmx[s]) >= (hmn[s] + hmx[s]) else -1.0
-        n = Vector((0.0, 0.0, 0.0))
-        n[s] = sgn
-        co.matrix_world = Matrix.Translation(eps * n) @ co.matrix_world
+        v = _flush_lift(bbox[child], bbox[host], frac, contact_tol_frac, min_overlap_frac)
+        if v is not None:
+            own[child] = v
+
+    # accumulate down the tree: total = own + ancestors' own (memoized, cycle-guarded)
+    memo = {}
+
+    def total(part, seen=()):
+        if part in memo:
+            return memo[part]
+        v = own.get(part, Vector((0.0, 0.0, 0.0)))
+        par = mount.get(part)
+        if par and par != part and par not in seen and par in by:
+            v = v + total(par, seen + (part,))
+        memo[part] = v
+        return v
+
+    for part, o in by.items():
+        t = total(part)
+        if t.length > 1e-12:
+            o.matrix_world = Matrix.Translation(t) @ o.matrix_world
 
 
 def unwrap_group(g):
