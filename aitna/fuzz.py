@@ -55,6 +55,18 @@ def _box_args(r):
     return f"({a[0]}, {a[1]}, {a[2]}) ({b[0]}, {b[1]}, {b[2]})"
 
 
+def _bev(r, expr, p=0.3):
+    """Sometimes wrap a solid in a cosmetic `bevel`/`round` — a transparent edge
+    treatment that MUST leave structural introspection (a mount host's wall, the revolve
+    flat-fold guard's flat prim) unchanged. Fuzzing the COMPOSITION (a bevel INTO a mount
+    host / a revolve profile), not just bevel alone, is what surfaces a peel-blind match
+    — exactly the `cylindrical on (cyl |> bevel)` drop that the bare-host generators
+    couldn't reach."""
+    if r.random() < p:
+        return f"({expr}) |> {r.choice(['bevel', 'round'])} {_f(r, 0.02, 0.05)}"
+    return expr
+
+
 # ---- generators by RESULT SORT --------------------------------------------- #
 def _solid_prim(r):
     return r.choice([
@@ -224,8 +236,8 @@ def _metric_surface(r):
         lambda: f"quad {_f(r, 1.0, 1.6)} {_f(r, 1.0, 1.6)}",
         lambda: f"disc {_f(r, 0.5, 0.9)}",
         lambda: f"ngon {r.randint(4, 8)} {_f(r, 0.5, 0.9)}",
-        lambda: f"planar on (cube {_f(r, 1.0, 1.5)}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
-        lambda: f"cylindrical on (cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)})",
+        lambda: f"planar on ({_bev(r, f'cube {_f(r, 1.0, 1.5)}')}) normal:{r.choice(['(0,0,1)', '(1,0,0)', '(0,1,0)'])}",
+        lambda: f"cylindrical on ({_bev(r, f'cyl {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.2)}')})",
         lambda: _hollow_cyl(r),
         lambda: _hollow_cyl(r),                       # weight the hollow-host + facing cases
     ])()
@@ -236,8 +248,8 @@ def _curved_surface(r):
     swept tube (with optional `facing:`). `spread`-ONLY (a metric `gap`/`offset` E-CAPs —
     circumference/curvature varies), but `@`-seating a single frame works."""
     return r.choice([
-        lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
-        lambda: f"conical on (cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)})",
+        lambda: f"spherical on ({_bev(r, f'sphere {_f(r, 0.5, 0.8)}')})",
+        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)}')})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
         lambda: _hollow_tube(r),
     ])()
@@ -366,7 +378,10 @@ def _solid(r, depth):
             lambda: f"quad {_f(r, 0.2, 0.8)} {_f(r, 0.2, 0.8)}",
             lambda: f"ngon {r.randint(3, 8)} {_f(r, 0.1, 0.5)}",
         ])()
-        return f"({prof}) |> revolve {_f(r, 1.0, 6.2)}"
+        # sometimes bevel the flat profile — exercises the flat-fold guard's peel (a
+        # beveled disc/quad must still be recognized as the degenerate on-axis case).
+        # Kept to the SAFE profiles here (annulus/sector stay excluded — the hang).
+        return f"({_bev(r, prof)}) |> revolve {_f(r, 1.0, 6.2)}"
     if k < 0.86:                                  # sweep: closed profile → solid tube
         prof = r.choice([_planar_surface, _closed_path])(r)
         return f"sweep ({prof}) along ({_rail(r)})"

@@ -3057,6 +3057,13 @@ def main():
         f"no beads on the wall — beveled cyl lost its host (max r="
         f"{max(_m.hypot(p[0], p[1]) for p in vs):.3f})"))
 
+    # a bevel-wrapped SURFACE VALUE is still chartable — surface_chart peels the
+    # cosmetic bevel (same class as the beveled solid host, one level up).
+    check_mount("mount: seats on a BEVELED flat surface value", """t = shape {
+      part beads = grid rows:2 cols:3 spread:(0.3,0.3)
+        on (quad 1.4 1.4 |> bevel 0.03) of { sphere 0.05 }
+    }""", lambda vs: (len(vs) > 50, f"only {len(vs)} verts — beveled surface lost its chart"))
+
     # revolve of an OPEN profile (a lathed shell) then thicken — used to crash
     # ('NoneType modifiers': realize(Path)=None fed straight to the SCREW modifier).
     check_mount("revolve open profile thickens to a shell", """t = shape {

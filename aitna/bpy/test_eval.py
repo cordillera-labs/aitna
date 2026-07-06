@@ -854,6 +854,12 @@ def test_revolve_flat_fold():
     closed = core_of("(sector 0.3 0 2.0) |> revolve tau")
     ok("revolve-fold: sector + full wrap closes to a disc",
        isinstance(closed, G.Prim) and closed.kind == "disc", str(closed))
+    # a cosmetic bevel on the flat profile must NOT hide it from the guard — else
+    # `annulus |> bevel |> revolve` slips the fold and hits the axis-straddling
+    # over-manifold boolean HANG the guard exists to prevent.
+    bev = core_of("(annulus 0.07 0.32 |> bevel 0.02) |> revolve 3.43")
+    ok("revolve-fold: a BEVELED centered profile still folds (guard peels the bevel)",
+       isinstance(bev, G.Prim) and bev.kind == "annulus", str(type(bev)))
     kept = core_of("(annulus 0.07 0.32) |> rotx (pi/2) |> revolve 3.43")
     ok("revolve-fold: tipped-up profile keeps its Revolve",
        isinstance(kept, G.Revolve), str(type(kept)))

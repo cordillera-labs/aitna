@@ -1729,8 +1729,13 @@ class Env:
         W-REVOLVE-FLAT still nudges). A tipped-up profile (rotx into a plane
         containing the axis) is the true solid of revolution and never folds."""
         core, mats = prof, []
-        while isinstance(core, G.Xf):
-            mats.append(core.mat)
+        while isinstance(core, (G.Xf, G.Bevel)):
+            # peel transforms AND a cosmetic bevel/round — else `disc|>bevel|>revolve`
+            # (a beveled flat profile) hides the flat prim from this degenerate-fold
+            # guard and slips through to a self-overlapping revolve (for an annulus/
+            # sector, the axis-straddling over-manifold that can HANG the exact boolean).
+            if isinstance(core, G.Xf):
+                mats.append(core.mat)
             core = core.child
         if not (isinstance(core, G.Prim) and core.kind in ("disc", "annulus", "sector")):
             return G.Revolve(prof, angle)

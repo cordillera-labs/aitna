@@ -689,7 +689,10 @@ def surface_chart(ev, geo, facing="outward"):
     if isinstance(geo, G.SideRef):
         parent = surface_chart(ev, geo.base, facing)
         return _side(parent, geo.side)
-    if isinstance(geo, G.Xf):
+    if isinstance(geo, (G.Xf, G.Bevel)):
+        # peel transforms AND a cosmetic bevel/round off a surface VALUE (`quad |> bevel`,
+        # `face |> move`), same as the solid-host resolvers do — else a beveled surface
+        # silently drops its mounted parts (the bevel is an edge treatment, not a new chart).
         base, mat = _peel_xf(geo)
         ch = surface_chart(ev, base, facing)
         return ch.transformed(mat) if ch.charted else ch
