@@ -26,8 +26,9 @@ hidden state (§3.8, §12).
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
 N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
-            inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`. (`%` must glue to the
-            digits; there is no modulo operator — a spaced `20 % 3` is a parse error.)
+            inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`, ranges `0..100%` /
+            `20%..80%`. (`%` must GLUE to the digits; there is NO infix modulo — a spaced `20 % 3`
+            errors. For modulo use `mod(x, n)`.)
 { … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
 ( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
 ```
@@ -1180,7 +1181,9 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg`. Use them to derive
+`sin cos tan asin acos atan atan2 sqrt abs min max deg mod`. (`mod(x, n)` = x wrapped
+into `[0, n)` — the prefix modulo for tiling/texture coords; there is no infix `%`.)
+Use them to derive
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2 dy dx`
 recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`

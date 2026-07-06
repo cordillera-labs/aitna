@@ -388,6 +388,14 @@ panel = shape {
 }
 """
 
+POS["mod_function"] = """
+tiled = shape {
+  -- modulo is the prefix fn `mod(x,n)` (no infix `%`); wraps into [0,n)
+  let phase = mod(7, 3)
+  part p = cube (mod(5, 2), 1, 0.2)
+}
+"""
+
 POS["ratio_percent_literal"] = """
 dial = shape {
   param turn: ratio in 0..1 = 25%
@@ -2825,6 +2833,8 @@ def main():
         ("smin suggests smoothmin", "h = shape { part p = smin(cube 1, sphere 0.5, k:0.1) }", "smoothmin"),
         ("typo'd head did-you-mean", "h = shape { part p = extrud (disc 0.5) 0.1 }", "extrude"),
         ("FrameSet part suggests place", "h = shape { part w = ring count:6 radius:1 }", "place"),
+        ("stray % points to glued ratio", "h = shape { part p = cube (20 % 3, 1, 1) }", "GLUE"),
+        ("stray % points to mod() for modulo", "h = shape { part p = cube (20 % 3, 1, 1) }", "mod(x, n)"),
     ]
     for label, src, needle in _hint_cases:
         r = check_text(src, label)

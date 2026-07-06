@@ -101,6 +101,14 @@ def lex(src: str) -> List[Tok]:
         if matched:
             emit("SYM", matched, line, col)
             i += len(matched); col += len(matched); continue
+        if c == "%":
+            # a stray `%` — a digit-glued `%` is lexed as a ratio literal above, so
+            # reaching here means it's spaced/standalone. Almost always an attempt at
+            # infix modulo (`a % b`), which aitna doesn't have; point both ways.
+            raise LexError(
+                "`%` here is not an operator. As a RATIO literal it must GLUE to the "
+                "digits — write `20%` (= 0.2), not `20 %`. For modulo use the function "
+                "`mod(x, n)` (aitna has no infix `%`).", line, col)
         raise LexError(f"unexpected character {c!r}", line, col)
 
     emit("EOF", "", line, col)

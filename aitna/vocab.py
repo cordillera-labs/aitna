@@ -55,7 +55,10 @@ MATH1 = {
     "asin": math.asin, "acos": math.acos, "atan": math.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
 }
-MATH2 = {"atan2": math.atan2, "min": min, "max": max}
+# `mod(x, n)` = x wrapped into [0, n) (Python `%`, sign of the divisor) — the modulo
+# for tiling/texture coords. It is the prefix spelling of modulo; there is no infix `%`
+# (that glyph is the ratio literal `20%`). See the lexer's stray-`%` diagnostic.
+MATH2 = {"atan2": math.atan2, "min": min, "max": max, "mod": lambda a, b: a % b}
 
 
 def _hash01(*args):
