@@ -558,6 +558,23 @@ def _planar_boolean(a, b, op):
     return _obj_from_bm(nb, "planar_csg")
 
 
+def _clean_coincident(o):
+    """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
+    operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
+    overlapping coplanar faces meeting >2-to-an-edge — coincident-face soup that reads as
+    a degenerate build though the SURFACE is correct. A light `remove_doubles` (weld the
+    duplicated boundary verts) + `dissolve_limit` at a hair of angle (0.001 rad ≈ 0.06°)
+    fuses only genuinely-coplanar faces into one n-gon — geometry unchanged (verified: a
+    plain/beveled cube and a cyl are untouched, their facets exceed the threshold)."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
+    bmesh.ops.dissolve_limit(bm, angle_limit=0.001, verts=bm.verts[:], edges=bm.edges[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(o.data)
+    bm.free()
+
+
 def _boolean(a, b, op):
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
@@ -566,6 +583,7 @@ def _boolean(a, b, op):
     mod.solver = "EXACT"
     _apply_mod(a, mod)
     bpy.data.objects.remove(b, do_unlink=True)
+    _clean_coincident(a)
     return a
 
 

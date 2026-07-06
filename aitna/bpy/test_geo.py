@@ -1147,6 +1147,19 @@ def test_realizer_ops():
         "attach to @center of a flat solid keeps volume (no singular-frame collapse)"
         if okc else f"flat @center collapse: p1 dims={tuple(round(c,3) for c in fd) if fd else None}")
 
+    # a near-coplanar NESTED boolean must be a clean manifold — the EXACT solver leaves
+    # coplanar coincident faces (over-manifold junctions) on operand faces that share a
+    # plane; _clean_coincident merges them (surface unchanged) so a benign build doesn't
+    # read as coincident-face soup.
+    bo = build1("((box (-0.27,-0.49,-0.06) (0.06,-0.13,0.35)) ∖ (prism 4 0.49 0.49)) ∖ "
+                "((box (-0.19,-0.4,-0.26) (0.18,-0.09,0.01)) ∩ (cyl 0.47 0.61))")
+    bmb = _bm.new(); bmb.from_mesh(bo.data)
+    bom = sum(1 for e in bmb.edges if len(e.link_faces) > 2)
+    bmb.free()
+    (PASS if bom == 0 else FAIL).append(
+        "near-coplanar boolean is a clean manifold (coincident faces merged)"
+        if bom == 0 else f"boolean coincident-face soup: {bom} over-manifold edges")
+
 
 def test_materials_finish():
     # End-to-end appearance: `finish <part> with:<material>` binds a backend material

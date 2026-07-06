@@ -833,13 +833,15 @@ COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 #   now self-parenthesizes — a top-level boolean body (`(a) ∩ (b)`) with a caller-appended
 #   pipe (`{body} |> move`) mis-scoped as `a ∩ (b |> move)` (`|>` binds tighter than `∩`),
 #   moving one operand out of overlap → an empty/wrong build. Fuzz-build degenerate 2→1.
-#   RESIDUAL (low, pre-existing, NOT a fuzzer/checker hole): an exact BOOLEAN can leave a tiny
-#   coincident-face sliver (~2 over-manifold edges) at a coplanar overlap — inherent to B-rep
-#   booleans, negligible; and a `fracture` voronoi/poisson carve produces shards that share
-#   cell-boundary walls — coincident faces BY DESIGN (a fractured object's pieces touch), kept
-#   as a Group of separate shards, not a bug. Both are DEGENERATE (visible-quality), not a
-#   correctness divergence; fuzz_build flags them for triage, they don't gate the suite (only
-#   the pure coverage+soundness audits do).
+#   RESOLVED (2026-07-06): the exact BOOLEAN coincident-face sliver — a near-coplanar nested
+#   `∖`/`∩` where two operand faces land on the SAME plane leaves them as overlapping coplanar
+#   faces (over-manifold junctions). `realize._clean_coincident` (called after every boolean)
+#   merges genuinely-coplanar faces (`dissolve_limit` at 0.001 rad + `remove_doubles`) — the
+#   surface is unchanged (a plain/beveled cube and a cyl are untouched, their facets exceed the
+#   threshold). `fracture` was ALREADY clean (the fuzzer emits `gap:` > 0 and the realizer
+#   kerf recedes cuts gap/2 per side, so shards don't share walls); `scatter` too.
+#   RESULT: fuzz_build PASSES 100% — over 450 random valid programs, {ok, annihilated} only, no
+#   crash/drop/degenerate/empty. Any future degenerate is a real regression, not baseline noise.
 
 
 def coverage(n: int = 400):
