@@ -1,0 +1,38 @@
+-- An equipment rack built at different overall heights: one tall upright column
+-- carries a vertical stack of identical shelf brackets down its front face,
+-- evenly spaced from top to bottom no matter how tall the rack is built.
+
+adjustable_rack = shape {
+  param rack_height: length in 0.6..3.0 = 1.8
+  param bracket_count: count in <3,4,5,6,7,8> = 5
+
+  let upright_width: distance  = 0.12
+  let upright_depth: distance  = 0.10
+  let bracket_span_width: distance    = 0.28   -- along the face, side to side
+  let bracket_plate_thickness: distance = 0.03 -- along the face, top to bottom
+  let bracket_reach: distance  = 0.22          -- how far the bracket projects off the face
+
+  let steel: Material = material base_color:(0.6, 0.62, 0.65) metallic:1.0 roughness:0.35
+
+  -- the tall column; cube is centred, so this spans ±rack_height/2 in z
+  part upright = cube (upright_width, upright_depth, rack_height) |> bevel 0.01
+
+  -- one shelf bracket: its back face sits flush at local z = 0 (the seat point),
+  -- and it projects outward along +Z toward bracket_reach once mounted
+  let bracket: Solid =
+    box (-bracket_span_width/2, -bracket_plate_thickness/2, 0)
+        ( bracket_span_width/2,  bracket_plate_thickness/2, bracket_reach)
+    |> bevel 0.004
+
+  surface upright_face = planar on upright normal:(1, 0, 0)
+
+  -- a single vertical column (cols:1) of bracket_count rows fills the WHOLE
+  -- 0..1 chart of the upright's face by default: however tall rack_height is
+  -- built, the row re-spaces itself evenly edge-to-edge, seated flush (grid's
+  -- mount orients each copy's +Z to the face normal and translates it onto the
+  -- face), and inset half a cell from the ends so nothing hangs past the top
+  -- or bottom of the column.
+  part brackets = grid rows:bracket_count cols:1 on upright_face of { bracket }
+
+  finish all with:steel
+}

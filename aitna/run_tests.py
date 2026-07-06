@@ -39,6 +39,15 @@ rig_legs = shape {
 }
 """
 
+POS["animate_mode_before_range"] = """
+tick = shape {
+  part hand = box (-0.02, -0.02, 0) (0.02, 0.02, 0.4)
+  anchor ax = axis (segment (0, -0.1, 0) (0, 0.1, 0))
+  joint sweep = hinge of hand to:ax -> a: angle in -0.5..0.5 = 0
+  animate sweep pingpong over -0.5..0.5
+}
+"""
+
 POS["sign_post"] = """
 sign_post = shape {
   part post  = cyl 0.04 1.6

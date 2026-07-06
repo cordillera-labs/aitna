@@ -234,9 +234,10 @@ class Parser:
         pk = self.peek()
         if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
             domain = self.parse_expr()
-        # the mode word (loop/pingpong/once) and the colon args (period:/rate:/
-        # ease:, §9) may appear in ANY order after the range — agents shouldn't
-        # have to remember a fixed slot order.
+        # the mode word (loop/pingpong/once), the `over <range>` domain, and the colon
+        # args (period:/rate:/ease:, §9) may appear in ANY order — agents shouldn't have
+        # to remember a fixed slot order (`… pingpong over 0..1` reads as naturally as
+        # `… over 0..1 pingpong`).
         mode = ""
         period = rate = ease = None
         while True:
@@ -252,6 +253,12 @@ class Parser:
                     rate = val
                 else:
                     ease = val
+            elif domain is None and self.at_word("over"):
+                self.next()
+                domain = self.parse_expr()
+            elif domain is None and (pk.kind == "NUM"
+                                     or (pk.kind == "SYM" and pk.val in ("(", "√", "-"))):
+                domain = self.parse_expr()          # a bare range after the mode
             else:
                 break
         return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,

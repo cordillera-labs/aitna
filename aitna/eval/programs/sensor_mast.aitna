@@ -1,0 +1,37 @@
+sensor_mast = shape {
+  param mast_length: length in 1.0..4.0 = 2.4
+  param pod_count:   count  in <3,4,5,6> = 4
+
+  let mast_radius: distance = 0.035
+  let pod_width:   distance = 0.06
+  let pod_depth:   distance = 0.05
+  let pod_height:  distance = 0.07
+  let pod_gap:     distance = mast_length / (pod_count + 1)
+  let foot_height: distance = 0.05
+  let tip_height:  distance = 0.12
+
+  part pole = cyl mast_radius mast_length |> bevel 0.01
+  part foot = cyl (mast_radius * 2.4) foot_height |> move (0, 0, -mast_length/2 - foot_height/2)
+  part tip  = cone (mast_radius * 1.6) tip_height |> move (0, 0, mast_length/2 + tip_height/2)
+
+  -- pod's own origin sits at its mounting face (z=0), extending outward along +Z,
+  -- so the grid mount seats it flush against the pole surface with no floating gap.
+  let pod: Solid = box (-pod_width/2, -pod_depth/2, 0) (pod_width/2, pod_depth/2, pod_height)
+                   |> bevel 0.01
+
+  -- one column of pod_count pods running down the pole's axis (v), fixed at a single
+  -- angular position (u, default 0.5 = block centre); pod_gap is re-derived from
+  -- mast_length every build, so the column always spans the middle of the pole with
+  -- equal margins to base and tip, however long the mast is built.
+  part pods = grid rows:pod_count cols:1 gap:(0, pod_gap)
+              on (cylindrical on pole axis:(0,0,1))
+              of { pod }
+
+  let pole_finish: Material = material base_color:(0.62,0.64,0.66) metallic:0.8 roughness:0.35
+  let pod_finish:  Material = material base_color:(0.15,0.16,0.18) metallic:0.3 roughness:0.5
+  let tip_finish:  Material = material base_color:(0.85,0.25,0.1) metallic:0.2 roughness:0.4
+
+  finish all  with:pole_finish
+  finish tip  with:tip_finish
+  finish pods with:pod_finish
+}

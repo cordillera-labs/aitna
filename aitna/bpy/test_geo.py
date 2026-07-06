@@ -3044,6 +3044,19 @@ def main():
          and max(_m.hypot(p[0], p[1]) for p in vs) < 1.06),
         f"max radius={max(_m.hypot(p[0], p[1]) for p in vs):.3f}"))
 
+    # a BEVELED cyl is still a valid cylindrical mount host — a bevel is a cosmetic
+    # edge treatment, not a new solid, so charting peels it (else `cyl |> bevel` — a
+    # natural finish — silently E-CAP-drops the mounted part though the checker passed).
+    check_mount("mount: seats on a BEVELED cylinder wall", """t = shape {
+      let body = cyl 1.0 2.0 |> bevel 0.03
+      part wall = body
+      part beads = grid rows:3 cols:6 spread:(0.16,0.2)
+        on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
+    }""", lambda vs: (
+        any(0.95 < _m.hypot(p[0], p[1]) < 1.06 for p in vs),
+        f"no beads on the wall — beveled cyl lost its host (max r="
+        f"{max(_m.hypot(p[0], p[1]) for p in vs):.3f})"))
+
     # revolve of an OPEN profile (a lathed shell) then thicken — used to crash
     # ('NoneType modifiers': realize(Path)=None fed straight to the SCREW modifier).
     check_mount("revolve open profile thickens to a shell", """t = shape {

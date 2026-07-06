@@ -133,11 +133,21 @@ def _uncharted(reason):
 #  Sub-range and side-handle wrappers (geo.py value markers)                  #
 # --------------------------------------------------------------------------- #
 def _peel_xf(geo):
-    """Strip Xf wrappers, accumulating the transform (outer→inner)."""
+    """Strip Xf transforms AND cosmetic Bevel wrappers, accumulating the transform
+    (outer→inner). A `bevel`/`round` is an edge treatment on the SAME solid — it
+    leaves the mount host (a cylinder wall, a planar face) intact — so charting must
+    see through it. Else the natural `cyl |> bevel` (or a beveled cube face) silently
+    loses its wall at eval (E-CAP-drops the mounted part) even though the checker
+    passed. The evaluator already peels Bevel for its AABB/centroid, so this matches."""
     mat = G.Mat4()
-    while isinstance(geo, G.Xf):
-        mat = mat @ geo.mat
-        geo = geo.child
+    while True:
+        if isinstance(geo, G.Xf):
+            mat = mat @ geo.mat
+            geo = geo.child
+        elif isinstance(geo, G.Bevel):
+            geo = geo.child
+        else:
+            break
     return geo, mat
 
 

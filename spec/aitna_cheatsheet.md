@@ -572,13 +572,18 @@ to land it on another part's face.
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:
 ```
-part legs = mirror axis:x of { leg }
-attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5,0.5))   -- left+right, hips onto the body
+part arms = mirror axis:x of { arm }
+attach arms by:arm.shoulder to:(planar on body normal:(1,0,0) @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
 part bolts = ring count:6 radius:.4 of { bolt }
-attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))             -- each bolt lifted onto the face at its angle
+attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))               -- each bolt lifted onto the face at its ring angle
 ```
-`by:sub.anchor` seats each copy by the sub-shape's own `anchor NAME` handle (its HIP, not
-its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
+`by:sub.anchor` seats each copy by the sub-shape's own `anchor NAME` handle (its shoulder,
+not its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
+⚠ Each copy lands where its STAMP maps the seat, so aim the seat at a spot the stamp actually
+SEPARATES: a ring radius, a side face, an off-centre `(u,v)`. A seat ON the symmetry axis (a
+`mirror`-plane centre like a face's `@ (0.5,0.5)` the mirror bisects) maps to ITSELF — the
+copies stack. For a symmetric spread that isn't a face seat (legs at body corners), a params-
+derived `move` in the shape's own frame is simpler and tracks too (`move (len/2-inset, …)`).
 
 Relation resolution on ONE part:
 `attach` = static relation
