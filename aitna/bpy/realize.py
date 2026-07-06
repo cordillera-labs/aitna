@@ -715,16 +715,27 @@ def _surface_offset(obj, d):
 
 def _hull(objs):
     """Convex hull of a bundle of solids (the tightest convex wrapper — cf. weld,
-    which keeps the concavities)."""
+    which keeps the concavities).
+
+    Built from the input VERTS ONLY — feeding `convex_hull` the input FACES (via
+    `bm.from_mesh`) leaves every input face that lands on the hull boundary (a
+    cylinder cap, a prism side) COINCIDENT with the new hull face over it: coincident-
+    face soup, edges shared by >2 faces (a `hull (group [cyl, prism])` produced 100+
+    over-manifold edges, multiplied by any combinator around it). A hull is a function
+    of the point set alone, so a clean vert cloud gives a watertight manifold."""
     objs = [o for o in objs if o is not None]
     if not objs:
         return None
     base = _join(objs)
     bm = bmesh.new()
-    bm.from_mesh(base.data)
-    res = bmesh.ops.convex_hull(bm, input=bm.verts[:], use_existing_faces=False)
-    drop = set(res.get("geom_interior", [])) | set(res.get("geom_unused", []))
-    bmesh.ops.delete(bm, geom=list(drop), context="VERTS")
+    for v in base.data.vertices:
+        bm.verts.new(v.co)
+    bm.verts.ensure_lookup_table()
+    res = bmesh.ops.convex_hull(bm, input=bm.verts[:])
+    # drop only verts strictly INSIDE the hull; keep `geom_unused` (verts ON the hull
+    # surface but coplanar / not used by a face) as harmless loose verts — deleting
+    # them can strip a hull corner and empty an otherwise-valid hull (two-sphere case).
+    bmesh.ops.delete(bm, geom=list(res.get("geom_interior", [])), context="VERTS")
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(base.data)
     bm.free()

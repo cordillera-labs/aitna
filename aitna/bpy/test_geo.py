@@ -1120,6 +1120,19 @@ def test_realizer_ops():
     else:
         PASS.append("realizer ops: shell/offset/hull/loft/section all build")
 
+    # a hull of two flat-faced prims must be a clean MANIFOLD — feeding the input faces
+    # to convex_hull left them coincident with the hull faces (100+ over-manifold edges,
+    # multiplied by any combinator around it). Built from verts only, it's watertight.
+    import bmesh as _bm
+    ho = build1("hull (group [cyl 0.47 0.33, prism 5 0.17 0.5])")
+    bmh = _bm.new(); bmh.from_mesh(ho.data)
+    om = sum(1 for e in bmh.edges if len(e.link_faces) > 2)
+    bd = sum(1 for e in bmh.edges if len(e.link_faces) < 2)
+    bmh.free()
+    (PASS if om == 0 and bd == 0 else FAIL).append(
+        "hull is a clean manifold (no coincident-face soup)" if om == 0 and bd == 0
+        else f"hull manifold: {om} over-manifold + {bd} boundary edges")
+
 
 def test_materials_finish():
     # End-to-end appearance: `finish <part> with:<material>` binds a backend material

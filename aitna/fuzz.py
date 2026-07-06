@@ -812,14 +812,19 @@ COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 # would change/destroy the wall). Coverage/soundness/yield unchanged (500/500); the widened
 # space added NO new drop/crash class — only MORE instances of the pre-existing coincident-
 # face `degenerate` (below), now reached inside combinators too.
-#   OPEN (pre-existing, realizer quality — NOT a fuzzer/checker hole): `hull (group [prim,
-#   prim])` of two overlapping/near-coincident prims can realize with over-manifold edges
-#   (coincident faces, 150–600+), and a `scatter`/`fracture`/`panel` voronoi/poisson carve
-#   shares cell-boundary faces the same way. Both are DEGENERATE (visible-quality), not a
-#   correctness divergence — the geometry builds, it's just coincident-face soup. Widening
-#   surfaces them at higher multiplicity (a `ring of { hull … }` multiplies the count).
-#   Left as a standing realizer-cleanup item; fuzz_build flags them for triage, they do not
-#   gate the suite (only the pure coverage+soundness audits do).
+#   RESOLVED (2026-07-05): `hull (group […])` over-manifold soup (150–600+ coincident-face
+#   edges, the dominant degenerate, multiplied by any combinator around it) was `_hull`
+#   feeding the input FACES to `convex_hull` — every input face on the hull boundary stayed
+#   coincident with the new hull face. Fixed by building the hull from the vert cloud ONLY
+#   (realize._hull); a hull is a function of its point set. Fuzz-build degenerate dropped
+#   8→2 over 200 seeds; regression test asserts a two-prim hull is a clean manifold.
+#   RESIDUAL (low, pre-existing, NOT a fuzzer/checker hole): (a) an exact BOOLEAN can leave a
+#   tiny coincident-face sliver (~2 over-manifold edges) at a coplanar overlap — inherent to
+#   B-rep booleans, negligible; (b) a `fracture` voronoi/poisson carve produces shards that
+#   share cell-boundary walls — coincident faces BY DESIGN (a fractured object's pieces touch)
+#   and normally kept as a Group of separate shards, not a bug. Both are DEGENERATE (visible-
+#   quality), not a correctness divergence; fuzz_build flags them for triage, they do not gate
+#   the suite (only the pure coverage+soundness audits do).
 
 
 def coverage(n: int = 400):
