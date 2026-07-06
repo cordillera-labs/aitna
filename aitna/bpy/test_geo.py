@@ -1133,6 +1133,20 @@ def test_realizer_ops():
         "hull is a clean manifold (no coincident-face soup)" if om == 0 and bd == 0
         else f"hull manifold: {om} over-manifold + {bd} boundary edges")
 
+    # `@ center` of a FLAT/degenerate solid (a flat-folded `revolve`) must yield a valid
+    # ORTHONORMAL frame, not a singular one — a zero-normal seat COLLAPSES anything
+    # attached to it (the box below squashed to a line).
+    Rnd.clear_scene()
+    fn = parse("t = shape { part p0 = (quad 0.36 0.73) |> revolve 5.79  "
+               "part p1 = box (-0.08,-0.08,-0.27) (0.1,0.25,-0.11)  "
+               "attach p1 to:(p0 @ center) }")
+    fo = {o.name: o for o in Rnd.build(fn, {})[0]}.get("p1")
+    fd = fo.dimensions if fo else None
+    okc = fd is not None and min(fd.x, fd.y, fd.z) > 1e-3
+    (PASS if okc else FAIL).append(
+        "attach to @center of a flat solid keeps volume (no singular-frame collapse)"
+        if okc else f"flat @center collapse: p1 dims={tuple(round(c,3) for c in fd) if fd else None}")
+
 
 def test_materials_finish():
     # End-to-end appearance: `finish <part> with:<material>` binds a backend material

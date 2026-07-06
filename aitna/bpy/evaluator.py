@@ -325,7 +325,12 @@ class Env:
                 ch = _chart.surface_chart(self, base)
                 if ch.charted:
                     o, nrm, tu, tv = ch.sample(0.5, 0.5)
-                    return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
+                    # a FLAT/degenerate surface (e.g. a flat-folded `revolve`) can sample a
+                    # ZERO normal — a singular frame that COLLAPSES anything seated on it
+                    # (attach `_frame_mat` gets zero columns). Only take the chart frame when
+                    # it is well-formed; else fall through to the centroid frame below.
+                    if (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]) > 1e-12:
+                        return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
             if n.coord.id == "axis":
                 ax = self._geo_axis(base)
                 if ax is not None:

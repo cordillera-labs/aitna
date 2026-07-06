@@ -73,8 +73,15 @@ def _body_solid(r, p=0.4):
     over real compositions, not only bare prims — else `ring of { cyl ∖ box }`, a joint
     on a beveled boolean, a chain of composed segments are all UNREACHABLE by random
     sampling (the same hardcoded-slot dead-zone that hid `cylindrical on (cyl |> bevel)`,
-    now at every combinator body). Depth kept low (1–2) so yield/size stay sane."""
-    return _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+    now at every combinator body). Depth kept low (1–2) so yield/size stay sane.
+
+    ALWAYS parenthesized: a composed body can be a top-level boolean (`(a) ∩ (b)`), and
+    `|>` binds TIGHTER than `∩` — so a caller that appends a pipe (`{body} |> move`, the
+    mirror stamp / structured-part `sep`) would mis-scope `a ∩ b |> move` to `a ∩ (b |>
+    move)`, moving one operand out of overlap → an empty/wrong build. Wrapping makes the
+    body a single unit at every seam (a prim in parens is harmless)."""
+    body = _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+    return f"({body})"
 
 
 def _decorate_host(r, base, p=0.5):
@@ -818,13 +825,21 @@ COVERAGE_OPS |= set(_GEOM_PRIM_HEADS) - COVERAGE_EXCLUDED
 #   coincident with the new hull face. Fixed by building the hull from the vert cloud ONLY
 #   (realize._hull); a hull is a function of its point set. Fuzz-build degenerate dropped
 #   8→2 over 200 seeds; regression test asserts a two-prim hull is a clean manifold.
-#   RESIDUAL (low, pre-existing, NOT a fuzzer/checker hole): (a) an exact BOOLEAN can leave a
-#   tiny coincident-face sliver (~2 over-manifold edges) at a coplanar overlap — inherent to
-#   B-rep booleans, negligible; (b) a `fracture` voronoi/poisson carve produces shards that
-#   share cell-boundary walls — coincident faces BY DESIGN (a fractured object's pieces touch)
-#   and normally kept as a Group of separate shards, not a bug. Both are DEGENERATE (visible-
-#   quality), not a correctness divergence; fuzz_build flags them for triage, they do not gate
-#   the suite (only the pure coverage+soundness audits do).
+#   RESOLVED (2026-07-05): the "thin collapse" degenerate was `attach X to:(flat @ center)`
+#   — `@ center` of a FLAT/degenerate solid (a flat-folded `revolve`) sampled a ZERO-normal
+#   frame (singular basis), and seating a part through it collapsed the part to a line.
+#   Fixed in `_ev_At`: a degenerate chart-sample normal falls back to the centroid + `+Z`
+#   frame (always orthonormal). A related FUZZER-generation bug fixed alongside: `_body_solid`
+#   now self-parenthesizes — a top-level boolean body (`(a) ∩ (b)`) with a caller-appended
+#   pipe (`{body} |> move`) mis-scoped as `a ∩ (b |> move)` (`|>` binds tighter than `∩`),
+#   moving one operand out of overlap → an empty/wrong build. Fuzz-build degenerate 2→1.
+#   RESIDUAL (low, pre-existing, NOT a fuzzer/checker hole): an exact BOOLEAN can leave a tiny
+#   coincident-face sliver (~2 over-manifold edges) at a coplanar overlap — inherent to B-rep
+#   booleans, negligible; and a `fracture` voronoi/poisson carve produces shards that share
+#   cell-boundary walls — coincident faces BY DESIGN (a fractured object's pieces touch), kept
+#   as a Group of separate shards, not a bug. Both are DEGENERATE (visible-quality), not a
+#   correctness divergence; fuzz_build flags them for triage, they don't gate the suite (only
+#   the pure coverage+soundness audits do).
 
 
 def coverage(n: int = 400):
