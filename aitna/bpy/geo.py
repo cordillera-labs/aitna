@@ -137,6 +137,23 @@ class Mat4:
                 r[i * 4 + j] = sum(a[i * 4 + k] * b[k * 4 + j] for k in range(4))
         return Mat4(r)
 
+    def ortho_inverse(self) -> "Mat4":
+        """Inverse of an ORTHOGONAL-linear rigid/reflection transform (R⁻¹ = Rᵀ):
+        M = [[R,t],[0,1]] → M⁻¹ = [[Rᵀ,-Rᵀ·t],[0,1]]. Exact for every stamp map
+        (mirror reflection, ring/radial rotation, linear/grid translation, chain
+        rotation+translation) — used to conjugate a seat through a copy's stamp map.
+        NOT valid under non-uniform scale (Rᵀ ≠ R⁻¹ there)."""
+        m = self.m
+        # rows of Rᵀ = columns of R
+        r0, r1, r2 = m[0], m[4], m[8]
+        r3, r4, r5 = m[1], m[5], m[9]
+        r6, r7, r8 = m[2], m[6], m[10]
+        tx, ty, tz = m[3], m[7], m[11]
+        return Mat4([r0, r1, r2, -(r0 * tx + r1 * ty + r2 * tz),
+                     r3, r4, r5, -(r3 * tx + r4 * ty + r5 * tz),
+                     r6, r7, r8, -(r6 * tx + r7 * ty + r8 * tz),
+                     0.0, 0.0, 0.0, 1.0])
+
     def xform_point(self, p: Vec) -> Vec:
         m = self.m
         x, y, z = p
@@ -215,6 +232,11 @@ class Rig:
 class Group:
     items: List["GeoNode"] = field(default_factory=list)
     rig: Optional["Rig"] = None
+    # per-copy stamp maps (idx-ordered, parallel to the `i__` rig namespace) when this
+    # Group is a STAMP of a sub-shape (mirror/ring/…). Lets a later `attach` on the
+    # stamped part distribute — one seat per copy, conjugated through each stamp map.
+    # Empty for a non-stamped group.
+    stamps: List["Mat4"] = field(default_factory=list)
 
 
 @dataclass

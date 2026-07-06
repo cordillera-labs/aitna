@@ -1298,6 +1298,37 @@ def test_attach_mounts():
        f'{j3.get("path")} / {j3["pivot"]}')
 
 
+def test_attach_distributes_over_mirror():
+    # attach on a mirror-stamped part DISTRIBUTES: one seat statement seats each
+    # copy through its own stamp map. An off-centre target on the body underside →
+    # copy 0 at +X, copy 1 at the x-reflection (−X): left/right from a single line.
+    src = """
+    leg = shape {
+      part thigh = box (-0.04,-0.04,-0.4) (0.04,0.04,0.0)
+    }
+    critter = shape {
+      part body = cube (0.8, 0.4, 0.2)
+      part legs = mirror axis:x of { leg }
+      attach legs to:(planar on body normal:(0,0,-1) @ (0.75, 0.5))
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+
+    def org(nm):
+        m = parts[nm].mat.m
+        return (round(m[3], 3), round(m[7], 3), round(m[11], 3))
+
+    ok("attach-distribute: both mirror copies emitted",
+       "legs__0__thigh" in parts and "legs__1__thigh" in parts, str(sorted(parts)))
+    if "legs__0__thigh" in parts and "legs__1__thigh" in parts:
+        o0, o1 = org("legs__0__thigh"), org("legs__1__thigh")
+        ok("attach-distribute: copy 0 seated at the off-centre target (+X)",
+           o0 == (0.2, 0.0, -0.1), str(o0))
+        ok("attach-distribute: copy 1 seated at the x-reflected target (−X)",
+           o1 == (-0.2, 0.0, -0.1), str(o1))
+
+
 def test_planar_chart_basis():
     # A top-face seat (roll:0) must NOT yaw the part: opsem §3.8 construction-local
     # basis lays (t_u, t_v) = (+X, +Y), so the seat frame is the identity rotation.
@@ -3119,6 +3150,7 @@ def main():
     test_frame_joint()
     test_derived_anchor()
     test_attach_mounts()
+    test_attach_distributes_over_mirror()
     test_planar_chart_basis()
     test_relation_resolution()
     test_attach_membership_carry()

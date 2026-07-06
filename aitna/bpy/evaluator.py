@@ -843,6 +843,46 @@ class Env:
     def _apply_attach(self, geo, st: A.AttachStmt):
         return self._apply_mat(geo, self._attach_mat(st))
 
+    def _distribute_attach(self, group: "G.Group", st: A.AttachStmt) -> "G.Group":
+        """Attach DISTRIBUTES over a stamp: instead of seating the whole group with
+        one matrix, seat each copy independently — copy i's seat is the base seat S
+        conjugated through its stamp map Mi (Ti = Mi·S·Mi⁻¹). So `attach legs to:F`
+        on `mirror of {leg}` seats copy 0 at F and copy 1 at F reflected across the
+        mirror plane: left+right from one statement. The sub-shape's own rig rides
+        along (joints already replicated per copy). v1: source anchor = the copy's
+        local origin (`by:` per-copy anchors are a follow-on)."""
+        S = self._attach_mat(st)
+        stamps = group.stamps
+        n = len(stamps)
+
+        def cidx(nm):
+            return int(nm.split("__", 1)[0]) if nm and "__" in nm else 0
+
+        buckets = [{"parts": [], "joints": [], "owner": {}, "ap": {}} for _ in range(n)]
+        for nm, geo in group.rig.parts:
+            buckets[cidx(nm)]["parts"].append((nm, geo))
+        for j in group.rig.joints:
+            buckets[cidx(j.get("part") or j.get("name"))]["joints"].append(j)
+        for p, o in group.rig.part_owner.items():
+            buckets[cidx(p)]["owner"][p] = o
+        for p, h in group.rig.attach_parent.items():
+            buckets[cidx(p)]["ap"][p] = h
+
+        parts, joints, owner, ap = [], [], {}, {}
+        for i in range(n):
+            Ti = stamps[i] @ S @ stamps[i].ortho_inverse()
+            sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
+                        attach_parent=buckets[i]["ap"])
+            posed = self._pose_rig(sub, Ti)
+            parts += posed.parts
+            joints += posed.joints
+            owner.update(posed.part_owner)
+            ap.update(posed.attach_parent)
+        return G.Group(items=[g for _, g in parts],
+                       rig=G.Rig(parts, joints, owner,
+                                 finishes=list(group.rig.finishes), attach_parent=ap),
+                       stamps=stamps)
+
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
     # (analytic, no bmesh — a pivot read from the geometry co-varies when the
     # optimizer moves a build param, instead of drifting off a literal coordinate.)
@@ -2496,7 +2536,8 @@ class Env:
         if all(isinstance(v, G.Group) and v.rig is not None for v in sides):
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
-            for idx, (val, mat) in enumerate(zip(sides, (G.Mat4(), reflect))):
+            stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
+            for idx, (val, mat) in enumerate(zip(sides, stamp_mats)):
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
@@ -2505,7 +2546,8 @@ class Env:
                 rig_attach.update(posed.rig.attach_parent)
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
-                                     finishes=rig_fins, attach_parent=rig_attach))
+                                     finishes=rig_fins, attach_parent=rig_attach),
+                           stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect)
         return G.Group([sides[0], mirrored])
 
@@ -2740,6 +2782,21 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 raise err
             EVAL_SKIPS.append((sd.name, f"attach@{st.line}", f"{type(err).__name__}: {err}"))
             print(f"  ! attach skipped: {err}")
+            continue
+        # attach on a STAMPED part distributes: seat each copy through its own stamp
+        # map (one seat statement → left/right, or a ring of seats). The seat is baked
+        # into the copies here, so it does NOT take a whole-group local_attach_mat.
+        subj = raw_parts[part_ix[name]][1]
+        if isinstance(subj, G.Group) and getattr(subj, "stamps", None):
+            try:
+                seated = env._distribute_attach(subj, st)
+                raw_parts[part_ix[name]] = (name, seated)
+                env.cache[name] = seated
+            except Exception as e:
+                if strict:
+                    raise
+                EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
+                print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
             continue
         try:
             local_attach_mats[name] = env._attach_mat(st)
