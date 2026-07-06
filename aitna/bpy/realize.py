@@ -2065,6 +2065,48 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
     return out
 
 
+def apply_seat_lift(objs, attach_parent, articulated=frozenset(), frac=5e-4,
+                    contact_tol_frac=0.02, min_overlap_frac=0.35):
+    """Nudge each FLUSH-attached part a sub-visible distance along its host's face
+    normal so the two coincident faces don't z-fight (the shimmer B-SEAM steers
+    authors away from hand-fixing with a raw move). Cosmetic + build-time ONLY: it
+    runs on the realized objects AFTER analysis, so the IR relation and the evaluated
+    geometry stay exactly coplanar — only the rendered/exported mesh is lifted. This
+    is why `attach` can offer it and a raw `move` cannot: the lift is a property of
+    the RELATION, applied where the relation is known.
+
+    Scale-relative (frac of the host's largest extent) so it is invisible at any
+    coordinate grid — the same scale-invariance B-SEAM's band uses. The direction is
+    the axis-aligned seat normal read from part/host bbox adjacency: exact for the
+    flat axis-aligned seats that actually z-fight; a tilted seat still gets a nudge
+    along the dominant contact axis, enough to separate the depth. Only parts that
+    are genuinely FLUSH (seat-axis overlap ≈ 0, faces overlapping) are lifted, so a
+    joint-pivot attach or a deeply-penetrating part is left alone."""
+    by = {o.name: o for o in objs}
+    for child, host in attach_parent.items():
+        if not host or child in articulated or child not in by or host not in by:
+            continue
+        co, ho = by[child], by[host]
+        cmn, cmx = _world_bbox(co)
+        hmn, hmx = _world_bbox(ho)
+        rank = []                          # (overlap_ratio, axis, overlap, min_ext)
+        for a in range(3):
+            ov = min(cmx[a], hmx[a]) - max(cmn[a], hmn[a])
+            ext = min(cmx[a] - cmn[a], hmx[a] - hmn[a])
+            rank.append((ov / ext if ext > 1e-12 else 1.0, a, ov, ext))
+        rank.sort()
+        _, s, ov_s, ext_s = rank[0]        # seat axis = least overlap (the stack axis)
+        if abs(ov_s) > contact_tol_frac * ext_s:    # not flush — a gap or deep penetration
+            continue
+        if any(rank[k][2] < min_overlap_frac * rank[k][3] for k in (1, 2)):
+            continue                        # perpendicular faces don't overlap → not a seat
+        eps = frac * max(hmx[i] - hmn[i] for i in range(3))     # scale-relative to the host
+        sgn = 1.0 if (cmn[s] + cmx[s]) >= (hmn[s] + hmx[s]) else -1.0
+        n = Vector((0.0, 0.0, 0.0))
+        n[s] = sgn
+        co.matrix_world = Matrix.Translation(eps * n) @ co.matrix_world
+
+
 def unwrap_group(g):
     """Peel `Xf` (transform) wrappers off a part value to find a cycle-able `Group`
     underneath, accumulating the transform (in realize's outer→inner order). Returns

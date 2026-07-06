@@ -642,6 +642,19 @@ def build(nodes, params):
     return objs, rig
 
 
+def lift_seated_parts(sd, objs):
+    """Apply the cosmetic seat lift (anti z-fight) to a built scene, right before it
+    is rendered or exported — NOT before analysis (advisories read the exact coplanar
+    seat). Gathers the attach parentage + articulated parts (excluded — the rig owns
+    their pose) and hands them to realize.apply_seat_lift."""
+    try:
+        ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
+    except Exception:
+        return
+    artic = {j.get("part") for j in E.eval_joints(sd, {}, PROGRAM, BASE_DIR) if j.get("part")}
+    R.apply_seat_lift(objs, ap, artic)
+
+
 def _eval_world_pts(objs):
     """World-space vertices of the EVALUATED meshes — so parenting + rig animation
     (an empty's keyframed transform) is reflected. Used so the camera frames where
@@ -986,6 +999,7 @@ def main():
         objs, _ = build(nodes, {})
         for a in geo_review(sd, src, objs, o["geo"]):
             print(f"{a['code']}: {a['msg']}")
+        lift_seated_parts(sd, objs)        # cosmetic anti-z-fight, after analysis
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
@@ -1016,6 +1030,7 @@ def main():
     for a in geo_review(sd, src, objs, o["geo"],
                         anim_target=moving | {n for n, _ in geom}):
         print(f"{a['code']}: {a['msg']}")
+    lift_seated_parts(sd, objs)        # cosmetic anti-z-fight, after analysis
     c, r = bounds(objs)            # rest-pose bounds (geom detach check reads r);
     # the camera is fit per-branch BELOW, once the motion's full extent is known.
     # per-PROCESS frame dir: parallel `--anim` renders (e.g. several eval-fix agents

@@ -57,6 +57,26 @@ def check_mount(name, src, assertion):
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
 
 
+def check_lift(name, src, part, expect):
+    """Build, then apply the render-time seat lift, and assert how far `part` moved
+    along +Z (the flush-seat anti-z-fight nudge). `expect` is (lo, hi) the Δz must
+    fall in — the exact seat before the lift is what `build()` alone returns."""
+    try:
+        Rnd.clear_scene()
+        nodes = parse(src)
+        objs, _ = Rnd.build(nodes, {})
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        by = {o.name: o for o in objs}
+        z0 = by[part].matrix_world.translation.z
+        Rnd.lift_seated_parts(sd, objs)
+        dz = by[part].matrix_world.translation.z - z0
+        lo, hi = expect
+        (PASS if lo <= dz <= hi else FAIL).append(
+            name if lo <= dz <= hi else f"{name}: Δz={dz:.6f} not in [{lo},{hi}]")
+    except Exception as exc:
+        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -2959,6 +2979,30 @@ def main():
           SEAM_LARGE_TOUCH, "intensive", absent=["B-SEAM"])
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
           SEAM_WIDER, "intensive", present=["B-SEAM"])
+    # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
+    LIFT_FLUSH = """t = shape {
+      part plate = cube (1.0, 1.0, 0.1)
+      part decal = box (-0.2,-0.2,0) (0.2,0.2,0.02)
+      attach decal to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
+    }"""
+    check_lift("seat lift: flush decal nudged +Z by 5e-4 (host max extent 1.0)",
+               LIFT_FLUSH, "decal", (4.9e-4, 5.1e-4))
+    # scale-invariant: the SAME seat on a ×1000 grid lifts ×1000
+    LIFT_LARGE = """t = shape {
+      part plate = cube (1000, 1000, 100)
+      part decal = box (-200,-200,0) (200,200,20)
+      attach decal to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
+    }"""
+    check_lift("seat lift: scale-invariant — ×1000 grid lifts by 0.5",
+               LIFT_LARGE, "decal", (0.49, 0.51))
+    # a deeply embedded part (not a flush face coincidence) is NOT lifted
+    LIFT_EMBED = """t = shape {
+      part plate = cube (1.0, 1.0, 0.1)
+      part chip = cube (0.4, 0.4, 0.4)
+      attach chip to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
+    }"""
+    check_lift("seat lift: an embedded/penetrating part is left alone",
+               LIFT_EMBED, "chip", (-1e-9, 1e-9))
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
