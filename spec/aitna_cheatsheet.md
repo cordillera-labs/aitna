@@ -25,6 +25,9 @@ hidden state (§3.8, §12).
             …and postfix subscript: (edges x)[k]
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
+N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
+            inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`. (`%` must glue to the
+            digits; there is no modulo operator — a spaced `20 % 3` is a parse error.)
 { … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
 ( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
 ```

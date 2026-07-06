@@ -3098,7 +3098,7 @@ class Checker:
             return ANY
         return m(e)
 
-    def _inf_Num(self, e): return T(SCALAR)
+    def _inf_Num(self, e): return T(RATIO) if getattr(e, "ratio", False) else T(SCALAR)
     def _inf_Str(self, e): return T(STRING)
     def _inf_EmptyLit(self, e):
         return T(EMPTY, elem=T(e.sort) if e.sort else None)

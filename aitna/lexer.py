@@ -70,6 +70,10 @@ def lex(src: str) -> List[Tok]:
                         break
                     seen_dot = True
                 j += 1
+            # a trailing `%` glued to the digits → a ratio literal (`20%` = 0.2).
+            # Only when directly adjacent; a spaced `%` is not consumed (no modulo op).
+            if j < n and src[j] == "%":
+                j += 1
             emit("NUM", src[i:j], line, col)
             col += j - i; i = j; continue
         # identifier / keyword / sort / keyarg

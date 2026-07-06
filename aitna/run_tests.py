@@ -388,6 +388,19 @@ panel = shape {
 }
 """
 
+POS["ratio_percent_literal"] = """
+dial = shape {
+  param turn: ratio in 0..1 = 25%
+  part plate = cube (1, 1, 0.1)
+  part pip   = box (-0.05,-0.05,0) (0.05,0.05,0.04)
+  -- `20%` is a ratio literal (0.2); chart coords read it directly
+  surface top = planar on plate normal:(0,0,1)
+  attach pip to:(top @ (20%, 50%))
+  anchor ax = axis (segment (0,0,0) (0,0,0.1))
+  joint spin = hinge of pip to:ax -> a = turn
+}
+"""
+
 POS["attach_to_face_center_keyword"] = """
 box = shape {
   part plate = cube (1, 1, 0.1)
@@ -738,6 +751,12 @@ dock = shape {
 NEG["E-SORT align needs a Frame not a vector"] = ("E-SORT", """
 asset = shape {
   part p = cube 0.3 |> align (0, 0, 1)
+}
+""")
+
+NEG["spaced % is not modulo (E-PARSE)"] = ("E-PARSE", """
+asset = shape {
+  part p = cube (20 % 3, 1, 1)
 }
 """)
 
@@ -2760,6 +2779,32 @@ def main():
     except Exception as _e:                                                 # pragma: no cover
         nfail += 1
         fails.append(("CHART BASIS import/eval", repr(_e)))
+    # `%` RATIO LITERAL: `20%` parses to 0.2 with ratio=True and sorts as Ratio
+    # (not Scalar), so a fraction reads itself inline. Pure — no bpy.
+    try:
+        from .parser import parse as _parse
+        from . import ast as _A
+        from .checker import Checker as _Chk
+        _nodes = _parse("t = shape { part p = cube (20%, 12.5%, 100%) }")
+        _vec = next(s for s in _nodes[0].body if getattr(s, "name", None) == "p").expr.pos[0]
+        _got = [(round(it.val, 4), it.ratio) for it in _vec.items]
+        if _got == [(0.2, True), (0.125, True), (1.0, True)]:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("PERCENT literal value/flag", str(_got)))
+        # sort of a `%` literal is Ratio, a bare number is Scalar
+        _chk = _Chk("t")
+        _sr = _chk._inf_Num(_vec.items[0]).sort
+        _ss = _chk._inf_Num(_A.Num(0, 0, val=0.2, ratio=False)).sort
+        if _sr == "Ratio" and _ss == "Scalar":
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("PERCENT literal sort", f"ratio→{_sr} bare→{_ss}"))
+    except Exception as _e:                                                 # pragma: no cover
+        nfail += 1
+        fails.append(("PERCENT literal import/eval", repr(_e)))
     # an ANIMATED length channel resting at 0 must NOT raise the degenerate-zero
     # W-RANGE (0 is the rest position, not a zero-size geometry).
     _anim0 = check_text("""t = shape {

@@ -17,6 +17,7 @@ class Node:
 @dataclass
 class Num(Node):
     val: float = 0.0
+    ratio: bool = False   # a `%` literal — `20%` holds val 0.2 and sorts as Ratio
 
 
 @dataclass

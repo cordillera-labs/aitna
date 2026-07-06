@@ -781,6 +781,8 @@ class Parser:
         t = self.peek()
         if t.kind == "NUM":
             self.next()
+            if t.val.endswith("%"):     # `20%` → ratio literal 0.2 (sorts as Ratio)
+                return self._finish(A.Num(t.line, t.col, val=float(t.val[:-1]) / 100.0, ratio=True))
             return self._finish(A.Num(t.line, t.col, val=float(t.val)))
         if t.kind == "STR":
             self.next()
