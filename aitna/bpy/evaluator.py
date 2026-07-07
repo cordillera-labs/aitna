@@ -2047,6 +2047,14 @@ class Env:
         # expanded to per-part so it namespaces with the copy prefix.
         fin = _propagated_finishes(
             eval_materials(sub, params, program=prog, base_dir=bdir), sub)
+        # …AND the finishes this sub-shape itself HARVESTED from its own sub-instances
+        # (grandchild look). Without this, a 2+-level nesting drops them: the deeper
+        # part is realized but renders as clay, since only DIRECT finishes were carried.
+        # They are already namespaced to this sub-shape's internal parts (`wheel::tyre`);
+        # the outer harvest prepends this instance's prefix and projection flattens
+        # `::`→`__`, so they line up with the flattened part names exactly.
+        subg = _assembly_graph_with_instances(sub, params, program=prog, base_dir=bdir)
+        fin = fin + list(subg.assembly_finishes)
         # the sub-shape's OWN surviving attach seats ride the rig (namespaced per
         # copy like parts/joints) so a stamp of this sub-shape carries its seat
         # provenance into the assembly IR (host-less/opaque attaches are dropped —

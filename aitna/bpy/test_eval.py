@@ -3214,6 +3214,14 @@ def test_fuzz_audits():
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")
+    # (3) every leaf part of a nested-instance program keeps its authored finish —
+    # a material-target guard the geometry audits (which never place a `finish`)
+    # can't give. Catches the 2+-level nesting hole where a grandchild part lost
+    # its finish and rendered as clay (incl. under uniform scale / mirror).
+    checked, fin_fails = _fz.finish_coverage(300)
+    ok("fuzz: finishes propagate through nested instancing (no clay parts)",
+       not fin_fails, f"{len(fin_fails)}/{checked} dropped a finish, "
+       f"e.g. {fin_fails[0][:2] if fin_fails else ''}")
 
 
 def main():

@@ -864,6 +864,102 @@ def coverage(n: int = 400):
     return seen, COVERAGE_OPS - seen
 
 
+# --------------------------------------------------------------------------- #
+#  finish-coverage audit — MATERIAL propagation through nested instancing      #
+# --------------------------------------------------------------------------- #
+# The geometry audits above never place a `finish`, so a material-target hole is
+# invisible to them. This audit builds nested-instance programs (a shape that
+# instances a shape that instances a shape…) where EVERY leaf part is authored
+# its OWN `finish`. The invariant: after eval, every realized assembly part must
+# carry a part-level finish. A dropped finish — e.g. a sub-shape failing to carry
+# a DEEPER instance's finishes (the 2+-level nesting hole where a grandchild part
+# renders as clay) — leaves a part UNFINISHED and fails loudly. Optional uniform
+# `scale`/`move`/`roty`/`mirror` on the instances guards that transforms don't
+# strip the appearance layer either. Pure-Python (evaluator has no bpy dep).
+_FC_PRIMS = ("cube", "cyl", "prism")
+
+
+def _fc_leaf(r) -> str:
+    p = r.choice(_FC_PRIMS)
+    if p == "cube":
+        return f"cube ({_f(r, 0.1, 0.3)}, {_f(r, 0.1, 0.3)}, {_f(r, 0.1, 0.3)})"
+    if p == "cyl":
+        return f"cyl radius:{_f(r, 0.05, 0.15)} height:{_f(r, 0.1, 0.3)}"
+    return f"prism 6 {_f(r, 0.05, 0.15)} {_f(r, 0.1, 0.2)}"
+
+
+def _fc_xform(r) -> str:
+    ops = []
+    if r.random() < 0.7:
+        ops.append(f"|> move {_vec(r, -0.3, 0.3)}")
+    if r.random() < 0.5:                    # UNIFORM scale — the transform the bug rode in on
+        ops.append(f"|> scale {_f(r, 0.5, 1.4)}")
+    if r.random() < 0.4:
+        ops.append(f"|> roty {_f(r, 0.1, 1.0)}")
+    return (" " + " ".join(ops)) if ops else ""
+
+
+def _gen_finish_nest(seed: int):
+    """A nested-instance program: shapes s0..s{depth-1}, each instancing the one
+    below (plain, transformed, or a mirrored pair) plus its own leaf parts. Every
+    leaf is finished; instance CONTAINERS are not (their leaves are finished
+    inside). Returns (top_shape_name, source)."""
+    r = random.Random((seed * 2654435761) & 0xFFFFFFFF)
+    depth = r.randint(2, 3)
+    nmat = r.randint(2, 4)
+    mats = [f'let m{i}: Material = material name:"M{i}" '
+            f'base_color:({_f(r, 0, 1)}, {_f(r, 0, 1)}, {_f(r, 0, 1)})'
+            for i in range(nmat)]
+    shapes, prev = [], None
+    for lvl in range(depth):
+        body, leaves = [], []
+        for k in range(r.randint(1, 2)):
+            pn = f"p{k}"
+            body.append(f"  part {pn} = {_fc_leaf(r)}{_fc_xform(r)}")
+            leaves.append(pn)
+        if prev is not None:                # instance the shape below
+            if r.random() < 0.5:
+                body.append(f"  part inst = {prev}(){_fc_xform(r)}")
+            else:                           # a mirrored pair — finishes ride both copies
+                body.append(f"  part inst = mirror axis:x of "
+                            f"{{ {prev}() |> move ({_f(r, 0.1, 0.3)}, 0, 0) }}")
+        for pn in leaves:
+            body.append(f"  finish {pn} with:m{r.randrange(nmat)}")
+        shapes.append(f"s{lvl} = shape {{\n" + "\n".join(body) + "\n}")
+        prev = f"s{lvl}"
+    return prev, "\n".join(mats) + "\n\n" + "\n\n".join(shapes)
+
+
+def finish_coverage(n: int = 300):
+    """Audit finish propagation through nesting. Returns (checked, failures) with
+    failures = [(seed, unfinished_parts, src)]. `checked` counts checker-valid
+    generated programs (invalid random combos are skipped, like the other audits)."""
+    from .parser import parse
+    from .bpy import evaluator as E
+    checked, failures = 0, []
+    for s in range(n):
+        top, src = _gen_finish_nest(s)
+        if check_text(src).errors:          # keep only checker-valid programs
+            continue
+        checked += 1
+        try:
+            prog = parse(src)
+            sd = next(x for x in prog if getattr(x, "name", None) == top)
+            parts, _j, _o = E.eval_assembly(sd, {}, program=prog)
+            # the full manifest = the top shape's OWN direct finishes (eval_materials)
+            # PLUS the propagated sub-instance finishes (EVAL_FINISHES) — the same two
+            # sources render.py's build() combines.
+            fins = list(E.EVAL_FINISHES) + E.eval_materials(sd, {}, program=prog)
+        except Exception as exc:            # eval must not throw on a valid program
+            failures.append((s, [f"eval {type(exc).__name__}: {exc}"], src))
+            continue
+        finished = {f.target[1] for f in fins if f.target and f.target[0] == "part"}
+        unfinished = [nm for nm, _ in parts if nm not in finished]
+        if unfinished:
+            failures.append((s, unfinished, src))
+    return checked, failures
+
+
 def main(argv=None):
     import sys
     args = argv or sys.argv[1:]
@@ -887,6 +983,18 @@ def main(argv=None):
                 print(f"    [seed {seed}] {why}\n      {src.splitlines()[1].strip()}")
             return 1
         print("  no holes — every deliberate defect was rejected")
+        return 0
+    if args and args[0] == "--finish":
+        n = int(args[1]) if len(args) > 1 else 300
+        checked, failures = finish_coverage(n)
+        print(f"finish-propagation over {checked} valid nested programs: "
+              f"{checked - len(failures)}/{checked} kept every part finished")
+        if failures:
+            print(f"  {len(failures)} PROGRAM(S) DROPPED A FINISH (part rendered clay):")
+            for seed, unfinished, src in failures[:10]:
+                print(f"    [seed {seed}] unfinished {unfinished}")
+            return 1
+        print("  no holes — finishes propagate through every nesting depth")
         return 0
     n = int((args or [200])[0])
     ok = 0
