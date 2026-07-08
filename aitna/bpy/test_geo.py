@@ -1475,6 +1475,73 @@ def test_precise_face_finish():
         PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/prov-narrow/specificity/rotated-planar all paint exact faces")
 
 
+def test_selector_synth():
+    # Phase 1 keystone (FACE_SELECTION_AND_PAINT_PLAN): the selector SYNTHESIZER +
+    # minimal add_finish template + the reparameterization-STABILITY property that the
+    # whole "by meaning" design exists for. Generate-and-test: a world hit point on a
+    # provenance face → a `faces from <op>` selector; author it; rebuild and assert it
+    # paints; PERTURB a param, rebuild, assert the SAME selector text still paints.
+    import aitna.bpy.synth as SY
+    from aitna.parser import parse as _parse
+    import mathutils
+
+    SRC = """synthbox = shape {
+      param h: distance in 1.0..1.8 = 1.4
+      let peg: Solid = cyl 0.18 h
+      part body = (cube 1) ∪ peg
+      let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
+    }"""
+    # a point on the PEG wall where it protrudes above the cube (cube top = +0.5; the
+    # cyl of radius 0.18, height h≥1.0 pokes out past ±0.5) — a genuine provenance face.
+    HIT = (0.18, 0.0, 0.62)
+
+    def build(src, params):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "synthbox"
+        objs, _ = Rnd.build(_parse(src), params)
+        return {o.name: o for o in objs}
+
+    def painted_at(o, point):
+        # material name of the polygon nearest `point` on `o` ('aitna_clay' = unpainted)
+        ok, _l, _n, fi = o.closest_point_on_mesh(mathutils.Vector(point))
+        if not ok or fi < 0:
+            return None
+        return o.data.materials[o.data.polygons[fi].material_index].name
+
+    fails = []
+    try:
+        sd = next(n for n in _parse(SRC) if n.__class__.__name__ == "ShapeDef")
+        cands = SY.synthesize(sd, {}, "body", HIT, program=_parse(SRC))
+        prov = [c for c in cands if c["kind"] == "provenance"]
+        # a provenance selector reading `peg` must be offered, and every candidate must
+        # actually cover the hit (generate-and-test guarantees it) — narrowest first.
+        if not prov:
+            fails.append(f"no provenance candidate synthesized (got {[c['text'] for c in cands]})")
+        elif "peg" not in prov[0]["text"]:
+            fails.append(f"top candidate not peg-provenance: {cands[0]['text']}")
+        elif cands != sorted(cands, key=lambda c: (c["faces"], c["family"])):
+            fails.append(f"candidates not ranked narrowest-first: {[(c['text'],c['faces']) for c in cands]}")
+        else:
+            sel = prov[0]["text"]
+            # author it, then verify it paints the hit at the ORIGINAL param…
+            src2 = SY.add_finish(SRC, sel, "neon")
+            m0 = painted_at(build(src2, {})["body"], HIT)
+            # …and STILL paints it after perturbing h (geometry changes, selector holds).
+            m1 = painted_at(build(src2, {"h": 1.7})["body"], HIT)
+            if m0 is None or m0 == "aitna_clay":
+                fails.append(f"selector '{sel}' did not paint the hit at h=1.4 (mat={m0})")
+            elif m1 is None or m1 == "aitna_clay":
+                fails.append(f"selector '{sel}' NOT stable — unpainted after h→1.7 (mat={m1})")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("selector synth: " + "; ".join(fails))
+    else:
+        PASS.append("selector synth: provenance selector synthesized, ranked, authored, "
+                    "and reparameterization-stable (same text paints across a param change)")
+
+
 def test_material_cycle():
     # `finish array with:[m0, m1, …]` cycles materials over the array's COPIES. A plain
     # array merges to one mesh, so the cycle is applied per-item BEFORE the join — the
@@ -3024,6 +3091,7 @@ def main():
     test_bridge()
     test_surface_offset()
     test_precise_face_finish()
+    test_selector_synth()
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_material_channel_anim()

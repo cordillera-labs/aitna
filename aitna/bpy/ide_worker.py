@@ -78,8 +78,13 @@ def run_job(job):
         obj["aitna_part_id"] = part_id
         obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
+    # B-FINISH-EMPTY advisories from this build's apply_finishes — a finish (often a
+    # freshly synthesized selector) that resolved to zero faces painted nothing. Surface
+    # them so a dead selector isn't silent in the live editor. (ide_worker doesn't run the
+    # full geo_review, so without this NO B-* reaches the IDE — see IDE_BACKLOG.)
     return {"ok": True, "shape": sd.name, "parts": len(objs),
-            "ms": int((time.time() - t0) * 1000)}
+            "ms": int((time.time() - t0) * 1000),
+            "finish_miss": list(RD.FINISH_MISS)}
 
 
 def main():

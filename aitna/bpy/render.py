@@ -602,7 +602,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # {id(finish): material | [cycle materials]} — the material-anim pass looks these
     # up per finish. (Pre-join plain-array cycles never reach here — they're painted in
     # realize_parts; their materials come back via out_cycle_mats, keyed by part name.)
-    return fin_mat
+    # Also return a COPY of the B-FINISH-EMPTY misses so a caller gets a race-free
+    # snapshot (the module global `FINISH_MISS` is transient — the next apply_finishes
+    # clears it; geo_review still reads the global, ide_worker reads this return).
+    return fin_mat, list(FINISH_MISS)
 
 
 BASE_DIR = None   # importing file's directory (set in main, for `import` resolution)
@@ -659,7 +662,7 @@ def build(nodes, params):
                            out_cycle_mats=cyc_mats)
     rest = [f for f in finishes
             if not (f.cycle and f.target[0] == "part" and f.target[1] in group_parts)]
-    fin_mat = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
+    fin_mat, _fin_miss = apply_finishes(objs, rest, bdir=BASE_DIR, skip=set(pre_join))
     # Material-channel-animation plan: for each finish (indexed by its ORDINAL in the
     # full, value-invariant `finishes` list = sub-shape ++ own), the bpy material(s) it
     # painted and whether it is a cycle. drive_materials re-evals `finishes` per frame
