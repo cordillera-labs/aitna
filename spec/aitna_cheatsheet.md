@@ -231,12 +231,20 @@ planar on s normal:(0,0,1)        a flat face, by outward normal (between two fa
                                   (1,1,0) on a box → build-time ambiguity error, not nearest)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
+cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
+                                  (loft / open-rail sweep / sector `revolve` / extrude). at:start = the
+                                  first profile / rail t=0 / θ=0 / extrude base; at:end = the second /
+                                  t=1 / θ=angle / top (at:0 / at:1 also work). `caps s` = BOTH ends.
+                                  Handles tapered, rail-posed, and rotated ends; the same selector
+                                  MOUNTS and FINISHES the identical face.
 tubular on (sweep (disc r) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
 edges s direction:(0,0,1)         an edge FAMILY by predicate (also normal:) → Group(Path)
-faces s normal:(0,0,1)            a face family (faces from X axis:(…) narrows a provenance set)
+faces s normal:(0,0,1)            a face family (faces from X normal:(0,0,1) / axis:(…) NARROWS a provenance
+                                  set to X's faces that also face that normal — e.g. an additive `panel`'s
+                                  base-plate TOP, the seam floor, without the base's sides)
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel SEL radius:r           chamfer just SEL (Path|Group); bevel r alone = all edges
@@ -326,6 +334,8 @@ fracture  solid |> fracture dist:grid nx:4 ny:1 nz:2 gap:0.02                DES
             (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
             `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
+            ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel depth:0.2`, never `panel 0.2` (a bare
+            positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 
@@ -904,6 +914,10 @@ asset = shape {
   `cyl` even though those `Field`-only solids don't expose the `Faces` facet to the
   type system. `axis:` is OPTIONAL for `spherical` (a sphere has no axis; the whole
   surface is selected either way) and defaults to `(0,0,1)` for `cylindrical`/`conical`.
+  A region finish that resolves to ZERO faces paints nothing and warns **`B-FINISH-EMPTY`**
+  (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
+  give a real face's outward normal) or a `faces from <operand>` whose operand contributes
+  no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
 - **`faces from <operand>` needs a NAMED operand** — a `let`/`part` binding (`let peg:
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
@@ -1173,6 +1187,9 @@ service_arm = shape {
 Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
 `E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
+`W-NAME-CONST`/`W-SHADOW-HEAD`/`W-RESULT-NAME` a binding whose name is a built-in
+constant / an operator or combinator head / the `result` block keyword — the
+declaration shadows that builtin in scope, so rename it to what it is,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
@@ -1182,7 +1199,6 @@ drop the part at render) › **improve** `I-*` (a *suggestion* of an op you migh
 `I-INERT` an animated driver passed to a rig instance whose joints are all independent
 (uncoupled) — the copies can't move; couple a DOF to the param,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,
-`I-RESULT-NAME` don't name a binding `result` — it's the block-result keyword,
 `I-CARRY` a part attached onto a joint's moving target but left outside its
 subtree — it won't move with the joint; `I-MOUNT` two joints whose targets share
 a positional anchor dependency but sit in separate subtrees — authored as

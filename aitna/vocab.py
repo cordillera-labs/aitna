@@ -248,10 +248,25 @@ COMBINATOR_PARAMS = {
     "place":  (),
 }
 
+# Face/solid PIPE ops (`solid |> panel …`): the evaluator reads EVERY knob by
+# name (`named(call, "depth")`, …), so a POSITIONAL slips through silently —
+# `panel 0.2` drops the 0.2 and depth stays at its default. Listing them here
+# gives the checker the same closed-set named-arg validation the frame
+# combinators get, and flags a stray positional (checker._inf_Call).
+PIPE_OP_PARAMS = {
+    "panel":    ("rows", "cols", "gap", "depth", "dist", "count", "seed"),
+    "inset":    ("size", "border", "depth"),
+    "fracture": ("dist", "count", "nx", "ny", "nz", "gap", "seed"),
+}
+
 
 def combinator_params(head):
-    """Valid named-arg tuple for a frame combinator, or None if `head` is not one."""
-    return COMBINATOR_PARAMS.get(head)
+    """Valid named-arg tuple for a frame combinator or a named-only face/solid
+    pipe op, or None if `head` is neither. (`place` is `()` — no named args —
+    which is distinct from None, so check membership before falling through.)"""
+    if head in COMBINATOR_PARAMS:
+        return COMBINATOR_PARAMS[head]
+    return PIPE_OP_PARAMS.get(head)
 
 # Surface SELECTORS — a native/curved face of a host, usable in BOTH positions:
 # a mount host (`… on (SEL on X …)`, consumed by chart.surface_chart) AND a material

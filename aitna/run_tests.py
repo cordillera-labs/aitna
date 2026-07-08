@@ -238,6 +238,16 @@ shapes = shape {
 }
 """
 
+POS["face_pipe_ops_named_args"] = """
+detailed = shape {
+  -- panel/inset/fracture take every setting BY NAME (the counterpart to the
+  -- NEG positional-drop cases) — these named forms stay valid.
+  part deck   = cube (1, 1, 0.1) |> panel on (planar normal:(0,0,1)) rows:4 cols:6 gap:0.01 depth:0.02
+  part hatch  = cube (0.6, 0.6, 0.1) |> inset on (planar normal:(0,0,1)) size:(0.4,0.3) border:0.04 depth:0.03 |> move (2,0,0)
+  part rubble = cube 0.5 |> fracture dist:voronoi count:8 gap:0.02 seed:3 |> move (4,0,0)
+}
+"""
+
 POS["material_cycle"] = """
 panel = shape {
   let steel: Material = material base_color:(0.6,0.62,0.66) metallic:1.0
@@ -883,6 +893,52 @@ asset = shape {
 }
 """)
 
+# `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
+NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """
+asset = shape {
+  let red: Material = material base_color:(0.8,0.2,0.2)
+  part tube = sweep (disc 0.05) along (catmull [(0,0,0),(0.3,0,0.2),(0.6,0,0)])
+  finish (cap on tube at:middle) with:red
+}
+""")
+
+# `cap on <solid> at:start|end` (+ `caps <solid>`) — end cap(s) of the profile-along-
+# an-axis family, named by construction; host validated as a Solid, no FACES facet
+# needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` shadows it.
+POS["cap_selector_family"] = """
+rig = shape {
+  let red: Material = material base_color:(0.8,0.2,0.2)
+  part tube  = sweep (disc 0.06) along (catmull [(0,0,0),(0.2,0,0.25),(0.5,0,0.25)])
+  part body  = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+  part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
+  part post  = disc 0.1 |> extrude 0.4
+  finish (cap on tube at:end)   with:red
+  finish (cap on body at:start) with:red
+  finish (caps wedge)           with:red
+  finish (cap on post at:0)     with:red
+  attach m to:((cap on tube at:end) @ center)
+  part m = cube 0.02
+}
+"""
+
+# panel/inset/fracture read every knob BY NAME — a positional (`panel 0.2`, meaning
+# to set depth) is silently dropped by the evaluator, so the checker must reject it.
+NEG["E-ARG panel positional arg is dropped, not depth"] = ("E-ARG", """
+asset = shape {
+  part deck = cube (1, 1, 0.1) |> panel 0.2 rows:4 cols:6 gap:0.01
+}
+""")
+NEG["E-ARG fracture positional arg is dropped"] = ("E-ARG", """
+asset = shape {
+  part rock = cube 1 |> fracture 0.02 dist:voronoi count:8
+}
+""")
+NEG["E-ARG unknown named arg on a face pipe op"] = ("E-ARG", """
+asset = shape {
+  part deck = cube (1, 1, 0.1) |> panel bogus:0.2 rows:4 cols:6
+}
+""")
+
 NEG["E-ARG atan2 with a spaced vector arg"] = ("E-ARG", """
 asset = shape {
   let a: angle = atan2 (1.0, 2.0)
@@ -1464,6 +1520,29 @@ ring = shape {
   part r = (annulus 0.07 0.32) |> revolve 3.43
 }
 """)
+LINT["part named after a combinator head shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  part hull = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+}
+""")
+
+LINT["shadow head as a fn param is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn f(hull: distance): Solid = cyl hull 0.2
+  part b = f 0.3
+}
+""")
+
+LINT["shadow head in a block-local let is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn stack(h: distance): Solid = {
+    let ring = cyl 0.1 h
+    result ring
+  }
+  part b = stack 0.5
+}
+""")
+
 LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
   param phi: ratio in 0..1 = 0
@@ -1800,13 +1879,13 @@ housing = shape {
   part case = outer ∖ inner
 }
 """)
-IMPROVE["binding named result is flagged"] = ("I-RESULT-NAME", """
+LINT["binding named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
   let result: distance = 0.5
   part b = cyl result 0.1
 }
 """)
-IMPROVE["block-local named result is flagged"] = ("I-RESULT-NAME", """
+LINT["block-local named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
   fn stack(h: distance): Solid = {
     let result = cyl 0.1 h
@@ -2090,6 +2169,12 @@ NO_LINT = {}
 # stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
 # never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not
 # false-positive.
+NO_LINT["a descriptive part name does not trip W-SHADOW-HEAD"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+}
+""")
+
 NO_LINT["plain mirror of an unattached part is not flagged (W-REL-STAMP)"] = ("W-REL-STAMP", """
 t = shape {
   part deck = cube 1

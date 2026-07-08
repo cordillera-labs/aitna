@@ -19,9 +19,10 @@ class RelationRecord:
 @dataclass(frozen=True)
 class OverrideWarning:
     part: str
-    node: A.Node
+    node: A.Node                       # the OVERRIDING statement (the replacer)
     replaced_kind: str
     replaced_joints: Tuple[str, ...] = ()
+    replaced_node: A.Node = None       # the DEAD statement — where the diagnostic belongs
 
 
 @dataclass
@@ -185,13 +186,15 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
                 if active_attach is not None:
                     out.dead_attach_ids.add(id(active_attach.node))
                     out.override_warnings.append(
-                        OverrideWarning(part, rec.node, "attach")
+                        OverrideWarning(part, rec.node, "attach",
+                                        replaced_node=active_attach.node)
                     )
                 elif live_joints:
                     dead = tuple(j.joint_name for j in live_joints if j.joint_name)
                     out.dead_joint_names.update(dead)
                     out.override_warnings.append(
-                        OverrideWarning(part, rec.node, "joint", dead)
+                        OverrideWarning(part, rec.node, "joint", dead,
+                                        replaced_node=live_joints[0].node)
                     )
                     live_joints = []
                 active_attach = rec
@@ -199,7 +202,8 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
                 if active_attach is not None:
                     out.dead_attach_ids.add(id(active_attach.node))
                     out.override_warnings.append(
-                        OverrideWarning(part, rec.node, "attach")
+                        OverrideWarning(part, rec.node, "attach",
+                                        replaced_node=active_attach.node)
                     )
                     active_attach = None
                 live_joints.append(rec)

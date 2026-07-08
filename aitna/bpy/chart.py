@@ -237,6 +237,171 @@ def _axis_basis(N):
     raise ValueError(f"_axis_basis: no local axis transverse to normal {N}")
 
 
+# A "profile-along-an-axis" solid (loft / sweep / sector-revolve / extrude) has END
+# caps that ARE its profile posed at the two ends of the axis. `cap on X at:start|end`
+# charts one exactly from that profile — its centre, plane, and extent — beating the
+# bbox face, which mis-centres a drooped / tapered / rail-posed / rotated cap and can't
+# take the rail tangent (or a sector's radial plane) as the normal. Because the SAME
+# chart drives mount AND finish, `at:` (construction order) fixes the face WITHOUT a
+# user-supplied normal — so there is no local/world frame ambiguity to disagree on.
+# All four operators share the tiny builder below.
+def _cap_chart_from(o, n_out, E_u, E_v, t_u, t_v):
+    """A planar Chart for one end cap: origin o, outward unit normal n_out, in-plane
+    tangents t_u/t_v, and the profile's extents E_u/E_v."""
+    def smp(u, v, o=o, n=n_out, t_u=t_u, t_v=t_v, E_u=E_u, E_v=E_v):
+        oo = _add(o, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
+        return (oo, n, t_u, t_v)
+    return Chart(smp, E_u, E_v, metric=True, simply=True)
+
+
+def _profile_extent(ev, prof):
+    """(E_u, E_v) of a cap profile — from its flat chart when it has one, else its bbox
+    spans. A hollow `annulus` / `sector` section has NO simply-connected flat chart (its
+    centre is in the void), but its cap face is still a real, paintable ring — so measure
+    it by bbox rather than dropping the cap. Returns None only if it has no extent."""
+    pch = surface_chart(ev, prof)
+    if pch.charted and (pch.E_u or pch.E_v):
+        return pch.E_u, pch.E_v
+    bb = ev._geo_aabb(prof)
+    if bb is None:
+        return None
+    (x0, y0, z0), (x1, y1, z1) = bb
+    spans = sorted([x1 - x0, y1 - y0, z1 - z0], reverse=True)
+    return spans[0], spans[1]           # the two broad axes (the profile is ~flat in the 3rd)
+
+
+def _cap_on_solid(ev, host, which):
+    """`cap on <profile-along-axis solid> at:start|end` — chart the START (first
+    profile / rail t=0 / sector θ₀ / extrude base) or END (second profile / rail t=1 /
+    sector θ₁ / extrude top) cap, from the profile posed at that end. A host with no
+    such cap (a closed-rail sweep / full revolution, or a non-profile solid) is
+    uncharted → the evaluator raises a clean E-CAP."""
+    base, mat = _peel_xf(host)
+    ch = _cap_chart(ev, base, which)
+    if ch is None:
+        return _uncharted(
+            "`cap` needs a profile-along-an-axis solid with an end cap — a loft, an "
+            "open-rail sweep, a partial `revolve` (a sector), or an extrude. A full "
+            "revolution / closed-rail sweep is end-less; a cube / sphere / boolean has "
+            "no construction cap (select its face with `planar` / `cylindrical`).")
+    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+
+
+def _cap_chart(ev, base, which):
+    """The local (un-transformed) Chart of base's start|end cap, or None if base has
+    no such cap. Dispatch over the profile-along-an-axis family."""
+    if isinstance(base, G.Loft):
+        return _loft_end_cap(ev, base, which)
+    if isinstance(base, G.Sweep):
+        return _sweep_end_cap(ev, base, which)
+    if isinstance(base, G.Revolve):
+        return _revolve_end_cap(ev, base, which)
+    if isinstance(base, G.Extrude):
+        return _extrude_end_cap(ev, base, which)
+    return None
+
+
+def _loft_end_cap(ev, loft, which):
+    """A loft's two caps ARE its two profiles: start = a (first), end = b (second),
+    oriented OUTWARD (away from the other profile). A charted profile gives the exact
+    plane; a hollow (annulus) profile falls back to its centroid + the profile-to-
+    profile axis as the normal (a straight loft's caps are perpendicular to that)."""
+    prof, other = (loft.a, loft.b) if which == "start" else (loft.b, loft.a)
+    other_c = ev._geo_centroid(other)
+    pch = surface_chart(ev, prof)
+    if pch.charted:
+        o, pn, t_u, t_v = pch.sample(0.5, 0.5)
+        if _dot(pn, pn) >= 1e-12:
+            pn = _norm(pn)
+            if _dot(pn, _sub(o, other_c)) < 0:            # face away from the other cap
+                pn = _mul(pn, -1.0); t_u, t_v = t_v, t_u   # swap tangents → right-handed
+            return _cap_chart_from(o, pn, pch.E_u, pch.E_v, t_u, t_v)
+    ext = _profile_extent(ev, prof)                       # annulus / sector: no flat chart
+    if ext is None:
+        return None
+    o_c = ev._geo_centroid(prof)
+    n_out = _sub(o_c, other_c)
+    if _dot(n_out, n_out) < 1e-12:
+        return None
+    n_out = _norm(n_out)
+    t_u, t_v = _axis_basis(n_out)
+    return _cap_chart_from(o_c, n_out, ext[0], ext[1], t_u, t_v)
+
+
+def _sweep_end_cap(ev, sweep, which):
+    """A sweep's end faces are its profile posed at the rail ends: start = rail t=0
+    (faces −tangent), end = rail t=1 (faces +tangent). A CLOSED rail (a loop → an
+    end-less tube/torus) has no caps → None. The origin + normal come from the RAIL
+    (independent of the section), so a hollow (annulus) pipe caps fine. The in-plane
+    roll uses an axis basis, so `@ center` is exact; `at:(u,v)` is stable but not
+    roll-matched to the section transport."""
+    pts = ev._geo_path_pts(sweep.rail)
+    if not pts or len(pts) < 2:
+        return None
+    if _dot(_sub(pts[0], pts[-1]), _sub(pts[0], pts[-1])) < 1e-9:   # closed loop → no caps
+        return None
+    ext = _profile_extent(ev, sweep.profile)
+    if ext is None:
+        return None
+    t, sgn = (0.0, -1.0) if which == "start" else (1.0, 1.0)
+    o, tan = ev._path_sample_at(pts, t)
+    if _dot(tan, tan) < 1e-12:
+        return None
+    n_out = _norm(_mul(tan, sgn))
+    t_u, t_v = _axis_basis(n_out)
+    return _cap_chart_from(o, n_out, ext[0], ext[1], t_u, t_v)
+
+
+def _revolve_end_cap(ev, rev, which):
+    """A PARTIAL revolve (a sector, angle < τ) has two flat caps: the SCREW modifier
+    lathes θ from 0 (the profile's own position) to `angle`, so start = θ=0, end =
+    θ=angle. A full revolution is closed → None. The cap is the meridian profile in its
+    radial/Z plane; the normal is the θ-tangent (radial × Z = −θ̂), facing off the wedge
+    (start toward −θ, end toward +θ)."""
+    ang = getattr(rev, "angle", TAU) or TAU
+    if ang >= TAU - 1e-6:
+        return None
+    mer = _meridian_pts(ev, rev.profile)          # (r, z) meridian samples
+    if len(mer) < 2:
+        return None
+    rs = [m[0] for m in mer]; zs = [m[1] for m in mer]
+    r_c = (min(rs) + max(rs)) / 2; z_c = (min(zs) + max(zs)) / 2
+    E_u, E_v = (max(rs) - min(rs)), (max(zs) - min(zs))
+    th = 0.0 if which == "start" else ang         # SCREW lathes θ: 0 → angle
+    cs, sn = math.cos(th), math.sin(th)
+    radial, zc = (cs, sn, 0.0), (0.0, 0.0, 1.0)
+    o = (r_c * cs, r_c * sn, z_c)
+    if which == "start":
+        n_out, t_u, t_v = (sn, -cs, 0.0), radial, zc      # −θ̂(0) = radial × Z
+    else:
+        n_out, t_u, t_v = (-sn, cs, 0.0), zc, radial      # +θ̂(angle) = Z × radial
+    return _cap_chart_from(o, n_out, E_u, E_v, t_u, t_v)
+
+
+def _extrude_end_cap(ev, ext, which):
+    """An extrude's caps are its profile at the base (start, facing −axis) and at the
+    top (end, +axis·height). Extrusion is along the profile's plane normal (+Z). A
+    hollow (annulus) profile has no flat chart → fall back to its centroid + local ±Z
+    and bbox extent (a ring collar's rims paint fine)."""
+    h = getattr(ext, "height", 0.1)
+    pch = surface_chart(ev, ext.profile)
+    if pch.charted:
+        o, pn, t_u, t_v = pch.sample(0.5, 0.5)
+        if _dot(pn, pn) >= 1e-12:
+            pn = _norm(pn)                            # profile plane normal = extrude axis
+            if which == "start":
+                return _cap_chart_from(o, _mul(pn, -1.0), pch.E_u, pch.E_v, t_v, t_u)  # swap → RH
+            return _cap_chart_from(_add(o, _mul(pn, h)), pn, pch.E_u, pch.E_v, t_u, t_v)
+    e = _profile_extent(ev, ext.profile)
+    if e is None:
+        return None
+    c = ev._geo_centroid(ext.profile)
+    if which == "start":
+        return _cap_chart_from(c, (0.0, 0.0, -1.0), e[0], e[1], (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))
+    return _cap_chart_from(_add(c, (0.0, 0.0, h)), (0.0, 0.0, 1.0), e[0], e[1],
+                           (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+
+
 def _planar_on_solid(ev, host, N):
     # Chart the face in the host's OWN (local) frame, then push the whole chart through the
     # host's transform — so `normal:` names a LOCAL face (`(0,0,1)` = the solid's top) and a
@@ -244,6 +409,10 @@ def _planar_on_solid(ev, host, N):
     # Peeling first also keeps the box tight to the geometry, not the inflated world AABB of a
     # rotated solid. Axis-aligned / moved hosts are unchanged (identity/translation).
     base, mat = _peel_xf(host)
+    # NB: a profile-along-an-axis solid's END cap is selected precisely by the dedicated
+    # `cap on X at:start|end` front door (a chart from the profile — see `_cap_on_solid`).
+    # Here `planar` uses the bbox face — fine for an axis-aligned host; for a rail-posed /
+    # tapered / rotated end where the bbox mis-centres it, use `cap`.
     bb = ev._geo_aabb(base)
     if bb is None:
         return _uncharted("planar host has no measurable extent")
@@ -616,7 +785,11 @@ def _revolve_shell(ev, rev, facing="outward"):
 
     flip = -1.0 if facing == "inward" else 1.0     # inward = the concave (interior) side
     def smp(u, v):
-        th = ang * (u - 0.5)
+        # θ runs 0 → angle, matching the realizer's SCREW (it lathes from the profile's
+        # own position, not centered) AND the sector caps (`_revolve_end_cap`). For a full
+        # revolution this is the same ring as any offset; for a SECTOR it puts the wall
+        # chart on the actual material span, so u=0 is the start cap and u=1 the end cap.
+        th = ang * u
         cs, sn = math.cos(th), math.sin(th)
         r, z, (dr, dz) = mer_at(v)
         o = (r * cs, r * sn, z)
@@ -699,6 +872,12 @@ def surface_chart(ev, geo, facing="outward"):
     if isinstance(geo, G.SurfaceSel):
         if geo.kind == "planar":
             return _planar_on_solid(ev, geo.host, geo.params.get("normal", (0, 0, 1)))
+        if geo.kind == "cap":
+            return _cap_on_solid(ev, geo.host, geo.params.get("end", "end"))
+        if geo.kind == "caps":
+            return _uncharted("`caps` names BOTH end caps — mount a single seat with "
+                              "`cap on X at:start|end`; `caps` is for finishing both ends "
+                              "at once")
         fc = geo.params.get("facing", facing)          # selector `facing:` wins, else combinator's
         if geo.kind == "cylindrical":
             return _cylindrical_on_solid(ev, geo.host, fc)

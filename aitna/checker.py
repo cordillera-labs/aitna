@@ -47,6 +47,29 @@ _GEOM_PRIM_HEADS = {
 }
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
+# Built-in operator / combinator / selector heads a user CALLS (`hull […]`, `x |> sweep …`,
+# `planar on s …`). A binding whose NAME equals one shadows that head — the name then reads
+# as a call to it — so it earns W-SHADOW-HEAD. (Constant names are the sibling W-NAME-CONST.)
+_OPERATOR_HEADS = (
+    _GEOM_PRIM_HEADS
+    | set(vocab.COMBINATOR_PARAMS) | set(vocab.PIPE_OP_PARAMS)
+    | set(vocab.SURFACE_SELECTORS)
+    | {
+        "cap", "caps",                                              # end-cap selector
+        "union", "intersect", "difference", "weld", "smoothmin",   # booleans
+        "mirror", "bevel", "round", "offset", "hull",              # solid ops
+        "faces", "edges",                                          # geometry selectors
+        "connect", "chain", "map", "place", "scatter",             # combinators
+        "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
+    }
+)
+
+# statement type → the word used in a binding-name shadow message ("part 'hull' …")
+_STMT_KIND = {
+    "ParamStmt": "param", "LetStmt": "let", "FnStmt": "fn", "PartStmt": "part",
+    "AnchorStmt": "anchor", "SurfaceStmt": "surface", "JointStmt": "joint",
+}
+
 # Rigid-body transforms a `joint` could express (a joint hinges/slides — it never
 # scales, so `scale` is deliberately NOT here: an animated scale is a legitimate
 # geom channel, not articulation that wants a rig).
@@ -246,6 +269,7 @@ SCALAR_FNS = vocab.SCALAR_FNS
 TAU, PHI = vocab.TAU, vocab.PHI
 PLASTIC, SUPERGOLDEN, LEMNISCATE = vocab.PLASTIC, vocab.SUPERGOLDEN, vocab.LEMNISCATE
 CONSTS = vocab.CONSTS
+_CONST_NAMES = set(CONSTS) | set(vocab.BOOLS)   # names a binding must not shadow (W-NAME-CONST)
 # values worth suggesting a named form for (readability), most-specific first
 NAMED_VALUES = [
     (TAU, "tau"), (_math.pi, "pi"), (_math.pi / 2, "pi/2"), (3 * _math.pi / 2, "3*pi/2"),
@@ -565,25 +589,60 @@ class Checker:
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
 
-    def flag_result_name(self, st):
-        # I-RESULT-NAME: `result` is the block-result keyword inside `{}` bodies;
-        # it stays a free identifier elsewhere (legal), but a binding named
-        # `result` reads as that keyword and muddies the corpus even when valid.
-        if getattr(st, "name", None) == "result":
-            self.err("I-RESULT-NAME",
-                     "'result' is the block-result keyword inside `{}` bodies — "
-                     "using it as a binding name reads as that keyword even where it's "
-                     "legal; rename it (e.g. `out`, or name what it is).", st)
+    # --- binding-name shadow lints -------------------------------------------
+    # All applied at EVERY binding site through `_flag_binding_shadows` — top-level
+    # statements, fn & closure PARAMS, and block-local `let`/`fn` — so a shadow is
+    # caught however deeply nested. The recursion rides the inference of fn/closure
+    # bodies (`_inf_Block`/`_inf_Closure`), and stops at the import boundary.
+    def _shadow_head(self, name, node, kind):
+        # W-SHADOW-HEAD: shadows a built-in operator / combinator / selector head.
+        if name in _OPERATOR_HEADS:
+            self.err("W-SHADOW-HEAD",
+                     f"{kind} '{name}' shadows the built-in `{name}` operator — the "
+                     f"declaration wins in scope, so `{name}` reads as a call to that "
+                     f"head here. Rename it to what it is (e.g. `body`, `chassis`).", node)
+
+    def _shadow_const(self, name, node, kind):
+        # W-NAME-CONST: shadows a built-in constant (pi, tau, …, true/false).
+        if name in _CONST_NAMES:
+            self.err("W-NAME-CONST",
+                     f"{kind} '{name}' shadows the built-in constant `{name}` — the "
+                     f"declaration wins everywhere in scope, so `{name}` no longer means "
+                     f"the constant here. Rename it (readers and pasted expressions "
+                     f"expect `{name}` to be the builtin).", node)
+
+    def _shadow_result(self, name, node):
+        # W-RESULT-NAME: `result` is the block-result keyword inside `{}` bodies — inside
+        # a fn/closure the keyword wins over a binding of this name (a real shadow).
+        if name == "result":
+            self.err("W-RESULT-NAME",
+                     "'result' is the block-result keyword inside `{}` bodies — inside a "
+                     "fn/closure the keyword shadows a binding of this name, so `result` "
+                     "no longer means it there; rename it (e.g. `out`, or name what it is).",
+                     node)
 
     def flag_label_name(self, name, node):
-        # I-LABEL-NAME: a binding named exactly a conventional argument label (e.g.
-        # `radius`, `count`, `fillet`) reads as that label next to colon-named calls
-        # (`cyl radius:…`) — ambiguous even when legal; rename it.
+        # I-LABEL-NAME (info, not warn): a binding named a conventional argument label
+        # (`radius`, `count`, `fillet`) reads as that label next to colon-named calls
+        # (`cyl radius:…`). A colon label sits in a different grammar slot, so it never
+        # actually collides in resolution — pure readability, hence info not warning.
         if name in _ARG_LABELS:
             self.err("I-LABEL-NAME",
                      f"'{name}' is a conventional argument label (e.g. `…{name}:…`) — "
                      f"using it as a binding name reads as that label even where it's "
                      f"legal; rename it (e.g. `{name}_value`, or name what it is).", node)
+
+    def _flag_binding_shadows(self, name, node, kind):
+        """Every binding-name shadow lint for one declared `name` (`kind` labels it in
+        the message). SKIPPED for imported modules (`self.library`): a library's names
+        aren't the author's to rename, and a warning on code you didn't write is just
+        confusing — so the lint stops at the import boundary."""
+        if not name or self.library:
+            return
+        self._shadow_head(name, node, kind)
+        self._shadow_const(name, node, kind)
+        self._shadow_result(name, node)
+        self.flag_label_name(name, node)
 
     # ===================== shapes =====================
     def check_shape(self, sd: A.ShapeDef):
@@ -598,9 +657,11 @@ class Checker:
         # pre-bind all named members so declaration order is irrelevant (§12)
         for st in sd.body:
             nm = getattr(st, "name", None)
-            self.flag_result_name(st)
-            if nm is not None:
-                self.flag_label_name(nm, st)
+            kind = _STMT_KIND.get(type(st).__name__)
+            if nm is not None and kind is not None:
+                self._flag_binding_shadows(nm, st, kind)
+            if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None):
+                self._flag_binding_shadows(st.dof_name, st, "joint DOF")
             if isinstance(st, A.ParamStmt):
                 self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
             elif isinstance(st, A.LetStmt):
@@ -640,7 +701,6 @@ class Checker:
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
         self.check_dof_units(sd)
-        self.check_name_const(sd)
         self.check_travel_seg(sd)
         self.check_style(sd)
         self.pop()
@@ -861,31 +921,6 @@ class Checker:
                          f"param>`.", st)
 
     # ---- style rules (S-*): opt-in, per rule; grounded in DESIGN.md + §16 ----
-    def check_name_const(self, sd: A.ShapeDef):
-        """W-NAME-CONST — a declared value name (param / let / fn arg / joint DOF)
-        collides with a built-in constant (pi, tau, e, phi, …, true/false).
-        Declared names WIN (scope shadows builtins, same as Env.lookup), so the
-        program means what its author wrote — but every later reader (and any
-        expression elsewhere expecting the constant) now has a `pi` that isn't π.
-        Rename it; the constants are short and their names are load-bearing."""
-        builtins = set(CONSTS) | set(vocab.BOOLS)
-
-        def warn(name, node, what):
-            if name in builtins:
-                self.err("W-NAME-CONST",
-                         f"{what} '{name}' shadows the built-in constant `{name}` — "
-                         f"the declaration wins everywhere in scope, so `{name}` no "
-                         f"longer means the constant here. Rename it (readers and "
-                         f"pasted expressions expect `{name}` to be the builtin).",
-                         node)
-
-        for st in sd.body:
-            if isinstance(st, A.ParamStmt):
-                warn(st.name, st, "param")
-            elif isinstance(st, A.LetStmt):
-                warn(st.name, st, "let")
-            elif isinstance(st, A.JointStmt) and st.dof_name:
-                warn(st.dof_name, st, "joint DOF")
 
     def check_dof_units(self, sd: A.ShapeDef):
         """W-DOF-UNITS — units-by-sort for slide/travel DOFs (opsem § joints):
@@ -1401,7 +1436,13 @@ class Checker:
             return "[" + ",".join(self._exact_sig(x) for x in n.items) + "]"
         if isinstance(n, A.Call):
             named = ",".join(f"{k}:{self._exact_sig(v)}" for k, v in sorted(n.named.items()))
-            return n.head + "(" + ",".join(self._exact_sig(p) for p in n.pos) + "|" + named + ")"
+            # include the `on X` / `from X` clause host — else `planar on A` and
+            # `planar on B` (or `cap on tube` and `cap on post`) sign identically and a
+            # finish on one is falsely flagged as overriding the other.
+            clauses = ",".join(f"{k}={self._exact_sig(v)}"
+                               for k, v in sorted(n.clause_expr.items()))
+            return (n.head + "(" + ",".join(self._exact_sig(p) for p in n.pos)
+                    + "|" + named + ("|" + clauses if clauses else "") + ")")
         if isinstance(n, A.Pipe):
             return self._exact_sig(n.left) + "|>" + self._exact_sig(n.right)
         if isinstance(n, A.Bin):
@@ -2674,20 +2715,23 @@ class Checker:
                      f"host-derived frame directly or use builtin frame constructors.",
                      st)
         for ov in rel.override_warnings:
+            # anchor the diagnostic on the DEAD statement (the code that won't run),
+            # not the one that replaced it — that's where the reader must act.
+            where = ov.replaced_node or ov.node
             if ov.replaced_kind == "attach":
                 if isinstance(ov.node, A.AttachStmt):
                     self.err("W-REL-OVERRIDE",
-                             f"attach on '{ov.part}' replaces an earlier attach on the "
-                             f"same part; the earlier relation is dead code.", ov.node)
+                             f"this attach on '{ov.part}' is dead code — a later attach on "
+                             f"the same part replaces it.", where)
                 else:
                     self.err("W-REL-OVERRIDE",
-                             f"joint '{ov.node.name}' replaces an earlier attach on '{ov.part}'; "
-                             f"the attach is dead code.", ov.node)
+                             f"this attach on '{ov.part}' is dead code — the joint "
+                             f"'{ov.node.name}' below replaces it.", where)
             else:
                 names = ", ".join(ov.replaced_joints)
                 self.err("W-REL-OVERRIDE",
-                         f"attach on '{ov.part}' replaces earlier joint relation(s) "
-                         f"{names}; the earlier relation is dead code.", ov.node)
+                         f"this relation is dead code — a later attach on '{ov.part}' "
+                         f"replaces joint(s) {names}.", where)
         for part, st, head in rel.stamped_attach_warnings:
             # NOTE: when attach-distributes-over-stamps ships (DEFERRED), this
             # upgrades to "attach distributes over stamps — mirror first, then
@@ -2822,7 +2866,7 @@ class Checker:
             if pann is None:
                 self.err("E-BIND",
                          f"fn '{st.name}' parameter '{pn}' must be annotated (§16.1)", st)
-            self.flag_label_name(pn, st)
+            self._flag_binding_shadows(pn, st, "fn arg")
             self.bind(pn, "arg", self.ann_type(pann))
         ty = self.infer(st.body)
         self.pop()
@@ -3252,6 +3296,7 @@ class Checker:
     def _inf_Closure(self, e: A.Closure) -> Type:
         self.push()
         for (pn, pann) in e.params:
+            self._flag_binding_shadows(pn, e, "fn arg")
             self.bind(pn, "arg", self.ann_type(pann))
         ty = self.infer(e.body)
         self.pop()
@@ -3263,7 +3308,8 @@ class Checker:
         # only LetStmt/FnStmt appear in stmts (no emittable nodes).
         self.push()
         for st in e.stmts:
-            self.flag_result_name(st)
+            self._flag_binding_shadows(getattr(st, "name", None), st,
+                                       _STMT_KIND.get(type(st).__name__, "let"))
             if isinstance(st, A.LetStmt):
                 ty = self.infer(st.expr)
                 self.scopes[-1][st.name] = ("let", ty)
@@ -3501,6 +3547,14 @@ class Checker:
                         allowed = ", ".join(_cparams) or "none (positional only)"
                         self.err("E-ARG", f"`{h}` has no argument `{k}:` "
                                  f"(takes: {allowed})", e)
+        # Named-only face/solid pipe ops read every knob by name, so a POSITIONAL
+        # arg (past the piped subject) is silently dropped — `panel 0.2` looks
+        # like it sets depth but doesn't. Flag it; only the subject is positional.
+        if h in vocab.PIPE_OP_PARAMS and len(e.pos) > 1:
+            allowed = ", ".join(vocab.PIPE_OP_PARAMS[h])
+            self.err("E-ARG", f"`{h}` takes its settings by NAME (e.g. `depth:0.04`) "
+                     f"— the positional value after the subject is dropped silently. "
+                     f"Name it: `{h} depth:…` (takes: {allowed})", e)
 
         # evaluate named args / clauses for name resolution
         def parg(i):
@@ -4030,6 +4084,38 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
 
+        if h in ("cap", "caps") and self.lookup(h) is None:
+            # (`self.lookup(h) is None` mirrors the evaluator's `_maybe_fn` guard: a
+            # user `fn cap(…)` / `let cap = …` shadows the selector — `cap` is a common
+            # name — so a bound `cap` is a call, resolved below, not this selector.)
+            # `cap on X at:start|end` / `caps X` — the flat END cap(s) of a profile-
+            # along-an-axis solid (loft / open-rail sweep / sector revolve / extrude),
+            # named by CONSTRUCTION order, not a geometric normal. Serves mount AND
+            # finish through the one cap chart, so it is frame-independent. Host is
+            # validated only as a Solid (like the curved selectors); a host with no cap
+            # (full revolve / closed rail / cube) trips a clean build-time E-CAP. NB:
+            # `cap` deliberately does NOT require the FACES facet — loft/sweep withhold
+            # it, and requiring it here is exactly the gap `cap` exists to close.
+            host = e.clause_expr.get("on")
+            if host is None and e.pos:
+                host = e.pos[0]
+            for k, v in e.named.items():
+                if k == "at" and isinstance(v, A.Name):
+                    if v.id not in ("start", "end", "begin", "finish"):
+                        self.err("E-ARG", f"`{h} … at:{v.id}` picks the end by "
+                                 "construction — use `at:start` / `at:end` "
+                                 "(or `at:0` / `at:1`) (§10)", e)
+                    continue                    # an enum word, not a reference → don't resolve
+                self.infer(v)
+            if host is not None:
+                ht = self.infer(host)
+                if ht.sort not in (SOLID, "Any", EMPTY):
+                    self.err("E-SORT", f"`{h}` selects an end cap of a Solid — a loft, "
+                             "sweep, sector `revolve`, or extrude (§10)", e)
+            else:
+                self.err("E-SORT", f"`{h}` needs a host solid — `cap on <solid> at:end` "
+                         "or `caps <solid>`", e)
+            return T(SURFACE, PLANAR, ONESIDED, EDGES, INCIDENT)
         # surface region constructors
         if h == "planar":
             host = e.clause_expr.get("on")

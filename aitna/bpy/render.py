@@ -92,6 +92,7 @@ def make_material():
 # EEVEE PBR preview when True (env AITNA_SHADED=1); else Workbench flat base colors.
 SHADED = os.environ.get("AITNA_SHADED", "") not in ("", "0")
 _FINISH_MAT_CACHE = {}
+FINISH_MISS = []      # B-FINISH-EMPTY advisories from the last apply_finishes (read by geo_review)
 
 
 def _set_input(bsdf, names, value):
@@ -301,6 +302,23 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
+def _polys_on_plane(obj, point, normal, tol_deg=33.0):
+    """Polys lying IN a cap plane — centre on the plane through `point` with `normal`,
+    AND facing `normal`. The plane-membership test (not a bare normal match) keeps it
+    from grabbing a parallel face elsewhere on the solid — a lofted / swept / revolved /
+    extruded end cap, resolved from the same chart the mount uses."""
+    n = Vector(normal)
+    if n.length < 1e-9:
+        return set()
+    n.normalize()
+    pt = Vector(point)
+    dtol = max(1e-3, 0.02 * max(obj.dimensions))
+    c = math.cos(math.radians(tol_deg))
+    return {p.index for p in obj.data.polygons
+            if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c
+            and abs((p.center - pt).dot(n)) < dtol}
+
+
 def _polys_lateral(obj, axis, shape, facing="outward", tol_deg=30.0):
     """The CURVED native face of a primitive, by axis: a cylinder/cone wall is every
     face NOT lying on a flat cap (|n·axis| small); a sphere is its whole surface.
@@ -441,7 +459,15 @@ def _select_polys(obj, sel, bdir=None):
         return _polys_tubular(obj, sel.get("caps") or [],
                               sel.get("facing", "outward"), sel.get("rail"))
     if kind == "provenance":
-        return _polys_from_geo(obj, sel.get("geo"), bdir)
+        polys = _polys_from_geo(obj, sel.get("geo"), bdir)
+        if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
+            polys = polys & _polys_by_normal(obj, sel["normal"])
+        return polys
+    if kind == "capplanes":                         # `cap on X at:…` / `caps X` — end cap(s)
+        out = set()
+        for pl in sel.get("planes") or []:
+            out |= _polys_on_plane(obj, pl["point"], pl["normal"])
+        return out
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
 
 
@@ -462,6 +488,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     paint only those polygons via an extra material slot. `skip` names parts already
     coloured per-element by a cycling list (realize_parts) — leave them untouched."""
     _FINISH_MAT_CACHE.clear()
+    FINISH_MISS.clear()      # region finishes that resolved to zero faces (B-FINISH-EMPTY)
     skip = skip or set()
     by_name = {o.name: o for o in objs}
     clay = make_material()
@@ -555,8 +582,21 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             painted += len(idxs)
         if not painted:
             where = owner if owner else "any part"
-            print(f"  · finish on {kind} of '{where}' matched no faces "
-                  f"(selector resolved to nothing) — left unpainted")
+            sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
+            selkind = sel.get("kind", kind)
+            hint = ""
+            if selkind == "normal":
+                hint = (" — a normal that matches no face is usually OFF-AXIS "
+                        "(e.g. (1,1,0) on a box); use a real face's outward normal")
+            elif selkind == "provenance":
+                hint = (" — the operand contributes no face here (it may be fully "
+                        "carved away, or isn't part of this solid)")
+            FINISH_MISS.append({
+                "code": "B-FINISH-EMPTY",
+                "parts": [owner] if owner else [],
+                "msg": f"finish on the {selkind} region of '{where}' matched no faces, "
+                       f"so it painted nothing{hint}",
+            })
     # {id(finish): material | [cycle materials]} — the material-anim pass looks these
     # up per finish. (Pre-join plain-array cycles never reach here — they're painted in
     # realize_parts; their materials come back via out_cycle_mats, keyed by part name.)
@@ -1150,6 +1190,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
     keep(R.empty_advisories(objs))                    # both tiers — a part built nothing
+    keep(list(FINISH_MISS))                           # both tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # both tiers
     if mode == "intensive":

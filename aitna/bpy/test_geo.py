@@ -135,6 +135,24 @@ EMPTY_OK = """t = shape {
   part real = (cone 0.4 0.1 0.6) ∖ (cyl 0.12 1.2)
 }"""
 
+# --- B-FINISH-EMPTY: a region finish that resolves to zero faces paints nothing
+FINISH_OFFAXIS = """t = shape {
+  let m: Material = material base_color:(0.8,0.2,0.2)
+  part box = cube 1
+  finish (planar on box normal:(1,1,0)) with:m
+}"""
+FINISH_MATCHES = """t = shape {
+  let m: Material = material base_color:(0.8,0.2,0.2)
+  part box = cube 1
+  finish (planar on box normal:(0,0,1)) with:m
+}"""
+FINISH_PROV_CARVED = """t = shape {
+  let m: Material = material base_color:(0.2,0.3,0.9)
+  let peg: Solid = cyl 0.1 2
+  part plate = cube (1, 1, 0.2)
+  finish (faces from peg normal:(0,0,1)) with:m
+}"""
+
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
   part floor = cube (1, 1, 0.1)
@@ -1396,10 +1414,34 @@ def test_precise_face_finish():
     except Exception as exc:
         fails.append(f"specificity raised {type(exc).__name__}: {exc}")
 
+    # 6) provenance NARROWED by normal — `faces from plate normal:(0,0,1)` paints ONLY
+    #    the base plate's TOP face (an additive panel's seam floor), NOT its sides. The
+    #    un-narrowed `faces from plate` would paint the sides too, so every painted face
+    #    must face +Z. (The `normal:` binds to the operand in the grammar; the resolver
+    #    peels it and the realizer intersects provenance ∩ +Z.)
+    try:
+        b = build("""t = shape {
+          let plate: Solid = cube (0.5, 0.56, 0.06)
+          part deck = plate |> panel depth:0.045 rows:4 cols:6 gap:0.045
+          let glass: Material = material base_color:(0.05,0.08,0.30)
+          let steel: Material = material base_color:(0.9,0.92,0.95) metallic:0.1
+          finish deck with:glass
+          finish (faces from plate normal:(0,0,1)) with:steel
+        }""")
+        o = b["deck"]
+        steel_polys = [p for p in o.data.polygons
+                       if abs(mat_of(o, p.material_index).diffuse_color[0] - 0.9) < 0.05]
+        all_up = steel_polys and all(p.normal.normalized().z > 0.9 for p in steel_polys)
+        if not all_up:
+            zs = sorted({round(p.normal.normalized().z, 1) for p in steel_polys})
+            fails.append(f"prov-narrow: steel_faces={len(steel_polys)} normals_z={zs} (want all ≈ +1)")
+    except Exception as exc:
+        fails.append(f"prov-narrow raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("precise face finish: " + "; ".join(fails))
     else:
-        PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/specificity all paint exact faces")
+        PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/prov-narrow/specificity all paint exact faces")
 
 
 def test_material_cycle():
@@ -2998,6 +3040,14 @@ def main():
     check("empty silent when the subtraction leaves a real solid", EMPTY_OK, "standard",
           absent=["B-EMPTY"])
     check("empty silenced in the off tier", EMPTY_ANNIH, "off", absent=["B-EMPTY"])
+    check("finish-empty fires on an off-axis normal", FINISH_OFFAXIS, "standard",
+          present=["B-FINISH-EMPTY"])
+    check("finish-empty silent when the normal matches a face", FINISH_MATCHES,
+          "standard", absent=["B-FINISH-EMPTY"])
+    check("finish-empty fires when provenance contributes no face", FINISH_PROV_CARVED,
+          "standard", present=["B-FINISH-EMPTY"])
+    check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
+          absent=["B-FINISH-EMPTY"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
     check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
           absent=["B-ZFIGHT"])
@@ -3103,6 +3153,104 @@ def main():
       part beads = grid rows:2 cols:3 spread:(0.3,0.3)
         on (quad 1.4 1.4 |> bevel 0.03) of { sphere 0.05 }
     }""", lambda vs: (len(vs) > 50, f"only {len(vs)} verts — beveled surface lost its chart"))
+
+    # `cap on X at:start|end` — the flat END cap(s) of a profile-along-an-axis solid,
+    # named by construction order (not a geometric normal), one chart for mount+finish.
+    # Each marker is a flag that pokes 0.05 OUT along the cap's outward normal (base at
+    # the seat), so a vertex past the host along that normal proves the cap was found at
+    # the right end AND oriented outward — distinguishing it from the host's own geometry.
+    FLAG = "box (-0.012,-0.012,0) (0.012,0.012,0.05)"
+
+    # loft: start = profile a (big quad, z=0), end = profile b (small quad, z=0.5)
+    check_mount("mount: cap on a loft at:end seats on the far profile", f"""t = shape {{
+      part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0, 0, 0.5))
+      part f = {FLAG}
+      attach f to:((cap on body at:end) @ center)
+    }}""", lambda vs: (
+        any(p[2] > 0.53 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
+        "loft cap at:end did not seat on the +Z profile (0,0,0.5)"))
+    check_mount("mount: cap on a loft at:start seats on the near profile", f"""t = shape {{
+      part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0, 0, 0.5))
+      part f = {FLAG}
+      attach f to:((cap on body at:start) @ center)
+    }}""", lambda vs: (
+        any(p[2] < -0.03 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
+        "loft cap at:start did not seat on the −Z profile (0,0,0) facing outward"))
+
+    # sweep: end = profile at rail t=1 (here the rail ends going +X at z=0.25). The flag
+    # pokes past x=0.5 at z≈0.25 — a bbox cap would sit at bbox mid-height (z≈0.12).
+    check_mount("mount: cap on a swept tube at:end seats at the rail endpoint", f"""t = shape {{
+      part tube = sweep (disc 0.06) along (catmull [(0,0,0),(0.2,0,0.25),(0.5,0,0.25)])
+      part f = {FLAG}
+      attach f to:((cap on tube at:end) @ center)
+    }}""", lambda vs: (
+        any(p[0] > 0.53 and abs(p[1]) < 0.03 and 0.21 < p[2] < 0.29 for p in vs),
+        "sweep cap at:end did not seat at the rail endpoint (0.5,0,0.25)"))
+
+    # extrude: start = base profile (z=0, −Z), end = top (z=height, +Z)
+    check_mount("mount: cap on an extrude at:end/start seats at the two ends", f"""t = shape {{
+      part post = disc 0.1 |> extrude 0.4
+      part fe = {FLAG}
+      part fs = {FLAG}
+      attach fe to:((cap on post at:end) @ center)
+      attach fs to:((cap on post at:start) @ center)
+    }}""", lambda vs: (
+        any(p[2] > 0.43 and abs(p[0]) < 0.03 for p in vs)
+        and any(p[2] < -0.03 and abs(p[0]) < 0.03 for p in vs),
+        "extrude caps did not seat at z=0.4 (end,+Z) and z=0 (start,−Z)"))
+
+    # revolve SECTOR: SCREW lathes θ:0→angle, so start = θ=0, end = θ=angle. Here the
+    # profile sits at r≈0.35 on the +X axis; a 90° sector caps at θ=0 (+X, facing −Y)
+    # and θ=90° (+Y, facing −X). The flags poke off the wedge (−Y and −X).
+    check_mount("mount: cap on a sector revolve at:start/end seats at θ=0 and θ=angle",
+                f"""t = shape {{
+      part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
+      part fs = {FLAG}
+      part fe = {FLAG}
+      attach fs to:((cap on wedge at:start) @ center)
+      attach fe to:((cap on wedge at:end) @ center)
+    }}""", lambda vs: (
+        any(p[1] < -0.03 and 0.30 < p[0] < 0.40 for p in vs)
+        and any(p[0] < -0.03 and 0.30 < p[1] < 0.40 for p in vs),
+        "sector-revolve caps did not seat at θ=0 (+X) and θ=angle (+Y)"))
+
+    # hollow (annulus) section: the cap profile has no simply-connected flat chart, but
+    # its cap plane is real — the extent falls back to the profile bbox, so a pipe's rim
+    # caps still mount/paint (regression: it used to drop the cap → finish painted the
+    # WHOLE pipe). `@ center` sits at the ring centre (over the bore) at the rail end.
+    check_mount("mount: cap on a hollow (annulus) pipe seats at the rim end", f"""t = shape {{
+      part pipe = sweep (annulus 0.05 0.08) along (polyline [(0,0,0),(0,0,0.6)])
+      part f = {FLAG}
+      attach f to:((cap on pipe at:end) @ center)
+    }}""", lambda vs: (
+        any(p[2] > 0.63 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
+        "annulus-section cap dropped — pipe rim not paintable/mountable"))
+
+    # a SECTOR revolve's curved WALL is charted θ:0→angle (u=0 = the start-cap edge,
+    # u=1 = the end-cap edge), matching the realizer's SCREW and `_revolve_end_cap` —
+    # NOT centered on θ=0. Here the 90° wedge has material only at θ∈[0°,90°] (y≥0), so a
+    # marker mounted at u=0 must sit at θ=0 (y≈0); the old centered chart put u=0 at
+    # θ=−45° (y<0, off the wedge). Guards `_revolve_shell`'s angular convention.
+    check_mount("mount: sector-revolve wall u=0 sits at θ=0 (not centered)", """t = shape {
+      part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
+      part m0 = cube 0.02
+      attach m0 to:(wedge @ (0.0, 0.5))
+    }""", lambda vs: (
+        not any(p[1] < -0.06 for p in vs),
+        "sector wall charted centered — u=0 landed at θ=−angle/2 (below the wedge)"))
+
+    # negative: a host with NO construction cap (a primitive `cyl` is not a profile-
+    # along-an-axis node) — `cap` is uncharted → the attach E-CAP-DROPS the flag cleanly
+    # (build SURVIVES, checker passed on sort alone). Verifies the check/build split is
+    # graceful, not a crash, and that nothing seats where a phantom cap would be.
+    check_mount("mount: cap on a cap-less solid drops the seat (no phantom mount)",
+                f"""t = shape {{
+      part drum = cyl 0.2 0.4
+      part f = {FLAG}
+      attach f to:((cap on drum at:end) @ center)
+    }}""", lambda vs: (
+        not any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
+        "a cap-less host should E-CAP-drop the flag, but something seated past the cyl top"))
 
     # revolve of an OPEN profile (a lathed shell) then thicken — used to crash
     # ('NoneType modifiers': realize(Path)=None fed straight to the SCREW modifier).

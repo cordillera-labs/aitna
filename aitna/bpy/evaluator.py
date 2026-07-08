@@ -323,14 +323,19 @@ class Env:
             # flattened centroid frame (which would force up = +Z and lose the seat).
             if n.coord.id in ("center", "centre") and self._is_surface_value(base):
                 ch = _chart.surface_chart(self, base)
-                if ch.charted:
-                    o, nrm, tu, tv = ch.sample(0.5, 0.5)
-                    # a FLAT/degenerate surface (e.g. a flat-folded `revolve`) can sample a
-                    # ZERO normal — a singular frame that COLLAPSES anything seated on it
-                    # (attach `_frame_mat` gets zero columns). Only take the chart frame when
-                    # it is well-formed; else fall through to the centroid frame below.
-                    if (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]) > 1e-12:
-                        return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
+                if not ch.charted:
+                    # `@ center` on an UN-chartable surface (a loft/bevel face with no
+                    # measurable extent) is as meaningless as `at:(u,v)` — raise the SAME
+                    # E-CAP instead of silently seating at the origin via the solid-centroid
+                    # fallback below. (A charted-but-flat surface still falls through.)
+                    raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
+                o, nrm, tu, tv = ch.sample(0.5, 0.5)
+                # a FLAT/degenerate surface (e.g. a flat-folded `revolve`) can sample a
+                # ZERO normal — a singular frame that COLLAPSES anything seated on it
+                # (attach `_frame_mat` gets zero columns). Only take the chart frame when
+                # it is well-formed; else fall through to the centroid frame below.
+                if (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]) > 1e-12:
+                    return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
             if n.coord.id == "axis":
                 ax = self._geo_axis(base)
                 if ax is not None:
@@ -743,6 +748,36 @@ class Env:
     def _call_tubular(self, n: A.Call):
         return self._surface_sel(n, "tubular")
 
+    # `cap on <solid> at:start|end` — the flat END cap of a profile-along-an-axis solid
+    # (loft / open-rail sweep / sector revolve / extrude), named by CONSTRUCTION order,
+    # not a geometric normal. Chartable via `_cap_on_solid` (chart.py), so it seats a
+    # mount AND targets a finish through the one chart — frame-independently. `caps`
+    # names BOTH ends (finish-only; mounting on it E-CAPs, pointing at `cap … at:`).
+    def _call_cap(self, n: A.Call):
+        host = n.clause_expr.get("on")
+        if host is None:
+            raise EvalError("cap needs an `on <solid>` host, e.g. `cap on tube at:end`")
+        return G.SurfaceSel("cap", self.eval(host), {"end": self._cap_end(n)})
+
+    def _call_caps(self, n: A.Call):
+        host = n.clause_expr.get("on") or (n.pos[0] if n.pos else None)
+        if host is None:
+            raise EvalError("caps needs a host solid, e.g. `caps tube` or `caps on tube`")
+        return G.SurfaceSel("caps", self.eval(host), {})
+
+    def _cap_end(self, n: A.Call):
+        """Which end a `cap … at:` names — `start`/`begin`/`0` → 'start', else 'end'
+        (the default). `at:` is an enum word (or 0/1), never a variable reference."""
+        node = n.named.get("at")
+        if isinstance(node, A.Name):
+            return "start" if node.id in ("start", "begin") else "end"
+        if node is not None:
+            try:
+                return "start" if float(self.eval(node)) < 0.5 else "end"
+            except (EvalError, TypeError, ValueError):
+                pass
+        return "end"
+
     def _call_point(self, n: A.Call):
         return self._v3(self.eval(n.pos[0]))
 
@@ -995,6 +1030,11 @@ class Env:
                 return self._geo_aabb(geo.a)
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Smin):
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+        if isinstance(geo, G.Loft):
+            # a loft is skinned BETWEEN its two profiles → bounded by their union.
+            # (Without this the loft was unmeasurable → no chart, and `@ center`/
+            # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Extrude):
             pb = self._geo_aabb(geo.profile)
@@ -2888,7 +2928,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             except Exception as e:
                 if strict:
                     raise
-                EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
+                EVAL_SKIPS.append((sd.name, f"attach {name}", f"{type(e).__name__}: {e}"))
                 print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
             continue
         try:
@@ -2896,7 +2936,9 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         except Exception as e:
             if strict:
                 raise
-            EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
+            # label the drop as the ATTACH (so a diagnostic points at the attach
+            # statement, where the failure is, not the part's declaration line)
+            EVAL_SKIPS.append((sd.name, f"attach {name}", f"{type(e).__name__}: {e}"))
             print(f"  ! attach '{name}' skipped: {type(e).__name__}: {e}")
             continue
 
@@ -3419,6 +3461,21 @@ def _tube_rail(env, on_node):
     return [tuple(p) for p in pts] if pts and len(pts) >= 2 else None
 
 
+def _cap_plane(env, host_ast, which):
+    """(point, outward-normal) of a profile-along-axis cap — via the SAME chart mounting
+    uses, so a `cap` finish and a `cap` mount land on the identical face. None if the
+    host has no such cap (uncharted) or fails to evaluate."""
+    try:
+        host = env.eval(host_ast)
+        ch = _chart.surface_chart(env, G.SurfaceSel("cap", host, {"end": which}))
+    except EvalError:
+        return None
+    if not ch.charted:
+        return None
+    o, n, _tu, _tv = ch.sample(0.5, 0.5)
+    return (o, n)
+
+
 def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -3450,10 +3507,32 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
         h = node.head
         on = node.clause_expr.get("on")
         owner = _first_name(on) if on is not None else None
-        if h == "faces" and "normal" in node.named:
+        if h == "faces" and "normal" in node.named and "from" not in node.clause_expr:
             sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
                    "family": True}
             return ("region", owner if owner else _first_name(node), sel)
+        # END cap(s) of a profile-along-an-axis solid, resolved through the SAME chart
+        # mounting uses → the cap PLANE (point + outward normal) comes from construction,
+        # not a user normal, so finish and mount hit the identical face even on a rotated
+        # / rail-posed host. `cap on X at:` = one end; `caps X` = both. The realizer keeps
+        # polys lying IN that plane and facing its normal. The host must be present (an
+        # `on` host, or a `caps` positional) — else a bound `cap`/`caps` name is a call,
+        # not this selector, so fall through.
+        chost = on if on is not None else (node.pos[0] if h == "caps" and node.pos else None)
+        if h in ("cap", "caps") and chost is not None:
+            cowner = _first_name(chost)
+            ends = (["start", "end"] if h == "caps"
+                    else [env._cap_end(node) if env is not None else "end"])
+            planes = []
+            if env is not None:
+                for e in ends:
+                    pl = _cap_plane(env, chost, e)
+                    if pl is not None:
+                        planes.append({"point": pl[0], "normal": pl[1]})
+            # ALWAYS a capplanes region (never a whole-part fallback): a cap that can't
+            # resolve (a cap-less host) yields zero planes → paints NOTHING and trips
+            # B-FINISH-EMPTY, rather than silently recolouring the entire part.
+            return ("region", cowner, {"kind": "capplanes", "planes": planes})
         # surface selectors, single-sourced with the MOUNT path (vocab.SURFACE_SELECTORS)
         # so a selector usable as a mount host is also a material target, and vice versa.
         spec = _vocab.surface_selector(h)
@@ -3481,15 +3560,30 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
                        "facing": facing, "rail": _tube_rail(env, on)}
             return ("region", owner if owner else _first_name(node), sel)
         if h == "faces" and "from" in node.clause_expr:
+            from_expr = node.clause_expr["from"]
+            # `faces from X normal:N` NARROWS the provenance set to X's faces that
+            # also face N — e.g. an additive panel's base plate TOP (its +Z face,
+            # the seam floor) without the base's sides. The grammar binds `normal:`
+            # (or `axis:`) to the operand call X, not to `faces`, so peel it off
+            # here: the bare operand is the provenance geo, the arg is the narrow.
+            narrow = None
+            if isinstance(from_expr, A.Call) and \
+                    ("normal" in from_expr.named or "axis" in from_expr.named):
+                key = "normal" if "normal" in from_expr.named else "axis"
+                narrow = _sel_vec(env, from_expr.named[key])
+                from_expr = A.Name(from_expr.line, from_expr.col, id=from_expr.head)
             geo = None
             if env is not None:
                 try:
-                    geo = env.eval(node.clause_expr["from"])
+                    geo = env.eval(from_expr)
                 except EvalError:
                     geo = None
             # provenance owner is unknown (the faces may live in whichever part
             # absorbed the operand) → None means "search every part".
-            return ("region", owner, {"kind": "provenance", "geo": geo})
+            sel = {"kind": "provenance", "geo": geo}
+            if narrow is not None:                    # realizer intersects with the normal family
+                sel["normal"] = narrow
+            return ("region", owner, sel)
     return ("region", _first_name(node), {"kind": "whole"})
 
 
