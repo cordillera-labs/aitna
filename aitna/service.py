@@ -28,6 +28,16 @@ API (JSON unless noted; CORS open — the vite dev server runs on another port):
                                       → GLB bytes (model/gltf-binary),
                                         X-Geo-Hash header; 304 if geo_hash
                                         matches the current build
+  POST /api/synthesize {source, path, part, point:[x,y,z], normal?, shape?, params?}
+                                      → {"candidates": [{text, kind, faces, family
+                                         [, span, suggest]}], "shape"}  (face-paint
+                                         reverse lookup; runs in the warm worker)
+  POST /api/edit      {op, source, path, …}
+                                      → {"path", "source", …}  (structured source
+                                         mutation via edit.py — op ∈ add_finish
+                                         {selector, material} | name_operand {span,
+                                         name} | delete {line, col}; checker-gated,
+                                         a refused edit is 400 {"refused": true})
 
 Shape selection: explicit `shape`, else the ShapeDef matching the file stem,
 else the last ShapeDef (same rule as the Blender worker/export).
@@ -50,6 +60,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import ast as A
 from . import ir
 from . import modules
+from . import edit as _edit          # pure-python source-mutation seam (finish/naming)
 from .checker import check_text
 from .parser import parse
 # span-exact source rewrites (AST-located literals; no pattern matching) --
@@ -338,6 +349,54 @@ def worker_job(job: dict) -> dict:
         return res
 
 
+def apply_edit_op(op, source, base_dir, body):
+    """Dispatch one `/api/edit` structured mutation to the edit.py seam. Pure (no
+    Blender, no HTTP) so it is unit-testable; returns (new_source, info) or raises
+    ValueError/KeyError (a refusal — the caller maps it to a 400)."""
+    if op == "add_finish":
+        stmt = f"finish ({body['selector']}) with:{body['material']}"
+        return _edit.insert_statement(source, stmt, shape=body.get("shape"),
+                                      base_dir=base_dir)
+    if op == "name_operand":
+        return _edit.extract_to_let(source, tuple(body["span"]), body["name"],
+                                    ann=body.get("ann") or "Solid",
+                                    shape=body.get("shape"), base_dir=base_dir)
+    if op == "delete":
+        return _edit.delete_statement(source, int(body["line"]), int(body["col"]),
+                                      base_dir=base_dir)
+    raise ValueError(f"unknown edit op {op!r}")
+
+
+def run_synth(source: str, rel_path: str, part, point, normal=None,
+              shape=None, params=None, overlays=None):
+    """The face-paint SYNTHESIZE seam: a world hit (`part`, `point`, optional
+    `normal`) → the ranked candidate selectors. Needs a realize, so it rides the same
+    warm-worker + scratch-file mechanism as `build_glb` (no caching — a click is
+    one-shot). Returns (candidates, shape_name)."""
+    src_dir = os.path.dirname(os.path.join(CFG["root"], rel_path))
+    jid = next(_JOB_IDS)
+    scratch = os.path.join(src_dir, f".ide_scratch_{jid}.aitna")
+    with open(scratch, "w") as fh:
+        fh.write(source)
+    try:
+        job = {"op": "synthesize", "src": scratch, "shape": shape, "part": part,
+               "point": [float(x) for x in point],
+               "normal": [float(x) for x in normal] if normal else None,
+               "params": dict(params or {}), "overlays": dict(overlays or {}),
+               "overlay_root": CFG["root"]}
+        res = worker_job(job)
+        if not res.get("ok"):              # cold-start hiccup → one respawn+retry
+            res = worker_job(job)
+    finally:
+        try:
+            os.unlink(scratch)
+        except OSError:
+            pass
+    if not res.get("ok"):
+        raise RuntimeError(res.get("error", "worker failed"))
+    return res.get("candidates") or [], res.get("shape")
+
+
 def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None):
     """Compile → geometry hash → cached GLB or a warm-worker build. `params`
     is a build-time binding (geometry sliders); it flows into the hash via the
@@ -524,6 +583,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._ir(body)
             if self.path == "/api/glb":
                 return self._glb(body)
+            if self.path == "/api/synthesize":
+                return self._synthesize(body)
+            if self.path == "/api/edit":
+                return self._edit(body)
             if self.path == "/api/tracks":
                 return self._tracks(body)
             if self.path == "/api/rewrite_move":
@@ -636,6 +699,34 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, glb, ctype="model/gltf-binary",
                    extra={**extra, "X-Shape": shape,
                           "X-Cache": "hit" if cached else "build"})
+
+    def _synthesize(self, body):
+        # Face-paint reverse lookup: {part, point[, normal]} on the current source →
+        # ranked candidate selectors ({text, kind, faces, family}; an `isolable` candidate
+        # also carries {span, suggest} for the naming path). Runs in the warm worker.
+        pt = body.get("point")
+        if not (isinstance(pt, (list, tuple)) and len(pt) == 3):
+            return self._json(400, {"error": "point must be [x, y, z]"})
+        if not body.get("part"):
+            return self._json(400, {"error": "part is required"})
+        rel = _safe_rel(body.get("path", "buffer.aitna"))
+        cands, shape = run_synth(
+            body["source"], rel, body["part"], pt, body.get("normal"),
+            shape=body.get("shape"), params=body.get("params"),
+            overlays=_request_overlays(body))
+        self._json(200, {"candidates": cands, "shape": shape})
+
+    def _edit(self, body):
+        # Structured source mutation (edit.py): add a finish, run the naming path, or
+        # delete a statement. Each is a checker-gated span splice; a REFUSAL (bad edit /
+        # gate failure) is a 400 with the reason, never a corrupt buffer.
+        rel = _safe_rel(body.get("path", "buffer.aitna"))
+        base_dir = os.path.dirname(os.path.join(CFG["root"], rel))
+        try:
+            src2, info = apply_edit_op(body.get("op"), body["source"], base_dir, body)
+        except (ValueError, KeyError) as ex:
+            return self._json(400, {"error": str(ex), "refused": True})
+        self._json(200, _rewrite_response(rel, src2, **info))
 
     def _rewrite_move(self, body):
         ref = body.get("source_ref") or {}

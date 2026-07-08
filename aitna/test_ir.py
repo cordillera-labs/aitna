@@ -1232,6 +1232,39 @@ def test_edit_delete_statement():
     parse(out)
 
 
+def test_service_edit_dispatch():
+    # The /api/edit seam's pure dispatch (service.apply_edit_op) → edit.py, without a
+    # server or Blender. Arg-mapping + refusal-as-exception (the handler maps to a 400).
+    from aitna.service import apply_edit_op
+    src = ("w = shape {\n"
+           "  let neon: Material = matte (1, 0, 0)\n"
+           "  part body = (cube 1) ∖ (cyl 0.2 3 |> move (0, 0, 0.5))\n"
+           "}\n")
+    out, _ = apply_edit_op("add_finish", src, None,
+                           {"selector": "planar on body normal:(0,0,1)", "material": "neon"})
+    _check("edit dispatch: add_finish inserts the finish",
+           "finish (planar on body normal:(0,0,1)) with:neon" in out, out)
+
+    cutter = parse(src)[0].body[1].expr.right           # the inline `cyl … |> move …`
+    span = [cutter.line, cutter.col, cutter.end_line, cutter.end_col]
+    out, info = apply_edit_op("name_operand", src, None, {"span": span, "name": "cutter"})
+    _check("edit dispatch: name_operand hoists the operand",
+           "let cutter: Solid = cyl 0.2 3 |> move (0, 0, 0.5)" in out
+           and info["name"] == "cutter", out)
+
+    out, _ = apply_edit_op("delete", src, None, {"line": 2, "col": 3})
+    _check("edit dispatch: delete removes the statement",
+           "let neon" not in out and "part body" in out, out)
+
+    for bad, why in [({"op": "nope"}, "unknown op"),
+                     ({"span": span, "name": "2bad"}, "bad identifier")]:
+        try:
+            apply_edit_op(bad.get("op", "name_operand"), src, None, bad)
+            _check(f"edit dispatch refuses ({why})", False, "no exception")
+        except (ValueError, KeyError):
+            _check(f"edit dispatch refuses ({why})", True)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1265,6 +1298,7 @@ def main():
               test_edit_insert_statement,
               test_edit_extract_to_let,
               test_edit_delete_statement,
+              test_service_edit_dispatch,
               test_version_gate):
         print(f"-- {t.__name__}")
         t()

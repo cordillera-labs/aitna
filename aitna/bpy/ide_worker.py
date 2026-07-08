@@ -55,7 +55,32 @@ def _pick_shape(nodes, src, want):
     return next((n for n in shapes if n.name == stem), shapes[-1])
 
 
+def run_synth(job):
+    """`op:synthesize` — the face-paint reverse lookup. Given a world hit point on a
+    part, return the ranked candidate selectors (synth.synthesize does its own eval +
+    realize, so this needs Blender). No export; no GLB."""
+    t0 = time.time()
+    src = job["src"]
+    from aitna.bpy import synth as SY
+    RD.BASE_DIR = os.path.dirname(os.path.abspath(src))
+    with MOD.source_overlays(job.get("overlay_root") or RD.BASE_DIR,
+                             job.get("overlays") or {}):
+        nodes = parse(open(src).read())
+        RD.PROGRAM = nodes
+        sd = _pick_shape(nodes, src, job.get("shape"))
+        RD.MAIN_SHAPE = sd.name
+        normal = job.get("normal")
+        cands = SY.synthesize(
+            sd, job.get("params") or {}, job["part"], tuple(job["point"]),
+            normal=tuple(normal) if normal else None,
+            program=nodes, base_dir=RD.BASE_DIR)
+    return {"ok": True, "shape": sd.name, "candidates": cands,
+            "ms": int((time.time() - t0) * 1000)}
+
+
 def run_job(job):
+    if job.get("op") == "synthesize":
+        return run_synth(job)
     t0 = time.time()
     src, out = job["src"], job["out"]
     RD.BASE_DIR = os.path.dirname(os.path.abspath(src))
