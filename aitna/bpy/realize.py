@@ -1401,8 +1401,40 @@ def _join(objs):
 # --------------------------------------------------------------------------- #
 #  realize                                                                    #
 # --------------------------------------------------------------------------- #
+PROV_ATTR = "aitna_prov"
+
+
+def _stamp_prov(obj, pid):
+    """Stamp `pid` onto every face of `obj` that is still UNSTAMPED (value 0). Called
+    bottom-up by the realize wrapper, so a leaf primitive claims its faces first and a
+    combinator only fills faces its children didn't introduce. The EXACT boolean, join,
+    bevel, and solidify all carry the FACE int layer through (spike-verified); remesh
+    drops it — those faces re-stamp to the healing node's id, or fall back to proximity."""
+    me = getattr(obj, "data", None)
+    if me is None or not me.polygons or not pid:
+        return
+    a = me.attributes.get(PROV_ATTR)
+    if a is None:
+        a = me.attributes.new(PROV_ATTR, "INT", "FACE")
+    elif a.domain != "FACE" or a.data_type != "INT":
+        return                                   # someone else owns the name — don't clobber
+    for d in a.data:
+        if d.value == 0:
+            d.value = pid
+
+
 def realize(g, mat: G.Mat4 = None):
-    """Geo → one bpy mesh object (world transform baked in)."""
+    """Geo → one bpy mesh object (world transform baked in). Wraps the dispatcher to
+    STAMP source provenance onto the faces this node introduces (see geo.prov_id)."""
+    obj = _realize_dispatch(g, mat)
+    if obj is not None:
+        pid = G.prov_id(getattr(g, "_prov", None))
+        if pid:
+            _stamp_prov(obj, pid)
+    return obj
+
+
+def _realize_dispatch(g, mat: G.Mat4 = None):
     mat = mat or G.Mat4()
     t = type(g).__name__
 

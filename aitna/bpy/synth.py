@@ -147,6 +147,53 @@ def _prim_host(geo):
     return head, (ax.x, ax.y, ax.z)
 
 
+def _span_contains_span(outer, inner):
+    """True when source span `outer` (line,col,end_line,end_col) encloses `inner`."""
+    if not outer or not inner:
+        return False
+    return (outer[0], outer[1]) <= (inner[0], inner[1]) and \
+           (inner[2], inner[3]) <= (outer[2], outer[3])
+
+
+def _named_owner(sd, span):
+    """The name of the `let` whose RHS TIGHTEST-encloses `span` — so a face stamped
+    with a leaf primitive's span resolves to the operand a human named (`let peg =
+    cyl … |> move …` owns its inner `cyl`). None when no `let` encloses it (an unnamed
+    inline operand → the isolable-if-named case)."""
+    best, best_span = None, None
+    for st in sd.body:
+        if not isinstance(st, A.LetStmt) or st.expr is None:
+            continue
+        e = st.expr
+        es = (e.line, e.col, e.end_line, e.end_col)
+        if _span_contains_span(es, span) and (
+                best_span is None or _span_contains_span(best_span, es)):
+            best, best_span = st.name, es
+    return best
+
+
+def _hit_prov(obj, poly_i, geo, sd):
+    """Reverse provenance: the stamped source identity of face `poly_i`. Reads the
+    `aitna_prov` id off the face, maps it back to a source span (geo.prov_table), and
+    reports whether a `let` NAMES that operand. This is the id-lookup that replaces the
+    enumerate-and-test operand walk — O(1), and it reaches operands nested inside
+    combinator/`with{}` bodies that standalone re-eval could not reproduce."""
+    a = obj.data.attributes.get(R.PROV_ATTR)
+    if a is None or a.domain != "FACE" or a.data_type != "INT":
+        return None
+    pid = a.data[poly_i].value
+    if not pid:
+        return None
+    span = G.prov_table(geo).get(pid)
+    if span is None:
+        return None
+    kind = next((getattr(n, "kind", None) for n in G.walk(geo)
+                 if getattr(n, "_prov", None) == span and type(n).__name__ == "Prim"), None)
+    faces = sum(1 for p in obj.data.polygons if a.data[p.index].value == pid)
+    return {"pid": pid, "span": span, "name": _named_owner(sd, span),
+            "suggest": kind or "piece", "faces": faces}
+
+
 def _part_geo(parts, part_name):
     """The evaluated geo for `part_name` among eval_assembly's (name, geo) pairs — exact
     match first, then the flat/namespaced copy prefix (`bank__0__cap`)."""
@@ -219,9 +266,23 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             cands.append({"text": text, "kind": kind,
                           "faces": len(idxs), "family": family})
 
+        # 0) REVERSE PROVENANCE-ID — read the hit face's stamped source directly. The
+        #    exact operand, in O(1), including unnamed/nested ones the named-operand loop
+        #    below can't see. A NAMED operand routes into the provenance tier; an UNNAMED
+        #    inline operand becomes an ISOLABLE-IF-NAMED candidate carrying its source
+        #    span, so the UI can `name_operand(span, …)` then re-synthesize `faces from …`.
+        hp = _hit_prov(obj, poly_i, geo, sd)
+        if hp is not None and hp["name"] is None:
+            cands.append({"text": None, "kind": "isolable", "faces": hp["faces"],
+                          "family": False, "span": hp["span"], "suggest": hp["suggest"]})
+
         # 1) PROVENANCE — the face came from a named operand. Offer the narrowed INSTANCE
         #    (one face) and the un-narrowed FAMILY (all faces that operand contributes).
-        for name in _named_operands(sd, env):
+        #    Prefer the operand the id lookup named (the exact one) so it ranks first.
+        named = list(_named_operands(sd, env))
+        if hp is not None and hp["name"] in named:
+            named.remove(hp["name"]); named.insert(0, hp["name"])
+        for name in named:
             try_candidate(f"faces from {name} normal:{_vec_text(snapped)}",
                           "provenance", False)
             try_candidate(f"faces from {name}", "provenance", True)
@@ -263,54 +324,29 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             pass
 
 
-# ── minimal `add_finish` statement template ────────────────────────────────────────
-# The smallest-slice write path. Real statement insertion is `edit.py` (VISUAL_MODELING_
-# PLAN, unbuilt); until then this inserts one `finish (<sel>) with:<mat>` before the
-# target shape's closing brace by brace-depth scan. Pre-named material only.
+# ── source write path — the edit.py insertion seam ─────────────────────────────────
+# Both authoring moves route through `aitna/edit.py` (span splices + a checker gate),
+# so they share ONE insertion implementation and can never emit source the checker
+# rejects: `add_finish` writes the picked selector; `name_operand` runs the NAMING PATH
+# (hoist an unnamed operand to a `let` so `faces from <name>` becomes authorable).
 
 def add_finish(src, selector_text, material_text, shape_name=None, indent="  "):
-    """Return `src` with `finish (<selector_text>) with:<material_text>` inserted at the
-    end of the named shape's body (before its closing `}`). If `shape_name` is None, the
-    LAST shape in the file is used. Raises ValueError if the shape/brace isn't found."""
-    header = _shape_header_pos(src, shape_name)
-    if header is None:
-        raise ValueError(f"shape {shape_name!r} not found")
-    open_brace = src.index("{", header)
-    close = _matching_brace(src, open_brace)
-    if close is None:
-        raise ValueError("unbalanced braces in shape body")
-    line = f"{indent}finish ({selector_text}) with:{material_text}\n"
-    # insert on its own line just before the closing brace, preserving its indentation
-    bol = src.rfind("\n", 0, close) + 1
-    return src[:bol] + line + src[bol:]
+    """Return `src` with `finish (<selector_text>) with:<material_text>` appended to the
+    named shape's body (last shape when None). Splices around untouched source and passes
+    the checker gate. Raises ValueError if the shape is missing or the result won't check.
+    (`indent` is accepted for back-compat; the body's own indent is detected.)"""
+    from aitna import edit as _edit
+    stmt = f"finish ({selector_text}) with:{material_text}"
+    new_src, _info = _edit.insert_statement(src, stmt, shape=shape_name)
+    return new_src
 
 
-def _shape_header_pos(src, shape_name):
-    """Index of the `shape` keyword for the named shape (or the last shape)."""
-    prog = parse(src)
-    shapes = [n for n in prog if isinstance(n, A.ShapeDef)]
-    if not shapes:
-        return None
-    sd = (next((s for s in shapes if s.name == shape_name), None)
-          if shape_name else shapes[-1])
-    if sd is None:
-        return None
-    # locate `<name> = shape` textually (parser line/col is 1-based)
-    import re
-    pat = re.compile(rf"\b{re.escape(sd.name)}\b\s*=\s*shape\b")
-    m = pat.search(src)
-    return m.start() if m else None
-
-
-def _matching_brace(src, open_idx):
-    """Index of the `}` matching the `{` at open_idx (depth scan)."""
-    depth = 0
-    for i in range(open_idx, len(src)):
-        c = src[i]
-        if c == "{":
-            depth += 1
-        elif c == "}":
-            depth -= 1
-            if depth == 0:
-                return i
-    return None
+def name_operand(src, span, name, shape_name=None, ann="Solid"):
+    """The isolable-if-named NAMING PATH: hoist the unnamed operand at source `span`
+    (a 1-based (line, col, end_line, end_col) AST-node span — e.g. an inline boolean
+    cutter) to `let <name>[: <ann>] = …` and rewrite its use to `<name>`, so the
+    synthesizer can then author `faces from <name>` against it. Returns the new source;
+    raises if the extraction won't check clean."""
+    from aitna import edit as _edit
+    new_src, _info = _edit.extract_to_let(src, span, name, ann=ann, shape=shape_name)
+    return new_src

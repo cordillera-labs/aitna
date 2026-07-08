@@ -1145,6 +1145,93 @@ def test_outline_authored_structure():
     _check("outline member spans populated", spans_ok)
 
 
+def test_edit_insert_statement():
+    # edit.py insertion seam: append a statement to a shape body, splicing around
+    # untouched source, and pass the checker gate. This is `add_finish`'s write path.
+    from aitna import edit as ED
+    src = ("w = shape {\n"
+           "  let neon: Material = matte (1, 0, 0)\n"
+           "  part body = cube 1\n"
+           "}\n")
+    out, info = ED.insert_statement(src, "finish (planar on body normal:(0,0,1)) with:neon")
+    _check("insert reports the new line", info["line"] == 4, info)
+    _check("inserted statement present",
+           "finish (planar on body normal:(0,0,1)) with:neon" in out, out)
+    # untouched region byte-identical (surgical splice, never a reprint)
+    _check("untouched prefix survives verbatim",
+           out.startswith("w = shape {\n  let neon: Material = matte (1, 0, 0)\n"
+                          "  part body = cube 1\n"), out)
+    _check("body indent detected", "\n  finish (" in out, out)
+    parse(out)  # re-parses
+
+    # refusal: a garbage statement fails the checker gate rather than corrupting the buffer
+    try:
+        ED.insert_statement(src, "part = cube")   # missing name → parse/checker error
+        _check("insert refuses broken statement", False, "accepted broken source")
+    except ValueError:
+        _check("insert refuses broken statement", True)
+
+    # `shape=None` appends to the LAST shape (append-target default); also exercises the
+    # inline `{ … }` break-out path (the `}` shares its statement's line).
+    two = ("a = shape { part p = cube 1 }\n"
+           "b = shape { let m: Material = matte (1, 0, 0)\n  part q = cube 1 }\n")
+    out2, _ = ED.insert_statement(two, "finish (planar on q normal:(0,0,1)) with:m")
+    _check("last-shape default appends once to shape b",
+           out2.count("finish") == 1 and out2.rstrip().endswith("}"), out2)
+    _check("inline shape body broken out cleanly", "\n  finish (planar on q" in out2, out2)
+    parse(out2)
+
+
+def test_edit_extract_to_let():
+    # the NAMING PATH: hoist an unnamed inline operand to a `let`, rewrite its use to the
+    # name — so `faces from <name>` becomes authorable (isolable-if-named). Verbatim span
+    # splice + checker gate.
+    from aitna import edit as ED
+    src = ("w = shape {\n"
+           "  part body = (cube 1) ∖ (cyl 0.2 3 |> move (0, 0, 0.5))\n"
+           "}\n")
+    nodes = parse(src)
+    sd = nodes[0]
+    cutter = sd.body[0].expr.right          # the Pipe `cyl 0.2 3 |> move (…)`
+    span = (cutter.line, cutter.col, cutter.end_line, cutter.end_col)
+    out, info = ED.extract_to_let(src, span, "cutter", ann="Solid")
+    _check("hoisted let inserted before owner",
+           "  let cutter: Solid = cyl 0.2 3 |> move (0, 0, 0.5)\n" in out, out)
+    _check("inline use rewritten to the name", "∖ (cutter)" in out, out)
+    _check("extracted text is verbatim (no re-serialization)",
+           "cyl 0.2 3 |> move (0, 0, 0.5)" in out, out)
+    _check("let reported line", info["name"] == "cutter" and info["let_line"] == 2, info)
+    parse(out)
+
+    # collision refusal: the name is already bound
+    try:
+        ED.extract_to_let("w = shape {\n  let cutter: Solid = cube 1\n"
+                          "  part body = (cube 1) ∖ (cyl 0.2 3)\n}\n",
+                          (3, 25, 3, 34), "cutter")
+        _check("extract refuses name collision", False, "accepted a duplicate name")
+    except ValueError as ex:
+        _check("extract refuses name collision", "already bound" in str(ex), str(ex))
+
+    # bad identifier refusal
+    try:
+        ED.extract_to_let(src, span, "2bad")
+        _check("extract refuses bad identifier", False)
+    except ValueError as ex:
+        _check("extract refuses bad identifier", "identifier" in str(ex), str(ex))
+
+
+def test_edit_delete_statement():
+    from aitna import edit as ED
+    src = ("w = shape {\n"
+           "  part a = cube 1\n"
+           "  part b = cube 2\n"
+           "}\n")
+    out, info = ED.delete_statement(src, 3, 3)
+    _check("statement removed", "part b" not in out and "part a = cube 1" in out, out)
+    _check("removed text reported", "part b = cube 2" in info["removed"], info)
+    parse(out)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1175,6 +1262,9 @@ def main():
               test_rewrite_mount_pivot_axis_components,
               test_rewrite_span_exactness,
               test_outline_authored_structure,
+              test_edit_insert_statement,
+              test_edit_extract_to_let,
+              test_edit_delete_statement,
               test_version_gate):
         print(f"-- {t.__name__}")
         t()

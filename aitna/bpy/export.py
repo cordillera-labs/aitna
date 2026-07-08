@@ -205,6 +205,8 @@ def export(path, root_name, anim, nla=False):
         export_force_sampling=True,
         export_optimize_animation_size=True,
         export_apply=True,                  # apply modifiers (none expected)
+        export_attributes=False,            # never ship the editor-only `aitna_prov`
+                                            # provenance layer into the game GLB
         export_yup=True,
         export_extras=True,
         export_image_format="AUTO",

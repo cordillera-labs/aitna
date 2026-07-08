@@ -8,7 +8,7 @@ affine matrix so the evaluator can compose transforms (needed because `place`
 stamps a body — which may already carry its own transforms — at each frame pose).
 """
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields as _dc_fields
 from typing import List, Optional, Tuple
 import math
 
@@ -454,3 +454,74 @@ class Finish:
     uv: str = ""
     specificity: int = 0
     cycle: list = field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
+#  Provenance — per-node SOURCE identity that rides into realized faces        #
+# --------------------------------------------------------------------------- #
+# Each geo node carries an optional `_prov` = the (line, col, end_line, end_col)
+# span of the AST expression that produced it (set by the evaluator's eval()
+# wrapper; a plain attribute, never a dataclass field, so equality/serialization
+# are untouched). The realizer stamps a compact `prov_id(_prov)` onto the faces a
+# node introduces (see realize._stamp_prov) — a STRUCTURAL id (a pure function of
+# SOURCE POSITION, not of evaluated coordinates), so it is stable across a param
+# change: perturb a dimension and the operand keeps its identity. That is the
+# substrate the synthesizer reads in reverse (hit face → id → source span) and the
+# resolver reads forward (`faces from X` → X's id set → its faces).
+
+# Every geo-tree node kind (what eval tags and the walker traverses). Non-mesh
+# kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
+# ones that actually produce faces.
+GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
+             Sweep, Shell, Offset, Hull, Loft, Bridge, Fracture, Edges, Fill, Skin,
+             Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet)
+
+
+def prov_id(span) -> int:
+    """A deterministic NONZERO 31-bit id for a source span (0 is reserved for
+    'unstamped'). Pure function of position, so the same operand hashes the same
+    across evaluations — which is what lets the forward selector and the realize
+    pass agree without sharing objects."""
+    if not span:
+        return 0
+    l, c, el, ec = span
+    h = (int(l) * 1_000_003 + int(c) * 1009 + int(el) * 101 + int(ec)) & 0x7FFFFFFF
+    return h or 1
+
+
+def walk(g):
+    """Yield every geo node in the tree rooted at `g` (each once, any order),
+    descending through dataclass fields, lists, and tuples."""
+    seen = set()
+
+    def rec(x):
+        if isinstance(x, GEO_TYPES):
+            if id(x) in seen:
+                return
+            seen.add(id(x))
+            yield x
+            for f in _dc_fields(x):
+                yield from rec(getattr(x, f.name))
+        elif isinstance(x, (list, tuple)):
+            for it in x:
+                yield from rec(it)
+
+    yield from rec(g)
+
+
+def prov_table(g) -> dict:
+    """{prov_id: span} over every tagged node under `g` — the reverse index the
+    synthesizer uses to turn a stamped face id back into a source span."""
+    out = {}
+    for n in walk(g):
+        sp = getattr(n, "_prov", None)
+        if sp is not None:
+            out.setdefault(prov_id(sp), sp)
+    return out
+
+
+def prov_ids(g) -> set:
+    """The set of prov ids contributed by the subtree `g` — the forward match set
+    for `faces from <that subtree>`."""
+    return {prov_id(sp) for n in walk(g)
+            if (sp := getattr(n, "_prov", None)) is not None}

@@ -403,11 +403,41 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
     return {idx for idx, d in dist.items() if d >= mid}
 
 
+# Records (geo prov-id set, reason) each time provenance resolution falls back to the
+# proximity probe — so a remesh-dropped layer is observable, never a silent cap.
+PROV_FALLBACKS = []
+
+
 def _polys_from_geo(obj, geo, bdir=None):
-    """Boolean PROVENANCE: faces of `obj` that lie on the surface of `geo` (the
-    named operand a union/diff/intersect consumed). Realizes the operand to a probe
-    mesh and keeps result faces whose centre sits on the probe surface — so
-    `faces from notch` paints exactly the faces the cut introduced, in either part."""
+    """Boolean PROVENANCE: faces of `obj` contributed by `geo` (the operand a
+    union/diff/intersect consumed). FAST PATH — read the `aitna_prov` face id layer
+    the realizer stamped (see realize._stamp_prov) and keep faces whose id is in the
+    operand's source-id set: ground truth, O(faces), no re-realize. FALLBACK — if the
+    layer is ABSENT (a remesh healed this mesh and dropped it) or unknown-provenance
+    faces (id 0) exist and the id set matched none, drop to the proximity probe below."""
+    if geo is None:
+        return set()
+    ids = G.prov_ids(geo)
+    a = obj.data.attributes.get(R.PROV_ATTR)
+    if ids and a is not None and a.domain == "FACE" and a.data_type == "INT":
+        vals = a.data
+        hit = {p.index for p in obj.data.polygons if vals[p.index].value in ids}
+        if hit:
+            return hit
+        # id set matched nothing: trust the empty result UNLESS some faces are
+        # provenance-unknown (id 0 — remesh-dropped), where proximity is the backstop.
+        if not any(vals[p.index].value == 0 for p in obj.data.polygons):
+            return set()
+        PROV_FALLBACKS.append((ids, "prov-layer has unknown (0) faces; id set matched none"))
+    else:
+        PROV_FALLBACKS.append((ids, "prov-layer absent (remesh?) or operand untagged"))
+    return _polys_from_geo_proximity(obj, geo, bdir)
+
+
+def _polys_from_geo_proximity(obj, geo, bdir=None):
+    """Provenance FALLBACK (pre-id-layer behaviour): realize the operand to a probe
+    mesh and keep result faces whose centre sits on the probe surface. A heuristic
+    (tuned tolerance) — used only where the id layer can't answer."""
     if geo is None:
         return set()
     try:

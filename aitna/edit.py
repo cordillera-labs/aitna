@@ -1,0 +1,236 @@
+"""aitna/edit.py — structured source-mutation ops (the insertion seam).
+
+`rewrite.py` edits EXISTING literal spans; this module INSERTS and RESHAPES whole
+statements. It is the seam VISUAL_MODELING_PLAN calls `insert_statement` /
+`extract_to_let`, and the write path the face-paint tool's `add_finish` and its
+isolable-if-named NAMING PATH ride on.
+
+Two load-bearing properties, both inherited from the plan:
+
+  * **Surgical splices, never a full reprint.** Only the inserted/replaced text is
+    freshly written; every untouched byte survives verbatim, so a human's
+    formatting and comments live through a tool edit (and vice-versa). Spans come
+    from the real parser (`Node.end_*`), never a regex or a brace scan.
+  * **Checker gate or refuse.** After every op the produced source must re-parse
+    and introduce NO new hard error, or the op raises — it never returns broken
+    source. The gate is DIFF-based (a pre-existing unrelated error in the buffer
+    does not block an otherwise-valid edit).
+
+Pure Python (parse + check only, no Blender), so the seam is unit-testable
+without a realize. Callers that need geometry (the synthesizer) live in
+`aitna/bpy/synth.py` and import this.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+from . import ast as A
+from .rewrite import _parse, _offset_at, _span_contains
+from .checker import check_text
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+# --------------------------------------------------------------------------- #
+#  shape / statement location                                                  #
+# --------------------------------------------------------------------------- #
+def _find_shape(nodes, shape):
+    """The named ShapeDef, or the LAST shape when `shape` is None (append-target
+    default). Raises when the name is given but absent, or there is no shape."""
+    shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
+    if not shapes:
+        raise ValueError("no shape to edit")
+    if shape is None:
+        return shapes[-1]
+    for sd in shapes:
+        if sd.name == shape:
+            return sd
+    raise ValueError(f"shape {shape!r} not found")
+
+
+def _brace_off(source, sd):
+    """Byte offset of the shape body's closing `}`."""
+    after = _offset_at(source, sd.end_line, sd.end_col)   # just past the '}'
+    i = min(after, len(source)) - 1
+    while i >= 0 and source[i] != "}":
+        i -= 1
+    if i < 0:
+        raise ValueError("shape has no closing brace span")
+    return i
+
+
+def _body_indent(source, sd):
+    """The body's leading-whitespace convention: the indent of the first body
+    statement that opens its own line, else two spaces."""
+    for st in sd.body:
+        if st.line != sd.line:
+            off = _offset_at(source, st.line, st.col)
+            bol = source.rfind("\n", 0, off) + 1
+            lead = source[bol:off]
+            if lead.strip() == "":
+                return lead
+    return "  "
+
+
+def _owning_stmt(sd, span):
+    """The body statement of `sd` whose source span contains the span's start —
+    the anchor a hoisted `let` is inserted just before."""
+    line, col = int(span[0]), int(span[1])
+    hit = None
+    for st in sd.body:
+        if _span_contains(st, line, col):
+            if hit is None or (st.line, st.col) >= (hit.line, hit.col):
+                hit = st
+    return hit
+
+
+def _stmt_at(nodes, line, col):
+    """The innermost statement (shape body member, else top-level) at (line, col)."""
+    hit = None
+
+    def consider(st):
+        nonlocal hit
+        if _span_contains(st, line, col) and (
+                hit is None or (st.line, st.col) >= (hit.line, hit.col)):
+            hit = st
+
+    for n in nodes:
+        if isinstance(n, A.ShapeDef):
+            for st in n.body:
+                consider(st)
+        consider(n)
+    return hit
+
+
+def _bound_names(nodes, sd):
+    """Every name already bound at the file top level or in `sd`'s body — the
+    collision set a freshly hoisted `let` must avoid."""
+    out = set()
+    for n in nodes:
+        nm = getattr(n, "name", None)
+        if nm:
+            out.add(nm)
+    for st in sd.body:
+        nm = getattr(st, "name", None)
+        if nm:
+            out.add(nm)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+#  splice + checker gate                                                        #
+# --------------------------------------------------------------------------- #
+def _apply(source, edits):
+    """Apply (start, end, text) byte edits computed against `source`. Insertions
+    (start == end) are allowed. Applied end-first so earlier offsets stay valid;
+    overlapping replacements are an error."""
+    edits = sorted(edits, key=lambda e: (e[0], e[1]), reverse=True)
+    for hi, lo in zip(edits, edits[1:]):
+        if lo[1] > hi[0]:                          # lower edit's end past higher's start
+            raise ValueError("overlapping edits")
+    out = source
+    for s, e, t in edits:
+        out = out[:s] + t + out[e:]
+    return out
+
+
+def _gate(original, edited, base_dir, what):
+    """Return `edited` iff it still parses and introduces no NEW hard error vs
+    `original` (diff-based, so a pre-existing unrelated error does not block).
+    Otherwise raise — the op refuses rather than emit broken source."""
+    res = check_text(edited, base_dir=base_dir)
+    if not res.parsed:
+        d = res.diagnostics[0] if res.diagnostics else None
+        raise ValueError(f"{what} produced source that no longer parses"
+                         + (f": {d.msg}" if d else ""))
+    before = Counter(d.code for d in check_text(original, base_dir=base_dir).errors)
+    after = Counter(d.code for d in res.errors)
+    new = {c for c in after if after[c] > before.get(c, 0)}
+    if new:
+        d = next(d for d in res.errors if d.code in new)
+        raise ValueError(f"{what} rejected by checker: {d.code} {d.msg}")
+    return edited
+
+
+# --------------------------------------------------------------------------- #
+#  public ops                                                                   #
+# --------------------------------------------------------------------------- #
+def insert_statement(source, stmt_text, shape=None, base_dir=None):
+    """Insert `stmt_text` as a new statement at the END of a shape body (before
+    its closing `}`), matching the body's indent. `shape` names the target (last
+    shape when None). Returns (new_source, {"line": <1-based inserted line>}).
+    Raises if the result fails the checker gate.
+
+    Statement order is not a binding constraint (the checker pre-binds names), so
+    end-of-body is a house-style default, not a correctness requirement."""
+    nodes = _parse(source)
+    sd = _find_shape(nodes, shape)
+    indent = _body_indent(source, sd)
+    brace = _brace_off(source, sd)
+    bol = source.rfind("\n", 0, brace) + 1
+    if source[bol:brace].strip() == "":            # `}` opens its own line (normal)
+        edited = source[:bol] + f"{indent}{stmt_text}\n" + source[bol:]
+        ins_line = source.count("\n", 0, bol) + 1
+    else:                                          # inline `{ … }` — break it out
+        edited = source[:brace] + f"\n{indent}{stmt_text}\n" + source[brace:]
+        ins_line = source.count("\n", 0, brace) + 2
+    _gate(source, edited, base_dir, "insert_statement")
+    return edited, {"line": ins_line}
+
+
+def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
+    """Hoist the sub-expression at `span` (a 1-based (line, col, end_line, end_col)
+    tuple, e.g. an unnamed boolean cutter's AST node span) into a fresh
+    `let <name>[: <ann>] = <that text>` placed just before its owning statement,
+    and replace the inline occurrence with `<name>`.
+
+    This is the NAMING PATH: it turns an unnamed operand into a named one so the
+    synthesizer can author `faces from <name>` against it (isolable-if-named).
+    The extracted text is spliced verbatim — no re-serialization — so it is
+    round-trip-safe by construction. Returns (new_source, {"name", "let_line"});
+    raises on a bad identifier, a name collision, or a failed checker gate."""
+    if not _IDENT.match(name or ""):
+        raise ValueError(f"{name!r} is not a valid identifier")
+    nodes = _parse(source)
+    sd = _find_shape(nodes, shape)
+    if name in _bound_names(nodes, sd):
+        raise ValueError(f"name {name!r} is already bound in this scope")
+    owner = _owning_stmt(sd, span)
+    if owner is None:
+        raise ValueError("span is not inside a statement of the shape")
+    s_off = _offset_at(source, span[0], span[1])
+    e_off = _offset_at(source, span[2], span[3])
+    if e_off <= s_off:
+        raise ValueError("empty extraction span")
+    expr_text = source[s_off:e_off]
+
+    o_off = _offset_at(source, owner.line, owner.col)
+    o_bol = source.rfind("\n", 0, o_off) + 1
+    indent = source[o_bol:o_off]
+    if indent.strip():                             # owner shares its line — indent by col
+        indent = " " * (owner.col - 1)
+    ann_txt = f": {ann}" if ann else ""
+    let_line = f"{indent}let {name}{ann_txt} = {expr_text}\n"
+
+    edited = _apply(source, [(o_bol, o_bol, let_line), (s_off, e_off, name)])
+    _gate(source, edited, base_dir, "extract_to_let")
+    return edited, {"name": name, "let_line": source.count("\n", 0, o_bol) + 1}
+
+
+def delete_statement(source, line, col, base_dir=None):
+    """Remove the statement at (line, col), including its own line(s). Pure span
+    removal — no generation. Returns (new_source, {"removed": <text>}); raises if
+    no statement is found there or the result fails the gate."""
+    nodes = _parse(source)
+    st = _stmt_at(nodes, int(line), int(col))
+    if st is None:
+        raise ValueError(f"no statement at {line}:{col}")
+    s_off = _offset_at(source, st.line, st.col)
+    bol = source.rfind("\n", 0, s_off) + 1
+    end = _offset_at(source, st.end_line, st.end_col)
+    eol = source.find("\n", end)
+    eol = len(source) if eol < 0 else eol + 1
+    edited = source[:bol] + source[eol:]
+    _gate(source, edited, base_dir, "delete_statement")
+    return edited, {"removed": source[bol:eol]}

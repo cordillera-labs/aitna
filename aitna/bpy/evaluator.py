@@ -25,6 +25,9 @@ from . import geo as G
 from .. import units as _units
 from . import chart as _chart
 
+# geo node types that carry source provenance (exact-type membership, hot path)
+_GEO_SET = frozenset(G.GEO_TYPES)
+
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
 VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
@@ -165,6 +168,15 @@ class Env:
     #  expression evaluation                                             #
     # ------------------------------------------------------------------ #
     def eval(self, node: A.Node) -> Any:
+        v = self._eval_dispatch(node)
+        # Provenance: stamp the geo value with the span of the AST expression that
+        # produced it, INNERMOST-wins (a `let`/pipe/paren pass-through leaves the leaf's
+        # own tag intact because it's already set). Rides into faces at realize time.
+        if type(v) in _GEO_SET and getattr(v, "_prov", None) is None and node is not None:
+            v._prov = (node.line, node.col, node.end_line, node.end_col)
+        return v
+
+    def _eval_dispatch(self, node: A.Node) -> Any:
         m = getattr(self, "_ev_" + type(node).__name__, None)
         if m is None:
             raise EvalError(f"cannot evaluate {type(node).__name__}")

@@ -1603,6 +1603,155 @@ def test_selector_synth_tiers():
                     "disjoint pair)")
 
 
+def test_naming_path():
+    # The isolable-if-named NAMING PATH end-to-end (edit.py insertion seam): an UNNAMED
+    # inline operand offers no `faces from …`, so the synthesizer can't name that face.
+    # `name_operand` hoists the operand to a `let` (extract_to_let: span splice + checker
+    # gate), and re-synthesizing the SAME hit now yields a provenance selector — which
+    # add_finish authors, and which paints stably across a param change. Proves the seam
+    # turns an un-nameable face into a named, reparameterization-stable finish.
+    import aitna.bpy.synth as SY
+    from aitna.parser import parse as _parse
+    from aitna import ast as A
+    import mathutils
+
+    SRC = """namingbox = shape {
+      param h: distance in 1.0..1.8 = 1.4
+      part body = (cube 1) ∪ (cyl 0.18 h)
+      let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
+    }"""
+    HIT = (0.18, 0.0, 0.62)   # the inline cyl wall where it protrudes past the cube top
+
+    def build(src, params):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "namingbox"
+        objs, _ = Rnd.build(_parse(src), params)
+        return {o.name: o for o in objs}
+
+    def painted_at(o, point):
+        ok, _l, _n, fi = o.closest_point_on_mesh(mathutils.Vector(point))
+        if not ok or fi < 0:
+            return None
+        return o.data.materials[o.data.polygons[fi].material_index].name
+
+    fails = []
+    try:
+        prog = _parse(SRC)
+        sd = next(n for n in prog if isinstance(n, A.ShapeDef))
+        # BEFORE naming: the cyl is inline/unnamed → NO `faces from …` provenance exists,
+        # but the REVERSE PROVENANCE-ID lookup identifies the exact operand and offers an
+        # ISOLABLE-IF-NAMED candidate carrying its source span (no AST hand-parsing here —
+        # the synthesizer read it off the hit face's stamped id).
+        c0 = SY.synthesize(sd, {}, "body", HIT, program=prog)
+        if any(c["kind"] == "provenance" for c in c0):
+            fails.append(f"unexpected provenance before naming: {[c['text'] for c in c0]}")
+        iso = [c for c in c0 if c["kind"] == "isolable"]
+        if not iso:
+            fails.append(f"no isolable-if-named candidate for the unnamed cyl: {c0}")
+            span = None
+        else:
+            span = iso[0]["span"]
+
+        # NAME IT via the span the reverse lookup handed us: hoist to `let peg = cyl 0.18 h`.
+        src2 = SY.name_operand(SRC, span, "peg")
+        if "let peg" not in src2 or "∪ (peg)" not in src2:
+            fails.append(f"name_operand did not hoist cleanly:\n{src2}")
+
+        # AFTER naming: re-synthesize the same hit → provenance `faces from peg` is offered.
+        prog2 = _parse(src2)
+        sd2 = next(n for n in prog2 if isinstance(n, A.ShapeDef))
+        c1 = SY.synthesize(sd2, {}, "body", HIT, program=prog2)
+        prov = [c for c in c1 if c["kind"] == "provenance" and "peg" in c["text"]]
+        if not prov:
+            fails.append(f"no `faces from peg` after naming: {[c['text'] for c in c1]}")
+        else:
+            src3 = SY.add_finish(src2, prov[0]["text"], "neon")
+            m0 = painted_at(build(src3, {})["body"], HIT)
+            m1 = painted_at(build(src3, {"h": 1.7})["body"], HIT)   # stability across h
+            if m0 is None or m0 == "aitna_clay":
+                fails.append(f"named selector '{prov[0]['text']}' did not paint (mat={m0})")
+            elif m1 is None or m1 == "aitna_clay":
+                fails.append(f"named selector not stable — unpainted after h→1.7 (mat={m1})")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("naming path: " + "; ".join(fails))
+    else:
+        PASS.append("naming path: unnamed operand hoisted via edit.py → `faces from peg` "
+                    "synthesized, authored, and reparameterization-stable")
+
+
+def test_provenance_substrate():
+    # The per-face PROVENANCE-ID substrate (realize stamps `aitna_prov`): (a) a boolean
+    # cut's wall faces carry the CUTTER's source id, cube faces the host's — ground truth,
+    # not proximity; (b) forward `faces from X` resolves by id; (c) reverse `_hit_prov`
+    # maps a hit on a NAMED operand back to its name (no isolable offered).
+    import aitna.bpy.synth as SY
+    from aitna.parser import parse as _parse
+    from aitna import ast as A
+    from aitna.bpy import evaluator as E, geo as G, realize as R
+
+    SRC = """provbox = shape {
+      let bore: Solid = cyl 0.2 3 |> move (0.3, 0, 0)
+      part body = (cube 1) ∖ bore
+    }"""
+    fails = []
+    try:
+        prog = _parse(SRC)
+        sd = next(n for n in prog if isinstance(n, A.ShapeDef))
+        parts, _j, _o = E.eval_assembly(sd, {}, prog, None)
+        body = dict(parts)["body"]
+        tbl = G.prov_table(body)
+
+        Rnd.clear_scene(); Rnd.BASE_DIR = None
+        obj = R.realize(body, G.Mat4())
+        a = obj.data.attributes.get(R.PROV_ATTR)
+        if a is None or a.domain != "FACE":
+            fails.append("no aitna_prov FACE layer after realize")
+        else:
+            # (a) the curved bore wall (radius ~0.2 about the moved axis, ⟂ Z) is the cutter
+            import math
+            def span_txt(sp):
+                l, c, el, ec = sp
+                return SRC.splitlines()[l - 1][c - 1:ec] if l == el else "(multi)"
+            wall = [p.index for p in obj.data.polygons
+                    if 0.14 < math.hypot(p.center.x - 0.3, p.center.y) < 0.26
+                    and abs(p.normal.normalized().z) < 0.4]
+            wall_ids = {a.data[i].value for i in wall}
+            wall_spans = {span_txt(tbl[i]) for i in wall_ids if i in tbl}
+            if not (wall and all("cyl" in s for s in wall_spans)):
+                fails.append(f"cut wall not tagged to the cyl: {wall_spans}")
+            # the cube's outer faces (far from the bore) carry the host id (cube 1)
+            host = [p.index for p in obj.data.polygons
+                    if p.center.x < -0.4 and abs(p.normal.normalized().x) > 0.9]
+            host_spans = {span_txt(tbl[a.data[i].value]) for i in host
+                          if a.data[i].value in tbl}
+            if not (host and all("cube" in s for s in host_spans)):
+                fails.append(f"cube face not tagged to the cube: {host_spans}")
+
+        # (c) reverse lookup on a bore-wall hit resolves to the NAMED operand `bore`
+        hit = (0.1, 0.0, 0.0)   # on the bore wall (cyl at x=0.3, r=0.2 → inner wall at x≈0.1)
+        cands = SY.synthesize(sd, {}, "body", hit, program=prog)
+        prov = [c for c in cands if c["kind"] == "provenance" and "bore" in (c["text"] or "")]
+        iso = [c for c in cands if c["kind"] == "isolable"]
+        if not prov:
+            fails.append(f"named reverse lookup missed `faces from bore`: "
+                         f"{[(c['kind'], c['text']) for c in cands]}")
+        if iso:
+            fails.append("isolable offered for an ALREADY-NAMED operand (should not be)")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("provenance substrate: " + "; ".join(fails))
+    else:
+        PASS.append("provenance substrate: boolean faces carry the operand's source id "
+                    "(cutter vs host), forward `faces from` resolves by id, reverse "
+                    "`_hit_prov` names the operand — no proximity walk")
+
+
 def test_material_cycle():
     # `finish array with:[m0, m1, …]` cycles materials over the array's COPIES. A plain
     # array merges to one mesh, so the cycle is applied per-item BEFORE the join — the
@@ -3154,6 +3303,8 @@ def main():
     test_precise_face_finish()
     test_selector_synth()
     test_selector_synth_tiers()
+    test_naming_path()
+    test_provenance_substrate()
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_material_channel_anim()
