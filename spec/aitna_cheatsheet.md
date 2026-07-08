@@ -227,8 +227,11 @@ points you back to `shell`).
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
 
 ```
-planar on s normal:(0,0,1)        a flat face, by outward normal (between two faces, e.g.
-                                  (1,1,0) on a box → build-time ambiguity error, not nearest)
+planar on s normal:(0,0,1)        a flat face, named in the host's OWN frame ((0,0,1) = its
+                                  top); the chart carries the tilt, so the SAME selector MOUNTS
+                                  and FINISHES the identical face however the host is turned —
+                                  never hand-compute a world normal (a real face's local normal;
+                                  an off-axis (1,1,0) on a box names no face → paints nothing)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
 cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION

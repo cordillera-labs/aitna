@@ -1438,10 +1438,41 @@ def test_precise_face_finish():
     except Exception as exc:
         fails.append(f"prov-narrow raised {type(exc).__name__}: {exc}")
 
+    # 7) FRAME-CORRECT planar on a ROTATED host — `planar on box normal:(0,0,1)` names
+    #    the host's LOCAL top face; on a cube tilted 90° about X that face now faces world
+    #    ±Y, and a world-face at +Z is a DIFFERENT (side) face. The finish must follow the
+    #    host frame (paint the tilted ex-top, chart-derived — the SAME plane a `planar`
+    #    MOUNT seats on), NOT grab the world-+Z side face. This is the mount/finish frame
+    #    fix: before it, finish matched the authored normal against world normals directly
+    #    and painted the wrong face on any rotated/scaled host.
+    try:
+        b = build("""t = shape {
+          part box = cube 1 |> rotx (pi/2)
+          let red: Material = material base_color:(0.8,0.1,0.1)
+          finish (planar on box normal:(0,0,1)) with:red
+        }""")
+        o = b["box"]
+        painted = [p for p in o.data.polygons
+                   if mat_of(o, p.material_index).name != "aitna_clay"]
+        # painted at all, a minority, and every painted face is HORIZONTAL-normal (the
+        # tilted ex-top) — never the world-vertical (+Z) side face the old bug would hit.
+        n_painted = len(painted)
+        horiz = painted and all(abs(p.normal.normalized().z) < 0.3 for p in painted)
+        no_worldtop = not any(p.normal.normalized().z > 0.7 and
+                              mat_of(o, p.material_index).name != "aitna_clay"
+                              for p in o.data.polygons)
+        if not (0 < n_painted < len(o.data.polygons) and horiz and no_worldtop):
+            zs = sorted({round(p.normal.normalized().z, 1) for p in painted})
+            fails.append(f"rotated-planar: painted={n_painted}/{len(o.data.polygons)} "
+                         f"horiz={bool(horiz)} no_worldtop={no_worldtop} painted_z={zs} "
+                         f"(want a horizontal-normal face, none at +Z)")
+    except Exception as exc:
+        fails.append(f"rotated-planar raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("precise face finish: " + "; ".join(fails))
     else:
-        PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/prov-narrow/specificity all paint exact faces")
+        PASS.append("precise face finish: planar/cylindrical/conical/tubular/provenance/prov-narrow/specificity/rotated-planar all paint exact faces")
 
 
 def test_material_cycle():

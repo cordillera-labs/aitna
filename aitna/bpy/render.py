@@ -463,6 +463,8 @@ def _select_polys(obj, sel, bdir=None):
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
             polys = polys & _polys_by_normal(obj, sel["normal"])
         return polys
+    if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
+        return _polys_on_plane(obj, sel["point"], sel["normal"])
     if kind == "capplanes":                         # `cap on X at:…` / `caps X` — end cap(s)
         out = set()
         for pl in sel.get("planes") or []:
@@ -585,7 +587,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}
             selkind = sel.get("kind", kind)
             hint = ""
-            if selkind == "normal":
+            if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
                         "(e.g. (1,1,0) on a box); use a real face's outward normal")
             elif selkind == "provenance":

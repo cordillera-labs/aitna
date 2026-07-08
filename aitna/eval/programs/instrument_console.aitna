@@ -166,7 +166,9 @@ instrument_console = shape {
   finish key_grid_top_right  with:mat_key
   finish hero_key     with:mat_hero_key
   finish gauge        with:mat_gauge
-  finish (planar on gauge normal:(0.0, -(sin_tilt), cos_tilt)) with:mat_gauge_face
+  -- `planar` names the gauge's LOCAL top face; the selector charts it through the
+  -- part's tilt, so no hand-computed world normal is needed (and mount/finish agree).
+  finish (planar on gauge normal:(0,0,1)) with:mat_gauge_face
 
   -- Animate: the hero key presses in and springs back
   animate key_press over 0..1 pingpong period:1.8 ease:(then quad.in quad.out)

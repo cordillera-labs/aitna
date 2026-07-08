@@ -3476,6 +3476,24 @@ def _cap_plane(env, host_ast, which):
     return (o, n)
 
 
+def _planar_plane(env, host_ast, N):
+    """(point, outward-normal) in WORLD of a `planar on X normal:N` face — via the SAME
+    chart mounting uses (`_planar_on_solid`: chart the LOCAL face, push it through the
+    host's transform). So a `planar` FINISH lands on the exact face a `planar` MOUNT
+    seats on, even when the host is rotated or non-uniformly scaled (where the world face
+    normal is NOT the authored local `normal:`). None if the host can't be evaluated or
+    charted (no measurable extent)."""
+    try:
+        host = env.eval(host_ast)
+        ch = _chart.surface_chart(env, G.SurfaceSel("planar", host, {"normal": N}))
+    except EvalError:
+        return None
+    if not ch.charted:
+        return None
+    o, n, _tu, _tv = ch.sample(0.5, 0.5)
+    return (o, n)
+
+
 def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
@@ -3541,8 +3559,23 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
             if region == "normal":
                 if "normal" not in node.named:    # planar needs a normal → else whole
                     return ("region", owner if owner else _first_name(node), {"kind": "whole"})
-                sel = {"kind": "normal", "normal": _sel_vec(env, node.named["normal"]),
-                       "family": False}
+                N = _sel_vec(env, node.named["normal"])
+                # Frame-correct, consistent-by-construction with MOUNT: chart the face in
+                # the host's frame (the SAME chart `_planar_on_solid` mounts on) and paint
+                # by PLANE MEMBERSHIP on its WORLD plane. `planar` names ONE face, so this
+                # (a) hits the identical face mount seats on even when the host is rotated/
+                # scaled (its world normal ≠ the authored local `normal:`), and (b) keeps a
+                # parallel face elsewhere on the solid from being recoloured (which a bare
+                # world-normal family match would grab). A cap-less/off-axis plane that
+                # matches no real face paints nothing → B-FINISH-EMPTY, never whole-part.
+                if on is not None and env is not None:
+                    pl = _planar_plane(env, on, N)
+                    if pl is not None:
+                        return ("region", owner,
+                                {"kind": "planarplane", "point": pl[0], "normal": pl[1]})
+                # No `on` host to chart (a bare `planar normal:N`) → fall back to the
+                # world-normal match; there is no host frame to reconcile.
+                sel = {"kind": "normal", "normal": N, "family": False}
             elif region == "lateral":
                 ax = _sel_vec(env, node.named["axis"]) if "axis" in node.named else (0.0, 0.0, 1.0)
                 _fc = node.named.get("facing")
