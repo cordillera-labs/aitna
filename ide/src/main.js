@@ -725,7 +725,12 @@ async function loadFileList() {
     sel.appendChild(o);
   }
   sel.onchange = () => openFile(sel.value);
-  const start = files.includes("robot_rover.aitna") ? "robot_rover.aitna" : files[0];
+  // Reopen the design last edited (workspace roots have their own file sets);
+  // fall back to the rover demo if it's present, else the first file.
+  const last = localStorage.getItem(LAST_FILE_KEY);
+  const start = (last && files.includes(last)) ? last
+    : files.includes("robot_rover.aitna") ? "robot_rover.aitna"
+    : files[0];
   sel.value = start;
   await openFile(start);
 }
@@ -733,6 +738,7 @@ async function loadFileList() {
 async function openFile(path) {
   stashCurrentBuffer();
   scenePath = path;
+  localStorage.setItem(LAST_FILE_KEY, path);
   const sel = $("file-select");
   if (sel) sel.value = path;
   const source = await readFileSource(path);
@@ -742,7 +748,17 @@ async function openFile(path) {
 async function saveFile() {
   if (!curPath) return;
   const source = currentSource();
-  await api("file", { path: curPath, source });
+  // The backend persists writes on PUT /api/file (GET loads, PUT saves); the
+  // shared api() helper POSTs, which /api/file does not accept — so save with
+  // an explicit PUT here or the write 404s and the edit is silently lost.
+  const r = await fetch("/api/file", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: curPath, source }),
+  });
+  if (!r.ok) {
+    pill("pill-check", `save failed: ${(await r.json().catch(() => ({}))).error || r.statusText}`, "err");
+    return;
+  }
   bufferSources.set(curPath, source);
   dirtyPaths.delete(curPath);
   dirty = false;
@@ -753,6 +769,72 @@ async function saveFile() {
 // ------------------------------------------------------------ compile ------
 const SEV = { error: "error", lint: "warning", warn: "warning",
               improve: "info", notice: "info", style: "info" };
+
+// Editor markers come from two sources shown together: the static checker
+// (`checkDiags`) and the IR's DROPPED-part records (`dropDiags` — a part the
+// build dropped/errored, e.g. an `attach` onto an un-chartable face → E-CAP).
+// Both come from one `recompile` (the drops ride the /api/ir response), but
+// setDiagnostics REPLACES all markers, so they're kept in module state and
+// applied together — a silently-dropped part is now VISIBLE in the gutter.
+let checkDiags = [];
+let dropDiags = [];
+function applyDiags() {
+  editor.dispatch(setDiagnostics(editor.state, [...checkDiags, ...dropDiags]));
+}
+// an IR drop {line, part, message} → a CodeMirror error marker
+function dropToCM(d) {
+  const doc = editor.state.doc;
+  const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
+  return { from: line.from, to: line.to, severity: "error",
+           message: `dropped: ${d.part} — ${d.message}` };
+}
+
+// Gutter diagnostic level — user-configurable (click the check pill to cycle).
+// The checker emits many low-tier improve/notice/style suggestions (a valid rig
+// alone trips dozens of I-MOUNT "improve"s); the gutter marks this severity AND
+// ABOVE so that noise doesn't bury a real warning. The full count always shows in
+// the pill regardless of the filter.
+const DIAG_LEVEL_KEY = "aitna-ide-diag-level";
+const DIAG_LEVELS = ["error", "warning", "all"];      // cycle order (least → most)
+const DIAG_LABEL = { error: "errors only", warning: "warnings +", all: "all notes" };
+const SEV_RANK = { error: 3, warning: 2, info: 1 };
+const LEVEL_MIN = { error: 3, warning: 2, all: 1 };
+let diagLevel = DIAG_LEVELS.includes(localStorage.getItem(DIAG_LEVEL_KEY))
+  ? localStorage.getItem(DIAG_LEVEL_KEY) : "warning";
+let lastCheck = null;
+
+function renderCheckDiags() {
+  if (!lastCheck) return;
+  const doc = editor.state.doc;
+  const min = LEVEL_MIN[diagLevel];
+  const diags = [];
+  let warns = 0;
+  for (const d of lastCheck.diagnostics) {
+    const sev = SEV[d.severity] || "info";
+    if (sev === "warning") warns++;
+    if ((SEV_RANK[sev] || 1) < min) continue;         // below the chosen level → not marked
+    const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
+    const from = Math.min(line.from + Math.max(0, (d.col || 1) - 1), line.to);
+    diags.push({ from, to: line.to, severity: sev, message: `${d.code}: ${d.msg}` });
+  }
+  checkDiags = diags;
+  applyDiags();
+  const errs = lastCheck.diagnostics.filter((d) => d.severity === "error").length;
+  const total = lastCheck.diagnostics.length;
+  pill("pill-check",
+       errs ? `${errs} error${errs > 1 ? "s" : ""}`
+       : warns ? `${warns} warning${warns > 1 ? "s" : ""}`
+       : `${total} note${total === 1 ? "" : "s"}`,
+       errs ? "err" : warns ? "warn" : "ok");
+  const pc = $("pill-check");
+  if (pc) pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
+}
+
+function cycleDiagLevel() {
+  diagLevel = DIAG_LEVELS[(DIAG_LEVELS.indexOf(diagLevel) + 1) % DIAG_LEVELS.length];
+  localStorage.setItem(DIAG_LEVEL_KEY, diagLevel);
+  renderCheckDiags();
+}
 
 async function recompile() {
   const editorSource = currentSource();
@@ -765,19 +847,9 @@ async function recompile() {
     pill("pill-check", "service?", "err");
     return;
   }
-  const doc = editor.state.doc;
-  const diags = [];
-  for (const d of check.diagnostics) {
-    const line = doc.line(Math.max(1, Math.min(doc.lines, d.line || 1)));
-    const from = Math.min(line.from + Math.max(0, (d.col || 1) - 1), line.to);
-    diags.push({ from, to: line.to, severity: SEV[d.severity] || "info",
-                 message: `${d.code}: ${d.msg}` });
-  }
-  editor.dispatch(setDiagnostics(editor.state, diags));
+  lastCheck = check;
+  renderCheckDiags();      // filters to the configured gutter level; sets the pill
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
-  pill("pill-check", errs ? `${errs} error${errs > 1 ? "s" : ""}`
-       : `${check.diagnostics.length} note${check.diagnostics.length === 1 ? "" : "s"}`,
-       errs ? "err" : "ok");
   if (!check.parsed || errs) return;      // keep the last good model
 
   try {
@@ -788,6 +860,13 @@ async function recompile() {
       overlays,
     });
     asset = ir.asset;
+    // IR drops (a part the build dropped/errored — e.g. an attach onto an
+    // un-chartable face → E-CAP) become editor error markers, so a silently
+    // vanished part is visible instead of a mystery.
+    dropDiags = (ir.drops || []).map(dropToCM);
+    applyDiags();
+    if (ir.drops && ir.drops.length)
+      pill("pill-check", `${ir.drops.length} part${ir.drops.length > 1 ? "s" : ""} dropped`, "err");
     owner = Object.fromEntries(asset.parts.filter((p) => p.owner)
                                           .map((p) => [flat(p.id), p.owner]));
     rebuildAnchorOverlays();
@@ -2085,6 +2164,7 @@ function tick(now) {
 const SIDE_TABS = ["cheatsheet", "docs", "chat"];
 const SIDE_DOC_NAME = { cheatsheet: "cheatsheet", docs: "opsem" };
 const SIDE_KEY = "aitna-ide-side";
+const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
 try {
   const saved = JSON.parse(localStorage.getItem(SIDE_KEY) || "null");
@@ -2660,6 +2740,15 @@ document.addEventListener("mouseup", endScrub);
 requestAnimationFrame(tick);
 loadFileList().catch((e) => pill("pill-check", `service down: ${e.message}`, "err"));
 $("save-btn").onclick = saveFile;
+// click the check pill to cycle the gutter diagnostic level (errors only →
+// warnings + → all notes); the selection persists across sessions.
+(() => {
+  const pc = $("pill-check");
+  if (!pc) return;
+  pc.style.cursor = "pointer";
+  pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
+  pc.onclick = cycleDiagLevel;
+})();
 transform.addEventListener("dragging-changed", (e) => {
   controls3d.enabled = !e.value;
   if (e.value) {

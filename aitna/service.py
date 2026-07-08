@@ -1,7 +1,10 @@
 """Aitna IDE service — the local compiler+geometry backend for the web IDE.
 
-    python -m aitna.service [--port 5177] [--root aitna/assets/reroute]
+    python -m aitna.service [--port 5177] [--root designs]
                             [--blender blender] [--ui ide/dist]
+
+Loads and saves .aitna designs under --root (default: the `designs/` workspace).
+Point --root at aitna/assets/reroute to browse/fork the shipped library.
 
 Pure-Python HTTP (stdlib only). Fast endpoints run the pure compiler in-process;
 mesh builds go to ONE warm Blender child (aitna/bpy/ide_worker.py — the
@@ -69,7 +72,10 @@ EVAL_LOCK = threading.Lock()      # the evaluator keeps module-level state
 WORKER_LOCK = threading.Lock()    # one Blender, one job at a time
 
 CFG = {
-    "root": os.path.join(HERE, "assets", "reroute"),
+    # The editable design workspace: the IDE loads and saves here by default.
+    # Shipped library sources live in aitna/assets/reroute (fork them in with
+    # `--root aitna/assets/reroute`, or copy a file into designs/ to start).
+    "root": os.path.join(SKILL, "designs"),
     "blender": os.environ.get("BLENDER", "blender"),
     "ui": None,
     "job_timeout": 300.0,
@@ -101,16 +107,57 @@ def _pick_shape(nodes, path, want):
     return next((n for n in shapes if n.name == stem), shapes[-1])
 
 
-def _geo_hash(asset: ir.AssetIR) -> str:
-    """Hash of everything that affects the MESHES (part geometry + finishes —
-    finish edits restyle GLB materials, so they invalidate too). Channel/param
-    metadata changes deliberately do NOT invalidate."""
+def _geo_hash(asset: ir.AssetIR, appearance=()) -> str:
+    """Hash of everything baked into the GLB — part geometry, instanced-sub-shape
+    finishes, AND `appearance` (material/finish source; see _appearance_key).
+    Materials are baked into the GLB by the Blender worker, so a material/finish
+    edit must invalidate too; but TOP-LEVEL finishes never reach
+    AssetIR.finishes (only instanced ones do) and the geo IR carries no material,
+    so `appearance` is what actually makes a colour/finish edit rebuild. Channel/
+    param metadata changes deliberately do NOT invalidate (the fast pose path)."""
     payload = {
         "parts": [(p.id, ir.geo_to_json(p.geo)) for p in asset.parts],
         "finishes": [ir.geo_to_json(f) for f in asset.finishes],
+        "appearance": list(appearance),
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _appearance_key(sd, program, source: str):
+    """Content fingerprint of everything that sets APPEARANCE: every `material` /
+    `texture` let (file- OR shape-scope) and every `finish` statement. Folded into
+    the geo hash so a colour/finish edit rebuilds the material-baked GLB — the geo
+    IR excludes materials and top-level finishes never reach AssetIR.finishes, so
+    without this the hash is blind to appearance and the IDE looks frozen until a
+    geometry edit forces a rebuild. Uses span-sliced SUBSTRINGS (content, not line
+    numbers) so editing an unrelated line above a finish doesn't churn the hash."""
+    starts = [0]
+    for line in source.splitlines(keepends=True):
+        starts.append(starts[-1] + len(line))
+
+    def span_text(node) -> str:
+        try:
+            a = starts[node.line - 1] + (node.col - 1)
+            b = starts[node.end_line - 1] + (node.end_col - 1)
+            return source[a:b] if 0 <= a <= b <= len(source) else ""
+        except (IndexError, TypeError):
+            return ""
+
+    def is_material_let(st) -> bool:
+        if not isinstance(st, A.LetStmt):
+            return False
+        if (st.ann or "").lower() in ("material", "texture"):
+            return True
+        return getattr(st.expr, "head", None) in ("material", "texture")
+
+    keys = []
+    for st in list(program) + list(getattr(sd, "body", [])):
+        if isinstance(st, A.FinishStmt):
+            keys.append("F:" + span_text(st))
+        elif is_material_let(st):
+            keys.append("M:" + span_text(st))
+    return keys
 
 
 def _request_overlays(body) -> dict[str, str]:
@@ -121,6 +168,43 @@ def _request_overlays(body) -> dict[str, str]:
     for rel, src in raw.items():
         if isinstance(rel, str) and isinstance(src, str):
             out[_safe_rel(rel)] = src
+    return out
+
+
+def _structured_drops(skip_strs, source: str):
+    """`AssetIR.skips` (`"{shape}:{part}: {msg}"`) → editor-renderable diagnostics
+    (a source line + message per DROPPED / errored part). These are the IR's own
+    dropped-node records — an eval-time `E-CAP` (e.g. an `attach` onto an
+    un-chartable face), a boolean that annihilated a part, a frozen joint — which
+    `/api/ir` already carries; the editor renders them as error markers so a
+    silently-dropped part is VISIBLE, not a mystery."""
+    lines = source.splitlines()
+
+    def decl_line(part: str) -> int:
+        if part.startswith("attach@"):        # the attach loop stamps its own line
+            try:
+                return int(part.split("@", 1)[1])
+            except ValueError:
+                return 1
+        # a labelled drop names the STATEMENT it belongs to: `attach foo` → the
+        # attach line (where the failure is), a bare `foo`/`joint foo` → its decl.
+        want = "attach" if part.startswith("attach ") else None
+        name = part.split()[-1]
+        for i, ln in enumerate(lines, 1):
+            toks = ln.split()
+            if len(toks) < 2 or toks[1].rstrip("=(:") != name:
+                continue
+            if want == "attach" and toks[0] == "attach":
+                return i
+            if want is None and toks[0] in ("part", "joint"):
+                return i
+        return 1
+
+    out = []
+    for s in skip_strs:
+        head, _, msg = s.partition(": ")      # split off the "{shape}:{part}" head
+        part = head.split(":", 1)[1] if ":" in head else head
+        out.append({"line": decl_line(part), "part": part, "message": msg or s})
     return out
 
 
@@ -136,7 +220,7 @@ def compile_asset(source: str, rel_path: str, shape=None, params=None, overlays=
                                   base_dir=base_dir,
                                   source=os.path.join(CFG["root"], rel_path),
                                   source_root=CFG["root"])
-    return ir.asset_to_json(asset), _geo_hash(asset), sd.name
+    return ir.asset_to_json(asset), _geo_hash(asset, _appearance_key(sd, nodes, source)), sd.name
 
 
 TRACK_CACHE: dict = {}
@@ -521,8 +605,9 @@ class Handler(BaseHTTPRequestHandler):
         asset_json, ghash, shape = compile_asset(
             body["source"], rel, body.get("shape"), body.get("params"),
             overlays=_request_overlays(body))
-        self._json(200, {"asset": asset_json, "geo_hash": ghash,
-                         "shape": shape})
+        self._json(200, {"asset": asset_json, "geo_hash": ghash, "shape": shape,
+                         "drops": _structured_drops(asset_json.get("skips") or [],
+                                                    body["source"])})
 
     def _tracks(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))

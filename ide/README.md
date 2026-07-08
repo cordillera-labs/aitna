@@ -19,6 +19,23 @@ npm run build                               # → ide/dist (what --ui serves)
 npm test                                    # pose-engine conformance vs golden vectors
 ```
 
+## Workspace (loading & saving designs)
+
+The service reads and writes `.aitna` files under `--root`, which **defaults to
+the `designs/` workspace** (`../designs`, alongside this IDE). The file dropdown
+lists everything there; edits **Save** (Cmd/Ctrl-S or the Save button) back to
+that file, and the IDE reopens the last file you edited on relaunch. `designs/`
+is seeded with `robot_penny.aitna` to start from.
+
+`designs/` is your editable scratch space; the shipped library sources live in
+`aitna/assets/reroute` (committed built-ins). To fork a library chassis, either
+copy its `.aitna` into `designs/`, or point the service straight at the library
+with `--root aitna/assets/reroute`. When a design is ready to ship, copy it into
+`aitna/assets/reroute` and re-run the GLB export.
+
+(Save writes with `PUT /api/file`; the GET/PUT split is why an edit persists on
+disk — not just in the browser buffer.)
+
 ## How the loop works
 
 - **Edit** → debounced `/api/check` → lint markers (full checker diagnostics).
