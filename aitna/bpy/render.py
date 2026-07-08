@@ -92,7 +92,9 @@ def make_material():
 # EEVEE PBR preview when True (env AITNA_SHADED=1); else Workbench flat base colors.
 SHADED = os.environ.get("AITNA_SHADED", "") not in ("", "0")
 _FINISH_MAT_CACHE = {}
-FINISH_MISS = []      # B-FINISH-EMPTY advisories from the last apply_finishes (read by geo_review)
+FINISH_MISS = []      # finish advisories from the last apply_finishes — B-FINISH-EMPTY
+                      # (painted nothing) + B-FINISH-AMBIGUOUS (a `planar` hit >1 face);
+                      # read by geo_review and returned by apply_finishes
 
 
 def _set_input(bsdf, names, value):
@@ -448,6 +450,37 @@ def _polys_side(obj, which):
     return {p.index for p in obj.data.polygons if abs(p.normal[ax]) > 0.5}
 
 
+def _face_components(obj, idxs):
+    """How many CONNECTED components the polygons `idxs` form (adjacency = a shared
+    vertex). One coherent face — a quad, or a triangulated fan of one flat face — is 1;
+    two disjoint coplanar faces (two tabs at the same height/normal) are 2. This is the
+    CARDINALITY of a selector's output: `planar` names exactly ONE face, so a count ≠ 1
+    is the ambiguity the shared resolver flags (mount charts a single bbox plane, finish
+    would silently paint them all)."""
+    idxs = set(idxs)
+    if not idxs:
+        return 0
+    polys = obj.data.polygons
+    parent = {i: i for i in idxs}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    vfirst = {}                       # first face seen touching a vertex
+    for i in idxs:
+        for v in polys[i].vertices:
+            if v in vfirst:
+                ra, rb = find(i), find(vfirst[v])
+                if ra != rb:
+                    parent[ra] = rb
+            else:
+                vfirst[v] = i
+    return len({find(i) for i in idxs})
+
+
 def _select_polys(obj, sel, bdir=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`."""
     kind = sel.get("kind")
@@ -572,16 +605,33 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             print(f"  ! finish: no part '{owner}' to finish (skipped)")
             continue
         painted = 0
+        subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
+        ambiguous = 0            # `planar` faces that split into >1 disjoint component
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2]) if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
             if not idxs:
                 continue
+            # `planar` names ONE face — if the charted plane catches two disjoint coplanar
+            # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
+            # both). Count components before painting so the advisory is exact.
+            if subkind == "planarplane":
+                ambiguous = max(ambiguous, _face_components(ob, idxs))
             si = slot_for(ob, mat)
             polys = ob.data.polygons
             for i in idxs:
                 polys[i].material_index = si
             painted += len(idxs)
+        if painted and subkind == "planarplane" and ambiguous > 1:
+            where = owner if owner else "any part"
+            FINISH_MISS.append({
+                "code": "B-FINISH-AMBIGUOUS",
+                "parts": [owner] if owner else [],
+                "msg": f"`planar` finish on '{where}' matched {ambiguous} disjoint faces, "
+                       f"not one — the normal names a whole family here; narrow it "
+                       f"(`faces from <operand>` for a boolean-made face, or a more "
+                       f"specific selector) so it targets a single face",
+            })
         if not painted:
             where = owner if owner else "any part"
             sel = f.target[2] if len(f.target) > 2 and isinstance(f.target[2], dict) else {}

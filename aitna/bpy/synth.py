@@ -28,6 +28,7 @@ from aitna.bpy import geo as G
 from aitna.bpy import evaluator as E
 from aitna.bpy import realize as R
 from aitna.bpy import render as RD
+from aitna.bpy import chart as C
 
 
 # Geo value types that realize to a solid-ish probe worth testing for provenance. A
@@ -105,6 +106,47 @@ def _named_operands(sd, env):
     return out
 
 
+# cyl/cone/sphere/prism → the curved-wall selector head that targets it. A prism's
+# facets are lateral like a cylinder wall (`cylindrical` selects them).
+_LATERAL_HEAD = {"cyl": "cylindrical", "cone": "conical",
+                 "sphere": "spherical", "prism": "cylindrical"}
+
+
+def _facets_flat(obj, idxs, tol_deg=6.0):
+    """True when polygons `idxs` are a single FLAT face — their normals cluster tightly
+    (within `tol_deg`). A quad or a triangulated flat fan passes; a curved wall's
+    facet-cone (planar grabbing a strip of a cylinder) spreads and fails."""
+    polys = obj.data.polygons
+    ns = [polys[i].normal.normalized() for i in idxs if polys[i].normal.length > 1e-9]
+    if not ns:
+        return False
+    c = math.cos(math.radians(tol_deg))
+    return all(n.dot(ns[0]) >= c for n in ns)
+
+
+def _prim_host(geo):
+    """(selector_head, world_axis) when the part peels to a lateral-walled primitive —
+    so a click on its curved face gets `cylindrical|conical|spherical on <part> axis:A`
+    with the axis from the HOST prim (not the hit facet). Peels transforms + a `shell`
+    (a shelled cylinder is still cylindrical). None for anything else (a cube, a boolean —
+    where provenance/planar are the right tools). The axis is the prim's local +Z carried
+    through the part transform; `spherical` ignores it but a stable value is emitted."""
+    base, mat = C._peel_xf(geo)
+    if type(base).__name__ == "Shell":
+        inner, m2 = C._peel_xf(base.child)
+        base, mat = inner, mat @ m2
+    if type(base).__name__ != "Prim":
+        return None
+    head = _LATERAL_HEAD.get(getattr(base, "kind", "") or "")
+    if head is None:
+        return None
+    ax = mathutils.Vector(mat.xform_dir((0.0, 0.0, 1.0), "vector"))
+    if ax.length < 1e-9:
+        ax = mathutils.Vector((0.0, 0.0, 1.0))
+    ax.normalize()
+    return head, (ax.x, ax.y, ax.z)
+
+
 def _part_geo(parts, part_name):
     """The evaluated geo for `part_name` among eval_assembly's (name, geo) pairs — exact
     match first, then the flat/namespaced copy prefix (`bank__0__cap`)."""
@@ -155,15 +197,27 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
                 desc = E._finish_target(tgt, parts_set, surfaces, env)
             except Exception:
                 return
-            if desc[0] != "region" or not isinstance(desc[2], dict):
-                return
             try:
-                idxs = RD._select_polys(obj, desc[2], base_dir)
+                if desc[0] == "region" and isinstance(desc[2], dict):
+                    idxs = RD._select_polys(obj, desc[2], base_dir)
+                elif desc[0] == "side":            # `<part>.front` / `.back`
+                    idxs = RD._polys_side(obj, desc[2])
+                else:
+                    return
             except Exception:
                 return
-            if poly_i in idxs:                     # generate-and-TEST: must cover the hit
-                cands.append({"text": text, "kind": kind,
-                              "faces": len(idxs), "family": family})
+            if poly_i not in idxs:                 # generate-and-TEST: must cover the hit
+                return
+            # CARDINALITY: `planar` names exactly ONE FLAT face. Reject an emission that
+            # resolves to >1 disjoint face (ambiguous — the same rule the B-FINISH-AMBIGUOUS
+            # build lint enforces) OR to a curved wall's tessellation facet-cone (a strip of
+            # a cylinder — one component, but not one face). A genuine flat face has tightly
+            # clustered facet normals; `cylindrical`/provenance is the tool for a wall.
+            if kind == "planar" and (
+                    RD._face_components(obj, idxs) != 1 or not _facets_flat(obj, idxs)):
+                return
+            cands.append({"text": text, "kind": kind,
+                          "faces": len(idxs), "family": family})
 
         # 1) PROVENANCE — the face came from a named operand. Offer the narrowed INSTANCE
         #    (one face) and the un-narrowed FAMILY (all faces that operand contributes).
@@ -178,7 +232,24 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
         try_candidate(f"planar on {part_name} normal:{_vec_text(snapped)}",
                       "planar", False)
 
-        # 3) FACES family by world normal — every coplanar-normal face on the part.
+        # 3) CURVED WALL — a click on a cyl/cone/sphere/prism part's lateral face gets the
+        #    native selector, axis from the HOST prim. Forward-tested: a hit on a flat cap
+        #    won't match the lateral wall, so it's correctly dropped there.
+        host = _prim_host(geo)
+        if host is not None:
+            head, axis = host
+            try_candidate(f"{head} on {part_name} axis:{_vec_text(_snap_normal(axis))}",
+                          head, True)
+
+        # 4) DOUBLE-SIDED SIDE — a thin slab's broad front/back face. Gated on thinness
+        #    (one bbox dim ≪ the others) so it's only offered for actual panels; the real
+        #    front/back split is `_polys_side` (forward-tested to cover the hit).
+        dims = sorted(float(d) for d in obj.dimensions)
+        if dims[2] > 1e-6 and dims[0] < 0.25 * dims[2]:
+            try_candidate(f"{part_name}.front", "side", False)
+            try_candidate(f"{part_name}.back", "side", False)
+
+        # 5) FACES family by world normal — every coplanar-normal face on the part.
         try_candidate(f"faces {part_name} normal:{_vec_text(snapped)}",
                       "faces", True)
 

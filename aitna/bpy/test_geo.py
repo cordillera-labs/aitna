@@ -152,6 +152,14 @@ FINISH_PROV_CARVED = """t = shape {
   part plate = cube (1, 1, 0.2)
   finish (faces from peg normal:(0,0,1)) with:m
 }"""
+# --- B-FINISH-AMBIGUOUS: `planar` (names ONE face) catching two disjoint coplanar
+# faces — two side-by-side tabs share the +Z normal + top plane, so the selector paints
+# both. The cardinality rule flags it (narrow with provenance / a specific selector).
+FINISH_AMBIG = """t = shape {
+  let m: Material = material base_color:(0.8,0.2,0.2)
+  part twins = (cube 0.3 |> move (-0.5,0,0)) ∪ (cube 0.3 |> move (0.5,0,0))
+  finish (planar on twins normal:(0,0,1)) with:m
+}"""
 
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
@@ -1540,6 +1548,59 @@ def test_selector_synth():
     else:
         PASS.append("selector synth: provenance selector synthesized, ranked, authored, "
                     "and reparameterization-stable (same text paints across a param change)")
+
+
+def test_selector_synth_tiers():
+    # The synthesizer's candidate TIERS + the cardinality rule: a curved wall gets the
+    # native `cylindrical`/`conical`/`spherical` selector (never `planar`, which names a
+    # FLAT face); a flat prim face gets `planar` (exactly one face); a click where the
+    # normal names TWO disjoint coplanar faces gets NO `planar` (ambiguous) — only a family.
+    import aitna.bpy.synth as SY
+    from aitna.parser import parse as _parse
+
+    def synth(src, part, pt):
+        prog = _parse(src)
+        sd = next(n for n in prog if n.__class__.__name__ == "ShapeDef")
+        return SY.synthesize(sd, {}, part, pt, program=prog)
+
+    def kinds(cs):
+        return {c["kind"] for c in cs}
+
+    fails = []
+    try:
+        # cylinder WALL → cylindrical present, planar absent (facet-cone ≠ flat face)
+        cw = synth("c = shape { part can = cyl 0.4 1.2 }", "can", (0.4, 0.0, 0.2))
+        if "cylindrical" not in kinds(cw) or "planar" in kinds(cw):
+            fails.append(f"cyl wall: {[(c['kind'], c['text']) for c in cw]}")
+        # cone SLOPE → conical present, planar absent
+        cs = synth("c = shape { part horn = cone 0.5 1.0 }", "horn", (0.32, 0.0, 0.1))
+        if "conical" not in kinds(cs) or "planar" in kinds(cs):
+            fails.append(f"cone slope: {[(c['kind'], c['text']) for c in cs]}")
+        # flat cube face → planar present, exactly one face
+        cf = synth("c = shape { part b = cube 1 }", "b", (0.5, 0.0, 0.0))
+        planar = [c for c in cf if c["kind"] == "planar"]
+        if not planar or planar[0]["faces"] != 1:
+            fails.append(f"cube face: {[(c['kind'], c['faces'], c['text']) for c in cf]}")
+        # thin slab → a `side` (.front/.back) candidate is offered
+        sl = synth("s = shape { part panel = box (-0.5,-0.4,-0.02) (0.5,0.4,0.02) }",
+                   "panel", (0.0, 0.0, 0.02))
+        if "side" not in kinds(sl):
+            fails.append(f"slab side: {[(c['kind'], c['text']) for c in sl]}")
+        # two disjoint coplanar tabs → planar dropped (cardinality); a family remains
+        tw = synth("s = shape { part twins = (cube 0.3 |> move (-0.5,0,0)) "
+                   "∪ (cube 0.3 |> move (0.5,0,0)) }", "twins", (-0.5, 0.0, 0.15))
+        if "planar" in kinds(tw) or not any(c["family"] for c in tw):
+            fails.append(f"ambiguous tabs: {[(c['kind'], c['family'], c['text']) for c in tw]}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("selector synth tiers: " + "; ".join(fails))
+    else:
+        PASS.append("selector synth tiers: curved-wall/flat/slab-side candidates + the "
+                    "cardinality rule (planar = one flat face, never a facet-cone or a "
+                    "disjoint pair)")
 
 
 def test_material_cycle():
@@ -3092,6 +3153,7 @@ def main():
     test_surface_offset()
     test_precise_face_finish()
     test_selector_synth()
+    test_selector_synth_tiers()
     test_material_cycle()
     test_subshape_finish_inherit_override()
     test_material_channel_anim()
@@ -3147,6 +3209,10 @@ def main():
           "standard", present=["B-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["B-FINISH-EMPTY"])
+    check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
+          "standard", present=["B-FINISH-AMBIGUOUS"])
+    check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
+          "standard", absent=["B-FINISH-AMBIGUOUS"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
     check("suppression silences B-ZFIGHT", ZF_SUPPRESSED, "standard",
           absent=["B-ZFIGHT"])
