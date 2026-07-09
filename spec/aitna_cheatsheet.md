@@ -28,7 +28,8 @@ a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0
 N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
             inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`, ranges `0..100%` /
             `20%..80%`. (`%` must GLUE to the digits; there is NO infix modulo — a spaced `20 % 3`
-            errors. For modulo use `mod(x, n)`.)
+            errors. For modulo use `mod(x, n)`.) Infix arithmetic is `+ - * /` (e.g. `width / 2`,
+            `h * 0.5`), usable in any size/coordinate expression.
 { … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
 ( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
 ```
@@ -51,6 +52,8 @@ Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon
 Path(1)       circle radius · rect w h · polyline [(x,y,z),…] · catmull [p,q,r] · elbow from:a via:c to:b
               arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
+              Path prims lie in the local XY plane (like the Surface prims) — `circle`/`rect`/`arc`
+              are flat in XY, so `sweep (disc r) along (circle R)` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
               filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
@@ -393,16 +396,30 @@ combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold t
 face in the host's OWN frame — `(0,0,1)` = its top — and the chart carries it wherever
 the host is turned). Mounting on a `|> rotx`'d / `|> move`d face just works.
 
-**Seat + press a button on a (tilted) panel — one composition, no trig.** Seat it with
-`attach`, then give it a slide joint to the SAME chart frame; the frame's `n̂` is the slide
-axis, so it depresses straight into the deck however the panel is angled:
+On a surface the spacing args are the chart's `(u, v)`, NOT 3-D — `linear` walks **u**,
+`grid`'s `cols` walk **u** and `rows` walk **v**; `at:(u,v)` re-centers the block (default
+`(½,½)`). `linear`'s `offset:` is a scalar arc-length pitch along u (a tuple's u-part is
+used); `grid`'s `gap:(du,dv)` is a 2-tuple of arc-lengths (`gap` is metric — needs a flat/
+cylindrical face; `spread:` is the normalized 0..1 pitch for any charted surface):
+```
+surface deck_top = planar on deck normal:(0,0,1)
+part buttons = linear count:5 offset:0.18 on deck_top of { button }        -- a row along u
+surface front = planar on cab normal:(0,1,0)
+part ports = grid rows:4 cols:1 gap:(0, 0.28) on front of { port }         -- a column: rows→v
+```
+
+**Seat + press a button on a (tilted) panel — one composition, no trig.** A `joint … to:<frame>`
+BOTH seats the part on that frame (+Z→n̂) AND gives it the DOF — one statement, no separate
+`attach`. The frame's `n̂` is the slide axis, so it depresses straight into the deck however
+the panel is angled:
 ```
 part key = cube (0.1,0.1,0.04)
-attach key to:(panel_face @ (0.25,0.82))                          -- seat: +Z→n̂, on the face
 joint depress = slide of key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
 ```
 (`panel_face = planar on cabinet normal:(0,0,1)`, tilted with the cabinet — the frame
-carries the tilt, so you never hand-compute a normal or a slide direction.)
+carries the tilt, so you never hand-compute a normal or a slide direction.) Use a bare
+`attach` only to seat a part that has NO joint; adding an `attach` AND a joint to the same
+frame makes the attach dead code (`W-REL-OVERRIDE` — the joint already seats it).
 
 **Fittings on a curved WALL — mount on the wall, don't hand-place a world ring.** For
 bolts/vents/lights wrapping a cylinder (or a cone/sphere/tube), mount on that wall's
