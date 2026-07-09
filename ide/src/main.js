@@ -795,7 +795,8 @@ function advisoryToCM(adv) {
   const r = refToRange(ref);
   if (!r) return null;
   const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
-  return { from: line.from, to: line.to, severity: "warning",
+  const severity = adv.code === "B-DROP" ? "error" : "warning";  // a dropped part is an error
+  return { from: line.from, to: line.to, severity,
            message: `${adv.code}: ${adv.msg}` };
 }
 // an IR drop {line, part, message} → a CodeMirror error marker
@@ -1826,32 +1827,19 @@ function openNameModal(cand, mat) {
   };
 }
 
-// -------- piece 5: surface X-Finish-Miss ------------------------------------
-// A finish that resolves to zero faces (B-FINISH-EMPTY) or a `planar` matching
-// a whole family (B-FINISH-AMBIGUOUS) rides back on the GLB build as a header.
-// Show it — a dead synthesized selector must NOT be silent.
-function applyFinishMiss(header) {
-  const el = $("pill-finish");
-  if (!el) return;
-  let miss = [];
-  try { miss = header ? JSON.parse(header) : []; } catch { miss = []; }
-  if (!miss.length) { el.hidden = true; el.title = ""; return; }
-  const n = miss.length;
-  el.hidden = false;
-  el.textContent = `⚠ ${n} finish miss${n > 1 ? "es" : ""}`;
-  el.title = miss.map((m) => `${m.code}: ${m.msg}`).join("\n\n");
-}
-
-// -------- contiguity review: piece-count stat + relation advisories ----------
-// Rides the GLB build as X-Aitna-Review ({parts, pieces, advisories}). `pieces` is
-// the number of geometrically contiguous chunks; the advisories are B-FLOAT (a part
-// floating free with no attach/joint) and, in intensive builds, B-LOOSE (touching but
-// unbound). The pieces pill goes warn-coloured when there are advisories to look at.
+// -------- build review: piece-count stat + ALL build-time diagnostics --------
+// Rides the GLB build as X-Aitna-Review ({parts, pieces, advisories}). advisories is
+// the full standard-tier geo_review B-* set (B-FINISH-EMPTY/-AMBIGUOUS, B-EMPTY,
+// B-CARRY, B-ZFIGHT, B-FLOAT) plus B-DROP (a part the build silently dropped at eval —
+// worse than a lint: a whole part vanishes while the static check stays green). Each
+// becomes an inline marker on its part's line; the header pills summarize by kind.
 function applyReview(src) {
   let rev = null;
   try { rev = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
   catch { rev = null; }
   const advs = (rev && rev.advisories) || [];
+  const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
+  const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
 
   const pe = $("pill-pieces");
   if (pe) {
@@ -1865,21 +1853,38 @@ function applyReview(src) {
     }
   }
 
-  const re = $("pill-relate");
-  if (re) {
-    if (!advs.length) { re.hidden = true; re.title = ""; }
+  // dead-selector pill, kept distinct: a finish (often synthesized) that hit no faces
+  const fe = $("pill-finish");
+  if (fe) {
+    if (!finishAdvs.length) { fe.hidden = true; fe.title = ""; }
     else {
-      const floats = advs.filter((a) => a.code === "B-FLOAT").length;
-      const bits = [];
-      if (floats) bits.push(`${floats} floating`);
-      if (advs.length - floats) bits.push(`${advs.length - floats} loose`);
-      re.hidden = false;
-      re.textContent = `⚠ ${bits.join(", ")}`;
-      re.title = advs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
+      const n = finishAdvs.length;
+      fe.hidden = false;
+      fe.textContent = `⚠ ${n} finish miss${n > 1 ? "es" : ""}`;
+      fe.title = finishAdvs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
     }
   }
 
-  // inline editor markers on each flagged part's declaration line
+  // everything else — dropped parts (error), floats, z-fights, empties, carries
+  const re = $("pill-relate");
+  if (re) {
+    if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
+    else {
+      const drops = otherAdvs.filter((a) => a.code === "B-DROP").length;
+      const floats = otherAdvs.filter((a) => a.code === "B-FLOAT").length;
+      const rest = otherAdvs.length - drops - floats;
+      const bits = [];
+      if (drops) bits.push(`${drops} dropped`);
+      if (floats) bits.push(`${floats} floating`);
+      if (rest) bits.push(`${rest} issue${rest > 1 ? "s" : ""}`);
+      re.hidden = false;
+      re.textContent = `⚠ ${bits.join(", ")}`;
+      re.className = `pill ${drops ? "err" : "warn"}`;
+      re.title = otherAdvs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
+    }
+  }
+
+  // inline editor markers for EVERY advisory, on its part's declaration line
   buildDiags = advs.map(advisoryToCM).filter(Boolean);
   applyDiags();
 }
@@ -2071,7 +2076,6 @@ async function rebuildMeshes(source, overlays) {
     if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     if ((r.headers.get("Content-Type") || "").includes("json")) {
       pill("pill-build", "up to date", "ok");     // unchanged short-circuit
-      applyFinishMiss(r.headers.get("X-Finish-Miss"));
       applyReview(r.headers.get("X-Aitna-Review"));
       return;
     }
@@ -2131,7 +2135,6 @@ async function rebuildMeshes(source, overlays) {
     scene.add(modelRoot);
     pill("pill-build", `${r.headers.get("X-Cache")} ✓`, "ok");
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-    applyFinishMiss(r.headers.get("X-Finish-Miss"));
     applyReview(r.headers.get("X-Aitna-Review"));
     if (!fitted) { fitCamera(); fitted = true; }
   } catch (e) {

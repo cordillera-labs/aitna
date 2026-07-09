@@ -86,12 +86,16 @@ def run_job(job):
     RD.BASE_DIR = os.path.dirname(os.path.abspath(src))
     with MOD.source_overlays(job.get("overlay_root") or RD.BASE_DIR,
                              job.get("overlays") or {}):
-        nodes = parse(open(src).read())
+        src_text = open(src).read()
+        nodes = parse(src_text)
         RD.PROGRAM = nodes
         sd = _pick_shape(nodes, src, job.get("shape"))
         RD.MAIN_SHAPE = sd.name
         RD.clear_scene()
         objs, _rig = RD.build(nodes, job.get("params") or {})
+        # this build's silently-dropped parts (build() clears EVAL_SKIPS at its start,
+        # then populates it) — capture before compile_ir runs its own eval pass.
+        build_skips = list(RD.E.EVAL_SKIPS)
         asset = AIR.compile_ir(sd, dict(job.get("params") or {}), program=nodes,
                                base_dir=RD.BASE_DIR, source=src)
     flat_to_id = {AIR.flat_name(p.id): p.id for p in asset.parts}
@@ -103,20 +107,21 @@ def run_job(job):
         obj["aitna_part_id"] = part_id
         obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
-    # Contiguity review: the piece-count stat + the standard-tier relation advisories
-    # (B-FLOAT — a part floating free of everything with no attach/joint). One contact
-    # pass feeds both. B-LOOSE stays intensive-only (too noisy for live editing).
+    # Full build-time diagnostics for the editor (IDE_BACKLOG §20): the standard-tier
+    # geo_review B-* set — B-EMPTY / B-FINISH-EMPTY / B-CARRY / B-ZFIGHT / B-FLOAT — PLUS
+    # this build's EVAL_SKIPS (parts silently dropped at eval, e.g. `attach` onto an
+    # un-chartable face → a whole part vanishes while the static check stays green). One
+    # contact pass feeds geo_review's relation advisory AND the piece-count stat.
+    # (B-LOOSE stays intensive-only — too noisy for live editing.)
     an = RD._contact_analysis(objs)
-    advisories = RD.relation_advisories(sd, objs, intensive=False, analysis=an)
-    # B-FINISH-EMPTY advisories from this build's apply_finishes — a finish (often a
-    # freshly synthesized selector) that resolved to zero faces painted nothing. Surface
-    # them so a dead selector isn't silent in the live editor. (ide_worker doesn't run the
-    # full geo_review, so without this NO B-* reaches the IDE — see IDE_BACKLOG.)
+    advisories = RD.geo_review(sd, src_text, objs, "standard", analysis=an)
+    for (shp, part), err in {(s, p): e for s, p, e in build_skips}.items():
+        advisories.append({"code": "B-DROP", "parts": [part],
+                           "msg": f"part '{part}' dropped at eval — {err}"})
     return {"ok": True, "shape": sd.name, "parts": len(objs),
             "pieces": an["pieces"], "islands": an["islands"],
             "advisories": advisories,
-            "ms": int((time.time() - t0) * 1000),
-            "finish_miss": list(RD.FINISH_MISS)}
+            "ms": int((time.time() - t0) * 1000)}
 
 
 def main():

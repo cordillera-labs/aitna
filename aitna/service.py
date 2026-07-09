@@ -429,8 +429,7 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     key = (rel_path, shape_name)
     hit = GLB_CACHE.get(key)
     if hit and hit["hash"] == ghash:
-        return (hit["glb"], ghash, shape_name, True,
-                hit.get("miss") or [], hit.get("review") or {})
+        return hit["glb"], ghash, shape_name, True, hit.get("review") or {}
     # the worker reads a FILE so imports resolve against the real directory:
     # scratch file lives NEXT TO the original (same base_dir), explicit shape.
     # Per-job unique name — concurrent builds must not clobber each other's
@@ -459,14 +458,13 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     if not res.get("ok"):
         raise RuntimeError(res.get("error", "worker failed"))
     glb = open(out, "rb").read()
-    # B-FINISH-EMPTY advisories: a finish (e.g. a just-synthesized selector) that painted
-    # nothing. Cache alongside the GLB so a cache-hit still reports it, not just a fresh build.
-    miss = res.get("finish_miss") or []
-    # contiguity review (piece-count stat + B-FLOAT relation advisories) — cached too.
+    # Build review: the piece-count stat + ALL build-time diagnostics (geo_review B-* +
+    # eval-time B-DROP), keyed to parts. Cached alongside the GLB so a cache-hit still
+    # reports them, not just a fresh build.
     review = {"parts": res.get("parts"), "pieces": res.get("pieces"),
               "islands": res.get("islands"), "advisories": res.get("advisories") or []}
-    GLB_CACHE[key] = {"hash": ghash, "glb": glb, "miss": miss, "review": review}
-    return glb, ghash, shape_name, False, miss, review
+    GLB_CACHE[key] = {"hash": ghash, "glb": glb, "review": review}
+    return glb, ghash, shape_name, False, review
 
 
 # --------------------------------------------------------------------------- #
@@ -711,20 +709,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _glb(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
-        glb, ghash, shape, cached, miss, review = build_glb(
+        glb, ghash, shape, cached, review = build_glb(
             body["source"], rel, body.get("shape"), body.get("params"),
             overlays=_request_overlays(body))
-        # B-FINISH-EMPTY advisories + the contiguity review (piece count + B-FLOAT) ride
-        # headers (the body is the binary GLB) so they aren't silent — even on an
-        # `unchanged` response the client can still show them. Omitted when empty.
+        # The build review (piece count + ALL build-time diagnostics) rides a header (the
+        # body is the binary GLB) so it isn't silent — even on an `unchanged` response the
+        # client can still show it. Omitted when empty.
         extra = {"X-Geo-Hash": ghash}
-        if miss:
-            extra["X-Finish-Miss"] = json.dumps(miss)
         if review:
             extra["X-Aitna-Review"] = json.dumps(review)
         if body.get("geo_hash") == ghash:      # client already has these meshes
             return self._json(200, {"geo_hash": ghash, "unchanged": True,
-                                    "finish_miss": miss, "review": review}, extra=extra)
+                                    "review": review}, extra=extra)
         self._send(200, glb, ctype="model/gltf-binary",
                    extra={**extra, "X-Shape": shape,
                           "X-Cache": "hit" if cached else "build"})

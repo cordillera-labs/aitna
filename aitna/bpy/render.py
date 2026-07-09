@@ -1449,7 +1449,7 @@ def _part_lines(src):
     return out
 
 
-def geo_review(sd, src, objs, mode, anim_target=None):
+def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     """Build-time geometry review (B-* rules). Three tiers:
        off       — skip.
        standard  — DEFAULT, cheap quality checks: B-EMPTY (a part built nothing) +
@@ -1485,7 +1485,8 @@ def geo_review(sd, src, objs, mode, anim_target=None):
     keep(list(FINISH_MISS))                           # both tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # both tiers
-    keep(relation_advisories(sd, objs, intensive=(mode == "intensive")))  # B-FLOAT (+B-LOOSE)
+    keep(relation_advisories(sd, objs, intensive=(mode == "intensive"),  # B-FLOAT (+B-LOOSE)
+                             analysis=analysis))
     if mode == "intensive":
         keep(R.hidden_advisories(objs))
         n = R.overlap_metric(objs)
