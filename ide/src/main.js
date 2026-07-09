@@ -1825,6 +1825,44 @@ function applyFinishMiss(header) {
   el.title = miss.map((m) => `${m.code}: ${m.msg}`).join("\n\n");
 }
 
+// -------- contiguity review: piece-count stat + relation advisories ----------
+// Rides the GLB build as X-Aitna-Review ({parts, pieces, advisories}). `pieces` is
+// the number of geometrically contiguous chunks; the advisories are B-FLOAT (a part
+// floating free with no attach/joint) and, in intensive builds, B-LOOSE (touching but
+// unbound). The pieces pill goes warn-coloured when there are advisories to look at.
+function applyReview(src) {
+  let rev = null;
+  try { rev = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
+  catch { rev = null; }
+  const advs = (rev && rev.advisories) || [];
+
+  const pe = $("pill-pieces");
+  if (pe) {
+    const pcs = rev && rev.pieces != null ? rev.pieces : null;
+    if (pcs == null) { pe.hidden = true; }
+    else {
+      pe.hidden = false;
+      pe.textContent = `${pcs} piece${pcs === 1 ? "" : "s"}`;
+      pe.className = `pill ${advs.length ? "warn" : ""}`;
+      pe.title = rev.parts != null ? `${rev.parts} parts → ${pcs} contiguous pieces` : "";
+    }
+  }
+
+  const re = $("pill-relate");
+  if (re) {
+    if (!advs.length) { re.hidden = true; re.title = ""; }
+    else {
+      const floats = advs.filter((a) => a.code === "B-FLOAT").length;
+      const bits = [];
+      if (floats) bits.push(`${floats} floating`);
+      if (advs.length - floats) bits.push(`${advs.length - floats} loose`);
+      re.hidden = false;
+      re.textContent = `⚠ ${bits.join(", ")}`;
+      re.title = advs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
+    }
+  }
+}
+
 function refToRange(ref) {
   // 1-based line/col span → doc offsets, clamped to the current doc
   if (!ref?.line) return null;
@@ -2012,6 +2050,8 @@ async function rebuildMeshes(source, overlays) {
     if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     if ((r.headers.get("Content-Type") || "").includes("json")) {
       pill("pill-build", "up to date", "ok");     // unchanged short-circuit
+      applyFinishMiss(r.headers.get("X-Finish-Miss"));
+      applyReview(r.headers.get("X-Aitna-Review"));
       return;
     }
     const buf = await r.arrayBuffer();
@@ -2071,6 +2111,7 @@ async function rebuildMeshes(source, overlays) {
     pill("pill-build", `${r.headers.get("X-Cache")} ✓`, "ok");
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
     applyFinishMiss(r.headers.get("X-Finish-Miss"));
+    applyReview(r.headers.get("X-Aitna-Review"));
     if (!fitted) { fitCamera(); fitted = true; }
   } catch (e) {
     pill("pill-build", `${e.message}`.slice(0, 60), "err");

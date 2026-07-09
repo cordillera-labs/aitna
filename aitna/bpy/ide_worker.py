@@ -103,11 +103,18 @@ def run_job(job):
         obj["aitna_part_id"] = part_id
         obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
+    # Contiguity review: the piece-count stat + the standard-tier relation advisories
+    # (B-FLOAT — a part floating free of everything with no attach/joint). One contact
+    # pass feeds both. B-LOOSE stays intensive-only (too noisy for live editing).
+    an = RD._contact_analysis(objs)
+    advisories = RD.relation_advisories(sd, objs, intensive=False, analysis=an)
     # B-FINISH-EMPTY advisories from this build's apply_finishes — a finish (often a
     # freshly synthesized selector) that resolved to zero faces painted nothing. Surface
     # them so a dead selector isn't silent in the live editor. (ide_worker doesn't run the
     # full geo_review, so without this NO B-* reaches the IDE — see IDE_BACKLOG.)
     return {"ok": True, "shape": sd.name, "parts": len(objs),
+            "pieces": an["pieces"], "islands": an["islands"],
+            "advisories": advisories,
             "ms": int((time.time() - t0) * 1000),
             "finish_miss": list(RD.FINISH_MISS)}
 

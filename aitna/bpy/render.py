@@ -1266,17 +1266,19 @@ def _logical_relations(sd):
     return related, artic, {p: find(p) for p in parent}
 
 
-def relation_advisories(sd, objs, intensive=False):
+def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
       B-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
         disconnected geometry that likely wants an `attach`.
       B-LOOSE (intensive) — two parts touch but sit in different attach-components with
         no relation: the overlap counterpart to B-SEAM's gap ("attach, don't raw-move").
-    A lone single-part shape and articulated parts are exempt (rig owns the latter)."""
+    A lone single-part shape and articulated parts are exempt (rig owns the latter).
+    `analysis` — reuse a `_contact_analysis` result instead of recomputing (the caller
+    already ran it for the piece-count stat)."""
     if len(objs) < 2:
         return []
-    part_touch = _contact_analysis(objs)["part_touch"]
+    part_touch = (analysis or _contact_analysis(objs))["part_touch"]
     related, artic, comp = _logical_relations(sd)
     out = []
     for o in objs:

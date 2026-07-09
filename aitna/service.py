@@ -429,7 +429,8 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     key = (rel_path, shape_name)
     hit = GLB_CACHE.get(key)
     if hit and hit["hash"] == ghash:
-        return hit["glb"], ghash, shape_name, True, hit.get("miss") or []
+        return (hit["glb"], ghash, shape_name, True,
+                hit.get("miss") or [], hit.get("review") or {})
     # the worker reads a FILE so imports resolve against the real directory:
     # scratch file lives NEXT TO the original (same base_dir), explicit shape.
     # Per-job unique name — concurrent builds must not clobber each other's
@@ -461,8 +462,11 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     # B-FINISH-EMPTY advisories: a finish (e.g. a just-synthesized selector) that painted
     # nothing. Cache alongside the GLB so a cache-hit still reports it, not just a fresh build.
     miss = res.get("finish_miss") or []
-    GLB_CACHE[key] = {"hash": ghash, "glb": glb, "miss": miss}
-    return glb, ghash, shape_name, False, miss
+    # contiguity review (piece-count stat + B-FLOAT relation advisories) — cached too.
+    review = {"parts": res.get("parts"), "pieces": res.get("pieces"),
+              "islands": res.get("islands"), "advisories": res.get("advisories") or []}
+    GLB_CACHE[key] = {"hash": ghash, "glb": glb, "miss": miss, "review": review}
+    return glb, ghash, shape_name, False, miss, review
 
 
 # --------------------------------------------------------------------------- #
@@ -707,18 +711,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def _glb(self, body):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
-        glb, ghash, shape, cached, miss = build_glb(
+        glb, ghash, shape, cached, miss, review = build_glb(
             body["source"], rel, body.get("shape"), body.get("params"),
             overlays=_request_overlays(body))
-        # B-FINISH-EMPTY advisories ride a header (the body is the binary GLB) so a dead
-        # finish selector isn't silent — even on an `unchanged` response the client can
-        # still flag it. Omitted when empty.
+        # B-FINISH-EMPTY advisories + the contiguity review (piece count + B-FLOAT) ride
+        # headers (the body is the binary GLB) so they aren't silent — even on an
+        # `unchanged` response the client can still show them. Omitted when empty.
         extra = {"X-Geo-Hash": ghash}
         if miss:
             extra["X-Finish-Miss"] = json.dumps(miss)
+        if review:
+            extra["X-Aitna-Review"] = json.dumps(review)
         if body.get("geo_hash") == ghash:      # client already has these meshes
             return self._json(200, {"geo_hash": ghash, "unchanged": True,
-                                    "finish_miss": miss}, extra=extra)
+                                    "finish_miss": miss, "review": review}, extra=extra)
         self._send(200, glb, ctype="model/gltf-binary",
                    extra={**extra, "X-Shape": shape,
                           "X-Cache": "hit" if cached else "build"})
