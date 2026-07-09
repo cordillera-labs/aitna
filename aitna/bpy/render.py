@@ -1164,21 +1164,26 @@ def _mesh_islands(o):
     return out
 
 
-def connected_pieces(objs, cap=600):
-    """Count of geometrically contiguous PIECES across all realized parts: loose-part
-    islands merged when they touch or overlap within eps. Measured on the realized MESH
-    (not the IR), so `weld`/boolean/combinator effects are already baked in and counted
-    correctly by construction. 1 = one solid chunk; N = N separate chunks — a signal for
-    floating geometry that maybe wants an `attach`. Returns (pieces, islands); pieces is
-    None (unknown) above `cap` islands to bound the O(N^2) contact pass."""
-    islands = []
+def _contact_analysis(objs, cap=600):
+    """Islands across all realized parts + which PARTS touch. Measured on the realized
+    MESH (not the IR), so `weld`/boolean/combinator effects are already baked in and
+    counted correctly by construction. Returns a dict:
+      pieces     — count of geometrically contiguous chunks (islands merged by contact),
+                   or None (unknown) above `cap` islands (bounds the O(N^2) pass);
+      islands    — raw loose-part count;
+      part_touch — {part -> set of OTHER parts whose islands it touches}.
+    Contact is vertex-to-FACE nearest (a part resting on another's face interior) OR
+    triangle overlap, so a flush seat with no shared verts still registers."""
+    islands = []                       # (verts, tris, bmin, bmax, bvh, owner)
     for o in objs:
-        islands.extend(_mesh_islands(o))
+        for isl in _mesh_islands(o):
+            islands.append((*isl, o.name))
     N = len(islands)
+    part_touch = {}
     if N <= 1:
-        return N, N
+        return {"pieces": N, "islands": N, "part_touch": part_touch}
     if N > cap:
-        return None, N
+        return {"pieces": None, "islands": N, "part_touch": part_touch}
     allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
     allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
     eps = max(1e-4, 0.003 * (allmax - allmin).length)
@@ -1209,11 +1214,94 @@ def connected_pieces(objs, cap=600):
 
     for i in range(N):
         for j in range(i + 1, N):
-            if find(i) == find(j) or not aabb_touch(i, j):
+            if not aabb_touch(i, j) or not surfaces_touch(i, j):
                 continue
-            if surfaces_touch(i, j):
-                par[find(i)] = find(j)
-    return len({find(i) for i in range(N)}), N
+            par[find(i)] = find(j)
+            oi, oj = islands[i][5], islands[j][5]
+            if oi != oj:                             # cross-part contact → part graph edge
+                part_touch.setdefault(oi, set()).add(oj)
+                part_touch.setdefault(oj, set()).add(oi)
+    return {"pieces": len({find(i) for i in range(N)}), "islands": N, "part_touch": part_touch}
+
+
+def connected_pieces(objs, cap=600):
+    """(pieces, islands) — the contiguity stat for the render summary line. Thin wrapper
+    over `_contact_analysis`; see it for method."""
+    a = _contact_analysis(objs, cap)
+    return a["pieces"], a["islands"]
+
+
+def _logical_relations(sd):
+    """attach/joint relations among the shape's parts:
+      related  — parts that appear in ANY attach edge (host or child),
+      artic    — parts driven by a joint (rig-governed; B-CARRY/B-DETACH own them),
+      comp     — attach-connected component id per part (union-find over attach edges),
+                 so parts attached to a common host share a component."""
+    related, artic, parent = set(), set(), {}
+
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    try:
+        ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
+        for child, host in ap.items():
+            if host:
+                related.add(child)
+                related.add(host)
+                ra, rb = find(child), find(host)
+                if ra != rb:
+                    parent[ra] = rb
+    except Exception:
+        pass
+    try:
+        for j in E.eval_joints(sd, {}, PROGRAM, BASE_DIR):
+            if j.get("part"):
+                artic.add(j["part"])
+    except Exception:
+        pass
+    return related, artic, {p: find(p) for p in parent}
+
+
+def relation_advisories(sd, objs, intensive=False):
+    """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
+    touch) disagree — the "are your parts staffed sensibly?" signal.
+      B-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
+        disconnected geometry that likely wants an `attach`.
+      B-LOOSE (intensive) — two parts touch but sit in different attach-components with
+        no relation: the overlap counterpart to B-SEAM's gap ("attach, don't raw-move").
+    A lone single-part shape and articulated parts are exempt (rig owns the latter)."""
+    if len(objs) < 2:
+        return []
+    part_touch = _contact_analysis(objs)["part_touch"]
+    related, artic, comp = _logical_relations(sd)
+    out = []
+    for o in objs:
+        p = o.name
+        if p in artic or p in related or part_touch.get(p):
+            continue
+        out.append({"code": "B-FLOAT", "parts": [p], "msg":
+                    f"part '{p}' touches no other part and has no attach/joint — it "
+                    f"floats free; `attach` it to a host (or leave it if it is "
+                    f"deliberately a separate piece)"})
+    if intensive:
+        seen = set()
+        for p, others in part_touch.items():
+            for q in others:
+                key = frozenset((p, q))
+                if key in seen or p in artic or q in artic:
+                    continue
+                seen.add(key)
+                if comp.get(p) is not None and comp.get(p) == comp.get(q):
+                    continue                         # same attach-component → related
+                out.append({"code": "B-LOOSE", "parts": [p, q], "msg":
+                            f"'{p}' and '{q}' touch but share no attach/joint — they "
+                            f"read as one piece yet aren't bound; `attach` one to the "
+                            f"other if it should ride it"})
+    return out
 
 
 def main():
@@ -1395,6 +1483,7 @@ def geo_review(sd, src, objs, mode, anim_target=None):
     keep(list(FINISH_MISS))                           # both tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # both tiers
+    keep(relation_advisories(sd, objs, intensive=(mode == "intensive")))  # B-FLOAT (+B-LOOSE)
     if mode == "intensive":
         keep(R.hidden_advisories(objs))
         n = R.overlap_metric(objs)

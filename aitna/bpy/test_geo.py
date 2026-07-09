@@ -27,6 +27,7 @@ PASS, FAIL = [], []
 def codes_for(src, mode, anim_target=None):
     Rnd.clear_scene()
     nodes = parse(src)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."   # attach/joint graph needs these (main sets them)
     sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
     objs, _ = Rnd.build(nodes, {})
     advs = Rnd.geo_review(sd, src, objs, mode, anim_target=anim_target)
@@ -80,6 +81,7 @@ def check_lift(name, src, part, expect):
 def pieces_for(src):
     Rnd.clear_scene()
     nodes = parse(src)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
     objs, _ = Rnd.build(nodes, {})
     pieces, _isl = Rnd.connected_pieces(objs)
     return pieces
@@ -3472,6 +3474,16 @@ def main():
     check_pieces("pieces: a resting part merges into one", PIECE_TOUCH, 1)
     check_pieces("pieces: an attached part seated on a face interior merges", PIECE_SEATED, 1)
     check_pieces("pieces: one part with two disjoint islands splits", PIECE_MIRROR, 2)
+    check("float fires on a part touching nothing with no relation", PIECE_FLOAT,
+          "standard", present=["B-FLOAT"])
+    check("float silent on a resting (touching) part", PIECE_TOUCH,
+          "standard", absent=["B-FLOAT"])
+    check("float silent on an attached part", PIECE_SEATED, "standard", absent=["B-FLOAT"])
+    check("loose fires on a touching-but-unattached pair (intensive)", PIECE_TOUCH,
+          "intensive", present=["B-LOOSE"])
+    check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["B-LOOSE"])
+    check("loose silent on an attached pair (intensive)", PIECE_SEATED,
+          "intensive", absent=["B-LOOSE"])
     check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
           "standard", absent=["B-FINISH-AMBIGUOUS"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])
