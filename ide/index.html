@@ -11,9 +11,11 @@
     <span class="brand">AITNA</span>
     <select id="file-select"></select>
     <button id="save-btn" title="Ctrl+S">save</button>
+    <button id="code-toggle" class="on" title="hide / show the code panel">code</button>
     <span id="pill-check" class="pill">—</span>
     <span id="pill-build" class="pill">—</span>
     <span id="pill-mesh" class="pill">—</span>
+    <span id="pill-finish" class="pill warn" hidden>—</span>
     <span id="pill-source" class="pill">source: —</span>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
   </header>
@@ -28,15 +30,15 @@
         <button id="mode-tree" title="show structure tree">tree</button>
       </nav>
     </section>
+    <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">
       <canvas id="gl"></canvas>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>
+    <div class="lay-gutter" id="gutter-side" title="drag to resize"></div>
     <section id="side-pane">
-      <div id="side-rail">
-        <button id="side-rail-btn" title="open docs / chat">&laquo;</button>
-      </div>
+      <div id="side-rail"></div>
       <div id="side-body">
         <nav id="side-tabs">
           <button id="side-tab-cheatsheet" class="on" data-tab="cheatsheet">cheat sheet</button>

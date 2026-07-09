@@ -1362,7 +1362,10 @@ function applyGizmo() {
 }
 
 function setGizmoMode(mode) {
-  gizmoMode = ["select", "translate", "rotate", "scale"].includes(mode) ? mode : "select";
+  const next = ["select", "translate", "rotate", "scale", "paint"].includes(mode)
+    ? mode : "select";
+  if (gizmoMode === "paint" && next !== "paint") closePaintPanel();
+  gizmoMode = next;
   applyGizmo();
 }
 
@@ -1371,6 +1374,7 @@ const TOOLS = [
   ["translate", "\u2725", "move (W)"],
   ["rotate", "\u27f2", "rotate (E)"],
   ["scale", "\u2922", "scale (R)"],
+  ["paint", "\u25a8", "paint face \u2014 pick a face, author a finish (P)"],
 ];
 const toolBtns = new Map();
 let handlesBtn = null;
@@ -1412,6 +1416,350 @@ function setHandlesVisible(v) {
   anchorRoot.visible = handlesVisible;
   mountRoot.visible = handlesVisible;
   updateToolbar();
+}
+
+// ============================================================ face paint ====
+// The visual counterpart to typing `finish (<selector>) with:<mat>`: pick a
+// face → /api/synthesize returns ranked, MEANING-BASED selectors (each with the
+// exact world-space face set it would paint) → choose one + a material →
+// /api/edit authors the finish (checker-gated) → the compile loop repaints.
+// Selectors are by-meaning (never by index), so what's authored survives a
+// param change / rebuild — that's the whole point of synthesizing rather than
+// baking a face index.
+const paintRoot = new THREE.Group();
+scene.add(paintRoot);
+let paint = null;         // active pick: {part, shape, point, normal, candidates, sel}
+let paintPulse = 0;       // drives the highlight's smooth opacity pulse
+let paintPanel = null;    // lazily-built DOM
+let paintEls = {};
+
+function clearPaintHighlight() {
+  for (const o of paintRoot.children) {
+    o.geometry?.dispose?.();
+    o.material?.dispose?.();
+  }
+  paintRoot.clear();
+}
+
+// Build the flashing overlay from a candidate's world-space (dof-0) triangles.
+// No face-index mapping: the tris are in the same baked space as the GLB
+// geometry, so the overlay lands exactly on the picked faces. It tracks the
+// part's pose matrix per-frame in tick().
+function showPaintHighlight(cand, partName) {
+  clearPaintHighlight();
+  const tris = cand && cand.tris;
+  if (!tris || tris.length < 9) return;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x27c7ff, transparent: true, opacity: 0.5,
+    depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 999;
+  mesh.matrixAutoUpdate = false;
+  mesh.userData.partName = partName;
+  paintRoot.add(mesh);
+}
+
+// Material names the `with:` clause will accept — a bound `let` of Material /
+// Texture sort (the clause takes a NAME, never an inline constructor). Scanned
+// from source so the palette reflects the live buffer; free-text still works
+// (the checker gate is the real validator).
+function materialNames(src) {
+  const out = [];
+  const seen = new Set();
+  const push = (n) => { if (n && !seen.has(n)) { seen.add(n); out.push(n); } };
+  const reAnn = /\blet\s+([A-Za-z_]\w*)\s*:\s*(?:Material|Texture)\b/g;
+  const reCtor = /\blet\s+([A-Za-z_]\w*)\s*=\s*(?:material|texture|matte|glossy|metal|glass|emissive|plastic|rubber|ceramic|chrome)\b/g;
+  let m;
+  while ((m = reAnn.exec(src))) push(m[1]);
+  while ((m = reCtor.exec(src))) push(m[1]);
+  return out;
+}
+
+const CAND_LABEL = {
+  planar: () => "this flat face",
+  cylindrical: () => "the cylindrical wall",
+  conical: () => "the conical wall",
+  spherical: () => "the spherical wall",
+  side: (c) => (c.text || "").endsWith(".back") ? "the back face" : "the front face",
+  isolable: () => "isolate this piece — name it, then paint it",
+};
+function candLabel(c) {
+  if (c.kind === "provenance") return c.family ? "all faces of this piece" : "this face of this piece";
+  if (c.kind === "faces") return "all faces pointing this way";
+  return (CAND_LABEL[c.kind] || (() => c.kind))(c);
+}
+
+function ensurePaintPanel() {
+  if (paintPanel) return;
+  const p = document.createElement("aside");
+  p.id = "paint-panel";
+  p.hidden = true;
+  p.innerHTML = `
+    <div class="pp-head"><span>PAINT FACE</span><button class="pp-x" title="close (Esc)">✕</button></div>
+    <div class="pp-part">—</div>
+    <div class="pp-cands"></div>
+    <div class="pp-mat-row">
+      <label>material</label>
+      <input class="pp-mat" list="pp-mat-list" placeholder="material name" spellcheck="false" />
+      <datalist id="pp-mat-list"></datalist>
+    </div>
+    <div class="pp-actions"><button class="pp-apply">apply</button></div>
+    <div class="pp-note"></div>`;
+  $("view-pane").appendChild(p);
+  paintPanel = p;
+  paintEls = {
+    part: p.querySelector(".pp-part"),
+    cands: p.querySelector(".pp-cands"),
+    mat: p.querySelector(".pp-mat"),
+    matList: p.querySelector("#pp-mat-list"),
+    apply: p.querySelector(".pp-apply"),
+    note: p.querySelector(".pp-note"),
+  };
+  p.querySelector(".pp-x").onclick = closePaintPanel;
+  paintEls.apply.onclick = applyPaint;
+}
+
+function paintNote(msg, cls = "") {
+  if (!paintEls.note) return;
+  paintEls.note.textContent = msg || "";
+  paintEls.note.className = "pp-note" + (cls ? " " + cls : "");
+}
+
+function closePaintPanel() {
+  paint = null;
+  clearPaintHighlight();
+  closeNameModal();
+  if (paintPanel) paintPanel.hidden = true;
+}
+
+function renderCandidates() {
+  const el = paintEls.cands;
+  el.innerHTML = "";
+  if (!paint || !paint.candidates.length) {
+    el.innerHTML = `<div class="pp-empty">no selector found for this face</div>`;
+    return;
+  }
+  paint.candidates.forEach((c, i) => {
+    const row = document.createElement("div");
+    row.className = "pp-cand" + (i === paint.sel ? " sel" : "");
+    const badge = c.kind === "isolable" ? "name"
+      : c.family ? "family" : "single";
+    row.innerHTML =
+      `<div class="pp-cand-main"><span class="pp-cand-label">${candLabel(c)}</span>` +
+      `<span class="pp-cand-badge ${badge}">${badge}</span></div>` +
+      `<div class="pp-cand-sub"><code>${c.text || "name → faces from …"}</code>` +
+      `<span class="pp-cand-n">${c.faces}f</span></div>`;
+    row.onclick = () => selectCandidate(i);
+    row.onmouseenter = () => showPaintHighlight(c, paint.part);
+    row.onmouseleave = () => {
+      const cur = paint && paint.candidates[paint.sel];
+      if (cur) showPaintHighlight(cur, paint.part);
+    };
+    el.appendChild(row);
+  });
+}
+
+function selectCandidate(i) {
+  if (!paint) return;
+  paint.sel = i;
+  renderCandidates();
+  showPaintHighlight(paint.candidates[i], paint.part);
+  paintNote("");
+}
+
+// Raycast the picked face, express the hit in the part's dof-0 space (undo any
+// pose so it matches how the synthesizer realizes the part), and synthesize.
+async function paintPick(clientX, clientY) {
+  if (!asset) return;
+  ensurePaintPanel();
+  const rect = canvas.getBoundingClientRect();
+  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObjects(modelRoot.children, false)[0];
+  if (!hit) { closePaintPanel(); return; }
+  const partName = hit.object.userData.partName;
+  if (!partName || !hit.face) {
+    ensurePaintPanel(); paintPanel.hidden = false;
+    paintEls.part.textContent = "unnamed mesh";
+    paint = null; paintEls.cands.innerHTML = "";
+    paintNote("this mesh has no addressable part", "err");
+    return;
+  }
+  // geometry is dof-0 world-baked; a posed part carries a pose matrix — undo it
+  // so point/normal are in the same space the synthesizer realizes (identity).
+  hit.object.updateMatrixWorld();
+  const inv = new THREE.Matrix4().copy(hit.object.matrixWorld).invert();
+  const pLocal = hit.point.clone().applyMatrix4(inv);
+  const nLocal = hit.face.normal.clone().normalize();   // already geometry-space
+  paintPanel.hidden = false;
+  paintEls.part.textContent = partName;
+  paintNote("synthesizing…");
+  try {
+    const cands = await synthAt(partName, [pLocal.x, pLocal.y, pLocal.z],
+                               [nLocal.x, nLocal.y, nLocal.z]);
+    paint = { part: partName, shape: cands.shape, point: [pLocal.x, pLocal.y, pLocal.z],
+              normal: [nLocal.x, nLocal.y, nLocal.z], candidates: cands.list, sel: 0 };
+    // fill the material palette from the live buffer; default to the first
+    const mats = materialNames(getSourceForPath(scenePath || curPath));
+    paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+    if (!paintEls.mat.value && mats.length) paintEls.mat.value = mats[0];
+    renderCandidates();
+    if (paint.candidates.length) {
+      showPaintHighlight(paint.candidates[0], partName);
+      paintNote("");
+    } else {
+      paintNote("no meaning-based selector isolates this face", "warn");
+    }
+  } catch (e) {
+    paint = null;
+    paintNote(`synthesize: ${e.message}`.slice(0, 80), "err");
+  }
+}
+
+async function synthAt(part, point, normal) {
+  const scenePathEff = scenePath || curPath;
+  const r = await api("synthesize", {
+    path: scenePathEff,
+    source: getSourceForPath(scenePathEff),
+    overlays: getOverlays(),
+    part, point, normal,
+  });
+  return { list: r.candidates || [], shape: r.shape };
+}
+
+async function applyPaint() {
+  if (!paint) return;
+  const cand = paint.candidates[paint.sel];
+  const mat = paintEls.mat.value.trim();
+  if (!cand) { paintNote("pick a selector", "err"); return; }
+  if (!mat) { paintNote("choose a material", "err"); paintEls.mat.focus(); return; }
+  if (cand.kind === "isolable") { openNameModal(cand, mat); return; }
+  await commitFinish(cand.text, mat);
+}
+
+// Author `finish (<selector>) with:<mat>` on the part's shape. A refusal (the
+// checker gate rejecting the edit) surfaces as a message — the buffer is never
+// corrupted (the backend returns 400 without writing).
+async function commitFinish(selector, mat) {
+  const scenePathEff = scenePath || curPath;
+  paintNote("authoring…");
+  try {
+    const r = await api("edit", {
+      op: "add_finish",
+      path: scenePathEff,
+      source: getSourceForPath(scenePathEff),
+      overlays: getOverlays(),
+      selector, material: mat, shape: paint && paint.shape,
+    });
+    closePaintPanel();
+    await applyRewriteResponse(r);
+  } catch (e) {
+    paintNote(`refused: ${e.message}`.slice(0, 90), "err");
+  }
+}
+
+// -------- naming modal (piece 4): human-facing, no source syntax -----------
+let nameModal = null;
+let nameEls = {};
+function ensureNameModal() {
+  if (nameModal) return;
+  const bg = document.createElement("div");
+  bg.id = "pp-modal-bg";
+  bg.hidden = true;
+  bg.innerHTML = `
+    <div class="pp-modal">
+      <div class="pp-modal-title">Name this piece</div>
+      <div class="pp-modal-sub">Give this piece a name so you can paint it on its own.</div>
+      <input class="pp-modal-input" spellcheck="false" />
+      <div class="pp-modal-actions">
+        <button class="pp-modal-cancel">cancel</button>
+        <button class="pp-modal-ok">name it</button>
+      </div>
+    </div>`;
+  document.body.appendChild(bg);
+  nameModal = bg;
+  nameEls = {
+    input: bg.querySelector(".pp-modal-input"),
+    ok: bg.querySelector(".pp-modal-ok"),
+    cancel: bg.querySelector(".pp-modal-cancel"),
+  };
+  bg.onclick = (e) => { if (e.target === bg) closeNameModal(); };
+  nameEls.cancel.onclick = closeNameModal;
+  nameEls.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); nameEls.ok.click(); }
+    else if (e.key === "Escape") { e.preventDefault(); closeNameModal(); }
+  });
+}
+function closeNameModal() {
+  if (nameModal) nameModal.hidden = true;
+}
+
+// Name the isolable operand, then re-synthesize on the now-named piece and
+// author `faces from <name>` — one gesture, click-to-paint.
+function openNameModal(cand, mat) {
+  ensureNameModal();
+  const suggest = (cand.suggest || "piece").replace(/[^A-Za-z0-9_]/g, "") || "piece";
+  nameEls.input.value = suggest;
+  nameModal.hidden = false;
+  nameEls.input.focus();
+  nameEls.input.select();
+  nameEls.ok.onclick = async () => {
+    const name = nameEls.input.value.trim();
+    if (!/^[A-Za-z_]\w*$/.test(name)) { nameEls.input.focus(); return; }
+    closeNameModal();
+    const scenePathEff = scenePath || curPath;
+    paintNote(`naming “${name}”…`);
+    let r;
+    try {
+      r = await api("edit", {
+        op: "name_operand",
+        path: scenePathEff,
+        source: getSourceForPath(scenePathEff),
+        overlays: getOverlays(),
+        span: cand.span, name, shape: paint && paint.shape,
+      });
+    } catch (e) {
+      paintNote(`refused: ${e.message}`.slice(0, 90), "err");
+      return;
+    }
+    await applyRewriteResponse(r);
+    // re-synthesize on the SAME face (naming didn't move geometry) — the
+    // provenance tier now offers `faces from <name>`
+    try {
+      const cands = await synthAt(paint.part, paint.point, paint.normal);
+      const prov = cands.list.find((c) => c.text && c.text.includes(`faces from ${name} `) && !c.family)
+        || cands.list.find((c) => c.text && c.text.includes(`faces from ${name}`));
+      if (prov) { await commitFinish(prov.text, mat); return; }
+      // fall back to letting the user pick from the refreshed candidates
+      paint.candidates = cands.list; paint.sel = 0; paint.shape = cands.shape;
+      renderCandidates();
+      if (paint.candidates[0]) showPaintHighlight(paint.candidates[0], paint.part);
+      paintNote(`named “${name}” — pick a selector to paint`, "warn");
+    } catch (e) {
+      paintNote(`named, but re-synthesize failed: ${e.message}`.slice(0, 90), "err");
+    }
+  };
+}
+
+// -------- piece 5: surface X-Finish-Miss ------------------------------------
+// A finish that resolves to zero faces (B-FINISH-EMPTY) or a `planar` matching
+// a whole family (B-FINISH-AMBIGUOUS) rides back on the GLB build as a header.
+// Show it — a dead synthesized selector must NOT be silent.
+function applyFinishMiss(header) {
+  const el = $("pill-finish");
+  if (!el) return;
+  let miss = [];
+  try { miss = header ? JSON.parse(header) : []; } catch { miss = []; }
+  if (!miss.length) { el.hidden = true; el.title = ""; return; }
+  const n = miss.length;
+  el.hidden = false;
+  el.textContent = `⚠ ${n} finish miss${n > 1 ? "es" : ""}`;
+  el.title = miss.map((m) => `${m.code}: ${m.msg}`).join("\n\n");
 }
 
 function refToRange(ref) {
@@ -1659,6 +2007,7 @@ async function rebuildMeshes(source, overlays) {
     scene.add(modelRoot);
     pill("pill-build", `${r.headers.get("X-Cache")} ✓`, "ok");
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
+    applyFinishMiss(r.headers.get("X-Finish-Miss"));
     if (!fitted) { fitCamera(); fitted = true; }
   } catch (e) {
     pill("pill-build", `${e.message}`.slice(0, 60), "err");
@@ -2134,6 +2483,18 @@ function tick(now) {
         else mesh.matrix.identity();
       }
     }
+    // face-paint highlight: track the part's pose + a smooth opacity pulse
+    // (anti-flicker: a slow sine, never a sub-pixel strobe)
+    if (paintRoot.children.length) {
+      paintPulse = (paintPulse + dt * 1.6) % 1;
+      const op = 0.28 + 0.28 * (0.5 + 0.5 * Math.sin(paintPulse * Math.PI * 2));
+      for (const mesh of paintRoot.children) {
+        const m = pw.get(mesh.userData.partName);
+        if (m) mesh.matrix.set(...m); else mesh.matrix.identity();
+        mesh.matrixWorldNeedsUpdate = true;
+        mesh.material.opacity = op;
+      }
+    }
     // selection outline: bbox of the selected part's posed meshes (amber,
     // drawn on top); anchors/mounts already recolour their handles
     if (selectedTarget?.kind === "part") {
@@ -2163,6 +2524,12 @@ function tick(now) {
 // into later). Open/active-tab persists in localStorage.
 const SIDE_TABS = ["cheatsheet", "docs", "chat"];
 const SIDE_DOC_NAME = { cheatsheet: "cheatsheet", docs: "opsem" };
+const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const SIDE_TAB_META = {
+  cheatsheet: { label: "Cheat sheet", icon: SVG('<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>') },
+  docs:       { label: "Docs",        icon: SVG('<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>') },
+  chat:       { label: "Chat",        icon: SVG('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>') },
+};
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
@@ -2192,11 +2559,32 @@ function loadDoc(name, el) {
   });
 }
 
+// Build the always-on icon rail (activity bar): one click jumps to any tab.
+function buildSideRail() {
+  const rail = $("side-rail");
+  rail.innerHTML = "";
+  for (const t of SIDE_TABS) {
+    const b = document.createElement("button");
+    b.className = "side-rail-ico";
+    b.dataset.tab = t;
+    b.dataset.tip = SIDE_TAB_META[t].label;
+    b.innerHTML = SIDE_TAB_META[t].icon;
+    b.onclick = () => {
+      if (sideState.open && sideState.tab === t) { setSideOpen(false); return; }
+      setSideTab(t);
+      setSideOpen(true);
+    };
+    rail.appendChild(b);
+  }
+}
+
 function applySideDom() {
   $("layout").classList.toggle("side-open", sideState.open);
   for (const t of SIDE_TABS) {
     $(`side-tab-${t}`).classList.toggle("on", t === sideState.tab);
     $(`side-${t}`).hidden = t !== sideState.tab;
+    const ico = document.querySelector(`#side-rail [data-tab="${t}"]`);
+    if (ico) ico.classList.toggle("on", sideState.open && t === sideState.tab);
   }
   const docName = SIDE_DOC_NAME[sideState.tab];
   if (docName) loadDoc(docName, $(`side-${sideState.tab}`));
@@ -2215,10 +2603,72 @@ function setSideTab(tab) {
 }
 
 $("docs-toggle").onclick = () => setSideOpen(!sideState.open);
-$("side-rail-btn").onclick = () => setSideOpen(true);
 $("side-collapse-btn").onclick = () => setSideOpen(false);
 for (const t of SIDE_TABS) $(`side-tab-${t}`).onclick = () => setSideTab(t);
+buildSideRail();
 applySideDom();
+
+// ---- resizable / hideable panes -------------------------------------------
+const LAYOUT_KEY = "aitna-ide-layout";
+const layout = { editorW: 480, sideW: 340, editorHidden: false };
+try {
+  const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
+  if (s && typeof s === "object") {
+    if (s.editorW > 0) layout.editorW = s.editorW;
+    if (s.sideW > 0) layout.sideW = s.sideW;
+    layout.editorHidden = !!s.editorHidden;
+  }
+} catch { /* ignore malformed layout */ }
+
+function persistLayout() { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); }
+function applyLayout() {
+  const L = $("layout");
+  L.style.setProperty("--col-editor", (layout.editorHidden ? 0 : layout.editorW) + "px");
+  L.style.setProperty("--col-side-open", layout.sideW + "px");
+  L.classList.toggle("editor-hidden", layout.editorHidden);
+  $("code-toggle").classList.toggle("on", !layout.editorHidden);
+}
+
+function initGutterDrag(el, onMove) {
+  if (!el) return;
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    document.body.classList.add("resizing");
+    const move = (ev) => onMove(ev);
+    const up = () => {
+      el.releasePointerCapture(e.pointerId);
+      document.body.classList.remove("resizing");
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      persistLayout();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  });
+}
+
+initGutterDrag($("gutter-editor"), (ev) => {
+  const r = $("layout").getBoundingClientRect();
+  let w = ev.clientX - r.left - 3;
+  if (w < 140) { layout.editorHidden = true; }          // snap-collapse
+  else { layout.editorHidden = false; layout.editorW = Math.min(w, r.width - 440); }
+  applyLayout();
+});
+initGutterDrag($("gutter-side"), (ev) => {
+  const r = $("layout").getBoundingClientRect();
+  let w = r.right - ev.clientX - 32 /* rail */ - 3;
+  layout.sideW = Math.max(220, Math.min(w, r.width - 500));
+  applyLayout();
+});
+// double-click the editor gutter to toggle the code panel entirely
+$("gutter-editor")?.addEventListener("dblclick", () => {
+  layout.editorHidden = !layout.editorHidden; applyLayout(); persistLayout();
+});
+$("code-toggle").onclick = () => {
+  layout.editorHidden = !layout.editorHidden; applyLayout(); persistLayout();
+};
+applyLayout();
 
 function appendChatMsg(who, text) {
   const row = document.createElement("div");
@@ -2713,8 +3163,9 @@ window.addEventListener("keydown", (e) => {
   else if (k === "w") setGizmoMode("translate");
   else if (k === "e") setGizmoMode("rotate");
   else if (k === "r") setGizmoMode("scale");
+  else if (k === "p") setGizmoMode("paint");
   else if (k === "h") setHandlesVisible(!handlesVisible);
-  else if (k === "escape") setEditorSourceRef(null);
+  else if (k === "escape") { if (paint) closePaintPanel(); else setEditorSourceRef(null); }
   else return;
   e.preventDefault();
 });
@@ -2845,6 +3296,7 @@ canvas.addEventListener("pointerup", (e) => {
   const dy = e.clientY - clickStart.y;
   clickStart = null;
   if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick
   if (transform.dragging || (transform.enabled && transform.axis)) return;
   const target = pickTarget(e.clientX, e.clientY);
