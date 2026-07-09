@@ -1,0 +1,36 @@
+capstan_bollard = shape {
+  param drum_radius:      distance in 0.4..0.9  = 0.6
+  param drum_height:      distance in 0.28..0.55 = 0.4
+  param post_radius:      distance in 0.12..0.22 = 0.16
+  param post_height:      distance in 0.22..0.42 = 0.3
+  param collar_radius:    distance in 0.2..0.34  = 0.26
+  param collar_thickness: distance in 0.03..0.08 = 0.05
+
+  where post_radius < drum_radius
+  where collar_radius > post_radius
+
+  let dark_paint:    Material = material base_color:(0.14,0.15,0.17) metallic:0.2  roughness:0.75
+  let brushed_metal: Material = material base_color:(0.72,0.73,0.75) metallic:0.9  roughness:0.32
+  let post_metal:    Material = material base_color:(0.5,0.51,0.53)  metallic:0.85 roughness:0.4
+
+  -- squat, heavy drum: base rests on the ground (z=0), flat top face at z=drum_height
+  part drum = cyl radius:drum_radius height:drum_height
+              |> move (0,0, drum_height/2)
+              |> round 0.02
+
+  -- narrower post: its own base flush on the drum's top (not sunk, not floating),
+  -- centered on the drum's axis since only the Z offset moves it
+  part post = cyl radius:post_radius height:post_height
+              |> move (0,0, drum_height + post_height/2)
+              |> round 0.008
+
+  -- wider disc collar: flush on the post's own top
+  part collar = cyl radius:collar_radius height:collar_thickness
+              |> move (0,0, drum_height + post_height + collar_thickness/2)
+              |> round 0.006
+
+  finish drum with:dark_paint
+  finish (planar on drum normal:(0,0,1)) with:brushed_metal
+  finish post   with:post_metal
+  finish collar with:post_metal
+}

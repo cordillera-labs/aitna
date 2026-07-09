@@ -73,7 +73,9 @@ Argument order is fixed and positional (`cyl radius height`, `cone r_base height
 `box min max`). **`cube s` / `cube (w,d,h)` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
-mount, model it with `box (…,0)(…,t)` so its back sits at the origin instead.
+mount, model it with `box (…,0)(…,t)` so its back sits at the origin instead. The round
+analogue of a centred `cyl` is `disc r |> extrude h` — a cylinder grown up from a base at
+the origin (see the flush-seat note under Seating for using it as a mount host).
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
 `+Z`; to lay one along `+X` use `|> roty (pi/2)` (NOT `rotz`, which spins it about
 its own axis and leaves it vertical), along `+Y` use `|> rotx (pi/2)`. (A joint
@@ -387,6 +389,14 @@ SQUARE: with `roll:0`, `at:(u,v)` aligns B's +X/+Y to the face's OWN in-plane ax
 N=+Z → +X/+Y; +X side → +Y/+Z) — no hidden yaw, so a rectangular B keeps its orientation
 relative to A. Prefer this to hand-computed `box`/`move` coordinates whenever B sits ON a
 face: the seat then tracks A's size and pose (resize or `|> rotx` A and B rides along).
+
+**Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
+LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
+centroid) rests on its base only when its base is at the origin. Build that base-at-origin
+form: `disc r |> extrude h` grows a cylinder up from `z=0` — the round analogue of
+`box (…,0)(…,t)` for a cube — then `attach (disc r |> extrude h) to:(cap @ center)` rests
+its BASE flush and centred on the named cap, and it rides the host. This keeps the
+named-surface mount-host binding that a hand-computed `move (0,0, base_z + h/2)` gives up.
 
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any

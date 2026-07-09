@@ -669,7 +669,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             hint = ""
             if selkind in ("normal", "planarplane"):
                 hint = (" — a normal that matches no face is usually OFF-AXIS "
-                        "(e.g. (1,1,0) on a box); use a real face's outward normal")
+                        "(e.g. (1,1,0) on a box); use a real face's outward normal. "
+                        "If the part is `attach`ed, a face-region is resolved in its "
+                        "PRE-attach frame and misses — finish it by whole-part name "
+                        "(`finish <part> with:…`), or finish the host's named surface")
             elif selkind == "provenance":
                 hint = (" — the operand contributes no face here (it may be fully "
                         "carved away, or isn't part of this solid)")
