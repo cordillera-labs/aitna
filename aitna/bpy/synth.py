@@ -88,6 +88,28 @@ def _resolve_hit(obj, point):
     return face_i, tuple(p.center), tuple(p.normal.normalized())
 
 
+def _poly_tris(obj, idxs):
+    """Flat list of world-space triangle vertex coords for polygons `idxs` on `obj`
+    (fan-triangulated, 9 floats per tri). `obj` is realized identity-transform so mesh
+    coords ARE world coords — the SAME dof-0 space the IDE bakes into its GLB geometry,
+    so the client can build an overlay from these directly, with NO face-index mapping
+    across the export/triangulation the GLB applies. Rounded to keep the payload small."""
+    verts = obj.data.vertices
+    out = []
+    for i in idxs:
+        try:
+            loop = obj.data.polygons[i].vertices
+        except (IndexError, ReferenceError):
+            continue
+        if len(loop) < 3:
+            continue
+        v0 = verts[loop[0]].co
+        for k in range(1, len(loop) - 1):
+            for co in (v0, verts[loop[k]].co, verts[loop[k + 1]].co):
+                out.extend((round(co.x, 5), round(co.y, 5), round(co.z, 5)))
+    return out
+
+
 def _named_operands(sd, env):
     """{name: geo} for every top-level `let` in the shape whose value evaluates to a
     solid-ish geo — the candidate provenance operands `faces from <name>` can read.
@@ -189,9 +211,9 @@ def _hit_prov(obj, poly_i, geo, sd):
         return None
     kind = next((getattr(n, "kind", None) for n in G.walk(geo)
                  if getattr(n, "_prov", None) == span and type(n).__name__ == "Prim"), None)
-    faces = sum(1 for p in obj.data.polygons if a.data[p.index].value == pid)
+    idxs = [p.index for p in obj.data.polygons if a.data[p.index].value == pid]
     return {"pid": pid, "span": span, "name": _named_owner(sd, span),
-            "suggest": kind or "piece", "faces": faces}
+            "suggest": kind or "piece", "faces": len(idxs), "idxs": idxs}
 
 
 def _part_geo(parts, part_name):
@@ -264,17 +286,23 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
                     RD._face_components(obj, idxs) != 1 or not _facets_flat(obj, idxs)):
                 return
             cands.append({"text": text, "kind": kind,
-                          "faces": len(idxs), "family": family})
+                          "faces": len(idxs), "family": family,
+                          "tris": _poly_tris(obj, idxs)})
 
         # 0) REVERSE PROVENANCE-ID — read the hit face's stamped source directly. The
         #    exact operand, in O(1), including unnamed/nested ones the named-operand loop
         #    below can't see. A NAMED operand routes into the provenance tier; an UNNAMED
         #    inline operand becomes an ISOLABLE-IF-NAMED candidate carrying its source
         #    span, so the UI can `name_operand(span, …)` then re-synthesize `faces from …`.
+        #    EXCEPTION — an operand that stamps EVERY face of the part is the part's own
+        #    body (`part headlight = cube … |> move …`): the part name already addresses it
+        #    (`finish headlight with:…`), so hoisting it to a `let` is a pointless no-op.
+        #    Offer isolable only for a PROPER sub-operand (a genuine unnamed inline cutter).
         hp = _hit_prov(obj, poly_i, geo, sd)
-        if hp is not None and hp["name"] is None:
+        if hp is not None and hp["name"] is None and hp["faces"] < len(obj.data.polygons):
             cands.append({"text": None, "kind": "isolable", "faces": hp["faces"],
-                          "family": False, "span": hp["span"], "suggest": hp["suggest"]})
+                          "family": False, "span": hp["span"], "suggest": hp["suggest"],
+                          "tris": _poly_tris(obj, hp["idxs"])})
 
         # 1) PROVENANCE — the face came from a named operand. Offer the narrowed INSTANCE
         #    (one face) and the un-narrowed FAMILY (all faces that operand contributes).

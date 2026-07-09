@@ -1550,6 +1550,59 @@ def test_selector_synth():
                     "and reparameterization-stable (same text paints across a param change)")
 
 
+def test_synth_tris():
+    # The face-paint FRONTEND highlight (Phase 2) needs the face SET geometry, not just a
+    # count: each candidate carries `tris` = world-space (dof-0) triangle verts of the faces
+    # it would paint. The realized part is identity-transform, so these are in the same baked
+    # space the IDE's GLB geometry uses — the overlay lands on the picked faces with NO
+    # face-index mapping across the export's triangulation. Assert every candidate's tris are
+    # well-formed (multiple of 9 floats, non-empty) and consistent with its `faces` count.
+    import aitna.bpy.synth as SY
+    from aitna.parser import parse as _parse
+
+    SRC = """synthbox = shape {
+      param h: distance in 1.0..1.8 = 1.4
+      let peg: Solid = cyl 0.18 h
+      part body = (cube 1) ∪ peg
+    }"""
+    HIT = (0.18, 0.0, 0.62)   # the protruding peg wall (a provenance face)
+
+    fails = []
+    try:
+        sd = next(n for n in _parse(SRC) if n.__class__.__name__ == "ShapeDef")
+        cands = SY.synthesize(sd, {}, "body", HIT, program=_parse(SRC))
+        if not cands:
+            fails.append("no candidates synthesized")
+        for c in cands:
+            tris = c.get("tris")
+            if not isinstance(tris, list) or not tris:
+                fails.append(f"{c['kind']} candidate carries no tris")
+                continue
+            if len(tris) % 9 != 0:
+                fails.append(f"{c['kind']} tris len {len(tris)} not a multiple of 9 (xyz*3)")
+            ntri = len(tris) // 9
+            # a fan-triangulated face set of F faces yields >= F triangles; and the
+            # advertised `faces` count must be > 0 wherever tris exist
+            if c["faces"] <= 0:
+                fails.append(f"{c['kind']} has tris but faces={c['faces']}")
+            if ntri < c["faces"]:
+                fails.append(f"{c['kind']} {ntri} tris < {c['faces']} faces (under-triangulated)")
+        # the isolable/unnamed peg case must also carry tris (built from _hit_prov idxs)
+        iso = [c for c in cands if c["kind"] == "isolable"]
+        for c in iso:
+            if not c.get("tris"):
+                fails.append("isolable candidate carries no tris")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("synth tris: " + "; ".join(fails))
+    else:
+        PASS.append("synth tris: every candidate carries well-formed world-space face "
+                    "geometry (multiple-of-9, ≥ faces triangles) for the highlight overlay")
+
+
 def test_selector_synth_tiers():
     # The synthesizer's candidate TIERS + the cardinality rule: a curved wall gets the
     # native `cylindrical`/`conical`/`spherical` selector (never `planar`, which names a
@@ -3302,6 +3355,7 @@ def main():
     test_surface_offset()
     test_precise_face_finish()
     test_selector_synth()
+    test_synth_tris()
     test_selector_synth_tiers()
     test_naming_path()
     test_provenance_substrate()
