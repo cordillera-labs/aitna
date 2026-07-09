@@ -778,8 +778,25 @@ const SEV = { error: "error", lint: "warning", warn: "warning",
 // applied together — a silently-dropped part is now VISIBLE in the gutter.
 let checkDiags = [];
 let dropDiags = [];
+let buildDiags = [];      // contiguity advisories (B-FLOAT) from the last GLB build
 function applyDiags() {
-  editor.dispatch(setDiagnostics(editor.state, [...checkDiags, ...dropDiags]));
+  editor.dispatch(setDiagnostics(editor.state,
+    [...checkDiags, ...dropDiags, ...buildDiags]));
+}
+// a contiguity advisory {code, msg, parts:[name]} → a warning marker on the part's
+// declaration line (its source_ref), so a floating part is underlined where it's
+// authored — not just counted in the header pill. null if the part has no ref in the
+// current file (the pill still carries it).
+function advisoryToCM(adv) {
+  const name = adv.parts && adv.parts[0];
+  const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
+  const ref = part?.source_ref;
+  if (!ref || ref.path !== curPath) return null;
+  const r = refToRange(ref);
+  if (!r) return null;
+  const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
+  return { from: line.from, to: line.to, severity: "warning",
+           message: `${adv.code}: ${adv.msg}` };
 }
 // an IR drop {line, part, message} → a CodeMirror error marker
 function dropToCM(d) {
@@ -1861,6 +1878,10 @@ function applyReview(src) {
       re.title = advs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
     }
   }
+
+  // inline editor markers on each flagged part's declaration line
+  buildDiags = advs.map(advisoryToCM).filter(Boolean);
+  applyDiags();
 }
 
 function refToRange(ref) {
