@@ -77,6 +77,26 @@ def check_lift(name, src, part, expect):
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
 
 
+def pieces_for(src):
+    Rnd.clear_scene()
+    nodes = parse(src)
+    objs, _ = Rnd.build(nodes, {})
+    pieces, _isl = Rnd.connected_pieces(objs)
+    return pieces
+
+
+def check_pieces(name, src, expected):
+    try:
+        got = pieces_for(src)
+    except Exception as exc:
+        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
+        return
+    if got != expected:
+        FAIL.append(f"{name}: expected {expected} pieces, got {got}")
+    else:
+        PASS.append(name)
+
+
 def check(name, src, mode, present=(), absent=(), anim_target=None):
     try:
         codes = codes_for(src, mode, anim_target)
@@ -172,6 +192,24 @@ FINISH_ATTACHED = """t = shape {
   attach plug to:(base_top @ center)
   finish (planar on plug normal:(0,0,1)) with:m
 }"""
+
+# --- connected_pieces: geometric contiguity across realized parts (attach/move/mirror)
+PIECE_FLOAT = """t = shape {
+  part plate = cube (1,1,0.1)
+  part block = cube 0.3 |> move (0,0,0.6)
+}"""                                          # block hovers with a gap → 2 pieces
+PIECE_TOUCH = """t = shape {
+  part plate = cube (1,1,0.1)
+  part block = cube 0.3 |> move (0,0,0.2)
+}"""                                          # block rests on the plate → 1 piece
+PIECE_SEATED = """t = shape {
+  part plate = cube (1,1,0.1)
+  part post = disc 0.15 |> extrude 0.5
+  attach post to:((planar on plate normal:(0,0,1)) @ center)
+}"""                                          # post's rim rests on the plate's FACE interior → 1 piece
+PIECE_MIRROR = """t = shape {
+  part legs = mirror axis:x of { cyl 0.05 0.6 |> move (0.4,0,0) }
+}"""                                          # ONE part, two non-touching copies → 2 pieces
 
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
@@ -3430,6 +3468,10 @@ def main():
           "standard", present=["B-FINISH-AMBIGUOUS"])
     check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,
           "standard", absent=["B-FINISH-EMPTY"])
+    check_pieces("pieces: a floating part is its own piece", PIECE_FLOAT, 2)
+    check_pieces("pieces: a resting part merges into one", PIECE_TOUCH, 1)
+    check_pieces("pieces: an attached part seated on a face interior merges", PIECE_SEATED, 1)
+    check_pieces("pieces: one part with two disjoint islands splits", PIECE_MIRROR, 2)
     check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
           "standard", absent=["B-FINISH-AMBIGUOUS"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])

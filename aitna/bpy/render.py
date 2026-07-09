@@ -1118,6 +1118,104 @@ def sweep_values(meta, frames, cycles=1):
     return out
 
 
+def _mesh_islands(o):
+    """Topological loose-parts of one realized object, in WORLD space: a list of
+    (world_verts, triangles, bbox_min, bbox_max, BVHTree). One `part` can be several
+    islands (a `mirror of {leg}` with no shared spine), so contiguity is measured at
+    island granularity, not part granularity."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.verts.ensure_lookup_table()
+    n = len(bm.verts)
+    par = list(range(n))
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    for e in bm.edges:              # verts joined by an edge share a component
+        ra, rb = find(e.verts[0].index), find(e.verts[1].index)
+        if ra != rb:
+            par[ra] = rb
+    mw = o.matrix_world
+    wco = [mw @ v.co for v in bm.verts]
+    groups = {}
+    for v in bm.verts:
+        groups.setdefault(find(v.index), []).append(v.index)
+    out = []
+    for gis in groups.values():
+        local = {gi: li for li, gi in enumerate(gis)}
+        idxset = set(gis)
+        verts = [wco[gi] for gi in gis]
+        tris = []
+        for f in bm.faces:
+            fv = [v.index for v in f.verts]
+            if fv[0] not in idxset:          # a face lies wholly in one island
+                continue
+            for k in range(1, len(fv) - 1):  # fan-triangulate for the BVH
+                tris.append((local[fv[0]], local[fv[k]], local[fv[k + 1]]))
+        bmin = Vector((min(v.x for v in verts), min(v.y for v in verts), min(v.z for v in verts)))
+        bmax = Vector((max(v.x for v in verts), max(v.y for v in verts), max(v.z for v in verts)))
+        bvh = BVHTree.FromPolygons(verts, tris) if tris else None
+        out.append((verts, tris, bmin, bmax, bvh))
+    bm.free()
+    return out
+
+
+def connected_pieces(objs, cap=600):
+    """Count of geometrically contiguous PIECES across all realized parts: loose-part
+    islands merged when they touch or overlap within eps. Measured on the realized MESH
+    (not the IR), so `weld`/boolean/combinator effects are already baked in and counted
+    correctly by construction. 1 = one solid chunk; N = N separate chunks — a signal for
+    floating geometry that maybe wants an `attach`. Returns (pieces, islands); pieces is
+    None (unknown) above `cap` islands to bound the O(N^2) contact pass."""
+    islands = []
+    for o in objs:
+        islands.extend(_mesh_islands(o))
+    N = len(islands)
+    if N <= 1:
+        return N, N
+    if N > cap:
+        return None, N
+    allmin = Vector((min(i[2].x for i in islands), min(i[2].y for i in islands), min(i[2].z for i in islands)))
+    allmax = Vector((max(i[3].x for i in islands), max(i[3].y for i in islands), max(i[3].z for i in islands)))
+    eps = max(1e-4, 0.003 * (allmax - allmin).length)
+    par = list(range(N))
+
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    def aabb_touch(i, j):
+        a, b = islands[i], islands[j]
+        return all(a[2][d] - eps <= b[3][d] and b[2][d] - eps <= a[3][d] for d in range(3))
+
+    def surfaces_touch(i, j):
+        a, b = islands[i], islands[j]
+        if a[4] and b[4] and a[4].overlap(b[4]):     # interpenetration / coincident faces
+            return True
+        for src, tree in ((a, b[4]), (b, a[4])):     # a vertex resting on the other's FACE
+            if tree is None:
+                continue
+            for v in src[0]:
+                hit = tree.find_nearest(v, eps)
+                if hit and hit[0] is not None:
+                    return True
+        return False
+
+    for i in range(N):
+        for j in range(i + 1, N):
+            if find(i) == find(j) or not aabb_touch(i, j):
+                continue
+            if surfaces_touch(i, j):
+                par[find(i)] = find(j)
+    return len({find(i) for i in range(N)}), N
+
+
 def main():
     global BASE_DIR, PROGRAM, MAIN_SHAPE
     o = _args()
@@ -1138,11 +1236,16 @@ def main():
         objs, _ = build(nodes, {})
         for a in geo_review(sd, src, objs, o["geo"]):
             print(f"{a['code']}: {a['msg']}")
+        try:                               # contiguity stat, on TRUE positions (pre-lift)
+            pieces, _isl = connected_pieces(objs)
+        except Exception:
+            pieces = None
         lift_seated_parts(sd, objs)        # cosmetic anti-z-fight, after analysis
         c, r = bounds(objs)
         setup_camera_lights(c, r)
         render_to(o["out"])
-        print(f"RENDERED {o['out']}  ({len(objs)} parts)")
+        pstat = "" if pieces is None else f", {pieces} piece{'' if pieces == 1 else 's'}"
+        print(f"RENDERED {o['out']}  ({len(objs)} parts{pstat})")
         # discoverability: a rigged/animated asset rendered as a still is easy to
         # mistake for "the animation doesn't work" — point at the missing flag
         # (unless --static says the still was intentional).
