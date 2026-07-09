@@ -160,6 +160,18 @@ FINISH_AMBIG = """t = shape {
   part twins = (cube 0.3 |> move (-0.5,0,0)) ∪ (cube 0.3 |> move (0.5,0,0))
   finish (planar on twins normal:(0,0,1)) with:m
 }"""
+# --- attach-seated finish: a face-region finish on an ATTACHED part must land on the
+# SEATED faces. `plug`'s top cap is charted in plug's OWN (un-seated) frame, so the
+# attach seat must be composed into the finish plane or the plane-membership match
+# misses (regression: `finish (planar on <attached part> …)` painted nothing).
+FINISH_ATTACHED = """t = shape {
+  let m: Material = material base_color:(0.2,0.9,0.3)
+  part base = disc 0.5 |> extrude 0.2
+  part plug = disc 0.15 |> extrude 0.4
+  surface base_top = planar on base normal:(0,0,1)
+  attach plug to:(base_top @ center)
+  finish (planar on plug normal:(0,0,1)) with:m
+}"""
 
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
@@ -3416,6 +3428,8 @@ def main():
           absent=["B-FINISH-EMPTY"])
     check("finish-ambiguous fires when planar catches two disjoint faces", FINISH_AMBIG,
           "standard", present=["B-FINISH-AMBIGUOUS"])
+    check("finish-empty silent on an attached part's seated face", FINISH_ATTACHED,
+          "standard", absent=["B-FINISH-EMPTY"])
     check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
           "standard", absent=["B-FINISH-AMBIGUOUS"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])

@@ -3506,7 +3506,20 @@ def _planar_plane(env, host_ast, N):
     return (o, n)
 
 
-def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
+def _seat_plane(point, normal, seat_mats, owner):
+    """Compose an `attach` SEAT (if `owner` is an attached part) into a finish plane
+    (point + outward normal). A `planar on P`/`cap on P` face is charted in P's OWN
+    frame, but if P is attached its realized faces are SEATED on the host — so the
+    un-seated plane misses the plane-membership match. Applying P's world attach mat
+    lands the plane on the seated faces, the same `world_attach_mats` the joint path
+    composes. A non-attached owner has no entry → pass through unchanged."""
+    mat = seat_mats.get(owner) if seat_mats else None
+    if mat is None:
+        return point, normal
+    return mat.xform_point(point), mat.xform_dir(normal, law="covector")
+
+
+def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
     resolves real faces, not whole-part fallbacks:
@@ -3525,7 +3538,7 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
         if node.id == "all":
             return ("all", None)
         if node.id in surfaces:               # a `surface X = <selector>` handle
-            return _finish_target(surfaces[node.id], parts, surfaces, env)
+            return _finish_target(surfaces[node.id], parts, surfaces, env, seat_mats)
         return ("part", node.id)
     if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
         if node.name in ("front", "back"):
@@ -3558,7 +3571,8 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
                 for e in ends:
                     pl = _cap_plane(env, chost, e)
                     if pl is not None:
-                        planes.append({"point": pl[0], "normal": pl[1]})
+                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, cowner)
+                        planes.append({"point": pt, "normal": nrm})
             # ALWAYS a capplanes region (never a whole-part fallback): a cap that can't
             # resolve (a cap-less host) yields zero planes → paints NOTHING and trips
             # B-FINISH-EMPTY, rather than silently recolouring the entire part.
@@ -3583,8 +3597,9 @@ def _finish_target(node, parts: set, surfaces: dict, env=None) -> tuple:
                 if on is not None and env is not None:
                     pl = _planar_plane(env, on, N)
                     if pl is not None:
+                        pt, nrm = _seat_plane(pl[0], pl[1], seat_mats, owner)
                         return ("region", owner,
-                                {"kind": "planarplane", "point": pl[0], "normal": pl[1]})
+                                {"kind": "planarplane", "point": pt, "normal": nrm})
                 # No `on` host to chart (a bare `planar normal:N`) → fall back to the
                 # world-normal match; there is no host frame to reconcile.
                 sel = {"kind": "normal", "normal": N, "family": False}
@@ -3682,6 +3697,18 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # the same face predicate as the inline selector would.
     surfaces = {s.name: s.expr
                 for s in sd.body if isinstance(s, A.SurfaceStmt)}
+    # A `planar on P`/`cap on P` finish charts P's face in P's OWN frame; if P is
+    # `attach`ed, its realized faces are SEATED on the host, so the un-seated plane
+    # misses the plane-membership match. Compose the world attach seat into the plane
+    # (the same map the joint path uses). Gate on attach presence so the common
+    # no-attach shape doesn't rebuild the assembly; fall back to un-seated on any
+    # graph failure (preserves prior behaviour).
+    seat_mats: Dict[str, G.Mat4] = {}
+    if any(isinstance(s, A.AttachStmt) for s in sd.body):
+        try:
+            seat_mats = _full_assembly_graph(sd, params, program, base_dir).world_attach_mats
+        except EvalError:
+            seat_mats = {}
     def _as_material(node):
         """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
         m = env.eval(node)
@@ -3707,7 +3734,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                     continue
         except EvalError:
             continue
-        tgt = _finish_target(st.target, parts, surfaces, env)
+        tgt = _finish_target(st.target, parts, surfaces, env, seat_mats)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0), cycle=cycle))
     return out
