@@ -291,6 +291,20 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
 # --------------------------------------------------------------------------- #
 #  warm Blender worker                                                         #
 # --------------------------------------------------------------------------- #
+def _reap(proc):
+    """Kill the worker (if still alive) and wait() so the kernel reaps it.
+    Every site that discards a worker must call this — a killed/dropped child
+    that is never wait()ed lingers as a <defunct> zombie under this service."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+
+
 def _spawn_worker():
     proc = subprocess.Popen(
         [CFG["blender"], "-b", "-P", os.path.join(HERE, "bpy", "ide_worker.py")],
@@ -314,7 +328,7 @@ def _spawn_worker():
     proc._aitna_results = q                           # type: ignore[attr-defined]
     res = _read_result(proc, timeout=120.0)
     if not (res and res.get("ready")):
-        proc.kill()
+        _reap(proc)
         raise RuntimeError("Blender worker failed to start")
     return proc
 
@@ -337,11 +351,12 @@ def worker_job(job: dict) -> dict:
             proc.stdin.write(json.dumps(job) + "\n")
             proc.stdin.flush()
         except (BrokenPipeError, OSError):
+            _reap(proc)
             _worker["proc"] = None
             return {"ok": False, "error": "worker pipe broken (respawn on retry)"}
         res = _read_result(proc, CFG["job_timeout"])
         if res is None:                      # hang (boolean landmine) or crash
-            proc.kill()
+            _reap(proc)
             _worker["proc"] = None
             return {"ok": False,
                     "error": f"worker timed out/died after {CFG['job_timeout']}s "
@@ -899,6 +914,7 @@ def main(argv=None):
             except OSError:
                 pass
             p.terminate()
+            _reap(p)          # graceful quit sent above; ensure it's reaped
     return 0
 
 
