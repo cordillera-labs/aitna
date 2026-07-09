@@ -73,6 +73,27 @@ def _body_indent(source, sd):
     return "  "
 
 
+# Statement SECTIONS. Files are conventionally grouped — geometry, finishes, and
+# animation each in a run — and while order is semantically inert (the checker
+# pre-binds names), a fresh statement should land with its own kind: a `finish`
+# among the finishes, a `joint`/`animate` among the animation. We GROUP by kind
+# (insert after the last same-section statement) rather than impose a canonical
+# order, since assets differ on where the finish run sits relative to animation.
+_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim"}
+_KW_SECTION = {"finish": "finish", "joint": "anim", "animate": "anim"}
+
+
+def _section_of_node(st):
+    return _NODE_SECTION.get(type(st).__name__, "geo")
+
+
+def _section_of_text(stmt_text):
+    """The section a raw statement string belongs to, by its leading keyword."""
+    head = stmt_text.lstrip()
+    kw = head.split(None, 1)[0] if head else ""
+    return _KW_SECTION.get(kw, "geo")
+
+
 def _owning_stmt(sd, span):
     """The body statement of `sd` whose source span contains the span's start —
     the anchor a hoisted `let` is inserted just before."""
@@ -163,10 +184,28 @@ def insert_statement(source, stmt_text, shape=None, base_dir=None):
     Raises if the result fails the checker gate.
 
     Statement order is not a binding constraint (the checker pre-binds names), so
-    end-of-body is a house-style default, not a correctness requirement."""
+    placement is house-style, not a correctness requirement. The new statement is
+    grouped with its own SECTION — after the last existing `finish` (resp.
+    joint/animate) — falling back to end-of-body when that section is empty."""
     nodes = _parse(source)
     sd = _find_shape(nodes, shape)
     indent = _body_indent(source, sd)
+
+    # group with the last same-section statement, if the section is non-empty
+    section = _section_of_text(stmt_text)
+    anchor = None
+    for st in sd.body:
+        if _section_of_node(st) == section:
+            anchor = st
+    if anchor is not None:
+        line_start = _offset_at(source, anchor.end_line, 1)
+        nl = source.find("\n", line_start)
+        at = len(source) if nl < 0 else nl + 1
+        lead = "" if nl >= 0 else "\n"
+        edited = source[:at] + f"{lead}{indent}{stmt_text}\n" + source[at:]
+        _gate(source, edited, base_dir, "insert_statement")
+        return edited, {"line": source.count("\n", 0, at) + (1 if nl >= 0 else 2)}
+
     brace = _brace_off(source, sd)
     bol = source.rfind("\n", 0, brace) + 1
     if source[bol:brace].strip() == "":            # `}` opens its own line (normal)
@@ -234,3 +273,65 @@ def delete_statement(source, line, col, base_dir=None):
     edited = source[:bol] + source[eol:]
     _gate(source, edited, base_dir, "delete_statement")
     return edited, {"removed": source[bol:eol]}
+
+
+def replace_statement(source, line, col, new_stmt_text, base_dir=None):
+    """Replace the statement at (line, col) IN PLACE with `new_stmt_text` — a span
+    splice over exactly the statement's own extent, so its leading indent and every
+    surrounding line stay byte-identical and the statement keeps its position (and
+    therefore its section). This is the repaint / retarget primitive. Returns
+    (new_source, {"line": <1-based statement line>}); raises if no statement is found
+    there or the result fails the checker gate."""
+    nodes = _parse(source)
+    st = _stmt_at(nodes, int(line), int(col))
+    if st is None:
+        raise ValueError(f"no statement at {line}:{col}")
+    s_off = _offset_at(source, st.line, st.col)
+    e_off = _offset_at(source, st.end_line, st.end_col)
+    edited = source[:s_off] + new_stmt_text + source[e_off:]
+    _gate(source, edited, base_dir, "replace_statement")
+    return edited, {"line": st.line}
+
+
+def _norm_sel(text):
+    """Whitespace-normalized selector text, for matching a finish target regardless
+    of incidental spacing."""
+    return " ".join(text.split())
+
+
+def _finish_on_target(sd, source, selector):
+    """The FinishStmt in `sd` whose target selector source-text matches `selector`
+    (whitespace-normalized), or None — the finish a repaint REPLACES in place rather
+    than stacking a duplicate on the same region (which the checker flags
+    N-FINISH-OVERRIDE, silently killing the earlier one)."""
+    want = _norm_sel(selector)
+    for st in sd.body:
+        if not isinstance(st, A.FinishStmt) or st.target is None:
+            continue
+        t = st.target
+        cur = source[_offset_at(source, t.line, t.col):
+                     _offset_at(source, t.end_line, t.end_col)]
+        if _norm_sel(cur) == want:
+            return st
+    return None
+
+
+def upsert_finish(source, selector, material, shape=None, base_dir=None):
+    """Author `finish (<selector>) with:<material>` the way a paint gesture means it:
+    if a finish already targets this exact region, REPLACE it in place (repaint — keep
+    its position and any `uv:` hint, just swap the material); otherwise INSERT one,
+    grouped with the finish run. Returns (new_source, info) with `info["replaced"]`.
+    Raises on a failed checker gate."""
+    nodes = _parse(source)
+    sd = _find_shape(nodes, shape)
+    existing = _finish_on_target(sd, source, selector)
+    uv = f" uv:{existing.uv}" if (existing is not None and existing.uv) else ""
+    stmt = f"finish ({selector}) with:{material}{uv}"
+    if existing is not None:
+        edited, info = replace_statement(source, existing.line, existing.col, stmt,
+                                         base_dir=base_dir)
+        info["replaced"] = True
+        return edited, info
+    edited, info = insert_statement(source, stmt, shape=shape, base_dir=base_dir)
+    info["replaced"] = False
+    return edited, info

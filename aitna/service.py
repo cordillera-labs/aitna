@@ -369,9 +369,13 @@ def apply_edit_op(op, source, base_dir, body):
     Blender, no HTTP) so it is unit-testable; returns (new_source, info) or raises
     ValueError/KeyError (a refusal — the caller maps it to a 400)."""
     if op == "add_finish":
-        stmt = f"finish ({body['selector']}) with:{body['material']}"
-        return _edit.insert_statement(source, stmt, shape=body.get("shape"),
-                                      base_dir=base_dir)
+        # upsert: repaint an existing finish on the same target in place, else insert
+        # (grouped with the finish run) — never stack a duplicate (N-FINISH-OVERRIDE).
+        return _edit.upsert_finish(source, body["selector"], body["material"],
+                                   shape=body.get("shape"), base_dir=base_dir)
+    if op == "replace":
+        return _edit.replace_statement(source, int(body["line"]), int(body["col"]),
+                                       body["text"], base_dir=base_dir)
     if op == "name_operand":
         return _edit.extract_to_let(source, tuple(body["span"]), body["name"],
                                     ann=body.get("ann") or "Solid",

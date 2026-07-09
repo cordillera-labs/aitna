@@ -1182,6 +1182,105 @@ def test_edit_insert_statement():
     parse(out2)
 
 
+def test_edit_section_grouping():
+    # insert_statement GROUPS a new statement with its own section — a finish among
+    # the finishes, a joint among the joints — instead of always tacking it on at
+    # end-of-body. Order is house-style (the checker pre-binds names), so we group by
+    # kind and respect whatever run-order the file uses (a finish run may sit before
+    # OR after the animation). Empty section → end-of-body fallback (unchanged).
+    from aitna import edit as ED
+    mats = ("  let steel: Material = matte (0.5, 0.5, 0.5)\n"
+            "  let amber: Material = matte (0.9, 0.6, 0.1)\n")
+    anc = "  anchor ax = axis (segment (0,0,0) (0,0,1))\n"
+    starts = lambda l, kw: l.strip().startswith(kw)
+
+    # geo → finish → anim: a new finish lands in the finish run, BEFORE the joint
+    a = ("g = shape {\n" + mats + "  part hull = cube 1\n  part cap = cube 0.5\n"
+         + "  finish hull with:steel\n" + anc
+         + "  joint spin = hinge of cap to:ax -> d = 0\n}\n")
+    out, info = ED.insert_statement(a, "finish cap with:amber")
+    lines = out.splitlines()
+    fin = [i for i, l in enumerate(lines) if starts(l, "finish")]
+    joint = [i for i, l in enumerate(lines) if starts(l, "joint")]
+    _check("new finish grouped with finishes",
+           lines[info["line"] - 1].strip() == "finish cap with:amber", out)
+    _check("finish run stays contiguous", fin == [fin[0], fin[0] + 1], out)
+    _check("finish inserted before the animation run", max(fin) < min(joint), out)
+    parse(out)
+
+    # a new joint groups after the last joint
+    out2, info2 = ED.insert_statement(a, "joint roll = hinge of hull to:ax -> e = 0")
+    l2 = out2.splitlines()
+    j2 = [i for i, l in enumerate(l2) if starts(l, "joint")]
+    _check("new joint grouped after the last joint",
+           starts(l2[info2["line"] - 1], "joint roll") and j2 == [j2[0], j2[0] + 1], out2)
+    parse(out2)
+
+    # anim-first ordering (geo → anim → finish): finish still groups with finishes
+    b = ("h = shape {\n" + mats + "  part hull = cube 1\n" + anc
+         + "  joint spin = hinge of hull to:ax -> d = 0\n  finish hull with:steel\n}\n")
+    out3, info3 = ED.insert_statement(b, "finish hull with:amber")
+    l3 = out3.splitlines()
+    f3 = [i for i, l in enumerate(l3) if starts(l, "finish")]
+    _check("finish groups with finishes even when the run is last",
+           f3 == [f3[0], f3[0] + 1]
+           and l3[info3["line"] - 1].strip() == "finish hull with:amber", out3)
+    parse(out3)
+
+    # empty finish section → end-of-body fallback (unchanged behaviour)
+    c = "k = shape {\n" + mats + "  part hull = cube 1\n}\n"
+    out4, info4 = ED.insert_statement(c, "finish hull with:steel")
+    _check("empty section falls back to end-of-body",
+           out4.splitlines()[info4["line"] - 1].strip() == "finish hull with:steel"
+           and out4.rstrip().endswith("}"), out4)
+    parse(out4)
+
+
+def test_edit_replace_and_repaint():
+    # replace_statement swaps a statement IN PLACE (position + neighbouring lines kept);
+    # upsert_finish REPAINTS an existing finish on the same target rather than stacking a
+    # duplicate (N-FINISH-OVERRIDE silently kills the earlier one), and INSERTS a grouped
+    # finish for a new target.
+    from aitna import edit as ED
+    src = ("w = shape {\n"
+           "  let steel: Material = matte (0.5, 0.5, 0.5)\n"
+           "  let amber: Material = matte (0.9, 0.6, 0.1)\n"
+           "  part hull = cube 1\n"
+           "  part cap = cube 0.5\n"
+           "  finish hull with:steel\n"
+           "}\n")
+    fl = 6                                            # the finish line
+    fcol = src.splitlines()[fl - 1].index("finish") + 1
+    out, info = ED.replace_statement(src, fl, fcol, "finish cap with:amber")
+    _check("replace reports the statement line", info["line"] == fl, info)
+    _check("statement replaced in place",
+           out.splitlines()[fl - 1].strip() == "finish cap with:amber", out)
+    _check("neighbouring lines untouched",
+           out.splitlines()[fl - 2] == src.splitlines()[fl - 2]
+           and out.splitlines()[fl] == src.splitlines()[fl], out)
+    parse(out)
+    try:
+        ED.replace_statement(src, 99, 1, "finish cap with:amber")
+        _check("replace refuses a missing statement", False, "accepted a bad location")
+    except ValueError:
+        _check("replace refuses a missing statement", True)
+
+    # repaint the SAME target → one finish, material swapped (no duplicate)
+    rep, ri = ED.upsert_finish(src, "hull", "amber")
+    fins = [l.strip() for l in rep.splitlines() if l.strip().startswith("finish")]
+    _check("repaint sets the replaced flag", ri["replaced"] is True, ri)
+    _check("repaint keeps a single finish, material swapped",
+           fins == ["finish (hull) with:amber"], rep)
+    parse(rep)
+
+    # a NEW target inserts (grouped), never replaces
+    ins, ii = ED.upsert_finish(src, "cap", "amber")
+    fins2 = [l.strip() for l in ins.splitlines() if l.strip().startswith("finish")]
+    _check("new target inserts rather than replaces",
+           ii["replaced"] is False and len(fins2) == 2, ins)
+    parse(ins)
+
+
 def test_edit_extract_to_let():
     # the NAMING PATH: hoist an unnamed inline operand to a `let`, rewrite its use to the
     # name — so `faces from <name>` becomes authorable (isolable-if-named). Verbatim span
@@ -1296,6 +1395,8 @@ def main():
               test_rewrite_span_exactness,
               test_outline_authored_structure,
               test_edit_insert_statement,
+              test_edit_section_grouping,
+              test_edit_replace_and_repaint,
               test_edit_extract_to_let,
               test_edit_delete_statement,
               test_service_edit_dispatch,
