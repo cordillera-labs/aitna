@@ -380,6 +380,10 @@ def apply_edit_op(op, source, base_dir, body):
         return _edit.extract_to_let(source, tuple(body["span"]), body["name"],
                                     ann=body.get("ann") or "Solid",
                                     shape=body.get("shape"), base_dir=base_dir)
+    if op == "name_surface":
+        # name a FACE: author `surface <name> = <selector>` (a reusable region handle)
+        return _edit.name_surface(source, body["name"], body["selector"],
+                                  shape=body.get("shape"), base_dir=base_dir)
     if op == "delete":
         return _edit.delete_statement(source, int(body["line"]), int(body["col"]),
                                       base_dir=base_dir)

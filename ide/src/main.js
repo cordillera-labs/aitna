@@ -1502,6 +1502,10 @@ function ensurePaintPanel() {
     <div class="pp-head"><span>PAINT FACE</span><button class="pp-x" title="close (Esc)">✕</button></div>
     <div class="pp-part">—</div>
     <div class="pp-cands"></div>
+    <div class="pp-name-row">
+      <label>face name</label>
+      <input class="pp-name" placeholder="optional — reusable handle" spellcheck="false" />
+    </div>
     <div class="pp-mat-row">
       <label>material</label>
       <input class="pp-mat" list="pp-mat-list" placeholder="material name" spellcheck="false" />
@@ -1514,6 +1518,7 @@ function ensurePaintPanel() {
   paintEls = {
     part: p.querySelector(".pp-part"),
     cands: p.querySelector(".pp-cands"),
+    name: p.querySelector(".pp-name"),
     mat: p.querySelector(".pp-mat"),
     matList: p.querySelector("#pp-mat-list"),
     apply: p.querySelector(".pp-apply"),
@@ -1533,7 +1538,7 @@ function closePaintPanel() {
   paint = null;
   clearPaintHighlight();
   closeNameModal();
-  if (paintPanel) paintPanel.hidden = true;
+  if (paintPanel) { paintPanel.hidden = true; paintPanel.classList.remove("pp-named"); }
 }
 
 function renderCandidates() {
@@ -1597,7 +1602,9 @@ async function paintPick(clientX, clientY) {
   const pLocal = hit.point.clone().applyMatrix4(inv);
   const nLocal = hit.face.normal.clone().normalize();   // already geometry-space
   paintPanel.hidden = false;
+  paintPanel.classList.remove("pp-named");   // a fresh 3D pick is the full panel
   paintEls.part.textContent = partName;
+  paintEls.name.value = "";               // fresh pick → no stale face name
   paintNote("synthesizing…");
   try {
     const cands = await synthAt(partName, [pLocal.x, pLocal.y, pLocal.z],
@@ -1632,14 +1639,70 @@ async function synthAt(part, point, normal) {
   return { list: r.candidates || [], shape: r.shape };
 }
 
+// Re-paint an already-named surface picked from the tree — no 3D re-pick. The target
+// IS the name; show just the material field and upsert `finish <name> with:<mat>`.
+function openNamedPaint(name) {
+  ensurePaintPanel();
+  clearPaintHighlight();
+  paint = { part: name, named: true, namedTarget: name, shape: asset?.shape,
+            candidates: [], sel: 0 };
+  paintPanel.hidden = false;
+  paintPanel.classList.add("pp-named");
+  paintEls.part.textContent = name;
+  paintEls.name.value = "";
+  const mats = materialNames(getSourceForPath(scenePath || curPath));
+  paintEls.matList.innerHTML = mats.map((n) => `<option value="${n}">`).join("");
+  paintNote(`re-paint “${name}” — pick a material`);
+  paintEls.mat.focus();
+}
+
 async function applyPaint() {
   if (!paint) return;
+  if (paint.named) {                              // tree re-paint of a named surface
+    const m = paintEls.mat.value.trim();
+    if (!m) { paintNote("choose a material", "err"); paintEls.mat.focus(); return; }
+    await commitFinish(paint.namedTarget, m);
+    return;
+  }
   const cand = paint.candidates[paint.sel];
   const mat = paintEls.mat.value.trim();
   if (!cand) { paintNote("pick a selector", "err"); return; }
   if (!mat) { paintNote("choose a material", "err"); paintEls.mat.focus(); return; }
   if (cand.kind === "isolable") { openNameModal(cand, mat); return; }
+  const faceName = paintEls.name.value.trim();
+  if (faceName) {
+    if (!/^[A-Za-z_]\w*$/.test(faceName)) {
+      paintNote("a name must start with a letter or underscore", "err");
+      paintEls.name.focus(); return;
+    }
+    await nameFaceAndPaint(cand.text, faceName, mat);
+    return;
+  }
   await commitFinish(cand.text, mat);
+}
+
+// Name a face FIRST-CLASS: author `surface <name> = <selector>` (a reusable region
+// handle — geometry only, no appearance), then finish the NAME. Two checker-gated
+// edits; either refusal leaves the buffer untouched.
+async function nameFaceAndPaint(selector, name, mat) {
+  const scenePathEff = scenePath || curPath;
+  paintNote(`naming “${name}”…`);
+  let r;
+  try {
+    r = await api("edit", {
+      op: "name_surface",
+      path: scenePathEff,
+      source: getSourceForPath(scenePathEff),
+      overlays: getOverlays(),
+      selector, name, shape: paint && paint.shape,
+    });
+  } catch (e) {
+    paintNote(`refused: ${e.message}`.slice(0, 90), "err");
+    return;
+  }
+  await applyRewriteResponse(r);
+  // finish the NAME against the now-updated buffer (commitFinish closes the panel)
+  await commitFinish(name, mat);
 }
 
 // Author `finish (<selector>) with:<mat>` on the part's shape. A refusal (the
@@ -3025,6 +3088,8 @@ function treeSelect(m, root) {
   }
   jumpToSpan(m.span);
   highlightOutlineSelection();
+  // a named surface is a paint handle: selecting it offers re-paint without a 3D pick
+  if (m.kind === "surface") openNamedPaint(m.name);
 }
 
 function renderOutline() {

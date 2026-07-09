@@ -1269,8 +1269,8 @@ def test_edit_replace_and_repaint():
     rep, ri = ED.upsert_finish(src, "hull", "amber")
     fins = [l.strip() for l in rep.splitlines() if l.strip().startswith("finish")]
     _check("repaint sets the replaced flag", ri["replaced"] is True, ri)
-    _check("repaint keeps a single finish, material swapped",
-           fins == ["finish (hull) with:amber"], rep)
+    _check("repaint keeps a single finish, material swapped (bare name unparenthesized)",
+           fins == ["finish hull with:amber"], rep)
     parse(rep)
 
     # a NEW target inserts (grouped), never replaces
@@ -1279,6 +1279,45 @@ def test_edit_replace_and_repaint():
     _check("new target inserts rather than replaces",
            ii["replaced"] is False and len(fins2) == 2, ins)
     parse(ins)
+
+
+def test_edit_name_surface():
+    # name a FACE: author `surface <name> = <selector>` — a reusable region handle bound to
+    # GEOMETRY only (no appearance), grouped with the geometry run; a finish then TARGETS the
+    # name, bare and unparenthesized. First-class named face.
+    from aitna import edit as ED
+    src = ("w = shape {\n"
+           "  let steel: Material = matte (0.5, 0.5, 0.5)\n"
+           "  part hull = cube 1\n"
+           "  finish hull with:steel\n"
+           "}\n")
+    out, _ = ED.name_surface(src, "topface", "planar on hull normal:(0,0,1)")
+    lines = out.splitlines()
+    _check("surface binding authored",
+           any(l.strip() == "surface topface = planar on hull normal:(0,0,1)"
+               for l in lines), out)
+    si = next(i for i, l in enumerate(lines) if l.strip().startswith("surface"))
+    fi = next(i for i, l in enumerate(lines) if l.strip().startswith("finish"))
+    _check("surface grouped in geometry (before the finish run)", si < fi, out)
+    _check("no appearance declared in the surface binding", "with:" not in lines[si], out)
+    parse(out)
+
+    try:
+        ED.name_surface(out, "topface", "planar on hull normal:(0,0,1)")
+        _check("name_surface refuses a collision", False, "accepted a duplicate name")
+    except ValueError:
+        _check("name_surface refuses a collision", True)
+    try:
+        ED.name_surface(src, "2bad", "planar on hull normal:(0,0,1)")
+        _check("name_surface refuses a bad identifier", False, "accepted 2bad")
+    except ValueError:
+        _check("name_surface refuses a bad identifier", True)
+
+    # a finish targets the NAME, bare (no parens) — reusable handle, no duplicate stacked
+    fin, _ = ED.upsert_finish(out, "topface", "steel")
+    _check("finish targets the surface name unparenthesized",
+           any(l.strip() == "finish topface with:steel" for l in fin.splitlines()), fin)
+    parse(fin)
 
 
 def test_edit_extract_to_let():
@@ -1397,6 +1436,7 @@ def main():
               test_edit_insert_statement,
               test_edit_section_grouping,
               test_edit_replace_and_repaint,
+              test_edit_name_surface,
               test_edit_extract_to_let,
               test_edit_delete_statement,
               test_service_edit_dispatch,

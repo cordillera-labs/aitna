@@ -235,15 +235,20 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 }
 .pp-cand-n { font-size: 10px; color: var(--dim); }
 .pp-empty { font-size: 11px; color: var(--dim); padding: 4px 0; }
-.pp-mat-row { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; }
-.pp-mat-row label {
-  flex: 0 0 auto; font-size: 11px; color: var(--dim); letter-spacing: 0.05em;
+.pp-name-row, .pp-mat-row { display: flex; align-items: center; gap: 6px; }
+.pp-name-row { margin: 8px 0 4px; }
+.pp-mat-row { margin: 4px 0 6px; }
+.pp-name-row label, .pp-mat-row label {
+  flex: 0 0 62px; font-size: 11px; color: var(--dim); letter-spacing: 0.05em;
 }
-.pp-mat {
+.pp-name, .pp-mat {
   flex: 1; min-width: 0; background: var(--bg); color: var(--text);
   border: 1px solid var(--edge); padding: 3px 6px; font: inherit; font-size: 12px;
 }
-.pp-mat:focus { outline: none; border-color: var(--accent); }
+.pp-name::placeholder { color: var(--dim); opacity: 0.6; }
+.pp-name:focus, .pp-mat:focus { outline: none; border-color: var(--accent); }
+/* re-paint mode (named surface chosen from the tree): target is the name, no candidates */
+#paint-panel.pp-named .pp-cands, #paint-panel.pp-named .pp-name-row { display: none; }
 .pp-actions { display: flex; justify-content: flex-end; }
 .pp-apply { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--edge)); }
 .pp-apply:hover { border-color: var(--ok); }

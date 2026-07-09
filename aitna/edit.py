@@ -326,7 +326,10 @@ def upsert_finish(source, selector, material, shape=None, base_dir=None):
     sd = _find_shape(nodes, shape)
     existing = _finish_on_target(sd, source, selector)
     uv = f" uv:{existing.uv}" if (existing is not None and existing.uv) else ""
-    stmt = f"finish ({selector}) with:{material}{uv}"
+    # a bare NAME target (a part or a named `surface`) reads cleanly unparenthesized;
+    # a selector expression needs the parens to bind `with:` correctly.
+    tgt = selector.strip() if _IDENT.match(selector.strip()) else f"({selector})"
+    stmt = f"finish {tgt} with:{material}{uv}"
     if existing is not None:
         edited, info = replace_statement(source, existing.line, existing.col, stmt,
                                          base_dir=base_dir)
@@ -335,3 +338,19 @@ def upsert_finish(source, selector, material, shape=None, base_dir=None):
     edited, info = insert_statement(source, stmt, shape=shape, base_dir=base_dir)
     info["replaced"] = False
     return edited, info
+
+
+def name_surface(source, name, selector, shape=None, base_dir=None):
+    """Author `surface <name> = <selector>` — a first-class NAMED FACE region: a reusable
+    handle you can finish, mount on, or reference again. It binds GEOMETRY only — never a
+    material/texture (appearance stays in `finish`; see FACE_SELECTION_AND_PAINT_PLAN.md).
+    Grouped with the geometry section (insert_statement). Returns (new_source, {"line"}).
+    Raises on a bad identifier, a name collision, or a failed checker gate."""
+    if not _IDENT.match(name or ""):
+        raise ValueError(f"{name!r} is not a valid identifier")
+    nodes = _parse(source)
+    sd = _find_shape(nodes, shape)
+    if name in _bound_names(nodes, sd):
+        raise ValueError(f"name {name!r} is already bound in this scope")
+    return insert_statement(source, f"surface {name} = {selector}",
+                            shape=shape, base_dir=base_dir)
