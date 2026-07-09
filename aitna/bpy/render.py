@@ -842,8 +842,12 @@ def setup_camera_lights(center, r):
     half_fov = min(half_h, half_v)
     # distance so a bounding sphere of radius r fits inside the FOV, + 12% margin.
     d = max(1.2, (r / math.sin(half_fov)) * 1.12)
-    # view direction (unit) — a 3/4 down-angle; place the camera d away along it.
-    u = (0.62, -0.58, 0.52)
+    # view direction (unit) — a 3/4 down-angle from +X/+Y/+Z. +Y is the prefab
+    # FORWARD in this project (Blender forward = +Y = three −Z), so keying off the
+    # +Y side frames the FRONT of an asymmetric model; symmetric models read the
+    # same either way. (Don't flip Y back to −Y — that shows the *back* of every
+    # front-facing part, the recurring "the ports are hidden" bug.)
+    u = (0.55, 0.60, 0.52)
     un = math.sqrt(sum(c * c for c in u)) or 1.0
     u = tuple(c / un for c in u)
     bpy.ops.object.empty_add(location=(cx, cy, cz))
@@ -856,10 +860,17 @@ def setup_camera_lights(center, r):
     cam.constraints.new("TRACK_TO").target = target
     bpy.context.scene.camera = cam
 
-    bpy.ops.object.light_add(type="SUN", location=(2, -2, 6))
+    # key light from the same (+Y front) side as the camera, high and slightly
+    # camera-right, so front faces are lit rather than backlit. TRACK_TO the
+    # subject centre keeps the direction correct regardless of scale.
+    kdir = Vector((0.35, 0.60, 0.75))
+    kdir.normalize()
+    bpy.ops.object.light_add(
+        type="SUN",
+        location=(cx + kdir.x * 10, cy + kdir.y * 10, cz + kdir.z * 10))
     sun = bpy.context.active_object
     sun.data.energy = 3.0
-    sun.rotation_euler = (math.radians(35), math.radians(12), math.radians(40))
+    sun.rotation_euler = kdir.to_track_quat('Z', 'Y').to_euler()
     return cam, target
 
 
