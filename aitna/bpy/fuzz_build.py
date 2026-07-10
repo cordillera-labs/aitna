@@ -7,6 +7,7 @@ class fixed across the sweep cluster). Run:
     blender -b -P aitna/bpy/fuzz_build.py -- 300 /tmp/fz  # + dump failing programs
     blender -b -P aitna/bpy/fuzz_build.py -- --coplanar 100   # coincident-face booleans
     blender -b -P aitna/bpy/fuzz_build.py -- --straddle 100   # axis-centered flat revolves
+    blender -b -P aitna/bpy/fuzz_build.py -- --degen 40       # degenerate mirror/array/grid/radial
 
 Reports counts per failure kind and the seed+source of each, so any hole is a
 one-liner to reproduce. The `--coplanar`/`--straddle` audits build the ADVERSARIAL
@@ -158,8 +159,45 @@ def straddle_fold_audit(n):
     return n, failures
 
 
+def degenerate_instancing_audit(n):
+    """Build the degenerate-instancing programs (fuzz.gen_degenerate_instancing) and
+    assert each RAISES B-ZFIGHT: a mirror across a plane through a symmetric body, or
+    a linear/grid/radial that stacks copies in place, leaves doubled co-facing faces
+    the within-part z-fight pass must catch. Failure = B-ZFIGHT MISSING (the whole
+    point is to prove the lint fires; verified real guard — pass off → none fire).
+    Returns (checked, failures)."""
+    from aitna.parser import parse
+    failures = []
+    for s in range(n):
+        _, src = F.gen_degenerate_instancing(s)
+        mode = F._DEGEN_INSTANCE_MODES[s % len(F._DEGEN_INSTANCE_MODES)]
+        Rnd.clear_scene()
+        try:
+            nodes = parse(src)
+            Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+            sd = Rnd.main_shape(nodes)
+            objs, _ = Rnd.build(nodes, {})
+            lints = Rnd.geo_review(sd, src, objs, "intensive") or []
+        except Exception as exc:
+            failures.append((s, mode, "build-error", f"{type(exc).__name__}: {exc}"))
+            continue
+        if not any(l["code"] == "B-ZFIGHT" for l in lints):
+            failures.append((s, mode, "no-zfight", "B-ZFIGHT did not fire"))
+    return n, failures
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if argv and argv[0] == "--degen":
+        n = int(argv[1]) if len(argv) > 1 else 40
+        checked, fails = degenerate_instancing_audit(n)
+        print(f"degenerate-instancing audit over {checked} coincident-copy configs: "
+              f"{checked - len(fails)}/{checked} correctly raised B-ZFIGHT", flush=True)
+        for s, mode, kind, head in fails[:25]:
+            print(f"  [seed {s} {mode}] {kind}: {head}")
+        print("  every degenerate mirror/array/grid/radial flagged"
+              if not fails else f"  {len(fails)} UNFLAGGED", flush=True)
+        return
     if argv and argv[0] == "--one-gen":
         # build a NAMED adversarial generator at one seed — the isolating driver's
         # entry for sweeping the seam generators (fuzz_drive --gen NAME) so the

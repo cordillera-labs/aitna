@@ -741,6 +741,36 @@ def gen_revolve_straddle(seed: int):
     return name, src
 
 
+_DEGEN_INSTANCE_MODES = ("mirror", "linear", "grid", "radial")
+
+
+def gen_degenerate_instancing(seed: int):
+    """ADVERSARIAL degenerate instancing: a combinator that drops every copy in the
+    SAME place — a `mirror` across a plane through a symmetric body, a `linear`/`grid`
+    at zero spacing, a `radial` at zero radius around a rotation-symmetric body.
+    Random spacings/offsets/radii never land exactly zero (measure-zero), so these
+    coincident-copy cases — doubled co-facing faces → within-part B-ZFIGHT — are
+    otherwise unfuzzed. Every case MUST raise B-ZFIGHT (verified real guard: the
+    within-part pass off → none fire). Returns (name, src)."""
+    r = random.Random((seed * 0x27D4EB2F) & 0xFFFFFFFF)
+    name = f"degen{seed}"
+    mode = _DEGEN_INSTANCE_MODES[seed % len(_DEGEN_INSTANCE_MODES)]
+    s = _f(r, 0.2, 0.4, 3)
+    box = f"cube ({s},{s},{s})"                       # centred → symmetric about x/y/z
+    cyl = f"cyl {_f(r, 0.2, 0.4, 3)} {_f(r, 0.3, 0.6, 3)}"  # rotation-symmetric about z
+    if mode == "mirror":
+        body = box if r.random() < 0.5 else cyl       # both centred on the mirror plane
+        expr = f"mirror axis:{r.choice(('x', 'y'))} of {{ {body} }}"
+    elif mode == "linear":
+        expr = f"linear count:{r.randint(2, 5)} offset:(0,0,0) of {{ {box} }}"
+    elif mode == "grid":
+        rows, cols = r.randint(1, 3), r.randint(2, 3)  # rows*cols > 1
+        expr = f"grid rows:{rows} cols:{cols} gap:(0,0,0) of {{ {box} }}"
+    else:                                             # radial at r=0 → copies stack at centre
+        expr = f"radial count:{r.randint(3, 8)} radius:0 of {{ {cyl} }}"
+    return name, f"{name} = shape {{\n  part p = {expr}\n}}"
+
+
 def generate(seed: int):
     """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
     the STRUCTURED generator (appearance/rig/animation/mounting), ~5% to the file-scope
@@ -781,6 +811,7 @@ def valid_program(seed: int, tries: int = 12):
 ADVERSARIAL_GENERATORS = {
     "coplanar": gen_boolean_coplanar,
     "straddle": gen_revolve_straddle,
+    "degen": gen_degenerate_instancing,
 }
 
 

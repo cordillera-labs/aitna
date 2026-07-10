@@ -1880,6 +1880,50 @@ def _inside(o, wpt, cache):
     return hits % 2 == 1
 
 
+def _doubled_face_advisories(objs):
+    """B-ZFIGHT WITHIN one part: co-facing faces stacked EXACTLY on each other —
+    doubled, coincident geometry a degenerate instancing combinator leaves behind:
+    a `mirror` across a plane through the body (a symmetric body reflected onto
+    itself), or a `linear`/`grid`/`radial`/`ring` whose spacing is zero or whose
+    count/radius lands a copy onto another. Every such combinator drops its copies
+    in place, so the mesh carries two (or more) identical co-facing faces at one
+    spot — invisible except as a z-fight shimmer, and a silent doubling of the
+    geometry. Legit geometry never repeats a co-facing face (adjacent coplanar
+    tris share only an edge → distinct centroids; a flush interface faces the
+    OPPOSITE way → a different signed-plane key), so a match is unambiguous. One
+    geometric signal catches EVERY degenerate-instancing combinator at once."""
+    out = []
+    cache = {}
+    for o in objs:
+        first, dup = {}, 0
+        for key, vs, n in _world_faces(o):
+            c = sum(vs, Vector((0, 0, 0))) / len(vs)
+            # key already encodes the SIGNED plane (co-facing); add the rounded
+            # centroid → a repeat is a co-facing face stacked on the same spot
+            ck = key + (round(c.x, 4), round(c.y, 4), round(c.z, 4))
+            if ck not in first:
+                first[ck] = (c, n)
+                continue
+            # a doubled co-facing face — count it only if EXPOSED (its outward side
+            # is air), matching cross-part B-ZFIGHT: a buried coincident pair a
+            # boolean leaves interior is invisible, not a z-fight.
+            c0, n0 = first[ck]
+            if not _inside(o, c0 + n0 * 1e-3, cache):
+                dup += 1
+        if dup:
+            out.append({
+                "code": "B-ZFIGHT", "parts": [o.name],
+                "msg": (f"part '{o.name}' has {dup} doubled coincident face(s) — "
+                        f"geometry stacked exactly on itself. A `mirror` across a "
+                        f"plane through the body, or a `linear`/`grid`/`radial`/"
+                        f"`ring` with zero spacing (or a count/radius that lands a "
+                        f"copy on another), drops every copy in place: they z-fight "
+                        f"and silently double the mesh. Offset the body off the "
+                        f"mirror plane, or fix the spacing/count so copies land "
+                        f"apart.")})
+    return out
+
+
 def zfight_advisories(objs):
     """B-ZFIGHT — coincident COPLANAR faces from two parts that BOTH look into
     empty space: a visible render defect (the flicker EDGE_EPS exists to avoid).
@@ -1887,7 +1931,9 @@ def zfight_advisories(objs):
     interface has opposite normals and won't match), checks in-plane overlap,
     then confirms each face's outward side is air (skips buried interfaces like a
     part's underside resting on another's top). Only flush, exposed, co-facing
-    coincidence — e.g. a stripe decal on a floor — survives."""
+    coincidence — e.g. a stripe decal on a floor — survives. PLUS the within-part
+    case (`_doubled_face_advisories`): a degenerate mirror/array/grid/radial that
+    stacks a copy exactly onto another."""
     by = {o.name: o for o in objs}
     buckets = {}
     for o in objs:
@@ -1928,6 +1974,7 @@ def zfight_advisories(objs):
                             f"coplanar faces exposed to view — they will z-fight. "
                             f"Offset one by a hair, merge them, or trim with a "
                             f"boolean.")})
+    out += _doubled_face_advisories(objs)
     return out
 
 

@@ -3058,6 +3058,24 @@ def test_revolve_fold():
                     "the swept region (manifold, no coincident-copy soup)")
 
 
+def test_degenerate_instancing():
+    # Adversarial degenerate instancing: a mirror across a plane through a symmetric
+    # body, or a linear/grid/radial that stacks copies in place (zero spacing / zero
+    # radius). Each leaves doubled co-facing faces the within-part B-ZFIGHT pass must
+    # catch — one geometric signal for every such combinator. Random spacings never
+    # land exactly zero, so these are otherwise unfuzzed. Every case MUST raise
+    # B-ZFIGHT (verified real guard: pass off → none fire; and legit spaced arrays /
+    # offset mirrors stay silent).
+    from aitna.bpy.fuzz_build import degenerate_instancing_audit
+    checked, fails = degenerate_instancing_audit(40)
+    if fails:
+        FAIL.append("degenerate instancing: " + "; ".join(
+            f"seed {s} ({mode}) {kind}" for s, mode, kind, _ in fails[:6]))
+    else:
+        PASS.append(f"degenerate instancing: {checked} coincident-copy mirror/array/"
+                    "grid/radial cases all raise within-part B-ZFIGHT")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -3814,6 +3832,7 @@ def main():
     test_relief_fuzz()
     test_boolean_coplanar()
     test_revolve_fold()
+    test_degenerate_instancing()
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
