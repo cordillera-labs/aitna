@@ -4222,6 +4222,46 @@ def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
     return ("region", None, {"kind": "provenance", "geo": geo})
 
 
+def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
+    """An UN-raised charted mark finished with a material = a flush painted DECAL
+    (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
+    face, no geometry. The region descriptor is the HOST face's own selector
+    (so the realizer picks the same faces a whole-face finish would) PLUS a
+    `decal` record carrying the footprint frame + extents — the realizer bakes
+    those into a per-mark UV and a procedural mask, and MixShaders the decal
+    over the host's base material. The footprint is computed EXACTLY as the
+    relief pass computes it (`_relief_footprint`), so a decal lands on the same
+    area an `emboss` of the same mark would. A non-metric / uncharted host has
+    no analytic footprint → paints nothing (a build-time B-FINISH-EMPTY, mirroring
+    relief's B-DROP), never the whole part."""
+    empty = ("region", None, {"kind": "provenance", "geo": None})
+    if env is None:
+        return empty
+    host_tgt = _finish_target(mexpr.clause_expr["on"], parts, surfaces, env,
+                              seat_mats, reliefs)
+    if host_tgt[0] != "region" or not isinstance(host_tgt[2], dict):
+        return empty                              # host isn't a charted face region
+    try:
+        mark = env.eval(node)
+        if not isinstance(mark, ChartedMark):
+            return empty
+        ch = _chart.surface_chart(env, mark.host)
+        if not (ch.charted and ch.metric):
+            return empty
+        fp = _relief_footprint(ch, mark, 0.0, "emboss")
+    except Exception:
+        return empty
+    sel = dict(host_tgt[2]) if isinstance(host_tgt[2], dict) else {}
+    sel["decal"] = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
+                    "tu": fp["tu"], "tv": fp["tv"],
+                    "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"],
+                    # a cylinder-wall host develops to ARC-LENGTH coords so the mask
+                    # stays a true disc/quad (matches the conformed relief footprint);
+                    # a flat host has no axis and uses the tangent projection directly
+                    "axis": sel.get("axis") if sel.get("kind") == "lateral" else None}
+    return ("region", host_tgt[1], sel)
+
+
 def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
                    reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
@@ -4242,12 +4282,13 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
         if node.id == "all":
             return ("all", None)
         if node.id in surfaces:               # a `surface X = <selector>` handle
-            if _mark_expr(surfaces[node.id]) is not None:
-                # a mark with NO relief paints nothing (→ B-FINISH-EMPTY), never
-                # the whole host part; the checker errors it statically.
+            mexpr = _mark_expr(surfaces[node.id])
+            if mexpr is not None:
+                # a RAISED mark paints its relief faces (boolean provenance); an
+                # UN-raised mark paints a flush DECAL (its analytic footprint, §3.9).
                 got = _mark_relief_region(node.id, reliefs)
-                return got if got is not None else \
-                    ("region", None, {"kind": "provenance", "geo": None})
+                return got if got is not None else _mark_decal_region(
+                    node, mexpr, parts, surfaces, env, seat_mats, reliefs)
             return _finish_target(surfaces[node.id], parts, surfaces, env,
                                   seat_mats, reliefs)
         return ("part", node.id)

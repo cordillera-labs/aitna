@@ -1387,6 +1387,67 @@ def test_channel_texture():
         FAIL.append(f"channel textures: raised {type(exc).__name__}: {exc}")
 
 
+def test_flush_decal():
+    # A `finish` on an UN-raised charted mark = a flush painted decal (§3.9, plan
+    # step 4b/A): the mark's analytic footprint alpha-masked onto the host face over
+    # a per-mark `aitna_decal_*` UV, MixShader-ed over the host's base — zero geometry.
+    # Assert: (1) the host face carries a MixShader material reading an aitna_decal UV;
+    # (2) that UV is CENTRED on the mark (footprint verts straddle 0 in both axes);
+    # (3) an emboss+finish on the SAME mark is orthogonal — it paints RELIEF faces, no
+    # decal layer (the two consumers don't collide).
+    from aitna.parser import parse as _parse
+    src = """decpart = shape {
+      part slab = box (-1,-1,-0.1) (1,1,0.1)
+      surface top = planar on slab normal:(0,0,1)
+      surface flat_mark = disc 0.3 on top @ (50%,50%)
+      part post = cyl 0.4 1.0 |> move (4,0,0.5)
+      surface top2 = planar on post normal:(0,0,1)
+      surface raised = disc 0.15 on top2 @ (50%,50%)
+      finish flat_mark with:(material base_color:(0.9,0.2,0.1))
+      emboss raised depth:0.03
+      finish raised with:(material base_color:(0.1,0.6,0.9))
+    }"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "decpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        by = {o.name: o for o in objs}
+        slab = by["slab"]
+        # (1)+(2) the slab's top face carries a decal material — a MixShader + a UVMap
+        # onto an aitna_decal layer — and that layer is centred on the mark.
+        dlayer = next((l.name for l in slab.data.uv_layers
+                       if l.name.startswith("aitna_decal")), None)
+        mats = [slab.data.materials[p.material_index] for p in slab.data.polygons
+                if p.material_index < len(slab.data.materials)]
+        has_mix = any(m and any(n.type == "MIX_SHADER" for n in m.node_tree.nodes)
+                      and any(n.type == "UVMAP" and n.uv_map.startswith("aitna_decal")
+                              for n in m.node_tree.nodes) for m in mats)
+        centred = False
+        if dlayer:
+            us, vs = [], []
+            for p in slab.data.polygons:
+                for li in p.loop_indices:
+                    u, v = slab.data.uv_layers[dlayer].data[li].uv
+                    if abs(u) < 100 and abs(v) < 100:      # skip banished loops
+                        us.append(u); vs.append(v)
+            centred = us and min(us) < -0.1 < 0.1 < max(us) \
+                and min(vs) < -0.1 < 0.1 < max(vs)
+        # (3) emboss+finish on `raised` paints relief faces, NOT a decal (no decal layer)
+        post = by["post"]
+        no_decal_on_raised = not any(l.name.startswith("aitna_decal")
+                                     for l in post.data.uv_layers)
+        if has_mix and dlayer and centred and no_decal_on_raised:
+            PASS.append("flush decal: un-raised mark → centred aitna_decal MixShader over "
+                        "base; emboss+finish stays relief (orthogonal)")
+        else:
+            FAIL.append(f"flush decal: has_mix={has_mix} layer={dlayer} centred={centred} "
+                        f"emboss_no_decal={no_decal_on_raised}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"flush decal: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -3988,6 +4049,7 @@ def main():
     test_surface_offset()
     test_uv_chart()
     test_channel_texture()
+    test_flush_decal()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()

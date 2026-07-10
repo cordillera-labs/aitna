@@ -603,6 +603,20 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   with:m` (the mark name is a `finish` target either way). A relief this way
   beats a separate thin-part medallion — it fuses (1 contiguous piece), rides
   the face, and stays selectable.
+- **A `finish` on a mark you never raised is a flush painted DECAL** — the
+  mark's footprint alpha-masked onto the host face, *no geometry* (a painted
+  logo, a warning disc, a coloured patch). Same mark grammar, so `finish` and
+  `emboss` are orthogonal consumers of one element:
+  ```
+  surface tag = disc 0.12 on top @ (50%,50%)
+  finish tag with:hazard_yellow                 -- flat painted spot, zero geometry
+  finish tag with:(texture pattern:checker scale:10 colors:[c1,c2])  -- a patterned decal
+  ```
+  The decal composites OVER whatever the face already carries (its finish, or
+  bare clay), and stacked decals layer in source order. Metric hosts only (flat
+  face / cap / cylinder wall), same as relief. If the SAME mark is also
+  `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
+  a decal is the un-raised path.
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
   sum of every mark covering it. Nested marks stack (tiered reliefs, a groove

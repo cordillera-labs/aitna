@@ -3615,19 +3615,13 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
-        # a `finish` on a charted mark reaches its faces THROUGH its relief (the
-        # emboss/engrave solid's provenance) — a flush painted decal on an
-        # un-raised mark needs the chart-UV substrate, which doesn't exist yet.
-        if isinstance(st.target, A.Name) and self._sd is not None \
-                and self._charted_binding(st.target.id) is not None \
-                and not any(isinstance(s, A.ReliefStmt)
-                            and isinstance(s.target, A.Name)
-                            and s.target.id == st.target.id
-                            for s in self._sd.body):
-            self.err("E-CAP", f"finish on the mark '{st.target.id}' paints its "
-                     f"RELIEF faces — raise it first: `emboss {st.target.id} "
-                     f"depth:…` (a flush painted decal is a planned extension; "
-                     f"today, finish the whole face instead) (§3.9)", st)
+        # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
+        # static error: a RAISED mark (some emboss/engrave targets it) paints its
+        # relief faces through boolean provenance; an UN-RAISED mark paints a flush
+        # painted DECAL — its analytic footprint alpha-masked onto the host face
+        # over the chart UVs. The metric-host requirement (flat face / cylinder
+        # wall) is enforced at build, where the chart is known (a non-metric host
+        # drops with a B-* skip, the same as relief) — not statically here.
 
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:

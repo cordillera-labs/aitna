@@ -12,6 +12,27 @@ from .checker import check_text, check_file
 # ---------------- POSITIVE (must be valid) ----------------
 POS = {}
 
+POS["finish_unraised_mark_is_a_flush_decal"] = """
+badge = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  finish mark with:(material base_color:(1,0,0))   -- un-raised → a flush painted decal (§3.9)
+}
+"""
+
+POS["flush_decal_and_emboss_are_orthogonal"] = """
+plate = shape {
+  part slab = cube 1.0
+  surface top = planar on slab normal:(0,0,1)
+  surface a = disc 0.2 on top @ (30%,30%)
+  surface b = quad 0.3 0.2 on top @ (70%,60%)
+  emboss a depth:0.02                              -- raised: paints its relief faces
+  finish a with:(material base_color:(0.9,0.7,0.1))
+  finish b with:(texture pattern:checker scale:8)  -- un-raised: a flush decal
+}
+"""
+
 POS["lamp"] = """
 lamp = shape {
   param arm_count: count in <2,3,4,5> = 3
@@ -2454,15 +2475,6 @@ bad = shape {
   surface top = planar on post normal:(0,0,1)
   surface mark = disc 0.1 on top @ (50%,50%)
   part slid = mark |> move (0,0,0.2)
-}
-""")
-
-NEG["E-CAP finish on an un-raised mark (no flush decal yet)"] = ("E-CAP", """
-bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  finish mark with:(material base_color:(1,0,0))
 }
 """)
 

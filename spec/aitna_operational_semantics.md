@@ -514,7 +514,8 @@ grayscale Texture (luminance drives the scalar over the chart — a worn/patchy 
 with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
 bump. The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
-(Flush sub-face painted decals still ride this substrate — plan step 4b.)
+(Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
+mark, §3.9.)
 
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:
@@ -609,12 +610,25 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
   A relief is **constructive** (it edits the host part's mesh) and a **topology
   change** — `depth` reading an animated param is `E-ANIM`.
-- **`finish <mark> with:m`** — paints the RELIEF's faces, resolved by the relief
-  solid's **boolean provenance** (prov ids are a pure function of the relief
-  statement's source span, so the material pass and the realize pass agree
-  without sharing objects; seat-independent — a mark on an `attach`ed host
-  paints correctly). A mark with no relief has no faces yet (the flush painted
-  decal is a planned chart-UV extension) — `finish` on it is `E-CAP` statically.
+- **`finish <mark> with:m`** — dispatches on whether the mark is RAISED:
+  - *raised* (some `emboss`/`engrave` targets it): paints the RELIEF's faces,
+    resolved by the relief solid's **boolean provenance** (prov ids are a pure
+    function of the relief statement's source span, so the material pass and the
+    realize pass agree without sharing objects; seat-independent — a mark on an
+    `attach`ed host paints correctly).
+  - *un-raised*: a **flush painted DECAL** — the mark's analytic footprint is
+    alpha-masked onto the host face, *no geometry*. The footprint is computed
+    exactly as the relief pass computes it (`_relief_footprint`: a model-space
+    disc/quad in the tangent frame at `χ_S(u,v)`), baked as a per-mark UV (flat
+    host → tangent offset; cylinder wall → developed arc-length/height so the
+    disc stays a disc — the far wall is culled by normal), and MixShader-ed OVER
+    the host face's CURRENT material (a prior finish, bare clay, or an earlier
+    decal — stacked decals layer in source order). Where the mask is 0 the base
+    shows through unchanged. Metric host only (flat/cap/cylinder wall); a
+    non-metric/uncharted host paints nothing (`B-FINISH-EMPTY`, mirroring
+    relief's build-time drop). `finish` and a relief are thus **orthogonal
+    consumers of one element** — raised wins, so a decal is strictly the
+    un-raised path.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the

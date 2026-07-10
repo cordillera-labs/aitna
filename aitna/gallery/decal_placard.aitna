@@ -1,0 +1,35 @@
+-- decal_placard — flush painted signage (charted-elements step 4b/A):
+-- every marking here is a zero-geometry `finish` on an un-raised mark — a painted
+-- decal alpha-masked onto the host face and composited over its base material.
+-- Solid discs, a box patch, a checker-patterned band, and a STACKED ring (a base
+-- disc with a smaller body-coloured disc painted back over its centre).
+
+let steel:  Material = material base_color:(0.30,0.33,0.38) metallic:0.85 roughness:0.42
+let hazard: Material = material base_color:(0.95,0.72,0.06) roughness:0.5
+let danger: Material = material base_color:(0.86,0.14,0.10) roughness:0.5
+let dark:   Material = material base_color:(0.14,0.15,0.18) roughness:0.6
+
+decal_placard = shape {
+  part board = cube 2.0 |> scale (1.0, 0.12, 0.7) |> bevel 0.04
+  surface face = planar on board normal:(0,1,0)
+
+  -- a hazard band across the top: a wide box decal carrying a checker pattern
+  surface band = quad 1.7 0.22 on face @ (50%,82%)
+  finish band with:(texture pattern:checker scale:6 colors:[(0.95,0.72,0.06),(0.12,0.12,0.14)])
+
+  -- central danger disc
+  surface hot = disc 0.26 on face @ (50%,44%)
+  finish hot with:danger
+
+  -- a STACKED ring: big hazard disc, then a smaller steel disc painted back over it
+  surface ring_o = disc 0.20 on face @ (22%,42%)
+  surface ring_i = disc 0.11 on face @ (22%,42%)
+  finish ring_o with:hazard
+  finish ring_i with:steel
+
+  -- a small painted plate (box) bottom-right
+  surface plate = quad 0.34 0.20 on face @ (78%,40%)
+  finish plate with:dark
+
+  finish board with:steel
+}

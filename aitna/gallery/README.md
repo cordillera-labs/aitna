@@ -42,3 +42,8 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
 - **tread_plate** — a worn steel floor tile: **channel-valued roughness + normal bump** vary
   the polish patch-to-patch, four raised grip pips (`emboss` marks) + a recessed drain
   (`engrave`), on one chamfered plate. Textures (step 4a) + §3.9 marks on one part.
+- **decal_placard** — a painted signage panel where **every marking is a flush decal**
+  (step 4b/A): a `finish` on an un-raised mark → its footprint alpha-masked onto the face,
+  zero geometry. A solid danger disc, a dark box patch, a checker hazard band, and a
+  **ring made by STACKING** (a steel disc painted back over a hazard disc) — decals compose
+  over the base and each other. Needs `AITNA_SHADED=1` (Workbench shows flat base only).

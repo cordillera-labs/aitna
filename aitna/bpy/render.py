@@ -112,19 +112,21 @@ def _set_input(bsdf, names, value):
     return None
 
 
-def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
+def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
     or a procedural pattern), or None if it can't be built (missing image).
 
     `uv_mode="chart"` reads the realize-time `aitna_chart` UV layer (the region's own
     surface parameterization — geometry-following, seam-correct) instead of the
-    world-space Generated coords box projection uses."""
+    world-space Generated coords box projection uses. `uv_mode="decal"` reads the
+    per-mark footprint layer `uv_name` (a flush decal, one layer per mark so stacked
+    decals don't clobber each other)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     s = max(tex.scale, 1e-4)
     mapping.inputs["Scale"].default_value = (s, s, s)
-    if uv_mode == "chart":
+    if uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
-        uvmap.uv_map = "aitna_chart"
+        uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
         nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     else:
         coord = nt.nodes.new("ShaderNodeTexCoord")
@@ -141,8 +143,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
         try:
-            # chart mode maps a real 2-D UV, so FLAT sampling; else BOX (no unwrap)
-            node.projection = "FLAT" if uv_mode == "chart" else "BOX"
+            # chart/decal map a real 2-D UV, so FLAT sampling; else BOX (no unwrap)
+            node.projection = "FLAT" if uv_mode in ("chart", "decal") else "BOX"
         except Exception:
             pass
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
@@ -180,11 +182,11 @@ def _apply_tex_range(nt, col, tex):
     return ma.outputs["Vector"]
 
 
-def _tex_scalar_socket(nt, tex, bdir, uv_mode="box"):
+def _tex_scalar_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A SCALAR node output from a TextureDef, for a channel like roughness/metallic:
     the texture's colour → luminance (RGB→BW), then an optional (lo,hi) range remap of
     the [0,1] pattern value. None if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode)   # range remap already applied here
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)   # range remap already applied here
     if col is None:
         return None
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -192,11 +194,11 @@ def _tex_scalar_socket(nt, tex, bdir, uv_mode="box"):
     return bw.outputs["Val"]
 
 
-def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box"):
+def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
     """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). Silently skips if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode)
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)
     if col is None:
         return
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -223,11 +225,33 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
     is_tex = isinstance(mdef.base_color, G.TextureDef)
-    keyed = []                                     # sockets to keyframe (scalars/colours)
+    keyed = _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame) if bsdf else []
+    _write_workbench_fields(mat, mdef, is_tex)
+    if frame is not None:
+        for sock in keyed:
+            if sock is not None:
+                try:
+                    sock.keyframe_insert("default_value", frame=frame)
+                except Exception:
+                    pass
+        try:                                       # Workbench (flat) preview animates too
+            mat.keyframe_insert("diffuse_color", frame=frame)
+        except Exception:
+            pass
+
+
+def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
+    """Write a MaterialDef's PBR channels onto one Principled BSDF node (the EEVEE/
+    Cycles graph); return the scalar/colour sockets to keyframe (for channel
+    animation). Shared by `_write_mdef` (the whole material) and the decal builder
+    (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
+    footprint UV layer for a decal-mode texture (one per stacked mark)."""
+    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    keyed = []
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = _tex_color_socket(nt, mdef.base_color, bdir, uv_mode)
+                sock = _tex_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name)
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
@@ -239,7 +263,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             val = getattr(mdef, chan)
             if isinstance(val, G.TextureDef):
                 if frame is None:
-                    s = _tex_scalar_socket(nt, val, bdir, uv_mode)
+                    s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -247,7 +271,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             else:
                 keyed.append(_set_input(bsdf, sock_names, val))
         if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
-            _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode)
+            _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
         keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
@@ -268,7 +292,12 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
                         fv.outputs[0].keyframe_insert("default_value", frame=frame)
                     except Exception:
                         pass
-    # Workbench flat fields
+    return keyed
+
+
+def _write_workbench_fields(mat, mdef, is_tex):
+    """The flat viewport/diffuse fields (Workbench) — one flat base colour + scalar
+    metallic/roughness, so a material still reads without the node graph."""
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
     # animation (which only EEVEE truly shades) is visible in the fast Workbench
@@ -285,17 +314,6 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     if mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
-        except Exception:
-            pass
-    if frame is not None:
-        for sock in keyed:
-            if sock is not None:
-                try:
-                    sock.keyframe_insert("default_value", frame=frame)
-                except Exception:
-                    pass
-        try:                                       # Workbench (flat) preview animates too
-            mat.keyframe_insert("diffuse_color", frame=frame)
         except Exception:
             pass
 
@@ -364,6 +382,131 @@ def build_finish_material(mdef, bdir=None, uv_mode="box"):
     mat.use_nodes = True
     _write_mdef(mat, mdef, bdir, uv_mode=uv_mode)
     _FINISH_MAT_CACHE[key] = mat
+    return mat
+
+
+# ---- flush painted decals (a finish on an UN-raised charted mark, §3.9) --------
+_DECAL_MAT_CACHE = {}
+_DECAL_UV = "aitna_decal"        # per-mark footprint UV: model-space (x,y) at the anchor
+
+
+def _bake_mark_uv(ob, idxs, decal, uv_name):
+    """Bake the footprint UV `uv_name` on the host faces `idxs`: each vertex's offset
+    from the mark anchor, resolved in the footprint's own tangent frame — UV=(d·t̂_u,
+    d·t̂_v) in MODEL units, centred on the mark. This is the exact coordinate `_fp_side`
+    uses to test relief membership, so the shader mask carves the SAME footprint an
+    emboss would. A face whose outward normal points away from the mark normal (the far
+    wall of a cylinder) is banished off-chart so its loops read fully outside the mask.
+    Each stacked mark gets its OWN layer so their masks never clobber each other."""
+    o = Vector(decal["o"]); n = Vector(decal["n"])
+    tu = Vector(decal["tu"]); tv = Vector(decal["tv"])
+    me = ob.data
+    loops, verts, polys = me.loops, me.vertices, me.polygons
+    uvl = me.uv_layers.get(uv_name) or me.uv_layers.new(name=uv_name)
+    data = uvl.data
+    axis = decal.get("axis")
+    if axis is not None:                            # ---- cylinder wall: developed coords ----
+        A = Vector(axis)
+        if A.length > 1e-9:
+            A.normalize()
+            allco = [verts[loops[li].vertex_index].co
+                     for i in idxs for li in polys[i].loop_indices]
+            C = sum(allco, Vector((0.0, 0.0, 0.0))) / max(len(allco), 1)
+            r0 = (o - C) - A * (o - C).dot(A)       # anchor radial direction (chart-u ref)
+            R = max(r0.length, 1e-6)
+            e1 = r0.normalized(); e2 = A.cross(e1)
+            o_h = (o - C).dot(A)
+            for i in idxs:
+                p = polys[i]
+                near = p.normal.length > 1e-9 and p.normal.normalized().dot(n) > 0.0
+                for li in p.loop_indices:
+                    if not near:
+                        data[li].uv = (1.0e4, 1.0e4); continue
+                    w = verts[loops[li].vertex_index].co - C
+                    ang = math.atan2((w - A * w.dot(A)).dot(e2),
+                                     (w - A * w.dot(A)).dot(e1))
+                    data[li].uv = (ang * R, w.dot(A) - o_h)   # (arc-length, height)
+            return
+    for i in idxs:                                  # ---- flat face: tangent projection ----
+        p = polys[i]
+        near = p.normal.length > 1e-9 and p.normal.normalized().dot(n) > 0.0
+        for li in p.loop_indices:
+            if not near:                            # far side (opposite wall) → off-chart
+                data[li].uv = (1.0e4, 1.0e4)
+                continue
+            d = verts[loops[li].vertex_index].co - o
+            data[li].uv = (d.dot(tu), d.dot(tv))
+
+
+def _decal_mask_socket(nt, decal, uv_name):
+    """A [0,1] mask socket for the footprint, read off the `uv_name` UV: 1 inside
+    the disc/quad, 0 outside, with a thin feather for anti-aliasing. Matches
+    `_fp_side` — disc: |uv| < hw; quad: |u| < hw and |v| < hh (model units)."""
+    hw, hh = float(decal["hw"]), float(decal["hh"])
+    f = max(0.01 * min(hw, hh), 1.0e-4)             # feather half-width
+    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
+    if decal["kind"] == "disc":
+        length = nt.nodes.new("ShaderNodeVectorMath"); length.operation = "LENGTH"
+        nt.links.new(uvmap.outputs["UV"], length.inputs[0])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = hw - f
+        mr.inputs["From Max"].default_value = hw + f
+        mr.inputs["To Min"].default_value = 1.0
+        mr.inputs["To Max"].default_value = 0.0
+        mr.clamp = True
+        nt.links.new(length.outputs["Value"], mr.inputs["Value"])
+        return mr.outputs[0]
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(uvmap.outputs["UV"], sep.inputs[0])
+    edges = []
+    for comp, half in (("X", hw), ("Y", hh)):
+        ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
+        nt.links.new(sep.outputs[comp], ab.inputs[0])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = half - f
+        mr.inputs["From Max"].default_value = half + f
+        mr.inputs["To Min"].default_value = 1.0
+        mr.inputs["To Max"].default_value = 0.0
+        mr.clamp = True
+        nt.links.new(ab.outputs["Value"], mr.inputs["Value"])
+        edges.append(mr.outputs[0])
+    both = nt.nodes.new("ShaderNodeMath"); both.operation = "MULTIPLY"
+    nt.links.new(edges[0], both.inputs[0])
+    nt.links.new(edges[1], both.inputs[1])
+    return both.outputs[0]
+
+
+def build_decal_material(base_mat, decal_mdef, decal, uv_name, bdir=None):
+    """A flush-decal material: the decal's PBR MixShader-ed OVER the host face's CURRENT
+    material, with the mix factor = the footprint mask (`_decal_mask_socket`). Built by
+    COPYING `base_mat` and splicing the mix in front of its Material Output — so it
+    composites over whatever the face already carries (a plain finish, the default clay,
+    OR an earlier decal), and stacked decals chain correctly (each reads its own
+    `uv_name` layer). Where the mask is 0 the base shows through unchanged — a true
+    zero-geometry decal. Cached by (base material, decal identity, footprint, layer)."""
+    key = (id(base_mat), id(decal_mdef), decal["kind"],
+           round(decal["hw"], 6), round(decal["hh"], 6), uv_name)
+    if key in _DECAL_MAT_CACHE:
+        return _DECAL_MAT_CACHE[key]
+    mat = base_mat.copy()
+    mat.name = getattr(decal_mdef, "name", None) or "aitna_decal"
+    nt = mat.node_tree
+    out = nt.nodes.get("Material Output") or next(
+        (n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+    if out is None or not out.inputs["Surface"].is_linked:
+        _DECAL_MAT_CACHE[key] = mat                 # no shader to layer over — leave as-is
+        return mat
+    base_shader = out.inputs["Surface"].links[0].from_socket
+    decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(_decal_mask_socket(nt, decal, uv_name), mix.inputs["Fac"])
+    nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
+    nt.links.new(decal_bsdf.outputs["BSDF"], mix.inputs[2])  # mask 1 → the decal
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    # Workbench (flat) can't mask — the copy keeps the base's flat colour; the decal is
+    # EEVEE-only, the same limitation every chart texture has (Workbench = flat base).
+    _DECAL_MAT_CACHE[key] = mat
     return mat
 
 
@@ -725,8 +868,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     paint only those polygons via an extra material slot. `skip` names parts already
     coloured per-element by a cycling list (realize_parts) — leave them untouched."""
     _FINISH_MAT_CACHE.clear()
+    _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (B-FINISH-EMPTY)
     skip = skip or set()
+    decal_seq = [0]          # unique footprint-UV-layer counter (one per flush decal)
     by_name = {o.name: o for o in objs}
     clay = make_material()
     for o in objs:
@@ -808,12 +953,33 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             continue
         painted = 0
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
+        decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
         ambiguous = 0            # `planar` faces that split into >1 disjoint component
         chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2]) if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
             if not idxs:
+                continue
+            # a flush DECAL (§3.9): bake the mark's footprint UV, then repaint each host
+            # face with the decal MixShader-ed over ITS current material (grouped by base
+            # so a face straddling two finishes — or an earlier decal — composites onto
+            # each correctly; each mark keeps its own UV layer so stacks don't clobber).
+            if decal:
+                uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
+                _bake_mark_uv(ob, idxs, decal, uv_name)
+                by_base = {}
+                for i in idxs:
+                    by_base.setdefault(ob.data.polygons[i].material_index, []).append(i)
+                for bi, group in by_base.items():
+                    base_mat = (ob.data.materials[bi]
+                                if bi < len(ob.data.materials) else clay)
+                    dmat = build_decal_material(base_mat, f.material, decal, uv_name, bdir)
+                    di = slot_for(ob, dmat)
+                    for i in group:
+                        ob.data.polygons[i].material_index = di
+                    fin_mat[id(f)] = dmat
+                painted += len(idxs)
                 continue
             # `planar` names ONE face — if the charted plane catches two disjoint coplanar
             # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
