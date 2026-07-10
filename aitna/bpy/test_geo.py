@@ -1337,6 +1337,53 @@ def test_uv_chart():
         FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
 
 
+def test_channel_texture():
+    # Channel-valued textures (plan step 4a): a grayscale Texture drives roughness /
+    # metallic over the chart, an optional range:(lo,hi) remaps its [0,1] output, and a
+    # normal:texture wires a bump. Assert the Principled Roughness input is LINKED to a
+    # MapRange (the remap), Metallic stays a scalar const, the Normal input is linked
+    # (bump), and the driving textures read the aitna_chart UV (uv:chart composes).
+    from aitna.parser import parse as _parse
+    src = """chanpart = shape {
+      part plate = box (-1,-1,-0.1) (1,1,0.1)
+      let worn: Material = material base_color:(0.55,0.58,0.62) metallic:1.0
+        roughness:(texture pattern:noise scale:9 range:(0.3,0.65))
+        normal:(texture pattern:noise scale:22)
+      finish (planar on plate normal:(0,0,1)) with:worn uv:chart
+    }"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "chanpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        # the worn material is the non-clay one on the plate
+        mat = next((m for m in objs[0].data.materials
+                    if m.use_nodes and m.name != "aitna_clay"), None)
+        ok = False
+        detail = "no worn material"
+        if mat is not None:
+            bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            rough = bsdf.inputs.get("Roughness")
+            metal = bsdf.inputs.get("Metallic")
+            norm = bsdf.inputs.get("Normal")
+            rough_via_range = (rough.is_linked
+                               and rough.links[0].from_node.type == "MAP_RANGE")
+            metal_scalar = not metal.is_linked and abs(metal.default_value - 1.0) < 1e-3
+            normal_bump = norm.is_linked and norm.links[0].from_node.type == "BUMP"
+            uv_chart = any(n.type == "UVMAP" and n.uv_map == "aitna_chart"
+                           for n in mat.node_tree.nodes)
+            ok = rough_via_range and metal_scalar and normal_bump and uv_chart
+            detail = (f"rough_range={rough_via_range} metal_scalar={metal_scalar} "
+                      f"normal_bump={normal_bump} uv_chart={uv_chart}")
+        if ok:
+            PASS.append("channel textures: roughness←MapRange(noise), metallic scalar, "
+                        "normal←bump, all on aitna_chart UVs")
+        else:
+            FAIL.append(f"channel textures: {detail}")
+    except Exception as exc:
+        FAIL.append(f"channel textures: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -3937,6 +3984,7 @@ def main():
     test_bridge()
     test_surface_offset()
     test_uv_chart()
+    test_channel_texture()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()

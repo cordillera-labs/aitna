@@ -162,6 +162,49 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
     return node.outputs.get("Color") or node.outputs[0]
 
 
+def _tex_scalar_socket(nt, tex, bdir, uv_mode="box"):
+    """A SCALAR node output from a TextureDef, for a channel like roughness/metallic:
+    the texture's colour → luminance (RGB→BW), then an optional (lo,hi) range remap of
+    the [0,1] pattern value. None if the texture can't be built."""
+    col = _tex_color_socket(nt, tex, bdir, uv_mode)
+    if col is None:
+        return None
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(col, bw.inputs["Color"])
+    out = bw.outputs["Val"]
+    rng = getattr(tex, "range", None)
+    if rng is not None:
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = 0.0
+        mr.inputs["From Max"].default_value = 1.0
+        mr.inputs["To Min"].default_value = float(rng[0])
+        mr.inputs["To Max"].default_value = float(rng[1])
+        mr.clamp = True
+        nt.links.new(out, mr.inputs["Value"])
+        out = mr.outputs["Result"]
+    return out
+
+
+def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box"):
+    """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
+    (height from the texture's luminance; a cheap tangentless bump, no baked normal
+    map needed). Silently skips if the texture can't be built."""
+    col = _tex_color_socket(nt, tex, bdir, uv_mode)
+    if col is None:
+        return
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(col, bw.inputs["Color"])
+    bump = nt.nodes.new("ShaderNodeBump")
+    try:
+        bump.inputs["Strength"].default_value = 0.4
+    except Exception:
+        pass
+    nt.links.new(bw.outputs["Val"], bump.inputs["Height"])
+    nsock = bsdf.inputs.get("Normal")
+    if nsock is not None:
+        nt.links.new(bump.outputs["Normal"], nsock)
+
+
 def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     """Write a MaterialDef onto an existing bpy material — BOTH the Principled node
     graph (EEVEE/Cycles true PBR) AND the flat viewport/diffuse fields (Workbench),
@@ -183,8 +226,21 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
         else:
             bc = mdef.base_color
             keyed.append(_set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0)))
-        keyed.append(_set_input(bsdf, ("Metallic",), mdef.metallic))
-        keyed.append(_set_input(bsdf, ("Roughness",), mdef.roughness))
+        # roughness/metallic may be a grayscale Texture (worn/patchy PBR over the chart);
+        # wired once (like base_color), else a plain scalar that can keyframe.
+        for chan, sock_names in (("metallic", ("Metallic",)), ("roughness", ("Roughness",))):
+            val = getattr(mdef, chan)
+            if isinstance(val, G.TextureDef):
+                if frame is None:
+                    s = _tex_scalar_socket(nt, val, bdir, uv_mode)
+                    tgt = next((bsdf.inputs.get(nm) for nm in sock_names
+                                if bsdf.inputs.get(nm)), None)
+                    if s is not None and tgt is not None:
+                        nt.links.new(s, tgt)
+            else:
+                keyed.append(_set_input(bsdf, sock_names, val))
+        if isinstance(getattr(mdef, "normal", None), G.TextureDef) and frame is None:
+            _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
         keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
@@ -216,8 +272,9 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
         em, k = mdef.emission, min(1.0, max(0.0, mdef.emission_strength / 8.0))
         bc = tuple(min(1.0, bc[i] * (1.0 - k) + em[i] * k) for i in range(3))
     mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
-    mat.metallic = mdef.metallic
-    mat.roughness = mdef.roughness
+    # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
+    mat.metallic = 0.5 if isinstance(mdef.metallic, G.TextureDef) else mdef.metallic
+    mat.roughness = 0.5 if isinstance(mdef.roughness, G.TextureDef) else mdef.roughness
     if mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"

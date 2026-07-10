@@ -696,13 +696,18 @@ class Env:
             return v if isinstance(v, G.TextureDef) else self._v3(v)
         def num(key, default):
             return float(self.eval(n.named[key])) if key in n.named else default
+        def scal(key, default):                    # float OR a grayscale-driving Texture
+            if key not in n.named:
+                return default
+            v = self.eval(n.named[key])
+            return v if isinstance(v, G.TextureDef) else float(v)
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
             base_color=col("base_color", (0.72, 0.55, 0.40)),
-            metallic=num("metallic", 0.0),
-            roughness=num("roughness", 0.5),
+            metallic=scal("metallic", 0.0),
+            roughness=scal("roughness", 0.5),
             emission=col("emission", None),
             emission_strength=num("emission_strength", 1.0),
             transmission=num("transmission", 0.0),
@@ -724,7 +729,13 @@ class Env:
         if "colors" in n.named:
             cv = self.eval(n.named["colors"])
             colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
-        return G.TextureDef(image=image, pattern=pattern, scale=scale, colors=colors)
+        rng = None
+        if "range" in n.named:
+            rv = self.eval(n.named["range"])
+            if isinstance(rv, (list, tuple)) and len(rv) >= 2:
+                rng = (float(rv[0]), float(rv[1]))
+        return G.TextureDef(image=image, pattern=pattern, scale=scale,
+                            colors=colors, range=rng)
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})

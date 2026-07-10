@@ -433,6 +433,10 @@ class TextureDef:
     pattern: Optional[str] = None      # … XOR a procedural pattern name
     scale: float = 1.0
     colors: List[Vec] = field(default_factory=list)
+    # optional output REMAP (lo,hi) for a texture DRIVING A SCALAR CHANNEL — the [0,1]
+    # pattern value maps linearly to [lo,hi] (a worn roughness in 0.35..0.6 instead of
+    # the full swing). Ignored when the texture drives a colour channel.
+    range: Optional[Tuple[float, float]] = None
 
 
 @dataclass
@@ -442,8 +446,8 @@ class MaterialDef:
     cleanly to glTF / USD Preview Surface / Blender Principled, and degrades to a flat
     base_color on Workbench."""
     base_color: object = (0.72, 0.55, 0.40)     # Vec | TextureDef
-    metallic: float = 0.0
-    roughness: float = 0.5
+    metallic: object = 0.0                        # float | TextureDef (grayscale-driven)
+    roughness: object = 0.5                       # float | TextureDef (grayscale-driven)
     emission: object = None                      # Vec | TextureDef | None
     emission_strength: float = 1.0
     transmission: float = 0.0

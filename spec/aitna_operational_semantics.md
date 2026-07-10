@@ -507,8 +507,14 @@ the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat fac
 the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
 `v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
 boolean-made faces) fall back to `box` — never a silently sheared map. (A charted region has
-one chart; a `faces …` family textures per-face. Flush sub-face decals + channel-valued
-textures ride this substrate — plan step 4.)
+one chart; a `faces …` family textures per-face.)
+
+**Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
+grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
+with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
+bump. The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
+colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
+(Flush sub-face painted decals still ride this substrate — plan step 4b.)
 
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:

@@ -255,14 +255,17 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
 MATERIAL_COLOR_CHANS = {"base_color", "emission"}
-MATERIAL_UNIT_CHANS = {"metallic", "roughness", "transmission", "alpha", "flow"}
+# unit ratios in [0,1]; roughness/metallic ALSO accept a Texture (grayscale drives the
+# channel over the chart — a worn/patchy PBR surface), transmission/alpha/flow scalar-only.
+MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
+MATERIAL_UNIT_CHANS = {"transmission", "alpha", "flow"} | MATERIAL_SCALAR_TEX_CHANS
 MATERIAL_SCALAR_CHANS = {"emission_strength", "ior", "flow_width"}
 MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors"}
+TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range"}
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
 # axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
@@ -3524,9 +3527,13 @@ class Checker:
             elif k in MATERIAL_TEX_CHANS:
                 if vt.sort not in (TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a Texture, got {vt.sort}", v)
+            elif k in MATERIAL_SCALAR_TEX_CHANS and vt.sort == TEXTURE:
+                pass    # roughness/metallic driven by a grayscale Texture over the chart
             else:   # numeric channels
                 if vt.sort != "Any" and vt.sort not in NUMERIC:
-                    self.err("E-SORT", f"material '{k}' must be a number, got {vt.sort}", v)
+                    kind = ("a number or a Texture" if k in MATERIAL_SCALAR_TEX_CHANS
+                            else "a number")
+                    self.err("E-SORT", f"material '{k}' must be {kind}, got {vt.sort}", v)
                 if k in MATERIAL_UNIT_CHANS and isinstance(v, A.Num) \
                         and not (-1e-9 <= v.val <= 1.0 + 1e-9):
                     self.err("W-RANGE", f"material '{k}'={v.val} is outside [0,1] "
@@ -3570,6 +3577,12 @@ class Checker:
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
             self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
+        if "range" in e.named:
+            rv = e.named["range"]
+            if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):
+                self.err("E-ARG", "texture range: must be a 2-tuple (lo,hi) remapping the "
+                         "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
+                         "range:(0.35,0.6))`", rv)
         return T(TEXTURE)
 
     def check_finish(self, st: A.FinishStmt):

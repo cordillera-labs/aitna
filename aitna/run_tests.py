@@ -343,6 +343,17 @@ asset = shape {
 }
 """
 
+POS["channel_texture"] = """
+asset = shape {
+  part plate = box (-1,-1,-0.1) (1,1,0.1)
+  -- roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
+  let worn: Material = material base_color:(0.55,0.58,0.62) metallic:1.0
+    roughness:(texture pattern:noise scale:9 range:(0.3,0.65))
+    normal:(texture pattern:noise scale:22)
+  finish (planar on plate normal:(0,0,1)) with:worn uv:chart
+}
+"""
+
 POS["material_name"] = """
 asset = shape {
   part hull = cube 1
@@ -1041,6 +1052,23 @@ asset = shape {
   part h = cube 1
   let m: Material = material roughness:0.4
   finish h with:m uv:sideways
+}
+""")
+
+NEG["E-ARG texture range not a 2-tuple"] = ("E-ARG", """
+asset = shape {
+  part h = cube 1
+  let m: Material = material roughness:(texture pattern:noise range:0.5)
+  finish h with:m
+}
+""")
+
+NEG["E-SORT transmission is not texturable"] = ("E-SORT", """
+asset = shape {
+  part h = cube 1
+  let t: Texture = texture pattern:noise
+  let m: Material = material transmission:t
+  finish h with:m
 }
 """)
 

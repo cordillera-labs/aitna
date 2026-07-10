@@ -786,7 +786,15 @@ def gen_uv_chart(seed: int):
     r = random.Random((seed * 0x85EBCA6B) & 0xFFFFFFFF)
     name = f"uvchart{seed}"
     mode = _UVCHART_MODES[seed % len(_UVCHART_MODES)]
-    tex = "texture pattern:checker scale:6"
+    # ~half the cases drive ROUGHNESS with a grayscale texture (step 4a) — sometimes an
+    # INVERTED or out-of-[0,1] range, to stress the MapRange remap / scalar-socket wiring
+    # (a bad range must still render, not NaN the channel). Composes with uv:chart.
+    if r.random() < 0.5:
+        lo, hi = _f(r, -0.3, 1.3, 3), _f(r, -0.3, 1.3, 3)
+        rtex = f"texture pattern:noise scale:{_f(r, 2.0, 20.0, 2)} range:({lo},{hi})"
+        decl = f"let paint: Material = material base_color:(0.6,0.6,0.62) roughness:({rtex})"
+    else:
+        decl = "let paint: Texture = texture pattern:checker scale:6"
     if mode in ("plate", "wide_plate", "tilted_plate"):
         w = _f(r, 0.02, 0.06, 3) if mode == "plate" else _f(r, 2.0, 6.0, 3)
         h = _f(r, 0.5, 2.0, 3)
@@ -795,15 +803,15 @@ def gen_uv_chart(seed: int):
         if mode == "tilted_plate":                       # normal ≈ world-X → _perp_axis fallback
             part = f"box (-0.05,-{h},-{w}) (0.05,{h},{w})"
             nrm = "(1,0,0)"
-        finish = f"finish (planar on plate normal:{nrm}) with:t uv:chart"
-        body = f"  part plate = {part}\n  let t: Texture = {tex}\n  {finish}"
+        finish = f"finish (planar on plate normal:{nrm}) with:paint uv:chart"
+        body = f"  part plate = {part}\n  {decl}\n  {finish}"
     else:                                                # cylinder walls with extreme aspect
         if mode == "tall_cyl":
             rad, ht = _f(r, 0.05, 0.15, 3), _f(r, 4.0, 8.0, 3)
         else:                                            # thin_cyl: near-zero radius
             rad, ht = _f(r, 0.01, 0.03, 3), _f(r, 0.3, 0.8, 3)
-        body = (f"  part post = cyl {rad} {ht}\n  let t: Texture = {tex}\n"
-                f"  finish (cylindrical on post axis:(0,0,1)) with:t uv:chart")
+        body = (f"  part post = cyl {rad} {ht}\n  {decl}\n"
+                f"  finish (cylindrical on post axis:(0,0,1)) with:paint uv:chart")
     return name, f"{name} = shape {{\n{body}\n}}"
 
 

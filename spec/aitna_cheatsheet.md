@@ -890,8 +890,14 @@ and a `finish` block reads as the paint list.
 ```
 -- Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
 -- and optional: base_color (rgb 0..1) metallic roughness emission emission_strength
--- transmission ior alpha normal. A colour channel may take a Texture instead of rgb.
+-- transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
+-- roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
+-- PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
+-- texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing):
 let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
+let scuffed: Material = material base_color:(0.6,0.62,0.65) metallic:0.9
+  roughness:(texture pattern:noise scale:9 range:(0.35,0.6))   -- grayscale drives roughness
+  normal:(texture pattern:noise scale:22)                       -- and a bump on the normal
 let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
 let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
 -- A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
