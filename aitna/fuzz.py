@@ -653,6 +653,94 @@ fn fz_gait(s: angle): angle = {_f(r, 0.1, 0.4)} + {_f(r, 0.2, 0.5)} * sin(s)
     return name, src
 
 
+_COPLANAR_MODES = ("notch", "cap", "flush_slab", "intersect", "tangent")
+
+
+def gen_boolean_coplanar(seed: int):
+    """ADVERSARIAL boolean-degeneracy source: two axis-aligned boxes booleaned with
+    ONE face-plane made EXACTLY coincident. Random operand offsets never align a
+    face plane (measure-zero), so the coplanar-coincident-face path the exact CSG
+    solver leaves — the soup `realize._weld_coplanar` is meant to fuse (realize.py
+    §coincident) — is never fuzzed. This manufactures it: an emboss-relief straddle
+    is the §3.9 analog; this is the raw-CSG one. Every case MUST build manifold
+    (`ok`) — a leftover over-manifold soup or a crash is a mitigation hole.
+    Returns (name, src)."""
+    r = random.Random((seed * 0x9E3779B1) & 0xFFFFFFFF)
+    name = f"coplanar{seed}"
+    mode = _COPLANAR_MODES[seed % len(_COPLANAR_MODES)]
+    a = _f(r, 0.4, 0.8, 3)                            # A = box [-a,a]^3
+    ax = "xyz"[r.randint(0, 2)]                        # which axis carries the shared face
+    sign = r.choice((1.0, -1.0))                       # which A face (+a or -a)
+    plane = sign * a                                   # the shared face plane on that axis
+    # B's extent on the shared axis: it butts the plane from one side
+    depth = _f(r, 0.3, 0.9, 3)
+    # partial cross-section (the transversal analog) or full-face (the collinear analog)
+    full = (mode == "flush_slab") or (r.random() < 0.3)
+    cs = a if full else _f(r, 0.15, a * 0.9, 3)        # B half-size in the OTHER two axes
+    off = 0.0 if full else _f(r, -(a - cs), a - cs, 3)  # slide B within A's face
+
+    def span(axis_is_shared):
+        # returns (lo, hi) for one axis of B; on the shared axis B butts the plane
+        if axis_is_shared:
+            if mode in ("notch", "intersect"):        # B reaches INWARD from the plane
+                return (min(plane, plane - sign * depth), max(plane, plane - sign * depth))
+            return (min(plane, plane + sign * depth), max(plane, plane + sign * depth))  # outward
+        return (off - cs, off + cs)
+
+    los, his = [], []
+    for axis in "xyz":
+        lo, hi = span(axis == ax)
+        los.append(lo)
+        his.append(hi)
+    op = {"notch": "∖", "cap": "∪", "flush_slab": "∪",
+          "intersect": "∩", "tangent": "∪"}[mode]
+    A = f"box (-{a},-{a},-{a}) ({a},{a},{a})"
+    B = (f"box ({_n(los[0])},{_n(los[1])},{_n(los[2])}) "
+         f"({_n(his[0])},{_n(his[1])},{_n(his[2])})")
+    src = f"{name} = shape {{\n  part p = ({A}) {op} ({B})\n}}"
+    return name, src
+
+
+def _n(x):
+    return f"{x:.4f}"
+
+
+_STRADDLE_PRIMS = ("disc", "annulus", "sector")
+
+
+def gen_revolve_straddle(seed: int):
+    """ADVERSARIAL axis-centered flat revolve: a disc/annulus/sector centered ON
+    the lathe axis and flat in its spin plane. Revolving it sweeps the profile
+    onto ITSELF — stacking coincident copies (over-manifold soup) whose exact
+    booleans historically ground Blender for minutes (the seed-28 hang). The
+    realizer FOLDS these to the swept flat region (evaluator._revolve_or_fold);
+    a random profile is virtually never both axis-centered AND flat, so the fold
+    path is otherwise unfuzzed. Includes the `|> bevel |> revolve` variant that
+    hides the flat prim behind a cosmetic op. Every case MUST build manifold
+    (folded) — a regressed fold produces over-manifold soup (a bare revolve is
+    caught by the detector; a boolean over it is the HANG class → sweep it only
+    under the isolating fuzz_drive). Returns (name, src)."""
+    r = random.Random((seed * 0x85EBCA6B) & 0xFFFFFFFF)
+    name = f"straddle{seed}"
+    prim = _STRADDLE_PRIMS[seed % len(_STRADDLE_PRIMS)]
+    if prim == "disc":
+        p = f"disc {_f(r, 0.2, 0.6, 3)}"
+    elif prim == "annulus":
+        ri = _f(r, 0.1, 0.3, 3)
+        p = f"annulus {ri} {_n(ri + _f(r, 0.1, 0.4, 3))}"
+    else:
+        p = f"sector {_f(r, 0.2, 0.6, 3)} 0 {_f(r, 0.8, 2.5, 3)}"
+    # ~40% wrap the flat prim in a cosmetic bevel and/or an axis-symmetric rotz —
+    # the fold must peel BOTH to still see the flat prim under the lathe axis
+    if r.random() < 0.4:
+        p = f"({p}) |> bevel {_f(r, 0.01, 0.05, 3)}"
+    if r.random() < 0.4:
+        p = f"({p}) |> rotz {_f(r, 0.2, 1.0, 3)}"
+    angle = "tau" if r.random() < 0.5 else _f(r, 1.0, 5.0, 3)
+    src = f"{name} = shape {{\n  part p = revolve ({p}) {angle}\n}}"
+    return name, src
+
+
 def generate(seed: int):
     """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
     the STRUCTURED generator (appearance/rig/animation/mounting), ~5% to the file-scope
@@ -682,6 +770,18 @@ def valid_program(seed: int, tries: int = 12):
         if not any(d.severity == "error" for d in res.diagnostics):
             return name, src
     return None
+
+
+# Adversarial-INPUT generators, keyed for the isolating driver (fuzz_drive --gen /
+# fuzz_build --one-gen). Each manufactures a degeneracy random floats never reach —
+# a coincident boolean face, an axis-centered flat revolve — so a sweep exercises
+# the class SEAMS, not the random middle. They build CHECKER-VALID source (unlike the
+# soundness gens below), so the build oracle judges them; the `straddle` family is the
+# historical HANG class, so sweep it ONLY under fuzz_drive (isolated, wall-clock kill).
+ADVERSARIAL_GENERATORS = {
+    "coplanar": gen_boolean_coplanar,
+    "straddle": gen_revolve_straddle,
+}
 
 
 # ---- checker SOUNDNESS: deliberately WRONG programs the checker MUST reject -------- #

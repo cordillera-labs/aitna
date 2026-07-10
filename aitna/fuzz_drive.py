@@ -75,8 +75,9 @@ def _run_isolated(build_args, tag, timeout: float, mem: str, use_systemd: bool):
             f"{(err or '').splitlines()[-1:] or ''}")
 
 
-def run_seed(seed: int, timeout: float, mem: str, use_systemd: bool):
-    return _run_isolated(["--one", str(seed)], str(seed), timeout, mem, use_systemd)
+def run_seed(seed: int, timeout: float, mem: str, use_systemd: bool, gen=None):
+    args = ["--one-gen", gen, str(seed)] if gen else ["--one", str(seed)]
+    return _run_isolated(args, str(seed), timeout, mem, use_systemd)
 
 
 def run_src(path: str, timeout: float, mem: str, use_systemd: bool):
@@ -88,7 +89,7 @@ def run_src(path: str, timeout: float, mem: str, use_systemd: bool):
 
 def main(argv=None):
     args = list(argv if argv is not None else sys.argv[1:])
-    n, timeout, mem, dump, src = 200, 90.0, "3G", None, None
+    n, timeout, mem, dump, src, gen = 200, 90.0, "3G", None, None, None
     pos = []
     i = 0
     while i < len(args):
@@ -100,6 +101,8 @@ def main(argv=None):
             dump = args[i + 1]; i += 2
         elif args[i] == "--src":
             src = args[i + 1]; i += 2
+        elif args[i] == "--gen":               # sweep a named adversarial generator
+            gen = args[i + 1]; i += 2           # (coplanar / straddle) in isolation
         else:
             pos.append(args[i]); i += 1
     if pos:
@@ -109,7 +112,8 @@ def main(argv=None):
         kind, head = run_src(src, timeout, mem, use_systemd)
         print(f"{src}: {kind} {head}".rstrip(), flush=True)
         return 1 if kind in FAIL_KINDS else 0
-    print(f"isolated fuzz sweep: {n} seeds, {timeout:.0f}s/seed, "
+    print(f"isolated fuzz sweep{' [' + gen + ']' if gen else ''}: {n} seeds, "
+          f"{timeout:.0f}s/seed, "
           f"mem cap {'%s via systemd-run (swap off)' % mem if use_systemd else 'UNAVAILABLE (timeout only)'}",
           flush=True)
     if dump:
@@ -117,7 +121,7 @@ def main(argv=None):
     tally = Counter()
     fails = []
     for s in range(n):
-        kind, head = run_seed(s, timeout, mem, use_systemd)
+        kind, head = run_seed(s, timeout, mem, use_systemd, gen)
         tally[kind] += 1
         if kind in FAIL_KINDS:
             fails.append((s, kind, head))
@@ -125,7 +129,8 @@ def main(argv=None):
             if dump:
                 try:
                     from . import fuzz as F
-                    vp = F.valid_program(s)
+                    vp = (F.ADVERSARIAL_GENERATORS[gen](s) if gen
+                          else F.valid_program(s))
                     if vp:
                         with open(os.path.join(dump, f"seed{s}_{kind}.aitna"), "w") as fh:
                             fh.write(vp[1])

@@ -5,9 +5,16 @@ class fixed across the sweep cluster). Run:
 
     blender -b -P aitna/bpy/fuzz_build.py -- 300          # 300 seeds
     blender -b -P aitna/bpy/fuzz_build.py -- 300 /tmp/fz  # + dump failing programs
+    blender -b -P aitna/bpy/fuzz_build.py -- --coplanar 100   # coincident-face booleans
+    blender -b -P aitna/bpy/fuzz_build.py -- --straddle 100   # axis-centered flat revolves
 
 Reports counts per failure kind and the seed+source of each, so any hole is a
-one-liner to reproduce.
+one-liner to reproduce. The `--coplanar`/`--straddle` audits build the ADVERSARIAL
+generators (fuzz.gen_boolean_coplanar / gen_revolve_straddle) — degeneracy SEAMS that
+random floats never reach (an exactly-coincident boolean face; an axis-centered flat
+revolve). Both are wired into the geo suite (test_boolean_coplanar / test_revolve_fold);
+`--one-gen NAME SEED` is the isolating driver's entry (fuzz_drive --gen NAME) for
+sweeping the straddle HANG class one-seed-per-process behind a wall-clock kill.
 """
 import sys, math, os
 sys.path.insert(0, os.getcwd())
@@ -112,8 +119,70 @@ def build_src(src):
     return ("ok", "")
 
 
+FAIL_KINDS = ("crash", "drop", "degenerate", "empty", "empty-part")
+
+
+def coplanar_audit(n):
+    """Build the adversarial coplanar/tangent booleans (fuzz.gen_boolean_coplanar)
+    and flag any that don't build manifold. Random offsets never align a face
+    plane, so the exactly-coplanar-coincident path (the raw-CSG analog of the §3.9
+    relief straddle) is otherwise never fuzzed; every case MUST build `ok` — a
+    solver mishandling coplanar faces empties or leaves over-manifold soup
+    (verified: the FAST solver → most cases `empty`). Returns (checked, failures)
+    with failures = [(seed, mode, kind, head)]."""
+    failures = []
+    for s in range(n):
+        _, src = F.gen_boolean_coplanar(s)
+        kind, detail = build_src(src)
+        if kind in FAIL_KINDS:
+            mode = F._COPLANAR_MODES[s % len(F._COPLANAR_MODES)]
+            failures.append((s, mode, kind, detail.splitlines()[0] if detail else ""))
+    return n, failures
+
+
+def straddle_fold_audit(n):
+    """Build the axis-centered flat revolves (fuzz.gen_revolve_straddle) and flag any
+    that don't build manifold. A random profile is virtually never both axis-centered
+    AND flat, so the degenerate-revolve FOLD (evaluator._revolve_or_fold, which keeps
+    an annulus/sector/disc from stacking into over-manifold soup) is otherwise
+    unfuzzed. Every case MUST build `ok` — a regressed fold produces over-manifold
+    soup (verified real guard: fold off → most cases `degenerate`). Bare revolves, so
+    a regression is caught fast, not as a hang. Returns (checked, failures)."""
+    failures = []
+    for s in range(n):
+        _, src = F.gen_revolve_straddle(s)
+        kind, detail = build_src(src)
+        if kind in FAIL_KINDS:
+            prim = F._STRADDLE_PRIMS[s % len(F._STRADDLE_PRIMS)]
+            failures.append((s, prim, kind, detail.splitlines()[0] if detail else ""))
+    return n, failures
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if argv and argv[0] == "--one-gen":
+        # build a NAMED adversarial generator at one seed — the isolating driver's
+        # entry for sweeping the seam generators (fuzz_drive --gen NAME) so the
+        # historical HANG class (straddle) runs one-seed-per-process behind a kill.
+        name, seed = argv[1], int(argv[2])
+        _, src = F.ADVERSARIAL_GENERATORS[name](seed)
+        kind, detail = build_src(src)
+        head = detail.splitlines()[0] if detail else ""
+        print(f"FUZZ-ONE {seed} {kind} {head}", flush=True)
+        return
+    if argv and argv[0] in ("--coplanar", "--straddle"):
+        which = argv[0][2:]
+        n = int(argv[1]) if len(argv) > 1 else 100
+        checked, fails = (coplanar_audit(n) if which == "coplanar"
+                          else straddle_fold_audit(n))
+        label = ("coincident-face booleans" if which == "coplanar"
+                 else "axis-centered flat revolves")
+        print(f"{which} audit over {checked} manufactured {label}: "
+              f"{checked - len(fails)}/{checked} built manifold", flush=True)
+        for s, tag, kind, head in fails[:25]:
+            print(f"  [seed {s} {tag}] {kind}: {head}")
+        print("  no degeneracy" if not fails else f"  {len(fails)} DEGENERATE", flush=True)
+        return
     if argv and argv[0] == "--one":
         # single-seed mode for the ISOLATING driver (aitna.fuzz_drive): one seed per
         # blender process, machine-readable result line, so a hung/OOM'd build kills

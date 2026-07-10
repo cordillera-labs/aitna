@@ -3021,6 +3021,43 @@ def test_relief_fuzz():
                     "the additive-height oracle (ray-cast), manifold, 1 piece")
 
 
+def test_boolean_coplanar():
+    # Adversarial coplanar/tangent booleans: two boxes with an EXACTLY coincident
+    # face plane (the raw-CSG analog of the §3.9 relief straddle). Random operand
+    # offsets never align a face plane (measure-zero), so the coplanar-coincident
+    # path is otherwise unfuzzed. Every case must build manifold (`ok`) — a solver
+    # that mishandles coplanar faces empties or leaves over-manifold soup (verified
+    # real guard: the FAST solver empties ~60% of these). Locks the EXACT boolean's
+    # coplanar correctness across ∪/∖/∩ × which-face × partial/full overlap.
+    from aitna.bpy.fuzz_build import coplanar_audit
+    checked, fails = coplanar_audit(40)
+    if fails:
+        FAIL.append("boolean coplanar: " + "; ".join(
+            f"seed {s} ({mode}) {kind}" for s, mode, kind, _ in fails[:6]))
+    else:
+        PASS.append(f"boolean coplanar: {checked} manufactured coincident-face "
+                    "booleans all build manifold (EXACT resolves every coplanar face)")
+
+
+def test_revolve_fold():
+    # Adversarial axis-centered flat revolves: a disc/annulus/sector centered on the
+    # lathe axis (incl. hidden behind a `|> bevel`/`|> rotz`) revolves onto ITSELF —
+    # coincident-copy over-manifold soup, historically the exact-boolean HANG. The
+    # realizer FOLDS these to the swept flat region; random profiles never hit the
+    # axis-centered-AND-flat condition, so the fold is otherwise unfuzzed. All must
+    # build manifold (verified real guard: fold off → most cases over-manifold). Bare
+    # revolves → a regression is caught fast, never as a hang (the boolean-over-
+    # straddle hang class is swept only under fuzz_drive isolation).
+    from aitna.bpy.fuzz_build import straddle_fold_audit
+    checked, fails = straddle_fold_audit(40)
+    if fails:
+        FAIL.append("revolve fold: " + "; ".join(
+            f"seed {s} ({prim}) {kind}" for s, prim, kind, _ in fails[:6]))
+    else:
+        PASS.append(f"revolve fold: {checked} axis-centered flat revolves all fold to "
+                    "the swept region (manifold, no coincident-copy soup)")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -3775,6 +3812,8 @@ def test_revolve_offaxis_and_angled():
 def main():
     test_charted_marks()
     test_relief_fuzz()
+    test_boolean_coplanar()
+    test_revolve_fold()
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
