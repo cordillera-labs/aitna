@@ -83,6 +83,10 @@ class Chart:
     def periodic_u(self):               # back-compat read for external callers
         return self.domain_u == DOMAIN_PERIODIC
 
+    @property
+    def periodic_v(self):
+        return self.domain_v == DOMAIN_PERIODIC
+
     def sample(self, u, v):
         # a PERIODIC axis wraps at the seam — fold the coordinate into [0,1) before
         # sampling so a layout that runs symmetrically about its anchor (u∈[-x,+x], as

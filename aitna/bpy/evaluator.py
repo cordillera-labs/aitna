@@ -2465,15 +2465,29 @@ class Env:
         return None, None
 
     @staticmethod
-    def _axis_positions(spec, count, E, metric, anchor):
-        """Normalized chart coordinates of `count` frames on one axis (§3.8)."""
+    def _axis_positions(spec, count, E, metric, anchor, periodic=False):
+        """Normalized chart coordinates of `count` frames on one axis (§3.8).
+
+        `count:n` authors exactly n items; a full `0..1` span spaces them evenly
+        with NO N-dependent fence math on the author. On a BOUNDED axis that means
+        posts at both ends — step 1/(n-1). On a PERIODIC axis a full `0..1` span is
+        a CLOSED LOOP: coord 0 and coord 1 are the SAME point (`sample` folds 1→0),
+        so an endpoint-inclusive step would land item n exactly on item 0 (a doubled
+        copy — the bore_roller/vent_collar corpus bug). A closed loop of n items is
+        step 1/n (endpoint-exclusive), matching `ring`'s `k/count`. A PROPER sub-arc
+        of a periodic axis (not the full span) keeps posts at both ends — its
+        endpoints are distinct points."""
         if count <= 1:
             return [anchor]
+
+        def fill(lo, hi):
+            full = periodic and abs(lo) < 1e-9 and abs(hi - 1.0) < 1e-9
+            div = count if full else count - 1
+            return [lo + (hi - lo) * j / div for j in range(count)]
         if spec is None:                         # bare ⇒ spread 0..1 fill
-            return [j / (count - 1) for j in range(count)]
+            return fill(0.0, 1.0)
         if isinstance(spec, tuple):              # range (lo..hi) ⇒ absolute fill
-            lo, hi = spec
-            return [lo + (hi - lo) * j / (count - 1) for j in range(count)]
+            return fill(spec[0], spec[1])
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
@@ -2510,7 +2524,8 @@ class Env:
                     ospec = self._split2(o)[0] if isinstance(o, tuple) else o
                     u_metric = key != "spread"
                     break
-            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au)
+            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au,
+                                      periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = int(round(self._parg(n, 0, "rows", 1)))
@@ -2521,8 +2536,8 @@ class Env:
         elif "spread" in n.named:
             spec = self.eval(n.named["spread"])
         su, sv = self._split2(spec)
-        ucs = self._axis_positions(su, cols, ch.E_u, metric, au)
-        vrs = self._axis_positions(sv, rows, ch.E_v, metric, av)
+        ucs = self._axis_positions(su, cols, ch.E_u, metric, au, periodic=ch.periodic_u)
+        vrs = self._axis_positions(sv, rows, ch.E_v, metric, av, periodic=ch.periodic_v)
         out = []
         for v in vrs:
             for u in ucs:

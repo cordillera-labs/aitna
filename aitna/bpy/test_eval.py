@@ -3283,9 +3283,38 @@ def test_relief_fp_relation():
     ok("relief: zero-run wraps the cyclic seam", E._max_zero_run([0, -1, 1, 0]) == 2)
 
 
+def test_periodic_axis_positions():
+    """§3.8 layout: `count:n` authors n items; a full `0..1` span spaces them evenly
+    with no N-dependent fence math. On a PERIODIC axis a full span is a closed loop —
+    step 1/n (endpoint-exclusive) so item n doesn't land on item 0 (the bore_roller/
+    vent_collar corpus double). A bounded axis, or a proper sub-arc of a periodic one,
+    keeps posts at both ends (step 1/(n-1))."""
+    ap = E.Env._axis_positions
+    # periodic full span (bare) → 12 DISTINCT, step 1/12, no 1.0 endpoint (would fold to 0)
+    pos = ap(None, 12, 1.0, False, 0.5, periodic=True)
+    ok("layout: periodic full span is endpoint-exclusive (n distinct)",
+       len(pos) == 12 and abs(pos[0]) < 1e-9 and abs(pos[1] - 1 / 12) < 1e-9
+       and max(pos) < 1.0 - 1e-9, str(pos))
+    ok("layout: periodic full span has no wrap-coincident pair",
+       len({round(p % 1.0, 6) for p in pos}) == 12)
+    # periodic full span given as an explicit range (0,1) → same exclusive spacing
+    r01 = ap((0.0, 1.0), 6, 1.0, False, 0.5, periodic=True)
+    ok("layout: periodic range 0..1 is endpoint-exclusive",
+       len(r01) == 6 and abs(r01[-1] - 5 / 6) < 1e-9, str(r01))
+    # BOUNDED full span → endpoint-inclusive (posts at both ends), unchanged
+    b = ap(None, 6, 1.0, False, 0.5, periodic=False)
+    ok("layout: bounded full span keeps both endpoints (1/(n-1))",
+       abs(b[0]) < 1e-9 and abs(b[-1] - 1.0) < 1e-9, str(b))
+    # periodic PROPER sub-arc (not full span) → endpoint-inclusive (distinct ends)
+    arc = ap((0.2, 0.8), 4, 1.0, False, 0.5, periodic=True)
+    ok("layout: periodic sub-arc keeps both endpoints",
+       abs(arc[0] - 0.2) < 1e-9 and abs(arc[-1] - 0.8) < 1e-9, str(arc))
+
+
 def main():
     test_parser()
     test_relief_fp_relation()
+    test_periodic_axis_positions()
     test_material_name()
     test_hash_rand()
     test_scatter_dist()
