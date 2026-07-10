@@ -1,0 +1,23 @@
+-- An upright cylindrical drum (machine-housing prop) with a painted rectangular
+-- label patch flush on the curved wall. The patch is a flush DECAL (finish with
+-- no emboss/engrave) — no raised plaque, no recessed panel, just paint that
+-- follows the wall's curve. Top and bottom caps stay bare metal.
+
+reactor_drum_label = shape {
+  param drum_radius: distance in 0.3..0.6 = 0.42
+  param drum_height: length   in 0.6..1.4 = 1.0
+
+  part body = cyl drum_radius drum_height
+
+  let bare_steel: Material  = material base_color:(0.55,0.58,0.62) metallic:0.9 roughness:0.35
+  let label_paint: Material = material base_color:(0.95,0.62,0.05) metallic:0.0 roughness:0.55
+
+  finish body with:bare_steel   -- whole drum (wall + both caps) starts bare metal
+
+  surface drum_wall   = cylindrical on body axis:(0,0,1)
+  surface label_patch = quad (drum_radius * 1.6) (drum_height * 0.32) on drum_wall @ (50%,50%)
+
+  finish label_patch with:label_paint   -- flush painted decal: no geometry, sits on the wall
+                                         -- (more specific than the base coat, so it overrides
+                                         --  only its own footprint; caps stay bare_steel)
+}

@@ -608,7 +608,7 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   logo, a warning disc, a coloured patch). Same mark grammar, so `finish` and
   `emboss` are orthogonal consumers of one element:
   ```
-  surface tag = disc 0.12 on top @ (50%,50%)
+  surface tag = disc 0.12 on top @ center       -- `@ center` = the face-chart middle
   finish tag with:hazard_yellow                 -- flat painted spot, zero geometry
   finish tag with:(texture pattern:checker scale:10 colors:[c1,c2])  -- a patterned decal
   ```
