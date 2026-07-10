@@ -2832,6 +2832,58 @@ def test_charted_marks():
     except Exception as exc:
         fails.append(f"relieved-seat raised {type(exc).__name__}: {exc}")
 
+    # 8) STACKED marks (§3.9 additive-height law): nested marks compose — a
+    #    button on a pedestal sums heights, an engrave cuts the pedestal's
+    #    floor — ORDER-INDEPENDENTLY (containment, not source order, decides
+    #    the build); straddling pairs are refused; seats ride the summed stack.
+    try:
+        from aitna.bpy import evaluator as EV
+        tpl = """t = shape {
+          part post = cyl 0.3 1.2
+          surface top = cap on post at:end
+          surface pedestal = disc 0.16 on top @ center
+          surface button   = disc 0.07 on top @ center
+          %s
+          part flag = cyl 0.02 0.1
+          attach flag to:(top @ (0.5,0.5))
+        }"""
+
+        def run(order):
+            b = build(tpl % order)
+            o = b["post"]
+            zmax = round(max(v.co.z for v in o.data.vertices), 6)
+            seat = round(min((b["flag"].matrix_world @ v.co).z
+                             for v in b["flag"].data.vertices), 6)
+            return zmax, len(o.data.vertices), seat
+        a = run("emboss pedestal depth:0.03\n          emboss button depth:0.02")
+        c = run("emboss button depth:0.02\n          emboss pedestal depth:0.03")
+        g = build("""t = shape {
+          part post = cyl 0.3 1.2
+          surface top = cap on post at:end
+          surface pedestal = disc 0.16 on top @ center
+          surface groove = disc 0.05 on top @ center
+          emboss pedestal depth:0.03
+          engrave groove depth:0.01
+        }""")["post"]
+        ring = [v.co.z for v in g.data.vertices
+                if 0.03 < (v.co.x ** 2 + v.co.y ** 2) ** 0.5 < 0.06 and v.co.z > 0.6]
+        build("""t = shape {
+          part plate = cube (0.8,0.8,0.2)
+          surface top = planar on plate normal:(0,0,1)
+          surface a = disc 0.15 on top @ (40%,50%)
+          surface b = disc 0.15 on top @ (60%,50%)
+          emboss a depth:0.03
+          emboss b depth:0.03
+        }""")
+        straddle = any("overlap" in x[2] for x in EV.EVAL_SKIPS)
+        if not (a == c and abs(a[0] - 0.65) < 1e-3 and abs(a[2] - 0.60) < 2e-3
+                and abs(min(ring) - 0.62) < 1e-3 and straddle):
+            fails.append(f"stacked: big-first={a} small-first={c} (want equal, "
+                         f"zmax .65, seat .60) groove-floor={min(ring):.4f} "
+                         f"(want .62) straddle-dropped={straddle}")
+    except Exception as exc:
+        fails.append(f"stacked raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("charted marks: " + "; ".join(fails))
     else:
@@ -2839,7 +2891,8 @@ def test_charted_marks():
                     "engrave recesses, seated-host mark rides the seat, "
                     "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
                     "charts (pointed apex drops), seats ride emboss/engrave "
-                    "footprints")
+                    "footprints, stacked marks compose order-independently "
+                    "(straddle refused)")
 
 
 def test_frame_joint_poses():

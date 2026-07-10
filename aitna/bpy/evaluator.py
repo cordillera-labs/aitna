@@ -412,6 +412,10 @@ class Env:
         fps = getattr(self, "_relief_footprints", None)
         if not fps:
             return o
+        # additive height field (§3.9): sum every containing footprint's signed
+        # height — all footprints live on the ORIGINAL surface (as does the
+        # sampled frame), so membership tests are independent and order-free
+        total = 0.0
         for fp in fps:
             fn = fp["n"]
             if n[0] * fn[0] + n[1] * fn[1] + n[2] * fn[2] < fp["ndot"]:
@@ -428,8 +432,9 @@ class Env:
             else:
                 inside = abs(x) <= fp["hw"] and abs(y) <= fp["hh"]
             if inside:
-                o = (o[0] + n[0] * fp["dz"], o[1] + n[1] * fp["dz"],
-                     o[2] + n[2] * fp["dz"])
+                total += fp["dz"]
+        if total:
+            o = (o[0] + n[0] * total, o[1] + n[1] * total, o[2] + n[2] * total)
         return o
 
     # --- surface placement domain (§3.8) -------------------------------------
@@ -3017,7 +3022,7 @@ def _quad_grid(w, h, nu, nv):
     return pts, faces, boundary
 
 
-def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
+def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
     """Conform-lift the mark's profile through the host chart into a watertight
     relief solid. The profile is tessellated in chart space and every vertex is
     lifted through `chart.sample` + offset along the LOCAL normal, so the mark
@@ -3040,7 +3045,11 @@ def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
     # single-source knob the attach/joint seat lift uses), plus a depth-relative
     # transversality margin for the boolean
     sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * max(w, h), 0.05 * depth)
-    z_top, z_bot = (depth, -sink) if kind == "emboss" else (sink, -depth)
+    # a STACKED mark rides its containers: base_h = the summed height of every
+    # containing footprint (§3.9 additive-height law) — the whole solid shifts
+    # so an emboss roots into the pedestal under it, an engrave cuts its floor
+    z_top, z_bot = ((base_h + depth, base_h - sink) if kind == "emboss"
+                    else (base_h + sink, base_h - depth))
 
     def steps(R, span):
         if not R:
@@ -3067,13 +3076,11 @@ def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
     return G.MeshData(verts=verts, faces=faces)
 
 
-def _register_relief_footprint(env, ch, mark, depth, kind):
-    """Record the mark's FOOTPRINT (anchor frame + extents + signed height) on the
-    env, so face-chart frames sampled AFTER relief is applied — attach seats,
-    joint anchors, `@ center`, layouts, scatter — land on the RELIEVED surface
-    (Env._relieved). Frames sampled during part-expression evaluation (before the
-    relief loop) see no footprints, so mark charts stay original-host by
-    construction."""
+def _relief_footprint(ch, mark, depth, kind):
+    """The mark's FOOTPRINT record: anchor frame + extents + signed height. It
+    serves two consumers — Env._relieved (frames sampled after the relief pass
+    land on the relieved surface) and the STACKING analysis (containment /
+    straddle between marks, §3.9 additive-height law)."""
     E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
     E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
     if mark.kind == "disc":
@@ -3089,11 +3096,76 @@ def _register_relief_footprint(env, ch, mark, depth, kind):
             a = min(1.0, 0.5 * span / R)
             dev = max(dev, R * (1.0 - math.cos(a)))
             ndot = min(ndot, math.cos(a) - 1e-3)
-    env.__dict__.setdefault("_relief_footprints", []).append({
-        "o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
-        "hw": 0.5 * w, "hh": 0.5 * h,
-        "dz": depth if kind == "emboss" else -depth,
-        "ztol": dev + 1e-5, "ndot": ndot})
+    return {"o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
+            "hw": 0.5 * w, "hh": 0.5 * h,
+            "dz": depth if kind == "emboss" else -depth,
+            "ztol": dev + 1e-5, "ndot": ndot}
+
+
+def _fp_side(fp, p, m):
+    """Which side of footprint `fp` the surface point `p` is on: +1 strictly
+    inside (by more than the band m), -1 strictly outside / a different face,
+    0 within the band — outlines that run within ±m of each other are treated
+    as COINCIDENT (the boolean's coplanar-wall degeneracy zone)."""
+    fo, fn = fp["o"], fp["n"]
+    d = (p[0] - fo[0], p[1] - fo[1], p[2] - fo[2])
+    z = d[0] * fn[0] + d[1] * fn[1] + d[2] * fn[2]
+    if abs(z) > fp["ztol"]:
+        return -1                              # a different surface entirely
+    x = d[0] * fp["tu"][0] + d[1] * fp["tu"][1] + d[2] * fp["tu"][2]
+    y = d[0] * fp["tv"][0] + d[1] * fp["tv"][1] + d[2] * fp["tv"][2]
+    if fp["kind"] == "disc":
+        dist = fp["hw"] - math.sqrt(x * x + y * y)
+    else:
+        dist = min(fp["hw"] - abs(x), fp["hh"] - abs(y))
+    return 1 if dist > m else (-1 if dist < -m else 0)
+
+
+def _fp_samples(fp, k=24):
+    """Probe points of a footprint: its centre + k points around its outline
+    (edge-walked for a quad), on the original surface — what the containment /
+    straddle classification tests against the OTHER footprint."""
+    o, tu, tv = fp["o"], fp["tu"], fp["tv"]
+
+    def at(x, y):
+        return (o[0] + tu[0] * x + tv[0] * y, o[1] + tu[1] * x + tv[1] * y,
+                o[2] + tu[2] * x + tv[2] * y)
+    pts = [tuple(o)]
+    if fp["kind"] == "disc":
+        r = fp["hw"]
+        pts += [at(r * math.cos(TAU * i / k), r * math.sin(TAU * i / k))
+                for i in range(k)]
+    else:
+        hw, hh = fp["hw"], fp["hh"]
+        q = max(1, k // 4)
+        for i in range(q):
+            t = -1.0 + 2.0 * i / q
+            pts += [at(t * hw, -hh), at(hw, t * hh),
+                    at(-t * hw, hh), at(-hw, -t * hh)]
+    return pts
+
+
+def _fp_relation(a, b):
+    """'a_in_b' | 'b_in_a' | 'disjoint' | 'straddle' — the laminar-family
+    classification between two footprints. Marks on different faces are
+    disjoint (the plane test inside _fp_side rejects). An outline running
+    within the coincidence band of the other's outline classifies as
+    'straddle' (coincident side walls are the boolean degeneracy — inset it)."""
+    if a["n"][0] * b["n"][0] + a["n"][1] * b["n"][1] + a["n"][2] * b["n"][2] \
+            < min(a["ndot"], b["ndot"]):
+        return "disjoint"
+    m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
+    sa = [_fp_side(b, p, m) for p in _fp_samples(a)]
+    sb = [_fp_side(a, p, m) for p in _fp_samples(b)]
+    if all(s > 0 for s in sa):
+        return "a_in_b"
+    if all(s > 0 for s in sb):
+        return "b_in_a"      # checked BEFORE straddle: a big mark's centre lies
+    #                          inside a small nested one — that is containment
+    #                          the other way round, not a partial overlap
+    if all(s < 0 for s in sa) and all(s < 0 for s in sb):
+        return "disjoint"
+    return "straddle"
 
 
 def _relief_owner(sd, node, part_ix):
@@ -3117,11 +3189,11 @@ def _relief_owner(sd, node, part_ix):
     return None
 
 
-def _apply_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
-    """One `emboss`/`engrave`: resolve the named mark, chart its host face on
-    the ORIGINAL analytic host (env.cache keeps the pre-relief part value, so
-    every mark's chart is order-independent), build the conformed relief solid,
-    and wrap the host part's geometry in the boolean — in source order."""
+def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
+    """Resolve one `emboss`/`engrave` to a build record — named mark, host part,
+    chart (taken on the ORIGINAL analytic host: env.cache keeps the pre-relief
+    part value), depth, footprint. Raises on any gate; building happens later,
+    in stacking order."""
     name = st.target.id if isinstance(st.target, A.Name) else "?"
     mark = env.eval(st.target)
     if not isinstance(mark, ChartedMark):
@@ -3140,15 +3212,81 @@ def _apply_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     depth = float(env.eval(st.depth))
     if depth <= 0:
         raise EvalError(f"{st.kind} depth must be positive")
-    pname, geo = raw_parts[part_ix[owner]]
-    if isinstance(geo, G.Group):
+    if isinstance(raw_parts[part_ix[owner]][1], G.Group):
         raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
                         f"stamped group; mark inside the sub-shape instead")
-    mesh = _relief_mesh(ch, mark, depth, st.kind)
-    mesh._prov = (st.line, st.col, st.end_line, st.end_col)
-    op = "union" if st.kind == "emboss" else "diff"
-    raw_parts[part_ix[owner]] = (pname, G.Op(op, geo, mesh))
-    _register_relief_footprint(env, ch, mark, depth, st.kind)
+    return {"st": st, "name": name, "kind": st.kind, "mark": mark,
+            "owner": owner, "ch": ch, "depth": depth,
+            "fp": _relief_footprint(ch, mark, depth, st.kind)}
+
+
+def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
+    """The relief pass (§3.9, additive-height law): marks are an ADDITIVE height
+    field over their host faces — the surface height at a point is the sum of
+    every mark whose footprint contains it, so STACKED marks compose (a button
+    on a pedestal, a groove in its top) and SOURCE ORDER IS IRRELEVANT
+    (declarative: the laminar containment structure, not statement order,
+    decides the build). Footprints must be pairwise nested-or-disjoint; a
+    STRADDLING pair (partial overlap, or outlines within the coincidence band)
+    drops the deeper-in-source statement with a fix-it. Build is container-
+    first: each mark's solid is lifted by its containers' summed height, so an
+    inner emboss roots into the pedestal under it and an inner engrave cuts
+    the pedestal's floor."""
+    rel = []
+    for st in sd.body:
+        if not isinstance(st, A.ReliefStmt):
+            continue
+        try:
+            rel.append(_resolve_relief(sd, env, st, raw_parts, part_ix))
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, f"{st.kind}@{st.line}",
+                               f"{type(e).__name__}: {e}"))
+            print(f"  ! {st.kind} skipped: {type(e).__name__}: {e}")
+    # laminar check: refuse straddling pairs (drop the later-in-source one)
+    dropped = set()
+    for i in range(len(rel)):
+        for j in range(i + 1, len(rel)):
+            if id(rel[i]) in dropped or id(rel[j]) in dropped:
+                continue
+            if rel[i]["owner"] != rel[j]["owner"]:
+                continue
+            if _fp_relation(rel[i]["fp"], rel[j]["fp"]) == "straddle":
+                a, b = rel[i], rel[j]
+                msg = (f"E-CAP: marks '{a['name']}' and '{b['name']}' partially "
+                       f"overlap (or their outlines coincide) — stacked marks "
+                       f"must NEST (one inside the other) or stay apart; shrink/"
+                       f"move '{b['name']}', or inset a coincident edge")
+                dropped.add(id(b))
+                if strict:
+                    raise EvalError(msg)
+                EVAL_SKIPS.append((sd.name, f"{b['kind']}@{b['st'].line}", msg))
+                print(f"  ! {b['kind']} '{b['name']}' skipped: {msg}")
+    rel = [r for r in rel if id(r) not in dropped]
+    # containers per mark (laminar now) → build container-first; base height =
+    # the summed signed heights of every containing footprint
+    for r in rel:
+        r["containers"] = [s for s in rel if s is not r and r["owner"] == s["owner"]
+                           and _fp_relation(r["fp"], s["fp"]) == "a_in_b"]
+    for r in sorted(rel, key=lambda r: (len(r["containers"]), r["st"].line)):
+        try:
+            base_h = sum(c["fp"]["dz"] for c in r["containers"])
+            mesh = _relief_mesh(r["ch"], r["mark"], r["depth"], r["kind"], base_h)
+            st = r["st"]
+            mesh._prov = (st.line, st.col, st.end_line, st.end_col)
+            op = "union" if r["kind"] == "emboss" else "diff"
+            ix = part_ix[r["owner"]]
+            pname, geo = raw_parts[ix]
+            raw_parts[ix] = (pname, G.Op(op, geo, mesh))
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, f"{r['kind']}@{r['st'].line}",
+                               f"{type(e).__name__}: {e}"))
+            print(f"  ! {r['kind']} skipped: {type(e).__name__}: {e}")
+            continue
+        env.__dict__.setdefault("_relief_footprints", []).append(r["fp"])
 
 
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
@@ -3206,20 +3344,12 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         raw_parts.append((st.name, val))
         env.cache[st.name] = val
 
-    # charted-mark relief (§3.9): boolean each emboss/engrave into its host
-    # part. env.cache keeps the ORIGINAL part value (selectors/charts/attach
-    # measure the analytic pre-relief host); only the realized geo is wrapped.
-    for st in sd.body:
-        if not isinstance(st, A.ReliefStmt):
-            continue
-        try:
-            _apply_relief(sd, env, st, raw_parts, part_ix)
-        except Exception as e:
-            if strict:
-                raise
-            EVAL_SKIPS.append((sd.name, f"{st.kind}@{st.line}",
-                               f"{type(e).__name__}: {e}"))
-            print(f"  ! {st.kind} skipped: {type(e).__name__}: {e}")
+    # charted-mark relief (§3.9): boolean the emboss/engrave marks into their
+    # host parts — an additive height field, built container-first so stacked
+    # marks compose order-independently. env.cache keeps the ORIGINAL part
+    # value (selectors/charts/attach measure the analytic pre-relief host);
+    # only the realized geo is wrapped.
+    _apply_reliefs(sd, env, raw_parts, part_ix, strict)
 
     for st in sd.body:
         if not isinstance(st, A.AttachStmt) or id(st) not in surviving_attach_ids:

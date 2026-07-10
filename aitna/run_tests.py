@@ -2359,6 +2359,19 @@ drum = shape {
 }
 """
 
+POS["stacked marks: nested emboss/engrave compose (any order)"] = """
+tiered = shape {
+  part post = cyl 0.3 1.2
+  surface top = cap on post at:end
+  surface pedestal = disc 0.16 on top @ center
+  surface button   = disc 0.07 on top @ center
+  surface groove   = disc 0.04 on top @ center
+  emboss button   depth:0.02
+  emboss pedestal depth:0.03
+  engrave groove  depth:0.005
+}
+"""
+
 POS["cap selector on a cyl / cone prim hosts a mark"] = """
 post = shape {
   part body = cyl 0.3 1.2

@@ -602,8 +602,21 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the
   analytic pre-relief host (the evaluator's binding cache keeps the original
-  value; only the realized part is wrapped) — so multiple marks on one face are
-  order-independent in their charts, and reliefs apply in source order.
+  value; only the realized part is wrapped) — a mark's `@ (u,v)` placement
+  never shifts because other marks exist.
+- *ADDITIVE HEIGHT (stacked marks — fully declarative, order-independent)*:
+  marks on a face form a HEIGHT FIELD — the surface height at a point is the
+  SUM of the signed depths of every mark whose footprint contains it. Nested
+  marks therefore STACK (a button on a pedestal rises by both depths; an
+  engrave inside a pedestal cuts its raised floor; emboss inside engrave rises
+  from the pocket floor), and STATEMENT ORDER IS IRRELEVANT: the containment
+  structure, not source order, decides the build (containers realize first,
+  each mark's solid lifted by its containers' summed height). Constraint:
+  footprints must form a LAMINAR family — each pair nested or disjoint. A
+  STRADDLING pair (partial overlap, or outlines within the coincidence band —
+  coincident side walls are the boolean degeneracy) is refused with a fix-it
+  ("nest it, separate it, or inset a coincident edge"); crisp partial-overlap
+  relief is a planned extension (chart-space clipping).
 - *Metric tier*: v1 hosts are the `metric=True` charts that are also
   finitely isometric — any flat face/cap and the cylinder wall. A charted but
   non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the
@@ -627,7 +640,8 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   sampled DURING part-expression evaluation (before the relief pass) see the
   original surface — which is also why mark charts themselves stay
   original-host. Membership is exact on flat hosts, sagitta-tolerant on curved
-  ones; overlapping footprints resolve first-in-source-order.
+  ones; nested footprints SUM (the additive-height law above), so a seat on a
+  stacked pedestal rides the whole stack.
 - *Mirror*: `χ_S.transformed` re-derives `t̂_v = n̂ × t̂_u` under a reflecting
   transform (§3.2.1), so a mark under `mirror` re-embeds in a right-handed
   frame and never mirror-images (text/logos stay readable on both sides; author
