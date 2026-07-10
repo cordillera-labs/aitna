@@ -931,6 +931,12 @@ let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emi
 -- checker/grid/dots); range:(lo,hi) remaps the pattern's [0,1] output (ANY channel — a
 -- grey-banded speckle on base_color, a narrowed roughness swing). `text` is not a texture.
 let rust: Texture = texture image:"textures/rust.png"
+-- `image:` is EITHER an external path (above — best for a shared texture reused across
+-- assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
+-- the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
+-- image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
+-- UNWRAPPED (one line — a string can't span newlines):
+let badge: Texture = texture image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
 let grid: Texture = texture pattern:checker scale:8 colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)]
 let painted: Material = material base_color:rust roughness:0.6 normal:grid
 

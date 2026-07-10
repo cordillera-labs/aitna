@@ -9,6 +9,9 @@ Renders with Workbench (fast, GPU-free) — a low-poly preview, not a beauty sho
 import math
 import os
 import sys
+import base64
+import hashlib
+import tempfile
 import subprocess
 from fractions import Fraction
 
@@ -112,6 +115,45 @@ def _set_input(bsdf, names, value):
     return None
 
 
+_DATA_URI_EXT = {"png": ".png", "jpeg": ".jpg", "jpg": ".jpg", "webp": ".webp",
+                 "bmp": ".bmp", "tga": ".tga", "tiff": ".tif", "gif": ".gif"}
+
+
+def _load_image(spec, bdir):
+    """Load a bpy image from an `image:` spec — EITHER an external path (relative to the
+    asset's base dir, better for shared texture assets) OR an INLINE base64 data URI
+    (`data:image/png;base64,…`), which lets a whole asset live in one shareable .aitna
+    file. A data URI is decoded to a temp file named by its content hash (so repeated
+    loads dedupe via check_existing). Returns the image, or None if it can't be built."""
+    if not isinstance(spec, str) or not spec:
+        return None
+    if spec.startswith("data:"):
+        try:
+            header, _, b64 = spec.partition(",")
+            raw = base64.b64decode("".join(b64.split()))    # tolerate stray whitespace
+            mime = header[5:].split(";", 1)[0]              # data:<mime>;base64
+            ext = _DATA_URI_EXT.get(mime.split("/")[-1].lower(), ".png")
+            h = hashlib.sha1(raw).hexdigest()[:16]
+            d = os.path.join(tempfile.gettempdir(), "aitna_inline")
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, f"{h}{ext}")
+            if not os.path.exists(path):
+                with open(path, "wb") as f:
+                    f.write(raw)
+        except Exception as e:
+            print(f"  ! inline image decode failed ({e}); skipping")
+            return None
+    else:
+        path = spec
+        if bdir and not os.path.isabs(path):
+            path = os.path.join(bdir, path)
+    try:
+        return bpy.data.images.load(path, check_existing=True)
+    except Exception:
+        print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
+        return None
+
+
 def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
     or a procedural pattern), or None if it can't be built (missing image).
@@ -132,13 +174,8 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
         coord = nt.nodes.new("ShaderNodeTexCoord")
         nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
     if tex.image:
-        path = tex.image
-        if bdir and not os.path.isabs(path):
-            path = os.path.join(bdir, path)
-        try:
-            img = bpy.data.images.load(path, check_existing=True)
-        except Exception:
-            print(f"  ! texture image not found: {path} (skipping map)")
+        img = _load_image(tex.image, bdir)          # external path OR inline data: URI
+        if img is None:
             return None
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
@@ -483,13 +520,8 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     mask (a transparent-background PNG cuts to its shape). Returns (color_socket,
     alpha_socket), or (None, None) if the image can't load. (Procedural patterns keep
     tiling by `scale:` — they go through the generic channel path, not here.)"""
-    path = tex.image
-    if bdir and not os.path.isabs(path):
-        path = os.path.join(bdir, path)
-    try:
-        img = bpy.data.images.load(path, check_existing=True)
-    except Exception:
-        print(f"  ! decal image not found: {path} (skipping)")
+    img = _load_image(tex.image, bdir)              # external path OR inline data: URI
+    if img is None:
         return None, None
     hw = max(float(decal["hw"]), 1e-6); hh = max(float(decal["hh"]), 1e-6)
     uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name

@@ -4,6 +4,7 @@ A program is VALID iff it raises zero hard-error diagnostics.
 """
 from __future__ import annotations
 import os
+import base64
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Tuple
 
@@ -3563,8 +3564,23 @@ class Checker:
         if img is not None and pat is not None:
             self.err("E-ARG", "texture: give image: OR pattern:, not both", e)
         if img is not None and self.infer(img).sort not in (STRING, "Any"):
-            self.err("E-SORT", "texture image: must be a quoted path string "
-                     "(e.g. `image:\"textures/rust.png\"`)", img)
+            self.err("E-SORT", "texture image: must be a quoted string — an external "
+                     "path (`image:\"textures/rust.png\"`) OR an inline base64 data URI "
+                     "(`image:\"data:image/png;base64,…\"`, keeps the asset self-contained)",
+                     img)
+        # an INLINE image is a `data:` URI (base64) — validate its shape + payload here
+        # so a truncated/corrupt paste fails at check time, not silently at render.
+        if isinstance(img, A.Str) and img.val.startswith("data:"):
+            v = img.val
+            if not (v[5:].startswith("image/") and ";base64," in v):
+                self.err("E-ARG", "an inline `image:` must be a base64 IMAGE data URI: "
+                         "`data:image/png;base64,<…>` (or `image/jpeg`)", img)
+            else:
+                try:
+                    base64.b64decode("".join(v.split(",", 1)[1].split()), validate=True)
+                except Exception:
+                    self.err("E-ARG", "inline `image:` base64 data is malformed (truncated "
+                             "or corrupt) — re-encode the image", img)
         if pat is not None:
             # the pattern name is an ENUM word (like animate's loop/pingpong), not a
             # binding — read it literally, don't resolve it.

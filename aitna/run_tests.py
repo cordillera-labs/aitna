@@ -12,6 +12,16 @@ from .checker import check_text, check_file
 # ---------------- POSITIVE (must be valid) ----------------
 POS = {}
 
+POS["inline_base64_image_texture"] = """
+inlined = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface badge = disc 0.4 on top @ center
+  finish slab with:(material base_color:(0.2,0.4,0.5))
+  finish badge with:(texture image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+}
+"""
+
 POS["finish_unraised_mark_is_a_flush_decal"] = """
 badge = shape {
   part post = cyl 0.3 1.2
@@ -2457,6 +2467,24 @@ bad = shape {
   surface top = planar on post normal:(0,0,1)
   surface mark = disc 0.1 on top @ (50%,50%)
   part hybrid = (cube 0.4) ∪ mark
+}
+""")
+
+NEG["E-ARG inline image data URI must be a base64 image"] = ("E-ARG", """
+bad = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface m = disc 0.3 on top @ center
+  finish m with:(texture image:"data:text/plain,hello")
+}
+""")
+
+NEG["E-ARG inline image base64 is malformed"] = ("E-ARG", """
+bad = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface m = disc 0.3 on top @ center
+  finish m with:(texture image:"data:image/png;base64,iVBOR@@@not_base64")
 }
 """)
 

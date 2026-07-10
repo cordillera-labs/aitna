@@ -1448,6 +1448,37 @@ def test_flush_decal():
         FAIL.append(f"flush decal: raised {type(exc).__name__}: {exc}")
 
 
+def test_inline_image_decal():
+    # An `image:` texture can be an INLINE base64 data URI (a self-contained .aitna) as
+    # well as an external path — `_load_image` decodes the data URI to a temp file and
+    # loads it. Assert an inline-image decal builds a material carrying a TEX_IMAGE node
+    # (the picture actually decoded + wired), not a dropped/None texture.
+    from aitna.parser import parse as _parse
+    px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+          "AAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")   # 1×1 PNG
+    src = ("""imgpart = shape {
+      part slab = box (-1,-1,-0.1) (1,1,0.1)
+      surface top = planar on slab normal:(0,0,1)
+      surface badge = disc 0.4 on top @ center
+      finish slab with:(material base_color:(0.2,0.4,0.5))
+      finish badge with:(texture image:\"""" + px + "\")\n    }")
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "imgpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        slab = next(o for o in objs if o.name == "slab")
+        has_img = any(m and any(n.type == "TEX_IMAGE" for n in m.node_tree.nodes)
+                      for m in slab.data.materials if m)
+        if has_img:
+            PASS.append("inline base64 image decal: data URI decoded → TEX_IMAGE node built")
+        else:
+            FAIL.append("inline base64 image decal: no TEX_IMAGE node (data URI not decoded)")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"inline image decal: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -4050,6 +4081,7 @@ def main():
     test_uv_chart()
     test_channel_texture()
     test_flush_decal()
+    test_inline_image_decal()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()
