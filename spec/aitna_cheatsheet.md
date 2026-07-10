@@ -935,7 +935,8 @@ let rust: Texture = texture image:"textures/rust.png"
 -- assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 -- the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
 -- image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
--- UNWRAPPED (one line — a string can't span newlines):
+-- UNWRAPPED (one line — a string can't span newlines). A failed import (missing file /
+-- unreadable bytes) renders a loud MAGENTA-and-black checker, so a broken path is obvious:
 let badge: Texture = texture image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
 -- HOIST a path or a long data URI into a named `String` and reuse it — one place to keep
 -- big encoded blobs, referenced by name (order-independent: define it at the top OR the

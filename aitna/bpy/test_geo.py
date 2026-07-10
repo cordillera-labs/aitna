@@ -1479,6 +1479,40 @@ def test_inline_image_decal():
         FAIL.append(f"inline image decal: raised {type(exc).__name__}: {exc}")
 
 
+def test_missing_texture_marker():
+    # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
+    # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
+    # for the intended look. Assert the material carries a TEX_CHECKER whose Color1 is magenta.
+    from aitna.parser import parse as _parse
+    src = """misstex = shape {
+      part slab = box (-1,-1,-0.1) (1,1,0.1)
+      finish (planar on slab normal:(0,0,1)) with:(texture image:"nope/does_not_exist.png")
+    }"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "misstex"
+        objs, _ = Rnd.build(_parse(src), {})
+        slab = next(o for o in objs if o.name == "slab")
+
+        def is_magenta(n):
+            try:
+                c = n.inputs["Color1"].default_value
+                return c[0] > 0.9 and c[1] < 0.1 and c[2] > 0.9
+            except Exception:
+                return False
+        loud = any(m and any(n.type == "TEX_CHECKER" and is_magenta(n)
+                             for n in m.node_tree.nodes)
+                   for m in slab.data.materials if m)
+        if loud:
+            PASS.append("missing texture → loud magenta checker marker (not a silent flat colour)")
+        else:
+            FAIL.append("missing texture: no magenta checker marker built")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"missing texture marker: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -4082,6 +4116,7 @@ def main():
     test_channel_texture()
     test_flush_decal()
     test_inline_image_decal()
+    test_missing_texture_marker()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()

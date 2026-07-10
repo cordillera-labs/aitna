@@ -154,9 +154,27 @@ def _load_image(spec, bdir):
         return None
 
 
+def _missing_checker(nt, vector_socket):
+    """The universal 'texture failed to load' marker — a loud magenta/black checker, wired
+    to whatever coords the intended texture would have used. A broken import (missing file,
+    unreadable/corrupt bytes) reads UNMISTAKABLY as an import-resolution failure at a glance,
+    instead of a plausible flat colour someone might mistake for the intended look."""
+    node = nt.nodes.new("ShaderNodeTexChecker")
+    try:
+        node.inputs["Scale"].default_value = 8.0
+        node.inputs["Color1"].default_value = (1.0, 0.0, 1.0, 1.0)     # magenta
+        node.inputs["Color2"].default_value = (0.03, 0.03, 0.03, 1.0)  # near-black
+    except Exception:
+        pass
+    if vector_socket is not None:
+        nt.links.new(vector_socket, node.inputs["Vector"])
+    return node.outputs["Color"]
+
+
 def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
-    or a procedural pattern), or None if it can't be built (missing image).
+    or a procedural pattern). A missing/unreadable image yields the loud magenta 'missing
+    texture' checker (never None → never a silent flat-colour fallback).
 
     `uv_mode="chart"` reads the realize-time `aitna_chart` UV layer (the region's own
     surface parameterization — geometry-following, seam-correct) instead of the
@@ -176,7 +194,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     if tex.image:
         img = _load_image(tex.image, bdir)          # external path OR inline data: URI
         if img is None:
-            return None
+            return _missing_checker(nt, mapping.outputs["Vector"])   # loud magenta marker
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
         try:
@@ -518,11 +536,13 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     [-hw,hw]×[-hh,hh] is remapped to the image's [0,1]² so the picture lands ONCE, filling
     the mark (CLIP, no tiling), and the image's OWN alpha is returned so it keys into the
     mask (a transparent-background PNG cuts to its shape). Returns (color_socket,
-    alpha_socket), or (None, None) if the image can't load. (Procedural patterns keep
-    tiling by `scale:` — they go through the generic channel path, not here.)"""
+    alpha_socket) — colour is the loud magenta 'missing texture' checker if the image can't
+    load (alpha None → the footprint mask fills the whole mark with it, an unmistakable
+    broken-import marker). (Procedural patterns keep tiling by `scale:` — generic path.)"""
     img = _load_image(tex.image, bdir)              # external path OR inline data: URI
     if img is None:
-        return None, None
+        uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
+        return _missing_checker(nt, uvmap.outputs["UV"]), None
     hw = max(float(decal["hw"]), 1e-6); hh = max(float(decal["hh"]), 1e-6)
     uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
