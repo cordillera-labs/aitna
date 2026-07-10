@@ -2359,6 +2359,18 @@ drum = shape {
 }
 """
 
+POS["cap selector on a cyl / cone prim hosts a mark"] = """
+post = shape {
+  part body = cyl 0.3 1.2
+  part nose = cone 0.4 0.8 0.25
+  surface top = cap on body at:end
+  surface medal = disc 0.1 on top @ center
+  emboss medal depth:0.03
+  surface nose_top = cap on nose at:end
+  finish nose_top with:(material base_color:(0.8,0.6,0.2))
+}
+"""
+
 NEG["E-CAP a charted mark is not a part"] = ("E-CAP", """
 bad = shape {
   part post = cyl 0.3 1.2

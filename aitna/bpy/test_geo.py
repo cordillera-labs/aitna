@@ -2752,12 +2752,47 @@ def test_charted_marks():
     except Exception as exc:
         fails.append(f"sphere-gate raised {type(exc).__name__}: {exc}")
 
+    # 6) `cap on <prim>`: cyl/cone/prism join the profile-along-an-axis family —
+    #    a cyl's top cap hosts a mark; a frustum has a top cap; a POINTED cone's
+    #    apex is a point (at:end drops cleanly, at:start = the base works).
+    try:
+        from aitna.bpy import evaluator as EV
+        b = build("""t = shape {
+          part post = cyl 0.3 1.2
+          surface top = cap on post at:end
+          surface medal = disc 0.1 on top @ center
+          emboss medal depth:0.03
+        }""")
+        o = b["post"]
+        zmax = max(v.co.z for v in o.data.vertices)
+        b2 = build("""t = shape {
+          part nose = cone 0.4 0.8 0.25
+          surface tc = cap on nose at:end
+          surface m = disc 0.1 on tc @ center
+          emboss m depth:0.03
+        }""")
+        z2 = max(v.co.z for v in b2["nose"].data.vertices)
+        build("""t = shape {
+          part spike = cone 0.4 0.8
+          surface tip = cap on spike at:end
+          surface m = disc 0.05 on tip @ center
+          emboss m depth:0.02
+        }""")
+        apex_skip = next((s for s in EV.EVAL_SKIPS if "emboss" in s[1]), None)
+        if not (abs(zmax - 0.63) < 1e-3 and abs(z2 - 0.43) < 1e-3
+                and apex_skip is not None and "apex" in apex_skip[2]):
+            fails.append(f"prim-cap: cyl zmax={zmax:.4f} frustum z={z2:.4f} "
+                         f"apex_skip={apex_skip}")
+    except Exception as exc:
+        fails.append(f"prim-cap raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("charted marks: " + "; ".join(fails))
     else:
         PASS.append("charted marks: flat emboss fuses+paints, wall quad conforms, "
                     "engrave recesses, seated-host mark rides the seat, "
-                    "non-metric host drops cleanly")
+                    "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
+                    "charts (pointed apex drops)")
 
 
 def test_frame_joint_poses():
@@ -3815,18 +3850,38 @@ def main():
         not any(p[1] < -0.06 for p in vs),
         "sector wall charted centered — u=0 landed at θ=−angle/2 (below the wedge)"))
 
-    # negative: a host with NO construction cap (a primitive `cyl` is not a profile-
-    # along-an-axis node) — `cap` is uncharted → the attach E-CAP-DROPS the flag cleanly
+    # negative: a host with NO construction cap (a `cube` is not a profile-along-
+    # an-axis node) — `cap` is uncharted → the attach E-CAP-DROPS the flag cleanly
     # (build SURVIVES, checker passed on sort alone). Verifies the check/build split is
     # graceful, not a crash, and that nothing seats where a phantom cap would be.
+    # (A `cyl`/`cone`/`prism` DOES have construction caps now — the positive below.)
     check_mount("mount: cap on a cap-less solid drops the seat (no phantom mount)",
                 f"""t = shape {{
+      part block = cube 0.4
+      part f = {FLAG}
+      attach f to:((cap on block at:end) @ center)
+    }}""", lambda vs: (
+        not any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
+        "a cap-less host should E-CAP-drop the flag, but something seated past the cube top"))
+
+    # positive: `cap` on the axis PRIMS (cyl/cone/prism join the profile-along-an-
+    # axis family) — at:end seats on the cyl TOP (z=+h/2); a POINTED cone's apex is
+    # a point, so at:end drops (only at:start, the base, is a cap).
+    check_mount("mount: cap on a cyl prim seats at the top", f"""t = shape {{
       part drum = cyl 0.2 0.4
       part f = {FLAG}
       attach f to:((cap on drum at:end) @ center)
     }}""", lambda vs: (
-        not any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
-        "a cap-less host should E-CAP-drop the flag, but something seated past the cyl top"))
+        any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
+        "cap on a cyl prim did not seat the flag on the top face"))
+    check_mount("mount: cap at:end on a POINTED cone drops (apex is a point)",
+                f"""t = shape {{
+      part spike = cone 0.3 0.5
+      part f = {FLAG}
+      attach f to:((cap on spike at:end) @ center)
+    }}""", lambda vs: (
+        not any(p[2] > 0.28 for p in vs),
+        "a pointed cone's apex should E-CAP-drop the seat, but something landed there"))
 
     # revolve of an OPEN profile (a lathed shell) then thicken — used to crash
     # ('NoneType modifiers': realize(Path)=None fed straight to the SCREW modifier).

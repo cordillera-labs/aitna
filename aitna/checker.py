@@ -4316,7 +4316,7 @@ class Checker:
                 ht = self.infer(host)
                 if ht.sort not in (SOLID, "Any", EMPTY):
                     self.err("E-SORT", f"`{h}` selects an end cap of a Solid — a loft, "
-                             "sweep, sector `revolve`, or extrude (§10)", e)
+                             "sweep, sector `revolve`, extrude, or cyl/cone/prism (§10)", e)
             else:
                 self.err("E-SORT", f"`{h}` needs a host solid — `cap on <solid> at:end` "
                          "or `caps <solid>`", e)

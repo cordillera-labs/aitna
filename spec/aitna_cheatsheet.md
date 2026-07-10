@@ -240,9 +240,10 @@ planar on s normal:(0,0,1)        a flat face, named in the host's OWN frame ((0
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
 cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
-                                  (loft / open-rail sweep / sector `revolve` / extrude). at:start = the
-                                  first profile / rail t=0 / θ=0 / extrude base; at:end = the second /
-                                  t=1 / θ=angle / top (at:0 / at:1 also work). `caps s` = BOTH ends.
+                                  (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
+                                  prism). at:start = the first profile / rail t=0 / θ=0 / base; at:end
+                                  = the second / t=1 / θ=angle / top (at:0 / at:1 also work). `caps s`
+                                  = BOTH ends; a pointed cone has only at:start (its base).
                                   Handles tapered, rail-posed, and rotated ends; the same selector
                                   MOUNTS and FINISHES the identical face.
 tubular on (sweep (disc r) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus

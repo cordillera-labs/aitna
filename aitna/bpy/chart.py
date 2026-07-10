@@ -281,9 +281,11 @@ def _cap_on_solid(ev, host, which):
     if ch is None:
         return _uncharted(
             "`cap` needs a profile-along-an-axis solid with an end cap — a loft, an "
-            "open-rail sweep, a partial `revolve` (a sector), or an extrude. A full "
-            "revolution / closed-rail sweep is end-less; a cube / sphere / boolean has "
-            "no construction cap (select its face with `planar` / `cylindrical`).")
+            "open-rail sweep, a partial `revolve` (a sector), an extrude, or a "
+            "cyl/cone/prism. A full revolution / closed-rail sweep is end-less; a "
+            "pointed cone's apex is a point (only `at:start` has a cap); a cube / "
+            "sphere / boolean has no construction cap (select its face with "
+            "`planar` / `cylindrical`).")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -298,7 +300,27 @@ def _cap_chart(ev, base, which):
         return _revolve_end_cap(ev, base, which)
     if isinstance(base, G.Extrude):
         return _extrude_end_cap(ev, base, which)
+    if isinstance(base, G.Prim) and base.kind in ("cyl", "cone", "prism"):
+        return _prim_end_cap(base, which)
     return None
+
+
+def _prim_end_cap(prim, which):
+    """A `cyl`/`cone`/`prism` IS a profile-along-+Z solid (realized centred on the
+    origin, caps at z = ±h/2): start = the bottom face (facing −Z), end = the top
+    (facing +Z). A pointed cone (r_top = 0) has no end cap — its apex is a point →
+    None. In-plane tangents follow the boundary-less-profile convention
+    (construction-local +X), swapped on the bottom to stay right-handed."""
+    q = prim.params
+    r = (q["r0"] if which == "start" else q["r1"]) if prim.kind == "cone" else q["r"]
+    if r <= 1e-9:
+        return None
+    h, E = q["h"], 2.0 * r
+    if which == "start":
+        return _cap_chart_from((0.0, 0.0, -h / 2), (0.0, 0.0, -1.0), E, E,
+                               (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))   # swap → RH
+    return _cap_chart_from((0.0, 0.0, h / 2), (0.0, 0.0, 1.0), E, E,
+                           (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
 def _loft_end_cap(ev, loft, which):
