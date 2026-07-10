@@ -600,18 +600,22 @@ finish  medal with:hazard_red                     -- paints the RELIEF's faces (
 - `emboss <mark> depth:d with:m` is the one-liner: raise and paint in one
   statement. A raised mark this way beats a separate thin-part medallion — it
   fuses (1 contiguous piece), rides the face, and stays selectable.
-- **Nested marks STACK — heights add, in any statement order.** Marks on a face
-  are an additive height field: a smaller mark inside a bigger one composes
-  (tiered reliefs, a groove in a pedestal's top, a boss rising from a pocket
-  floor). Keep each pair of marks **nested or apart** (a partial overlap is
-  refused with a fix-it), and anything you `attach` on the face seats on the
-  final stacked surface:
+- **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
+  on a face are an additive height field: the surface height at a point is the
+  sum of every mark covering it. Nested marks stack (tiered reliefs, a groove
+  in a pedestal's top), partially overlapping marks build every intersection
+  as its own stepped region, and an emboss over an engrave of equal depth
+  leaves the overlap flat. Anything you `attach` on the face seats on the
+  final composed surface:
   ```
   surface pedestal = disc 0.16 on top @ center
   surface button   = disc 0.07 on top @ center
   emboss pedestal depth:0.03
   emboss button   depth:0.02      -- tops out at +0.05: the button rides the pedestal
   ```
+  Give overlapping marks breathing room: two outlines running exactly along
+  each other are refused (inset one), and marks that overlap across DIFFERENT
+  faces' selectors compose only on a shared `surface` handle or a flat face.
 
 ### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
 

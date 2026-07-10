@@ -2832,12 +2832,26 @@ def test_charted_marks():
     except Exception as exc:
         fails.append(f"relieved-seat raised {type(exc).__name__}: {exc}")
 
-    # 8) STACKED marks (§3.9 additive-height law): nested marks compose — a
-    #    button on a pedestal sums heights, an engrave cuts the pedestal's
-    #    floor — ORDER-INDEPENDENTLY (containment, not source order, decides
-    #    the build); straddling pairs are refused; seats ride the summed stack.
+    # 8) STACKED marks (§3.9 additive-height REGION law): the surface height at
+    #    a point is the SUM of every containing mark, for ANY overlap shape —
+    #    nested stacks, STRADDLING pairs (each distinct intersection is its own
+    #    region), and emboss/engrave CANCELLATION (equal depths overlap → the
+    #    overlap stays exactly FLAT). Order-independent; seats ride the sum.
     try:
-        from aitna.bpy import evaluator as EV
+        from mathutils.bvhtree import BVHTree
+        from mathutils import Vector as _V
+        import bmesh as _bm2
+
+        def surf_probe(o, pts):
+            bm = _bm2.new(); bm.from_mesh(o.data)
+            tree = BVHTree.FromBMesh(bm)
+            out = []
+            for (x, y) in pts:
+                hit = tree.ray_cast(_V((x, y, 9.0)), _V((0, 0, -1)))
+                out.append(round(hit[0].z, 4) if hit[0] else None)
+            nonman = sum(1 for e in bm.edges if not e.is_manifold)
+            bm.free()
+            return out, nonman
         tpl = """t = shape {
           part post = cyl 0.3 1.2
           surface top = cap on post at:end
@@ -2865,22 +2879,37 @@ def test_charted_marks():
           emboss pedestal depth:0.03
           engrave groove depth:0.01
         }""")["post"]
-        ring = [v.co.z for v in g.data.vertices
-                if 0.03 < (v.co.x ** 2 + v.co.y ** 2) ** 0.5 < 0.06 and v.co.z > 0.6]
-        build("""t = shape {
+        (gf,), _n = surf_probe(g, [(0.0, 0.0)])
+        # STRADDLE builds: overlap of +0.03 and +0.02 discs sums to 0.05
+        s = build("""t = shape {
           part plate = cube (0.8,0.8,0.2)
           surface top = planar on plate normal:(0,0,1)
           surface a = disc 0.15 on top @ (40%,50%)
           surface b = disc 0.15 on top @ (60%,50%)
           emboss a depth:0.03
-          emboss b depth:0.03
-        }""")
-        straddle = any("overlap" in x[2] for x in EV.EVAL_SKIPS)
+          emboss b depth:0.02
+        }""")["plate"]
+        (s_a, s_ab, s_b), s_nm = surf_probe(
+            s, [(-0.16, 0.0), (0.0, 0.0), (0.16, 0.0)])
+        # CANCELLATION: emboss 0.03 ∩ engrave 0.03 → the overlap stays FLAT
+        cc = build("""t = shape {
+          part plate = cube (0.8,0.8,0.2)
+          surface top = planar on plate normal:(0,0,1)
+          surface a = disc 0.15 on top @ (40%,50%)
+          surface c = disc 0.15 on top @ (60%,50%)
+          emboss a depth:0.03
+          engrave c depth:0.03
+        }""")["plate"]
+        (c_a, c_ac, c_c), c_nm = surf_probe(
+            cc, [(-0.16, 0.0), (0.0, 0.0), (0.16, 0.0)])
         if not (a == c and abs(a[0] - 0.65) < 1e-3 and abs(a[2] - 0.60) < 2e-3
-                and abs(min(ring) - 0.62) < 1e-3 and straddle):
-            fails.append(f"stacked: big-first={a} small-first={c} (want equal, "
-                         f"zmax .65, seat .60) groove-floor={min(ring):.4f} "
-                         f"(want .62) straddle-dropped={straddle}")
+                and abs(gf - 0.62) < 1e-3
+                and (s_a, s_ab, s_b) == (0.13, 0.15, 0.12) and s_nm == 0
+                and (c_a, c_ac, c_c) == (0.13, 0.10, 0.07) and c_nm == 0):
+            fails.append(f"region: big-first={a} small-first={c} (want equal, "
+                         f"zmax .65, seat .60) groove={gf} (.62) "
+                         f"straddle={(s_a, s_ab, s_b)}/{s_nm} (want .13/.15/.12) "
+                         f"cancel={(c_a, c_ac, c_c)}/{c_nm} (want .13/.10/.07)")
     except Exception as exc:
         fails.append(f"stacked raised {type(exc).__name__}: {exc}")
 
@@ -2891,8 +2920,105 @@ def test_charted_marks():
                     "engrave recesses, seated-host mark rides the seat, "
                     "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
                     "charts (pointed apex drops), seats ride emboss/engrave "
-                    "footprints, stacked marks compose order-independently "
-                    "(straddle refused)")
+                    "footprints, region law: stacks/straddles/cancellation "
+                    "compose order-independently")
+
+
+def test_relief_fuzz():
+    # Seeded random mark configurations vs the ADDITIVE-HEIGHT ORACLE (§3.9):
+    # for random discs/quads (emboss/engrave, arbitrary overlap topology) the
+    # realized surface height at every probe point must equal plate-top + the
+    # sum of the containing marks' signed depths — measured by ray-cast. Plus:
+    # manifold, and everything fused to ONE piece. This is the fuzz harness
+    # for the region-arrangement engine; extend seeds to sweep harder.
+    import math
+    import random as _rnd
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector as _V
+    import bmesh as _bm3
+    from aitna.parser import parse as _parse
+    fails = []
+    for seed in range(10):
+        r = _rnd.Random(1000 + seed)
+        marks = []
+        for _i in range(r.randint(2, 4)):
+            kind = "disc" if r.random() < 0.5 else "quad"
+            cx, cy = r.uniform(-0.2, 0.2), r.uniform(-0.2, 0.2)
+            dz = (1 if r.random() < 0.6 else -1) * r.uniform(0.012, 0.05)
+            dims = ((r.uniform(0.06, 0.16),) if kind == "disc"
+                    else (r.uniform(0.1, 0.3), r.uniform(0.1, 0.3)))
+            marks.append((kind, cx, cy, dims, dz))
+        lines = ["t = shape {", "  part plate = cube (1.0, 1.0, 0.2)",
+                 "  surface top = planar on plate normal:(0,0,1)"]
+        for i, (kind, cx, cy, dims, dz) in enumerate(marks):
+            prof = (f"disc {dims[0]:.4f}" if kind == "disc"
+                    else f"quad {dims[0]:.4f} {dims[1]:.4f}")
+            lines.append(f"  surface m{i} = {prof} on top "
+                         f"@ ({(cx + 0.5) * 100:.2f}%,{(cy + 0.5) * 100:.2f}%)")
+            lines.append(f"  {'emboss' if dz > 0 else 'engrave'} m{i} "
+                         f"depth:{abs(dz):.4f}")
+        lines.append("}")
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+            objs, _ = Rnd.build(_parse("\n".join(lines)), {})
+            o = {x.name: x for x in objs}["plate"]
+        except Exception as exc:
+            fails.append(f"seed {seed} raised {type(exc).__name__}: {exc}")
+            continue
+        bm = _bm3.new(); bm.from_mesh(o.data)
+        nonman = sum(1 for e in bm.edges if not e.is_manifold)
+        tree = BVHTree.FromBMesh(bm)
+
+        def outline_dist(x, y):
+            d = 1e9
+            for kind, cx, cy, dims, _dz in marks:
+                if kind == "disc":
+                    d = min(d, abs(math.hypot(x - cx, y - cy) - dims[0]))
+                else:
+                    dx = abs(x - cx) - dims[0] / 2
+                    dy = abs(y - cy) - dims[1] / 2
+                    if dx <= 0 and dy <= 0:
+                        d = min(d, min(-dx, -dy))
+                    elif dx <= 0 or dy <= 0:
+                        d = min(d, abs(dx) if dy <= 0 else abs(dy))
+                    else:
+                        d = min(d, math.hypot(dx, dy))
+            return d
+
+        def expect(x, y):
+            h = 0.0
+            for kind, cx, cy, dims, dz in marks:
+                if kind == "disc":
+                    inside = (x - cx) ** 2 + (y - cy) ** 2 <= dims[0] ** 2
+                else:
+                    inside = (abs(x - cx) <= dims[0] / 2
+                              and abs(y - cy) <= dims[1] / 2)
+                if inside:
+                    h += dz
+            return 0.1 + h
+        bad = 0
+        for gx in range(-5, 6):
+            for gy in range(-5, 6):
+                x, y = gx * 0.07, gy * 0.07
+                if outline_dist(x, y) < 8e-3:      # skip the ε-shifted band
+                    continue
+                hit = tree.ray_cast(_V((x, y, 9.0)), _V((0, 0, -1)))
+                got = hit[0].z if hit[0] else None
+                if got is None or abs(got - expect(x, y)) > 2e-3:
+                    bad += 1
+        bm.free()
+        try:
+            pieces, _isl = Rnd.connected_pieces(objs)
+        except Exception:
+            pieces = None
+        if bad or nonman or pieces != 1:
+            fails.append(f"seed {seed}: {bad} height mismatches, "
+                         f"nonman={nonman}, pieces={pieces}")
+    if fails:
+        FAIL.append("relief fuzz: " + "; ".join(fails))
+    else:
+        PASS.append("relief fuzz: 10 seeded random mark configurations match "
+                    "the additive-height oracle (ray-cast), manifold, 1 piece")
 
 
 def test_frame_joint_poses():
@@ -3648,6 +3774,7 @@ def test_revolve_offaxis_and_angled():
 
 def main():
     test_charted_marks()
+    test_relief_fuzz()
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()

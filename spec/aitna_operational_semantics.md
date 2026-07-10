@@ -604,19 +604,32 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   analytic pre-relief host (the evaluator's binding cache keeps the original
   value; only the realized part is wrapped) — a mark's `@ (u,v)` placement
   never shifts because other marks exist.
-- *ADDITIVE HEIGHT (stacked marks — fully declarative, order-independent)*:
+- *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
   marks on a face form a HEIGHT FIELD — the surface height at a point is the
-  SUM of the signed depths of every mark whose footprint contains it. Nested
-  marks therefore STACK (a button on a pedestal rises by both depths; an
-  engrave inside a pedestal cuts its raised floor; emboss inside engrave rises
-  from the pocket floor), and STATEMENT ORDER IS IRRELEVANT: the containment
-  structure, not source order, decides the build (containers realize first,
-  each mark's solid lifted by its containers' summed height). Constraint:
-  footprints must form a LAMINAR family — each pair nested or disjoint. A
-  STRADDLING pair (partial overlap, or outlines within the coincidence band —
-  coincident side walls are the boolean degeneracy) is refused with a fix-it
-  ("nest it, separate it, or inset a coincident edge"); crisp partial-overlap
-  relief is a planned extension (chart-space clipping).
+  SUM of the signed depths of every mark whose footprint contains it, for
+  ARBITRARY overlap topology. Interacting marks are realized through the exact
+  2-D ARRANGEMENT of their footprint outlines (every distinct overlap
+  intersection is its own region): nested marks stack (a button on a pedestal
+  rises by both), STRADDLING marks compose (each partial-overlap cell gets its
+  own summed height with crisp step walls), and an emboss cancelling an
+  engrave of equal depth leaves the overlap EXACTLY FLAT. A whole interaction
+  group realizes as at most two watertight solids — the net-raised cells (one
+  ∪) and the net-cut cells (one ∖) — with explicit step walls between cells,
+  so no boolean ever runs between cells. At a mixed raised|cut boundary the
+  two solids' walls coincide EXACTLY; the exact solver resolves overlapping
+  coplanar faces (fuzz-verified — a lateral ε offset was tried and rejected:
+  offsetting a concave cut region self-intersects the cutter). The ε/sagitta
+  transversality rule stays where it is load-bearing: the VERTICAL base sink.
+  STATEMENT ORDER IS IRRELEVANT: the arrangement is keyed on geometry alone.
+  Two refusals remain: outlines running WITHIN THE COINCIDENCE BAND of each
+  other (degenerate step walls — inset one; identical outlines instead MERGE,
+  depths summing), and overlapping marks declared through DIFFERENT selector
+  spellings on a curved host (exact only on a shared chart or a flat face —
+  bind one `surface` handle and put the marks on it).
+- *Face provenance of a region*: each arrangement cell's faces stamp to the
+  MOST SPECIFIC contributing mark (smallest footprint area; walls stamp to the
+  outline that made them) — `finish <mark>` paints the raised button, not the
+  pedestal it stands on.
 - *Metric tier*: v1 hosts are the `metric=True` charts that are also
   finitely isometric — any flat face/cap and the cylinder wall. A charted but
   non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the

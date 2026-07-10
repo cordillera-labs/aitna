@@ -597,6 +597,26 @@ def generate_structured(seed: int):
         parts.append(f"  part mnt{u} = {_mount_layout(r, crv)} on {host} "
                      f"of {{ sphere {_f(r, 0.04, 0.08)} }}")
 
+    if r.random() < 0.4:                              # charted marks + relief (§3.9)
+        # a roomy plate host with 1–3 marks at RANDOM anchors/sizes — nesting,
+        # disjointness, and straddling all arise by chance, and the region law
+        # must compose every configuration (the build harness checks the
+        # result is finite/manifold; the oracle fuzz in test_geo checks the
+        # heights themselves)
+        hp = f"plate{u}"
+        parts.append(f"  part {hp} = cube ({_f(r, 0.8, 1.2)}, "
+                     f"{_f(r, 0.8, 1.2)}, {_f(r, 0.15, 0.3)})")
+        finishes.append(f"  surface top{u} = planar on {hp} normal:(0,0,1)")
+        for i in range(r.randint(1, 3)):
+            prof = (f"disc {_f(r, 0.05, 0.18)}" if r.random() < 0.5
+                    else f"quad {_f(r, 0.08, 0.3)} {_f(r, 0.08, 0.3)}")
+            finishes.append(f"  surface mk{u}_{i} = {prof} on top{u} "
+                            f"@ ({r.randint(25, 75)}%,{r.randint(25, 75)}%)")
+            verb = r.choice(["emboss", "engrave"])
+            wm = (f" with:(material base_color:{_rgb(r)})"
+                  if r.random() < 0.4 else "")
+            finishes.append(f"  {verb} mk{u}_{i} depth:{_f(r, 0.01, 0.05, 3)}{wm}")
+
     body = params + lets + anchors + parts + joints + finishes + attaches + animates
     return name, f"{name} = shape {{\n" + "\n".join(body) + "\n}"
 

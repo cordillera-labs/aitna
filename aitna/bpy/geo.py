@@ -418,6 +418,10 @@ COINCIDENCE_EPS_FRAC = 5e-4
 class MeshData:                      # an explicit watertight mesh — a charted-mark
     verts: list = field(default_factory=list)   # relief solid conformed to a host
     faces: list = field(default_factory=list)   # chart. [(x,y,z), …] / [(i,j,…), …]
+    spans: list = field(default_factory=list)   # optional PER-FACE source spans
+    #                                             (region reliefs: each face is
+    #                                             provenance-stamped to its most
+    #                                             specific contributing mark)
 
 
 @dataclass

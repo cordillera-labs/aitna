@@ -32,6 +32,9 @@ def main(argv):
     from aitna import test_ir
     results.append(("canonical asset IR", test_ir.main()))
 
+    from aitna.bpy import test_arrange
+    results.append(("region arrangement (§3.9)", test_arrange.main()))
+
     from aitna import test_rigmath
     results.append(("rigmath (pure pose core)", test_rigmath.main()))
 

@@ -1454,7 +1454,20 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         bm.normal_update()
         _bake(bm, mat)
-        return _obj_from_bm(bm, "mark")
+        obj = _obj_from_bm(bm, "mark")
+        if getattr(g, "spans", None):
+            # region reliefs: PER-FACE provenance (each face belongs to its most
+            # specific contributing mark) — pre-stamped here, so the bottom-up
+            # whole-node stamp skips these faces (nonzero) and the EXACT boolean
+            # carries them through. Face order survives recalc (flips only).
+            me = obj.data
+            a = me.attributes.get(PROV_ATTR)
+            if a is None:
+                a = me.attributes.new(PROV_ATTR, "INT", "FACE")
+            for i, sp in enumerate(g.spans):
+                if i < len(a.data):
+                    a.data[i].value = G.prov_id(sp)
+        return obj
 
     if t == "Xf":
         return realize(g.child, mat @ g.mat)

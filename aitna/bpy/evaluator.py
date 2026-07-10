@@ -24,6 +24,7 @@ from .. import pathmath as _pathmath
 from . import geo as G
 from .. import units as _units
 from . import chart as _chart
+from . import arrange as _arrange
 
 # geo node types that carry source provenance (exact-type membership, hot path)
 _GEO_SET = frozenset(G.GEO_TYPES)
@@ -3146,17 +3147,20 @@ def _fp_samples(fp, k=24):
 
 
 def _fp_relation(a, b):
-    """'a_in_b' | 'b_in_a' | 'disjoint' | 'straddle' — the laminar-family
-    classification between two footprints. Marks on different faces are
-    disjoint (the plane test inside _fp_side rejects). An outline running
-    within the coincidence band of the other's outline classifies as
-    'straddle' (coincident side walls are the boolean degeneracy — inset it)."""
+    """'a_in_b' | 'b_in_a' | 'disjoint' | 'straddle' | 'coincident' — the
+    interaction classification between two footprints. Marks on different
+    faces are disjoint (the plane test inside _fp_side rejects). All overlap
+    shapes BUILD (the §3.9 region law) — only 'coincident' (an outline running
+    within the coincidence band of the other's) refuses: edges-on-edges make
+    degenerate step walls; inset one mark."""
     if a["n"][0] * b["n"][0] + a["n"][1] * b["n"][1] + a["n"][2] * b["n"][2] \
             < min(a["ndot"], b["ndot"]):
         return "disjoint"
     m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
     sa = [_fp_side(b, p, m) for p in _fp_samples(a)]
     sb = [_fp_side(a, p, m) for p in _fp_samples(b)]
+    if any(s == 0 for s in sa) or any(s == 0 for s in sb):
+        return "coincident"
     if all(s > 0 for s in sa):
         return "a_in_b"
     if all(s > 0 for s in sb):
@@ -3221,17 +3225,18 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
 
 
 def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
-    """The relief pass (§3.9, additive-height law): marks are an ADDITIVE height
-    field over their host faces — the surface height at a point is the sum of
-    every mark whose footprint contains it, so STACKED marks compose (a button
-    on a pedestal, a groove in its top) and SOURCE ORDER IS IRRELEVANT
-    (declarative: the laminar containment structure, not statement order,
-    decides the build). Footprints must be pairwise nested-or-disjoint; a
-    STRADDLING pair (partial overlap, or outlines within the coincidence band)
-    drops the deeper-in-source statement with a fix-it. Build is container-
-    first: each mark's solid is lifted by its containers' summed height, so an
-    inner emboss roots into the pedestal under it and an inner engrave cuts
-    the pedestal's floor."""
+    """The relief pass (§3.9 REGION law): marks are an ADDITIVE height field —
+    the surface height at a point is the sum of every mark whose footprint
+    contains it, for ARBITRARY overlap (nested, disjoint, straddling). Marks
+    that interact are grouped, their footprint ARRANGEMENT is computed exactly
+    (arrange.region_meshes: every distinct overlap intersection is its own
+    region), and each group realizes as at most two watertight solids — the
+    net-raised regions (one union) and the net-cut regions (one difference) —
+    with explicit step walls between regions. Fully declarative: source order
+    is irrelevant (the arrangement is keyed on geometry alone), and an emboss
+    cancelling an engrave of equal depth leaves the overlap exactly flat.
+    Only COINCIDENT outlines (within the coincidence band) are refused — two
+    marks whose edges run together would make degenerate side walls; inset one."""
     rel = []
     for st in sd.body:
         if not isinstance(st, A.ReliefStmt):
@@ -3244,7 +3249,9 @@ def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
             EVAL_SKIPS.append((sd.name, f"{st.kind}@{st.line}",
                                f"{type(e).__name__}: {e}"))
             print(f"  ! {st.kind} skipped: {type(e).__name__}: {e}")
-    # laminar check: refuse straddling pairs (drop the later-in-source one)
+    # identical outlines MERGE (same mark embossed and engraved: depths sum on
+    # one region); non-identical outlines within the coincidence band refuse
+    rel = _merge_identical_marks(rel)
     dropped = set()
     for i in range(len(rel)):
         for j in range(i + 1, len(rel)):
@@ -3252,41 +3259,212 @@ def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
                 continue
             if rel[i]["owner"] != rel[j]["owner"]:
                 continue
-            if _fp_relation(rel[i]["fp"], rel[j]["fp"]) == "straddle":
+            if _fp_relation(rel[i]["fp"], rel[j]["fp"]) == "coincident":
                 a, b = rel[i], rel[j]
-                msg = (f"E-CAP: marks '{a['name']}' and '{b['name']}' partially "
-                       f"overlap (or their outlines coincide) — stacked marks "
-                       f"must NEST (one inside the other) or stay apart; shrink/"
-                       f"move '{b['name']}', or inset a coincident edge")
+                msg = (f"E-CAP: the outlines of marks '{a['name']}' and "
+                       f"'{b['name']}' run together — coincident edges make a "
+                       f"degenerate step wall; inset or move one of them")
                 dropped.add(id(b))
                 if strict:
                     raise EvalError(msg)
                 EVAL_SKIPS.append((sd.name, f"{b['kind']}@{b['st'].line}", msg))
                 print(f"  ! {b['kind']} '{b['name']}' skipped: {msg}")
     rel = [r for r in rel if id(r) not in dropped]
-    # containers per mark (laminar now) → build container-first; base height =
-    # the summed signed heights of every containing footprint
-    for r in rel:
-        r["containers"] = [s for s in rel if s is not r and r["owner"] == s["owner"]
-                           and _fp_relation(r["fp"], s["fp"]) == "a_in_b"]
-    for r in sorted(rel, key=lambda r: (len(r["containers"]), r["st"].line)):
+    # interaction groups: transitive closure of "not disjoint" per host part
+    groups = []
+    placed = {}
+    for i, r in enumerate(rel):
+        gi = placed.get(i)
+        if gi is None:
+            gi = len(groups)
+            groups.append([i])
+            placed[i] = gi
+        for j in range(i + 1, len(rel)):
+            if rel[j]["owner"] != r["owner"] or j in placed:
+                continue
+            if _fp_relation(r["fp"], rel[j]["fp"]) != "disjoint":
+                groups[gi].append(j)
+                placed[j] = gi
+    for g in groups:
+        members = [rel[i] for i in g]
         try:
-            base_h = sum(c["fp"]["dz"] for c in r["containers"])
-            mesh = _relief_mesh(r["ch"], r["mark"], r["depth"], r["kind"], base_h)
-            st = r["st"]
-            mesh._prov = (st.line, st.col, st.end_line, st.end_col)
-            op = "union" if r["kind"] == "emboss" else "diff"
-            ix = part_ix[r["owner"]]
-            pname, geo = raw_parts[ix]
-            raw_parts[ix] = (pname, G.Op(op, geo, mesh))
+            if len(members) == 1:
+                _apply_single_relief(members[0], raw_parts, part_ix)
+            else:
+                _apply_relief_group(env, members, raw_parts, part_ix)
         except Exception as e:
             if strict:
                 raise
-            EVAL_SKIPS.append((sd.name, f"{r['kind']}@{r['st'].line}",
+            names = "+".join(m["name"] for m in members)
+            EVAL_SKIPS.append((sd.name, f"relief {names}",
                                f"{type(e).__name__}: {e}"))
-            print(f"  ! {r['kind']} skipped: {type(e).__name__}: {e}")
+            print(f"  ! relief group '{names}' skipped: "
+                  f"{type(e).__name__}: {e}")
             continue
-        env.__dict__.setdefault("_relief_footprints", []).append(r["fp"])
+        fps = env.__dict__.setdefault("_relief_footprints", [])
+        fps += [m["fp"] for m in members]
+
+
+def _merge_identical_marks(rel):
+    """Reliefs whose footprints have IDENTICAL outlines (the same mark embossed
+    and engraved, or re-raised) merge into one record with summed depth —
+    the additive law on one region, not a coincident-outline refusal."""
+    out = []
+    for r in rel:
+        for o in out:
+            if o["owner"] != r["owner"]:
+                continue
+            fa, fb = o["fp"], r["fp"]
+            if fa["kind"] == fb["kind"] and abs(fa["hw"] - fb["hw"]) < 1e-12 \
+                    and abs(fa["hh"] - fb["hh"]) < 1e-12 \
+                    and all(abs(fa["o"][k] - fb["o"][k]) < 1e-9 for k in range(3)) \
+                    and all(abs(fa["n"][k] - fb["n"][k]) < 1e-9 for k in range(3)):
+                o["fp"]["dz"] += r["fp"]["dz"]
+                o["spans"] = o.get("spans", [_span_of(o["st"])]) \
+                    + [_span_of(r["st"])]
+                break
+        else:
+            out.append(r)
+    return [r for r in out if abs(r["fp"]["dz"]) > 1e-12]
+
+
+def _span_of(st):
+    return (st.line, st.col, st.end_line, st.end_col)
+
+
+def _apply_single_relief(r, raw_parts, part_ix):
+    """A solitary mark: the fast conform-grid path (v1), one boolean."""
+    mesh = _relief_mesh(r["ch"], r["mark"], r["depth"], r["kind"])
+    mesh._prov = _span_of(r["st"])
+    op = "union" if r["kind"] == "emboss" else "diff"
+    ix = part_ix[r["owner"]]
+    pname, geo = raw_parts[ix]
+    raw_parts[ix] = (pname, G.Op(op, geo, mesh))
+
+
+def _apply_relief_group(env, members, raw_parts, part_ix):
+    """Interacting marks: the exact region arrangement. All members must share
+    a common 2-D frame — the SAME host surface value (native chart coords,
+    curved hosts included), or any set of coplanar FLAT faces (common world
+    tangent frame). Produces ≤2 solids for the whole group."""
+    m0 = members[0]
+    same_host = all(m["mark"].host == m0["mark"].host for m in members)
+    fps2d, lift = None, None
+    if same_host:
+        ch = m0["ch"]
+        E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
+        E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
+        periodic = ch.domain_u == _chart.DOMAIN_PERIODIC
+        u0 = members[0]["mark"].u
+
+        def unwrap(u):
+            if not periodic:
+                return u
+            du = (u - u0) - math.floor((u - u0) + 0.5)   # nearest branch
+            return u0 + du
+        fps2d = []
+        for m in members:
+            mk = m["mark"]
+            cx, cy = unwrap(mk.u) * E_u, mk.v * E_v
+            fps2d.append({"poly": _mark_poly_2d(m, cx, cy),
+                          "dz": m["fp"]["dz"],
+                          "spans": m.get("spans", [_span_of(m["st"])])})
+
+        def lift(x, y, z):
+            o, nrm, _tu, _tv = ch.sample(x / E_u, y / E_v)
+            return (o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z)
+    else:
+        # different selectors: only COPLANAR FLAT faces share a frame exactly
+        f0 = m0["fp"]
+        o0, n0, tu0, tv0 = f0["o"], f0["n"], f0["tu"], f0["tv"]
+        for m in members[1:]:
+            f = m["fp"]
+            ndot = f["n"][0] * n0[0] + f["n"][1] * n0[1] + f["n"][2] * n0[2]
+            d = (f["o"][0] - o0[0], f["o"][1] - o0[1], f["o"][2] - o0[2])
+            zoff = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2]
+            if ndot < 0.99999 or abs(zoff) > 1e-6 or f["ztol"] > 1e-4 \
+                    or f0["ztol"] > 1e-4:
+                raise EvalError(
+                    "overlapping marks must share ONE surface — declare a "
+                    "single `surface` handle for the face and put both marks "
+                    "on it (cross-selector overlap is exact only on a shared "
+                    "chart or a flat face)")
+        fps2d = []
+        for m in members:
+            f = m["fp"]
+            d = (f["o"][0] - o0[0], f["o"][1] - o0[1], f["o"][2] - o0[2])
+            cx = d[0] * tu0[0] + d[1] * tu0[1] + d[2] * tu0[2]
+            cy = d[0] * tv0[0] + d[1] * tv0[1] + d[2] * tv0[2]
+            fps2d.append({"poly": _mark_poly_2d(m, cx, cy, frame=(f, tu0, tv0)),
+                          "dz": m["fp"]["dz"],
+                          "spans": m.get("spans", [_span_of(m["st"])])})
+
+        def lift(x, y, z):
+            return (o0[0] + tu0[0] * x + tv0[0] * y + n0[0] * z,
+                    o0[1] + tu0[1] * x + tv0[1] * y + n0[1] * z,
+                    o0[2] + tu0[2] * x + tv0[2] * y + n0[2] * z)
+    span2d = max(max(abs(p[0]), abs(p[1])) for fp in fps2d
+                 for p in fp["poly"]) * 2.0 or 1.0
+    # curvature: sink sagitta + subdivision depth, from the shared chart
+    sag, subdiv = 0.0, 0
+    if same_host:
+        ch = m0["ch"]
+        cavg_u = sum(f["poly"][0][0] for f in fps2d) / len(fps2d)
+        E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
+        E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
+        R = _curv_radius(ch, cavg_u / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
+        if R:
+            sag = R * (1.0 - math.cos(math.pi / _HOST_SEG))
+            step = R * (TAU / 96.0)
+            subdiv = max(0, min(4, int(math.ceil(
+                math.log2(max(1e-9, span2d / 8.0 / step))))))
+    maxdepth = max(abs(f["dz"]) for f in fps2d)
+    sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
+    raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv)
+    ix = part_ix[m0["owner"]]
+    pname, geo = raw_parts[ix]
+    for proto, op in ((raised, "union"), (cut, "diff")):
+        if not proto:
+            continue
+        vpool, verts, faces, spans = {}, [], [], []
+        for pts, span in proto:
+            fi = []
+            for (x, y, z) in pts:
+                w = lift(x, y, z)
+                k = vpool.get(w)
+                if k is None:
+                    k = len(verts)
+                    verts.append(w)
+                    vpool[w] = k
+                fi.append(k)
+            faces.append(tuple(fi))
+            spans.append(span)
+        mesh = G.MeshData(verts=verts, faces=faces, spans=spans)
+        geo = G.Op(op, geo, mesh)
+    raw_parts[ix] = (pname, geo)
+
+
+def _mark_poly_2d(m, cx, cy, frame=None):
+    """A mark's footprint outline as a 2-D polygon about (cx, cy) — the disc's
+    realized 48-gon / the quad's corners. In a cross-selector FLAT group the
+    quad's own tangent axes are projected into the group frame."""
+    mk = m["mark"]
+    if mk.kind == "disc":
+        r = float(mk.params["r"])
+        return [(cx + r * math.cos(TAU * i / 48),
+                 cy + r * math.sin(TAU * i / 48)) for i in range(48)]
+    hw, hh = 0.5 * float(mk.params["w"]), 0.5 * float(mk.params["h"])
+    if frame is None:
+        return [(cx - hw, cy - hh), (cx + hw, cy - hh),
+                (cx + hw, cy + hh), (cx - hw, cy + hh)]
+    f, tu0, tv0 = frame
+    ax = (f["tu"][0] * tu0[0] + f["tu"][1] * tu0[1] + f["tu"][2] * tu0[2],
+          f["tu"][0] * tv0[0] + f["tu"][1] * tv0[1] + f["tu"][2] * tv0[2])
+    ay = (f["tv"][0] * tu0[0] + f["tv"][1] * tu0[1] + f["tv"][2] * tu0[2],
+          f["tv"][0] * tv0[0] + f["tv"][1] * tv0[1] + f["tv"][2] * tv0[2])
+    return [(cx + sx * hw * ax[0] + sy * hh * ay[0],
+             cy + sx * hw * ax[1] + sy * hh * ay[1])
+            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
