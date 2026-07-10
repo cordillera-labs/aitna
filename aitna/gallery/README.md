@@ -24,3 +24,21 @@ geometry's arc-length U.
 - **riven_monolith** — CROSS-FEATURE: a monolith `fracture`d into shards with light seeping
   along every fracture edge — `sweep (disc) along (edges <fractured group>)` traced with a
   travelling `flow`. Fracture + edge geometry + emission compose.
+
+## Textured surfaces + data-vis (charted-elements steps 3–4a, 2026-07-10)
+
+Pieces for the chart-UV substrate (`uv:chart`) and channel-valued textures. These need an
+EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows flat base colour.
+
+- **spectrum_ring** — a "chart party" 3D data-vis ANIMATION: 18 bars in a `radial` ring, each
+  height a `scale` transform driven by `sin(drive + i/N)` so a wave sweeps around the ring
+  (per-index phase, `place (radial …) with { i: index -> bar(rise: …) }`), tips glowing
+  brighter as they peak (`emission_strength:(…rise)`). `animate drive loop`. Real per-copy
+  transform animation. Render `--anim` for the GIF. (Text labels await plan step 6 — the
+  motion + glow carry it without them.)
+- **hazard_bollard** — a reroute board marker: a two-tone hazard **checker band wraps the
+  cylinder wall** (`finish (cylindrical …) with:(checker colors:[…]) uv:chart`, seam-correct),
+  a **channel-valued scuffed body** (`roughness:(noise range:…)`), an emissive dome cap.
+- **tread_plate** — a worn steel floor tile: **channel-valued roughness + normal bump** vary
+  the polish patch-to-patch, four raised grip pips (`emboss` marks) + a recessed drain
+  (`engrave`), on one chamfered plate. Textures (step 4a) + §3.9 marks on one part.
