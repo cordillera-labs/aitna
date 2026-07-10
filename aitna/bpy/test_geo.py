@@ -1454,8 +1454,8 @@ def test_inline_image_decal():
     # loads it. Assert an inline-image decal builds a material carrying a TEX_IMAGE node
     # (the picture actually decoded + wired), not a dropped/None texture.
     from aitna.parser import parse as _parse
-    px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
-          "AAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")   # 1×1 PNG
+    px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
+          "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
     src = ("""imgpart = shape {
       part slab = box (-1,-1,-0.1) (1,1,0.1)
       surface top = planar on slab normal:(0,0,1)

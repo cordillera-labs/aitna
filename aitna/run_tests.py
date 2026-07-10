@@ -18,7 +18,20 @@ inlined = shape {
   surface top = planar on slab normal:(0,0,1)
   surface badge = disc 0.4 on top @ center
   finish slab with:(material base_color:(0.2,0.4,0.5))
-  finish badge with:(texture image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+  finish badge with:(texture image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")
+}
+"""
+
+POS["string_let_reused_for_image"] = """
+let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
+reused = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface a = disc 0.3 on top @ (30%,50%)
+  surface b = disc 0.3 on top @ (70%,50%)
+  finish slab with:(material base_color:(0.2,0.4,0.5))
+  finish a with:(texture image:logo)     -- a String binding, defined once …
+  finish b with:(texture image:logo)     -- … reused (order-independent: could be at file end)
 }
 """
 

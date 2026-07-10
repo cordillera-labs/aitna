@@ -3576,11 +3576,25 @@ class Checker:
                 self.err("E-ARG", "an inline `image:` must be a base64 IMAGE data URI: "
                          "`data:image/png;base64,<…>` (or `image/jpeg`)", img)
             else:
+                raw = None
                 try:
-                    base64.b64decode("".join(v.split(",", 1)[1].split()), validate=True)
+                    raw = base64.b64decode("".join(v.split(",", 1)[1].split()), validate=True)
                 except Exception:
                     self.err("E-ARG", "inline `image:` base64 data is malformed (truncated "
                              "or corrupt) — re-encode the image", img)
+                # the base64 being well-formed does NOT mean the BYTES are the declared
+                # image — check the format magic so a truncated / mislabelled / non-image
+                # paste fails here, not at render (magic only; internal corruption still
+                # surfaces at load).
+                mime = v[5:].split(";", 1)[0].lower()
+                magic = {"image/png": (b"\x89PNG\r\n\x1a\n",), "image/jpeg": (b"\xff\xd8\xff",),
+                         "image/gif": (b"GIF87a", b"GIF89a"), "image/bmp": (b"BM",),
+                         "image/webp": (b"RIFF",), "image/tiff": (b"II*\x00", b"MM\x00*")}.get(mime)
+                if raw is not None and magic is not None \
+                        and not any(raw.startswith(m) for m in magic):
+                    self.err("E-ARG", f"inline `image:` bytes are not a valid {mime} "
+                             "(wrong signature — truncated, mislabelled, or not that format)",
+                             img)
         if pat is not None:
             # the pattern name is an ENUM word (like animate's loop/pingpong), not a
             # binding — read it literally, don't resolve it.

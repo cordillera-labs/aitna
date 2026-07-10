@@ -937,6 +937,11 @@ let rust: Texture = texture image:"textures/rust.png"
 -- image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
 -- UNWRAPPED (one line — a string can't span newlines):
 let badge: Texture = texture image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
+-- HOIST a path or a long data URI into a named `String` and reuse it — one place to keep
+-- big encoded blobs, referenced by name (order-independent: define it at the top OR the
+-- bottom of the file). `String` is a first-class value sort (annotation optional):
+let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
+-- … then `image:logo` anywhere: finish a with:(texture image:logo)  (reuse freely)
 let grid: Texture = texture pattern:checker scale:8 colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)]
 let painted: Material = material base_color:rust roughness:0.6 normal:grid
 
