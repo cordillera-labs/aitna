@@ -2786,13 +2786,60 @@ def test_charted_marks():
     except Exception as exc:
         fails.append(f"prim-cap raised {type(exc).__name__}: {exc}")
 
+    # 7) seats RIDE the relief: a frame sampled on a marked face after relief
+    #    lands on the relieved surface — attach ON an embossed medallion seats on
+    #    its raised top (not buried by depth), attach over an engraved pocket
+    #    drops to the recess floor, and a seat OUTSIDE the footprint is
+    #    untouched. Keeps attach/joint chains flush with the boolean's output.
+    try:
+        b = build("""t = shape {
+          part post = cyl 0.3 1.2
+          surface top = cap on post at:end
+          surface medal = disc 0.1 on top @ center
+          emboss medal depth:0.03
+          part flag = cyl 0.02 0.1
+          attach flag to:(top @ (0.5,0.5))
+        }""")
+        f = b["flag"]
+        z_on = min((f.matrix_world @ v.co).z for v in f.data.vertices)
+        b2 = build("""t = shape {
+          part plate = cube (0.6,0.6,0.2)
+          surface top = planar on plate normal:(0,0,1)
+          surface pocket = quad 0.3 0.3 on top @ center
+          engrave pocket depth:0.06
+          part peg = cyl 0.03 0.08
+          attach peg to:(top @ (0.5,0.5))
+        }""")
+        z_in = min((b2["peg"].matrix_world @ v.co).z
+                   for v in b2["peg"].data.vertices)
+        b3 = build("""t = shape {
+          part plate = cube (0.8,0.8,0.2)
+          surface top = planar on plate normal:(0,0,1)
+          surface pocket = quad 0.2 0.2 on top @ center
+          engrave pocket depth:0.06
+          part peg = cyl 0.03 0.08
+          attach peg to:(top @ (0.9,0.9))
+        }""")
+        z_out = min((b3["peg"].matrix_world @ v.co).z
+                    for v in b3["peg"].data.vertices)
+        # emboss: origin on the raised top 0.63, cyl half-h 0.05 → 0.58
+        # engrave: origin on the recess floor 0.04, half-h 0.04 → 0.00
+        # outside: origin on the plain top 0.10, half-h 0.04 → 0.06
+        if not (abs(z_on - 0.58) < 2e-3 and abs(z_in - 0.0) < 2e-3
+                and abs(z_out - 0.06) < 2e-3):
+            fails.append(f"relieved-seat: on={z_on:.4f} (want .58) in={z_in:.4f} "
+                         f"(want .00) out={z_out:.4f} (want .06)")
+    except Exception as exc:
+        fails.append(f"relieved-seat raised {type(exc).__name__}: {exc}")
+
     if fails:
         FAIL.append("charted marks: " + "; ".join(fails))
     else:
         PASS.append("charted marks: flat emboss fuses+paints, wall quad conforms, "
                     "engrave recesses, seated-host mark rides the seat, "
                     "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
-                    "charts (pointed apex drops)")
+                    "charts (pointed apex drops), seats ride emboss/engrave "
+                    "footprints")
 
 
 def test_frame_joint_poses():

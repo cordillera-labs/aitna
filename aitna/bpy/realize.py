@@ -2179,7 +2179,7 @@ def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
     return eps * n
 
 
-def apply_seat_lift(objs, attach_parent, joints=(), frac=5e-4,
+def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
                     contact_tol_frac=0.02, min_overlap_frac=0.35):
     """Nudge each FLUSH-attached part a sub-visible distance along its host's face
     normal so the two coincident faces don't z-fight (the shimmer B-SEAM steers

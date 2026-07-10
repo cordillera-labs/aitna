@@ -364,6 +364,7 @@ class Env:
                 # (attach `_frame_mat` gets zero columns). Only take the chart frame when
                 # it is well-formed; else fall through to the centroid frame below.
                 if (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]) > 1e-12:
+                    o = self._relieved(o, nrm)
                     return ("frame", o, nrm, tv, tu)     # (origin, n, up, right)
             if n.coord.id == "axis":
                 ax = self._geo_axis(base)
@@ -398,6 +399,39 @@ class Env:
         # `@ lo..hi` (sub-range / sub-path) — pass the base through.
         return base
 
+    def _relieved(self, o, n):
+        """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
+        an embossed mark's footprint the seat rises by its depth, inside an
+        engraved one it sinks — so a part attached (or a joint anchored) over a
+        mark stays flush with the geometry the boolean actually produced,
+        instead of burying/floating by the relief height. Footprints exist only
+        once the relief loop has run (assembly time) — part-expression
+        evaluation is untouched, so mark charts stay original-host. Membership
+        is a tangent-frame test about the mark anchor: exact on flat hosts,
+        sagitta-tolerant (ztol/ndot) on curved ones."""
+        fps = getattr(self, "_relief_footprints", None)
+        if not fps:
+            return o
+        for fp in fps:
+            fn = fp["n"]
+            if n[0] * fn[0] + n[1] * fn[1] + n[2] * fn[2] < fp["ndot"]:
+                continue                        # a different face orientation
+            fo = fp["o"]
+            d = (o[0] - fo[0], o[1] - fo[1], o[2] - fo[2])
+            z = d[0] * fn[0] + d[1] * fn[1] + d[2] * fn[2]
+            if abs(z) > fp["ztol"]:
+                continue                        # not on this face's surface
+            x = d[0] * fp["tu"][0] + d[1] * fp["tu"][1] + d[2] * fp["tu"][2]
+            y = d[0] * fp["tv"][0] + d[1] * fp["tv"][1] + d[2] * fp["tv"][2]
+            if fp["kind"] == "disc":
+                inside = x * x + y * y <= fp["hw"] * fp["hw"]
+            else:
+                inside = abs(x) <= fp["hw"] and abs(y) <= fp["hh"]
+            if inside:
+                o = (o[0] + n[0] * fp["dz"], o[1] + n[1] * fp["dz"],
+                     o[2] + n[2] * fp["dz"])
+        return o
+
     # --- surface placement domain (§3.8) -------------------------------------
     def _is_surface_value(self, v) -> bool:
         if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
@@ -428,6 +462,7 @@ class Env:
             if not ch.charted:
                 raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
             o, nrm, tu, tv = ch.sample(u, v)
+            o = self._relieved(o, nrm)
             return ("frame", o, nrm, tv, tu)     # _make_frame order: (origin,n,up,right)
         raise EvalError("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`")
 
@@ -966,6 +1001,7 @@ class Env:
             if not ch.charted:
                 raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
             o, nrm, tu, tv = ch.sample(float(uv[0]), float(uv[1]))
+            o = self._relieved(o, nrm)
             frame = ("frame", o, nrm, tv, tu)
         else:
             raise EvalError("attach `to:` must evaluate to a Frame or Surface")
@@ -2269,6 +2305,7 @@ class Env:
         frames = []
         for (u, v, th) in coords:
             o, nrm, tu, tv = ch.sample(u, v)
+            o = self._relieved(o, nrm)
             if th:
                 c, s = math.cos(th), math.sin(th)
                 tu, tv = (
@@ -2391,6 +2428,7 @@ class Env:
         items = []
         for i, (u, v) in enumerate(self._scatter_coords(count, density, seed, dist)):
             o, nrm, tu, tv = ch.sample(u, v)
+            o = self._relieved(o, nrm)
             if yaw == "free":
                 th = _vocab._hash01(i, seed + 5) * TAU
             elif yaw == "quarter":
@@ -2998,7 +3036,10 @@ def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
     rv = _curv_radius(ch, u0, v0, (0.0, 0.5 * h / E_v))
     sag = max((R * (1.0 - math.cos(math.pi / _HOST_SEG))
                for R in (ru, rv) if R), default=0.0)
-    sink = 2.0 * sag + max(1e-4, 0.05 * depth)
+    # floor = the shared coincidence epsilon (× the mark's span — the same
+    # single-source knob the attach/joint seat lift uses), plus a depth-relative
+    # transversality margin for the boolean
+    sink = 2.0 * sag + max(G.COINCIDENCE_EPS_FRAC * max(w, h), 0.05 * depth)
     z_top, z_bot = (depth, -sink) if kind == "emboss" else (sink, -depth)
 
     def steps(R, span):
@@ -3024,6 +3065,35 @@ def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
         a, b = boundary[i], boundary[(i + 1) % m]
         faces.append((a, b, nb + b, nb + a))
     return G.MeshData(verts=verts, faces=faces)
+
+
+def _register_relief_footprint(env, ch, mark, depth, kind):
+    """Record the mark's FOOTPRINT (anchor frame + extents + signed height) on the
+    env, so face-chart frames sampled AFTER relief is applied — attach seats,
+    joint anchors, `@ center`, layouts, scatter — land on the RELIEVED surface
+    (Env._relieved). Frames sampled during part-expression evaluation (before the
+    relief loop) see no footprints, so mark charts stay original-host by
+    construction."""
+    E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
+    E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
+    if mark.kind == "disc":
+        w = h = 2.0 * float(mark.params["r"])
+    else:
+        w, h = float(mark.params["w"]), float(mark.params["h"])
+    o, n, tu, tv = ch.sample(mark.u, mark.v)
+    ru = _curv_radius(ch, mark.u, mark.v, (0.5 * w / E_u, 0.0))
+    rv = _curv_radius(ch, mark.u, mark.v, (0.0, 0.5 * h / E_v))
+    dev, ndot = 0.0, 0.999          # tangent-plane slack across the footprint
+    for R, span in ((ru, w), (rv, h)):
+        if R:
+            a = min(1.0, 0.5 * span / R)
+            dev = max(dev, R * (1.0 - math.cos(a)))
+            ndot = min(ndot, math.cos(a) - 1e-3)
+    env.__dict__.setdefault("_relief_footprints", []).append({
+        "o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
+        "hw": 0.5 * w, "hh": 0.5 * h,
+        "dz": depth if kind == "emboss" else -depth,
+        "ztol": dev + 1e-5, "ndot": ndot})
 
 
 def _relief_owner(sd, node, part_ix):
@@ -3078,6 +3148,7 @@ def _apply_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     mesh._prov = (st.line, st.col, st.end_line, st.end_col)
     op = "union" if st.kind == "emboss" else "diff"
     raw_parts[part_ix[owner]] = (pname, G.Op(op, geo, mesh))
+    _register_relief_footprint(env, ch, mark, depth, st.kind)
 
 
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:

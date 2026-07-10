@@ -403,6 +403,17 @@ GeoNode = object  # union of the above (kept loose for the pure-python evaluator
 # --------------------------------------------------------------------------- #
 #  Appearance IR (§ materials) — parallel to geometry, never inside it         #
 # --------------------------------------------------------------------------- #
+# The SINGLE SOURCE of the coincident-surface defence epsilon: a sub-visible
+# fraction of the local scale, used wherever two constructed surfaces would
+# otherwise coincide exactly. Consumers: the attach/joint seat lift
+# (realize.apply_seat_lift — × the host's largest extent; cosmetic, applied to
+# the rendered/exported mesh only) and the charted-mark relief's base sink
+# (evaluator._relief_mesh — × the mark's span; geometric: keeps the exact
+# boolean transversal). One knob so every z-fight/tangency defence moves
+# together.
+COINCIDENCE_EPS_FRAC = 5e-4
+
+
 @dataclass
 class MeshData:                      # an explicit watertight mesh — a charted-mark
     verts: list = field(default_factory=list)   # relief solid conformed to a host

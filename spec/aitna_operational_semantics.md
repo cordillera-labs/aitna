@@ -612,7 +612,22 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean
-  contact is transversal, never tangent/coplanar-degenerate.
+  contact is transversal, never tangent/coplanar-degenerate. ε derives from the
+  SINGLE-SOURCE coincidence epsilon (`geo.COINCIDENCE_EPS_FRAC` × the mark's
+  span, plus a depth-relative boolean margin) — the same knob the attach/joint
+  seat lift multiplies by the host extent; every z-fight/tangency defence
+  moves together.
+- *Seats ride the relief*: a face-chart frame sampled AFTER relief is applied —
+  an `attach` seat, a joint anchor, `@ center`, a layout/scatter frame — lands
+  on the RELIEVED surface: inside an embossed mark's footprint the frame rises
+  by its depth, inside an engraved one it sinks, outside it is untouched. So a
+  chain attached over a mark stays flush with the geometry the boolean actually
+  produced (nothing buries by the relief height or floats over a recess), and
+  the cosmetic seat lift then propagates down the mount tree as usual. Frames
+  sampled DURING part-expression evaluation (before the relief pass) see the
+  original surface — which is also why mark charts themselves stay
+  original-host. Membership is exact on flat hosts, sagitta-tolerant on curved
+  ones; overlapping footprints resolve first-in-source-order.
 - *Mirror*: `χ_S.transformed` re-derives `t̂_v = n̂ × t̂_u` under a reflecting
   transform (§3.2.1), so a mark under `mirror` re-embeds in a right-handed
   frame and never mirror-images (text/logos stay readable on both sides; author
