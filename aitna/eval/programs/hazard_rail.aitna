@@ -1,0 +1,27 @@
+hazard_rail = shape {
+  param rail_length: distance in 1.0..4.0 = 2.4
+  param rail_height: distance in 0.06..0.16 = 0.1
+  param rail_depth:  distance in 0.03..0.08 = 0.05
+
+  let hazard_icon: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAnklEQVR42mNgGAVDHXw9q/GfEv1M1LCcEkcwDXQIMlEr6MkNhaEZArh8S04oDL0QIORLUkOBhVyXy7u/wRB7uFOEtiFArO9ICQUmaltOqvqhkQjJLWSI0Tf4Q4DS2o6Q/sEdApT6nhhzmGhtOSHzBjwKGOnhe2TAbXyDcXDXBbT0PTbzB1c2pLXvsdlDdhogJ77xhgC9fD9Q9o0CnAAAs0FaedlyboIAAAAASUVORK5CYII="
+  let hazard_icon_texture: Texture = texture image:hazard_icon
+  let rail_paint: Material = material base_color:(0.9, 0.65, 0.05) metallic:0.2 roughness:0.55
+
+  let icon_size: distance = rail_height * 0.7
+  where icon_size < rail_height
+
+  part rail = cube (rail_length, rail_depth, rail_height) |> bevel 0.01
+
+  surface rail_front = planar on rail normal:(0, 1, 0)
+
+  surface icon_mark_1 = quad icon_size icon_size on rail_front @ (12.5%, 50%)
+  surface icon_mark_2 = quad icon_size icon_size on rail_front @ (37.5%, 50%)
+  surface icon_mark_3 = quad icon_size icon_size on rail_front @ (62.5%, 50%)
+  surface icon_mark_4 = quad icon_size icon_size on rail_front @ (87.5%, 50%)
+
+  finish rail with:rail_paint
+  finish icon_mark_1 with:hazard_icon_texture
+  finish icon_mark_2 with:hazard_icon_texture
+  finish icon_mark_3 with:hazard_icon_texture
+  finish icon_mark_4 with:hazard_icon_texture
+}
