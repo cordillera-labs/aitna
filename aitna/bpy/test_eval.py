@@ -3224,8 +3224,58 @@ def test_fuzz_audits():
        f"e.g. {fin_fails[0][:2] if fin_fails else ''}")
 
 
+def test_relief_fp_relation():
+    """§3.9 coincident-vs-straddle classification (`_fp_relation`). The
+    regression that motivated the run-test: two equal marks whose outlines CROSS
+    transversally (a mutual-overlap stepped region — two tread pads sharing a
+    corner) must classify as `straddle` and BUILD, even when a crossing point
+    lands EXACTLY on a perimeter sample of the other footprint (a `coincident`
+    false-positive that dropped `tread_pad_back` in the r34 traction_plate).
+    Only a POSITIVE-LENGTH collinear overlap (edges running together) is
+    `coincident`."""
+    def quad_fp(cx, cy, hw, hh, dz=0.02):
+        # a planar quad footprint (n=+Z, unit tangents) as _relief_footprint emits
+        return {"o": (cx, cy, 0.0), "n": (0.0, 0.0, 1.0),
+                "tu": (1.0, 0.0, 0.0), "tv": (0.0, 1.0, 0.0), "kind": "quad",
+                "hw": hw, "hh": hh, "dz": dz, "ztol": 1e-5, "ndot": 0.999}
+
+    # 1) the traction_plate geometry verbatim — outlines cross at (-0.14, 0.10)
+    #    and (0.06, -0.10), each landing exactly on the other's perimeter sample
+    front = quad_fp(-0.24, -0.125, 0.30, 0.225)
+    back = quad_fp(0.16, 0.125, 0.30, 0.225)
+    rel = E._fp_relation(front, back)
+    ok("relief: transversal crossing on a sample is straddle, not coincident",
+       rel == "straddle", f"got {rel!r}")
+    ok("relief: relation is order-independent (§3.9 declarative)",
+       E._fp_relation(back, front) == "straddle",
+       f"got {E._fp_relation(back, front)!r}")
+
+    # 2) a POSITIVE-LENGTH shared edge (right edge of A == left edge of B, both
+    #    y∈[-0.2,0.2]) — a real degenerate zero-width wall — must stay coincident
+    a = quad_fp(0.0, 0.0, 0.2, 0.2)
+    b = quad_fp(0.4, 0.0, 0.2, 0.2)          # b's left edge x=0.2 == a's right
+    ok("relief: a collinear shared edge is still coincident",
+       E._fp_relation(a, b) == "coincident", f"got {E._fp_relation(a, b)!r}")
+
+    # 3) sanity — genuine nesting and genuine disjoint keep their classes
+    big = quad_fp(0.0, 0.0, 0.4, 0.4)
+    small = quad_fp(0.0, 0.0, 0.1, 0.1)
+    ok("relief: a mark nested inside another is containment",
+       E._fp_relation(small, big) == "a_in_b", f"got {E._fp_relation(small, big)!r}")
+    far = quad_fp(2.0, 2.0, 0.1, 0.1)
+    ok("relief: far-apart marks are disjoint",
+       E._fp_relation(a, far) == "disjoint", f"got {E._fp_relation(a, far)!r}")
+
+    # 4) _max_zero_run: a lone zero (crossing) < 2; an adjacent run (segment) ≥ 2;
+    #    cyclic (a run wrapping the seam counts)
+    ok("relief: lone boundary sample is not a run", E._max_zero_run([1, -1, 0, -1, 1]) == 1)
+    ok("relief: adjacent boundary samples are a run", E._max_zero_run([1, 0, 0, -1]) == 2)
+    ok("relief: zero-run wraps the cyclic seam", E._max_zero_run([0, -1, 1, 0]) == 2)
+
+
 def main():
     test_parser()
+    test_relief_fp_relation()
     test_material_name()
     test_hash_rand()
     test_scatter_dist()

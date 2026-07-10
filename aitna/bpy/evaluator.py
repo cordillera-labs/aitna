@@ -3123,9 +3123,11 @@ def _fp_side(fp, p, m):
 
 
 def _fp_samples(fp, k=24):
-    """Probe points of a footprint: its centre + k points around its outline
-    (edge-walked for a quad), on the original surface — what the containment /
-    straddle classification tests against the OTHER footprint."""
+    """Probe points of a footprint: its centre (pts[0]) then k points walked
+    around its outline IN PERIMETER ORDER (so consecutive samples are adjacent
+    on the boundary — the coincidence run-test relies on this), on the original
+    surface — what the containment / straddle classification tests against the
+    OTHER footprint."""
     o, tu, tv = fp["o"], fp["tu"], fp["tv"]
 
     def at(x, y):
@@ -3139,27 +3141,62 @@ def _fp_samples(fp, k=24):
     else:
         hw, hh = fp["hw"], fp["hh"]
         q = max(1, k // 4)
-        for i in range(q):
-            t = -1.0 + 2.0 * i / q
-            pts += [at(t * hw, -hh), at(hw, t * hh),
-                    at(-t * hw, hh), at(-hw, -t * hh)]
+        # walk the rectangle CCW as one continuous loop: bottom L→R, right B→T,
+        # top R→L, left T→B — so a run of consecutive zero-samples marks a
+        # collinear coincident segment (not an isolated transversal crossing)
+        for i in range(q):                       # bottom edge, y=-hh
+            pts.append(at(-hw + 2.0 * hw * i / q, -hh))
+        for i in range(q):                       # right edge, x=+hw
+            pts.append(at(hw, -hh + 2.0 * hh * i / q))
+        for i in range(q):                       # top edge, y=+hh
+            pts.append(at(hw - 2.0 * hw * i / q, hh))
+        for i in range(q):                       # left edge, x=-hw
+            pts.append(at(-hw, hh - 2.0 * hh * i / q))
     return pts
+
+
+def _max_zero_run(sides):
+    """Longest run of consecutive 0s in a CYCLIC list of side-signs. A collinear
+    coincident segment reads as many adjacent 0s; a lone transversal crossing
+    (two outlines meeting at a point) reads as an isolated 0. Distinguishing the
+    two is exactly the coincident-vs-straddle line (§3.9)."""
+    n = len(sides)
+    if n == 0:
+        return 0
+    if all(s == 0 for s in sides):
+        return n
+    start = next(i for i, s in enumerate(sides) if s != 0)
+    best = run = 0
+    for j in range(n):
+        if sides[(start + j) % n] == 0:
+            run += 1
+            best = max(best, run)
+        else:
+            run = 0
+    return best
 
 
 def _fp_relation(a, b):
     """'a_in_b' | 'b_in_a' | 'disjoint' | 'straddle' | 'coincident' — the
     interaction classification between two footprints. Marks on different
     faces are disjoint (the plane test inside _fp_side rejects). All overlap
-    shapes BUILD (the §3.9 region law) — only 'coincident' (an outline running
-    within the coincidence band of the other's) refuses: edges-on-edges make
-    degenerate step walls; inset one mark."""
+    shapes BUILD (the §3.9 region law) — only 'coincident' refuses: a
+    POSITIVE-LENGTH stretch of one outline running within the coincidence band
+    of the other's (edges-on-edges make degenerate zero-width step walls; inset
+    one mark). Two outlines that merely CROSS at a point (a transversal
+    straddle — the corner where two pads overlap) are NOT coincident: they build
+    into stepped regions. The two are told apart by run length — a shared
+    segment reads as adjacent boundary-samples; a crossing reads as a lone one
+    (which may even land exactly on a perimeter sample for 'nice' placements)."""
     if a["n"][0] * b["n"][0] + a["n"][1] * b["n"][1] + a["n"][2] * b["n"][2] \
             < min(a["ndot"], b["ndot"]):
         return "disjoint"
     m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
     sa = [_fp_side(b, p, m) for p in _fp_samples(a)]
     sb = [_fp_side(a, p, m) for p in _fp_samples(b)]
-    if any(s == 0 for s in sa) or any(s == 0 for s in sb):
+    # coincident ⇔ a shared collinear segment = a RUN of ≥2 adjacent
+    # boundary-samples (sa[0]/sb[0] are centres — exclude them from the loop).
+    if _max_zero_run(sa[1:]) >= 2 or _max_zero_run(sb[1:]) >= 2:
         return "coincident"
     if all(s > 0 for s in sa):
         return "a_in_b"

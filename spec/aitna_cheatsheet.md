@@ -587,35 +587,40 @@ one piece, and the relief's own faces are a `finish` target:
 ```
 surface top   = planar on post normal:(0,0,1)     -- any face selector hosts a mark
 surface medal = disc 0.1 on top @ (50%,50%)       -- @ (u%,v%) anchors in the chart; @ center = the middle
-emboss  medal depth:0.03                          -- raise: a stamped medallion (∪ into the part)
-engrave medal depth:0.01                          -- recess: a stamped depression (∖ out of the part)
-finish  medal with:hazard_red                     -- paints the RELIEF's faces (or: emboss … with:m)
+emboss  medal depth:0.03 with:hazard_red          -- raise + paint in one line (∪ into the part)
+engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line (∖ out of the part)
 ```
 
 - The mark lives **on** its host: place it with the `@` anchor (fractions of the
   face chart), size it by the profile's own dimensions. It is consumed by
   `emboss`/`engrave` — for a free-standing shape, use a plain `part`.
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**.
-- `emboss <mark> depth:d with:m` is the one-liner: raise and paint in one
-  statement. A raised mark this way beats a separate thin-part medallion — it
-  fuses (1 contiguous piece), rides the face, and stays selectable.
+  (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
+  `quad w h` runs `w` **around** the wall (chart-u, the angle) and `h` **along**
+  the axis (chart-v) — same u=around / v=along convention as mounting.
+- `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
+  in one statement; or drop it and paint later with a separate `finish <mark>
+  with:m` (the mark name is a `finish` target either way). A relief this way
+  beats a separate thin-part medallion — it fuses (1 contiguous piece), rides
+  the face, and stays selectable.
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
   sum of every mark covering it. Nested marks stack (tiered reliefs, a groove
   in a pedestal's top), partially overlapping marks build every intersection
-  as its own stepped region, and an emboss over an engrave of equal depth
-  leaves the overlap flat. Anything you `attach` on the face seats on the
-  final composed surface:
+  as its own stepped region (two tread pads that cross at a corner → that
+  corner stands higher than either pad alone), and an emboss over an engrave of
+  equal depth leaves the overlap flat. A real `part` you `attach` on the face
+  seats on the final composed surface — it rides the relief, not the bare face:
   ```
   surface pedestal = disc 0.16 on top @ center
-  surface button   = disc 0.07 on top @ center
   emboss pedestal depth:0.03
-  emboss button   depth:0.02      -- tops out at +0.05: the button rides the pedestal
+  part  lamp = disc 0.03 |> extrude 0.3
+  attach lamp to:(top @ center)   -- lamp stands ON the +0.03 pedestal, carried by the host
   ```
-  Give overlapping marks breathing room: two outlines running exactly along
-  each other are refused (inset one), and marks that overlap across DIFFERENT
-  faces' selectors compose only on a shared `surface` handle or a flat face.
+  Overlap freely — crossing and nesting both build. The only refusal is two
+  outlines running *exactly along* each other (a coincident edge → a degenerate
+  zero-width wall): inset one. Marks that overlap across DIFFERENT faces'
+  selectors compose only on a shared `surface` handle or a flat face.
 
 ### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
 
