@@ -1,0 +1,20 @@
+scuffed_deck_plate = shape {
+  param plate_size:      distance in 0.6..1.4   = 0.9
+  param plate_thickness: distance in 0.04..0.12 = 0.08
+  param edge_chamfer:    distance in 0.003..0.012 = 0.006
+
+  -- named operand: box grown up from z=0 so the plate's base sits flush on the floor
+  let plate_base: Solid = box (-plate_size/2, -plate_size/2, 0) (plate_size/2, plate_size/2, plate_thickness)
+
+  -- chamfer only the rim of the TOP face, not the bottom (it rests on the floor)
+  part plate = plate_base
+    |> bevel (∂ (planar on plate_base normal:(0,0,1))) radius:edge_chamfer
+
+  -- one PBR material: the unevenness lives in the roughness channel (a noise texture),
+  -- not in separate painted regions — bright/worn patches vs duller/scuffed patches
+  let worn_steel: Material = material base_color:(0.5,0.52,0.55) metallic:0.92
+    roughness:(texture pattern:noise scale:16 range:(0.22,0.62))
+    normal:(texture pattern:noise scale:28)
+
+  finish plate with:worn_steel
+}

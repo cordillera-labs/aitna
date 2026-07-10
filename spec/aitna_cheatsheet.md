@@ -906,8 +906,11 @@ let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emi
 -- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
 -- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
 -- Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
+-- Channels: image: | pattern: (one of); scale:; colors:[c1,c2] (the two tones of a
+-- checker/grid/dots); range:(lo,hi) remaps the pattern's [0,1] output (ANY channel — a
+-- grey-banded speckle on base_color, a narrowed roughness swing). `text` is not a texture.
 let rust: Texture = texture image:"textures/rust.png"
-let grid: Texture = texture pattern:checker scale:8        -- checker/grid/noise/gradient/dots
+let grid: Texture = texture pattern:checker scale:8 colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)]
 let painted: Material = material base_color:rust roughness:0.6 normal:grid
 
 asset = shape {

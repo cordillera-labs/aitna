@@ -433,9 +433,9 @@ class TextureDef:
     pattern: Optional[str] = None      # … XOR a procedural pattern name
     scale: float = 1.0
     colors: List[Vec] = field(default_factory=list)
-    # optional output REMAP (lo,hi) for a texture DRIVING A SCALAR CHANNEL — the [0,1]
-    # pattern value maps linearly to [lo,hi] (a worn roughness in 0.35..0.6 instead of
-    # the full swing). Ignored when the texture drives a colour channel.
+    # optional output REMAP (lo,hi): the [0,1] pattern value maps linearly to [lo,hi],
+    # channel-agnostic — a worn roughness in 0.35..0.6 instead of the full swing, OR a
+    # colour speckle banded to a grey range. Applied once at the texture output.
     range: Optional[Tuple[float, float]] = None
 
 

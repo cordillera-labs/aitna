@@ -1366,15 +1366,18 @@ def test_channel_texture():
             rough = bsdf.inputs.get("Roughness")
             metal = bsdf.inputs.get("Metallic")
             norm = bsdf.inputs.get("Normal")
-            rough_via_range = (rough.is_linked
-                               and rough.links[0].from_node.type == "MAP_RANGE")
+            # roughness is a grayscale texture (RGB→BW); the range:(lo,hi) remap is a
+            # channel-agnostic VectorMath MULTIPLY_ADD at the texture output.
+            rough_tex = rough.is_linked and rough.links[0].from_node.type == "RGBTOBW"
+            has_range = any(n.type == "VECT_MATH" and n.operation == "MULTIPLY_ADD"
+                            for n in mat.node_tree.nodes)
             metal_scalar = not metal.is_linked and abs(metal.default_value - 1.0) < 1e-3
             normal_bump = norm.is_linked and norm.links[0].from_node.type == "BUMP"
             uv_chart = any(n.type == "UVMAP" and n.uv_map == "aitna_chart"
                            for n in mat.node_tree.nodes)
-            ok = rough_via_range and metal_scalar and normal_bump and uv_chart
-            detail = (f"rough_range={rough_via_range} metal_scalar={metal_scalar} "
-                      f"normal_bump={normal_bump} uv_chart={uv_chart}")
+            ok = rough_tex and has_range and metal_scalar and normal_bump and uv_chart
+            detail = (f"rough_tex={rough_tex} has_range={has_range} metal_scalar="
+                      f"{metal_scalar} normal_bump={normal_bump} uv_chart={uv_chart}")
         if ok:
             PASS.append("channel textures: roughness←MapRange(noise), metallic scalar, "
                         "normal←bump, all on aitna_chart UVs")

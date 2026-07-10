@@ -146,7 +146,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
         except Exception:
             pass
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
-        return node.outputs["Color"]
+        return _apply_tex_range(nt, node.outputs["Color"], tex)
     pat = tex.pattern or "checker"
     if pat in ("checker", "grid", "dots"):
         node = nt.nodes.new("ShaderNodeTexChecker")
@@ -155,34 +155,41 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
             node.inputs["Color1"].default_value = (*tex.colors[0], 1.0)
             node.inputs["Color2"].default_value = (*tex.colors[1], 1.0)
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
-        return node.outputs["Color"]
+        return _apply_tex_range(nt, node.outputs["Color"], tex)
     node = nt.nodes.new("ShaderNodeTexNoise" if pat == "noise"
                         else "ShaderNodeTexGradient")
     nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
-    return node.outputs.get("Color") or node.outputs[0]
+    return _apply_tex_range(nt, node.outputs.get("Color") or node.outputs[0], tex)
+
+
+def _apply_tex_range(nt, col, tex):
+    """Remap a texture's [0,1] output to [lo,hi] if `range:` is set — channel-agnostic
+    (a colour speckle bands to a grey range; a scalar-driving grayscale narrows its
+    swing). Applied ONCE at the texture output, so every consumer sees the same remap.
+    A colour is remapped per-component via a vector multiply-add (out = lo + (hi-lo)·c)."""
+    rng = getattr(tex, "range", None)
+    if rng is None:
+        return col
+    lo, hi = float(rng[0]), float(rng[1])
+    d = hi - lo
+    ma = nt.nodes.new("ShaderNodeVectorMath")
+    ma.operation = "MULTIPLY_ADD"
+    nt.links.new(col, ma.inputs[0])
+    ma.inputs[1].default_value = (d, d, d)
+    ma.inputs[2].default_value = (lo, lo, lo)
+    return ma.outputs["Vector"]
 
 
 def _tex_scalar_socket(nt, tex, bdir, uv_mode="box"):
     """A SCALAR node output from a TextureDef, for a channel like roughness/metallic:
     the texture's colour → luminance (RGB→BW), then an optional (lo,hi) range remap of
     the [0,1] pattern value. None if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode)
+    col = _tex_color_socket(nt, tex, bdir, uv_mode)   # range remap already applied here
     if col is None:
         return None
     bw = nt.nodes.new("ShaderNodeRGBToBW")
     nt.links.new(col, bw.inputs["Color"])
-    out = bw.outputs["Val"]
-    rng = getattr(tex, "range", None)
-    if rng is not None:
-        mr = nt.nodes.new("ShaderNodeMapRange")
-        mr.inputs["From Min"].default_value = 0.0
-        mr.inputs["From Max"].default_value = 1.0
-        mr.inputs["To Min"].default_value = float(rng[0])
-        mr.inputs["To Max"].default_value = float(rng[1])
-        mr.clamp = True
-        nt.links.new(out, mr.inputs["Value"])
-        out = mr.outputs["Result"]
-    return out
+    return bw.outputs["Val"]
 
 
 def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box"):
