@@ -611,12 +611,19 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   surface tag = disc 0.12 on top @ center       -- `@ center` = the face-chart middle
   finish tag with:hazard_yellow                 -- flat painted spot, zero geometry
   finish tag with:(texture pattern:checker scale:10 colors:[c1,c2])  -- a patterned decal
+  finish tag with:(texture image:"logos/reactor.png")   -- an imported picture / logo
   ```
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
+  An **`image:` decal auto-fits the picture to the mark** (fills it once, no
+  tiling) and honours the image's OWN transparency — a PNG with an alpha channel
+  keys to its shape (a logo on a transparent background shows the surface
+  through). A `disc` mark fits the image square (corners clipped to the circle);
+  a `quad w h` fits it to the rectangle. (Only RASTER images — there is no vector
+  / SVG import; a procedural `pattern:` decal tiles by `scale:` as usual.)
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
   sum of every mark covering it. Nested marks stack (tiered reliefs, a groove

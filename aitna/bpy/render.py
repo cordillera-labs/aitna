@@ -476,6 +476,42 @@ def _decal_mask_socket(nt, decal, uv_name):
     return both.outputs[0]
 
 
+def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
+    """An IMAGE decal AUTO-FITS to the mark footprint (logo semantics): the footprint UV
+    [-hw,hw]×[-hh,hh] is remapped to the image's [0,1]² so the picture lands ONCE, filling
+    the mark (CLIP, no tiling), and the image's OWN alpha is returned so it keys into the
+    mask (a transparent-background PNG cuts to its shape). Returns (color_socket,
+    alpha_socket), or (None, None) if the image can't load. (Procedural patterns keep
+    tiling by `scale:` — they go through the generic channel path, not here.)"""
+    path = tex.image
+    if bdir and not os.path.isabs(path):
+        path = os.path.join(bdir, path)
+    try:
+        img = bpy.data.images.load(path, check_existing=True)
+    except Exception:
+        print(f"  ! decal image not found: {path} (skipping)")
+        return None, None
+    hw = max(float(decal["hw"]), 1e-6); hh = max(float(decal["hh"]), 1e-6)
+    uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
+    mapping = nt.nodes.new("ShaderNodeMapping"); mapping.vector_type = "POINT"
+    # footprint (−hw,hw)×(−hh,hh) → image [0,1]² so the picture reads the right way round
+    # viewed from OUTSIDE the surface (else text mirrors). The two host charts have opposite
+    # handedness: a flat face's t̂_u seen against its outward normal needs u NEGATED; a
+    # cylinder wall's developed angle already runs the reading direction, so u stays +.
+    u_sign = 1.0 if decal.get("axis") is not None else -1.0
+    mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
+    mapping.inputs["Scale"].default_value = (u_sign * 0.5 / hw, 0.5 / hh, 1.0)
+    nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = img
+    try:
+        node.projection = "FLAT"; node.extension = "CLIP"   # fill once, no tiling
+    except Exception:
+        pass
+    nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+    return node.outputs["Color"], node.outputs["Alpha"]
+
+
 def build_decal_material(base_mat, decal_mdef, decal, uv_name, bdir=None):
     """A flush-decal material: the decal's PBR MixShader-ed OVER the host face's CURRENT
     material, with the mix factor = the footprint mask (`_decal_mask_socket`). Built by
@@ -499,8 +535,21 @@ def build_decal_material(base_mat, decal_mdef, decal, uv_name, bdir=None):
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name)
+    mask = _decal_mask_socket(nt, decal, uv_name)
+    # an IMAGE decal auto-fits the picture to the footprint and keys its own alpha into
+    # the mask (logo semantics); a solid colour / procedural pattern keeps the plain
+    # footprint mask + its generic (tiling) channel wiring from _write_bsdf_channels.
+    bc = getattr(decal_mdef, "base_color", None)
+    if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
+        col, alpha = _decal_image_nodes(nt, bc, decal, uv_name, bdir)
+        if col is not None:
+            nt.links.new(col, decal_bsdf.inputs["Base Color"])   # override the tiling wire
+        if alpha is not None:
+            m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+            nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
+            mask = m.outputs[0]                                   # mask ∧ image-alpha
     mix = nt.nodes.new("ShaderNodeMixShader")
-    nt.links.new(_decal_mask_socket(nt, decal, uv_name), mix.inputs["Fac"])
+    nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
     nt.links.new(decal_bsdf.outputs["BSDF"], mix.inputs[2])  # mask 1 → the decal
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
