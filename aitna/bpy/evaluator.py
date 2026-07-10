@@ -40,8 +40,15 @@ class ChartedMark:
     params: dict                    # disc: {r} / quad: {w, h}
     host: Any                       # the host face's evaluated surface value
     host_ast: A.Node = None         # its AST (host-part resolution + finishes)
-    u: float = 0.5                  # chart anchor (fractions of the chart)
+    u: float = 0.5                  # chart anchor (fractions of the chart) — the FIRST anchor
     v: float = 0.5
+    # a mark may DISTRIBUTE over its host chart: `@ (linear/grid/ring/radial …)` expands to
+    # several chart anchors (§3.9) and the mark instantiates at each — one relief solid /
+    # one decal per anchor, all sharing the mark's name. None = the single (u,v) above.
+    anchors: Optional[List[Tuple[float, float]]] = None
+
+    def positions(self):
+        return self.anchors if self.anchors else [(self.u, self.v)]
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -373,13 +380,16 @@ class Env:
                     return self._make_frame(ax[0], ax[1])
             return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
         base = self.eval(n.base)
-        # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9)
+        # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9); OR
+        # `<mark> @ (linear/grid/ring/radial …)` — DISTRIBUTE it across the chart.
         if isinstance(base, ChartedMark):
-            uv = self._mark_anchor(n.coord)
-            if uv is None:
-                raise EvalError("a charted mark anchors at a POINT — "
-                                "`@ (u%,v%)` or `@ center` (§3.9)")
-            return replace(base, u=uv[0], v=uv[1])
+            pts = self._mark_positions(n.coord, base)
+            if pts is None:
+                raise EvalError("a charted mark anchors at a POINT or a LAYOUT — "
+                                "`@ (u%,v%)`, `@ center`, or "
+                                "`@ (linear/grid/ring/radial …)` (§3.9)")
+            return replace(base, u=pts[0][0], v=pts[0][1],
+                           anchors=(pts if len(pts) > 1 else None))
         # `surf @ (u,v)` → a seated Frame via the chart; `surf @ (a..b,c..d)` → a
         # restricted+rescaled sub-surface (§3.8).
         if self._is_surface_value(base):
@@ -785,6 +795,26 @@ class Env:
         if items and len(items) == 2 \
                 and not any(isinstance(i, A.Range) for i in items):
             return (float(self.eval(items[0])), float(self.eval(items[1])))
+        return None
+
+    def _mark_positions(self, coord, mark: "ChartedMark") -> Optional[List[Tuple[float, float]]]:
+        """The chart anchor(s) a mark instantiates at: a single POINT (`@ (u,v)` / `@ center`)
+        → one, OR a DISTRIBUTION combinator (`@ (linear/grid/ring/radial …)`) laid in the
+        mark's OWN host chart → several. Reuses `_chart_layout` — the exact machinery that
+        mounts parts on a surface — so no new syntax: a layout usable to place parts also
+        places marks. None if `coord` is neither. (Orientation θ from `ring` is ignored — a
+        v1 mark stays chart-axis-aligned.)"""
+        uv = self._mark_anchor(coord)
+        if uv is not None:
+            return [uv]
+        if isinstance(coord, A.Call) and coord.head in ("linear", "grid", "ring", "radial"):
+            ch = _chart.surface_chart(self, mark.host)
+            if not ch.charted:
+                raise EvalError(f"E-CAP: cannot distribute marks on this face — {ch.reason}")
+            if not ch.metric:
+                raise EvalError("E-CAP: distributing marks needs a METRIC chart (a flat "
+                                f"face/cap or a cylinder wall) — {ch.metric_reason}")
+            return [(u, v) for (u, v, _th) in self._chart_layout(coord, ch)]
         return None
 
     def _call_annulus(self, n: A.Call):
@@ -3257,10 +3287,12 @@ def _relief_owner(sd, node, part_ix):
 
 
 def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
-    """Resolve one `emboss`/`engrave` to a build record — named mark, host part,
+    """Resolve one `emboss`/`engrave` to build record(s) — named mark, host part,
     chart (taken on the ORIGINAL analytic host: env.cache keeps the pre-relief
     part value), depth, footprint. Raises on any gate; building happens later,
-    in stacking order."""
+    in stacking order. A DISTRIBUTED mark (`@ (linear/grid/…)`) yields ONE record
+    PER anchor (a per-anchor mark clone), all sharing the statement span so
+    `finish <mark>` still paints every copy — the region law composes them."""
     name = st.target.id if isinstance(st.target, A.Name) else "?"
     mark = env.eval(st.target)
     if not isinstance(mark, ChartedMark):
@@ -3282,9 +3314,13 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     if isinstance(raw_parts[part_ix[owner]][1], G.Group):
         raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
                         f"stamped group; mark inside the sub-shape instead")
-    return {"st": st, "name": name, "kind": st.kind, "mark": mark,
-            "owner": owner, "ch": ch, "depth": depth,
-            "fp": _relief_footprint(ch, mark, depth, st.kind)}
+    records = []
+    for (au, av) in mark.positions():
+        m_i = replace(mark, u=au, v=av, anchors=None)
+        records.append({"st": st, "name": name, "kind": st.kind, "mark": m_i,
+                        "owner": owner, "ch": ch, "depth": depth,
+                        "fp": _relief_footprint(ch, m_i, depth, st.kind)})
+    return records
 
 
 def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
@@ -3305,7 +3341,7 @@ def _apply_reliefs(sd, env, raw_parts, part_ix, strict):
         if not isinstance(st, A.ReliefStmt):
             continue
         try:
-            rel.append(_resolve_relief(sd, env, st, raw_parts, part_ix))
+            rel.extend(_resolve_relief(sd, env, st, raw_parts, part_ix))
         except Exception as e:
             if strict:
                 raise
@@ -4248,16 +4284,20 @@ def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
         ch = _chart.surface_chart(env, mark.host)
         if not (ch.charted and ch.metric):
             return empty
-        fp = _relief_footprint(ch, mark, 0.0, "emboss")
+        # ONE footprint per anchor — a distributed mark (`@ (linear/grid/…)`) paints a
+        # decal at each position, stacked on the host face (the render composites them).
+        marks = []
+        for (au, av) in mark.positions():
+            fp = _relief_footprint(ch, replace(mark, u=au, v=av), 0.0, "emboss")
+            marks.append({"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
+                          "tu": fp["tu"], "tv": fp["tv"],
+                          "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]})
     except Exception:
         return empty
     sel = dict(host_tgt[2]) if isinstance(host_tgt[2], dict) else {}
-    sel["decal"] = {"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
-                    "tu": fp["tu"], "tv": fp["tv"],
-                    "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"],
-                    # a cylinder-wall host develops to ARC-LENGTH coords so the mask
-                    # stays a true disc/quad (matches the conformed relief footprint);
-                    # a flat host has no axis and uses the tangent projection directly
+    # a cylinder-wall host develops to ARC-LENGTH coords so the mask stays a true disc/quad
+    # (matches the conformed relief footprint); a flat host uses the tangent projection.
+    sel["decal"] = {"marks": marks,
                     "axis": sel.get("axis") if sel.get("kind") == "lateral" else None}
     return ("region", host_tgt[1], sel)
 

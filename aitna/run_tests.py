@@ -35,6 +35,18 @@ reused = shape {
 }
 """
 
+POS["mark_distributes_over_a_layout_anchor"] = """
+studded = shape {
+  part slab = box (-1,-1,-0.12) (1,1,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  surface studs  = disc 0.1 on top @ (grid rows:2 cols:5 gap:0.3)   -- a field of pips
+  surface badges = quad 0.2 0.2 on top @ (linear count:3 gap:0.5)   -- a row of decals
+  emboss studs depth:0.03
+  finish slab with:(material base_color:(0.3,0.32,0.36))
+  finish badges with:(material base_color:(0.9,0.2,0.1))
+}
+"""
+
 POS["finish_unraised_mark_is_a_flush_decal"] = """
 badge = shape {
   part post = cyl 0.3 1.2

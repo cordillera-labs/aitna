@@ -635,6 +635,17 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   analytic pre-relief host (the evaluator's binding cache keeps the original
   value; only the realized part is wrapped) — a mark's `@ (u,v)` placement
   never shifts because other marks exist.
+- *DISTRIBUTION reuses the mount combinators*: a mark's `@` anchor accepts a
+  layout (`linear`/`grid`/`ring`/`radial`) as well as a point — laid in the
+  mark's OWN chart via the same `_chart_layout` that mounts parts on a surface,
+  so no new syntax. The mark then carries N anchors; each consumer instantiates
+  per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
+  statement span, so `finish <mark>` paints every copy and the REGION law
+  composes them), and a flush `finish` paints one decal per anchor. Relief
+  distributes on any metric host (flat + cylinder wall); a distributed DECAL is
+  flat-only for now — it paints per-pixel in object space (a coarse face can't
+  carry a per-vertex UV for many footprints), and the developed cylinder wall
+  isn't covered by that path yet (emboss it, or place the marks individually).
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
   marks on a face form a HEIGHT FIELD — the surface height at a point is the
   SUM of the signed depths of every mark whose footprint contains it, for

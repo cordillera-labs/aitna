@@ -594,6 +594,19 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
 - The mark lives **on** its host: place it with the `@` anchor (fractions of the
   face chart), size it by the profile's own dimensions. It is consumed by
   `emboss`/`engrave` — for a free-standing shape, use a plain `part`.
+- **DISTRIBUTE a mark: the `@` anchor takes a LAYOUT** (`linear`/`grid`/`ring`/
+  `radial` — the same combinators that mount parts on a surface, laid in the
+  mark's own chart) → the mark instantiates at every position, and `emboss` /
+  `engrave` / `finish` all apply to the whole set (one name, N copies):
+  ```
+  surface studs = disc 0.1  on top @ (grid rows:2 cols:5 gap:0.3)
+  emboss studs depth:0.03                     -- a 2×5 field of raised pips
+  surface icons = quad 0.2 0.2 on front @ (linear count:4 gap:0.5)
+  finish icons with:(texture image:badge)     -- the SAME badge painted 4× in a row
+  ```
+  Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
+  **decal** is flat-host only for now (emboss a curved wall, or place the marks
+  with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
   `quad w h` runs `w` **around** the wall (chart-u, the angle) and `h` **along**

@@ -1513,6 +1513,49 @@ def test_missing_texture_marker():
         FAIL.append(f"missing texture marker: raised {type(exc).__name__}: {exc}")
 
 
+def test_distributed_marks():
+    # A mark's `@` anchor accepts a DISTRIBUTION combinator (linear/grid/ring/radial) — the
+    # SAME machinery that mounts parts on a surface, no new syntax — placing the mark at N
+    # chart positions: `emboss` → N reliefs, `finish` → N flush decals (§3.9).
+    from aitna.parser import parse as _parse
+    try:
+        # distributed EMBOSS: a grid of studs — the raised region must SPAN the grid, not sit
+        # as one centred bump (proves the anchors distributed, via real relief geometry).
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_e"
+        objs, _ = Rnd.build(_parse("""dm_e = shape {
+          part slab = box (-1,-1,-0.12) (1,1,0.12)
+          surface top = planar on slab normal:(0,0,1)
+          surface studs = disc 0.1 on top @ (grid rows:2 cols:3 gap:0.55)
+          emboss studs depth:0.05
+        }"""), {})
+        slab = next(o for o in objs if o.name == "slab")
+        raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
+        xs = [c.x for c in raised]
+        emboss_ok = bool(raised) and (max(xs) - min(xs)) > 0.6   # 3 cols spread, not 1 disc
+
+        # distributed DECAL: flat host → per-pixel object-space path (a TEX_COORD node feeds
+        # the mask); it must build without a UV layer and without smearing.
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_d"
+        objs, _ = Rnd.build(_parse("""dm_d = shape {
+          part slab = box (-1,-1,-0.1) (1,1,0.1)
+          surface top = planar on slab normal:(0,0,1)
+          surface row = disc 0.12 on top @ (linear count:4 gap:0.4)
+          finish slab with:(material base_color:(0.2,0.4,0.5))
+          finish row with:(material base_color:(0.9,0.2,0.1))
+        }"""), {})
+        slab = next(o for o in objs if o.name == "slab")
+        decal_ok = any(m and any(n.type == "TEX_COORD" for n in m.node_tree.nodes)
+                       for m in slab.data.materials if m)
+        if emboss_ok and decal_ok:
+            PASS.append("distributed marks: grid emboss spans the field + linear decal paints "
+                        "per-pixel (object-space), from a layout anchor (no new syntax)")
+        else:
+            FAIL.append(f"distributed marks: emboss_ok={emboss_ok} decal_ok={decal_ok}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"distributed marks: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -4117,6 +4160,7 @@ def main():
     test_flush_decal()
     test_inline_image_decal()
     test_missing_texture_marker()
+    test_distributed_marks()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()
