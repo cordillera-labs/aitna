@@ -1443,6 +1443,19 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         _bake(bm, mat)
         return _obj_from_bm(bm, g.kind)
 
+    if t == "MeshData":
+        # an explicit watertight mesh (a charted-mark relief solid, conformed to
+        # its host chart at eval time). Faces arrive in a consistent grid order;
+        # recalc makes them outward so the boolean sees a valid closed volume.
+        bm = bmesh.new()
+        vs = [bm.verts.new(v) for v in g.verts]
+        for f in g.faces:
+            bm.faces.new([vs[i] for i in f])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.normal_update()
+        _bake(bm, mat)
+        return _obj_from_bm(bm, "mark")
+
     if t == "Xf":
         return realize(g.child, mat @ g.mat)
 

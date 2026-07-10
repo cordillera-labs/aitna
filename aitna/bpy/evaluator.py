@@ -8,7 +8,7 @@ Forward references resolve lazily with a cycle guard (the checker already proved
 the let-graph is acyclic, so a cycle here is a bug, not user error).
 """
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -27,6 +27,20 @@ from . import chart as _chart
 
 # geo node types that carry source provenance (exact-type membership, hot path)
 _GEO_SET = frozenset(G.GEO_TYPES)
+
+
+@dataclass
+class ChartedMark:
+    """A profile EMBEDDED in a host face's (u,v) chart (§3.9) — the value of
+    `disc r on <face> [@ (u%,v%)]`. Not a Geo node: it has no free-standing
+    geometry; `emboss`/`engrave` consume it (conform-lift the profile through
+    the host chart into a relief solid, boolean it into the host part)."""
+    kind: str                       # "disc" | "quad"
+    params: dict                    # disc: {r} / quad: {w, h}
+    host: Any                       # the host face's evaluated surface value
+    host_ast: A.Node = None         # its AST (host-part resolution + finishes)
+    u: float = 0.5                  # chart anchor (fractions of the chart)
+    v: float = 0.5
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -330,6 +344,9 @@ class Env:
         if isinstance(n.coord, A.Name) and n.coord.id in (
                 "center", "centre", "centroid", "axis"):
             base = self.eval(n.base)
+            # `<mark> @ center` — anchor a charted mark at its chart centre
+            if isinstance(base, ChartedMark):
+                return replace(base, u=0.5, v=0.5)
             # a Surface's `center` is its chart (0.5,0.5) seat — the SAME Frame as
             # `surf @ (0.5,0.5)` (real face normal + in-plane tangents), not the
             # flattened centroid frame (which would force up = +Z and lose the seat).
@@ -354,6 +371,13 @@ class Env:
                     return self._make_frame(ax[0], ax[1])
             return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
         base = self.eval(n.base)
+        # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9)
+        if isinstance(base, ChartedMark):
+            uv = self._mark_anchor(n.coord)
+            if uv is None:
+                raise EvalError("a charted mark anchors at a POINT — "
+                                "`@ (u%,v%)` or `@ center` (§3.9)")
+            return replace(base, u=uv[0], v=uv[1])
         # `surf @ (u,v)` → a seated Frame via the chart; `surf @ (a..b,c..d)` → a
         # restricted+rescaled sub-surface (§3.8).
         if self._is_surface_value(base):
@@ -600,6 +624,8 @@ class Env:
 
     def _call_square(self, n: A.Call):
         s = float(self.eval(n.pos[0]))
+        if "on" in n.clause_expr:
+            return self._charted_mark(n, "quad", {"w": s, "h": s})
         return G.Prim("quad", {"w": s, "h": s})
 
     def _call_cyl(self, n: A.Call):
@@ -671,13 +697,43 @@ class Env:
     # exactly like the solid prims' — r26: `sector radius:… a0:…` was checker-
     # valid but IndexError'd the old raw-positional reads.
     def _call_disc(self, n: A.Call):
+        if "on" in n.clause_expr:
+            return self._charted_mark(n, "disc",
+                                      {"r": float(self._pargs(n, "disc")["radius"])})
         return G.Prim("disc", {"r": float(self._pargs(n, "disc")["radius"])})
 
     def _call_quad(self, n: A.Call):
         a = self._pargs(n, "quad")
         w = float(a["w"])
         h = float(a["h"]) if a["h"] is not None else w
+        if "on" in n.clause_expr:
+            return self._charted_mark(n, "quad", {"w": w, "h": h})
         return G.Prim("quad", {"w": w, "h": h})
+
+    # ---- charted marks (§3.9): a profile embedded in a host face's chart ------
+    def _charted_mark(self, n: A.Call, kind: str, params: dict) -> "ChartedMark":
+        """`disc r on <face> [@ (u%,v%)]` — the anchor may ride the on-clause
+        (`on (face @ (u,v))`, parenthesised) or bind outside the call
+        (`disc r on face @ (u,v)`, handled in _ev_At)."""
+        on = n.clause_expr["on"]
+        host_ast, (u, v) = on, (0.5, 0.5)
+        if isinstance(on, A.At):
+            uv = self._mark_anchor(on.coord)
+            if uv is not None:
+                host_ast, (u, v) = on.base, uv
+        host = self.eval(host_ast)
+        return ChartedMark(kind, params, host, host_ast, u, v)
+
+    def _mark_anchor(self, coord) -> Optional[Tuple[float, float]]:
+        """(u, v) if `coord` is a mark anchor — a 2-point `(u,v)` or the word
+        `center` — else None (a range coord is a sub-patch, not an anchor)."""
+        if isinstance(coord, A.Name) and coord.id in ("center", "centre"):
+            return (0.5, 0.5)
+        items = coord.items if isinstance(coord, A.VecLit) else None
+        if items and len(items) == 2 \
+                and not any(isinstance(i, A.Range) for i in items):
+            return (float(self.eval(items[0])), float(self.eval(items[1])))
+        return None
 
     def _call_annulus(self, n: A.Call):
         a = self._pargs(n, "annulus")
@@ -2862,6 +2918,168 @@ def _membership_closure(sd: A.ShapeDef, dm: dict,
     return base | _attach_ancestors(attach_parent, part)
 
 
+# --------------------------------------------------------------------------- #
+#  charted-mark relief (§3.9): emboss/engrave a mark into its host part        #
+# --------------------------------------------------------------------------- #
+_HOST_SEG = 48     # realize.py's _CYL_SEG — the curved-host facet-count assumption
+#                    behind the sagitta sink (margin 2× below absorbs drift)
+_MAX_STEPS = 64    # conform-tessellation cap per profile axis
+
+
+def _curv_radius(ch, u0, v0, d):
+    """Curvature RADIUS of the chart surface across the chart-space offset ±d
+    about (u0,v0), from the normal turn per world distance. None = flat."""
+    a = ch.sample(u0 - d[0], v0 - d[1])
+    b = ch.sample(u0 + d[0], v0 + d[1])
+    na, nb = a[1], b[1]
+    dot = max(-1.0, min(1.0, na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]))
+    ang = math.acos(dot)
+    dx = (a[0][0] - b[0][0], a[0][1] - b[0][1], a[0][2] - b[0][2])
+    dist = math.sqrt(dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2])
+    if ang < 1e-4 or dist < 1e-9:
+        return None
+    return dist / ang
+
+
+def _disc_grid(r, k):
+    """Polar grid of a disc profile: 2-D points, top faces, ordered boundary."""
+    M = 48                                   # spokes (matches realize's disc)
+    K = max(2, min(24, k))                   # rings (curvature-driven)
+    pts = [(0.0, 0.0)]
+    for j in range(1, K + 1):
+        rr = r * j / K
+        for i in range(M):
+            th = TAU * i / M
+            pts.append((rr * math.cos(th), rr * math.sin(th)))
+
+    def idx(j, i):
+        return 1 + (j - 1) * M + (i % M)
+    faces = [(0, idx(1, i), idx(1, i + 1)) for i in range(M)]
+    for j in range(1, K):
+        for i in range(M):
+            faces.append((idx(j, i), idx(j + 1, i),
+                          idx(j + 1, i + 1), idx(j, i + 1)))
+    return pts, faces, [idx(K, i) for i in range(M)]
+
+
+def _quad_grid(w, h, nu, nv):
+    """Rect grid of a quad profile: 2-D points, top faces, ordered boundary."""
+    nu, nv = max(1, nu), max(1, nv)
+    pts = [(w * (iu / nu - 0.5), h * (jv / nv - 0.5))
+           for jv in range(nv + 1) for iu in range(nu + 1)]
+
+    def idx(iu, jv):
+        return jv * (nu + 1) + iu
+    faces = [(idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1))
+             for j in range(nv) for i in range(nu)]
+    boundary = ([idx(i, 0) for i in range(nu)]
+                + [idx(nu, j) for j in range(nv)]
+                + [idx(i, nv) for i in range(nu, 0, -1)]
+                + [idx(0, j) for j in range(nv, 0, -1)])
+    return pts, faces, boundary
+
+
+def _relief_mesh(ch, mark, depth, kind) -> G.MeshData:
+    """Conform-lift the mark's profile through the host chart into a watertight
+    relief solid. The profile is tessellated in chart space and every vertex is
+    lifted through `chart.sample` + offset along the LOCAL normal, so the mark
+    bends around a cylinder wall. Transversality rule: the realized host is a
+    CHORDAL mesh sitting up to a sagitta below the analytic surface, so the
+    base SINKS by (2×sagitta + ε) — an emboss roots below the facets and an
+    engrave cutter clears them; no boolean contact is ever tangent."""
+    E_u = ch.E_u if abs(ch.E_u) > 1e-9 else 1e-9
+    E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
+    u0, v0 = mark.u, mark.v
+    if mark.kind == "disc":
+        w = h = 2.0 * float(mark.params["r"])
+    else:
+        w, h = float(mark.params["w"]), float(mark.params["h"])
+    ru = _curv_radius(ch, u0, v0, (0.5 * w / E_u, 0.0))
+    rv = _curv_radius(ch, u0, v0, (0.0, 0.5 * h / E_v))
+    sag = max((R * (1.0 - math.cos(math.pi / _HOST_SEG))
+               for R in (ru, rv) if R), default=0.0)
+    sink = 2.0 * sag + max(1e-4, 0.05 * depth)
+    z_top, z_bot = (depth, -sink) if kind == "emboss" else (sink, -depth)
+
+    def steps(R, span):
+        if not R:
+            return 1
+        return max(1, min(_MAX_STEPS, int(math.ceil((span / R) / (TAU / 96)))))
+
+    def lift(x, y, z):
+        o, nrm, _tu, _tv = ch.sample(u0 + x / E_u, v0 + y / E_v)
+        return (o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z)
+
+    if mark.kind == "disc":
+        pts, tris, boundary = _disc_grid(0.5 * w, max(steps(ru, w), steps(rv, h)))
+    else:
+        pts, tris, boundary = _quad_grid(w, h, steps(ru, w), steps(rv, h))
+    nb = len(pts)
+    verts = ([lift(x, y, z_top) for (x, y) in pts]
+             + [lift(x, y, z_bot) for (x, y) in pts])
+    faces = list(tris)
+    faces += [tuple(nb + i for i in reversed(f)) for f in tris]
+    m = len(boundary)
+    for i in range(m):
+        a, b = boundary[i], boundary[(i + 1) % m]
+        faces.append((a, b, nb + b, nb + a))
+    return G.MeshData(verts=verts, faces=faces)
+
+
+def _relief_owner(sd, node, part_ix):
+    """The PART a mark's host chain lands on — walk the `on <face-selector>`
+    exprs (a selector's host is its `on` clause / first positional), following
+    name bindings one hop at a time."""
+    dm = refgraph.defmap(sd)
+    for _ in range(8):
+        if node is None:
+            return None
+        if isinstance(node, A.At):
+            node = node.base
+        elif isinstance(node, A.Call):
+            node = node.clause_expr.get("on") or (node.pos[0] if node.pos else None)
+        elif isinstance(node, A.Name):
+            if node.id in part_ix:
+                return node.id
+            node = dm.get(node.id)
+        else:
+            return None
+    return None
+
+
+def _apply_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
+    """One `emboss`/`engrave`: resolve the named mark, chart its host face on
+    the ORIGINAL analytic host (env.cache keeps the pre-relief part value, so
+    every mark's chart is order-independent), build the conformed relief solid,
+    and wrap the host part's geometry in the boolean — in source order."""
+    name = st.target.id if isinstance(st.target, A.Name) else "?"
+    mark = env.eval(st.target)
+    if not isinstance(mark, ChartedMark):
+        raise EvalError(f"{st.kind} target must be a charted mark "
+                        f"(`surface {name} = disc r on <face> @ (u%,v%)`)")
+    owner = _relief_owner(sd, mark.host_ast, part_ix)
+    if owner is None:
+        raise EvalError(f"{st.kind} '{name}': the mark's `on <face>` selector "
+                        f"must reference a declared part")
+    ch = _chart.surface_chart(env, mark.host)
+    if not ch.charted:
+        raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
+    if not ch.metric:
+        raise EvalError(f"E-CAP: a mark needs a METRIC chart (a flat face/cap "
+                        f"or a cylinder wall) — {ch.metric_reason}")
+    depth = float(env.eval(st.depth))
+    if depth <= 0:
+        raise EvalError(f"{st.kind} depth must be positive")
+    pname, geo = raw_parts[part_ix[owner]]
+    if isinstance(geo, G.Group):
+        raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
+                        f"stamped group; mark inside the sub-shape instead")
+    mesh = _relief_mesh(ch, mark, depth, st.kind)
+    mesh._prov = (st.line, st.col, st.end_line, st.end_col)
+    op = "union" if st.kind == "emboss" else "diff"
+    raw_parts[part_ix[owner]] = (pname, G.Op(op, geo, mesh))
+
+
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
     """Evaluate one shape's static assembly graph.
 
@@ -2916,6 +3134,21 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         part_ix[st.name] = len(raw_parts)
         raw_parts.append((st.name, val))
         env.cache[st.name] = val
+
+    # charted-mark relief (§3.9): boolean each emboss/engrave into its host
+    # part. env.cache keeps the ORIGINAL part value (selectors/charts/attach
+    # measure the analytic pre-relief host); only the realized geo is wrapped.
+    for st in sd.body:
+        if not isinstance(st, A.ReliefStmt):
+            continue
+        try:
+            _apply_relief(sd, env, st, raw_parts, part_ix)
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, f"{st.kind}@{st.line}",
+                               f"{type(e).__name__}: {e}"))
+            print(f"  ! {st.kind} skipped: {type(e).__name__}: {e}")
 
     for st in sd.body:
         if not isinstance(st, A.AttachStmt) or id(st) not in surviving_attach_ids:
@@ -3519,7 +3752,36 @@ def _seat_plane(point, normal, seat_mats, owner):
     return mat.xform_point(point), mat.xform_dir(normal, law="covector")
 
 
-def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None) -> tuple:
+def _mark_expr(node):
+    """The charted-mark Call under a surface-binding expr (`disc r on <face>
+    [@ …]`), or None. Sees through the outer anchor `@`."""
+    base = node.base if isinstance(node, A.At) else node
+    if isinstance(base, A.Call) and "on" in base.clause_expr \
+            and _vocab.prim_kind(base.head) in ("disc", "quad"):
+        return base
+    return None
+
+
+def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
+    """`finish <mark>` targets the mark's RELIEF faces: the emboss/engrave
+    solid's boolean provenance (prov ids are a pure function of source span, so
+    a stub node with the relief statement's span matches the realized faces
+    without sharing objects). None if the mark was never raised (the checker
+    already errors that statically)."""
+    stubs = []
+    for s in (reliefs or ()):
+        if isinstance(s.target, A.Name) and s.target.id == name:
+            stub = G.MeshData()
+            stub._prov = (s.line, s.col, s.end_line, s.end_col)
+            stubs.append(stub)
+    if not stubs:
+        return None
+    geo = stubs[0] if len(stubs) == 1 else G.Group(items=stubs)
+    return ("region", None, {"kind": "provenance", "geo": geo})
+
+
+def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None,
+                   reliefs=None) -> tuple:
     """Classify a `finish` target AST into a backend region descriptor. Selector
     geometry (normals/axes/boolean-provenance) is EVALUATED here so the realizer
     resolves real faces, not whole-part fallbacks:
@@ -3538,7 +3800,14 @@ def _finish_target(node, parts: set, surfaces: dict, env=None, seat_mats=None) -
         if node.id == "all":
             return ("all", None)
         if node.id in surfaces:               # a `surface X = <selector>` handle
-            return _finish_target(surfaces[node.id], parts, surfaces, env, seat_mats)
+            if _mark_expr(surfaces[node.id]) is not None:
+                # a mark with NO relief paints nothing (→ B-FINISH-EMPTY), never
+                # the whole host part; the checker errors it statically.
+                got = _mark_relief_region(node.id, reliefs)
+                return got if got is not None else \
+                    ("region", None, {"kind": "provenance", "geo": None})
+            return _finish_target(surfaces[node.id], parts, surfaces, env,
+                                  seat_mats, reliefs)
         return ("part", node.id)
     if isinstance(node, A.FieldAcc) and isinstance(node.base, A.Name):
         if node.name in ("front", "back"):
@@ -3716,8 +3985,22 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             m = G.MaterialDef(base_color=m)
         return m if isinstance(m, G.MaterialDef) else None
 
+    reliefs = [s for s in sd.body if isinstance(s, A.ReliefStmt)]
     out: List[G.Finish] = []
     for st in sd.body:
+        # `emboss <mark> depth:… with:<m>` sugar — finish the relief's own faces
+        if isinstance(st, A.ReliefStmt) and st.material is not None:
+            try:
+                mat = _as_material(st.material)
+            except EvalError:
+                mat = None
+            if mat is not None:
+                stub = G.MeshData()
+                stub._prov = (st.line, st.col, st.end_line, st.end_col)
+                tgt = ("region", None, {"kind": "provenance", "geo": stub})
+                out.append(G.Finish(target=tgt, material=mat, uv="",
+                                    specificity=SPEC.get("region", 0), cycle=[]))
+            continue
         if not isinstance(st, A.FinishStmt):
             continue
         try:
@@ -3734,7 +4017,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                     continue
         except EvalError:
             continue
-        tgt = _finish_target(st.target, parts, surfaces, env, seat_mats)
+        tgt = _finish_target(st.target, parts, surfaces, env, seat_mats, reliefs)
         out.append(G.Finish(target=tgt, material=mat, uv=st.uv,
                             specificity=SPEC.get(tgt[0], 0), cycle=cycle))
     return out

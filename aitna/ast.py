@@ -210,6 +210,14 @@ class FinishStmt(Node):             # finish <region> with:<material> [uv:box|tr
 
 
 @dataclass
+class ReliefStmt(Node):             # emboss <mark> depth:<d> [with:<m>] / engrave …
+    kind: str = ""                 # "emboss" (raise, ∪) | "engrave" (recess, ∖)
+    target: Node = None            # a NAMED charted mark (`surface m = disc r on face @ …`)
+    depth: Node = None             # relief height/recess depth along the host normal
+    material: Node = None          # optional finish of the relief's faces (sugar)
+
+
+@dataclass
 class EmitStmt(Node):
     items: List[Node] = field(default_factory=list)
     expr: Optional[Node] = None  # emit (fused expr)

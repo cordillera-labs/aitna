@@ -2623,6 +2623,143 @@ def test_seat_attach_orients_move_translates():
         FAIL.append(f"seat orient: raised {type(exc).__name__}: {exc}")
 
 
+def test_charted_marks():
+    # Charted marks (§3.9): `disc r on <face> @ (u%,v%)` + emboss/engrave. The
+    # profile CONFORMS to the host chart (a quad bends around a cylinder wall),
+    # the relief base sinks past the host's chordal facets so the boolean is
+    # transversal (never tangent), the result stays ONE manifold piece, and
+    # `finish <mark>` paints exactly the relief's faces via boolean provenance —
+    # including on an ATTACHED (seated) host, the class the seat-aware finish
+    # work exists for.
+    from aitna.parser import parse as _parse
+    import bmesh as _bmesh
+
+    def build(src):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse(src), {})
+        return {o.name: o for o in objs}
+
+    def nonmanifold(o):
+        bm = _bmesh.new(); bm.from_mesh(o.data)
+        n = sum(1 for e in bm.edges if not e.is_manifold)
+        bm.free()
+        return n
+
+    def painted(o):
+        return [p for p in o.data.polygons
+                if o.data.materials[p.material_index].name != "aitna_clay"]
+
+    fails = []
+
+    # 1) flat cap: emboss + finish — fused to ONE piece, top at +depth, manifold,
+    #    only the relief's faces painted (a strict upgrade on a separate medallion
+    #    part, which reads as 2 pieces).
+    try:
+        b = build("""t = shape {
+          part post = cyl 0.3 1.2
+          surface top = planar on post normal:(0,0,1)
+          surface medal = disc 0.1 on top @ (50%,50%)
+          emboss medal depth:0.03
+          finish medal with:(material base_color:(0.9,0.2,0.1))
+        }""")
+        o = b["post"]
+        zmax = max(v.co.z for v in o.data.vertices)
+        pieces, _isl = Rnd.connected_pieces(list(b.values()))
+        pn = len(painted(o))
+        if not (abs(zmax - 0.63) < 1e-3 and pieces == 1 and nonmanifold(o) == 0
+                and 0 < pn < len(o.data.polygons)):
+            fails.append(f"flat-emboss: zmax={zmax:.4f} pieces={pieces} "
+                         f"nonman={nonmanifold(o)} painted={pn}/{len(o.data.polygons)}")
+    except Exception as exc:
+        fails.append(f"flat-emboss raised {type(exc).__name__}: {exc}")
+
+    # 2) cylinder WALL: the quad CONFORMS (bends) around the wall — outer radius
+    #    grows by exactly the depth, still one manifold piece.
+    try:
+        b = build("""t = shape {
+          part drum = cyl 0.4 0.8
+          surface wall = cylindrical on drum
+          surface badge = quad 0.25 0.18 on wall @ (25%,50%)
+          emboss badge depth:0.02
+        }""")
+        o = b["drum"]
+        rmax = max((v.co.x ** 2 + v.co.y ** 2) ** 0.5 for v in o.data.vertices)
+        pieces, _isl = Rnd.connected_pieces(list(b.values()))
+        if not (abs(rmax - 0.42) < 2e-3 and pieces == 1 and nonmanifold(o) == 0):
+            fails.append(f"wall-conform: rmax={rmax:.4f} pieces={pieces} "
+                         f"nonman={nonmanifold(o)}")
+    except Exception as exc:
+        fails.append(f"wall-conform raised {type(exc).__name__}: {exc}")
+
+    # 3) engrave: a recess, floor at (top − depth), cutter faces finishable.
+    try:
+        b = build("""t = shape {
+          part plate = cube (0.6, 0.6, 0.1)
+          surface top = planar on plate normal:(0,0,1)
+          surface slot = quad 0.3 0.1 on top @ center
+          engrave slot depth:0.04 with:(material base_color:(0.1,0.1,0.6))
+        }""")
+        o = b["plate"]
+        floor = min(v.co.z for v in o.data.vertices
+                    if abs(v.co.x) < 0.16 and abs(v.co.y) < 0.06)
+        pn = len(painted(o))
+        if not (abs(floor - 0.01) < 1e-3 and nonmanifold(o) == 0 and pn > 0):
+            fails.append(f"engrave: floor={floor:.4f} nonman={nonmanifold(o)} "
+                         f"painted={pn}")
+    except Exception as exc:
+        fails.append(f"engrave raised {type(exc).__name__}: {exc}")
+
+    # 4) SEATED host (mandatory §12 case): mark on an attached plate's top face.
+    #    The relief builds part-local pre-seat, rides the seat, and its finish
+    #    resolves by provenance (seat-independent) — painted faces land at the
+    #    SEATED height, not the part-local one.
+    try:
+        b = build("""t = shape {
+          part base = cube (0.6, 0.6, 0.4)
+          part plate = cube (0.4, 0.4, 0.1)
+          surface ptop = planar on plate normal:(0,0,1)
+          surface mark = disc 0.08 on ptop @ (50%,50%)
+          attach plate to:((planar on base normal:(0,0,1)) @ (0.5,0.5))
+          emboss mark depth:0.03
+          finish mark with:(material base_color:(0.1,0.8,0.2))
+        }""")
+        o = b["plate"]
+        pf = painted(o)
+        wz = [(o.matrix_world @ o.data.vertices[vi].co).z
+              for p in pf for vi in p.vertices]
+        # attach translates the plate's ORIGIN to the base top (z=0.2): the mark's
+        # local top (plate top 0.05 + depth 0.03) rides the seat → world 0.28
+        if not (pf and abs(max(wz) - 0.28) < 2e-3 and min(wz) > 0.24):
+            fails.append(f"seated: painted={len(pf)} wz={min(wz):.3f}..{max(wz):.3f} "
+                         f"(want ≈0.25..0.28)" if pf else "seated: nothing painted")
+    except Exception as exc:
+        fails.append(f"seated raised {type(exc).__name__}: {exc}")
+
+    # 5) non-metric host: the relief SKIPS with the metric E-CAP (a build drop →
+    #    B-DROP in the IDE), the part itself still builds.
+    try:
+        from aitna.bpy import evaluator as EV
+        b = build("""t = shape {
+          part ball = sphere 0.5
+          surface skin = spherical on ball
+          surface mark = disc 0.1 on skin @ (50%,50%)
+          emboss mark depth:0.02
+        }""")
+        o = b.get("ball")
+        skip = next((s for s in EV.EVAL_SKIPS if s[1].startswith("emboss")), None)
+        if not (o is not None and skip is not None and "METRIC" in skip[2]):
+            fails.append(f"sphere-gate: ball={o is not None} skip={skip}")
+    except Exception as exc:
+        fails.append(f"sphere-gate raised {type(exc).__name__}: {exc}")
+
+    if fails:
+        FAIL.append("charted marks: " + "; ".join(fails))
+    else:
+        PASS.append("charted marks: flat emboss fuses+paints, wall quad conforms, "
+                    "engrave recesses, seated-host mark rides the seat, "
+                    "non-metric host drops cleanly")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -3375,6 +3512,7 @@ def test_revolve_offaxis_and_angled():
 
 
 def main():
+    test_charted_marks()
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()

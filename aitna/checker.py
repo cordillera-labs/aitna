@@ -22,7 +22,7 @@ from .types import (Type, T, group_of, subtype, accepts, DIM,
                     SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED)
 import math as _math
 from . import units as _units
 
@@ -68,6 +68,7 @@ _OPERATOR_HEADS = (
 _STMT_KIND = {
     "ParamStmt": "param", "LetStmt": "let", "FnStmt": "fn", "PartStmt": "part",
     "AnchorStmt": "anchor", "SurfaceStmt": "surface", "JointStmt": "joint",
+    "ReliefStmt": "relief",
 }
 
 # Rigid-body transforms a `joint` could express (a joint hinges/slides — it never
@@ -418,6 +419,42 @@ class Checker:
             self.err("E-CAP", f"metric `{metric_kw}` needs a metric-rectangular surface — a "
                      f"{cd} face is normalized-only (circumference/curvature varies); use "
                      f"`spread` (a sub-patch `S @ (…)` inherits this) (§3.8)", e)
+
+    # -- charted marks (§3.9): `disc r on <face> [@ (u%,v%)]` embeds a profile ----
+    def _inf_charted_embed(self, e: A.Call, h: str) -> Type:
+        """A 2-D profile with an `on` clause is a CHARTED MARK: the profile is
+        tessellated in the host face's chart and conforms to its curvature (a quad
+        bends around a cylinder wall — not a rigid seat). It is consumed by
+        `emboss`/`engrave` (relief) and, through them, by `finish`; it is NOT a
+        free operand (booleans/attach/transforms refuse it). v1 profiles: disc /
+        quad; v1 hosts: a metric chart (flat or cylinder wall — build-time gate)."""
+        kind = vocab.prim_kind(h)
+        if kind not in ("disc", "quad"):
+            self.err("E-CAP", f"`{h} … on <face>` — charted marks take a `disc` or "
+                     f"`quad` profile for now (an {h} mark is a planned extension); "
+                     f"compose marks from those, or select and finish the whole face",
+                     e)
+        for p in e.pos:
+            self.infer(p)
+        for k, v in e.named.items():
+            self.infer(v)
+        host = e.clause_expr["on"]
+        ht = self.infer(host)
+        if ht.sort == SOLID:
+            self.err("E-SORT", f"a mark embeds on a FACE, not a whole solid — select "
+                     f"one: `{h} … on (cap on <part> at:end)` / "
+                     f"`on (planar on <part> normal:(0,0,1))` (§3.9)", e)
+        elif ht.sort not in (SURFACE, "Any", EMPTY):
+            self.err("E-SORT", f"`{h} … on S` embeds in a Surface's chart; got "
+                     f"{ht.sort} (§3.9)", e)
+        elif ht.has(CLOSED):
+            self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — "
+                     "select one face to mark (§3.9)", e)
+        extra = sorted(set(e.clause_expr) - {"on"} | set(e.blocks))
+        if extra:
+            self.err("E-ARG", f"a charted mark takes only `on <face>` (+ `@ (u%,v%)` "
+                     f"outside the call) — got `{extra[0]}`", e)
+        return T(SURFACE, ONESIDED, CHARTED)
 
     def _mount_curved_head(self, host) -> Optional[str]:
         """The surface-selector head of a mount host, seen through `@`-sub-patch and
@@ -1823,6 +1860,12 @@ class Checker:
         elif isinstance(st, A.PartStmt):
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("part", ty)
+            if ty.has(CHARTED):
+                self.err("E-CAP",
+                         f"part '{st.name}' is a charted mark — it lives in its host "
+                         f"face's chart, not as a part of its own. Name it with "
+                         f"`surface {st.name} = …` and raise it with "
+                         f"`emboss {st.name} depth:…` (§3.9)", st)
             if ty.sort == FRAMESET:
                 self.err("W-FRAMESET-PART",
                          f"part '{st.name}' is a FrameSet — `ring`/`grid`/`radial`/"
@@ -1857,6 +1900,9 @@ class Checker:
                          f"anchor '{st.name}' must be Frame/Path/Surface, got {ty.sort} (§10)", st)
         elif isinstance(st, A.SurfaceStmt):
             ty = self.infer(st.expr)
+            # rebind with the INFERRED type so references see the facets (a
+            # charted mark's Charted gate, a selector's Planar/Incident, …)
+            self.scopes[-1][st.name] = ("surface", ty)
             if ty.sort not in (SURFACE, GROUP, "Any", EMPTY):
                 self.err("E-SORT",
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
@@ -1868,6 +1914,8 @@ class Checker:
             self.check_attach(st)
         elif isinstance(st, A.FinishStmt):
             self.check_finish(st)
+        elif isinstance(st, A.ReliefStmt):
+            self.check_relief(st)
         elif isinstance(st, A.EmitStmt):
             self.check_emit(st)
         elif isinstance(st, A.ExprStmt):
@@ -2988,7 +3036,12 @@ class Checker:
                                                 default=st.dof_default))
 
     def check_attach(self, st: A.AttachStmt):
-        self.infer(st.shape)
+        sh = self.infer(st.shape)
+        if sh.has(CHARTED):
+            self.err("E-CAP", "a charted mark is already ON its host face — "
+                     "`emboss`/`engrave` it; attach seats an independent part (§3.9)",
+                     st)
+            return
         if st.to is None:
             self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
             return
@@ -3265,6 +3318,17 @@ class Checker:
 
     def _inf_At(self, e: A.At) -> Type:
         base = self.infer(e.base)
+        if base.has(CHARTED):
+            # `<mark> @ (u%,v%)` / `@ center` — ANCHOR the charted mark in its
+            # host chart; the value stays the charted mark (§3.9).
+            if isinstance(e.coord, A.Range) or (isinstance(e.coord, A.VecLit)
+                    and any(isinstance(i, A.Range) for i in e.coord.items)):
+                self.err("E-ARG", "a charted mark anchors at a POINT — "
+                         "`@ (u%,v%)` (or `@ center`), not a range (§3.9)", e)
+            elif not (isinstance(e.coord, A.Name)
+                      and e.coord.id in ("center", "centre")):
+                self.infer(e.coord)
+            return base
         if (isinstance(e.coord, A.Name) and e.coord.id in SOLID_AT_COORDS
                 and base.sort in (SOLID, GROUP, "Any", EMPTY)):
             # `solid @ center`/`@ axis`, or `group @ center` (centroid) — a derived
@@ -3325,6 +3389,11 @@ class Checker:
         if e.op == "bare=":
             return ANY
         lt = self.infer(e.left); rt = self.infer(e.right)
+        if lt.has(CHARTED) or rt.has(CHARTED):
+            self.err("E-CAP", "a charted mark is not a free operand — it lives in "
+                     "its host's chart; `emboss`/`engrave` it into the host "
+                     "instead (§3.9)", e)
+            return lt if lt.has(CHARTED) else rt
         if e.op in ("∪", "∖", "∩"):
             # broadcast a boolean over a Group: the group is the SUBJECT and must be
             # on the LEFT — `bolts ∖ cutter` maps (each element ⊕ the object) →
@@ -3530,6 +3599,128 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+        # a `finish` on a charted mark reaches its faces THROUGH its relief (the
+        # emboss/engrave solid's provenance) — a flush painted decal on an
+        # un-raised mark needs the chart-UV substrate, which doesn't exist yet.
+        if isinstance(st.target, A.Name) and self._sd is not None \
+                and self._charted_binding(st.target.id) is not None \
+                and not any(isinstance(s, A.ReliefStmt)
+                            and isinstance(s.target, A.Name)
+                            and s.target.id == st.target.id
+                            for s in self._sd.body):
+            self.err("E-CAP", f"finish on the mark '{st.target.id}' paints its "
+                     f"RELIEF faces — raise it first: `emboss {st.target.id} "
+                     f"depth:…` (a flush painted decal is a planned extension; "
+                     f"today, finish the whole face instead) (§3.9)", st)
+
+    # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
+    def _charted_binding(self, name: str) -> Optional[A.Node]:
+        """The defining expr of `name` if it is a charted-mark binding (a
+        `surface X = <profile> on <face> …`), else None. Resolved through the
+        defmap so statement order doesn't matter."""
+        if self._sd is None:
+            return None
+        rhs = refgraph.defmap(self._sd).get(name)
+        node = rhs
+        if isinstance(node, A.At):
+            node = node.base
+        if isinstance(node, A.Call) and "on" in node.clause_expr \
+                and vocab.prim_kind(node.head) in ("disc", "quad"):
+            return rhs
+        return None
+
+    def check_relief(self, st: A.ReliefStmt):
+        """`emboss <mark> depth:<d> [with:<m>]` / `engrave …` raises/recesses a
+        NAMED charted mark into its host part's geometry (a constructive binder:
+        embed → offset along the host normal → boolean ∪/∖). The relief's faces
+        are then a finish target (`finish <mark> with:…`)."""
+        v = st.kind
+        if not isinstance(st.target, A.Name):
+            self.err("E-SORT", f"{v} takes a NAMED charted mark — bind it first: "
+                     f"`surface m = disc r on <face> @ (u%,v%)`, then "
+                     f"`{v} m depth:…` (§3.9)", st)
+            return
+        binding = self._charted_binding(st.target.id)
+        if binding is None:
+            tt = self.infer(st.target)
+            if tt.sort not in ("Any", EMPTY):
+                self.err("E-SORT", f"{v} '{st.target.id}' — the target must be a "
+                         f"charted mark (`surface {st.target.id} = disc r on "
+                         f"<face> @ (u%,v%)`); got a {tt.sort} (§3.9)", st)
+            return
+        # the ultimate host must be a SOLID part (relief booleans into it; a
+        # boolean against an open shell is the exact-solver hang class)
+        hostp = self._relief_host_part(binding)
+        if hostp is not None:
+            kind, ty = self._lookup(hostp) or (None, None)
+            if ty is not None and ty.sort == SURFACE:
+                self.err("E-CAP", f"{v} needs a SOLID host — '{hostp}' is a "
+                         f"Surface shell (a relief boolean against an open shell "
+                         f"is degenerate); `extrude`/`thicken` it first (§3.9)", st)
+        dt = self.infer(st.depth)
+        if dt.sort != "Any" and dt.sort not in NUMERIC:
+            self.err("E-SORT", f"{v} depth: must be a number (a distance along "
+                     f"the host normal), got {dt.sort}", st.depth)
+        lit = (st.depth.val if isinstance(st.depth, A.Num) else
+               -st.depth.operand.val if (isinstance(st.depth, A.Unary)
+                                         and st.depth.op == "neg"
+                                         and isinstance(st.depth.operand, A.Num))
+               else None)
+        if lit is not None and lit <= 0:
+            self.err("E-CONSTR", f"{v} depth: must be positive ({v} "
+                     f"{'raises' if v == 'emboss' else 'recesses'} by depth; use "
+                     f"{'`engrave`' if v == 'emboss' else '`emboss`'} for the "
+                     f"other direction)", st.depth)
+        # relief is a TOPOLOGY change — its depth is not an animation channel
+        # (the animation export contract: topology params are optimization
+        # knobs, not animatable).
+        animated = sorted(n for n in refgraph.refd_names(st.depth)
+                          if self._is_animated(n))
+        if animated:
+            self.err("E-ANIM", f"{v} depth reads '{animated[0]}', which is "
+                     f"animated — relief is a topology change and cannot "
+                     f"animate; drive a joint or a material channel instead", st)
+        if st.material is not None:
+            mt = self.infer(st.material)
+            if mt.sort not in (MATERIAL, TEXTURE, "Any"):
+                self.err("E-SORT", f"{v} `with:` must be a Material or Texture, "
+                         f"got {mt.sort}", st.material)
+
+    def _relief_host_part(self, binding: A.Node) -> Optional[str]:
+        """The name of the PART a charted-mark binding ultimately marks: the
+        first part-name reachable through the mark's `on <face-selector>` host
+        chain (selector `on` hosts + one binding hop at a time)."""
+        node = binding
+        if isinstance(node, A.At):
+            node = node.base
+        seen = 0
+        while seen < 8:
+            seen += 1
+            if isinstance(node, A.Call):
+                nxt = node.clause_expr.get("on")
+                if nxt is None and node.pos:
+                    nxt = node.pos[0]
+                node = nxt
+            elif isinstance(node, A.At):
+                node = node.base
+            elif isinstance(node, A.Name):
+                got = self._lookup(node.id)
+                if got is not None and got[0] == "part":
+                    return node.id
+                rhs = refgraph.defmap(self._sd).get(node.id) if self._sd else None
+                if rhs is None:
+                    return None
+                node = rhs
+            else:
+                return None
+        return None
+
+    def _lookup(self, name: str):
+        """(kind, Type) of a bound name from the innermost scope, or None."""
+        for sc in reversed(self.scopes):
+            if name in sc:
+                return sc[name]
+        return None
 
     def _inf_Call(self, e: A.Call) -> Type:
         h = e.head
@@ -3656,6 +3847,11 @@ class Checker:
             # a multi-contour planar region, like any planar CSG result.
             # sector radius a0 a1 — a filled pie slice (the 2-D planar counterpart
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
+            if "on" in e.clause_expr:
+                # charted mark (§3.9): `disc r on <face> [@ (u%,v%)]` embeds the
+                # profile in the host face's chart — it CONFORMS to the surface
+                # (not a rigid seat), so it is a mark, consumed by emboss/engrave.
+                return self._inf_charted_embed(e, h)
             if h == "polygon":
                 self._lint_polygon_flat(e)
             for p in e.pos: self.infer(p)
@@ -3707,6 +3903,10 @@ class Checker:
         # transforms — positional only (no named args / clauses)
         if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local", "align"):
             t = parg(0)
+            if t.has(CHARTED):
+                self.err("E-CAP", "a charted mark is placed by its chart anchor "
+                         "(`@ (u%,v%)`), not by a transform — it rides the host "
+                         "face (§3.9)", e)
             self._no_named(e, h, "transforms are positional: "
                           "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
                           "align (<frame>)")
@@ -3788,6 +3988,11 @@ class Checker:
         if h == "extrude":
             t = parg(0)
             for p in e.pos[1:]: self.infer(p)
+            if t.has(CHARTED):
+                self.err("E-CAP", "a charted mark raises into relief with "
+                         "`emboss <mark> depth:…` (or `engrave`), not `extrude` "
+                         "(§3.9)", e)
+                return T(SOLID, FIELD, FACES, EDGES)
             # extrude is a LINEAR sweep and raises dimension by SORT, not closedness:
             # a Path (outline, 1-D) → a ruled Surface WALL — an open path is a fin, a
             # CLOSED outline (circle/rect) is a tube SHELL; a Surface (filled region,

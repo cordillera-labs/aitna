@@ -404,6 +404,12 @@ GeoNode = object  # union of the above (kept loose for the pure-python evaluator
 #  Appearance IR (§ materials) — parallel to geometry, never inside it         #
 # --------------------------------------------------------------------------- #
 @dataclass
+class MeshData:                      # an explicit watertight mesh — a charted-mark
+    verts: list = field(default_factory=list)   # relief solid conformed to a host
+    faces: list = field(default_factory=list)   # chart. [(x,y,z), …] / [(i,j,…), …]
+
+
+@dataclass
 class TextureDef:
     """An image- or procedure-backed map a material channel can carry. Backend-
     agnostic: the realizer maps `image` to an image node, `pattern` to a procedural
@@ -474,7 +480,7 @@ class Finish:
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
              Sweep, Shell, Offset, Hull, Loft, Bridge, Fracture, Edges, Fill, Skin,
-             Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet)
+             Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 
 def prov_id(span) -> int:

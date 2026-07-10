@@ -577,6 +577,49 @@ lofts, and revolves do **not** fall here); `on` a **group of surfaces** ⇒ `E-S
 `Group`, not `Surface`); `gap`/`spread` on a **polar** combinator ⇒ `E-ARG`; `on`/`gap`/
 `spread` on a non-`Surface` host ⇒ `E-SORT`.
 
+### 3.9 Charted marks (`disc`/`quad on face @ (u,v)` → `emboss`/`engrave`)
+
+A **charted mark** embeds a 2-D profile IN a host face's chart — the sub-element
+generalization of §3.8's point placement: where `surf @ (u,v)` lands one Frame,
+`disc r on surf @ (u,v)` lays a whole profile into the chart, and it **conforms**
+(each tessellated vertex is lifted through `χ_S` and offset along the LOCAL
+normal, so a quad bends around a cylinder wall — an embed is a realize-layer
+conforming operation, not a rigid seat). The value carries the `Charted` facet:
+it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
+`part`-binding refuse it (`E-CAP`); its consumers are:
+
+- **`emboss <mark> depth:d [with:m]`** — raise: conform-lift → offset `+d` along
+  `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
+  A relief is **constructive** (it edits the host part's mesh) and a **topology
+  change** — `depth` reading an animated param is `E-ANIM`.
+- **`finish <mark> with:m`** — paints the RELIEF's faces, resolved by the relief
+  solid's **boolean provenance** (prov ids are a pure function of the relief
+  statement's source span, so the material pass and the realize pass agree
+  without sharing objects; seat-independent — a mark on an `attach`ed host
+  paints correctly). A mark with no relief has no faces yet (the flush painted
+  decal is a planned chart-UV extension) — `finish` on it is `E-CAP` statically.
+
+**Laws.**
+- *Chart against the ORIGINAL host*: every mark's chart is taken on the
+  analytic pre-relief host (the evaluator's binding cache keeps the original
+  value; only the realized part is wrapped) — so multiple marks on one face are
+  order-independent in their charts, and reliefs apply in source order.
+- *Metric tier*: v1 hosts are the `metric=True` charts that are also
+  finitely isometric — any flat face/cap and the cylinder wall. A charted but
+  non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the
+  metric gate) — no silently sheared marks. (Cone joins after the analytic
+  sector-development; doubly-curved via the log map — plan §11.)
+- *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
+  sagitta below the analytic surface — the relief base sinks by
+  (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean
+  contact is transversal, never tangent/coplanar-degenerate.
+- *Mirror*: `χ_S.transformed` re-derives `t̂_v = n̂ × t̂_u` under a reflecting
+  transform (§3.2.1), so a mark under `mirror` re-embeds in a right-handed
+  frame and never mirror-images (text/logos stay readable on both sides; author
+  the mirrored variant explicitly if chirality should flip).
+- *Solid hosts only*: relief booleans against an open shell are the exact-solver
+  degenerate class — a Surface-sort host part is `E-CAP`.
+
 ---
 
 ## 4. Binding-form contract (decided structurally, not by type)

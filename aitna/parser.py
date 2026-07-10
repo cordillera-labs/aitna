@@ -16,7 +16,8 @@ CLAUSE_BLOCK = {"of", "with"}
 CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish"}
+           "import", "param", "where", "attach", "animate", "finish",
+           "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
@@ -195,6 +196,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("emboss", "engrave"):
+            return self.parse_relief()
         if self.at_word("emit"):
             return self.parse_emit()
         # bare assignment detection: IDENT '=' ...  (this is an E-BIND error, but we
@@ -495,6 +498,29 @@ class Parser:
             raise ParseError("finish needs a material: `finish <region> with:<material>`",
                              t.line, t.col)
         return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
+
+    def parse_relief(self) -> A.Node:
+        # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]
+        # Target parses as a single postfix term (like `finish`): the NAME of a
+        # charted mark (`surface m = disc r on face @ (u,v)`), so `depth:`/`with:`
+        # are never swallowed as juxtaposed args.
+        t = self.next()  # emboss | engrave
+        target = self.parse_postfix()
+        depth = None
+        material = None
+        while True:
+            tk = self.peek()
+            if tk.kind == "KEYARG" and tk.val == "depth":
+                self.next(); depth = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "with":
+                self.next(); material = self.parse_postfix()
+            else:
+                break
+        if depth is None:
+            raise ParseError(f"{t.val} needs a depth: `{t.val} <mark> depth:<d>`",
+                             t.line, t.col)
+        return self._finish(A.ReliefStmt(t.line, t.col, kind=t.val, target=target,
+                                         depth=depth, material=material))
 
     def parse_emit(self) -> A.Node:
         t = self.next()  # emit

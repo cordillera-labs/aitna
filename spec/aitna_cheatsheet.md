@@ -576,6 +576,30 @@ Surface and a Solid is an `E-SORT`.
 group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
 ```
 
+### Marks on a face — emboss / engrave a charted profile (§3.9)
+
+A **mark** is a `disc` or `quad` embedded **in a host face's chart**: name it
+with `surface`, then raise or recess it. The profile *conforms* to the face (a
+badge bends around a cylinder wall) and the relief fuses into the host part —
+one piece, and the relief's own faces are a `finish` target:
+
+```
+surface top   = planar on post normal:(0,0,1)     -- any face selector hosts a mark
+surface medal = disc 0.1 on top @ (50%,50%)       -- @ (u%,v%) anchors in the chart; @ center = the middle
+emboss  medal depth:0.03                          -- raise: a stamped medallion (∪ into the part)
+engrave medal depth:0.01                          -- recess: a stamped depression (∖ out of the part)
+finish  medal with:hazard_red                     -- paints the RELIEF's faces (or: emboss … with:m)
+```
+
+- The mark lives **on** its host: place it with the `@` anchor (fractions of the
+  face chart), size it by the profile's own dimensions. It is consumed by
+  `emboss`/`engrave` — for a free-standing shape, use a plain `part`.
+- Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
+  (`cylindrical on …`). The host part must be a **Solid**.
+- `emboss <mark> depth:d with:m` is the one-liner: raise and paint in one
+  statement. A raised mark this way beats a separate thin-part medallion — it
+  fuses (1 contiguous piece), rides the face, and stays selectable.
+
 ### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
 
 ```

@@ -2336,6 +2336,135 @@ bad = shape {
 }
 """)
 
+# ---- charted marks + relief (§3.9) ----------------------------------------
+
+POS["charted mark: emboss + engrave + finish the relief"] = """
+bollard = shape {
+  part post = cyl 0.3 1.2
+  surface cap_top = planar on post normal:(0,0,1)
+  surface medal = disc 0.1 on cap_top @ (50%,50%)
+  surface slot  = quad 0.2 0.05 on cap_top @ (50%,25%)
+  emboss medal depth:0.03
+  engrave slot depth:0.01
+  finish medal with:(material base_color:(0.9,0.2,0.1))
+}
+"""
+
+POS["charted mark: @ center anchor + with: sugar on a wall"] = """
+drum = shape {
+  part body = cyl 0.4 0.8
+  surface wall = cylindrical on body
+  surface badge = quad 0.25 0.18 on wall @ center
+  emboss badge depth:0.02 with:(material base_color:(0.9,0.7,0.1))
+}
+"""
+
+NEG["E-CAP a charted mark is not a part"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  part mark = disc 0.1 on top @ (50%,50%)
+}
+""")
+
+NEG["E-CAP a charted mark is not a boolean operand"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  part hybrid = (cube 0.4) ∪ mark
+}
+""")
+
+NEG["E-CAP a charted mark can't extrude (use emboss)"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  part tower = extrude mark 0.5
+}
+""")
+
+NEG["E-CAP a charted mark can't move (anchor places it)"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  part slid = mark |> move (0,0,0.2)
+}
+""")
+
+NEG["E-CAP finish on an un-raised mark (no flush decal yet)"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  finish mark with:(material base_color:(1,0,0))
+}
+""")
+
+NEG["E-CAP mark profile beyond disc/quad is future work"] = ("E-CAP", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = ngon 6 0.1 on top @ (50%,50%)
+  emboss mark depth:0.02
+}
+""")
+
+NEG["E-CAP emboss host must be a Solid (not a shell)"] = ("E-CAP", """
+bad = shape {
+  part shell = extrude (circle 0.4) 0.6
+  surface wall = planar on shell normal:(0,0,1)
+  surface mark = disc 0.1 on wall @ (50%,50%)
+  emboss mark depth:0.02
+}
+""")
+
+NEG["E-SORT mark embeds on a face, not a whole solid"] = ("E-SORT", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface mark = disc 0.1 on post @ (50%,50%)
+  emboss mark depth:0.02
+}
+""")
+
+NEG["E-SORT emboss target must be a named charted mark"] = ("E-SORT", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  emboss post depth:0.02
+}
+""")
+
+NEG["E-CONSTR relief depth must be positive"] = ("E-CONSTR", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  emboss mark depth:-0.02
+}
+""")
+
+NEG["E-ANIM relief depth is topology, not an animation channel"] = ("E-ANIM", """
+bad = shape {
+  param bump: length in 0.01..0.05 = 0.02
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (50%,50%)
+  emboss mark depth:bump
+  animate bump period:2
+}
+""")
+
+NEG["E-ARG mark anchors at a point, not a range"] = ("E-ARG", """
+bad = shape {
+  part post = cyl 0.3 1.2
+  surface top = planar on post normal:(0,0,1)
+  surface mark = disc 0.1 on top @ (10%..40%, 50%)
+  emboss mark depth:0.02
+}
+""")
+
 
 def _import_tests():
     """`import` resolution needs files on disk, so these run check_file in a

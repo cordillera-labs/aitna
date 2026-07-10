@@ -47,6 +47,11 @@ RIGGED = "Rigged"
 # `tube @ t` → an oriented Frame at arc-length fraction t (parity with `path @ t`
 # on a Framed Path). The rail is intrinsic to the value; the facet just marks it.
 SPINE = "Spine"
+# Charted = a profile EMBEDDED in a host face's (u,v) chart (`disc r on face @
+# (u,v)`) — a mark that conforms to and rides the host surface (§3.9). Not a
+# free-floating operand: it is consumed by `emboss`/`engrave` (relief) and by
+# `finish` (the relief's faces); booleans/attach/transforms refuse it.
+CHARTED = "Charted"
 
 
 @dataclass(frozen=True)
