@@ -3222,6 +3222,16 @@ def test_fuzz_audits():
     ok("fuzz: finishes propagate through nested instancing (no clay parts)",
        not fin_fails, f"{len(fin_fails)}/{checked} dropped a finish, "
        f"e.g. {fin_fails[0][:2] if fin_fails else ''}")
+    # (4) §3.9 relief-relation SEAM audit: random relief source overlaps by chance
+    # but never lands a collinear edge or a crossing-on-a-sample (measure-zero) —
+    # the very seam where `_fp_relation` bugs live (r34: a straddle whose crossing
+    # hit a perimeter sample was dropped as coincident). This MANUFACTURES each
+    # boundary case with a known class and asserts the classifier. 800 seeds ×
+    # 8 cases, pure-Python, frame-randomized (proves frame-invariance).
+    rel_checked, rel_fails = _fz.relief_relation_audit(800)
+    ok("fuzz: §3.9 _fp_relation classifies every manufactured seam config",
+       not rel_fails, f"{len(rel_fails)}/{rel_checked} misclassified, "
+       f"e.g. {rel_fails[0] if rel_fails else ''}")
 
 
 def test_relief_fp_relation():

@@ -18,6 +18,15 @@ Two audits, two failure classes:
     accepted and builds silently-wrong geometry — exactly the `box 0.5 0.4` scalar-
     corner gap. `generate_invalid` emits programs with one deliberate defect; the
     checker MUST reject each. Extend `_INVALID_GENS` as new arg-typing rules land.
+  - RELATION SEAM (`--relations`): random relief source overlaps marks by chance
+    but only in the INTERIOR of each footprint-relation class — a collinear edge or
+    a crossing landing on a boundary sample are measure-zero under random floats,
+    yet that seam is where `_fp_relation` (§3.9) bugs live (r34: a straddle whose
+    crossing hit a perimeter sample was dropped as coincident). `relief_relation_
+    audit` MANUFACTURES each boundary case (nested / straddle / crossing-on-sample /
+    collinear-coincident / disjoint) with a known class, over randomized chart
+    frames, and asserts the classifier. The adversarial-alignment counterpart to
+    the random-middle build fuzz.
 
 A fuzzer only finds holes in the constructs it EMITS, so a coverage audit guards
 against the generator silently drifting from the language surface (this is exactly
@@ -31,7 +40,8 @@ and never reached the realizer at all.)
 Pure Python (no bpy): `generate(seed)` → (name, source). `valid_program(seed)`
 retries until the checker is happy (or gives up). Run `python -m aitna.fuzz N` for a
 validity-yield check, `--coverage N` for the op-coverage audit, `--soundness N` for the
-checker-soundness audit. Both audits also run in the test suite (test_eval).
+checker-soundness audit, `--relations N` for the §3.9 relation-seam audit. All audits
+also run in the test suite (test_eval).
 """
 from __future__ import annotations
 import random
@@ -980,6 +990,118 @@ def finish_coverage(n: int = 300):
     return checked, failures
 
 
+# ---- §3.9 relief-relation boundary audit ---------------------------------
+# Random relief SOURCE (generate_structured) exercises the INTERIOR of each
+# footprint-relation class (62% of multi-mark configs overlap) but never the
+# SEAMS between classes: a collinear coincident edge or a crossing landing
+# exactly on a boundary sample are measure-zero under random floats — yet that
+# seam is exactly where `_fp_relation` bugs live (the r34 straddle-dropped-as-
+# coincident was a crossing that hit a perimeter sample). This audit MANUFACTURES
+# each boundary case with a known expected class and asserts the classifier — the
+# adversarial-alignment counterpart to the random-middle build fuzz.
+
+def _unit(v):
+    n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) ** 0.5 or 1.0
+    return (v[0] / n, v[1] / n, v[2] / n)
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _rand_frame(r):
+    """A random orthonormal chart frame (o, tu, tv, n) — arbitrary orientation
+    and origin, so the audit proves the classifier is frame-invariant, not just
+    axis-aligned-at-origin."""
+    n = _unit((_f(r, -1, 1, 4), _f(r, -1, 1, 4), _f(r, -1, 1, 4) + 0.01))
+    seed = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    tu = _unit(_cross(n, seed))
+    tv = _cross(n, tu)
+    o = (_f(r, -2, 2), _f(r, -2, 2), _f(r, -2, 2))
+    return o, tu, tv, n
+
+
+def _fp(o, tu, tv, n, kind, hw, hh):
+    return {"o": o, "n": n, "tu": tu, "tv": tv, "kind": kind,
+            "hw": hw, "hh": hh, "dz": 0.02, "ztol": 1e-5, "ndot": 0.999}
+
+
+# each case builds B relative to a base mark A in the shared chart frame, with the
+# relation `_fp_relation(A, B)` MUST report (and its reverse) — the seam cases
+# (`cross_on_sample`, the coincident pair) are the ones random floats never reach
+_RELATION_CASES = ("disjoint", "nested", "straddle", "cross_on_sample",
+                   "coincident_butt", "coincident_overlap",
+                   "disc_straddle", "disc_nested")
+
+
+def relief_relation_audit(n: int = 800):
+    """Assert `_fp_relation` classifies manufactured boundary configs correctly.
+    Returns (checked, failures) with failures = [(seed, case, expected, got)]."""
+    from .bpy import evaluator as E
+    checked, failures = 0, []
+    for s in range(n):
+        r = random.Random(s * 2654435761 & 0xFFFFFFFF)
+        case = _RELATION_CASES[s % len(_RELATION_CASES)]
+        o, tu, tv, nrm = _rand_frame(r)
+
+        def at(x, y):                       # local chart (x,y) → world point
+            return (o[0] + x * tu[0] + y * tv[0], o[1] + x * tu[1] + y * tv[1],
+                    o[2] + x * tu[2] + y * tv[2])
+        disc = case.startswith("disc")
+        akind = "disc" if disc else "quad"
+        ahw = _f(r, 0.08, 0.2, 4)
+        ahh = ahw if disc else _f(r, 0.08, 0.2, 4)
+        A = _fp(o, tu, tv, nrm, akind, ahw, ahh)
+
+        if case == "disjoint":
+            bhw = _f(r, 0.05, 0.15, 4)
+            B = _fp(at(ahw + bhw + _f(r, 0.05, 0.2, 4), _f(r, -0.1, 0.1, 4)),
+                    tu, tv, nrm, "quad", bhw, bhw)
+            want, want_rev = "disjoint", "disjoint"
+        elif case in ("nested", "disc_nested"):        # A strictly inside B
+            k = _f(r, 2.0, 3.0, 3)
+            B = _fp(at(_f(r, -0.01, 0.01, 4), _f(r, -0.01, 0.01, 4)),
+                    tu, tv, nrm, akind, ahw * k, ahh * k)
+            want, want_rev = "a_in_b", "b_in_a"
+        elif case == "disc_straddle":       # two circles, provably partial overlap
+            # centre distance d ∈ (|ra-rb|, ra+rb) ⇒ neither contains the other
+            rb = ahw * _f(r, 0.8, 1.2, 3)
+            d = (ahw + rb) * _f(r, 0.45, 0.7, 3)
+            ang = _f(r, 0.0, 6.28, 3)
+            B = _fp(at(d * _cos(ang), d * _sin(ang)), tu, tv, nrm, "disc", rb, rb)
+            want, want_rev = "straddle", "straddle"
+        elif case == "straddle":            # same-size quad, diagonal offset in
+            # (0, 2·extent) ⇒ partial overlap AND no edge collinear (an edge is
+            # collinear only at offset 0 or 2·extent, both excluded)
+            B = _fp(at(ahw * _f(r, 0.4, 0.8, 3), ahh * _f(r, 0.4, 0.8, 3)),
+                    tu, tv, nrm, "quad", ahw, ahh)
+            want, want_rev = "straddle", "straddle"
+        elif case == "cross_on_sample":
+            # the r34 pathology: B square, its LEFT edge on A's top-edge sample
+            # x=ahw*2/3, B straddling y=ahh — the crossing (ahw*2/3, ahh) lands
+            # EXACTLY on a perimeter sample of A. Must be straddle, not coincident.
+            B = _fp(at(ahw * (2.0 / 3.0) + ahw, ahh), tu, tv, nrm, "quad", ahw, ahw)
+            want, want_rev = "straddle", "straddle"
+        elif case == "coincident_butt":
+            # B's left edge exactly collinear with A's right edge (edge-to-edge,
+            # interiors disjoint) — a degenerate zero-width wall → refuse
+            bhw = _f(r, 0.08, 0.15, 4)
+            B = _fp(at(ahw + bhw, 0.0), tu, tv, nrm, "quad", bhw, ahh)
+            want, want_rev = "coincident", "coincident"
+        else:  # coincident_overlap: same size, top+bottom edges collinear over the
+               # overlap (interiors overlap AND a collinear run) → still refuse
+            B = _fp(at(ahw * _f(r, 0.3, 0.8, 3), 0.0), tu, tv, nrm, "quad", ahw, ahh)
+            want, want_rev = "coincident", "coincident"
+
+        checked += 1
+        got = E._fp_relation(A, B)
+        got_rev = E._fp_relation(B, A)
+        if got != want or got_rev != want_rev:
+            failures.append((s, case, f"{want}/{want_rev}", f"{got}/{got_rev}"))
+    return checked, failures
+
+
 def main(argv=None):
     import sys
     args = argv or sys.argv[1:]
@@ -1003,6 +1125,18 @@ def main(argv=None):
                 print(f"    [seed {seed}] {why}\n      {src.splitlines()[1].strip()}")
             return 1
         print("  no holes — every deliberate defect was rejected")
+        return 0
+    if args and args[0] == "--relations":
+        n = int(args[1]) if len(args) > 1 else 800
+        checked, failures = relief_relation_audit(n)
+        print(f"relief-relation boundary audit over {checked} manufactured "
+              f"seam configs: {checked - len(failures)}/{checked} classified right")
+        if failures:
+            print(f"  {len(failures)} MISCLASSIFIED (§3.9 _fp_relation seam bug):")
+            for seed, case, want, got in failures[:20]:
+                print(f"    [seed {seed}] {case}: expected {want}, got {got}")
+            return 1
+        print("  no seam bugs — every boundary config classified correctly")
         return 0
     if args and args[0] == "--finish":
         n = int(args[1]) if len(args) > 1 else 300
