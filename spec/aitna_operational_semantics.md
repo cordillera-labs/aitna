@@ -499,6 +499,17 @@ free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so
 pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
 deck).
 
+**`uv:chart` — the chart is also a TEXTURE parameterization** (§ appearance). `finish <region>
+with:<tex> uv:chart` bakes the region's OWN chart UVs onto its realized faces, so an image /
+procedural pattern rides the surface (geometry-following, seam-correct wrap on the periodic
+axis of a wall) instead of the world-space `box`/`triplanar`/`generated` projections. It is
+the SAME χ_S the mount/placement consumers use, applied to loop UVs: a flat face/cap maps to
+the metric rectangle (§3.8's `metric=True` tier), a cylinder wall wraps `u` a full turn with
+`v` scaled by circumference so tiles stay square. Non-metric or non-analytic targets (tubes,
+boolean-made faces) fall back to `box` — never a silently sheared map. (A charted region has
+one chart; a `faces …` family textures per-face. Flush sub-face decals + channel-valued
+textures ride this substrate — plan step 4.)
+
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:
 

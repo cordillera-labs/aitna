@@ -899,7 +899,7 @@ let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emi
 -- that is an arithmetic expression must be PARENTHESISED:
 -- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
 -- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
--- Textures: an image file (box-projected, no UV unwrap) OR a procedural pattern.
+-- Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 let rust: Texture = texture image:"textures/rust.png"
 let grid: Texture = texture pattern:checker scale:8        -- checker/grid/noise/gradient/dots
 let painted: Material = material base_color:rust roughness:0.6 normal:grid
@@ -911,7 +911,13 @@ asset = shape {
   part tank  = (cyl 0.4 1.2) ∪ peg
 
   finish hull   with:steel                 -- whole part
-  finish canopy with:glass uv:box          -- uv: box | triplanar | generated (texture projection)
+  finish canopy with:glass uv:box          -- uv: box | triplanar | generated | chart
+  finish (cylindrical on tank axis:(0,0,1)) with:grid uv:chart  -- chart = the region's OWN surface UVs:
+                                           --   geometry-following, seam-correct wrap around a wall,
+                                           --   square tiles (metric tier = any flat face/cap + cylinder
+                                           --   wall). Falls back to box on tubes/boolean faces. Prefer
+                                           --   uv:chart for a checker/grid/image that should ride the
+                                           --   surface; box for a world-space material look.
   finish hull.front with:painted           -- a named double_sided side
   finish (planar on hull normal:(0,0,1)) with:steel       -- a flat face, by normal
   -- TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):

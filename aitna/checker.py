@@ -263,7 +263,10 @@ MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots"}
 TEXTURE_CHANS = {"image", "pattern", "scale", "colors"}
-UV_MODES = {"box", "triplanar", "generated"}
+# `chart` = the surface's OWN parameterization (geometry-following UVs baked from
+# the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
+# axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
+UV_MODES = {"box", "triplanar", "generated", "chart"}
 # scalar fns + math constants come from the shared lexicon (vocab.py), so the
 # checker validates exactly the names the evaluator can run.
 SCALAR_FNS = vocab.SCALAR_FNS

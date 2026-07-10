@@ -1280,6 +1280,63 @@ def test_materials_finish():
         FAIL.append(f"materials finish: raised {type(exc).__name__}: {exc}")
 
 
+def test_uv_chart():
+    # `uv:chart` bakes the region's OWN surface parameterization onto its faces
+    # (Phase 4 / plan step 3): a flat cap maps to the metric [0,1]² rectangle; a
+    # cylinder wall wraps u a full turn with v scaled by circumference (square tiles,
+    # seam-correct). Assert the `aitna_chart` UV layer exists on both painted parts
+    # with the right coordinate ranges, and that a uv:box control does NOT bake it.
+    from aitna.parser import parse as _parse
+    src = """uvpart = shape {
+      part plate = box (-1,-1,-0.1) (1,1,0.1)
+      part post  = cyl 0.5 2 |> move (3,0,1)
+      part boxed = cyl 0.5 2 |> move (6,0,1)
+      let grid: Texture = texture pattern:checker scale:6
+      finish (planar on plate normal:(0,0,1)) with:grid uv:chart
+      finish (cylindrical on post axis:(0,0,1)) with:grid uv:chart
+      finish (cylindrical on boxed axis:(0,0,1)) with:grid uv:box
+    }"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "uvpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        by = {o.name: o for o in objs}
+
+        def painted_uv_range(ob):
+            uvl = ob.data.uv_layers.get("aitna_chart")
+            if uvl is None:
+                return None
+            us, vs = [], []
+            for p in ob.data.polygons:
+                if p.material_index > 0:
+                    for li in p.loop_indices:
+                        u, v = uvl.data[li].uv
+                        us.append(u); vs.append(v)
+            return (min(us), max(us), min(vs), max(vs)) if us else None
+
+        flat = painted_uv_range(by["plate"])
+        wall = painted_uv_range(by["post"])
+        # flat cap fills [0,1]² (whole face, one metric)
+        flat_ok = flat is not None and flat[0] < 0.02 and flat[1] > 0.98 \
+            and flat[2] < 0.02 and flat[3] > 0.98
+        # cyl wall: u wraps ~[0,1]; v = height/circ = 2/(2π·0.5) = 0.637 (square tiles)
+        import math as _m
+        vmax_expect = 2.0 / (2.0 * _m.pi * 0.5)
+        wall_ok = wall is not None and wall[0] < 0.05 and wall[1] > 0.95 \
+            and abs(wall[3] - vmax_expect) < 0.03
+        # uv:box control never bakes the chart layer
+        box_ok = by["boxed"].data.uv_layers.get("aitna_chart") is None
+        if flat_ok and wall_ok and box_ok:
+            PASS.append("uv:chart bakes region chart UVs (flat [0,1]², wall wraps+square; "
+                        "box control unbaked)")
+        else:
+            FAIL.append(f"uv:chart: flat_ok={flat_ok}({flat}) wall_ok={wall_ok}"
+                        f"({wall}, v≈{vmax_expect:.3f}) box_ok={box_ok}")
+    except Exception as exc:
+        FAIL.append(f"uv:chart: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -3076,6 +3133,21 @@ def test_degenerate_instancing():
                     "grid/radial cases all raise within-part B-ZFIGHT")
 
 
+def test_uv_chart_fuzz():
+    # Adversarial extreme-aspect uv:chart targets (near-zero radius, tall-thin/short-fat
+    # walls, near-world-X normal). The chart-UV bake normalize/span guards must produce
+    # FINITE UVs on every one — a degenerate axis / zero span otherwise writes NaN/inf,
+    # a silently-black texture the build swallows (the bake try/excepts to box). Random
+    # dims never stress the guards; these manufacture the degeneracy band.
+    from aitna.bpy.fuzz_build import uv_chart_audit
+    checked, fails = uv_chart_audit(20)
+    if fails:
+        FAIL.append("uv:chart fuzz: " + "; ".join(
+            f"seed {s} ({mode}) {kind}" for s, mode, kind, _ in fails[:6]))
+    else:
+        PASS.append(f"uv:chart fuzz: {checked} extreme-aspect chart targets all bake finite UVs")
+
+
 def test_frame_joint_poses():
     # End-to-end: a Frame anchor (`pivot (p) about:(v)`) drives a joint all the way
     # to the Blender empty — its location is the frame origin and its rest rotation
@@ -3833,6 +3905,7 @@ def main():
     test_boolean_coplanar()
     test_revolve_fold()
     test_degenerate_instancing()
+    test_uv_chart_fuzz()
     test_frame_joint_poses()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
@@ -3863,6 +3936,7 @@ def main():
     test_edge_wireframe_anim()
     test_bridge()
     test_surface_offset()
+    test_uv_chart()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()

@@ -333,6 +333,16 @@ asset = shape {
 }
 """
 
+POS["uv_chart"] = """
+asset = shape {
+  part plate = box (-1,-1,-0.1) (1,1,0.1)
+  part post  = cyl 0.5 2
+  let grid: Texture = texture pattern:checker scale:6
+  finish (planar on plate normal:(0,0,1)) with:grid uv:chart
+  finish (cylindrical on post axis:(0,0,1)) with:grid uv:chart
+}
+"""
+
 POS["material_name"] = """
 asset = shape {
   part hull = cube 1

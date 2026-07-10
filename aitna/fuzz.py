@@ -771,6 +771,42 @@ def gen_degenerate_instancing(seed: int):
     return name, f"{name} = shape {{\n  part p = {expr}\n}}"
 
 
+_UVCHART_MODES = ("plate", "tall_cyl", "thin_cyl", "wide_plate", "tilted_plate")
+
+
+def gen_uv_chart(seed: int):
+    """ADVERSARIAL uv:chart target: a flat face / cylinder wall textured `uv:chart`
+    with degenerate-leaning dimensions — a near-zero radius, a very tall-thin or
+    short-fat cylinder (v = height/circumference blows up / collapses), a nearly-
+    world-X normal (exercises `_perp_axis`'s fallback), a very thin plate. Random
+    dims rarely stress the chart-UV bake's normalize/span guards, so the NaN/inf
+    surface (a degenerate axis or zero span writing garbage UVs — a silently black
+    texture, not a crash, since the bake try/excepts to box) is otherwise unfuzzed.
+    Every case MUST bake FINITE UVs (uv_chart_audit asserts it). Returns (name, src)."""
+    r = random.Random((seed * 0x85EBCA6B) & 0xFFFFFFFF)
+    name = f"uvchart{seed}"
+    mode = _UVCHART_MODES[seed % len(_UVCHART_MODES)]
+    tex = "texture pattern:checker scale:6"
+    if mode in ("plate", "wide_plate", "tilted_plate"):
+        w = _f(r, 0.02, 0.06, 3) if mode == "plate" else _f(r, 2.0, 6.0, 3)
+        h = _f(r, 0.5, 2.0, 3)
+        part = f"box (-{w},-{h},-0.05) ({w},{h},0.05)"
+        nrm = "(0,0,1)"
+        if mode == "tilted_plate":                       # normal ≈ world-X → _perp_axis fallback
+            part = f"box (-0.05,-{h},-{w}) (0.05,{h},{w})"
+            nrm = "(1,0,0)"
+        finish = f"finish (planar on plate normal:{nrm}) with:t uv:chart"
+        body = f"  part plate = {part}\n  let t: Texture = {tex}\n  {finish}"
+    else:                                                # cylinder walls with extreme aspect
+        if mode == "tall_cyl":
+            rad, ht = _f(r, 0.05, 0.15, 3), _f(r, 4.0, 8.0, 3)
+        else:                                            # thin_cyl: near-zero radius
+            rad, ht = _f(r, 0.01, 0.03, 3), _f(r, 0.3, 0.8, 3)
+        body = (f"  part post = cyl {rad} {ht}\n  let t: Texture = {tex}\n"
+                f"  finish (cylindrical on post axis:(0,0,1)) with:t uv:chart")
+    return name, f"{name} = shape {{\n{body}\n}}"
+
+
 def generate(seed: int):
     """A random program: a shape with a few parts of mixed sort. ~45% of seeds route to
     the STRUCTURED generator (appearance/rig/animation/mounting), ~5% to the file-scope
@@ -812,6 +848,7 @@ ADVERSARIAL_GENERATORS = {
     "coplanar": gen_boolean_coplanar,
     "straddle": gen_revolve_straddle,
     "degen": gen_degenerate_instancing,
+    "uvchart": gen_uv_chart,
 }
 
 

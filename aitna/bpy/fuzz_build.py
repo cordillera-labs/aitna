@@ -186,8 +186,54 @@ def degenerate_instancing_audit(n):
     return n, failures
 
 
+def uv_chart_audit(n):
+    """Build the extreme-aspect uv:chart targets (fuzz.gen_uv_chart) and assert every
+    baked `aitna_chart` UV is FINITE — a degenerate axis / zero span in the chart-UV
+    bake (render._bake_chart_uv) writes NaN/inf, a silently-black texture the build
+    swallows (the bake try/excepts to box, so it never crashes — nothing else would
+    catch it). Random dims never stress the normalize/span guards; these manufacture
+    near-zero radius, tall-thin/short-fat walls, and a near-world-X normal. Every case
+    MUST build ok AND bake finite UVs. Returns (checked, failures)."""
+    import math as _m
+    from aitna.parser import parse
+    failures = []
+    for s in range(n):
+        _, src = F.gen_uv_chart(s)
+        mode = F._UVCHART_MODES[s % len(F._UVCHART_MODES)]
+        Rnd.clear_scene()
+        try:
+            nodes = parse(src)
+            Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+            objs, _ = Rnd.build(nodes, {})
+        except Exception as exc:
+            failures.append((s, mode, "build-error", f"{type(exc).__name__}: {exc}"))
+            continue
+        bad = 0
+        for ob in objs:
+            uvl = ob.data.uv_layers.get("aitna_chart")
+            if uvl is None:
+                continue
+            for d in uvl.data:
+                u, v = d.uv
+                if not (_m.isfinite(u) and _m.isfinite(v)) or abs(u) > 1e4 or abs(v) > 1e4:
+                    bad += 1
+        if bad:
+            failures.append((s, mode, "nonfinite-uv", f"{bad} bad UVs"))
+    return n, failures
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if argv and argv[0] == "--uvchart":
+        n = int(argv[1]) if len(argv) > 1 else 60
+        checked, fails = uv_chart_audit(n)
+        print(f"uv:chart audit over {checked} extreme-aspect chart targets: "
+              f"{checked - len(fails)}/{checked} baked finite UVs", flush=True)
+        for s, mode, kind, head in fails[:25]:
+            print(f"  [seed {s} {mode}] {kind}: {head}")
+        print("  every uv:chart bake finite" if not fails
+              else f"  {len(fails)} NON-FINITE", flush=True)
+        return
     if argv and argv[0] == "--degen":
         n = int(argv[1]) if len(argv) > 1 else 40
         checked, fails = degenerate_instancing_audit(n)

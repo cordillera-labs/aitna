@@ -112,14 +112,23 @@ def _set_input(bsdf, names, value):
     return None
 
 
-def _tex_color_socket(nt, tex, bdir):
+def _tex_color_socket(nt, tex, bdir, uv_mode="box"):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
-    or a procedural pattern), or None if it can't be built (missing image)."""
-    coord = nt.nodes.new("ShaderNodeTexCoord")
+    or a procedural pattern), or None if it can't be built (missing image).
+
+    `uv_mode="chart"` reads the realize-time `aitna_chart` UV layer (the region's own
+    surface parameterization — geometry-following, seam-correct) instead of the
+    world-space Generated coords box projection uses."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     s = max(tex.scale, 1e-4)
     mapping.inputs["Scale"].default_value = (s, s, s)
-    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    if uv_mode == "chart":
+        uvmap = nt.nodes.new("ShaderNodeUVMap")
+        uvmap.uv_map = "aitna_chart"
+        nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
+    else:
+        coord = nt.nodes.new("ShaderNodeTexCoord")
+        nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
     if tex.image:
         path = tex.image
         if bdir and not os.path.isabs(path):
@@ -132,7 +141,8 @@ def _tex_color_socket(nt, tex, bdir):
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
         try:
-            node.projection = "BOX"          # box projection: no UV unwrap needed
+            # chart mode maps a real 2-D UV, so FLAT sampling; else BOX (no unwrap)
+            node.projection = "FLAT" if uv_mode == "chart" else "BOX"
         except Exception:
             pass
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
@@ -152,7 +162,7 @@ def _tex_color_socket(nt, tex, bdir):
     return node.outputs.get("Color") or node.outputs[0]
 
 
-def _write_mdef(mat, mdef, bdir=None, frame=None):
+def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     """Write a MaterialDef onto an existing bpy material — BOTH the Principled node
     graph (EEVEE/Cycles true PBR) AND the flat viewport/diffuse fields (Workbench),
     so one material shades in either engine. When `frame` is given, ALSO keyframe
@@ -167,7 +177,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None):
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = _tex_color_socket(nt, mdef.base_color, bdir)
+                sock = _tex_color_socket(nt, mdef.base_color, bdir, uv_mode)
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
@@ -277,16 +287,18 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
     return flowval
 
 
-def build_finish_material(mdef, bdir=None):
-    """A backend material from a MaterialDef (cached by MaterialDef identity)."""
-    key = id(mdef)
+def build_finish_material(mdef, bdir=None, uv_mode="box"):
+    """A backend material from a MaterialDef (cached by (MaterialDef identity, uv mode)
+    — the same material textured over its chart vs box-projected is two bpy materials,
+    since the texture node's coords differ)."""
+    key = (id(mdef), uv_mode)
     if key in _FINISH_MAT_CACHE:
         return _FINISH_MAT_CACHE[key]
     # name the bpy material (→ the GLB material slot) with the stable material name so a
     # runtime palette (MAT_DEFS) inherits by name; anonymous finishes keep the default.
     mat = bpy.data.materials.new(getattr(mdef, "name", None) or "aitna_finish")
     mat.use_nodes = True
-    _write_mdef(mat, mdef, bdir)
+    _write_mdef(mat, mdef, bdir, uv_mode=uv_mode)
     _FINISH_MAT_CACHE[key] = mat
     return mat
 
@@ -545,6 +557,102 @@ def _copy_idx(objname, array):
     return int(head) if head.isdigit() else None
 
 
+def _perp_axis(N):
+    """A stable unit axis in the plane ⟂ N (deterministic: project world X, else Y)."""
+    ref = Vector((1.0, 0.0, 0.0)) if abs(N.x) < 0.9 else Vector((0.0, 1.0, 0.0))
+    t = ref - N * ref.dot(N)
+    if t.length < 1e-9:
+        ref = Vector((0.0, 0.0, 1.0)); t = ref - N * ref.dot(N)
+    return t.normalized()
+
+
+def _bake_chart_uv(ob, idxs, sel, kind):
+    """Bake the `aitna_chart` UV layer on faces `idxs` from the region's OWN chart —
+    the surface parameterization mounting/distribution already use (Phase 4):
+
+      * flat face (planar / cap / normal / side)  → in-plane (u,v)
+      * cylinder wall (`lateral`, axis in `sel`)   → (angle-around-axis, height) with
+        per-face seam unwrap so a checker never mirrors across the θ=±π join
+
+    Both normalize BOTH axes by ONE metric length so a checker/pattern reads square
+    (the metric-exact tier — flat + cylinder). Returns True if baked; False → the
+    caller keeps box projection (tubes, arbitrary boolean faces, degenerate fits)."""
+    try:
+        me = ob.data
+        loops, verts, polys = me.loops, me.vertices, me.polygons
+        idxs = [i for i in idxs if 0 <= i < len(polys)]
+        if not idxs:
+            return False
+        subk = sel.get("kind") if isinstance(sel, dict) else None
+        if subk == "tubular":                       # a tube needs rail arc-length — defer
+            return False
+        face_loops = [(i, list(polys[i].loop_indices)) for i in idxs]
+        allco = [verts[loops[li].vertex_index].co for _, lis in face_loops for li in lis]
+        if len(allco) < 3:
+            return False
+        uvl = me.uv_layers.get("aitna_chart") or me.uv_layers.new(name="aitna_chart")
+        data = uvl.data
+
+        if subk == "lateral":                       # ---- cylinder wall ----
+            A = Vector(sel["axis"])
+            if A.length < 1e-9:
+                return False
+            A.normalize()
+            C = Vector((0.0, 0.0, 0.0))
+            for c in allco:
+                C = C + c
+            C = C / len(allco)
+            e1 = _perp_axis(A); e2 = A.cross(e1)
+            rs, hs = [], []
+            for c in allco:
+                w = c - C; h = w.dot(A); rad = w - A * h
+                rs.append(rad.length); hs.append(h)
+            rmean = sum(rs) / len(rs)
+            circ = max(2.0 * math.pi * rmean, 1e-6)  # v-scale = circumference → square
+            hmin = min(hs)
+            for _pi, lis in face_loops:
+                us = []
+                for li in lis:
+                    w = verts[loops[li].vertex_index].co - C
+                    h = w.dot(A); rad = w - A * h
+                    ang = math.atan2(rad.dot(e2), rad.dot(e1))
+                    us.append((li, ang / (2.0 * math.pi) + 0.5, (h - hmin) / circ))
+                umn = min(u for _, u, _ in us); umx = max(u for _, u, _ in us)
+                wrap = (umx - umn) > 0.5             # face straddles the atan2 seam
+                for li, u, v in us:
+                    data[li].uv = (u + 1.0 if (wrap and u < 0.5) else u, v)
+            return True
+
+        # ---- flat face (planar / cap / normal / side) ----
+        if subk == "planarplane" and sel.get("normal") is not None:
+            N = Vector(sel["normal"]); O = Vector(sel["point"])
+        elif subk == "normal" and sel.get("normal") is not None:
+            N = Vector(sel["normal"]); O = Vector(allco[0])
+        elif subk == "capplanes" and (sel.get("planes") or []):
+            pl = sel["planes"][0]; N = Vector(pl["normal"]); O = Vector(pl["point"])
+        else:                                        # side / fitted: area-weighted normal
+            N = Vector((0.0, 0.0, 0.0))
+            for i, _ in face_loops:
+                N = N + polys[i].normal * polys[i].area
+            O = Vector(allco[0])
+        if N.length < 1e-9:
+            return False
+        N.normalize()
+        t_u = _perp_axis(N); t_v = N.cross(t_u)
+        us = [(c - O).dot(t_u) for c in allco]; vs = [(c - O).dot(t_v) for c in allco]
+        umn, vmn = min(us), min(vs)
+        span = max(max(us) - umn, max(vs) - vmn, 1e-6)   # ONE metric → square pattern
+        for _pi, lis in face_loops:
+            for li in lis:
+                c = verts[loops[li].vertex_index].co
+                data[li].uv = (((c - O).dot(t_u) - umn) / span,
+                               ((c - O).dot(t_v) - vmn) / span)
+        return True
+    except Exception as e:
+        print(f"  ! uv:chart bake failed ({e}); falling back to box")
+        return False
+
+
 def apply_finishes(objs, finishes, bdir=None, skip=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
@@ -637,6 +745,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
         painted = 0
         subkind = f.target[2].get("kind") if isinstance(f.target[2], dict) else None
         ambiguous = 0            # `planar` faces that split into >1 disjoint component
+        chart_mat = None         # built lazily on first successful uv:chart bake
         for ob in targets:
             idxs = (_polys_side(ob, f.target[2]) if kind == "side"
                     else _select_polys(ob, f.target[2], bdir))
@@ -647,11 +756,19 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             # both). Count components before painting so the advisory is exact.
             if subkind == "planarplane":
                 ambiguous = max(ambiguous, _face_components(ob, idxs))
-            si = slot_for(ob, mat)
+            # uv:chart → bake the region's own chart UVs; on success paint with the
+            # chart-reading material, else fall back to this finish's box material.
+            use_mat = mat
+            if getattr(f, "uv", "") == "chart" and _bake_chart_uv(ob, idxs, f.target[2], kind):
+                chart_mat = chart_mat or build_finish_material(f.material, bdir, "chart")
+                use_mat = chart_mat
+            si = slot_for(ob, use_mat)
             polys = ob.data.polygons
             for i in idxs:
                 polys[i].material_index = si
             painted += len(idxs)
+        if chart_mat is not None:
+            fin_mat[id(f)] = chart_mat
         if painted and subkind == "planarplane" and ambiguous > 1:
             where = owner if owner else "any part"
             FINISH_MISS.append({
