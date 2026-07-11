@@ -1584,12 +1584,32 @@ def test_distributed_marks():
         yspread = (max(c.y for c in near_x) - min(c.y for c in near_x)) if near_x else 0.0
         theta_ok = bool(near_x) and yspread < 0.22    # short side faced tangentially, not 0.34
 
-        if emboss_ok and decal_ok and vary_ok and theta_ok:
+        # CYLINDER-WALL host (§4): a distributed mark CONFORMS to a curved wall — the emboss
+        # must lift each stud along the LOCAL radial normal (push the wall radius OUT past the
+        # base), not along a single world axis. (The plan claims relief distributes on cyl
+        # walls; the flat cases above never exercise the conforming lift.)
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_c"
+        objs, _ = Rnd.build(_parse("""dm_c = shape {
+          part drum = cyl 0.6 1.4
+          surface wall = cylindrical on drum axis:(0,0,1)
+          surface studs = grid rows:2 cols:8 spread:(0.2,0.4) on wall of { quad 0.12 0.12 }
+          emboss studs depth:0.04
+        }"""), {})
+        drum = next(o for o in objs if o.name == "drum")
+        rr = [_m.hypot(v.co.x, v.co.y) for v in drum.data.vertices]
+        # bare wall sits at r≈0.6; embossed studs push OUT to ≈0.64, and around the WHOLE
+        # circumference (both +x and −x studs raised → conformed, not one flat slab)
+        proud = [c for c in drum.data.vertices if _m.hypot(c.co.x, c.co.y) > 0.61]
+        cyl_ok = bool(proud) and max(rr) > 0.62 and any(c.co.x < -0.3 for c in proud) \
+            and any(c.co.x > 0.3 for c in proud)
+
+        if emboss_ok and decal_ok and vary_ok and theta_ok and cyl_ok:
             PASS.append("distributed marks (§4): grid emboss spans the field + linear decal "
-                        "paints per-pixel + per-index size varies + ring θ orients the quad")
+                        "paints per-pixel + per-index size varies + ring θ orients + a cyl-wall "
+                        "field conforms (radial lift around the whole circumference)")
         else:
             FAIL.append(f"distributed marks: emboss_ok={emboss_ok} decal_ok={decal_ok} "
-                        f"vary_ok={vary_ok} theta_ok={theta_ok}")
+                        f"vary_ok={vary_ok} theta_ok={theta_ok} cyl_ok={cyl_ok}")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"distributed marks: raised {type(exc).__name__}: {exc}")
