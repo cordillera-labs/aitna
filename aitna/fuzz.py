@@ -131,6 +131,19 @@ def _planar_surface(r):
     ])()
 
 
+def _filled_prof(r):
+    """A SIMPLY-CONNECTED filled profile (disc/quad/ngon) — sweeps/lofts to a clean
+    solid that charts (`@ center`) and bevels. Excludes `annulus` (holed) and `sector`
+    (centre in the void): both are valid filled regions but NOT simply-connected, so a
+    swept/lofted one has no single chart (`_planar_surface` keeps them for extrude/revolve,
+    where a washer/wedge is the point)."""
+    return r.choice([
+        lambda: f"disc {_f(r, 0.1, 0.5)}",
+        lambda: f"quad {_f(r, 0.2, 0.8)} {_f(r, 0.2, 0.8)}",
+        lambda: f"ngon {r.randint(3, 8)} {_f(r, 0.1, 0.5)}",
+    ])()
+
+
 def _polygon(r):
     # a convex flat polygon: 3-5 points sampled at ascending angles, z = 0
     # (nonzero z would trip W-POLYGON-FLAT — polygon is deliberately planar)
@@ -291,7 +304,8 @@ def _curved_surface(r):
     swept tube (with optional `facing:`). `spread`-ONLY (a metric `gap`/`offset` E-CAPs —
     circumference/curvature varies), but `@`-seating a single frame works."""
     return r.choice([
-        lambda: f"spherical on ({_bev(r, f'sphere {_f(r, 0.5, 0.8)}')})",
+        # a sphere is a FIELD solid — no edges to `bevel` (that E-CAPs), so it hosts bare
+        lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
         lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)}')})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
         lambda: _hollow_tube(r),
@@ -372,13 +386,47 @@ def _surf_mount(r):
 
 # Solid→Solid pipe unaries (sort-preserving): the SHELL-family ops the old fuzzer
 # never emitted. `bevel`/`round`/`offset`/`shell` all take one number on a solid.
-def _solid_unary(r, inner):
-    op = r.choice([
-        f"bevel {_f(r, 0.01, 0.06)}",
-        f"round {_f(r, 0.01, 0.06)}",
-        f"offset {_f(r, -0.04, 0.08)}",
-        f"shell {_f(r, 0.02, 0.08)}",
-    ])
+def _edged_prim(r):
+    """A hard-surface prim that carries sharp bevelable EDGES — every core solid
+    except `sphere` (a field solid with no edges: `bevel`/`round` E-CAP on it)."""
+    return r.choice([
+        lambda: f"box {_box_args(r)}",
+        lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
+    ])()
+
+
+def _edged_solid(r, depth):
+    """A hard-surface solid GUARANTEED to carry bevelable edges — the valid inner
+    for `bevel`/`round`. Excludes FIELD solids (`sphere`/`smoothmin`) and smooth
+    swept tubes (`sweep … along`), none of which have sharp edges to fillet; keeps
+    edged compositions (booleans / hull / extrude / loft of filled profiles)."""
+    if depth <= 0 or r.random() < 0.45:
+        return _edged_prim(r)
+    k = r.random()
+    if k < 0.4:
+        return (f"({_edged_solid(r, depth - 1)}) {r.choice(['∪', '∩', '∖'])} "
+                f"({_edged_prim(r)})")
+    if k < 0.65:
+        n = r.randint(2, 3)
+        return f"hull (group [{', '.join(_edged_prim(r) for _ in range(n))}])"
+    if k < 0.85:
+        return f"({_filled_prof(r)}) |> extrude {_f(r, 0.1, 0.6)}"
+    return (f"loft ({_filled_prof(r)}) "
+            f"(({_filled_prof(r)}) |> move (0,0,{_f(r, 0.3, 0.7)}))")
+
+
+def _solid_unary(r, depth):
+    # `bevel`/`round` need SHARP EDGES (a field solid / swept tube / surface has none
+    # → E-CAP), so they wrap an edged solid; `offset`/`shell` are representation-general
+    # (any solid, field included), so they wrap the full `_solid`.
+    if r.random() < 0.5:
+        op = r.choice([f"bevel {_f(r, 0.01, 0.06)}", f"round {_f(r, 0.01, 0.06)}"])
+        inner = _edged_solid(r, depth)
+    else:
+        op = r.choice([f"offset {_f(r, -0.04, 0.08)}", f"shell {_f(r, 0.02, 0.08)}"])
+        inner = _solid(r, depth)
     return f"({inner}) |> {op}"
 
 
@@ -400,7 +448,7 @@ def _solid(r, depth):
     if k < 0.36:
         return _xf(r, _solid(r, depth - 1))
     if k < 0.46:                                  # SHELL-family unary on a solid
-        return _solid_unary(r, _solid(r, depth - 1))
+        return _solid_unary(r, depth - 1)
     if k < 0.58:                                  # boolean of two solids
         if r.random() < 0.22:                     # halfspace crop/cap — ONLY under ∩/∖
             op = r.choice(["∩", "∖"])             # (∪ would union in a world-size slab)
@@ -429,11 +477,13 @@ def _solid(r, depth):
         # beveled disc/quad must still be recognized as the degenerate on-axis case).
         # Kept to the SAFE profiles here (annulus/sector stay excluded — the hang).
         return f"({_bev(r, prof)}) |> revolve {_f(r, 1.0, 6.2)}"
-    if k < 0.86:                                  # sweep: closed profile → solid tube
-        prof = r.choice([_planar_surface, _closed_path])(r)
-        return f"sweep ({prof}) along ({_rail(r)})"
-    if k < 0.89:                                  # loft two closed profiles → solid
-        return f"loft ({_closed_path(r)}) ({_closed_path(r)})"
+    if k < 0.86:                                  # sweep a FILLED profile → solid tube
+        # (a Path profile — circle/rect — sweeps to a SURFACE by dimension-by-sort, so it
+        # would mix-sort under a later boolean/shell; keep `_solid` genuinely solid.)
+        return f"sweep ({_filled_prof(r)}) along ({_rail(r)})"
+    if k < 0.89:                                  # loft two FILLED profiles (z-offset) → solid
+        return (f"loft ({_filled_prof(r)}) "
+                f"(({_filled_prof(r)}) |> move (0,0,{_f(r, 0.3, 0.7)}))")
     if k < 0.93:                                  # hull a group of prims → convex solid
         n = r.randint(2, 3)
         return f"hull (group [{', '.join(_solid_prim(r) for _ in range(n))}])"
