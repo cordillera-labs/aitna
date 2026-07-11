@@ -182,8 +182,7 @@ class SurfaceStmt(Node):
 class JointStmt(Node):
     name: str = ""
     jkind: str = ""           # hinge / slide
-    of: Node = None
-    of_kw: bool = False       # was the retired `of` keyword written? (drives W-JOINT-OF-DEPRECATED)
+    of: Node = None           # the target part (`<kind> <part> to:…`); the `of` keyword is retired
     on: Node = None           # explicit parent joint it rides (`on <joint>`); nests the rig
     to: Node = None
     dof_name: str = ""

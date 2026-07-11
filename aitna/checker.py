@@ -3045,16 +3045,6 @@ class Checker:
         return False
 
     def check_joint(self, st: A.JointStmt):
-        if st.of_kw:
-            # the retired `<kind> of <part>` alias (§4): canonical is `<kind> <part>
-            # to:… -> …`. Warned (not errored) so out-of-tree assets don't hard-break;
-            # the warning drives the in-tree burndown to zero, then the alias is removed.
-            _tgt = st.of.id if isinstance(st.of, A.Name) else "<part>"
-            self.err("W-JOINT-OF-DEPRECATED",
-                     f"joint '{st.name}': the `of` keyword is retired — put the target "
-                     f"part directly after the joint kind (`<kind> {_tgt} to:… -> …`), "
-                     f"dropping `of`. `of` now belongs to distribution blocks "
-                     f"(`… of {{ … }}`) only (§4).", st)
         if st.of is not None:
             self.infer(st.of)
         if st.on is not None:

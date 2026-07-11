@@ -385,14 +385,10 @@ class Parser:
             listing = ", ".join(f"'{w}'" for w in words[:-1]) + f" or '{words[-1]}'"
             raise ParseError(f"joint must be {listing}", jk.line, jk.col)
         jkind = self.next().val
-        # canonical form is `<kind> <part> [on …] to:… [-> …]` — the target part follows
-        # the kind directly. The retired `<kind> of <part>` alias still parses (with a
-        # deprecation warning at check time) until the burndown removes it (§4). `of` was
-        # never required by anything but this reader; parse_postfix stops at `on`/`to:`/`->`
-        # the same way it does after `of`, so a bare target needs no extra guard.
-        of_kw = self.at_word("of")
-        if of_kw:
-            self.next()
+        # `<kind> <part> [on …] to:… [-> …]` — the target part follows the kind directly.
+        # (The old `<kind> of <part>` alias was retired after the burndown, §4; `of` now
+        # belongs only to distribution blocks. A stray `of` here reads as the target name
+        # and then trips on the next token, so it surfaces as a normal parse error.)
         of_expr = self.parse_postfix()
         on_expr = None
         if self.at_word("on"):
@@ -457,7 +453,7 @@ class Parser:
                                      lo=A.Num(t.line, t.col, val=0.0),
                                      hi=A.Num(t.line, t.col, val=1.0))
         return self._finish(A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
-                           of_kw=of_kw, on=on_expr, to=to_expr,
+                           on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
                            dof_default=dof_default, dof_expr=dof_expr))
 

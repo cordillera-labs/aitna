@@ -97,9 +97,9 @@ ONCE, keyframes that node across the frame range, and renders natively
 (no per-frame rebuild); a param channel still rebuilds per frame. The turbine
 rotor spins; the radar dish tilts.
 
-Caveat — the joint only carries what's inside its `of <target>` subtree. If an
+Caveat — the joint only carries what's inside its `<target>` subtree. If an
 asset models the mounted parts as siblings (radar's arm sits on `turntable` but
-isn't nested), `hinge of turntable` rotates only the base. Two checks catch this,
+isn't nested), `hinge turntable` rotates only the base. Two checks catch this,
 split by layer:
 
 - **`I-CARRY`** (symbolic, in the checker, default-on improve): a part *attached*

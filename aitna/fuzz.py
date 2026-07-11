@@ -577,7 +577,7 @@ def generate_structured(seed: int):
         else:                                         # hinge=angle, slide=ratio, on an axis
             anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
             dom = "angle in -1..1" if jkind == "hinge" else "ratio in 0..1"
-            joints.append(f"  joint jt{u} = {jkind} of {pj} to:ax{u} -> dof{u}: {dom} = 0")
+            joints.append(f"  joint jt{u} = {jkind} {pj} to:ax{u} -> dof{u}: {dom} = 0")
         if r.random() < 0.6:
             animates.append(f"  animate dof{u} loop period:{_f(r, 1.0, 3.0)} ease:sine.inOut")
 

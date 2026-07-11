@@ -3023,7 +3023,7 @@ def test_joint_kind_single_source():
     from .. import vocab
     from ..parser import parse as _parse, ParseError
     def jkind(kw):
-        src = f"t = shape {{ part b = cube 1\n anchor a = axis (segment (0,0,0) (0,0,1))\n joint j = {kw} of b to:a -> d: angle in 0..tau = 0 }}"
+        src = f"t = shape {{ part b = cube 1\n anchor a = axis (segment (0,0,0) (0,0,1))\n joint j = {kw} b to:a -> d: angle in 0..tau = 0 }}"
         sd = _shape(src)
         return next(s for s in sd.body if isinstance(s, A.JointStmt)).jkind
     for k in vocab.JOINT_KINDS:
@@ -3031,7 +3031,7 @@ def test_joint_kind_single_source():
     for sugar, target in vocab.JOINT_KIND_SUGAR.items():
         ok(f"joint sugar '{sugar}' desugars to '{target}'", jkind(sugar) == target, jkind(sugar))
     try:
-        _parse("t = shape { part b = cube 1\n joint j = wobble of b to:b -> d: angle = 0 }")
+        _parse("t = shape { part b = cube 1\n joint j = wobble b to:b -> d: angle = 0 }")
         ok("bogus joint kind rejected", False, "no ParseError")
     except ParseError as e:
         ok("bogus joint kind rejected", "joint must be" in str(e), str(e))

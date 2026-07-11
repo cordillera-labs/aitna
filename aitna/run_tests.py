@@ -1234,6 +1234,16 @@ thing = shape {
 }
 """)
 
+# the retired `<kind> of <part>` joint alias (§4) — `of` now belongs ONLY to
+# distribution blocks; the bare `<kind> <part> to:…` is the sole joint form.
+NEG["E-PARSE joint `of` alias is removed"] = ("E-PARSE", """
+thing = shape {
+  part a = cube 1
+  anchor ax = axis (segment (0,0,0) (0,1,0))
+  joint j = hinge of a to:ax -> u: angle in -1..1 = 0
+}
+""")
+
 # an absolute TRANSLATION unit on a rotation keyword is a PROVEN conflict → E-DOF
 # (§13.F): use `angle`/`ratio` for a hinge, or `slide` for a linear stroke.
 NEG["E-DOF distance unit on a hinge"] = ("E-DOF", """
@@ -1772,15 +1782,6 @@ swayer = shape {
 LINT["sector revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 wedge = shape {
   part w = (sector 0.3 0 2.0) |> revolve tau
-}
-""")
-# the retired `<kind> of <part>` joint alias still parses, with a deprecation warning
-# driving the burndown (§4). Canonical is the bare `<kind> <part> to:… -> …`.
-LINT["joint `of` keyword is deprecated (W-JOINT-OF-DEPRECATED)"] = ("W-JOINT-OF-DEPRECATED", """
-hinge_door = shape {
-  part door = box (-0.02,0,0) (0.02,0.6,0.4)
-  anchor ax = axis (segment (0,0,0) (0,0,0.4))
-  joint swing = hinge of door to:ax -> a: angle in -1..1 = 0
 }
 """)
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
