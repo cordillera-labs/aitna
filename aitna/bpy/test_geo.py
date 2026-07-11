@@ -3442,6 +3442,41 @@ def test_frame_joint_poses():
         FAIL.append(f"frame→joint pose: raised {type(exc).__name__}: {exc}")
 
 
+def test_frame_binder_places():
+    # A `with { f: Frame -> … f … }` closure CONSUMES the frame to place its own geometry
+    # (§7.1): the stamp binds the REAL frame value (`f.origin` is the ring point, not
+    # float(idx)) and does NOT re-pose the result (re-posing would double-transform a
+    # world-space construction). So a cube moved to `f.origin` lands ON the ring (radius
+    # ~1), not doubled (~2) nor stacked at the origin (~0). A closure that IGNORES the
+    # frame is still posed as before.
+    import math as _m
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "fb"
+        objs, _ = Rnd.build(_parse("""fb = shape {
+          part studs = place (ring count:6 radius:1.0) with { f: Frame -> cube 0.06 |> move f.origin }
+        }"""), {})
+        r1 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs if o.name == "studs").data.vertices]
+        placed_ok = bool(r1) and 0.9 < min(r1) and max(r1) < 1.1   # on the ring, not 2× / 0
+
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "fi"
+        objs2, _ = Rnd.build(_parse("""fi = shape {
+          part studs = place (ring count:6 radius:1.0) with { f: Frame -> cube 0.06 }
+        }"""), {})
+        r2 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs2 if o.name == "studs").data.vertices]
+        posed_ok = bool(r2) and 0.9 < min(r2) and max(r2) < 1.1    # frame-ignoring → still posed
+
+        if placed_ok and posed_ok:
+            PASS.append("Frame binder: f.origin is the real ring point; a frame-consuming "
+                        "closure self-places (no double-transform), a frame-ignoring one poses")
+        else:
+            FAIL.append(f"Frame binder: placed_ok={placed_ok} (r {min(r1):.2f}..{max(r1):.2f}) "
+                        f"posed_ok={posed_ok} (r {min(r2):.2f}..{max(r2):.2f})")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"Frame binder: raised {type(exc).__name__}: {exc}")
+
+
 def test_edges():
     # `edges`/`∂`/`∩` are first-class PATH geometry (a Group of Paths), assembled by
     # connectivity (M1): a direction/normal family stays disjoint; a face rim (`∂`) is
@@ -4165,6 +4200,7 @@ def main():
     test_degenerate_instancing()
     test_uv_chart_fuzz()
     test_frame_joint_poses()
+    test_frame_binder_places()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
     test_revolve_offaxis_and_angled()

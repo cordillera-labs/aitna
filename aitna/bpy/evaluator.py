@@ -2106,6 +2106,31 @@ class Env:
                 fr.append(G.Frame((x, y, 0), G.Mat4()))
         return G.FrameSet(fr)
 
+    @staticmethod
+    def _frame_value(f: "G.Frame"):
+        """A stamping `G.Frame` (pos + basis rot) → the `('frame', origin, normal, up,
+        right)` VALUE a `with { f: Frame -> … }` closure reads — `f.origin`/`.normal`/
+        `.up`/`.right` resolve against this tuple in `_ev_FieldAcc`. Basis columns
+        follow `_frame_mat`: col0=right, col1=up, col2=normal, col3=origin."""
+        m = f.mat().m
+        return ("frame",
+                (m[3], m[7], m[11]),      # origin (translation column)
+                (m[2], m[6], m[10]),      # normal (col 2)
+                (m[1], m[5], m[9]),       # up     (col 1)
+                (m[0], m[4], m[8]))       # right  (col 0)
+
+    def _bind_stamp_params(self, scope: dict, params, idx: int, f: "G.Frame"):
+        """Bind a stamp closure's declared params by SORT: `Frame` → the copy's frame
+        value, anything else (`index`/sort-less) → the copy index. Shared by every
+        frame-laying stamper so the binder set is single-sourced."""
+        fval = None
+        for (pname, psort) in params:
+            if psort == "Frame":
+                fval = fval if fval is not None else self._frame_value(f)
+                scope[pname] = fval
+            else:
+                scope[pname] = float(idx)
+
     def _stamp(self, fs: G.FrameSet, closure: A.Closure) -> G.Group:
         # Each copy evaluates the body; a sub-shape body evaluates to a Group{rig}
         # (value-level instancing — call()/_ev_Name/_ev_FieldAcc resolve a local or
@@ -2118,17 +2143,29 @@ class Env:
         rig_anchors: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
+        # §7.1 embed ≠ pose: a closure that CONSUMES its `Frame` binder (references it in
+        # the body) PLACES its own geometry from the frame — a world-space construction
+        # (e.g. a pipe spanning from `f.origin` to a shared manifold). Re-posing by
+        # `f.mat()` would double-transform it, so the stamp gives the frame but does NOT
+        # re-pose. A closure that only DECLARES a Frame param and ignores it (or binds an
+        # index) is posed as usual — the frame binder is then an unused annotation.
+        fparams = {nm for (nm, srt) in (closure.params or []) if srt == "Frame"}
+        frame_placed = bool(fparams) and bool(fparams & refgraph.refd_names(closure.body))
         for idx, f in enumerate(fs.frames):
             scope = {}
             if closure.params:
-                # pass the frame index (closures over `i: index`)
-                scope[closure.params[0][0]] = float(idx)
+                # bind EACH declared param by its SORT (§10 Decision 2, order-free): a
+                # `Frame`-sorted binder gets THIS copy's placement frame value
+                # (`f.origin`/`.normal`/`.up`/`.right`); an `index`-sorted or sort-less
+                # one gets the copy index (back-compat). So `{ i: index }`, `{ f: Frame }`,
+                # and `{ i: index, f: Frame }` all work regardless of order.
+                self._bind_stamp_params(scope, closure.params, idx, f)
             self.push(scope)
             try:
                 val = self.eval(closure.body)
             finally:
                 self.pop()
-            m = f.mat()
+            m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
             stamp_mats.append(m)
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True

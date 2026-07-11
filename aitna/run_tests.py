@@ -740,11 +740,12 @@ POS["fn_block_body"] = """
 gizmo = shape {
   param lift: distance in 0..0.3 = 0.1
   let hub: Solid = cyl 0.1 0.4
-  -- fn body as a { let/fn locals … in result } block
+  -- fn body as a { let/fn locals … in result } block; a Frame arg PLACES the blade
+  -- (the closure consumes `f`, so the stamp gives the frame but doesn't re-pose — §7.1)
   fn blade(pivot: Frame): Solid = {
     let raw    = cyl 0.05 0.3 |> rotz (tau / 12)
     let lifted = raw |> move (0, 0, lift)
-    result lifted ∪ hub
+    result (lifted ∪ hub) |> align pivot
   }
   let frames: FrameSet = ring count:6 radius:0.4 at:(0, 0, 0)
   -- closure body with locals too

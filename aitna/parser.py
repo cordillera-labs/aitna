@@ -913,6 +913,8 @@ class Parser:
                     params.append((pk.val, ann))
                 else:
                     raise ParseError("bad closure parameter", pk.line, pk.col)
+                if self.at_sym(","):      # optional separator between binders (`{ i, f -> … }`)
+                    self.next()
             self.expect_sym("->")
         body = self.parse_block_inner()
         self.expect_sym("}")
