@@ -87,9 +87,10 @@ by whether the element types differ. It is decided by **role**:
   and a distinct job. You cannot add, drop, or reorder a position without
   changing the meaning. Coordinates `(x,y,z)`/`(u,v)`, a size band `(lo,hi)`, a
   matched pair from a zip `(a,b)` — each is destructured, never looped. *(v1
-  specializes the all-scalar case to the `Vec` value-sort with vector arithmetic;
+  specializes the all-numeric case to the `Vec` value-sort with vector arithmetic;
   the general per-position-sort tuple + destructuring binders are planned — a
-  `Vec` is then the arity-{2,3} all-`Scalar` refinement of a product.)*
+  `Vec` is then the arity-{2,3} refinement of a product whose components are all
+  in `NUMERIC` (`Scalar`/`Distance`/`Angle`/…, so `(0, 0, h:Distance)` is a `Vec`).)*
 
 **Type-homogeneity is a symptom, not the axis** — it neither implies product nor
 is required for it. Two decisive counterexamples: `[disc, quad]` varies in kind
