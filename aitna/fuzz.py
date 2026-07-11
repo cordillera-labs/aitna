@@ -317,8 +317,11 @@ def _mount_elem(r):
     rounded so the mounted-body composition is exercised (kept SMALL so it doesn't overrun
     the face into coincident-face soup; the free-standing `_stamp` bodies take the fuller
     `_body_solid` composition)."""
-    base = r.choice([f"sphere {_f(r, 0.04, 0.07)}", f"cyl {_f(r, 0.03, 0.06)} {_f(r, 0.08, 0.16)}",
-                     f"box {_box_args(r)}"])
+    # a `sphere` is a FIELD solid (no sharp edges) — `bevel`/`round` E-CAP on it, so it
+    # stays un-bevelled; only the edged bases (cyl/box) take the mounted-body bevel.
+    if r.random() < 0.33:
+        return f"sphere {_f(r, 0.04, 0.07)}"
+    base = r.choice([f"cyl {_f(r, 0.03, 0.06)} {_f(r, 0.08, 0.16)}", f"box {_box_args(r)}"])
     return _bev(r, base, p=0.35)
 
 
@@ -676,8 +679,11 @@ def generate_structured(seed: int):
         crv = r.random() < 0.35
         lets.append(f"  let srf{u}: Surface = " + (_curved_surface(r) if crv else "quad 1.4 1.4"))
         host = f"srf{u}.back" if r.random() < 0.4 else f"srf{u}"   # mount on a named SIDE
-        parts.append(f"  part mnt{u} = {_mount_layout(r, crv)} on {host} "
-                     f"of {{ sphere {_f(r, 0.04, 0.08)} }}")
+        # `of { e }` seats one kind; `of [a, b]` CYCLES seat kinds per copy (§4) — both
+        # sound (prim seats, checker types the bank a Group either way).
+        seat = (f"of [sphere {_f(r, 0.04, 0.07)}, cyl {_f(r, 0.03, 0.05)} {_f(r, 0.06, 0.12)}]"
+                if r.random() < 0.4 else f"of {{ sphere {_f(r, 0.04, 0.08)} }}")
+        parts.append(f"  part mnt{u} = {_mount_layout(r, crv)} on {host} {seat}")
 
     if r.random() < 0.4:                              # charted marks + relief (§3.9)
         # a roomy plate host with 1–3 marks at RANDOM anchors/sizes — nesting,
@@ -704,8 +710,14 @@ def generate_structured(seed: int):
                 f"grid rows:2 cols:{r.randint(2, 3)} spread:(0.28,0.28)",
                 f"linear count:{r.randint(2, 3)} spread:0.3",
                 f"ring count:{r.randint(4, 6)} radius:{_f(r, 0.2, 0.3)}"])
-            blk = (f"of {{ {dprof} }}" if r.random() < 0.55
-                   else f"with {{ i: index -> disc {_f(r, 0.025, 0.05, 3)} }}")
+            k = r.random()
+            if k < 0.4:                                # `of { profile }` — one uniform kind
+                blk = f"of {{ {dprof} }}"
+            elif k < 0.7:                              # `with { i -> … }` — per-index size
+                blk = f"with {{ i: index -> disc {_f(r, 0.025, 0.05, 3)} }}"
+            else:                                      # `of [p0, p1]` — a mixed-KIND cycle (§4)
+                blk = (f"of [disc {_f(r, 0.03, 0.055, 3)}, "
+                       f"quad {_f(r, 0.05, 0.09, 3)} {_f(r, 0.05, 0.08, 3)}]")
             finishes.append(f"  surface mk{u}0 = {lay} on top{u} {blk}")
             finishes.append(f"  {verb} mk{u}0 depth:{_f(r, 0.01, 0.05, 3)}{wm}")
         else:                                         # 1–3 single marks at point anchors

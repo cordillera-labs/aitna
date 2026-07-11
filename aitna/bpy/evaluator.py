@@ -2142,12 +2142,7 @@ class Env:
         # IMPORTED sub-shape to its parts+rig), which is namespaced + frame-posed
         # per copy so the stamp yields one Group{rig}.  This supersedes expand.py's
         # flat-statement pre-pass; nested instances expand by recursion.
-        items = []
-        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
-        rig_attach: dict = {}
-        rig_anchors: dict = {}
-        stamp_mats: list = []            # per-copy placement maps (idx-ordered)
-        rigged = False
+        #
         # §7.1 embed ≠ pose: a closure that CONSUMES its `Frame` binder (references it in
         # the body) PLACES its own geometry from the frame — a world-space construction
         # (e.g. a pipe spanning from `f.origin` to a shared manifold). Re-posing by
@@ -2156,7 +2151,8 @@ class Env:
         # index) is posed as usual — the frame binder is then an unused annotation.
         fparams = {nm for (nm, srt) in (closure.params or []) if srt == "Frame"}
         frame_placed = bool(fparams) and bool(fparams & refgraph.refd_names(closure.body))
-        for idx, f in enumerate(fs.frames):
+
+        def body_at(idx, f):
             scope = {}
             if closure.params:
                 # bind EACH declared param by its SORT (§10 Decision 2, order-free): a
@@ -2167,9 +2163,34 @@ class Env:
                 self._bind_stamp_params(scope, closure.params, idx, f)
             self.push(scope)
             try:
-                val = self.eval(closure.body)
+                return self.eval(closure.body)
             finally:
                 self.pop()
+        return self._stamp_frames(fs, body_at, frame_placed)
+
+    def _stamp_cycle(self, fs: G.FrameSet, elems: list) -> G.Group:
+        """`<layout> … of [a, b, …]` — each frame stamps `elems[idx % len]`, the same
+        cycling law as material cycles (`finish with:[m0,m1,…]`) and scatter kits, so
+        the mounted thing's KIND/part/rigged sub-shape varies per copy. The list entries
+        are bare expressions (no index binder, no `Frame` binder) — posed by the frame
+        like any seat body, and rigged entries carry their rig through `_stamp_frames`."""
+        def body_at(idx, _f):
+            return self.eval(elems[idx % len(elems)])
+        return self._stamp_frames(fs, body_at, frame_placed=False)
+
+    def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool) -> G.Group:
+        """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
+        (unless the body frame-placed itself), and accumulate rig across copies. Both
+        the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
+        route through here, so PARTS and RIGGED cycling come for free."""
+        items = []
+        rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
+        rig_attach: dict = {}
+        rig_anchors: dict = {}
+        stamp_mats: list = []            # per-copy placement maps (idx-ordered)
+        rigged = False
+        for idx, f in enumerate(fs.frames):
+            val = body_at(idx, f)
             m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
             stamp_mats.append(m)
             if isinstance(val, G.Group) and val.rig is not None:
@@ -2680,13 +2701,25 @@ class Env:
                                f"surface (past a face edge, outside the boundary, or in "
                                f"a hole) — {hint}"))
 
+    def _of_cycle_items(self, n: A.Call):
+        """The AST element list of an `of [a, b, …]` distribution (cycled per frame),
+        or None when the call uses the `of {block}`/`with {block}` closure form (which
+        the parser routes to `n.blocks`) or has no `of` at all. Mirrors scatter's
+        `of [kit]` read (`_scatter_elements`)."""
+        if "of" in n.blocks or "with" in n.blocks:
+            return None
+        ofx = n.clause_expr.get("of")
+        return list(ofx.items) if isinstance(ofx, A.ListLit) else None
+
     def _stamp_or_frames(self, n: A.Call):
-        """A frame combinator with an `of`/`with` closure STAMPS it per frame;
-        without one it yields the bare `FrameSet` (so `place (linear …) of {e}` and
+        """A frame combinator with an `of`/`with` closure STAMPS it per frame; an
+        `of [a, b, …]` list stamps a CYCLE (kind/part/rigged varies per copy, §4);
+        without either it yields the bare `FrameSet` (so `place (linear …) of {e}` and
         the like work — the checker already types these as FrameSet producers, so
         eval must agree instead of dropping). A charted `<layout> on S of/with { profile }`
         whose body is a 2-D profile is a DISTRIBUTED MARK, not a rigid seat (§3.9, §4)."""
-        if ("of" in n.blocks or "with" in n.blocks) \
+        cycle = self._of_cycle_items(n)
+        if ("of" in n.blocks or "with" in n.blocks or cycle is not None) \
                 and n.head in ("grid", "linear", "ring", "radial") \
                 and n.clause_expr.get("on") is not None:
             dm = self._maybe_distributed_mark(n)
@@ -2695,6 +2728,8 @@ class Env:
         fs = self._frames_for(n)
         if "of" in n.blocks or "with" in n.blocks:
             return self._stamp(fs, self._closure_arg(n))
+        if cycle is not None:
+            return self._stamp_cycle(fs, cycle)
         return fs
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
@@ -2724,17 +2759,26 @@ class Env:
         return None
 
     def _maybe_distributed_mark(self, n: A.Call):
-        """`<grid/linear/ring/radial> … on S of/with { <profile> }` — embed the profile
-        as a DISTRIBUTED charted mark (§3.9, §4), one instance per chart anchor, reusing
-        the same `_chart_layout` that mounts seats. Returns a ChartedMark, or None when
-        the body is a Solid/part (→ the caller falls through to rigid seat stamping)."""
-        closure = self._closure_arg(n)
-        if not isinstance(closure, A.Closure):
-            return None
+        """`<grid/linear/ring/radial> … on S of/with { <profile> }` (or `of [p0, p1, …]`)
+        — embed the profile(s) as a DISTRIBUTED charted mark (§3.9, §4), one instance per
+        chart anchor, reusing the same `_chart_layout` that mounts seats. An `of [list]`
+        cycles kinds per index (mixed disc/quad allowed — the runtime carries each mark's
+        own footprint). Returns a ChartedMark, or None when the body is a Solid/part
+        (→ the caller falls through to rigid seat stamping)."""
+        cycle = self._of_cycle_items(n)
+        if cycle is not None:
+            def body_at(idx):
+                return self.eval(cycle[idx % len(cycle)])
+        else:
+            closure = self._closure_arg(n)
+            if not isinstance(closure, A.Closure):
+                return None
+            def body_at(idx):
+                return self._eval_closure_body_at(closure, idx)
         host_ast = n.clause_expr["on"]
         host = self.eval(host_ast)
         # classify by evaluating the body at index 0 (index bound so `with { i -> … }` works)
-        probe = self._eval_closure_body_at(closure, 0)
+        probe = body_at(0)
         if isinstance(probe, ChartedMark):
             raise EvalError(
                 "a mark inside a `<layout> on S of/with {…}` distribution must NOT carry "
@@ -2751,7 +2795,7 @@ class Env:
         self._layout_overflow(n, ch, coords)
         variants = []
         for idx, (u, v, _th) in enumerate(coords):
-            val = probe if idx == 0 else self._eval_closure_body_at(closure, idx)
+            val = probe if idx == 0 else body_at(idx)
             if isinstance(val, ChartedMark):
                 raise EvalError(
                     "a mark inside a `<layout> on S of/with {…}` distribution must NOT "

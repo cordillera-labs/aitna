@@ -2590,6 +2590,34 @@ post = shape {
 }
 """
 
+POS["distributed mark: `of [disc, quad]` cycles mixed profile KINDS (§4)"] = """
+plate = shape {
+  part slab = box (-1.6,-0.5,-0.12) (1.6,0.5,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
+  emboss marks depth:0.05
+}
+"""
+
+POS["distribution `of [list]` seats a CYCLE of sub-shapes (§4)"] = """
+bolt = shape { part b = cyl 0.05 0.2 }
+nut  = shape { part n = cyl 0.12 0.05 }
+rack = shape {
+  part board = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on board normal:(0,0,1)
+  part studs = grid rows:2 cols:3 gap:0.5 on top of [bolt, nut]
+}
+"""
+
+NEG["E-CAP a distributed-mark `of [list]` entry must stay a disc/quad profile"] = ("E-CAP", """
+bad = shape {
+  part slab = box (-1,-1,-0.12) (1,1,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  surface marks = grid rows:2 cols:3 gap:0.4 on top of [disc 0.1, cube 0.2]
+  emboss marks depth:0.05
+}
+""")
+
 NEG["E-CAP a charted mark is not a part"] = ("E-CAP", """
 bad = shape {
   part post = cyl 0.3 1.2

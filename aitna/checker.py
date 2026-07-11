@@ -477,21 +477,37 @@ class Checker:
         if e.clause_expr.get("on") is None:
             return None
         blk = e.blocks.get("of") or e.blocks.get("with")
-        if not isinstance(blk, A.Closure):
+        if isinstance(blk, A.Closure):
+            bodies = [blk.body]            # `of {block}` — one closure body
+        else:
+            ofx = e.clause_expr.get("of")  # `of [p0, p1, …]` — a cycle over profiles
+            if not isinstance(ofx, A.ListLit) or not ofx.items:
+                return None
+            bodies = ofx.items
+        # classify by the FIRST entry: a legible flat profile → a distributed mark;
+        # opaque (→ runtime) or a legible Solid (→ seat bank) defers to the seat path.
+        first = bodies[0]
+        head0 = vocab.prim_kind(first.head) if isinstance(first, A.Call) else None
+        if head0 is None or not vocab.is_flat_surface_kind(head0):
             return None
-        body = blk.body
-        head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
-        if head is None or not vocab.is_flat_surface_kind(head):
-            return None                    # opaque (→ runtime) or a legible Solid (→ seat)
-        # a 2-D profile → a distributed charted mark
-        if "on" in body.clause_expr:
-            self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its own "
-                     "`on <face>` — drop it; the layout hosts it in S's chart (§3.9)", e)
-        elif head not in ("disc", "quad"):
-            self.err("E-CAP", f"a distributed charted mark takes a `disc`/`quad` profile "
-                     f"for now (an {head} mark is a planned extension) (§3.9)", e)
-        self._check_mark_closure_binder(blk, e)
-        self.infer(blk)                    # type/validate the profile body (disc/quad args)
+        # every entry must then be a `disc`/`quad` profile — mixed KINDS are allowed
+        # (the runtime carries each mark's own footprint), only non-profiles error.
+        for body in bodies:
+            head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
+            if isinstance(body, A.Call) and "on" in body.clause_expr:
+                self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its "
+                         "own `on <face>` — drop it; the layout hosts it in S's chart "
+                         "(§3.9)", e)
+            elif head not in ("disc", "quad"):
+                self.err("E-CAP", f"a distributed charted mark takes `disc`/`quad` "
+                         f"profiles for now (an {head} mark is a planned extension) "
+                         f"(§3.9)", e)
+        if isinstance(blk, A.Closure):
+            self._check_mark_closure_binder(blk, e)
+            self.infer(blk)                # type/validate the profile body (disc/quad args)
+        else:
+            for body in bodies:
+                self.infer(body)           # validate each cycled profile's args
         self._check_mount(e)               # host must be a chartable Surface (shared gate)
         return T(SURFACE, ONESIDED, CHARTED)
 
@@ -810,10 +826,10 @@ class Checker:
         instances = []
         for s in shape.body:
             if isinstance(s, A.PartStmt):
-                ref = self._part_subshape_ref(s.expr)
-                if self._ref_rigged(ref):
-                    alias, name = ref
-                    instances.append(f"{alias}.{name}" if alias else name)
+                for ref in self._part_subshape_refs(s.expr):
+                    if self._ref_rigged(ref):
+                        alias, name = ref
+                        instances.append(f"{alias}.{name}" if alias else name)
         return {"rigged": True, "handles": handles, "instances": instances}
 
     def _handle_cyclic(self, shape: A.ShapeDef, st: A.JointStmt) -> bool:
@@ -852,29 +868,37 @@ class Checker:
         if rel.surviving_joint_names:
             return True
         return any(isinstance(s, A.PartStmt)
-                   and self._ref_rigged(self._part_subshape_ref(s.expr), _seen)
+                   and any(self._ref_rigged(r, _seen)
+                           for r in self._part_subshape_refs(s.expr))
                    for s in shape.body)
 
-    def _part_subshape_ref(self, expr):
-        """The (alias, name) of the sub-shape a part instances or mounts — a stamp
-        body (`place … of { leg }`) OR a direct mount (`radar.scanner(…) |> move`,
-        peeling rig-preserving transforms).  None if the part isn't a sub-shape
-        instance.  alias is None for a local sibling, the import alias otherwise."""
+    def _part_subshape_refs(self, expr):
+        """Every (alias, name) sub-shape ref a part instances or mounts — the single
+        stamp body (`place … of { leg }`) OR EACH entry of an `of [a, b, …]` cycle OR a
+        direct mount (`radar.scanner(…) |> move`, peeling rig-preserving transforms), so
+        rigged detection and the rig manifest see all cycled sub-shapes. Non-shape
+        entries (prims/fns) contribute nothing. alias is None for a local sibling."""
         call = expr
         while isinstance(call, A.Pipe):
             call = call.left
         if isinstance(call, A.Call) and call.head in _STAMP_HEADS:
             blk = call.blocks.get("of") or call.blocks.get("with")
             if isinstance(blk, A.Closure):
+                bodies = [blk.body]
+            else:
+                ofx = call.clause_expr.get("of")
+                bodies = list(ofx.items) if isinstance(ofx, A.ListLit) else []
+            for body in bodies:
                 resolved = instancing.resolve_shape_call(
-                    blk.body, self._lookup_local_fn, self._lookup_import_fn
-                )
-                return resolved[0] if resolved is not None else None
-            return None
+                    body, self._lookup_local_fn, self._lookup_import_fn)
+                if resolved is not None:
+                    yield resolved[0]
+            return
         resolved = instancing.resolve_shape_call(
             call, self._lookup_local_fn, self._lookup_import_fn
         )
-        return resolved[0] if resolved is not None else None
+        if resolved is not None:
+            yield resolved[0]
 
     def _ref_rigged(self, ref, _seen=None) -> bool:
         """Does (alias, name) resolve to a rigged shape? — local via shape_defs
@@ -889,14 +913,25 @@ class Checker:
 
     def _stamp_is_rigged(self, e: A.Call) -> bool:
         """Does this stamp call (place/ring/…) replicate a RIGGED sub-shape? Used to
-        tag the result `Group{Rigged}`."""
+        tag the result `Group{Rigged}`. An `of [a, b, …]` cycle is rigged if ANY entry
+        is (the stamp namespaces + carries each copy's rig, so one rigged entry rigs
+        the group)."""
+        return any(self._ref_rigged(r) for r in self._stamp_body_refs(e))
+
+    def _stamp_body_refs(self, e: A.Call):
+        """The (alias, name) sub-shape ref of each element a stamp replicates — the
+        single `of {block}` body, or every entry of an `of [a, b, …]` cycle. Non-shape
+        entries (prims/fns) contribute a `None` ref (→ not rigged)."""
         blk = e.blocks.get("of") or e.blocks.get("with")
-        if not isinstance(blk, A.Closure):
-            return False
-        resolved = instancing.resolve_shape_call(
-            blk.body, self._lookup_local_fn, self._lookup_import_fn
-        )
-        return self._ref_rigged(resolved[0] if resolved is not None else None)
+        if isinstance(blk, A.Closure):
+            bodies = [blk.body]
+        else:
+            ofx = e.clause_expr.get("of")
+            bodies = list(ofx.items) if isinstance(ofx, A.ListLit) else []
+        for body in bodies:
+            resolved = instancing.resolve_shape_call(
+                body, self._lookup_local_fn, self._lookup_import_fn)
+            yield resolved[0] if resolved is not None else None
 
     def _instanced_subshape(self, node):
         """The rigged sub-shape a stamp body instances, local OR imported, via the
@@ -3740,7 +3775,12 @@ class Checker:
                 blk = node.blocks.get("of") or node.blocks.get("with")
                 if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
                         and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-                    return rhs                   # distributed mark
+                    return rhs                   # distributed mark (`of { profile }`)
+                ofx = node.clause_expr.get("of")
+                if isinstance(ofx, A.ListLit) and ofx.items \
+                        and isinstance(ofx.items[0], A.Call) \
+                        and vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
+                    return rhs                   # distributed mark cycle (`of [profiles]`)
         return None
 
     def check_relief(self, st: A.ReliefStmt):
@@ -4731,6 +4771,11 @@ class Checker:
         if blk is not None:
             return self.infer(blk)   # closure infers its body type
         wexpr = e.clause_expr.get("with") or e.clause_expr.get("of")
+        if isinstance(wexpr, A.ListLit):
+            # `of [a, b, …]` cycle — the ELEMENT sort is the entries' (each stamped per
+            # copy), NOT `group_of(list)`; infer every entry so their args validate.
+            ts = [self.infer(it) for it in wexpr.items]
+            return ts[0] if ts else ANY
         if wexpr is not None:
             return self.infer(wexpr)
         return ANY

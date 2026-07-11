@@ -381,6 +381,14 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
   SAME `of {…}` (uniform) / `with { i: index -> … }` (per-copy) applies; a `ring`/`radial`
   orients each mark. (A single mark stays profile-first: `disc r on face @ (u,v)`.)
 
+**`of [a, b, …]` CYCLES the mounted thing per copy** — the same law as material cycles
+(`finish with:[…]`) and scatter kits: entry `i` = `list[i mod len]`, so a short list repeats
+(`of [x, y]` over 6 frames → x,y,x,y,x,y) and a list as long as the count names each copy. Works
+for BOTH element sorts: profile kinds alternate a mark (`grid … on top of [disc 0.1, quad 0.14
+0.14]` → disc/quad footprints), and sub-shape seats cycle (`grid … on top of [bolt, nut]`,
+rigged sub-shapes carry their rig per copy). Use `of {…}` for one uniform kind, `of [ … ]` to
+vary the kind, `with { i -> … }` only for a computed per-index body.
+
 **Seating one part: `attach … to:` orients, `move` does not.** `attach e to:(surf @ (u,v))`
 lays `e` on the face the way a `grid … on S` bank lays each element — `e`'s local `+Z` turns
 to the outward normal `n̂` and `e` translates onto the chart point. `e |> move (surf @ (u,v))`

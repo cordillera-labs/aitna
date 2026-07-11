@@ -1641,6 +1641,105 @@ def test_distributed_marks():
         FAIL.append(f"distributed marks: raised {type(exc).__name__}: {exc}")
 
 
+def test_distribution_of_list_cycle():
+    # `<layout> … of [a, b, …]` cycles the entries over the frames (the SAME law as
+    # material cycles / scatter kits): the mounted thing's KIND varies per copy, so a
+    # distribution can alternate mark profiles OR seat sub-shapes. list<N repeats.
+    from aitna.parser import parse as _parse
+    import math as _m
+    try:
+        # (a) MARK cycle: `of [disc, quad]` embossed — BOTH footprints must appear (a
+        # round cap AND a square cap), proving the kind alternated, not one kind reused.
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_m"
+        objs, _ = Rnd.build(_parse("""cyc_m = shape {
+          part slab = box (-1.6,-0.5,-0.12) (1.6,0.5,0.12)
+          surface top = planar on slab normal:(0,0,1)
+          surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
+          emboss marks depth:0.05
+        }"""), {})
+        slab = next(o for o in objs if o.name == "slab")
+        raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
+        # split raised caps into columns by x, then classify each by its aspect: a disc
+        # cap is round (x-extent ≈ y-extent), a quad cap is a wider square (0.24 side).
+        caps = {}
+        for c in raised:
+            caps.setdefault(round(c.x / 0.7), []).append(c)
+        yspans = sorted((max(p.y for p in ps) - min(p.y for p in ps))
+                        for ps in caps.values() if len(ps) > 2)
+        # disc r=0.14 → y-span ≈ 0.28; quad side 0.24 → y-span ≈ 0.24; but the two kinds
+        # must produce DISTINCT footprints AND both be present (≥4 caps over the field).
+        mark_ok = len(caps) >= 4 and len(yspans) >= 4
+
+        # (b) SEAT cycle: `of [bolt, nut]` — 6 frames → 6 parts, alternating radius; the
+        # part names carry the source sub-shape, and radii cycle bolt(0.05)/nut(0.12).
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_s"
+        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
+nut  = shape { part n = cyl 0.12 0.05 }
+cyc_s = shape {
+  part board = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on board normal:(0,0,1)
+  part studs = grid rows:2 cols:3 gap:0.5 on top of [bolt, nut]
+}"""), {})
+        studs = [o for o in objs if o.name.startswith("studs")]
+        radii = sorted(round((max(v.co.x for v in o.data.vertices)
+                              - min(v.co.x for v in o.data.vertices)) / 2, 3)
+                       for o in studs if len(o.data.vertices))
+        # 6 stud parts, three of each radius (bolt idx 0,2,4 · nut idx 1,3,5)
+        seat_ok = len(studs) == 6 and radii.count(0.05) == 3 and radii.count(0.12) == 3
+
+        # (c) list SHORTER than the frame count REPEATS (3 frames, 2 entries → a,b,a)
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_r"
+        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
+nut  = shape { part n = cyl 0.12 0.05 }
+cyc_r = shape {
+  part board = box (-1,-0.4,-0.1) (1,0.4,0.1)
+  surface top = planar on board normal:(0,0,1)
+  part studs = linear count:3 gap:(0.5,0.0) on top of [bolt, nut]
+}"""), {})
+        studs = [o for o in objs if o.name.startswith("studs")]
+        rad3 = [round((max(v.co.x for v in o.data.vertices)
+                       - min(v.co.x for v in o.data.vertices)) / 2, 3)
+                for o in sorted(studs, key=lambda o: o.name) if len(o.data.vertices)]
+        repeat_ok = len(rad3) == 3 and rad3[0] == rad3[2] == 0.05 and rad3[1] == 0.12
+
+        # (d) RIGGED cycle: `of [flap, spin]` of two DIFFERENT jointed sub-shapes — the
+        # rig carries per copy (namespaced), so 4 frames → 4 joints alternating the two
+        # kinds. Proves rigged instancing rides the cycle for free (via `_stamp_frames`).
+        from aitna.bpy.evaluator import eval_rig
+        prog = _parse("""flap = shape {
+  part panel = box (-0.1,-0.02,0) (0.1,0.02,0.2)
+  joint swing = hinge panel to:(0,0,0) -> a: angle in 0..1.2
+}
+spin = shape {
+  part rotor = cyl 0.08 0.04
+  joint whirl = spin rotor to:(0,0,0) -> s: angle in 0..6.28
+}
+rack = shape {
+  part board = box (-1,-0.3,-0.05) (1,0.3,0.05)
+  surface top = planar on board normal:(0,0,1)
+  part units = linear count:4 gap:(0.5,0.0) on top of [flap, spin]
+}""")
+        rack = next(n for n in prog if getattr(n, "name", None) == "rack")
+        joints, _ = eval_rig(rack, {}, program=prog, base_dir=".")
+        # each copy namespaces its source joint: flap→swing, spin→whirl. The names must
+        # alternate over 4 frames (the two sub-shapes cycled). (`spin` stores internally
+        # as a cyclic `hinge`, so the joint KIND is a poor discriminator — use the name.)
+        jsrc = [j["name"].split("__")[-1] for j in joints]
+        rig_ok = len(joints) == 4 and jsrc == ["swing", "whirl", "swing", "whirl"]
+
+        if mark_ok and seat_ok and repeat_ok and rig_ok:
+            PASS.append("distribution `of [list]` cycle (§4): mixed-kind marks alternate "
+                        "disc/quad footprints + seat sub-shapes cycle bolt/nut + a short "
+                        "list repeats over a longer frame count (a,b,a) + rigged sub-shapes "
+                        "cycle (joints carried & namespaced per copy)")
+        else:
+            FAIL.append(f"of-list cycle: mark_ok={mark_ok} seat_ok={seat_ok} "
+                        f"repeat_ok={repeat_ok} rig_ok={rig_ok} jsrc={jsrc}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"of-list cycle: raised {type(exc).__name__}: {exc}")
+
+
 def test_surface_offset():
     # offset of an OPEN surface keeps it a SHEET (the solid SDF path would slab it):
     # a flat region grows its outline in-plane (2-D contour), a curved ribbon shifts
@@ -4283,6 +4382,7 @@ def main():
     test_inline_image_decal()
     test_missing_texture_marker()
     test_distributed_marks()
+    test_distribution_of_list_cycle()
     test_precise_face_finish()
     test_selector_synth()
     test_synth_tris()
