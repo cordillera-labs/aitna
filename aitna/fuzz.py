@@ -743,12 +743,20 @@ def generate_fnscope(seed: int):
     r = random.Random(seed ^ 0x5EED)
     name = f"fuzzfn{seed}"
     zj = _f(r, 0.2, 0.5)
+    # `fz_cap` returns a SOLID and a `part` instances it as its WHOLE expression
+    # (`part cap = fz_cap(...)`) — the part-calls-a-local-geometry-fn path
+    # (`resolve_shape_call` → `_lookup_local_fn`), which the scalar-arg fn calls never
+    # exercise. Because THIS is the file's first/only shape, its rig-interface runs
+    # before `_sd` is set, so this ALSO regression-guards the `_sd` init crash (a bare
+    # `part p = mk()` first shape used to raise AttributeError before check_shape ran).
     src = f"""fn fz_len(a: ratio): distance = {_f(r, 0.1, 0.3)} + {_f(r, 0.2, 0.5)} * a
 fn fz_gait(s: angle): angle = {_f(r, 0.1, 0.4)} + {_f(r, 0.2, 0.5)} * sin(s)
+fn fz_cap(w: distance): Solid = cube (w, w, {_f(r, 0.05, 0.15)}) |> bevel {_f(r, 0.005, 0.02, 3)}
 {name} = shape {{
   param k: ratio in 0..1 = {_f(r, 0.1, 0.9)}
   param phase: angle in 0..tau = 0
   part body = cyl radius:{_f(r, 0.1, 0.3)} height:(fz_len(k))
+  part cap = fz_cap({_f(r, 0.1, 0.3)}) |> move (0, 0, {_f(r, 0.3, 0.6)})
   part arm = cube ({_f(r, 0.03, 0.08)}, {_f(r, 0.1, 0.35)}, {_f(r, 0.03, 0.08)}) |> move (0, {_f(r, 0.08, 0.2)}, {zj})
   anchor ax = axis (segment (-0.1, 0, {zj}) (0.1, 0, {zj}))
   joint j = hinge arm to:ax -> b = fz_gait(phase)
