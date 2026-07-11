@@ -4752,6 +4752,29 @@ def main():
         f"{max(abs(_m.sqrt((_m.hypot(p[0], p[1]) - 3.0)**2 + p[2]**2) - 0.5) for p in vs):.3f}"
         if vs else "no verts"))
 
+    # BOTH walls of a HOLLOW (annulus) swept tube host a mount — the default/outer wall
+    # AND the inner bore (`facing:inward`). A tube-center circle at R=2.5; annulus section
+    # ri=0.2, ro=0.45, so a stud CENTER on the outer wall sits ~0.45 from the tube centre
+    # and on the bore wall ~0.20. The bore assertion (dist < 0.30) is the discriminator: it
+    # fails if `facing:inward` wrongly seats on the 0.45 outer wall. (`finish`-facing has its
+    # own test; this proves the MOUNT — frame placement — reaches both surfaces.)
+    _tdist = lambda p, R: _m.sqrt((_m.hypot(p[0], p[1]) - R) ** 2 + p[2] ** 2)
+    check_mount("mount: studs seat on the OUTER wall of a hollow (annulus) swept tube", """t = shape {
+      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
+        on (tubular on (sweep (annulus 0.2 0.45) along (circle 2.5)) facing:outward) of { cube 0.05 }
+    }""", lambda vs: (
+        len(vs) > 100 and all(abs(_tdist(p, 2.5) - 0.45) < 0.14 for p in vs),
+        f"n={len(vs)} outer-wall dev max="
+        f"{max(abs(_tdist(p, 2.5) - 0.45) for p in vs):.3f}" if vs else "no verts"))
+
+    check_mount("mount: studs seat on the INNER BORE wall of a hollow swept tube (facing:inward)", """t = shape {
+      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
+        on (tubular on (sweep (annulus 0.2 0.45) along (circle 2.5)) facing:inward) of { cube 0.05 }
+    }""", lambda vs: (
+        len(vs) > 100 and all(_tdist(p, 2.5) < 0.30 for p in vs),
+        f"n={len(vs)} bore max-dist={max(_tdist(p, 2.5) for p in vs):.3f} "
+        f"(must be <0.30 — on the 0.20 bore, not the 0.45 outer wall)" if vs else "no verts"))
+
     # ring of bolts on a flat cap — bolt vertices ring the cap at z≈+h/2, radius≈0.6
     check_mount("mount: radial bolts ring the cap", """t = shape {
       let body = cyl 1.0 0.4
