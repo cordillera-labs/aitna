@@ -4635,8 +4635,16 @@ class Checker:
         named = set(e.named)
         clauses = sorted(set(e.clause_expr) | set(e.blocks))
         if clauses:
-            self.err("E-ARG", f"'{h}' ({_PRIM_SIG[h]}) takes no clauses "
-                     f"(got {clauses[0]}).", e)
+            if clauses[0] == "on":
+                # seat-sugar steering lint (§6.3): a Solid with an `on <face>` clause
+                # is the not-yet-built `X on S @ (u,v)` seat sugar — a Solid SEATS on a
+                # frame, it doesn't embed like a 2-D mark. Steer to the canonical mount.
+                self.err("E-ARG", f"'{h}' is a solid — it can't embed on a face like a "
+                         f"2-D mark. To SEAT it, `attach <part> to:(<face> @ (u,v))` "
+                         f"(or `<hinge/slide> <part> to:…` to also articulate) (§3.8, §10).", e)
+            else:
+                self.err("E-ARG", f"'{h}' ({_PRIM_SIG[h]}) takes no clauses "
+                         f"(got {clauses[0]}).", e)
             return
         unknown = sorted(named - set(params))
         if unknown:

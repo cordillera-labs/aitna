@@ -946,6 +946,16 @@ asset = shape {
 }
 """)
 
+# seat-sugar steering lint (§6.3): a Solid with an `on <face>` clause is the not-yet-
+# built `X on S @ (u,v)` seat sugar — steer to `attach … to:(face @ (u,v))`.
+NEG["E-ARG solid on a face steers to attach"] = ("E-ARG", """
+asset = shape {
+  part deck = cube (1,1,0.2)
+  surface top = planar on deck normal:(0,0,1)
+  part wheel = cyl 0.3 0.1 on top @ (0.5,0.5)
+}
+""")
+
 NEG["E-SORT mount on a solid"] = ("E-SORT", """
 asset = shape {
   part p = grid rows:2 cols:2 spread:(0.2,0.2) on (box (0,0,0) (1,1,1)) of { sphere 0.05 }
