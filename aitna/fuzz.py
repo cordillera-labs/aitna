@@ -598,6 +598,26 @@ def generate_structured(seed: int):
         parts.append(f"  part truss{u} = connect ra{u} rb{u} with strut "
                      f"box (-0.03,-0.03,0) (0.03,0.03,1)")
 
+    if r.random() < 0.3:                              # a FRAME-CONSUMING stamp closure
+        # `place/ring … with { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
+        # its placement frame to build world-space geometry (a pipe rising from each ring
+        # point), so the stamp binds the real frame (f.origin/.x/.y, not float(idx)) and
+        # does NOT re-pose. This is the class that silently DROPPED (f.origin EvalError →
+        # part drop) and then double-transformed — a build harness `drop`/degenerate catch.
+        n = r.randint(3, 6)
+        rad = _f(r, 0.4, 0.9)
+        ztop = _f(r, 0.3, 0.7)
+        lay = r.choice([f"ring count:{n} radius:{rad}",
+                        f"place (ring count:{n} radius:{rad})"])
+        # the body READS the frame (f.origin/.x/.y) to build geometry → the copy owns its
+        # placement (no re-pose). A cube seated at the frame point, OR a pipe rising from it.
+        body = r.choice([
+            f"cube {_f(r, 0.05, 0.1)} |> move f.origin",
+            f"cube {_f(r, 0.05, 0.1)} |> move (f.origin.x, f.origin.y, {ztop})",
+            f"sweep (disc {_f(r, 0.02, 0.05, 3)}) along "
+            f"(polyline [f.origin, (f.origin.x, f.origin.y, {ztop})])"])
+        parts.append(f"  part fb{u} = {lay} with {{ f: Frame -> {body} }}")
+
     if r.random() < 0.35:                             # a layout MOUNTED on a surface (`on`)
         # a roomy metric quad or a curved face, bound as a NAME so the mount exercises the
         # checker's let-hop; `_mount_layout` keeps the pitch sound for the surface's curvature.
@@ -617,15 +637,35 @@ def generate_structured(seed: int):
         parts.append(f"  part {hp} = cube ({_f(r, 0.8, 1.2)}, "
                      f"{_f(r, 0.8, 1.2)}, {_f(r, 0.15, 0.3)})")
         finishes.append(f"  surface top{u} = planar on {hp} normal:(0,0,1)")
-        for i in range(r.randint(1, 3)):
-            prof = (f"disc {_f(r, 0.05, 0.18)}" if r.random() < 0.5
-                    else f"quad {_f(r, 0.08, 0.3)} {_f(r, 0.08, 0.3)}")
-            finishes.append(f"  surface mk{u}_{i} = {prof} on top{u} "
-                            f"@ ({r.randint(25, 75)}%,{r.randint(25, 75)}%)")
-            verb = r.choice(["emboss", "engrave"])
-            wm = (f" with:(material base_color:{_rgb(r)})"
-                  if r.random() < 0.4 else "")
-            finishes.append(f"  {verb} mk{u}_{i} depth:{_f(r, 0.01, 0.05, 3)}{wm}")
+        verb = r.choice(["emboss", "engrave"])
+        wm = (f" with:(material base_color:{_rgb(r)})" if r.random() < 0.4 else "")
+        if r.random() < 0.45:                         # DISTRIBUTED mark (layout-first, §4) —
+            # one mark instantiated over a layout; per-index size varies the profile. Kept
+            # to ONE distributed mark per host, and the profile is SMALL relative to the
+            # layout pitch/ring-arc so adjacent copies don't self-coincide (coincident mark
+            # outlines are a legit region-law refusal, not a bug — keep the field clear).
+            # Exercises _maybe_distributed_mark + instances() + (ring) θ — the path the
+            # profile-first single-mark case can't hit.
+            dprof = (f"disc {_f(r, 0.03, 0.06, 3)}" if r.random() < 0.5
+                     else f"quad {_f(r, 0.05, 0.1, 3)} {_f(r, 0.05, 0.09, 3)}")
+            lay = r.choice([
+                f"grid rows:2 cols:{r.randint(2, 3)} spread:(0.28,0.28)",
+                f"linear count:{r.randint(2, 3)} spread:0.3",
+                f"ring count:{r.randint(4, 6)} radius:{_f(r, 0.2, 0.3)}"])
+            blk = (f"of {{ {dprof} }}" if r.random() < 0.55
+                   else f"with {{ i: index -> disc {_f(r, 0.025, 0.05, 3)} }}")
+            finishes.append(f"  surface mk{u}0 = {lay} on top{u} {blk}")
+            finishes.append(f"  {verb} mk{u}0 depth:{_f(r, 0.01, 0.05, 3)}{wm}")
+        else:                                         # 1–3 single marks at point anchors
+            for i in range(r.randint(1, 3)):
+                sp = (f"disc {_f(r, 0.05, 0.18)}" if r.random() < 0.5
+                      else f"quad {_f(r, 0.08, 0.3)} {_f(r, 0.08, 0.3)}")
+                finishes.append(f"  surface mk{u}_{i} = {sp} on top{u} "
+                                f"@ ({r.randint(25, 75)}%,{r.randint(25, 75)}%)")
+                iwm = (f" with:(material base_color:{_rgb(r)})"
+                       if r.random() < 0.4 else "")
+                finishes.append(f"  {r.choice(['emboss', 'engrave'])} mk{u}_{i} "
+                                f"depth:{_f(r, 0.01, 0.05, 3)}{iwm}")
 
     body = params + lets + anchors + parts + joints + finishes + attaches + animates
     return name, f"{name} = shape {{\n" + "\n".join(body) + "\n}"
