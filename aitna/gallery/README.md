@@ -32,7 +32,7 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
 
 - **spectrum_ring** — a "chart party" 3D data-vis ANIMATION: 18 bars in a `radial` ring, each
   height a `scale` transform driven by `sin(drive + i/N)` so a wave sweeps around the ring
-  (per-index phase, `place (radial …) with { i: index -> bar(rise: …) }`), tips glowing
+  (per-index phase, `place (radial …) of { i: index -> bar(rise: …) }`), tips glowing
   brighter as they peak (`emission_strength:(…rise)`). `animate drive loop`. Real per-copy
   transform animation. Render `--anim` for the GIF. (Text labels await plan step 6 — the
   motion + glow carry it without them.)

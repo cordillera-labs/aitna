@@ -52,8 +52,8 @@ POS["mark_distribution_varies_per_index"] = """
 ramp = shape {
   part slab = box (-1,-1,-0.12) (1,1,0.12)
   surface top = planar on slab normal:(0,0,1)
-  -- `with { i: index -> … }` varies the profile per copy (size in v1, §9 step 2)
-  surface pips = linear count:5 gap:0.3 on top with { i: index -> disc (0.04 + 0.01*i) }
+  -- `of { i: index -> … }` varies the profile per copy (size in v1, §9 step 2)
+  surface pips = linear count:5 gap:0.3 on top of { i: index -> disc (0.04 + 0.01*i) }
   emboss pips depth:0.02
 }
 """
@@ -245,7 +245,7 @@ asteroid_rig = shape {
   part legs = connect (ring count:4 radius:1.25  at:(0, 0, 0.35))
                       (ring count:4 radius:feet_radius at:(0, 0, -1.0)) with strut box 0.16
   part tank_bank = place ring_t of { tank }
-  part pipes     = place ring_t with { f: Frame ->
+  part pipes     = place ring_t of { f: Frame ->
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
 
   part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
@@ -282,7 +282,7 @@ octopod = shape {
   param gait_phase: angle in 0.0..6.28 = 0
   part body = cyl 0.6 0.3
   -- TIER 2: per-instance derived DOF off one driver + the index i (non-uniform)
-  part legs = map count:8 with { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
+  part legs = map count:8 of { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
 }
 """
 
@@ -474,7 +474,7 @@ sized = shape {
 POS["hash_rand"] = """
 seeded = shape {
   -- deterministic pseudo-random: hash(i)/hash(i,k) in [0,1), rand(lo,hi,i)
-  part scatter = map count:6 with { i: index ->
+  part scatter = map count:6 of { i: index ->
     cube (rand 0.1 0.25 (hash i 2))
       |> move (rand -0.5 0.5 (hash i 0), rand -0.5 0.5 (hash i 1), 0) }
 }
@@ -749,7 +749,7 @@ gizmo = shape {
   }
   let frames: FrameSet = ring count:6 radius:0.4 at:(0, 0, 0)
   -- closure body with locals too
-  part blades = place frames with { f: Frame ->
+  part blades = place frames of { f: Frame ->
     let body = blade(f)
     result body |> bevel 0.01
   }
@@ -1028,7 +1028,7 @@ NEG["E-CAP mark closure Frame binder not yet supported"] = ("E-CAP", """
 asset = shape {
   part slab = box (-1,-1,-0.1) (1,1,0.1)
   surface top = planar on slab normal:(0,0,1)
-  surface studs = grid rows:2 cols:3 gap:0.3 on top with { f: Frame -> disc 0.1 }
+  surface studs = grid rows:2 cols:3 gap:0.3 on top of { f: Frame -> disc 0.1 }
   emboss studs depth:0.02
 }
 """)
@@ -1485,7 +1485,7 @@ leg = shape {
 }
 bot = shape {
   param g: angle in 0.0..6.28 = 0
-  part legs = map count:4 with { i -> leg(nope: g + i) }
+  part legs = map count:4 of { i -> leg(nope: g + i) }
   part body = cyl 0.5 0.3
 }
 """)
@@ -1499,7 +1499,7 @@ leg = shape {
 }
 bot = shape {
   param g: angle in 0.0..6.28 = 0
-  part legs = map count:4 with { i -> leg(angle: g + i) }
+  part legs = map count:4 of { i -> leg(angle: g + i) }
   part body = cyl 0.5 0.3
 }
 """)
@@ -1638,7 +1638,7 @@ NEG["E-INSTANCE map fed a FrameSet not a count"] = ("E-INSTANCE", _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part legs = map (ring count:4 radius:0.4) with { i -> leg(phase: phase) }
+  part legs = map (ring count:4 radius:0.4) of { i -> leg(phase: phase) }
 }
 """)
 # The value path carries rig on the value, so these replicate fine — the rig
@@ -1647,7 +1647,7 @@ POS["instanced_piped_block_body"] = _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part legs = place (ring count:4 radius:0.4) with { i -> let q: angle = i*0.1
+  part legs = place (ring count:4 radius:0.4) of { i -> let q: angle = i*0.1
               result leg(phase: phase) |> move (0,0,q) }
 }
 """
@@ -2103,7 +2103,7 @@ thing = shape {
 
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
 bot = shape {
-  part studs = map count:6 with { i -> cyl 0.05 0.1 }
+  part studs = map count:6 of { i -> cyl 0.05 0.1 }
   part body  = cyl 0.5 0.3
 }
 """)
@@ -2618,6 +2618,14 @@ rack = shape { part studs = place (ring count:4 radius:0.5) of [bolt, nut] }
 NEG["E-ARG chain rejects an `of [list]` cycle (a fold has no per-copy kind)"] = ("E-ARG", """
 seg = shape { part b = cyl 0.05 0.1 }
 bad = shape { part tail = chain count:4 of [seg, seg] }
+""")
+
+# `with { … }` is no longer a body block — the body is ALWAYS `of { … }`; `with`
+# now names only an applied resource (`finish with:m`, `connect … with strut`).
+NEG["E-PARSE `with { … }` body block retired (use `of { … }`)"] = ("E-PARSE", """
+bad = shape {
+  part studs = grid rows:2 cols:2 gap:0.3 with { i: index -> disc (0.05*i) }
+}
 """)
 
 NEG["E-CAP a distributed-mark `of [list]` entry must stay a disc/quad profile"] = ("E-CAP", """

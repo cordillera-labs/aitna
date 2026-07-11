@@ -211,7 +211,7 @@ the agent what to write:
 | `I-MIRROR` | two parts related by one-axis reflection | `mirror axis:_ of {element}` | improve | static |
 | `I-LET` | a sub-expression authored 2+ times verbatim | `let s = …` then reuse `s` | improve | static |
 | `I-COUPLE` | parallel joints, separate independent DOF | one driver `param`; `-> dof = driver` | improve | static |
-| `I-UNIFORM` | `map count:n with {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
+| `I-UNIFORM` | `map count:n of {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
 | `I-DOUBLE-SIDED` | standalone `Surface{OneSided}` part | `… |> double_sided front:_ back:_` | improve | static |
 | `I-PLANAR-CSG` | `cyl o h ∖ cyl i h` (a flat ring as a thin solid) | `extrude (annulus i o) h` | improve | static |
 | `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-opt |

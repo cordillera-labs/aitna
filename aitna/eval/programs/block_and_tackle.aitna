@@ -142,7 +142,7 @@ block_and_tackle = shape {
   -- ── chain: chain_link_count links evenly spaced around the loop ────────
   -- Each instance gets a phase offset of drive + i*(tau/chain_link_count),
   -- so all links travel together locked to the same driver.
-  part chain = place (ring count:chain_link_count radius:0) with { idx: index ->
+  part chain = place (ring count:chain_link_count radius:0) of { idx: index ->
     chain_link(link_phase: drive + (idx * tau / chain_link_count))
   }
 

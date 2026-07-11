@@ -34,7 +34,7 @@ dish_sensor_bowl = shape {
   -- Sensor ring: 8 bumps evenly spaced around the bowl's inner wall.
   -- Inner wall radius at mid-height is approximately 0.34 (the concave surface at z~0.12).
   -- Bumps are seated at z=0.12 inside the bowl, flipped to face the axis.
-  part sensors = place (ring count:8 radius:0.34 at:(0, 0, 0.12)) with { f: Frame ->
+  part sensors = place (ring count:8 radius:0.34 at:(0, 0, 0.12)) of { f: Frame ->
     bump |> roty pi
   }
 

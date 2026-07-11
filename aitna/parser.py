@@ -12,8 +12,10 @@ class ParseError(Exception):
         self.msg, self.line, self.col = msg, line, col
 
 
-CLAUSE_BLOCK = {"of", "with"}
-CLAUSE_EXPR = {"along", "from"}   # `from` = provenance selector head (`faces from X`)
+CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only block clause)
+# `with` names an APPLIED RESOURCE, never a body: `connect … with strut` (bare expr here),
+# `finish … with:<m>` (a KEYARG, handled separately). `from` = provenance selector head.
+CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "import", "param", "where", "attach", "animate", "finish",
@@ -702,6 +704,11 @@ class Parser:
                 continue
             if t.kind == "IDENT" and t.val in CLAUSE_EXPR:
                 self.next()
+                if t.val == "with" and self.at_sym("{"):
+                    raise ParseError(
+                        "`with { … }` is no longer a body block — use `of { … }`. "
+                        "`with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, "
+                        "`connect a b with <strut>`.", t.line, t.col)
                 call.clause_expr[t.val] = self.parse_app()
                 continue
             # `on <host>` — the detail/surface host (a bare value, no arg gathering)

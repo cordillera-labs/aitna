@@ -5,7 +5,7 @@ tapered_stud_strip = shape {
   part bar = cube (1.2, 0.28, 0.04)
 
   surface top   = planar on bar normal:(0,0,1)
-  surface studs = linear count:6 offset:0.18 on top with { i: index -> disc (0.022 + 0.012*i) }
+  surface studs = linear count:6 offset:0.18 on top of { i: index -> disc (0.022 + 0.012*i) }
 
   emboss studs depth:0.012
 

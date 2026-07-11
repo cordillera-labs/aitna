@@ -54,7 +54,7 @@ early.
 
 - **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
   Uniform `place`/`radial`/`ring` ⇒ **one shared DOF** (automatic, instanced);
-  `map count:n with { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
+  `map count:n of { i -> sub(dof: f(driver, i)) }` ⇒ **per-instance derived DOF**
   off one driver (a phased octopod gait); explicit parts ⇒ **independent** DOF.
   Cross-shape references now resolve; a sub-shape's drivable params/DOF can be bound
   by name at the instancing site (unknown name = error). New `I-UNIFORM` improvement
@@ -820,7 +820,7 @@ radial count:12 radius:2 of { sphere 0.5 }          -- spacing DERIVED from coun
 radial count:6 radius:2 start:(pi/6) of { … }        -- `start` = phase offset (optional)
 grid x:4 y:3 step:(2, 2, 0) of { cube 0.5 }
 linear count:8 offset:(1, 0, 0) of { cyl 0.2 1 }
-map count:8 with { i -> sphere (0.2 + i*0.05) |> move (i, 0, 0) }
+map count:8 of { i -> sphere (0.2 + i*0.05) |> move (i, 0, 0) }
 ```
 
 ### 9.2 Pose algebra (frames first-class)
@@ -1483,13 +1483,13 @@ tiers, picked by which construct you use:
    ```
 
 2. **`map` + index → per-instance derived DOF (one driver).** To make instances
-   move *differently* you leave Uniform: `map count:n with { i -> … }` and **drive
+   move *differently* you leave Uniform: `map count:n of { i -> … }` and **drive
    the instance's DOF from a driver `param` and the index `i`** (coupled DOF,
    indexed). Still one search/rig knob; the per-instance spread is a *derivation*,
    not n free variables — a phased walking gait:
    ```aitna
    param gait_phase: angle in 0.0..tau = 0
-   part legs = map count:8 with { i -> leg(lift: gait_phase + i * (tau / 8)) }
+   part legs = map count:8 of { i -> leg(lift: gait_phase + i * (tau / 8)) }
    ```
    (Instancing a sub-shape may **bind its drivable params/DOF by name** —
    `leg(lift: …)` — the per-instance form. Binding a name that isn't one of the
@@ -1718,7 +1718,7 @@ asteroid_rig = shape {
   part legs = connect (ring count:4 radius:1.25  at:(0, 0, 0.35))
                       (ring count:4 radius:feet_radius at:(0, 0, -1.0)) with strut box 0.16
   part tank_bank = place ring_t of { tank }
-  part pipes     = place ring_t with { f: Frame ->
+  part pipes     = place ring_t of { f: Frame ->
                      sweep (circle 0.055) along ore_pipe(f, manifold_z) }
 
   part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
@@ -1821,7 +1821,7 @@ radial    radial count:6 radius:2 of { bolt }
 grid      grid x:4 y:3 step:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1)              → FrameSet
-place     place fs of { pod }       ·  place fs with { f: Frame -> stud f }
+place     place fs of { pod }       ·  place fs of { f: Frame -> stud f }
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
 detail    panelize on face rows:3 cols:3 gap:0.08  ·  greeble on face count:9  ·  inset on face size:(.7,.4)
@@ -1849,7 +1849,7 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         `let`/`fn` locals then `result <expr>` (multiline; no `;`). A fn/closure denotes a
         value, never an output node, so `part`/`emit`/`anchor`/`surface`/`joint` are not
         allowed inside — emit stays shape-scoped. Closures take blocks too:
-        `with { f: Frame -> let s = stud(f)  result s }`. Single-expression form needs no braces.
+        `of { f: Frame -> let s = stud(f)  result s }`. Single-expression form needs no braces.
         (`result` is reserved only inside a `{}` body — a free identifier everywhere else.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             independent searchable unknown

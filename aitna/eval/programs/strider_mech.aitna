@@ -49,7 +49,7 @@ strider_mech = shape {
   -- right reflected), each side getting its own walk_phase offset by pi so
   -- the gait alternates. Mirror is a TRUE mirror image (motion included),
   -- so the reflected knee bends the same anatomical way as the original.
-  part legs = mirror axis:x with {
+  part legs = mirror axis:x of {
     i: index -> leg(walk_phase: stride + i * pi) |> move (hip_offset_x, 0, hip_height)
   }
 

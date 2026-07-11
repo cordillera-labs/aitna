@@ -69,7 +69,7 @@ conveyor_straight = shape {
   -- Each copy of conveyor_cleat gets a phase offset of i/cleat_count,
   -- so the cleats are evenly spaced. The travel joint in each instance is coupled
   -- to its cleat_phase param, which derives from belt_speed here.
-  part cleats = place (ring count:cleat_count radius:0) with { i: index ->
+  part cleats = place (ring count:cleat_count radius:0) of { i: index ->
     conveyor_cleat(cleat_phase: belt_speed + i / cleat_count)
   }
 

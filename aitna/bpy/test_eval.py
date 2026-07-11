@@ -541,7 +541,7 @@ def test_mirror_rig():
     ok("mirror-rig: one driver `wave` feeds both sides' DOFs",
        len(drv.get("wave", [])) == 2, str(drv.get("wave")))
 
-    # `with { i: index -> … }` gives the sides PER-INSTANCE args (the stampers'
+    # `of { i: index -> … }` gives the sides PER-INSTANCE args (the stampers'
     # per-copy tier): antiphase legs from one mirrored pair.
     src2 = """
     walker_leg = shape {
@@ -554,7 +554,7 @@ def test_mirror_rig():
       param stride: angle in 0..tau = 0
       animate stride loop
       part body = cube (0.24, 0.2, 0.14) |> move (0, 0, 0.42)
-      part legs = mirror axis:x with { i: index -> walker_leg(phase: stride + i * pi) }
+      part legs = mirror axis:x of { i: index -> walker_leg(phase: stride + i * pi) }
     }"""
     nodes2 = parse(src2)
     sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "strutter")
@@ -650,7 +650,7 @@ def test_chain_combinator():
     tentacle = shape {
       param phase: angle in 0..tau = 0
       fn gait(p: angle): angle = sin p * 0.5
-      part arm = chain count:4 with { i: index -> segment(bend: gait(phase - i*0.6)) }
+      part arm = chain count:4 of { i: index -> segment(bend: gait(phase - i*0.6)) }
     }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "tentacle")
@@ -713,7 +713,7 @@ def test_travel_joint():
     }
     chain_drive = shape {
       param phase: ratio in 0..1 = 0
-      part links = map count:8 with { i: index -> link(u: phase + i/8) }
+      part links = map count:8 of { i: index -> link(u: phase + i/8) }
       animate phase loop
     }"""
     nodes2 = parse(src2)
@@ -2970,7 +2970,7 @@ def test_manifest():
       param drive: angle in 0.0..6.28 = 0
       part body = cyl 0.6 0.3
       part rotor = prism 6 0.3 0.08 |> move (0,0,0.3)
-      part legs = map count:4 with { i -> leg(lift: drive + i * 1.57) }
+      part legs = map count:4 of { i -> leg(lift: drive + i * 1.57) }
       joint hub = spin rotor to:(rotor @ axis)
       animate drive loop period: 2.0 ease: sine.inOut
     }"""

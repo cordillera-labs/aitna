@@ -63,10 +63,10 @@ millipede_drone = shape {
                |> move (0, -body_length / 2, 0)               -- centre the chain on origin
 
   -- ---- the legs: MANY pairs, ONE driver, phase OFFSET per segment ----
-  -- `map count:… with { i -> … }` is the per-instance derivation pattern: every
+  -- `map count:… of { i -> … }` is the per-instance derivation pattern: every
   -- pair gets gait + i*phase_step, so a wave passes down the body. The single
   -- `gait` channel animates all of them; no pair has its own DOF.
-  part legs = map count:segments with { i: index ->
+  part legs = map count:segments of { i: index ->
                 let segment_phase: angle = gait + i * phase_step
                 let pair: Group = leg_pair(segment_phase)
                 -- place this pair at its segment's position along the centred body

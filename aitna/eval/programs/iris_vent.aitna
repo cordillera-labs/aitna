@@ -51,12 +51,12 @@ iris_vent = shape {
   part rim = annulus rim_bore_radius rim_outer_radius |> extrude rim_thickness
 
   -- Six identical blades, uniformly instanced from the one `blade` design.
-  -- `map count:n with { i -> … }` parameterizes each copy purely by index;
+  -- `map count:n of { i -> … }` parameterizes each copy purely by index;
   -- each copy gets the SAME canonical lift (top of the rim) then its own
   -- `rotz` spin to its compass position — the safe idiom for a radial
   -- array of rigged parts (never per-copy hand-picked tilt axes, which
   -- would give each hinge a differently-oriented swing plane).
-  part blades = map count:blade_count with { i: index ->
+  part blades = map count:blade_count of { i: index ->
     blade(swing_angle: aperture)
       |> move (0, 0, rim_thickness)
       |> rotz (i * tau / blade_count)

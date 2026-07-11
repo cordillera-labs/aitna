@@ -118,7 +118,7 @@ banked_racetrack = shape {
   -- that arc → a flat ribbon whose normal is +Z, then mount the lights along it so
   -- each post stands UP and hugs the outer edge.
   --
-  -- Per-copy phase: the `with { i: index -> … }` closure feeds each copy a
+  -- Per-copy phase: the `of { i: index -> … }` closure feeds each copy a
   -- phase-shifted pulse so the bright lens travels down the row as a wave:
   --   pulse_i = sin(wave - i * (tau / marker_count)) * 0.5 + 0.5    (maps to 0..1)
   let outer_r: distance = arc_centreline_r + half_width
@@ -128,7 +128,7 @@ banked_racetrack = shape {
   let outer_ribbon: Surface =
     sweep (segment ((-0.06), 0.0, 0.0) (0.06, 0.0, 0.0)) along outer_rail
 
-  part lights = linear count:marker_count gap:(1.1, 0) on outer_ribbon with { i: index ->
+  part lights = linear count:marker_count gap:(1.1, 0) on outer_ribbon of { i: index ->
     marker_light(pulse: (sin(wave - (i * (tau / marker_count))) * 0.5 + 0.5))
   }
 

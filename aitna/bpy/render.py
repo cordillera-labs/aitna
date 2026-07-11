@@ -573,7 +573,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
     fit-UVs, each weighted by its own mask, sum to exactly the containing mark's). Returns
     (mask_socket, base_color_socket_or_None). Each mark carries its OWN footprint frame
     (`tu`/`tv` — already θ-rotated by the layout), size (`hw`/`hh`) and `kind`, so a
-    `with { i -> disc … }` distribution with per-index sizes and a ring's per-anchor
+    `of { i -> disc … }` distribution with per-index sizes and a ring's per-anchor
     orientation both composite correctly (§9 steps 2–3)."""
     coord = nt.nodes.new("ShaderNodeTexCoord")
 

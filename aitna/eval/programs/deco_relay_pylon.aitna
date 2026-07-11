@@ -22,7 +22,7 @@ deco_relay_pylon = shape {
 
   -- The stepped base: a setback ziggurat assembled from the tier function.
   -- map over a count gives a uniform group of stacked, narrowing blocks.
-  part base = map count:tiers with { level: index -> tier(level) }
+  part base = map count:tiers of { level: index -> tier(level) }
 
   -- Shaft above the base: a slender tapered frustum (deco streamlining).
   let base_top: length = tier_height * tiers          -- z where the base ends

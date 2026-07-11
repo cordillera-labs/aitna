@@ -30,7 +30,7 @@ N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-d
             `20%..80%`. (`%` must GLUE to the digits; there is NO infix modulo — a spaced `20 % 3`
             errors. For modulo use `mod(x, n)`.) Infix arithmetic is `+ - * /` (e.g. `width / 2`,
             `h * 0.5`), usable in any size/coordinate expression.
-{ … }       block / closure — shape bodies, of/with lambdas:  { f: Frame -> … }
+{ … }       block / closure — shape bodies, `of` lambdas:  of { f: Frame -> … }
 ( … )       also grouping (one expr) and calls (name(args)) — disambiguated by content
 ```
 
@@ -276,7 +276,7 @@ a bevel selector:
 ```
 sweep (disc 0.02) along (edges cube direction:(0,0,1))   a tube up EACH of the 4 verticals (4 tubes)
 sweep (disc 0.02) along (∂ top)                          a tube around the top rim (one loop)
-map (edges frame) with { e -> … }                        one result per assembled edge-path
+map (edges frame) of { e -> … }                        one result per assembled edge-path
 ```
 Multiplicity — an edge value is many edges, so:
 - **Assembly (M1):** connected edges join into maximal polylines/loops. `∂ face` → the
@@ -307,7 +307,7 @@ radial    radial count:6 radius:2 of { bolt }
 grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
-place     place fs of { pod }  ·  place fs with { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
+place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
 scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
             A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
             `dist:` distribution — `jittered` (default: √count grid, jittered, density-culled — even & cheap),
@@ -323,10 +323,10 @@ scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]  
             SEATING: an element's local ORIGIN lands on the face point — model it so its base is at z=0 to sit ON
             the surface, or centred to half-embed (e.g. cobbles). COUNT: `count` is a TARGET, not a guarantee —
             jittered/voronoi honour density×count; `poisson` may place FEWER if the min-spacing can't fit them all.
-map       THREE modes: `map count:n with { i: index -> … }` = n copies parameterized by the INDEX (placement
-            computed from i); `place fs with { f: Frame -> … }` = one per layout FRAME; `map coll with { x -> f(x) }`
-            = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) with { f: Surface -> f |>
-            thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) with { s
+map       THREE modes: `map count:n of { i: index -> … }` = n copies parameterized by the INDEX (placement
+            computed from i); `place fs of { f: Frame -> … }` = one per layout FRAME; `map coll of { x -> f(x) }`
+            = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) of { f: Surface -> f |>
+            thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) of { s
             -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies)
@@ -372,13 +372,23 @@ linear count:N …      on S of {e}  a row of e along the chart u-axis
 radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
 ```
 
-**ONE skeleton, dispatch on the ELEMENT type.** `<layout> on S of/with { <thing> }` is the
+**`of` vs `with` — one law.** `of` is the CONTENT; `with` is an APPLIED RESOURCE.
+- **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,
+  or per-frame `of { f: Frame -> … }`. **`of [ a, b, … ]`** = a cycle of bodies. Every
+  replicator (`place`/`grid`/`linear`/`ring`/`radial`/`scatter`/`chain`/`map`/`mirror`) takes
+  its body under `of` — there is NO `of { … }` body block (it's a parse error).
+- **`with`** never introduces a body. It names a resource applied to the target:
+  `finish <r> with:<m>` / `emboss <m> depth:d with:<mat>` (a Material/Texture, or a
+  `with:[m0,m1,…]` cycle), and `connect a b with <strut>` (the connector). Colon form
+  `with:` for a keyword arg; bare `with <expr>` for connect.
+
+**ONE skeleton, dispatch on the ELEMENT type.** `<layout> on S of { <thing> }` is the
 same statement whether `<thing>` is a part or a profile — the element's SORT picks the meaning:
 - a **Solid** (a part) → a **seat bank** (each copy rigidly placed; add `-> dof` on a single
   `<hinge/slide> <part> to:…` to articulate — a joint is the same skeleton with a DOF).
 - a 2-D **profile** (`disc`/`quad`) → a distributed **charted MARK** — it embeds in the face
   chart (conforms to a cylinder wall), consumed by `emboss`/`engrave`/`finish` (see Marks). The
-  SAME `of {…}` (uniform) / `with { i: index -> … }` (per-copy) applies; a `ring`/`radial`
+  SAME `of {…}` (uniform) / `of { i: index -> … }` (per-copy) applies; a `ring`/`radial`
   orients each mark. (A single mark stays profile-first: `disc r on face @ (u,v)`.)
 
 **`of [a, b, …]` CYCLES the mounted thing per copy** — the same law as material cycles
@@ -387,7 +397,7 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
 for BOTH element sorts: profile kinds alternate a mark (`grid … on top of [disc 0.1, quad 0.14
 0.14]` → disc/quad footprints), and sub-shape seats cycle (`grid … on top of [bolt, nut]`,
 rigged sub-shapes carry their rig per copy). Use `of {…}` for one uniform kind, `of [ … ]` to
-vary the kind, `with { i -> … }` only for a computed per-index body. The cycle works on the
+vary the kind, `of { i -> … }` only for a computed per-index body. The cycle works on the
 parallel stampers — `grid`/`linear`/`ring`/`radial`/`place` (and `scatter … of [kit]`, which
 picks RANDOMLY, not cycled). `chain` is a sequential fold (no per-copy kind) — `of { seg }` only.
 
@@ -614,17 +624,17 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   face chart), size it by the profile's own dimensions. It is consumed by
   `emboss`/`engrave` — for a free-standing shape, use a plain `part`.
 - **DISTRIBUTE a mark: write the LAYOUT first**, uniform with mounting parts —
-  `<linear/grid/ring/radial …> on <face> of/with { <profile> }` (the same
+  `<linear/grid/ring/radial …> on <face> of { <profile> }` (the same
   combinators that mount parts, laid in the face chart) → the mark instantiates
   at every position, and `emboss` / `engrave` / `finish` all apply to the whole
-  set (one name, N copies). `of { … }` is uniform; `with { i: index -> … }`
+  set (one name, N copies). `of { … }` is uniform; `of { i: index -> … }`
   varies the profile per copy (size); a `ring`/`radial` orients each mark:
   ```
   surface studs = grid rows:2 cols:5 gap:0.3 on top of { disc 0.1 }
   emboss studs depth:0.03                       -- a 2×5 field of raised pips
   surface icons = linear count:4 gap:0.5 on front of { quad 0.2 0.2 }
   finish icons with:(texture image:badge)       -- the SAME badge painted 4× in a row
-  surface ramp  = linear count:5 gap:0.3 on top with { i: index -> disc (0.04 + 0.01*i) }
+  surface ramp  = linear count:5 gap:0.3 on top of { i: index -> disc (0.04 + 0.01*i) }
   surface tabs  = ring count:8 radius:0.7 on top of { quad 0.34 0.1 }   -- each faces outward
   ```
   On a `ring`/`radial` a mark's `w` (first `quad w h` dim) runs RADIALLY (points out
@@ -754,7 +764,7 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.
         locals then `result <expr>`. A fn/closure denotes a value, never a part — no `part`/
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
-        `with { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
+        `of { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             independent searchable unknown (BUILD DOF)
@@ -790,7 +800,7 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         band's PEAK brightness; the rest of the tube keeps a faint always-on glow (so the wire reads
         as a lit circuit with a charge running through it, not a band over a black tube).
         The band flows continuously across an assembled
-        loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) with { e -> sweep p along
+        loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) of { e -> sweep p along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
@@ -820,7 +830,7 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (indepen
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
-          → I-TRAVEL). Followers on one curve = `map count:n with { i -> cart(t: drive + i/n) }` (see instancing).
+          → I-TRAVEL). Followers on one curve = `map count:n of { i -> cart(t: drive + i/n) }` (see instancing).
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
@@ -869,8 +879,8 @@ reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside 
 instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `fn`;
   a fn can't declare joints. Its rig replicates per copy, frame-posed, animated natively):
   1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×
-  2 per-inst  place (ring count:8 radius:r) with { i: index -> leg(phase: drive + i*…) }  wave/gait
-  3 sequential chain count:n with { i: index -> seg(bend: gait(phase - i*lag)) }  tentacle/spine (below)
+  2 per-inst  place (ring count:8 radius:r) of { i: index -> leg(phase: drive + i*…) }  wave/gait
+  3 sequential chain count:n of { i: index -> seg(bend: gait(phase - i*lag)) }  tentacle/spine (below)
   4 explicit  separate parts/joints, each its own param            fully independent (n DOF)
   · the closure body resolves to the sub-shape: a bare `leg`/`leg(args)`, optionally posed by
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
@@ -881,7 +891,7 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     mirrored wheel rolls forward, outboard details land outboard on both sides. Model ONE
     side as if the other didn't exist; mirror does the rest. Two tiers, like every stamper:
     `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
-    `with { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
+    `of { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
     1 reflected) — per-side args, so a trot's antiphase pair is one line. EVERYTHING in the
     block reflects, transforms included: `leg(…) |> move (0.2, 0, 0)` spreads the pair to
     ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
@@ -902,13 +912,13 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     its own internal chain) — a fan/ring of limbs. For a tentacle/spine where segment i rides i-1, use
     `chain` (below), the cross-copy sequential fold — no hand `on`-nesting.
 chain (sequential fold — tentacle / articulated spine; the cross-copy sibling of `place`):
-  part arm = chain count:5 with { i: index -> segment(bend: gait(phase - i*lag)) }
+  part arm = chain count:5 of { i: index -> segment(bend: gait(phase - i*lag)) }
   · copies stack TIP-TO-TAIL along +Z (each copy's base seated on the previous copy's measured top —
     an accumulating fold, not a fixed offset), giving a straight BIND POSE; the curl emerges from the
     rig, not the static stack.
   · copy i's root joint is AUTO-WIRED to ride copy i−1's leaf (the cross-copy `on`-link `place` omits),
     so one driver curls the whole chain and the deflection COMPOUNDS toward the tip.
-  · the segment's mating DOF MUST couple to the index/driver (`with { i -> seg(bend: …i…) }`) — a bare
+  · the segment's mating DOF MUST couple to the index/driver (`of { i -> seg(bend: …i…) }`) — a bare
     `chain count:n of { seg }` leaves the per-copy DOFs uncoupled → inert (I-INERT). The segment is a
     `shape` with ONE root joint (its own DOF is the link); `chain` reuses that, it adds no mate joint.
   · segments lay along the segment's +Z (cyl/cone axis); the tip-to-tail pitch is each copy's measured
@@ -1036,7 +1046,7 @@ asset = shape {
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
-  `button` shape); when you instance it (`part bank = place (ring …) with { i: index ->
+  `button` shape); when you instance it (`part bank = place (ring …) of { i: index ->
   button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
@@ -1410,7 +1420,7 @@ converts). For a radial array of N copies, prefer `place (ring count:n radius:0)
 
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —
 x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
-so it's reproducible — no stateful RNG. Pair with `map count:n with { i: index -> … }` for
+so it's reproducible — no stateful RNG. Pair with `map count:n of { i: index -> … }` for
 per-copy variation: `cube (rand 0.1 0.25 (hash i 2)) |> move (rand -0.5 0.5 (hash i 0), …)`.
 The `seed` you feed is a DISCRETE optimization knob (the forge can search arrangements),
 NOT an animatable channel.

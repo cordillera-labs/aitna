@@ -57,7 +57,7 @@ hexapod = shape {
 
   -- six legs, each phase-offset by i*(tau/6) for a tripod gait
   part legs = place (ring count:6 radius:leg_mount_radius at:(0, 0, 0))
-              with { leg_index: index -> leg(phase: drive + leg_index * (tau / 6)) }
+              of { leg_index: index -> leg(phase: drive + leg_index * (tau / 6)) }
 
   animate drive loop period: 1.6 ease: sine.inOut
 }

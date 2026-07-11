@@ -42,11 +42,11 @@ class ChartedMark:
     host_ast: A.Node = None         # its AST (host-part resolution + finishes)
     u: float = 0.5                  # chart anchor (fractions of the chart) — the FIRST anchor
     v: float = 0.5
-    # a mark may DISTRIBUTE over its host chart: a `<layout> on S of/with {…}` combinator
+    # a mark may DISTRIBUTE over its host chart: a `<layout> on S of {…}` combinator
     # (§3.9, §4) lays several chart anchors and the mark instantiates at each — one relief
     # solid / one decal per anchor, all sharing the mark's name. None = the single (u,v).
     anchors: Optional[List[Tuple[float, float]]] = None
-    # per-anchor (kind, params) parallel to `anchors` — a `with { i: index -> … }` closure
+    # per-anchor (kind, params) parallel to `anchors` — a `of { i: index -> … }` closure
     # that varies the profile per index (size in v1). None ⇒ every anchor uses (kind, params).
     variants: Optional[List[Tuple[str, dict]]] = None
     # per-anchor in-plane orientation θ (radians) from a ring/radial layout; parallel to
@@ -59,7 +59,7 @@ class ChartedMark:
 
     def instances(self):
         """One fully-resolved single-anchor ChartedMark per position — (kind, params,
-        u, v, θ) all pinned. A UNIFORM distribution reuses (kind, params); a `with {}`
+        u, v, θ) all pinned. A UNIFORM distribution reuses (kind, params); a `of {}`
         one reads its per-anchor `variants`. Downstream (relief / decal) iterates these
         instead of `positions()`, so per-index size + layout θ flow through (§9 steps
         2–3)."""
@@ -2114,7 +2114,7 @@ class Env:
     @staticmethod
     def _frame_value(f: "G.Frame"):
         """A stamping `G.Frame` (pos + basis rot) → the `('frame', origin, normal, up,
-        right)` VALUE a `with { f: Frame -> … }` closure reads — `f.origin`/`.normal`/
+        right)` VALUE a `of { f: Frame -> … }` closure reads — `f.origin`/`.normal`/
         `.up`/`.right` resolve against this tuple in `_ev_FieldAcc`. Basis columns
         follow `_frame_mat`: col0=right, col1=up, col2=normal, col3=origin."""
         m = f.mat().m
@@ -2285,7 +2285,7 @@ class Env:
                              named, pos) -> G.Group:
         """Evaluate a sub-shape (local or imported) to a Group{rig}: its parts +
         resolved rig, with the instance's args bound.  Args evaluate in the CURRENT
-        scope (so a `with { i -> leg(phase: drive + i*…) }` index is in scope, and a
+        scope (so a `of { i -> leg(phase: drive + i*…) }` index is in scope, and a
         mounted `radar.scanner(az: scan)` sees the parent's `scan`).  Each joint's
         `drivers` set is remapped from the sub-shape's params to the PARENT params
         the args reference, so channel discovery (assembly_drivers) sees that the
@@ -2367,8 +2367,6 @@ class Env:
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
             return n.blocks["of"]
-        if "with" in n.blocks:
-            return n.blocks["with"]
         raise EvalError(f"'{n.head}' needs an `of {{...}}` block")
 
     def _count(self, n: A.Call) -> int:
@@ -2398,7 +2396,7 @@ class Env:
             c0 = self._parg(n, 0, "count")
             if not isinstance(c0, (int, float)):
                 raise EvalError("`map` takes a count, not a FrameSet — to place "
-                                "copies on a ring use `place (ring …) with {…}`")
+                                "copies on a ring use `place (ring …) of {…}`")
             count = int(round(c0))
             return G.FrameSet([G.Frame((0, 0, 0), G.Mat4()) for _ in range(count)])
         if h in ("ring", "radial"):
@@ -2703,30 +2701,30 @@ class Env:
 
     def _of_cycle_items(self, n: A.Call):
         """The AST element list of an `of [a, b, …]` distribution (cycled per frame),
-        or None when the call uses the `of {block}`/`with {block}` closure form (which
-        the parser routes to `n.blocks`) or has no `of` at all. Mirrors scatter's
-        `of [kit]` read (`_scatter_elements`)."""
-        if "of" in n.blocks or "with" in n.blocks:
+        or None when the call uses the `of {block}` closure form (which the parser
+        routes to `n.blocks`) or has no `of` at all. Mirrors scatter's `of [kit]` read
+        (`_scatter_elements`)."""
+        if "of" in n.blocks:
             return None
         ofx = n.clause_expr.get("of")
         return list(ofx.items) if isinstance(ofx, A.ListLit) else None
 
     def _stamp_or_frames(self, n: A.Call):
-        """A frame combinator with an `of`/`with` closure STAMPS it per frame; an
+        """A frame combinator with an `of { … }` closure STAMPS it per frame; an
         `of [a, b, …]` list stamps a CYCLE (kind/part/rigged varies per copy, §4);
         without either it yields the bare `FrameSet` (so `place (linear …) of {e}` and
         the like work — the checker already types these as FrameSet producers, so
-        eval must agree instead of dropping). A charted `<layout> on S of/with { profile }`
+        eval must agree instead of dropping). A charted `<layout> on S of { profile }`
         whose body is a 2-D profile is a DISTRIBUTED MARK, not a rigid seat (§3.9, §4)."""
         cycle = self._of_cycle_items(n)
-        if ("of" in n.blocks or "with" in n.blocks or cycle is not None) \
+        if ("of" in n.blocks or cycle is not None) \
                 and n.head in ("grid", "linear", "ring", "radial") \
                 and n.clause_expr.get("on") is not None:
             dm = self._maybe_distributed_mark(n)
             if dm is not None:
                 return dm
         fs = self._frames_for(n)
-        if "of" in n.blocks or "with" in n.blocks:
+        if "of" in n.blocks:
             return self._stamp(fs, self._closure_arg(n))
         if cycle is not None:
             return self._stamp_cycle(fs, cycle)
@@ -2735,7 +2733,7 @@ class Env:
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
         """Evaluate a distribution closure body with its index binder in scope.
         A sort-less (or `index`-sorted) first param binds `float(idx)` — the same
-        back-compat rule the seat stamper uses (`with { i -> … }`). The `Frame` binder
+        back-compat rule the seat stamper uses (`of { i -> … }`). The `Frame` binder
         stays parts-only in v1 (rejected on a mark closure by the checker, §13.E)."""
         scope = {}
         if closure.params:
@@ -2759,7 +2757,7 @@ class Env:
         return None
 
     def _maybe_distributed_mark(self, n: A.Call):
-        """`<grid/linear/ring/radial> … on S of/with { <profile> }` (or `of [p0, p1, …]`)
+        """`<grid/linear/ring/radial> … on S of { <profile> }` (or `of [p0, p1, …]`)
         — embed the profile(s) as a DISTRIBUTED charted mark (§3.9, §4), one instance per
         chart anchor, reusing the same `_chart_layout` that mounts seats. An `of [list]`
         cycles kinds per index (mixed disc/quad allowed — the runtime carries each mark's
@@ -2777,11 +2775,11 @@ class Env:
                 return self._eval_closure_body_at(closure, idx)
         host_ast = n.clause_expr["on"]
         host = self.eval(host_ast)
-        # classify by evaluating the body at index 0 (index bound so `with { i -> … }` works)
+        # classify by evaluating the body at index 0 (index bound so `of { i -> … }` works)
         probe = body_at(0)
         if isinstance(probe, ChartedMark):
             raise EvalError(
-                "a mark inside a `<layout> on S of/with {…}` distribution must NOT carry "
+                "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
         if self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
@@ -2798,7 +2796,7 @@ class Env:
             val = probe if idx == 0 else body_at(idx)
             if isinstance(val, ChartedMark):
                 raise EvalError(
-                    "a mark inside a `<layout> on S of/with {…}` distribution must NOT "
+                    "a mark inside a `<layout> on S of {…}` distribution must NOT "
                     "carry its own `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)")
             prof = self._as_mark_profile(val)
             if prof is None:
@@ -2827,9 +2825,9 @@ class Env:
         return self._stamp_or_frames(n)
 
     def _call_map(self, n: A.Call):
-        # `map` is BOTH the indexed replicator (`map count:n with { i: index -> … }`,
+        # `map` is BOTH the indexed replicator (`map count:n of { i: index -> … }`,
         # copies parameterized by the index) AND the element-wise functional map over a
-        # COLLECTION (`map coll with { x -> f(x) }`, closure gets each value). Dispatch
+        # COLLECTION (`map coll of { x -> f(x) }`, closure gets each value). Dispatch
         # on the first arg: a Group/list/faces → element map; a number → indexed; a
         # FrameSet → None here so _frames_for raises the "use place" hint.
         arg = self.eval(n.pos[0]) if n.pos else None
@@ -2932,7 +2930,7 @@ class Env:
         copy *i−1*'s leaf joint (the cross-copy `on`-link `place` deliberately omits).
         So the straight stack is the bind pose and the curl emerges from the
         `on`-chained per-segment DOFs at animation time (each segment's mating DOF
-        must be coupled to the chain index/driver via `with {i -> seg(bend: …i…)}`
+        must be coupled to the chain index/driver via `of {i -> seg(bend: …i…)}`
         — enforced by the checker, the same demand I-INERT makes)."""
         count = self._count(n)
         gap = float(self.named(n, "gap", 0.0) or 0.0)
@@ -2990,12 +2988,12 @@ class Env:
         return G.Group([items])
 
     def _call_mirror(self, n: A.Call):
-        # `with { i: index -> … }` re-evaluates the body PER SIDE (i = 0 original,
+        # `of { i: index -> … }` re-evaluates the body PER SIDE (i = 0 original,
         # 1 reflected) so the sides can differ — per-side phase for an articulated
-        # pair (`mirror axis:x with { i -> leg(phase: stride + i*pi) }`), matching
-        # the other stampers' per-instance tier.  `of { … }`/positional evaluates
-        # once and mirrors that one value (the uniform tier).
-        closure = n.blocks.get("with")
+        # pair (`mirror axis:x of { i -> leg(phase: stride + i*pi) }`), matching
+        # the other stampers' per-instance tier.  `of { … }` (no binder)/positional
+        # evaluates once and mirrors that one value (the uniform tier).
+        closure = n.blocks.get("of")
         if isinstance(closure, A.Closure) and closure.params:
             sides = []
             for idx in range(2):
@@ -4440,7 +4438,7 @@ def _seat_plane(point, normal, seat_mats, owner):
 
 def _mark_expr(node):
     """The charted-mark Call under a surface-binding expr — a single `disc r on
-    <face> [@ …]` OR a distributed `<layout> on <face> of/with { disc/quad }` (or
+    <face> [@ …]` OR a distributed `<layout> on <face> of { disc/quad }` (or
     `of [profiles]`) (§4) — or None. Sees through the outer anchor `@`. Both
     spellings carry the host face on `clause_expr["on"]`, so the decal host lookup
     is uniform. (Evaluator twin of the checker's `_charted_binding`.)"""
@@ -4450,7 +4448,7 @@ def _mark_expr(node):
     if _vocab.prim_kind(base.head) in ("disc", "quad"):
         return base                          # single mark
     if base.head in ("grid", "linear", "ring", "radial"):
-        blk = base.blocks.get("of") or base.blocks.get("with")
+        blk = base.blocks.get("of")
         if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
                 and _vocab.prim_kind(blk.body.head) in ("disc", "quad"):
             return base                      # distributed mark (`of { profile }`)
@@ -4508,7 +4506,7 @@ def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
             return empty
         # ONE footprint per anchor — a distributed mark (`<layout> on S of {…}`) paints a
         # decal at each position, stacked on the host face (the render composites them).
-        # Per-anchor size (`with { i -> disc … }`) + layout θ ride each instance's footprint.
+        # Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
         marks = []
         for m_i in mark.instances():
             fp = _relief_footprint(ch, m_i, 0.0, "emboss")

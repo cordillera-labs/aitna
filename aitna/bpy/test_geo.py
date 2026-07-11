@@ -697,7 +697,7 @@ tentacle = shape {
   param phase: angle in 0..tau = 0
   fn gait(p: angle): angle = sin p * 0.5
   animate phase loop
-  part arm = chain count:5 with { i: index -> segment(bend: gait(phase - i*0.6)) }
+  part arm = chain count:5 of { i: index -> segment(bend: gait(phase - i*0.6)) }
 }"""
 
 
@@ -804,7 +804,7 @@ link = shape {
 }
 chain_loop = shape {
   param phase: ratio in 0..1 = 0
-  part links = map count:8 with { i: index -> link(u: phase + i/8) }
+  part links = map count:8 of { i: index -> link(u: phase + i/8) }
   animate phase loop
 }"""
 
@@ -1540,10 +1540,10 @@ def test_missing_texture_marker():
 
 
 def test_distributed_marks():
-    # LAYOUT-first distribution (§4): a `grid/linear/ring/radial … on <face> of/with { profile }`
+    # LAYOUT-first distribution (§4): a `grid/linear/ring/radial … on <face> of/of { profile }`
     # combinator hosts a `disc`/`quad` profile → N charted marks — the SAME machinery that
     # mounts parts on a surface — placing the mark at N chart positions: `emboss` → N reliefs,
-    # `finish` → N flush decals (§3.9). `with { i -> … }` varies size per index; a ring orients.
+    # `finish` → N flush decals (§3.9). `of { i -> … }` varies size per index; a ring orients.
     from aitna.parser import parse as _parse
     try:
         # distributed EMBOSS: a grid of studs — the raised region must SPAN the grid, not sit
@@ -1574,13 +1574,13 @@ def test_distributed_marks():
         decal_ok = any(m and any(n.type == "TEX_COORD" for n in m.node_tree.nodes)
                        for m in slab.data.materials if m)
 
-        # per-index SIZE (§9 step 2): `with { i -> disc (r0 + k*i) }` — the emboss caps must
+        # per-index SIZE (§9 step 2): `of { i -> disc (r0 + k*i) }` — the emboss caps must
         # span a RANGE of radii, not one uniform size (proves variants flow to the footprints).
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_v"
         objs, _ = Rnd.build(_parse("""dm_v = shape {
           part slab = box (-1.4,-0.4,-0.12) (1.4,0.4,0.12)
           surface top = planar on slab normal:(0,0,1)
-          surface pips = linear count:4 gap:0.6 on top with { i: index -> disc (0.06 + 0.05*i) }
+          surface pips = linear count:4 gap:0.6 on top of { i: index -> disc (0.06 + 0.05*i) }
           emboss pips depth:0.05
         }"""), {})
         slab = next(o for o in objs if o.name == "slab")
@@ -2420,7 +2420,7 @@ def test_subshape_finish_inherit_override():
       param drive: length in 0..0.05 = 0
       let amber: Material = material base_color:(0.9,0.6,0.1)
       let blue:  Material = material base_color:(0.1,0.3,0.85)
-      part bank = place (ring count:4 radius:1.2) with { i: index -> button(press: drive) }
+      part bank = place (ring count:4 radius:1.2) of { i: index -> button(press: drive) }
       __OVERRIDE__
     }"""
     fails = []
@@ -3622,7 +3622,7 @@ def test_frame_joint_poses():
 
 
 def test_frame_binder_places():
-    # A `with { f: Frame -> … f … }` closure CONSUMES the frame to place its own geometry
+    # A `of { f: Frame -> … f … }` closure CONSUMES the frame to place its own geometry
     # (§7.1): the stamp binds the REAL frame value (`f.origin` is the ring point, not
     # float(idx)) and does NOT re-pose the result (re-posing would double-transform a
     # world-space construction). So a cube moved to `f.origin` lands ON the ring (radius
@@ -3633,14 +3633,14 @@ def test_frame_binder_places():
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "fb"
         objs, _ = Rnd.build(_parse("""fb = shape {
-          part studs = place (ring count:6 radius:1.0) with { f: Frame -> cube 0.06 |> move f.origin }
+          part studs = place (ring count:6 radius:1.0) of { f: Frame -> cube 0.06 |> move f.origin }
         }"""), {})
         r1 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs if o.name == "studs").data.vertices]
         placed_ok = bool(r1) and 0.9 < min(r1) and max(r1) < 1.1   # on the ring, not 2× / 0
 
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "fi"
         objs2, _ = Rnd.build(_parse("""fi = shape {
-          part studs = place (ring count:6 radius:1.0) with { f: Frame -> cube 0.06 }
+          part studs = place (ring count:6 radius:1.0) of { f: Frame -> cube 0.06 }
         }"""), {})
         r2 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs2 if o.name == "studs").data.vertices]
         posed_ok = bool(r2) and 0.9 < min(r2) and max(r2) < 1.1    # frame-ignoring → still posed
@@ -4153,16 +4153,16 @@ def test_map_element():
     try:
         # panel every face: 6 cube faces, each thickened to a 6-face slab = 36
         faces_ok = nf("t = shape { part p = map (faces (cube 1)) "
-                      "with { f: Surface -> f |> thicken 0.05 } }") == 36
+                      "of { f: Surface -> f |> thicken 0.05 } }") == 36
         # normal: filter → only the +Z face is mapped (one slab = 6)
         filt_ok = nf("t = shape { part p = map (faces (cube 1) normal:(0,0,1)) "
-                     "with { f: Surface -> f |> thicken 0.05 } }") == 6
+                     "of { f: Surface -> f |> thicken 0.05 } }") == 6
         # map over a group of VALUES (each member transformed)
         grp_ok = nf("t = shape { part p = map (group [sphere 0.2, cube 0.3]) "
-                    "with { s -> s |> move (1,0,0) } }") > 0
+                    "of { s -> s |> move (1,0,0) } }") > 0
         # indexed `map count:` still works (regression)
         cnt_ok = nf("t = shape { part p = map count:3 "
-                    "with { i: index -> sphere 0.1 |> move (i*0.4,0,0) } }") > 0
+                    "of { i: index -> sphere 0.1 |> move (i*0.4,0,0) } }") > 0
         if faces_ok and filt_ok and grp_ok and cnt_ok:
             PASS.append("map: element-wise over faces/group (+ normal:) and indexed count")
         else:

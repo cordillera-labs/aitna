@@ -546,10 +546,10 @@ def _map_element(r):
     (panel every face) or a group of solids (transform each)."""
     if r.random() < 0.5:
         return (f"map (faces (cube {_f(r, 0.6, 1.2)})) "
-                f"with {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.06)} }}")
+                f"of {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.06)} }}")
     n = r.randint(2, 3)
     items = ", ".join(_body_solid(r, p=0.3) for _ in range(n))
-    return f"map (group [{items}]) with {{ s -> s |> move {_vec(r, 0.3, 0.8)} }}"
+    return f"map (group [{items}]) of {{ s -> s |> move {_vec(r, 0.3, 0.8)} }}"
 
 
 def _part_expr(r):
@@ -652,7 +652,7 @@ def generate_structured(seed: int):
                      f"box (-0.03,-0.03,0) (0.03,0.03,1)")
 
     if r.random() < 0.3:                              # a FRAME-CONSUMING stamp closure
-        # `place/ring … with { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
+        # `place/ring … of { f: Frame -> <geo built FROM f.origin> }` — the copy consumes
         # its placement frame to build world-space geometry (a pipe rising from each ring
         # point), so the stamp binds the real frame (f.origin/.x/.y, not float(idx)) and
         # does NOT re-pose. This is the class that silently DROPPED (f.origin EvalError →
@@ -671,7 +671,7 @@ def generate_structured(seed: int):
             f"cube {_f(r, 0.05, 0.1)} |> move f.origin",
             f"cube {_f(r, 0.05, 0.1)} |> move (f.origin.x, f.origin.y, {ztop})",
             f"sweep (disc {rr}) along ({rail})"])
-        parts.append(f"  part fb{u} = {lay} with {{ f: Frame -> {body} }}")
+        parts.append(f"  part fb{u} = {lay} of {{ f: Frame -> {body} }}")
 
     if r.random() < 0.35:                             # a layout MOUNTED on a surface (`on`)
         # a roomy metric quad or a curved face, bound as a NAME so the mount exercises the
@@ -713,8 +713,8 @@ def generate_structured(seed: int):
             k = r.random()
             if k < 0.4:                                # `of { profile }` — one uniform kind
                 blk = f"of {{ {dprof} }}"
-            elif k < 0.7:                              # `with { i -> … }` — per-index size
-                blk = f"with {{ i: index -> disc {_f(r, 0.025, 0.05, 3)} }}"
+            elif k < 0.7:                              # `of { i -> … }` — per-index size
+                blk = f"of {{ i: index -> disc {_f(r, 0.025, 0.05, 3)} }}"
             else:                                      # `of [p0, p1]` — a mixed-KIND cycle (§4)
                 blk = (f"of [disc {_f(r, 0.03, 0.055, 3)}, "
                        f"quad {_f(r, 0.05, 0.09, 3)} {_f(r, 0.05, 0.08, 3)}]")

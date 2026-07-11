@@ -24,7 +24,7 @@ tentacle = shape {
   part root = mount |> bevel 0.02
 
   -- the chain: copy i lags the gait by i·0.6, so the crest runs down the spine.
-  part arm = chain count:5 with { i: index -> segment(bend: gait(phase - i*0.6)) }
+  part arm = chain count:5 of { i: index -> segment(bend: gait(phase - i*0.6)) }
 
   animate phase loop period: 1.6        -- one clock; the travelling wave emerges
 }

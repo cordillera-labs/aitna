@@ -39,7 +39,7 @@ class RelationAnalysis:
     override_warnings: List[OverrideWarning] = field(default_factory=list)
     attach_cycles: List[Tuple[str, ...]] = field(default_factory=list)
     # (part, stamp-call node, combinator head) — an attached part (surviving seat)
-    # is ALSO referenced inside a body-combinator's `of {…}`/`with {…}` block, which
+    # is ALSO referenced inside a body-combinator's `of {…}`/`of {…}` block, which
     # re-emits it UNSEATED per copy while the seated original remains. See the lint.
     stamped_attach_warnings: List[Tuple[str, A.Call, str]] = field(default_factory=list)
 
@@ -138,7 +138,7 @@ def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
 
 
 def _body_combinator_calls(node, _out=None):
-    """Every `Call` in `node` carrying an `of {…}`/`with {…}` block — a stamp /
+    """Every `Call` in `node` carrying an `of {…}`/`of {…}` block — a stamp /
     mirror / reflect combinator that re-emits its block body as INDEPENDENT copies.
     (Colon args like `finish … with:m` are named args, not blocks, so they never
     appear in `.blocks` — only true closure bodies do.)"""

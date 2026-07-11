@@ -334,7 +334,7 @@ comment at the sweep typing rule in the checker).
 → `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
-`chain count:n of {e}` (or `with {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
+`chain count:n of {e}` (or `of {i -> e(…i…)}`) → `Group(τ_e){Uniform[,Rigged]}` —
 the **sequential accumulating fold**, the cross-copy sibling of the parallel
 stampers. Where `place`/`ring`/`linear` lay INDEPENDENT copies (each rides the
 world), `chain` lays copy *i* tip-to-tail on copy *i−1*'s measured outlet (a
@@ -835,7 +835,7 @@ samples — one module-level function), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one
-driver: `map count:n with { i -> link(t: phase + i/n) }`. The realizer places a
+driver: `map count:n of { i -> link(t: phase + i/n) }`. The realizer places a
 travel follower **absolutely** on the curve (mesh parent-inverse = identity, not
 the `T(-pivot)` offset-from-rest hinge/slide use), so its local origin rides the
 sampled point. A `slide` whose anchor is an inherently curved path is steered to

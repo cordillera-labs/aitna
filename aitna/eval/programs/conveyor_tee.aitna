@@ -104,13 +104,13 @@ conveyor_tee = shape {
   -- Evenly distribute cleat_count cleats around the closed output loop.
   -- Each cleat's phase = belt_speed + i/cleat_count (coupled, not independent).
   part out_cleats = place (ring count:cleat_count radius:0)
-                    with { i: index ->
+                    of { i: index ->
                       out_cleat(phase: belt_speed + i / cleat_count)
                     }
 
   -- ── cleat instances: left input lane ──────────────────────────────────────
   part left_cleats = place (ring count:cleat_count radius:0)
-                     with { i: index ->
+                     of { i: index ->
                        left_cleat(phase: belt_speed + i / cleat_count)
                      }
 
@@ -119,7 +119,7 @@ conveyor_tee = shape {
   -- (cleats flow from -Y edge toward centre), so we negate the phase offset
   -- to run the loop in reverse relative to the shared driver.
   part right_cleats = place (ring count:cleat_count radius:0)
-                      with { i: index ->
+                      of { i: index ->
                         right_cleat(phase: 1.0 - belt_speed - i / cleat_count)
                       }
 

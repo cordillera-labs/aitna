@@ -463,9 +463,9 @@ class Checker:
                      f"outside the call) — got `{extra[0]}`", e)
         return T(SURFACE, ONESIDED, CHARTED)
 
-    # -- distributed charted marks (§4): `<layout> on S of/with { <profile> }` --------
+    # -- distributed charted marks (§4): `<layout> on S of { <profile> }` --------
     def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
-        """A `grid/linear/ring/radial … on S of/with { <profile> }` whose closure body
+        """A `grid/linear/ring/radial … on S of { <profile> }` whose closure body
         is a 2-D `disc`/`quad` profile is a DISTRIBUTED charted mark (§3.9, §4), typed
         exactly like a single mark. Returns the mark Type, or None when this is NOT a
         mark distribution (no `on`, an opaque body, or a legible Solid body → a rigid
@@ -476,7 +476,7 @@ class Checker:
             return None
         if e.clause_expr.get("on") is None:
             return None
-        blk = e.blocks.get("of") or e.blocks.get("with")
+        blk = e.blocks.get("of")
         if isinstance(blk, A.Closure):
             bodies = [blk.body]            # `of {block}` — one closure body
         else:
@@ -519,7 +519,7 @@ class Checker:
         for (pn, sort) in blk.params:
             if sort is not None and sort not in ("index", "Index"):
                 self.err("E-CAP", f"a distributed-mark closure binds only `index` in v1 "
-                         f"(`with {{ i: index -> … }}`) — the `{sort}` binder is not yet "
+                         f"(`of {{ i: index -> … }}`) — the `{sort}` binder is not yet "
                          f"supported for marks (§10 Decision 2)", e)
 
     def _mount_curved_head(self, host) -> Optional[str]:
@@ -882,7 +882,7 @@ class Checker:
         while isinstance(call, A.Pipe):
             call = call.left
         if isinstance(call, A.Call) and call.head in _STAMP_HEADS:
-            blk = call.blocks.get("of") or call.blocks.get("with")
+            blk = call.blocks.get("of")
             if isinstance(blk, A.Closure):
                 bodies = [blk.body]
             else:
@@ -922,7 +922,7 @@ class Checker:
         """The (alias, name) sub-shape ref of each element a stamp replicates — the
         single `of {block}` body, or every entry of an `of [a, b, …]` cycle. Non-shape
         entries (prims/fns) contribute a `None` ref (→ not rigged)."""
-        blk = e.blocks.get("of") or e.blocks.get("with")
+        blk = e.blocks.get("of")
         if isinstance(blk, A.Closure):
             bodies = [blk.body]
         else:
@@ -1010,7 +1010,7 @@ class Checker:
                 call = call.left
             if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
                 continue
-            block = call.blocks.get("of") or call.blocks.get("with")
+            block = call.blocks.get("of")
             if block is None:
                 continue
             sname, sub, iface, scall, snamed, spos = self._instanced_subshape(block.body)
@@ -1023,7 +1023,7 @@ class Checker:
                 self.err("E-INSTANCE",
                          f"part '{st.name}': `map` takes a count, not a FrameSet — "
                          f"to place rigged copies on `{src}`, write "
-                         f"`place ({src} …) with {{ i -> {sname}(…) }}`.", st)
+                         f"`place ({src} …) of {{ i -> {sname}(…) }}`.", st)
 
             # inert rig: an animated driver is passed in, but the sub-shape has no
             # COUPLED joint DOF (`-> dof = expr`) for any arg to reach.
@@ -3760,7 +3760,7 @@ class Checker:
     def _charted_binding(self, name: str) -> Optional[A.Node]:
         """The defining expr of `name` if it is a charted-mark binding — a single
         `surface X = <profile> on <face> …` OR a distributed `surface X = <layout>
-        on <face> of/with { <profile> }` (§4) — else None. Resolved through the
+        on <face> of { <profile> }` (§4) — else None. Resolved through the
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
@@ -3772,7 +3772,7 @@ class Checker:
             if vocab.prim_kind(node.head) in ("disc", "quad"):
                 return rhs                       # single mark
             if node.head in ("grid", "linear", "ring", "radial"):
-                blk = node.blocks.get("of") or node.blocks.get("with")
+                blk = node.blocks.get("of")
                 if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
                         and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
                     return rhs                   # distributed mark (`of { profile }`)
@@ -4519,7 +4519,7 @@ class Checker:
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             self._infer_named_policy(e)   # + `facing:inward|outward` enum on a direct-surface mount
-            dm = self._distributed_mark_type(e)   # `<layout> on S of/with {disc/quad}` → a mark (§4)
+            dm = self._distributed_mark_type(e)   # `<layout> on S of {disc/quad}` → a mark (§4)
             if dm is not None:
                 return dm
             self._check_mount(e)
@@ -4527,7 +4527,7 @@ class Checker:
             # `map` is the per-instance (non-uniform) tier — if its closure ignores
             # the index, the copies are identical and a Uniform combinator is better.
             if h == "map":
-                blk = e.blocks.get("with") or e.blocks.get("of")
+                blk = e.blocks.get("of")
                 if isinstance(blk, A.Closure):
                     idx = blk.params[0][0] if blk.params else None
                     if idx is None or idx not in self._names_in(blk.body):
@@ -4540,7 +4540,7 @@ class Checker:
         if h == "ring":
             for p in e.pos: self.infer(p)
             self._infer_named_policy(e)   # + `facing:` enum on a direct-surface mount
-            dm = self._distributed_mark_type(e)   # `ring … on S of/with {disc/quad}` → a mark (§4)
+            dm = self._distributed_mark_type(e)   # `ring … on S of {disc/quad}` → a mark (§4)
             if dm is not None:
                 return dm
             self._check_mount(e)
@@ -4557,10 +4557,10 @@ class Checker:
             self._infer_named(e)
             if isinstance(e.clause_expr.get("of"), A.ListLit):
                 # a fold is sequential + measures the previous segment; a per-copy
-                # KIND cycle has no fold semantics. Use `with { i -> … }` for a
+                # KIND cycle has no fold semantics. Use `of { i -> … }` for a
                 # computed segment, or `grid`/`linear`/`place … of [ … ]` to cycle.
                 self.err("E-ARG", "chain takes `of { seg }` (one segment body), not a "
-                         "list — a fold has no per-copy kind cycle; use `with { i -> … }` "
+                         "list — a fold has no per-copy kind cycle; use `of { i -> … }` "
                          "for a computed segment, or a parallel stamper "
                          "(`place`/`grid`/`linear` … `of [ … ]`) to cycle kinds", e)
             elem = self._block_elem(e)
@@ -4584,7 +4584,7 @@ class Checker:
             self._infer_named(e)
             elem = self._block_elem(e)
             # a mirrored RIGGED sub-shape replicates its rig per side (like place);
-            # a `with {i: index -> …}` closure gives the sides per-instance args.
+            # an `of {i: index -> …}` closure gives the sides per-instance args.
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else ()))
 
         # detail (need planar host)
@@ -4775,10 +4775,10 @@ class Checker:
         return True   # scalar uniform scale
 
     def _block_elem(self, e: A.Call) -> Type:
-        blk = e.blocks.get("with") or e.blocks.get("of")
+        blk = e.blocks.get("of")
         if blk is not None:
             return self.infer(blk)   # closure infers its body type
-        wexpr = e.clause_expr.get("with") or e.clause_expr.get("of")
+        wexpr = e.clause_expr.get("of")
         if isinstance(wexpr, A.ListLit):
             # `of [a, b, …]` cycle — the ELEMENT sort is the entries' (each stamped per
             # copy), NOT `group_of(list)`; infer every entry so their args validate.
