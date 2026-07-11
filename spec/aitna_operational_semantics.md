@@ -67,6 +67,43 @@ Type   τ  ::= S{φ…}                                  (a sort + a capability 
 `Empty(S)` (`∅`/`empty S`) inhabits every type at sort `S` (it is `⊥`): it
 typechecks anywhere an `S{…}` is wanted and is the identity for `∪`.
 
+### 2.1 Collections: list `[…]` vs product `(…)` — the ROLE principle
+
+Aitna has two bracketed aggregates, and the choice between them is **not** decided
+by whether the element types differ. It is decided by **role**:
+
+> **A list `[a, b, …]` is *many things in the SAME role*, consumed uniformly
+> (map / fold / cycle) — its length is incidental. A product `(a, b, …)` is a
+> *fixed set of DISTINCT roles*, consumed by naming each position (destructure) —
+> its arity is structural.**
+
+- **List** `[…]` : sort `Group(τ)` — one element role, variable length, ordered,
+  iterated. Every element is interchangeable-in-kind: it is fed to the *same*
+  operation (`finish with:[m0,m1]` cycles a material per copy; `<layout> of
+  [disc, quad]` cycles a profile per anchor; `skin [p0,p1,p2]` lofts a section
+  per rung; `group […]`). Element sorts MAY differ — the join is the element type
+  — and that heterogeneity is incidental, not a signal.
+- **Product** `(…)` : a fixed-arity tuple; position *i* carries a distinct sort
+  and a distinct job. You cannot add, drop, or reorder a position without
+  changing the meaning. Coordinates `(x,y,z)`/`(u,v)`, a size band `(lo,hi)`, a
+  matched pair from a zip `(a,b)` — each is destructured, never looped. *(v1
+  specializes the all-scalar case to the `Vec` value-sort with vector arithmetic;
+  the general per-position-sort tuple + destructuring binders are planned — a
+  `Vec` is then the arity-{2,3} all-`Scalar` refinement of a product.)*
+
+**Type-homogeneity is a symptom, not the axis** — it neither implies product nor
+is required for it. Two decisive counterexamples: `[disc, quad]` varies in kind
+yet is a **list** (both play the one role "profile stamped at an anchor," cycled);
+`(lo, hi)` shares the `Scalar` type yet is a **product** (min and max are distinct
+roles). Operational test an author can apply from intent alone, without the
+checker: *"will I do the same thing to each (→ `[…]`) or use each position for a
+different thing (→ `(…)`)?"* — equivalently, *"does adding/removing an element
+still make sense (list) or is every slot load-bearing (product)?"* The consequent
+properties (variable vs fixed arity, iteration vs projection) all follow from the
+role, which is the root. Nesting composes cleanly: a `zip` yields a **list of
+products** `[(a₀,b₀), …]` — outer list (many matched pairs, looped), inner product
+(position + param, named).
+
 ---
 
 ## 3. Typing judgments

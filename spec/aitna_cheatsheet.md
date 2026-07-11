@@ -23,6 +23,7 @@ hidden state (§3.8, §12).
 (a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move (0,0,1), at:(0,0,0.35)
 [a, b, c]   list — variable ordered collection:  group [a,b], polygon [p0,p1], emit [x,y]
             …and postfix subscript: (edges x)[k]
+            `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
 N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
