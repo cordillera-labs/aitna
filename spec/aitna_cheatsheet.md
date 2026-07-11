@@ -617,6 +617,10 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   surface ramp  = linear count:5 gap:0.3 on top with { i: index -> disc (0.04 + 0.01*i) }
   surface tabs  = ring count:8 radius:0.7 on top of { quad 0.34 0.1 }   -- each faces outward
   ```
+  Spacing keywords are IDENTICAL to mounting parts (above): `gap:`/`offset:` = metric
+  pitch, `spread:` = normalized ratio (`(a..b, c..d)` fills the chart); a `grid`'s
+  `cols` walk chart-u and `rows` walk chart-v (so `spread:(su, sv)` is `(u=cols, v=rows)`),
+  a `linear` row walks chart-u.
   Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
