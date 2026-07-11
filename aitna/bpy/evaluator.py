@@ -42,13 +42,35 @@ class ChartedMark:
     host_ast: A.Node = None         # its AST (host-part resolution + finishes)
     u: float = 0.5                  # chart anchor (fractions of the chart) — the FIRST anchor
     v: float = 0.5
-    # a mark may DISTRIBUTE over its host chart: `@ (linear/grid/ring/radial …)` expands to
-    # several chart anchors (§3.9) and the mark instantiates at each — one relief solid /
-    # one decal per anchor, all sharing the mark's name. None = the single (u,v) above.
+    # a mark may DISTRIBUTE over its host chart: a `<layout> on S of/with {…}` combinator
+    # (§3.9, §4) lays several chart anchors and the mark instantiates at each — one relief
+    # solid / one decal per anchor, all sharing the mark's name. None = the single (u,v).
     anchors: Optional[List[Tuple[float, float]]] = None
+    # per-anchor (kind, params) parallel to `anchors` — a `with { i: index -> … }` closure
+    # that varies the profile per index (size in v1). None ⇒ every anchor uses (kind, params).
+    variants: Optional[List[Tuple[str, dict]]] = None
+    # per-anchor in-plane orientation θ (radians) from a ring/radial layout; parallel to
+    # `anchors`. None ⇒ each anchor uses the scalar `theta` below (0 = chart-axis-aligned).
+    thetas: Optional[List[float]] = None
+    theta: float = 0.0              # this instance's orientation (set on the per-anchor clone)
 
     def positions(self):
         return self.anchors if self.anchors else [(self.u, self.v)]
+
+    def instances(self):
+        """One fully-resolved single-anchor ChartedMark per position — (kind, params,
+        u, v, θ) all pinned. A UNIFORM distribution reuses (kind, params); a `with {}`
+        one reads its per-anchor `variants`. Downstream (relief / decal) iterates these
+        instead of `positions()`, so per-index size + layout θ flow through (§9 steps
+        2–3)."""
+        pos = self.positions()
+        out = []
+        for i, (u, v) in enumerate(pos):
+            k, p = self.variants[i] if self.variants else (self.kind, self.params)
+            th = self.thetas[i] if self.thetas else self.theta
+            out.append(replace(self, kind=k, params=p, u=u, v=v,
+                               anchors=None, variants=None, thetas=None, theta=th))
+        return out
 
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
@@ -798,23 +820,18 @@ class Env:
         return None
 
     def _mark_positions(self, coord, mark: "ChartedMark") -> Optional[List[Tuple[float, float]]]:
-        """The chart anchor(s) a mark instantiates at: a single POINT (`@ (u,v)` / `@ center`)
-        → one, OR a DISTRIBUTION combinator (`@ (linear/grid/ring/radial …)`) laid in the
-        mark's OWN host chart → several. Reuses `_chart_layout` — the exact machinery that
-        mounts parts on a surface — so no new syntax: a layout usable to place parts also
-        places marks. None if `coord` is neither. (Orientation θ from `ring` is ignored — a
-        v1 mark stays chart-axis-aligned.)"""
+        """The chart anchor a single mark instantiates at: `@ (u,v)` or `@ center` → one.
+        None if `coord` is neither. A DISTRIBUTION is now written LAYOUT-first — `<grid/
+        linear/ring/radial …> on <face> of { <profile> }` (§4) — so the retired profile-
+        first `@ (layout)` form raises a steering error rather than silently distributing."""
         uv = self._mark_anchor(coord)
         if uv is not None:
             return [uv]
         if isinstance(coord, A.Call) and coord.head in ("linear", "grid", "ring", "radial"):
-            ch = _chart.surface_chart(self, mark.host)
-            if not ch.charted:
-                raise EvalError(f"E-CAP: cannot distribute marks on this face — {ch.reason}")
-            if not ch.metric:
-                raise EvalError("E-CAP: distributing marks needs a METRIC chart (a flat "
-                                f"face/cap or a cylinder wall) — {ch.metric_reason}")
-            return [(u, v) for (u, v, _th) in self._chart_layout(coord, ch)]
+            raise EvalError(
+                "the profile-first `<profile> on <face> @ (<layout>)` form is retired — "
+                "write the distribution LAYOUT-first: "
+                f"`{coord.head} … on <face> of {{ {mark.kind} … }}` (§4)")
         return None
 
     def _call_annulus(self, n: A.Call):
@@ -2625,11 +2642,91 @@ class Env:
         """A frame combinator with an `of`/`with` closure STAMPS it per frame;
         without one it yields the bare `FrameSet` (so `place (linear …) of {e}` and
         the like work — the checker already types these as FrameSet producers, so
-        eval must agree instead of dropping)."""
+        eval must agree instead of dropping). A charted `<layout> on S of/with { profile }`
+        whose body is a 2-D profile is a DISTRIBUTED MARK, not a rigid seat (§3.9, §4)."""
+        if ("of" in n.blocks or "with" in n.blocks) \
+                and n.head in ("grid", "linear", "ring", "radial") \
+                and n.clause_expr.get("on") is not None:
+            dm = self._maybe_distributed_mark(n)
+            if dm is not None:
+                return dm
         fs = self._frames_for(n)
         if "of" in n.blocks or "with" in n.blocks:
             return self._stamp(fs, self._closure_arg(n))
         return fs
+
+    def _eval_closure_body_at(self, closure: A.Closure, idx: int):
+        """Evaluate a distribution closure body with its index binder in scope.
+        A sort-less (or `index`-sorted) first param binds `float(idx)` — the same
+        back-compat rule the seat stamper uses (`with { i -> … }`). The `Frame` binder
+        stays parts-only in v1 (rejected on a mark closure by the checker, §13.E)."""
+        scope = {}
+        if closure.params:
+            scope[closure.params[0][0]] = float(idx)
+        self.push(scope)
+        try:
+            return self.eval(closure.body)
+        finally:
+            self.pop()
+
+    @staticmethod
+    def _as_mark_profile(val):
+        """(kind, params) if `val` is a mark-able 2-D profile — a bare `disc`/`quad`
+        Prim — else None (a Solid/part/Group → a rigid seat). Mixed-KIND within one
+        distribution is NOT blocked here (runtime is kind-agnostic, §14.2); v1 relief/
+        decal footprints support disc + quad."""
+        if isinstance(val, G.Prim) and val.kind == "disc":
+            return ("disc", {"r": float(val.params["r"])})
+        if isinstance(val, G.Prim) and val.kind == "quad":
+            return ("quad", {"w": float(val.params["w"]), "h": float(val.params["h"])})
+        return None
+
+    def _maybe_distributed_mark(self, n: A.Call):
+        """`<grid/linear/ring/radial> … on S of/with { <profile> }` — embed the profile
+        as a DISTRIBUTED charted mark (§3.9, §4), one instance per chart anchor, reusing
+        the same `_chart_layout` that mounts seats. Returns a ChartedMark, or None when
+        the body is a Solid/part (→ the caller falls through to rigid seat stamping)."""
+        closure = self._closure_arg(n)
+        if not isinstance(closure, A.Closure):
+            return None
+        host_ast = n.clause_expr["on"]
+        host = self.eval(host_ast)
+        # classify by evaluating the body at index 0 (index bound so `with { i -> … }` works)
+        probe = self._eval_closure_body_at(closure, 0)
+        if isinstance(probe, ChartedMark):
+            raise EvalError(
+                "a mark inside a `<layout> on S of/with {…}` distribution must NOT carry "
+                "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
+        if self._as_mark_profile(probe) is None:
+            return None                       # a Solid/part → rigid seat stamping
+        ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
+        if not ch.charted:
+            raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
+        if not ch.metric:
+            raise EvalError("E-CAP: distributing marks needs a METRIC chart (a flat "
+                            f"face/cap or a cylinder wall) — {ch.metric_reason}")
+        coords = self._chart_layout(n, ch)
+        self._layout_overflow(n, ch, coords)
+        variants = []
+        for idx, (u, v, _th) in enumerate(coords):
+            val = probe if idx == 0 else self._eval_closure_body_at(closure, idx)
+            if isinstance(val, ChartedMark):
+                raise EvalError(
+                    "a mark inside a `<layout> on S of/with {…}` distribution must NOT "
+                    "carry its own `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)")
+            prof = self._as_mark_profile(val)
+            if prof is None:
+                raise EvalError(f"a distributed-mark body must be a `disc`/`quad` profile "
+                                f"at every index — index {idx} is not (§3.9)")
+            variants.append(prof)
+        anchors = [(u, v) for (u, v, _t) in coords]
+        thetas = [t for (_u, _v, t) in coords]
+        uniform = all(p == variants[0] for p in variants)
+        k0, p0 = variants[0]
+        return ChartedMark(k0, p0, host, host_ast, u=anchors[0][0], v=anchors[0][1],
+                           anchors=anchors,
+                           variants=None if uniform else variants,
+                           thetas=thetas if any(abs(t) > 1e-12 for t in thetas) else None)
 
     def _call_linear(self, n: A.Call):
         return self._stamp_or_frames(n)
@@ -3113,8 +3210,16 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
             return 1
         return max(1, min(_MAX_STEPS, int(math.ceil((span / R) / (TAU / 96)))))
 
+    # a ring/radial layout orients the mark: rotate footprint-local (x,y) by θ into the
+    # chart's tangent axes before sampling, so an embossed quad turns to face outward
+    # (a disc is rotation-symmetric — the rotation is a no-op there). Same convention as
+    # `_chart_frames` (tu' = tu·c+tv·s), so decal + relief agree (§3.9 step 3).
+    th = getattr(mark, "theta", 0.0) or 0.0
+    ct, stn = (math.cos(th), math.sin(th)) if th else (1.0, 0.0)
+
     def lift(x, y, z):
-        o, nrm, _tu, _tv = ch.sample(u0 + x / E_u, v0 + y / E_v)
+        xr, yr = (x * ct - y * stn, x * stn + y * ct) if th else (x, y)
+        o, nrm, _tu, _tv = ch.sample(u0 + xr / E_u, v0 + yr / E_v)
         return (o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z)
 
     if mark.kind == "disc":
@@ -3145,6 +3250,12 @@ def _relief_footprint(ch, mark, depth, kind):
     else:
         w, h = float(mark.params["w"]), float(mark.params["h"])
     o, n, tu, tv = ch.sample(mark.u, mark.v)
+    th = getattr(mark, "theta", 0.0) or 0.0
+    if th:                              # a ring/radial layout orients the footprint (§3.9 step 3)
+        c, s = math.cos(th), math.sin(th)
+        tu, tv = (
+            (tu[0] * c + tv[0] * s, tu[1] * c + tv[1] * s, tu[2] * c + tv[2] * s),
+            (-tu[0] * s + tv[0] * c, -tu[1] * s + tv[1] * c, -tu[2] * s + tv[2] * c))
     ru = _curv_radius(ch, mark.u, mark.v, (0.5 * w / E_u, 0.0))
     rv = _curv_radius(ch, mark.u, mark.v, (0.0, 0.5 * h / E_v))
     dev, ndot = 0.0, 0.999          # tangent-plane slack across the footprint
@@ -3315,8 +3426,7 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
         raise EvalError(f"{st.kind} on '{owner}' — the host is an instanced/"
                         f"stamped group; mark inside the sub-shape instead")
     records = []
-    for (au, av) in mark.positions():
-        m_i = replace(mark, u=au, v=av, anchors=None)
+    for m_i in mark.instances():
         records.append({"st": st, "name": name, "kind": st.kind, "mark": m_i,
                         "owner": owner, "ch": ch, "depth": depth,
                         "fp": _relief_footprint(ch, m_i, depth, st.kind)})
@@ -4231,12 +4341,20 @@ def _seat_plane(point, normal, seat_mats, owner):
 
 
 def _mark_expr(node):
-    """The charted-mark Call under a surface-binding expr (`disc r on <face>
-    [@ …]`), or None. Sees through the outer anchor `@`."""
+    """The charted-mark Call under a surface-binding expr — a single `disc r on
+    <face> [@ …]` OR a distributed `<layout> on <face> of/with { disc/quad }`
+    (§4) — or None. Sees through the outer anchor `@`. Both spellings carry the
+    host face on `clause_expr["on"]`, so the decal host lookup is uniform."""
     base = node.base if isinstance(node, A.At) else node
-    if isinstance(base, A.Call) and "on" in base.clause_expr \
-            and _vocab.prim_kind(base.head) in ("disc", "quad"):
-        return base
+    if not (isinstance(base, A.Call) and "on" in base.clause_expr):
+        return None
+    if _vocab.prim_kind(base.head) in ("disc", "quad"):
+        return base                          # single mark
+    if base.head in ("grid", "linear", "ring", "radial"):
+        blk = base.blocks.get("of") or base.blocks.get("with")
+        if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
+                and _vocab.prim_kind(blk.body.head) in ("disc", "quad"):
+            return base                      # distributed mark
     return None
 
 
@@ -4284,11 +4402,12 @@ def _mark_decal_region(node, mexpr, parts, surfaces, env, seat_mats, reliefs):
         ch = _chart.surface_chart(env, mark.host)
         if not (ch.charted and ch.metric):
             return empty
-        # ONE footprint per anchor — a distributed mark (`@ (linear/grid/…)`) paints a
+        # ONE footprint per anchor — a distributed mark (`<layout> on S of {…}`) paints a
         # decal at each position, stacked on the host face (the render composites them).
+        # Per-anchor size (`with { i -> disc … }`) + layout θ ride each instance's footprint.
         marks = []
-        for (au, av) in mark.positions():
-            fp = _relief_footprint(ch, replace(mark, u=au, v=av), 0.0, "emboss")
+        for m_i in mark.instances():
+            fp = _relief_footprint(ch, m_i, 0.0, "emboss")
             marks.append({"kind": fp["kind"], "o": fp["o"], "n": fp["n"],
                           "tu": fp["tu"], "tv": fp["tv"],
                           "hw": fp["hw"], "hh": fp["hh"], "ztol": fp["ztol"]})

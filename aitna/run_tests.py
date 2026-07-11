@@ -35,15 +35,26 @@ reused = shape {
 }
 """
 
-POS["mark_distributes_over_a_layout_anchor"] = """
+POS["mark_distributes_over_a_layout"] = """
 studded = shape {
   part slab = box (-1,-1,-0.12) (1,1,0.12)
   surface top = planar on slab normal:(0,0,1)
-  surface studs  = disc 0.1 on top @ (grid rows:2 cols:5 gap:0.3)   -- a field of pips
-  surface badges = quad 0.2 0.2 on top @ (linear count:3 gap:0.5)   -- a row of decals
+  -- LAYOUT-first (§4): the combinator hosts a `disc`/`quad` profile → N charted marks
+  surface studs  = grid rows:2 cols:5 gap:0.3 on top of { disc 0.1 }      -- a field of pips
+  surface badges = linear count:3 gap:0.5 on top of { quad 0.2 0.2 }      -- a row of decals
   emboss studs depth:0.03
   finish slab with:(material base_color:(0.3,0.32,0.36))
   finish badges with:(material base_color:(0.9,0.2,0.1))
+}
+"""
+
+POS["mark_distribution_varies_per_index"] = """
+ramp = shape {
+  part slab = box (-1,-1,-0.12) (1,1,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  -- `with { i: index -> … }` varies the profile per copy (size in v1, §9 step 2)
+  surface pips = linear count:5 gap:0.3 on top with { i: index -> disc (0.04 + 0.01*i) }
+  emboss pips depth:0.02
 }
 """
 
@@ -961,6 +972,52 @@ asset = shape {
 NEG["E-ARG gap on a polar ring"] = ("E-ARG", """
 asset = shape {
   part p = radial count:6 radius:0.4 gap:0.1 on (disc 1.0) of { sphere 0.05 }
+}
+""")
+
+# the profile-first `<profile> on <face> @ (<layout>)` distribution form is RETIRED
+# (§4) — distribution is written LAYOUT-first (`<layout> on <face> of {<profile>}`).
+NEG["E-CAP retired profile-first mark distribution"] = ("E-CAP", """
+asset = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface studs = disc 0.1 on top @ (grid rows:2 cols:5 gap:0.3)
+  emboss studs depth:0.02
+}
+""")
+
+# a distributed-mark closure binds only `index` in v1 (§10 Decision 2 / §13.E) — the
+# copy's `Frame` binder is parts-only, so a `Frame`-sorted param is rejected (else it
+# would silently mis-bind a float at runtime).
+NEG["E-CAP mark closure Frame binder not yet supported"] = ("E-CAP", """
+asset = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface studs = grid rows:2 cols:3 gap:0.3 on top with { f: Frame -> disc 0.1 }
+  emboss studs depth:0.02
+}
+""")
+
+# v1 distributed charted marks take a `disc`/`quad` profile — a legible non-disc/quad
+# profile (ngon/annulus/…) is the planned extension, flagged rather than mis-built.
+NEG["E-CAP distributed mark non-disc-quad profile"] = ("E-CAP", """
+asset = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top = planar on slab normal:(0,0,1)
+  surface studs = grid rows:2 cols:3 gap:0.3 on top of { ngon 6 0.1 }
+  emboss studs depth:0.02
+}
+""")
+
+# a mark inside a `<layout> on S of {…}` distribution must NOT carry its own `on <face>`
+# — the layout hosts it (§3.9); a nested `on` is a contradiction, flagged not silent.
+NEG["E-CAP nested on inside a mark distribution"] = ("E-CAP", """
+asset = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  surface top  = planar on slab normal:(0,0,1)
+  surface side = planar on slab normal:(0,1,0)
+  surface studs = grid rows:2 cols:3 gap:0.3 on top of { disc 0.1 on side }
+  emboss studs depth:0.02
 }
 """)
 

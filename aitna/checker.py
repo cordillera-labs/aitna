@@ -463,6 +463,49 @@ class Checker:
                      f"outside the call) — got `{extra[0]}`", e)
         return T(SURFACE, ONESIDED, CHARTED)
 
+    # -- distributed charted marks (§4): `<layout> on S of/with { <profile> }` --------
+    def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
+        """A `grid/linear/ring/radial … on S of/with { <profile> }` whose closure body
+        is a 2-D `disc`/`quad` profile is a DISTRIBUTED charted mark (§3.9, §4), typed
+        exactly like a single mark. Returns the mark Type, or None when this is NOT a
+        mark distribution (no `on`, an opaque body, or a legible Solid body → a rigid
+        seat bank, handled by the normal combinator path). The §13.B guard: a LEGIBLE
+        profile is classified here so the form never types as a `Group` and mis-evaluates
+        to rigid-posed flat discs; an OPAQUE body defers to runtime (§12.1)."""
+        if e.head not in ("grid", "linear", "ring", "radial"):
+            return None
+        if e.clause_expr.get("on") is None:
+            return None
+        blk = e.blocks.get("of") or e.blocks.get("with")
+        if not isinstance(blk, A.Closure):
+            return None
+        body = blk.body
+        head = vocab.prim_kind(body.head) if isinstance(body, A.Call) else None
+        if head is None or not vocab.is_flat_surface_kind(head):
+            return None                    # opaque (→ runtime) or a legible Solid (→ seat)
+        # a 2-D profile → a distributed charted mark
+        if "on" in body.clause_expr:
+            self.err("E-CAP", "a mark inside `<layout> on S of {…}` already has its own "
+                     "`on <face>` — drop it; the layout hosts it in S's chart (§3.9)", e)
+        elif head not in ("disc", "quad"):
+            self.err("E-CAP", f"a distributed charted mark takes a `disc`/`quad` profile "
+                     f"for now (an {head} mark is a planned extension) (§3.9)", e)
+        self._check_mark_closure_binder(blk, e)
+        self.infer(blk)                    # type/validate the profile body (disc/quad args)
+        self._check_mount(e)               # host must be a chartable Surface (shared gate)
+        return T(SURFACE, ONESIDED, CHARTED)
+
+    def _check_mark_closure_binder(self, blk: A.Closure, e: A.Call):
+        """A distributed-mark closure binds only `index` in v1 (§10 Decision 2, §13.E):
+        the copy's `Frame` binder is parts-only until a mark case needs it, so a
+        `Frame`-sorted param is rejected here rather than left to silently mis-bind a
+        float at runtime."""
+        for (pn, sort) in blk.params:
+            if sort is not None and sort not in ("index", "Index"):
+                self.err("E-CAP", f"a distributed-mark closure binds only `index` in v1 "
+                         f"(`with {{ i: index -> … }}`) — the `{sort}` binder is not yet "
+                         f"supported for marks (§10 Decision 2)", e)
+
     def _mount_curved_head(self, host) -> Optional[str]:
         """The surface-selector head of a mount host, seen through `@`-sub-patch and
         `.front/.back` wrappers and one let-hop — for the curvature/metric check (which a
@@ -3328,7 +3371,12 @@ class Checker:
         if base.has(CHARTED):
             # `<mark> @ (u%,v%)` / `@ center` — ANCHOR the charted mark in its
             # host chart; the value stays the charted mark (§3.9).
-            if isinstance(e.coord, A.Range) or (isinstance(e.coord, A.VecLit)
+            if isinstance(e.coord, A.Call) and e.coord.head in ("grid", "linear", "ring", "radial"):
+                # the retired profile-first `<profile> on <face> @ (<layout>)` form (§4)
+                self.err("E-CAP", "the profile-first `<profile> on <face> @ (<layout>)` "
+                         "form is retired — write the distribution LAYOUT-first: "
+                         f"`{e.coord.head} … on <face> of {{ <profile> }}` (§4)", e)
+            elif isinstance(e.coord, A.Range) or (isinstance(e.coord, A.VecLit)
                     and any(isinstance(i, A.Range) for i in e.coord.items)):
                 self.err("E-ARG", "a charted mark anchors at a POINT — "
                          "`@ (u%,v%)` (or `@ center`), not a range (§3.9)", e)
@@ -3655,8 +3703,9 @@ class Checker:
 
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:
-        """The defining expr of `name` if it is a charted-mark binding (a
-        `surface X = <profile> on <face> …`), else None. Resolved through the
+        """The defining expr of `name` if it is a charted-mark binding — a single
+        `surface X = <profile> on <face> …` OR a distributed `surface X = <layout>
+        on <face> of/with { <profile> }` (§4) — else None. Resolved through the
         defmap so statement order doesn't matter."""
         if self._sd is None:
             return None
@@ -3664,9 +3713,14 @@ class Checker:
         node = rhs
         if isinstance(node, A.At):
             node = node.base
-        if isinstance(node, A.Call) and "on" in node.clause_expr \
-                and vocab.prim_kind(node.head) in ("disc", "quad"):
-            return rhs
+        if isinstance(node, A.Call) and "on" in node.clause_expr:
+            if vocab.prim_kind(node.head) in ("disc", "quad"):
+                return rhs                       # single mark
+            if node.head in ("grid", "linear", "ring", "radial"):
+                blk = node.blocks.get("of") or node.blocks.get("with")
+                if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
+                        and vocab.prim_kind(blk.body.head) in ("disc", "quad"):
+                    return rhs                   # distributed mark
         return None
 
     def check_relief(self, st: A.ReliefStmt):
@@ -4405,6 +4459,9 @@ class Checker:
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             self._infer_named_policy(e)   # + `facing:inward|outward` enum on a direct-surface mount
+            dm = self._distributed_mark_type(e)   # `<layout> on S of/with {disc/quad}` → a mark (§4)
+            if dm is not None:
+                return dm
             self._check_mount(e)
             elem = self._block_elem(e)
             # `map` is the per-instance (non-uniform) tier — if its closure ignores
@@ -4423,6 +4480,9 @@ class Checker:
         if h == "ring":
             for p in e.pos: self.infer(p)
             self._infer_named_policy(e)   # + `facing:` enum on a direct-surface mount
+            dm = self._distributed_mark_type(e)   # `ring … on S of/with {disc/quad}` → a mark (§4)
+            if dm is not None:
+                return dm
             self._check_mount(e)
             return T(FRAMESET)
         if h == "place":

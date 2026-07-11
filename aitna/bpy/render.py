@@ -571,10 +571,10 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
     per-vertex UV for many footprints, so this doesn't bake one). The mask is the UNION of
     every mark's footprint; an image samples each footprint (disjoint marks → the per-mark
     fit-UVs, each weighted by its own mask, sum to exactly the containing mark's). Returns
-    (mask_socket, base_color_socket_or_None)."""
-    tu, tv = marks[0]["tu"], marks[0]["tv"]
-    kind = marks[0]["kind"]; hw = float(marks[0]["hw"]); hh = float(marks[0]["hh"])
-    feath = max(0.01 * min(hw, hh), 1.0e-4)
+    (mask_socket, base_color_socket_or_None). Each mark carries its OWN footprint frame
+    (`tu`/`tv` — already θ-rotated by the layout), size (`hw`/`hh`) and `kind`, so a
+    `with { i -> disc … }` distribution with per-index sizes and a ring's per-anchor
+    orientation both composite correctly (§9 steps 2–3)."""
     coord = nt.nodes.new("ShaderNodeTexCoord")
 
     def dot_axis(vec):                              # object position · a constant axis
@@ -588,7 +588,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
         nt.links.new(sock, m.inputs[0]); m.inputs[1].default_value = float(c)
         return m.outputs[0]
 
-    def edge(val, half):                           # 1 inside |val|<half, 0 outside (feathered)
+    def edge(val, half, feath):                    # 1 inside |val|<half, 0 outside (feathered)
         ab = nt.nodes.new("ShaderNodeMath"); ab.operation = "ABSOLUTE"
         nt.links.new(val, ab.inputs[0])
         mr = nt.nodes.new("ShaderNodeMapRange")
@@ -600,13 +600,16 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
         nt.links.new(ab.outputs[0], mr.inputs["Value"])
         return mr.outputs[0]
 
-    pu, pv = dot_axis(tu), dot_axis(tv)
     img = None
     bc = getattr(decal_mdef, "base_color", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         img = _load_image(bc.image, bdir)
     mask_acc = uv_acc = None
     for m in marks:
+        tu, tv = m["tu"], m["tv"]                   # this mark's own (θ-rotated) footprint axes
+        kind = m["kind"]; hw = float(m["hw"]); hh = float(m["hh"])
+        feath = max(0.01 * min(hw, hh), 1.0e-4)
+        pu, pv = dot_axis(tu), dot_axis(tv)
         cu = sum(m["o"][i] * tu[i] for i in range(3))
         cv = sum(m["o"][i] * tv[i] for i in range(3))
         dx, dy = sub(pu, cu), sub(pv, cv)
@@ -615,9 +618,9 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
             nt.links.new(dx, cmb.inputs["X"]); nt.links.new(dy, cmb.inputs["Y"])
             ln = nt.nodes.new("ShaderNodeVectorMath"); ln.operation = "LENGTH"
             nt.links.new(cmb.outputs[0], ln.inputs[0])
-            mk = edge(ln.outputs["Value"], hw)     # |offset| < hw, edge() abs is harmless (≥0)
+            mk = edge(ln.outputs["Value"], hw, feath)   # |offset| < hw, edge() abs harmless (≥0)
         else:
-            ex, ey = edge(dx, hw), edge(dy, hh)
+            ex, ey = edge(dx, hw, feath), edge(dy, hh, feath)
             mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
             nt.links.new(ex, mul.inputs[0]); nt.links.new(ey, mul.inputs[1])
             mk = mul.outputs[0]

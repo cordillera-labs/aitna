@@ -1514,9 +1514,10 @@ def test_missing_texture_marker():
 
 
 def test_distributed_marks():
-    # A mark's `@` anchor accepts a DISTRIBUTION combinator (linear/grid/ring/radial) — the
-    # SAME machinery that mounts parts on a surface, no new syntax — placing the mark at N
-    # chart positions: `emboss` → N reliefs, `finish` → N flush decals (§3.9).
+    # LAYOUT-first distribution (§4): a `grid/linear/ring/radial … on <face> of/with { profile }`
+    # combinator hosts a `disc`/`quad` profile → N charted marks — the SAME machinery that
+    # mounts parts on a surface — placing the mark at N chart positions: `emboss` → N reliefs,
+    # `finish` → N flush decals (§3.9). `with { i -> … }` varies size per index; a ring orients.
     from aitna.parser import parse as _parse
     try:
         # distributed EMBOSS: a grid of studs — the raised region must SPAN the grid, not sit
@@ -1525,7 +1526,7 @@ def test_distributed_marks():
         objs, _ = Rnd.build(_parse("""dm_e = shape {
           part slab = box (-1,-1,-0.12) (1,1,0.12)
           surface top = planar on slab normal:(0,0,1)
-          surface studs = disc 0.1 on top @ (grid rows:2 cols:3 gap:0.55)
+          surface studs = grid rows:2 cols:3 gap:0.55 on top of { disc 0.1 }
           emboss studs depth:0.05
         }"""), {})
         slab = next(o for o in objs if o.name == "slab")
@@ -1539,18 +1540,56 @@ def test_distributed_marks():
         objs, _ = Rnd.build(_parse("""dm_d = shape {
           part slab = box (-1,-1,-0.1) (1,1,0.1)
           surface top = planar on slab normal:(0,0,1)
-          surface row = disc 0.12 on top @ (linear count:4 gap:0.4)
+          surface row = linear count:4 gap:0.4 on top of { disc 0.12 }
           finish slab with:(material base_color:(0.2,0.4,0.5))
           finish row with:(material base_color:(0.9,0.2,0.1))
         }"""), {})
         slab = next(o for o in objs if o.name == "slab")
         decal_ok = any(m and any(n.type == "TEX_COORD" for n in m.node_tree.nodes)
                        for m in slab.data.materials if m)
-        if emboss_ok and decal_ok:
-            PASS.append("distributed marks: grid emboss spans the field + linear decal paints "
-                        "per-pixel (object-space), from a layout anchor (no new syntax)")
+
+        # per-index SIZE (§9 step 2): `with { i -> disc (r0 + k*i) }` — the emboss caps must
+        # span a RANGE of radii, not one uniform size (proves variants flow to the footprints).
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_v"
+        objs, _ = Rnd.build(_parse("""dm_v = shape {
+          part slab = box (-1.4,-0.4,-0.12) (1.4,0.4,0.12)
+          surface top = planar on slab normal:(0,0,1)
+          surface pips = linear count:4 gap:0.6 on top with { i: index -> disc (0.06 + 0.05*i) }
+          emboss pips depth:0.05
+        }"""), {})
+        slab = next(o for o in objs if o.name == "slab")
+        raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
+        # group raised verts into per-cap columns by x-band and measure each cap's y-extent
+        import math as _m
+        caps = {}
+        for c in raised:
+            caps.setdefault(round(c.x / 0.6), []).append(c.y)
+        widths = sorted((max(ys) - min(ys)) for ys in caps.values() if len(ys) > 2)
+        vary_ok = len(widths) >= 3 and (widths[-1] - widths[0]) > 0.06   # radii genuinely differ
+
+        # ring θ ORIENTATION (§9 step 3): a `quad` distributed on a `ring` turns to face
+        # outward — the embossed quad at φ≈0 is wider in y than a chart-axis-aligned one.
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_r"
+        objs, _ = Rnd.build(_parse("""dm_r = shape {
+          part disc0 = cyl 1.2 0.16
+          surface top = planar on disc0 normal:(0,0,1)
+          surface tabs = ring count:8 radius:0.7 on top of { quad 0.34 0.10 }
+          emboss tabs depth:0.05
+        }"""), {})
+        disc0 = next(o for o in objs if o.name == "disc0")
+        raised = [v.co for v in disc0.data.vertices if v.co.z > 0.08 + 0.02]
+        # the tab near +x (φ≈0): rotated so its LONG axis (0.34) points radially (+x), its
+        # y-spread there is the SHORT side (~0.10). Axis-aligned it would be the long 0.34.
+        near_x = [c for c in raised if c.x > 0.4 and abs(c.y) < 0.25]
+        yspread = (max(c.y for c in near_x) - min(c.y for c in near_x)) if near_x else 0.0
+        theta_ok = bool(near_x) and yspread < 0.22    # short side faced tangentially, not 0.34
+
+        if emboss_ok and decal_ok and vary_ok and theta_ok:
+            PASS.append("distributed marks (§4): grid emboss spans the field + linear decal "
+                        "paints per-pixel + per-index size varies + ring θ orients the quad")
         else:
-            FAIL.append(f"distributed marks: emboss_ok={emboss_ok} decal_ok={decal_ok}")
+            FAIL.append(f"distributed marks: emboss_ok={emboss_ok} decal_ok={decal_ok} "
+                        f"vary_ok={vary_ok} theta_ok={theta_ok}")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"distributed marks: raised {type(exc).__name__}: {exc}")
