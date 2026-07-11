@@ -372,6 +372,15 @@ linear count:N …      on S of {e}  a row of e along the chart u-axis
 radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
 ```
 
+**ONE skeleton, dispatch on the ELEMENT type.** `<layout> on S of/with { <thing> }` is the
+same statement whether `<thing>` is a part or a profile — the element's SORT picks the meaning:
+- a **Solid** (a part) → a **seat bank** (each copy rigidly placed; add `-> dof` on a single
+  `<hinge/slide> <part> to:…` to articulate — a joint is the same skeleton with a DOF).
+- a 2-D **profile** (`disc`/`quad`) → a distributed **charted MARK** — it embeds in the face
+  chart (conforms to a cylinder wall), consumed by `emboss`/`engrave`/`finish` (see Marks). The
+  SAME `of {…}` (uniform) / `with { i: index -> … }` (per-copy) applies; a `ring`/`radial`
+  orients each mark. (A single mark stays profile-first: `disc r on face @ (u,v)`.)
+
 **Seating one part: `attach … to:` orients, `move` does not.** `attach e to:(surf @ (u,v))`
 lays `e` on the face the way a `grid … on S` bank lays each element — `e`'s local `+Z` turns
 to the outward normal `n̂` and `e` translates onto the chart point. `e |> move (surf @ (u,v))`
@@ -425,7 +434,7 @@ BOTH seats the part on that frame (+Z→n̂) AND gives it the DOF — one statem
 the panel is angled:
 ```
 part key = cube (0.1,0.1,0.04)
-joint depress = slide of key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
+joint depress = slide key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
 ```
 (`panel_face = planar on cabinet normal:(0,0,1)`, tilted with the cabinet — the frame
 carries the tilt, so you never hand-compute a normal or a slide direction.) Use a bare
@@ -594,15 +603,19 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
 - The mark lives **on** its host: place it with the `@` anchor (fractions of the
   face chart), size it by the profile's own dimensions. It is consumed by
   `emboss`/`engrave` — for a free-standing shape, use a plain `part`.
-- **DISTRIBUTE a mark: the `@` anchor takes a LAYOUT** (`linear`/`grid`/`ring`/
-  `radial` — the same combinators that mount parts on a surface, laid in the
-  mark's own chart) → the mark instantiates at every position, and `emboss` /
-  `engrave` / `finish` all apply to the whole set (one name, N copies):
+- **DISTRIBUTE a mark: write the LAYOUT first**, uniform with mounting parts —
+  `<linear/grid/ring/radial …> on <face> of/with { <profile> }` (the same
+  combinators that mount parts, laid in the face chart) → the mark instantiates
+  at every position, and `emboss` / `engrave` / `finish` all apply to the whole
+  set (one name, N copies). `of { … }` is uniform; `with { i: index -> … }`
+  varies the profile per copy (size); a `ring`/`radial` orients each mark:
   ```
-  surface studs = disc 0.1  on top @ (grid rows:2 cols:5 gap:0.3)
-  emboss studs depth:0.03                     -- a 2×5 field of raised pips
-  surface icons = quad 0.2 0.2 on front @ (linear count:4 gap:0.5)
-  finish icons with:(texture image:badge)     -- the SAME badge painted 4× in a row
+  surface studs = grid rows:2 cols:5 gap:0.3 on top of { disc 0.1 }
+  emboss studs depth:0.03                       -- a 2×5 field of raised pips
+  surface icons = linear count:4 gap:0.5 on front of { quad 0.2 0.2 }
+  finish icons with:(texture image:badge)       -- the SAME badge painted 4× in a row
+  surface ramp  = linear count:5 gap:0.3 on top with { i: index -> disc (0.04 + 0.01*i) }
+  surface tabs  = ring count:8 radius:0.7 on top of { quad 0.34 0.1 }   -- each faces outward
   ```
   Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
@@ -670,12 +683,12 @@ attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual D
     attach to. `surf @ (u,v)` is the surface analogue: raw Surface = 2-D seating domain,
     sampled Frame = direct `attach` / `joint` target.
   Frame   attach panel to:wall.mount                              0 DOF — rigid
-          hinge of barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
+          hinge barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
                                                                   pivot=frame.origin, axis=frame.normal
-  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
-          slide of car  to:rail       -> s:     ratio in 0..1   = 0
-          travel of cart to:track     -> t:     ratio in 0..1   = .25   raw Path stays articulated
-          slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
+  Path    hinge door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
+          slide car  to:rail       -> s:     ratio in 0..1   = 0
+          travel cart to:track     -> t:     ratio in 0..1   = .25   raw Path stays articulated
+          slide claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
@@ -772,18 +785,21 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               candidate, so an out-of-rule tuning is rejected, not silently built)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
-joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
-        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
+joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
+        joint r = slide fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
           UNITS BY SORT: a `ratio`-typed DOF/driver slides a FRACTION of its anchor rail (0→1 = the whole
           segment — resize the rail and the motion follows); a `distance`/`length` one slides ABSOLUTE
-          units. Same law for `travel` along a path. Kind flows through arithmetic (`drive + 0.02` stays
+          units. Same law for `travel` along a path, and for a `hinge`: `angle` = absolute radians,
+          `ratio` = a fraction of a FULL turn (0→1 = one revolution, ×τ) — a `distance`/`length` on a
+          hinge is a translation-on-rotation error (E-DOF; use `slide` for a linear stroke).
+          Kind flows through arithmetic (`drive + 0.02` stays
           ratio; `extend * stroke_len` with a typed length is an absolute stroke). If neither can be read
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
           driver instead of guessing.)
-        joint hub = spin of rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
+        joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.)
-        joint run = travel of cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
+        joint run = travel cart to:track -> t = drive                   (move a part ALONG a curve: `to:` is a
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
@@ -798,21 +814,21 @@ a `slide` DOF MULTIPLIES the anchor segment vector: `slide … to:(axis (segment
         raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).
 anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
-        joint pitch = hinge of barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
+        joint pitch = hinge barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
-          prefer these for forged/optimized assets (`hinge of rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
+          prefer these for forged/optimized assets (`hinge rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
         tube @ 0.5  ·  rail @ 0.5            point ALONG a spine (a sweep, or a Framed Path) at arc-fraction
-          t, with the rail tangent — `@ 0.5` = halfway. (`hinge of tube to:(tube @ 0.5) -> a: angle …`)
+          t, with the rail tangent — `@ 0.5` = halfway. (`hinge tube to:(tube @ 0.5) -> a: angle …`)
         2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
           let hip: Frame = pivot (0,0,0) about:(1,0,0)
-          joint swing = hinge of thigh           to:hip.normal -> a: angle in -.6..6 = 0
-          joint lift  = hinge of thigh on swing  to:hip.up     -> b: angle in 0..8   = .2
+          joint swing = hinge thigh           to:hip.normal -> a: angle in -.6..6 = 0
+          joint lift  = hinge thigh on swing  to:hip.up     -> b: angle in 0..8   = .2
 chains  `on <joint>` nests one joint INSIDE another's motion (the child rides the parent), so a
         kinematic chain composes — sliding/spinning the parent carries the whole subtree:
-          joint rail     = slide of carriage to:track                -> shift: length in 0..1.4 = 0
-          joint shoulder = hinge of upper on rail     to:sax         -> swing: angle in -.8..0.8 = 0
-          joint elbow    = hinge of fore  on shoulder to:eax         -> bend:  angle in 0..2 = .4
+          joint rail     = slide carriage to:track                -> shift: length in 0..1.4 = 0
+          joint shoulder = hinge upper on rail     to:sax         -> swing: angle in -.8..0.8 = 0
+          joint elbow    = hinge fore  on shoulder to:eax         -> bend:  angle in 0..2 = .4
         Now rail·shoulder·elbow accumulate: the rail carries the arm, the shoulder carries the
         elbow+forearm, the elbow bends the forearm on top. Without `on`, nesting is INFERRED when
         a part is positioned relative to another (forearm `|> move (upper @ center)` → forearm
@@ -1104,8 +1120,8 @@ arm = shape {
   part fore  = box (-.04,-.04,0) (.04,.04,.5) |> move (0,0,.7)
   anchor sax = axis (segment (0,-.1,.1) (0,.1,.1))
   anchor eax = axis (segment (0,-.06,.7) (0,.06,.7))
-  joint shoulder = hinge of upper to:sax              -> swing: angle in -.8..0.8 = 0
-  joint elbow    = hinge of fore on shoulder to:eax   -> bend:  angle in 0..2 = .4
+  joint shoulder = hinge upper to:sax              -> swing: angle in -.8..0.8 = 0
+  joint elbow    = hinge fore on shoulder to:eax   -> bend:  angle in 0..2 = .4
   animate shoulder over -.7..0.7 pingpong    -- drive the JOINT by name
   animate elbow    over .3..1.6 pingpong   -- both run at once, elbow rides shoulder
 }
@@ -1127,8 +1143,8 @@ gripper = shape {
   param grip: length in 0..0.12 = 0.03            -- one knob for the whole jaw
   part claw_l = … |> move (-0.12,0,0.08)
   part claw_r = … |> move ( 0.12,0,0.08)
-  joint slide_l = slide of claw_l to:rail_l -> s = grip   -- both derive the SAME
-  joint slide_r = slide of claw_r to:rail_r -> s = grip   -- driver (rails point in)
+  joint slide_l = slide claw_l to:rail_l -> s = grip   -- both derive the SAME
+  joint slide_r = slide claw_r to:rail_r -> s = grip   -- driver (rails point in)
   animate grip over 0..0.1 pingpong               -- moves both claws together
 }
 ```
@@ -1220,9 +1236,9 @@ limb = shape {
   fn gait(p: angle): angle = sin(p) * 0.5          -- the motion, written once
 
   -- three segments, each riding the one above (`on`), each lagging by `lag`:
-  joint j0 = hinge of seg0          to:a0 -> bend = gait(phase)
-  joint j1 = hinge of seg1 on j0    to:a1 -> bend = gait(phase - 0.6)
-  joint j2 = hinge of seg2 on j1    to:a2 -> bend = gait(phase - 1.2)
+  joint j0 = hinge seg0          to:a0 -> bend = gait(phase)
+  joint j1 = hinge seg1 on j0    to:a1 -> bend = gait(phase - 0.6)
+  joint j2 = hinge seg2 on j1    to:a2 -> bend = gait(phase - 1.2)
   animate phase loop period: 1.8                    -- one clock; the wave emerges
 }
 ```
@@ -1306,8 +1322,8 @@ service_arm = shape {
   anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Path{Framed}, a 1-D handle
   anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
 
-  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
 }
 ```
 
@@ -1317,7 +1333,7 @@ service_arm = shape {
 - `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
 - `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
-- `joint j = hinge of a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
+- `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 

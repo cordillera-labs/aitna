@@ -1305,8 +1305,8 @@ it came from:
 
 ```aitna
 attach valve to:(spine @ 0.5)                     -- static seat on a Frame from a Path
-joint spin = hinge of valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
-joint run  = travel of cart  to:spine -> s: ratio in 0..1 = 0.25
+joint spin = hinge valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
+joint run  = travel cart  to:spine -> s: ratio in 0..1 = 0.25
 ```
 
 `surf @ (u,v)` is the surface analogue: the raw `Surface` is the 2-D seating
@@ -1331,8 +1331,8 @@ the one freed DOF** (a bare `Path` attach is an error). The DOF is either an
 independent `param` or a derived (coupled) expression:
 
 ```aitna
-joint elbow = hinge of fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- independent param
-joint slot  = slide of box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- independent param
+joint elbow = hinge fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- independent param
+joint slot  = slide box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- independent param
 ```
 
 An independent DOF is an ordinary `param`, so it is **riggable** (runtime drives
@@ -1451,8 +1451,8 @@ gripper = shape {
   anchor rail_l = axis (segment (-0.18, 0, 0.2) (0, 0, 0.2))
   anchor rail_r = axis (segment ( 0.18, 0, 0.2) (0, 0, 0.2))
 
-  joint slide_l = slide of finger_l to:rail_l -> s = grip   -- both fingers,
-  joint slide_r = slide of finger_r to:rail_r -> s = grip   -- one DOF
+  joint slide_l = slide finger_l to:rail_l -> s = grip   -- both fingers,
+  joint slide_r = slide finger_r to:rail_r -> s = grip   -- one DOF
 }
 ```
 
@@ -1692,8 +1692,8 @@ robot_arm = shape {
   anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
 
   -- each hinge MUST name its one freed DOF as a param (no implicit DOF)
-  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
 
   -- no emit: base/upper/fore are parts, so they're output in declaration order
 }
@@ -1834,9 +1834,9 @@ group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into 
 ```
 attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
   Frame   attach panel to:wall.mount                              0 DOF — rigid
-  Path    hinge of door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
-          slide of car  to:rail       -> s:     ratio in 0..1   = 0
-          slide of claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
+  Path    hinge door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
+          slide car  to:rail       -> s:     ratio in 0..1   = 0
+          slide claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
   Surface attach tile to:deck.top at:(u, v) roll:θ               3 DOF — pin or make params
 ```
 
@@ -1859,8 +1859,8 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               (no solver: `where` is checked not solved; narrowing is a search-layer job)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
 surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
-joint   joint e = hinge of fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
-        joint r = slide of fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
+joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
+        joint r = slide fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param)
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
 scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
 import  import "lib/parts" as p      →     place fs of { p.tank }

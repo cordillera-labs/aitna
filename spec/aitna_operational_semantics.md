@@ -775,8 +775,8 @@ articulated-only; if you want a STATIC seat "on a path", first SAMPLE a
 
 ```
 attach valve to:(spine @ 0.5)          -- static seat on a Frame DERIVED from a Path
-joint spin = hinge of valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
-joint run  = travel of cart  to:spine -> s: ratio in 0..1 = 0.25
+joint spin = hinge valve to:(spine @ 0.5) -> a: angle in 0..tau = 0
+joint run  = travel cart  to:spine -> s: ratio in 0..1 = 0.25
 ```
 
 `surf @ (u,v)` is the exact surface analogue: the raw `Surface` is a 2-D seating
