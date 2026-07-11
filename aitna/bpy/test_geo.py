@@ -1744,16 +1744,31 @@ rack = shape {
         decal_ok = any(m and any(nd.type == "TEX_COORD" for nd in m.node_tree.nodes)
                        for m in slab.data.materials if m)
 
-        if mark_ok and seat_ok and repeat_ok and rig_ok and decal_ok:
+        # (f) `place (frames) of [a, b]` — the generic FrameSet stamper cycles too (same
+        # `_stamp` family). Regression guard: `place … of [list]` used to type-check but
+        # the evaluator DROPPED the part ("needs an `of {...}` block"); it must now build
+        # 4 alternating-radius copies like the layout combinators.
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_p"
+        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
+nut  = shape { part n = cyl 0.12 0.05 }
+cyc_p = shape { part studs = place (ring count:4 radius:0.5) of [bolt, nut] }"""), {})
+        studs = [o for o in objs if o.name.startswith("studs")]
+        pr = sorted(round((max(v.co.x for v in o.data.vertices)
+                           - min(v.co.x for v in o.data.vertices)) / 2, 3)
+                    for o in studs if len(o.data.vertices))
+        place_ok = len(studs) == 4 and pr.count(0.05) == 2 and pr.count(0.12) == 2
+
+        if mark_ok and seat_ok and repeat_ok and rig_ok and decal_ok and place_ok:
             PASS.append("distribution `of [list]` cycle (§4): mixed-kind marks alternate "
                         "disc/quad footprints + seat sub-shapes cycle bolt/nut + a short "
                         "list repeats over a longer frame count (a,b,a) + rigged sub-shapes "
                         "cycle (joints carried & namespaced per copy) + a flush `finish` "
-                        "decals the of-list mark per-anchor (not the whole face)")
+                        "decals the of-list mark per-anchor (not the whole face) + `place "
+                        "(frames) of [a,b]` cycles the stamped body")
         else:
             FAIL.append(f"of-list cycle: mark_ok={mark_ok} seat_ok={seat_ok} "
                         f"repeat_ok={repeat_ok} rig_ok={rig_ok} decal_ok={decal_ok} "
-                        f"jsrc={jsrc}")
+                        f"place_ok={place_ok} jsrc={jsrc}")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"of-list cycle: raised {type(exc).__name__}: {exc}")
