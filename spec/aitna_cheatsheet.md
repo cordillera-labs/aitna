@@ -387,7 +387,9 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
 for BOTH element sorts: profile kinds alternate a mark (`grid … on top of [disc 0.1, quad 0.14
 0.14]` → disc/quad footprints), and sub-shape seats cycle (`grid … on top of [bolt, nut]`,
 rigged sub-shapes carry their rig per copy). Use `of {…}` for one uniform kind, `of [ … ]` to
-vary the kind, `with { i -> … }` only for a computed per-index body.
+vary the kind, `with { i -> … }` only for a computed per-index body. The cycle works on the
+parallel stampers — `grid`/`linear`/`ring`/`radial`/`place` (and `scatter … of [kit]`, which
+picks RANDOMLY, not cycled). `chain` is a sequential fold (no per-copy kind) — `of { seg }` only.
 
 **Seating one part: `attach … to:` orients, `move` does not.** `attach e to:(surf @ (u,v))`
 lays `e` on the face the way a `grid … on S` bank lays each element — `e`'s local `+Z` turns

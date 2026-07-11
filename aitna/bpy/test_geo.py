@@ -1727,14 +1727,33 @@ rack = shape {
         jsrc = [j["name"].split("__")[-1] for j in joints]
         rig_ok = len(joints) == 4 and jsrc == ["swing", "whirl", "swing", "whirl"]
 
-        if mark_ok and seat_ok and repeat_ok and rig_ok:
+        # (e) FLUSH DECAL on an UN-raised of-list mark: `finish marks with:tex` must route
+        # through the distributed-mark decal path (per-anchor footprint + TEX_COORD mask),
+        # NOT paint the whole face. Regression guard: `_mark_expr` (evaluator) must see the
+        # `of [list]` form like the checker's `_charted_binding` does — else the finish
+        # falls back to a whole-face material with no decal record.
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_d"
+        objs, _ = Rnd.build(_parse("""cyc_d = shape {
+          part slab = box (-1.6,-0.5,-0.1) (1.6,0.5,0.1)
+          surface top = planar on slab normal:(0,0,1)
+          surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
+          finish slab with:(material base_color:(0.2,0.4,0.5))
+          finish marks with:(material base_color:(0.9,0.2,0.1))
+        }"""), {})
+        slab = next(o for o in objs if o.name == "slab")
+        decal_ok = any(m and any(nd.type == "TEX_COORD" for nd in m.node_tree.nodes)
+                       for m in slab.data.materials if m)
+
+        if mark_ok and seat_ok and repeat_ok and rig_ok and decal_ok:
             PASS.append("distribution `of [list]` cycle (§4): mixed-kind marks alternate "
                         "disc/quad footprints + seat sub-shapes cycle bolt/nut + a short "
                         "list repeats over a longer frame count (a,b,a) + rigged sub-shapes "
-                        "cycle (joints carried & namespaced per copy)")
+                        "cycle (joints carried & namespaced per copy) + a flush `finish` "
+                        "decals the of-list mark per-anchor (not the whole face)")
         else:
             FAIL.append(f"of-list cycle: mark_ok={mark_ok} seat_ok={seat_ok} "
-                        f"repeat_ok={repeat_ok} rig_ok={rig_ok} jsrc={jsrc}")
+                        f"repeat_ok={repeat_ok} rig_ok={rig_ok} decal_ok={decal_ok} "
+                        f"jsrc={jsrc}")
     except Exception as exc:
         import traceback; traceback.print_exc()
         FAIL.append(f"of-list cycle: raised {type(exc).__name__}: {exc}")

@@ -2903,6 +2903,9 @@ class Env:
         return G.Group(items)
 
     def _call_place(self, n: A.Call):
+        cycle = self._of_cycle_items(n)
+        if cycle is not None:                         # `place (frames) of [a, b, …]` — cycle
+            return self._stamp_cycle(self._frames_for(n), cycle)
         return self._stamp(self._frames_for(n), self._closure_arg(n))
 
     @staticmethod
@@ -4437,9 +4440,10 @@ def _seat_plane(point, normal, seat_mats, owner):
 
 def _mark_expr(node):
     """The charted-mark Call under a surface-binding expr — a single `disc r on
-    <face> [@ …]` OR a distributed `<layout> on <face> of/with { disc/quad }`
-    (§4) — or None. Sees through the outer anchor `@`. Both spellings carry the
-    host face on `clause_expr["on"]`, so the decal host lookup is uniform."""
+    <face> [@ …]` OR a distributed `<layout> on <face> of/with { disc/quad }` (or
+    `of [profiles]`) (§4) — or None. Sees through the outer anchor `@`. Both
+    spellings carry the host face on `clause_expr["on"]`, so the decal host lookup
+    is uniform. (Evaluator twin of the checker's `_charted_binding`.)"""
     base = node.base if isinstance(node, A.At) else node
     if not (isinstance(base, A.Call) and "on" in base.clause_expr):
         return None
@@ -4449,7 +4453,12 @@ def _mark_expr(node):
         blk = base.blocks.get("of") or base.blocks.get("with")
         if isinstance(blk, A.Closure) and isinstance(blk.body, A.Call) \
                 and _vocab.prim_kind(blk.body.head) in ("disc", "quad"):
-            return base                      # distributed mark
+            return base                      # distributed mark (`of { profile }`)
+        ofx = base.clause_expr.get("of")
+        if isinstance(ofx, A.ListLit) and ofx.items \
+                and isinstance(ofx.items[0], A.Call) \
+                and _vocab.prim_kind(ofx.items[0].head) in ("disc", "quad"):
+            return base                      # distributed mark cycle (`of [profiles]`)
     return None
 
 

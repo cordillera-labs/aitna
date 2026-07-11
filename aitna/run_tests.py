@@ -2609,6 +2609,17 @@ rack = shape {
 }
 """
 
+POS["`place (frames) of [a, b]` cycles the stamped body per frame (§4)"] = """
+bolt = shape { part b = cyl 0.05 0.2 }
+nut  = shape { part n = cyl 0.12 0.05 }
+rack = shape { part studs = place (ring count:4 radius:0.5) of [bolt, nut] }
+"""
+
+NEG["E-ARG chain rejects an `of [list]` cycle (a fold has no per-copy kind)"] = ("E-ARG", """
+seg = shape { part b = cyl 0.05 0.1 }
+bad = shape { part tail = chain count:4 of [seg, seg] }
+""")
+
 NEG["E-CAP a distributed-mark `of [list]` entry must stay a disc/quad profile"] = ("E-CAP", """
 bad = shape {
   part slab = box (-1,-1,-0.12) (1,1,0.12)

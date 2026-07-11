@@ -4555,6 +4555,14 @@ class Checker:
             # the result is a Group{Rigged} when the segment is jointed.
             for p in e.pos: self.infer(p)
             self._infer_named(e)
+            if isinstance(e.clause_expr.get("of"), A.ListLit):
+                # a fold is sequential + measures the previous segment; a per-copy
+                # KIND cycle has no fold semantics. Use `with { i -> … }` for a
+                # computed segment, or `grid`/`linear`/`place … of [ … ]` to cycle.
+                self.err("E-ARG", "chain takes `of { seg }` (one segment body), not a "
+                         "list — a fold has no per-copy kind cycle; use `with { i -> … }` "
+                         "for a computed segment, or a parallel stamper "
+                         "(`place`/`grid`/`linear` … `of [ … ]`) to cycle kinds", e)
             elem = self._block_elem(e)
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "connect":
