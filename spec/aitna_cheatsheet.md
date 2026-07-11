@@ -759,6 +759,7 @@ replacing a joint that has live `on`-dependents → hard error
 
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
+        (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
 fn      fn cap(r: Distance): Surface = disc r     reusable typed function (returns a VALUE)
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
         Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);

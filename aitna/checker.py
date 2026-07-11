@@ -357,6 +357,11 @@ class Checker:
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
         self.shape_defs: Dict[str, A.ShapeDef] = {}   # shape name -> def (instance lints)
         self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
+        # the shape currently being checked; consulted by `_lookup_local_fn` etc. It is
+        # set per-shape in check_shape, but `_rig_interface` runs BEFORE the first
+        # check_shape in run(), so it must exist up-front — else a file whose FIRST shape
+        # instances a local `fn` (`x = shape { part p = mk() }`) crashes with AttributeError.
+        self._sd: Optional[A.ShapeDef] = None
 
     # -- diagnostics --
     def err(self, code, msg, node):

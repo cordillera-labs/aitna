@@ -2609,6 +2609,11 @@ rack = shape {
 }
 """
 
+POS["first/only shape whose part calls a local fn checks (no _sd crash in rig-interface)"] = """
+fn mk(): Solid = cube 1.0
+x = shape { part p = mk() }
+"""
+
 POS["`place (frames) of [a, b]` cycles the stamped body per frame (§4)"] = """
 bolt = shape { part b = cyl 0.05 0.2 }
 nut  = shape { part n = cyl 0.12 0.05 }
