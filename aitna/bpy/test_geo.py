@@ -952,6 +952,32 @@ def test_extrude_linear_sweep():
         FAIL.append(f"extrude linear sweep: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_along_segment():
+    # A `segment a b` is the simplest Path — a straight 2-point spine. `sweep … along
+    # (segment …)` must build a straight tube (the checker types segment as a Path; eval
+    # used to reject it as a rail — a checker↔eval drift). Also `@ t` samples the segment.
+    import math as _m
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "segsweep"
+        objs, _ = Rnd.build(_parse("""segsweep = shape {
+          part tube = sweep (disc 0.08) along (segment (0,0,0) (0,0,1.0))
+        }"""), {})
+        tube = next(o for o in objs if o.name == "tube")
+        zs = [v.co.z for v in tube.data.vertices]
+        rr = [_m.hypot(v.co.x, v.co.y) for v in tube.data.vertices]
+        # spans the rail (z 0→1) and stays at the profile radius (a straight tube, no flare)
+        ok = bool(zs) and max(zs) > 0.95 and min(zs) < 0.05 and max(rr) < 0.11
+        if ok:
+            PASS.append("sweep along a `segment` rail builds a straight tube (segment = the "
+                        "simplest Path; checker↔eval agree)")
+        else:
+            FAIL.append(f"sweep along segment: z {min(zs):.2f}..{max(zs):.2f} rmax {max(rr):.3f}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"sweep along segment: raised {type(exc).__name__}: {exc}")
+
+
 def test_sweep_frame_no_twist():
     # The section frame must rotate SMOOTHLY along a curving rail (parallel transport).
     # The old world-up reference flipped (z→x) the instant the tangent passed ~63° off
@@ -4231,6 +4257,7 @@ def main():
     test_sweep_arbitrary_profile()
     test_sweep_open_profile_ribbon()
     test_extrude_linear_sweep()
+    test_sweep_along_segment()
     test_sweep_frame_no_twist()
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()

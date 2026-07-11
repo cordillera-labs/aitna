@@ -611,11 +611,13 @@ def generate_structured(seed: int):
                         f"place (ring count:{n} radius:{rad})"])
         # the body READS the frame (f.origin/.x/.y) to build geometry → the copy owns its
         # placement (no re-pose). A cube seated at the frame point, OR a pipe rising from it.
+        rr = _f(r, 0.02, 0.05, 3)
+        rail = r.choice([f"segment f.origin (f.origin.x, f.origin.y, {ztop})",
+                         f"polyline [f.origin, (f.origin.x, f.origin.y, {ztop})]"])
         body = r.choice([
             f"cube {_f(r, 0.05, 0.1)} |> move f.origin",
             f"cube {_f(r, 0.05, 0.1)} |> move (f.origin.x, f.origin.y, {ztop})",
-            f"sweep (disc {_f(r, 0.02, 0.05, 3)}) along "
-            f"(polyline [f.origin, (f.origin.x, f.origin.y, {ztop})])"])
+            f"sweep (disc {rr}) along ({rail})"])
         parts.append(f"  part fb{u} = {lay} with {{ f: Frame -> {body} }}")
 
     if r.random() < 0.35:                             # a layout MOUNTED on a surface (`on`)

@@ -1250,6 +1250,11 @@ class Env:
         coords — what `@ t` samples.  None if the value has no spine."""
         if isinstance(geo, G.Path):
             return geo.pts
+        if isinstance(geo, tuple) and geo and geo[0] == "segment":
+            # a `segment a b` is the simplest Path — a straight 2-point spine. Sweeping a
+            # profile along it is a straight extrusion; `@ t` samples the line. (It evaluates
+            # to a bare ("segment", a, b) tuple, the same value `axis (segment …)` consumes.)
+            return [geo[1], geo[2]]
         if isinstance(geo, G.Prim):
             # `circle`/`rect` are closed Paths in the type system but evaluate to a
             # filled Prim (disc/quad) for downstream uniformity. When one is used as a
