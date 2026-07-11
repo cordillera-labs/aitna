@@ -13,7 +13,7 @@ leg = shape {
   part shin = cyl shin_radius shin_length |> move (0, 0, -shin_length/2)
 
   anchor hip_axis = axis (segment (0, -shin_radius*2, 0) (0, shin_radius*2, 0))
-  joint hip = hinge of shin to:hip_axis -> angle = swing_angle
+  joint hip = hinge shin to:hip_axis -> angle = swing_angle
 }
 
 strider_body = shape {

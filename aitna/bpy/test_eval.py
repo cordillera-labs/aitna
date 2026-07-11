@@ -181,9 +181,9 @@ def test_rig_tree():
       anchor rax = axis (segment (-1,0,0) (1,0,0))
       anchor sax = axis (segment (0,-1,1) (0,1,1))
       anchor eax = axis (segment (0,-1,2) (0,1,2))
-      joint rail     = slide of car   to:rax              -> s: length in 0..1 = 0
-      joint shoulder = hinge of upper on rail to:sax      -> a: angle in -1..1 = 0
-      joint elbow    = hinge of fore  on shoulder to:eax  -> b: angle in -1..1 = 0
+      joint rail     = slide car   to:rax              -> s: length in 0..1 = 0
+      joint shoulder = hinge upper on rail to:sax      -> a: angle in -1..1 = 0
+      joint elbow    = hinge fore  on shoulder to:eax  -> b: angle in -1..1 = 0
     }"""
     sd = _shape(src)
     joints, owner = E.eval_rig(sd, {})
@@ -202,8 +202,8 @@ def test_rig_tree():
       part fore  = cyl 0.04 0.5 |> move (0,0,0.7) |> move (upper @ center)
       anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
       anchor eax = axis (segment (0,-0.06,0.7) (0,0.06,0.7))
-      joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
-      joint elbow    = hinge of fore  to:eax -> b: angle in -1..1 = 0
+      joint shoulder = hinge upper to:sax -> a: angle in -1..1 = 0
+      joint elbow    = hinge fore  to:eax -> b: angle in -1..1 = 0
     }"""
     j2, _ = E.eval_rig(_shape(src2), {})
     p2 = {j["name"]: j["parent"] for j in j2}
@@ -216,8 +216,8 @@ def test_rig_tree():
       part b = cyl 0.1 0.3 |> move (1,0,0)
       anchor ax = axis (segment (0,-0.1,0) (0,0.1,0))
       anchor bx = axis (segment (1,-0.1,0) (1,0.1,0))
-      joint ja = hinge of a to:ax -> u: angle in -1..1 = 0
-      joint jb = hinge of b to:bx -> v: angle in -1..1 = 0
+      joint ja = hinge a to:ax -> u: angle in -1..1 = 0
+      joint jb = hinge b to:bx -> v: angle in -1..1 = 0
     }"""
     j3, _ = E.eval_rig(_shape(src3), {})
     p3 = {j["name"]: j["parent"] for j in j3}
@@ -230,7 +230,7 @@ def test_on_validation():
     bad = """t = shape {
       part a = cube 1
       anchor ax = axis (segment (0,-1,0) (0,1,0))
-      joint j = hinge of a on nope to:ax -> u: angle in -1..1 = 0
+      joint j = hinge a on nope to:ax -> u: angle in -1..1 = 0
     }"""
     diags = check_text(bad).diagnostics
     ok("on: undeclared parent is E-NAME",
@@ -243,8 +243,8 @@ def test_on_validation():
       part fore  = cyl 0.04 0.5 |> move (0,0,0.1 + h)
       anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
       anchor eax = axis (segment (0,-0.06,0.1 + h) (0,0.06,0.1 + h))
-      joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
-      joint elbow    = hinge of fore on shoulder to:eax -> b: angle in -1..1 = 0
+      joint shoulder = hinge upper to:sax -> a: angle in -1..1 = 0
+      joint elbow    = hinge fore on shoulder to:eax -> b: angle in -1..1 = 0
     }"""
     dg = check_text(good).diagnostics
     ok("on: threaded chain has no I-MOUNT",
@@ -260,8 +260,8 @@ def test_coupled_dof():
       part claw_r = cube 1 |> move ( 0.12,0,0)
       anchor rl = axis (segment (-0.12,0,0) ( 0.12,0,0))
       anchor rr = axis (segment ( 0.12,0,0) (-0.12,0,0))
-      joint slide_l = slide of claw_l to:rl -> s = grip
-      joint slide_r = slide of claw_r to:rr -> s = grip
+      joint slide_l = slide claw_l to:rl -> s = grip
+      joint slide_r = slide claw_r to:rr -> s = grip
       animate grip over 0..0.1 pingpong
     }"""
     sd = _shape(src)
@@ -279,7 +279,7 @@ def test_coupled_dof():
       param grip: ratio in 0..1 = 0
       part fin = cube 1
       anchor ax = axis (segment (0,-1,0) (0,1,0))
-      joint hinge_j = hinge of fin to:ax -> a = grip * 1.5
+      joint hinge_j = hinge fin to:ax -> a = grip * 1.5
     }"""
     _, n2 = E.joint_dof_exprs(_shape(src2))[0]
     ok("coupled: scaled dof expr",
@@ -292,7 +292,7 @@ def test_coupled_dof():
       part fin = cube 1
       anchor ax = axis (segment (0,-1,0) (0,1,0))
       let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-      joint hinge_j = hinge of fin to:ax -> a = grip
+      joint hinge_j = hinge fin to:ax -> a = grip
       attach fin to:seat
     }"""
     sd3 = _shape(src3)
@@ -314,8 +314,8 @@ def test_instanced_rig():
       part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
       anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
       anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-      joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.4 * max(0, sin(phase))
-      joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.35 * cos(phase)
+      joint hip_lift  = hinge limb to:lift_ax              -> e = 0.4 * max(0, sin(phase))
+      joint hip_swing = hinge limb on hip_lift to:swing_ax -> s = 0.35 * cos(phase)
     }
     strider = shape {
       param phase: angle in 0..tau = 0
@@ -443,7 +443,7 @@ def test_law_edge_cases():
       param stroke: angle in 0..tau = 0
       part hub = cyl radius:0.04 height:0.1 |> roty (pi / 2) |> move (0.2, 0, 0.3)
       part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
-      joint row = hinge of blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
+      joint row = hinge blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
     }
     rower = shape {
       param stroke: angle in 0..tau = 0
@@ -509,7 +509,7 @@ def test_mirror_rig():
       param wave: angle in 0..tau = 0
       part stalk = cyl radius:0.03 height:0.3 |> move (0.2, 0, 0.15)
       anchor stalk_root = axis (segment (0.16, 0, 0.02) (0.24, 0, 0.02))
-      joint flap = hinge of stalk to:stalk_root -> bend = sin(wave) * 0.4
+      joint flap = hinge stalk to:stalk_root -> bend = sin(wave) * 0.4
     }
     winged = shape {
       param wave: angle in 0..tau = 0
@@ -548,7 +548,7 @@ def test_mirror_rig():
       param phase: angle in 0..tau = 0
       part limb = box (-0.04, -0.04, 0) (0.04, 0.04, 0.4) |> move (0.2, 0, 0)
       anchor limb_root = axis (segment (0.14, 0, 0.36) (0.26, 0, 0.36))
-      joint swing = hinge of limb to:limb_root -> bend = sin(phase) * 0.4
+      joint swing = hinge limb to:limb_root -> bend = sin(phase) * 0.4
     }
     strutter = shape {
       param stride: angle in 0..tau = 0
@@ -583,7 +583,7 @@ def test_rig_teeth():
       param phase: angle in 0..tau = 0
       part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
       anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-      joint hip = hinge of limb to:ax -> e = 0.4 * sin(phase)
+      joint hip = hinge limb to:ax -> e = 0.4 * sin(phase)
     }
     welded = shape {
       param phase: angle in 0..tau = 0
@@ -609,7 +609,7 @@ def test_nested_instancing():
       param phase: angle in 0..tau = 0
       part limb = box (-0.04,-0.04,0) (0.04,0.04,0.4)
       anchor ax = axis (segment (-0.05,0,0) (0.05,0,0))
-      joint hip = hinge of limb to:ax -> e = 0.3 * sin(phase)
+      joint hip = hinge limb to:ax -> e = 0.3 * sin(phase)
     }
     seg = shape {
       param phase: angle in 0..tau = 0
@@ -645,7 +645,7 @@ def test_chain_combinator():
       param bend: angle in -1..1 = 0
       let pf: Frame = pivot (0,0,0) about:(1,0,0)
       part link = cyl 0.08 0.5 |> move (0,0,0.25)
-      joint flex = hinge of link to:pf.normal -> a = bend
+      joint flex = hinge link to:pf.normal -> a = bend
     }
     tentacle = shape {
       param phase: angle in 0..tau = 0
@@ -689,7 +689,7 @@ def test_travel_joint():
       param u: ratio in 0..1 = 0
       let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
       part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-      joint run = travel of cart to:track -> t = u
+      joint run = travel cart to:track -> t = u
       animate u loop
     }"""
     sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "rig")
@@ -709,7 +709,7 @@ def test_travel_joint():
       param u: ratio in 0..1 = 0
       let loop: Path = polyline [(0,0,0),(1,0,0),(1,-1,0),(0,-1,0),(0,0,0)]
       part body = box (-0.06,-0.06,-0.06) (0.06,0.06,0.06)
-      joint ride = travel of body to:loop -> t = u
+      joint ride = travel body to:loop -> t = u
     }
     chain_drive = shape {
       param phase: ratio in 0..1 = 0
@@ -770,7 +770,7 @@ tower = shape {
   param stroke: angle in 0..tau = 0
   part body = cyl radius:0.1 height:(hgt(k))
   part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
-  joint row = hinge of blade to:(axis (segment (0,0,0) (1,0,0))) -> b = gait(stroke)
+  joint row = hinge blade to:(axis (segment (0,0,0) (1,0,0))) -> b = gait(stroke)
 }
 """
     nodes = parse(src)
@@ -883,7 +883,7 @@ def test_dof_units_by_sort():
     # default (slide absolute, travel fraction) with W-DOF-UNITS at check time.
     RAIL = """  part seg = cyl radius:0.1 height:1 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.12))
-  joint raise = slide of seg to:rail -> s = {expr}
+  joint raise = slide seg to:rail -> s = {expr}
 }}"""
 
     def dof(head, expr, params):
@@ -913,7 +913,7 @@ def test_dof_units_by_sort():
   param d: distance in 0..2 = 0
   part bead = sphere 0.05
   let track: Path = polyline [(0,0,0), (2,0,0)]
-  joint run = travel of bead to:track -> t = d
+  joint run = travel bead to:track -> t = d
 }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
@@ -933,7 +933,7 @@ def test_const_shadowing_flip():
   param phi: ratio in 0..1 = 0
   part seg = cyl radius:0.1 height:1 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.12))
-  joint raise = slide of seg to:rail -> s = phi
+  joint raise = slide seg to:rail -> s = phi
 }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
@@ -1036,13 +1036,13 @@ def test_rig_interface():
     leg = shape { param phase: angle in 0..tau = 0
       part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
       anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-      joint hip = hinge of limb to:ax -> e = 0.3 * sin(phase) }
+      joint hip = hinge limb to:ax -> e = 0.3 * sin(phase) }
     seg = shape { param phase: angle in 0..tau = 0
       part legs = place (ring count:2 radius:0.3) of { leg(phase: phase) } }
     spinner = shape { param turn: angle in 0..tau = 0
       part w = cyl 0.3 0.1
       anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-      joint hub = hinge of w to:ax -> r = turn
+      joint hub = hinge w to:ax -> r = turn
       animate turn loop }
     prop = shape { part body = cyl 0.3 0.2 }
     """
@@ -1065,7 +1065,7 @@ def test_rig_interface():
       part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
       anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
       let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+      joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
       attach arm to:seat
     }
     """
@@ -1089,7 +1089,7 @@ def test_spin_sugar():
     base = """turbine = shape {
       part rotor = prism 6 0.3 0.08
       anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-      joint hub = spin of rotor to:ax%s }"""
+      joint hub = spin rotor to:ax%s }"""
     sd = parse(base % "")
     j = [s for s in sd if s.__class__.__name__ == "ShapeDef"][0].body
     joints = [s for s in j if s.__class__.__name__ == "JointStmt"]
@@ -1117,7 +1117,7 @@ def test_frame_joint():
     src = """t = shape {
       part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
       anchor m = frame origin:(0,0,0.2) normal:(0,1,0)
-      joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.2
+      joint pitch = hinge barrel to:m -> a: angle in -0.4..0.8 = 0.2
     }"""
     j = E.eval_joints(_shape(src), {})[0]
     ok("frame→joint: pivot is the frame origin", _close(j["pivot"], (0, 0, 0.2)),
@@ -1129,7 +1129,7 @@ def test_frame_joint():
     src2 = """t = shape {
       part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
       let m: Frame = pivot (0,0,0.2) about:(0,2,0)
-      joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.2
+      joint pitch = hinge barrel to:m -> a: angle in -0.4..0.8 = 0.2
     }"""
     j2 = E.eval_joints(_shape(src2), {})[0]
     ok("pivot sugar: same pivot as frame", _close(j2["pivot"], (0, 0, 0.2)), str(j2["pivot"]))
@@ -1140,8 +1140,8 @@ def test_frame_joint():
     src3 = """t = shape {
       part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
       let hip: Frame = pivot (0.1,0,0.3) about:(1,0,0)
-      joint swing = hinge of thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
-      joint lift  = hinge of thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
+      joint swing = hinge thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
+      joint lift  = hinge thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
     }"""
     js = {j["name"]: j for j in E.eval_joints(_shape(src3), {})}
     ok("2-DOF: both joints share the frame origin",
@@ -1161,7 +1161,7 @@ def test_derived_anchor():
     src = """t = shape {
       param lift: distance in 0.0..1.5 = 0.5
       part rotor = cyl 0.3 0.2 |> rotx 1.5708 |> move (0,0,lift)
-      joint hub = hinge of rotor to:(rotor @ axis) -> a: angle in 0.0..6.28 = 0
+      joint hub = hinge rotor to:(rotor @ axis) -> a: angle in 0.0..6.28 = 0
     }"""
     sd = _shape(src)
     j_lo = E.eval_joints(sd, {"lift": 0.5})[0]
@@ -1178,7 +1178,7 @@ def test_derived_anchor():
       part slab = box (0,0,0) (2,1,4)
       part probe = sphere 0.1 |> move (slab @ center)
       anchor c = slab @ center
-      joint piv = hinge of slab to:c -> a: angle in 0.0..1.0 = 0
+      joint piv = hinge slab to:c -> a: angle in 0.0..1.0 = 0
     }"""
     sd2 = _shape(src2)
     jc = E.eval_joints(sd2, {})[0]
@@ -1196,7 +1196,7 @@ def test_derived_anchor():
     src3 = """t = shape {
       param z0: distance in 0.0..2.0 = 0.5
       part bowl = revolve (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> move (0,0,z0)
-      joint spin = hinge of bowl to:(bowl @ axis) -> a: angle in 0.0..6.28 = 0
+      joint spin = hinge bowl to:(bowl @ axis) -> a: angle in 0.0..6.28 = 0
     }"""
     sd3 = _shape(src3)
     jr = E.eval_joints(sd3, {"z0": 1.4})[0]
@@ -1209,8 +1209,8 @@ def test_derived_anchor():
     src4 = """t = shape {
       let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
       part tube = sweep (circle 0.1) along rail
-      joint j = hinge of tube to:(tube @ 0.5) -> a: angle in 0.0..1.0 = 0
-      joint k = hinge of tube to:(rail @ 0.5) -> b: angle in 0.0..1.0 = 0
+      joint j = hinge tube to:(tube @ 0.5) -> a: angle in 0.0..1.0 = 0
+      joint k = hinge tube to:(rail @ 0.5) -> b: angle in 0.0..1.0 = 0
     }"""
     js4 = {j["name"]: j for j in E.eval_joints(_shape(src4), {})}
     ok("@t: `tube @ 0.5` = rail midpoint with tangent",
@@ -1269,7 +1269,7 @@ def test_attach_mounts():
       surface top = planar on deck normal:(0,0,1)
       anchor hinge_ax = axis (segment (-0.2,0,0.0) (0.2,0,0.0))
       attach hatch to:(top @ (0.5,0.5))
-      joint open = hinge of hatch to:hinge_ax -> a: angle in 0..1 = 0
+      joint open = hinge hatch to:hinge_ax -> a: angle in 0..1 = 0
     }"""
     j = E.eval_joints(_shape(src3), {})[0]
     ok("attach: later joint replaces earlier attach on the same part",
@@ -1281,7 +1281,7 @@ def test_attach_mounts():
       part rotor = cyl 0.08 0.2 |> rotx 1.5708
       surface top = planar on deck normal:(0,0,1)
       attach rotor to:(top @ (0.5,0.5))
-      joint spin = hinge of rotor to:(rotor @ axis) -> a: angle in 0..1 = 0
+      joint spin = hinge rotor to:(rotor @ axis) -> a: angle in 0..1 = 0
     }"""
     j2 = E.eval_joints(_shape(src4), {})[0]
     ok("attach: replaced attach does not bias derived `part @ axis` anchors",
@@ -1293,7 +1293,7 @@ def test_attach_mounts():
       part cart = box (-0.05,-0.05,0.0) (0.05,0.05,0.1)
       surface top = planar on deck normal:(0,0,1)
       attach cart to:(top @ (0.5,0.5))
-      joint run = travel of cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) -> s: ratio in 0..1 = 0.25
+      joint run = travel cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) -> s: ratio in 0..1 = 0.25
     }"""
     j3 = E.eval_joints(_shape(src5), {})[0]
     ok("attach: later travel joint replaces earlier attach on the same part",
@@ -1342,7 +1342,7 @@ def test_attach_distributes_over_mirror():
     leg = shape {
       part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
       anchor knee = axis (segment (0.25,0,0) (0.35,0,0))
-      joint bend = hinge of shin to:knee -> a: angle in -1..1 = 0
+      joint bend = hinge shin to:knee -> a: angle in -1..1 = 0
     }
     critter = shape {
       part body = cube (0.8, 0.4, 0.2)
@@ -1370,7 +1370,7 @@ def test_attach_by_anchor_distributes():
     leg = shape {
       anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
       part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
-      joint bend = hinge of shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+      joint bend = hinge shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
     }
     critter = shape {
       part body = cube (0.8, 0.4, 0.2)
@@ -1401,7 +1401,7 @@ def test_attach_distributes_over_ring():
     src = """
     bolt = shape {
       part pin = cyl radius:0.02 height:0.2
-      joint spin = hinge of pin to:(axis (segment (0,0,0) (0,0,0.1))) -> a: angle in -1..1 = 0
+      joint spin = hinge pin to:(axis (segment (0,0,0) (0,0,0.1))) -> a: angle in -1..1 = 0
     }
     hub = shape {
       part disc = cyl radius:0.5 height:0.1
@@ -1496,7 +1496,7 @@ def test_relation_resolution():
       let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
       anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
       attach arm to:seat
-      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+      joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
     }"""
     j = E.eval_joints(_shape(src2), {})[0]
     ok("relation: replaced attach does not bias later joint pivots",
@@ -1582,7 +1582,7 @@ def test_attach_membership_carry():
       surface deck = planar on turret normal:(0,0,1)
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach gun to:(deck @ (0.5,0.5))
-      joint yaw = hinge of turret to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge turret to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     _, owner = E.eval_rig(_shape(src3), {})
     ok("carry: attached static child inherits host joint owner",
@@ -1595,7 +1595,7 @@ def test_attach_membership_carry():
     src4 = """door = shape {
       part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+      joint open = hinge flap to:flap_ax -> b: angle in 0..1 = 0
     }
     turret = shape {
       part base = cube 0.4
@@ -1603,7 +1603,7 @@ def test_attach_membership_carry():
       surface deck = planar on base normal:(0,0,1)
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach hatch to:(deck @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes4 = parse(src4)
     sd4 = next(n for n in nodes4 if isinstance(n, A.ShapeDef) and n.name == "turret")
@@ -1628,7 +1628,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach bracket to:(deck @ (0.5,0.5))
       attach sensor to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     _, owner = E.eval_rig(_shape(src), {})
     ok("carry-next: nested attached static descendants inherit grandparent joint owner",
@@ -1640,7 +1640,7 @@ def test_attach_membership_carry_next_batch():
     src2 = """door = shape {
       part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+      joint open = hinge flap to:flap_ax -> b: angle in 0..1 = 0
     }
     turret = shape {
       part base = cube 0.3
@@ -1651,7 +1651,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mount to:(deck @ (0.5,0.5))
       attach hatch to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes2 = parse(src2)
     sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "turret")
@@ -1682,7 +1682,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mast to:(deck @ (0.5,0.5))
       attach dish to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }}"""
     nodes3 = parse(src3)
     sd3 = next(n for n in nodes3 if isinstance(n, A.ShapeDef) and n.name == "tower")
@@ -1716,7 +1716,7 @@ def test_attach_membership_carry_next_batch():
       part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
       part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+      joint open = hinge flap to:flap_ax -> b: angle in 0..1 = 0
     }
     turret = shape {
       part base = cube 0.4
@@ -1724,7 +1724,7 @@ def test_attach_membership_carry_next_batch():
       surface deck = planar on base normal:(0,0,1)
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach hatch to:(deck @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes3b = parse(src3b)
     sd3b = next(n for n in nodes3b if isinstance(n, A.ShapeDef) and n.name == "turret")
@@ -1799,7 +1799,7 @@ def test_attach_membership_carry_next_batch():
       part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
       part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+      joint open = hinge flap to:flap_ax -> b: angle in 0..1 = 0
     }
     turret = shape {
       part base = cube 0.4
@@ -1810,7 +1810,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mount to:(deck @ (0.5,0.5))
       attach hatch to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes3c = parse(src3c)
     sd3c = next(n for n in nodes3c if isinstance(n, A.ShapeDef) and n.name == "turret")
@@ -1846,7 +1846,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mast to:(deck @ (0.5,0.5))
       attach pod to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }}"""
     nodes3d = parse(src3d)
     sd3d = next(n for n in nodes3d if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -1873,7 +1873,7 @@ def test_attach_membership_carry_next_batch():
       surface top = planar on shell normal:(0,0,1)
       anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))
       attach scanner to:(top @ (0.5,0.5))
-      joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0
+      joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 = 0
     }}
     carrier = shape {{
       param scan: angle in 0..tau = 0
@@ -1885,7 +1885,7 @@ def test_attach_membership_carry_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mast to:(deck @ (0.5,0.5))
       attach pod to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }}"""
     nodes3e = parse(src3e)
     sd3e = next(n for n in nodes3e if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -1960,7 +1960,7 @@ def test_attach_membership_remaining_edge_cases():
       anchor yaw_ax = axis (segment (0,0,-0.05) (0,0,0.05))
       attach child to:(top @ (0.5,0.5))
       attach host to:seat
-      joint yaw = hinge of host to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge host to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     child2 = dict(E.eval_shape(_shape(src2), {}))["child"]
     _, owner2 = E.eval_rig(_shape(src2), {})
@@ -1983,7 +1983,7 @@ def test_attach_membership_remaining_edge_cases():
       anchor yaw_ax = axis (segment (0,0,-0.05) (0,0,0.05))
       let seat: Frame = pivot (1,0,0.1) about:(0,0,1)
       attach child to:(top @ (0.5,0.5))
-      joint yaw = hinge of host to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge host to:yaw_ax -> a: angle in 0..1 = 0
       attach host to:seat
     }"""
     child3 = dict(E.eval_shape(_shape(src3), {}))["child"]
@@ -2045,7 +2045,7 @@ def test_attach_membership_remaining_edge_cases():
       part frame = box (-0.12,-0.03,0.0) (0.12,0.03,0.22)
       part flap  = box (-0.10,-0.02,0.0) (0.10,0.02,0.20)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:flap_ax -> b: angle in 0..1 = 0
+      joint open = hinge flap to:flap_ax -> b: angle in 0..1 = 0
     }
     capsule = shape {
       part frame = cube 0.24
@@ -2062,7 +2062,7 @@ def test_attach_membership_remaining_edge_cases():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach mast to:(deck @ (0.5,0.5))
       attach payload to:(top @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes7 = parse(src7)
     sd7 = next(n for n in nodes7 if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -2086,7 +2086,7 @@ def test_attach_membership_remaining_edge_cases():
       surface top = planar on shell normal:(0,0,1)
       anchor flap_ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
       attach flap to:(top @ (0.5,0.5))
-      joint open = hinge of shell to:flap_ax -> a: angle in 0..1 = 0
+      joint open = hinge shell to:flap_ax -> a: angle in 0..1 = 0
     }
     carrier = shape {
       part base = cube 0.4
@@ -2094,7 +2094,7 @@ def test_attach_membership_remaining_edge_cases():
       surface deck = planar on base normal:(0,0,1)
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach bank to:(deck @ (0.5,0.5))
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes8 = parse(src8)
     sd8 = next(n for n in nodes8 if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -2239,7 +2239,7 @@ def test_attach_membership_next_batch():
       part shell = cube 0.2
       part flap  = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)
       anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))
-      joint open = hinge of flap to:ax -> a: angle in 0..1 = 0
+      joint open = hinge flap to:ax -> a: angle in 0..1 = 0
     }
     tower = shape {
       part base = cube 0.4
@@ -2249,7 +2249,7 @@ def test_attach_membership_next_batch():
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach pod_ref to:deck at:(0.2,0.5)
       attach pod_call to:deck at:(0.8,0.5)
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     nodes2 = parse(src2)
     sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "tower")
@@ -2279,7 +2279,7 @@ def test_attach_membership_next_batch():
                 "  part frame = cube 0.2\n"
                 "  part flap = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)\n"
                 "  anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))\n"
-                "  joint open = hinge of flap to:ax -> a: angle in 0..1 = 0\n"
+                "  joint open = hinge flap to:ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         src3 = """import "lib/mod" as mod
@@ -2291,7 +2291,7 @@ def test_attach_membership_next_batch():
           anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
           attach left to:deck at:(0.2,0.5)
           attach right to:deck at:(0.8,0.5)
-          joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+          joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
         }"""
         nodes3 = parse(src3)
         sd3 = next(n for n in nodes3 if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -2319,7 +2319,7 @@ def test_attach_membership_next_batch():
       anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))
       attach a to:f0
       attach a to:f1
-      joint j = hinge of b to:ax -> u: angle in 0..1 = 0
+      joint j = hinge b to:ax -> u: angle in 0..1 = 0
       attach b to:f1
     }"""
     g4 = E._full_assembly_graph(_shape(src4), {})
@@ -2340,7 +2340,7 @@ def test_attach_membership_next_batch():
                 "  part shell = cube 0.2\n"
                 "  part flap = box (-0.06,-0.02,0.0) (0.06,0.02,0.12)\n"
                 "  anchor ax = axis (segment (-0.06,0,0.0) (0.06,0,0.0))\n"
-                "  joint open = hinge of flap to:ax -> a: angle in 0..1 = 0\n"
+                "  joint open = hinge flap to:ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         src5 = """import "lib/pod" as pod
@@ -2350,7 +2350,7 @@ def test_attach_membership_next_batch():
           surface deck = planar on base normal:(0,0,1)
           anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
           attach bank to:deck at:(0.5,0.5)
-          joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+          joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
         }"""
         nodes5 = parse(src5)
         sd5 = next(n for n in nodes5 if isinstance(n, A.ShapeDef) and n.name == "carrier")
@@ -2415,7 +2415,7 @@ def test_attach_membership_next_batch():
       let mount: Frame = keep(base @ center)
       anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))
       attach pod to:mount
-      joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0
+      joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0
     }"""
     ok("carry-batch: user frame wrapper stays opaque for attach parentage",
        E._attach_parent_map(_shape(src8)) == {"pod": None},
@@ -2429,7 +2429,7 @@ def test_shape_wrapper_rig_resolution():
       param t: angle in 0..1 = 0
       part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)
       anchor ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))
-      joint open = hinge of flap to:ax -> a = t
+      joint open = hinge flap to:ax -> a = t
     }
     carrier = shape {
       param drive: angle in 0..1 = 0.3
@@ -2463,7 +2463,7 @@ def test_shape_wrapper_rig_resolution():
                 "  param t: angle in 0..1 = 0\n"
                 "  part flap = box (-0.1,-0.02,0.0) (0.1,0.02,0.2)\n"
                 "  anchor ax = axis (segment (-0.1,0,0.0) (0.1,0,0.0))\n"
-                "  joint open = hinge of flap to:ax -> a = t\n"
+                "  joint open = hinge flap to:ax -> a = t\n"
                 "}\n"
                 "fn wrap(v: angle): Group = door(t: v)\n"
             )
@@ -2791,7 +2791,7 @@ def test_attach_membership_edge_locks():
       part badge = cube 0.02
       anchor loop = segment (-0.5,0,0.03) (0.5,0,0.03)
       surface ctop = planar on cleat normal:(0,0,1)
-      joint run = travel of cleat to:loop -> t = drive
+      joint run = travel cleat to:loop -> t = drive
       attach badge to:ctop at:(0.5,0.5)
       animate drive loop
     }"""
@@ -2806,7 +2806,7 @@ def test_attach_membership_edge_locks():
       param bend: angle in 0..1 = 0
       part seg = box (-0.05,-0.05,0) (0.05,0.05,0.3)
       anchor ax = axis (segment (-0.08,0,0) (0.08,0,0))
-      joint flex = hinge of seg to:ax -> a = bend
+      joint flex = hinge seg to:ax -> a = bend
     }
     carrier = shape {
       param drive: angle in 0..1 = 0
@@ -2830,7 +2830,7 @@ def test_subshape_value_forms():
       part body = cube 0.2
       part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
       anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-      joint tilt = hinge of dish to:ax -> a: angle in 0..1 = 0
+      joint tilt = hinge dish to:ax -> a: angle in 0..1 = 0
     }
     tower = shape {
       part mast = cube 0.4
@@ -2853,7 +2853,7 @@ def test_subshape_value_forms():
       part body = cube 0.2
       part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
       anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-      joint bend = hinge of dish to:ax -> a = tilt
+      joint bend = hinge dish to:ax -> a = tilt
     }
     tower = shape {
       param scan: angle in -1..1 = 0.25
@@ -2879,7 +2879,7 @@ def test_path_constructors():
     src = """t = shape {
       let p: Path = elbow from:(-2,0,0) via:(0,0,0) to:(2,0,0)
       part rod = sweep (circle 0.1) along p
-      joint j = hinge of rod to:(p @ 0.5) -> a: angle in 0..1 = 0
+      joint j = hinge rod to:(p @ 0.5) -> a: angle in 0..1 = 0
     }"""
     j = E.eval_joints(_shape(src), {})[0]
     ok("elbow: builds a path; `@ 0.5` is the corner", _close(j["pivot"], (0, 0, 0)),
@@ -2933,8 +2933,8 @@ def test_uniform_scale_slide_rescale():
       part rod = box (-0.05,-0.05,0) (0.05,0.05,0.5)
       part cap = cyl 0.1 0.05 |> move (0,0,0.6)
       anchor track = axis (segment (0,0,0) (0,0,1))
-      joint s = slide of rod to:track -> d: length in 0.0..0.4 = 0.2
-      joint h = hinge of cap to:(axis (segment (-.1,0,.6) (.1,0,.6))) -> a: angle in 0..1 = 0.3
+      joint s = slide rod to:track -> d: length in 0.0..0.4 = 0.2
+      joint h = hinge cap to:(axis (segment (-.1,0,.6) (.1,0,.6))) -> a: angle in 0..1 = 0.3
     }
     %s = shape { part p = piston()%s }"""
     nodes = parse((src % ("unscaled", "")) + "\n" + (src % ("scaled", " |> scale 2")))
@@ -2964,14 +2964,14 @@ def test_manifest():
       param lift: angle in 0.0..1.2 = 0.2
       part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
       anchor hip = axis (segment (0,0,0) (0.2,0,0))
-      joint h = hinge of thigh to:hip -> a = lift
+      joint h = hinge thigh to:hip -> a = lift
     }
     crawler = shape {
       param drive: angle in 0.0..6.28 = 0
       part body = cyl 0.6 0.3
       part rotor = prism 6 0.3 0.08 |> move (0,0,0.3)
       part legs = map count:4 with { i -> leg(lift: drive + i * 1.57) }
-      joint hub = spin of rotor to:(rotor @ axis)
+      joint hub = spin rotor to:(rotor @ axis)
       animate drive loop period: 2.0 ease: sine.inOut
     }"""
     nodes = parse(src)

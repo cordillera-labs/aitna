@@ -41,7 +41,7 @@ chain_link = shape {
   -- Travel joint: link_body rides loop_path.
   -- CLOSED catmull path => arc-fraction wraps (the link circulates).
   -- link_phase maps 0..tau → ratio 0..1 along the loop.
-  joint ride = travel of link_body to:loop_path -> travel_ratio = link_phase / tau
+  joint ride = travel link_body to:loop_path -> travel_ratio = link_phase / tau
 }
 
 -- ── Main hoist shape ─────────────────────────────────────────────────────────
@@ -98,7 +98,7 @@ block_and_tackle = shape {
   anchor upper_sheave_pivot = axis (segment
       (0.0, -(ub_depth * 0.5 + 0.02), 0.0)
       (0.0,  (ub_depth * 0.5 + 0.02), 0.0))
-  joint upper_wheel_spin = spin of upper_sheave to:upper_sheave_pivot -> wheel_angle = drive
+  joint upper_wheel_spin = spin upper_sheave to:upper_sheave_pivot -> wheel_angle = drive
 
   -- ── lower hook block ───────────────────────────────────────────────────
   -- Positioned hoist_drop below upper block centre
@@ -137,7 +137,7 @@ block_and_tackle = shape {
   anchor lower_sheave_pivot = axis (segment
       (0.0, -(lb_depth * 0.5 + 0.02), lb_z)
       (0.0,  (lb_depth * 0.5 + 0.02), lb_z))
-  joint lower_wheel_spin = spin of lower_sheave to:lower_sheave_pivot -> wheel_angle = drive
+  joint lower_wheel_spin = spin lower_sheave to:lower_sheave_pivot -> wheel_angle = drive
 
   -- ── chain: chain_link_count links evenly spaced around the loop ────────
   -- Each instance gets a phase offset of drive + i*(tau/chain_link_count),

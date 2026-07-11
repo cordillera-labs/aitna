@@ -224,8 +224,8 @@ gizmo = shape {
   part rotor = cyl radius:0.04 height:0.08 |> move (0, 0, 0.05)
   part beacon = sphere 0.03 |> move (0.08, 0, 0.05)
   anchor mast = axis (segment (0, 0, 0.05) (0, 0, 0.13))
-  joint whirl = hinge of rotor to:mast -> a = spin
-  joint blink = hinge of beacon to:mast -> b = spin * 2
+  joint whirl = hinge rotor to:mast -> a = spin
+  joint blink = hinge beacon to:mast -> b = spin * 2
 }
 """
 # same program, independent statements reordered
@@ -236,8 +236,8 @@ gizmo = shape {
   part rotor = cyl radius:0.04 height:0.08 |> move (0, 0, 0.05)
   part base = cube (0.2, 0.2, 0.05) |> move (0, 0, 0.025)
   anchor mast = axis (segment (0, 0, 0.05) (0, 0, 0.13))
-  joint blink = hinge of beacon to:mast -> b = spin * 2
-  joint whirl = hinge of rotor to:mast -> a = spin
+  joint blink = hinge beacon to:mast -> b = spin * 2
+  joint whirl = hinge rotor to:mast -> a = spin
 }
 """
 
@@ -246,29 +246,29 @@ rig = shape {
   part body = cube 1
   part wheel = cyl 0.2 0.1
   anchor mast = axis (segment (0, 0, 0) (0, 0, 1))
-  joint pan = hinge of body to:(pivot (0, 0, 0.2) about:(0, 1, 0)) -> a: angle in 0..1 = 0
+  joint pan = hinge body to:(pivot (0, 0, 0.2) about:(0, 1, 0)) -> a: angle in 0..1 = 0
   let seat: Frame = frame origin:(1, 2, 3) normal:(0, 0, 1) up:(0, 1, 0)
-  joint tilt = hinge of body on pan to:seat -> b: angle in 0..1 = 0
+  joint tilt = hinge body on pan to:seat -> b: angle in 0..1 = 0
   let seat_alias: Frame = seat
-  joint alias_tilt = hinge of body on pan to:seat_alias -> g: angle in 0..1 = 0
+  joint alias_tilt = hinge body on pan to:seat_alias -> g: angle in 0..1 = 0
   let rail: Path = polyline [(0,0,0), (0,0,1)]
-  joint slide = hinge of body to:(rail @ 0.25) -> c: angle in 0..1 = 0
+  joint slide = hinge body to:(rail @ 0.25) -> c: angle in 0..1 = 0
   let rail_ref: Path = rail
   let rail_pose: Frame = rail_ref @ 0.75
   let rail_pose_alias: Frame = rail_pose
-  joint alias_slide = hinge of body to:rail_pose_alias -> h: angle in 0..1 = 0
+  joint alias_slide = hinge body to:rail_pose_alias -> h: angle in 0..1 = 0
   let face: Surface = planar on body normal:(0,0,1)
-  joint perch = hinge of body to:(face @ (0.4, 0.6)) -> d: angle in 0..1 = 0
+  joint perch = hinge body to:(face @ (0.4, 0.6)) -> d: angle in 0..1 = 0
   let face_ref: Surface = face
   let face_pose: Frame = face_ref @ (0.2, 0.8)
   let face_pose_alias: Frame = face_pose
-  joint alias_perch = hinge of body to:face_pose_alias -> i: angle in 0..1 = 0
-  joint spin = hinge of body to:(wheel @ axis) -> e: angle in 0..1 = 0
+  joint alias_perch = hinge body to:face_pose_alias -> i: angle in 0..1 = 0
+  joint spin = hinge body to:(wheel @ axis) -> e: angle in 0..1 = 0
   let wheel_ref: Solid = wheel
   let wheel_axis: Frame = wheel_ref @ axis
-  joint alias_spin = hinge of body to:wheel_axis -> f: angle in 0..1 = 0
+  joint alias_spin = hinge body to:wheel_axis -> f: angle in 0..1 = 0
   let mast_alias: Path = mast
-  joint mast_spin = hinge of body to:mast_alias -> j: angle in 0..1 = 0
+  joint mast_spin = hinge body to:mast_alias -> j: angle in 0..1 = 0
 }
 """
 
@@ -408,7 +408,7 @@ rig = shape {
   let normal = (nx, ny, nz)
   let upv = (ux, uy, uz)
   let seat: Frame = frame origin:off normal:normal up:upv
-  joint tilt = hinge of body to:seat -> a: angle in 0..1 = 0
+  joint tilt = hinge body to:seat -> a: angle in 0..1 = 0
   let px = 4
   let py = 5
   let pz = 6
@@ -418,7 +418,7 @@ rig = shape {
   let pivot_pos = (px, py, pz)
   let pivot_axis = (ax, ay, az)
   let pin: Frame = pivot pivot_pos about:pivot_axis
-  joint pan = hinge of body to:pin -> b: angle in 0..1 = 0
+  joint pan = hinge body to:pin -> b: angle in 0..1 = 0
 }
 """
 
@@ -432,7 +432,7 @@ inner = shape {
   let inner_point = (inner_px, inner_py, inner_pz)
   anchor tip_point = point inner_point
   part tip = cube 1 |> move inner_off |> scale inner_s
-  joint pan = hinge of tip to:(pivot (0, 0, 0) about:(0, 1, 0)) -> a: angle in 0..1 = 0
+  joint pan = hinge tip to:(pivot (0, 0, 0) about:(0, 1, 0)) -> a: angle in 0..1 = 0
 }
 
 rig = shape {
@@ -866,7 +866,7 @@ _INLINE_DISTRIBUTED_ROOT_SEAT = """
 leg = shape {
   anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
   part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
-  joint bend = hinge of shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+  joint bend = hinge shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
 }
 critter = shape {
   part body = cube (0.8, 0.4, 0.2)
@@ -1197,7 +1197,7 @@ def test_edit_section_grouping():
     # geo → finish → anim: a new finish lands in the finish run, BEFORE the joint
     a = ("g = shape {\n" + mats + "  part hull = cube 1\n  part cap = cube 0.5\n"
          + "  finish hull with:steel\n" + anc
-         + "  joint spin = hinge of cap to:ax -> d = 0\n}\n")
+         + "  joint spin = hinge cap to:ax -> d = 0\n}\n")
     out, info = ED.insert_statement(a, "finish cap with:amber")
     lines = out.splitlines()
     fin = [i for i, l in enumerate(lines) if starts(l, "finish")]
@@ -1209,7 +1209,7 @@ def test_edit_section_grouping():
     parse(out)
 
     # a new joint groups after the last joint
-    out2, info2 = ED.insert_statement(a, "joint roll = hinge of hull to:ax -> e = 0")
+    out2, info2 = ED.insert_statement(a, "joint roll = hinge hull to:ax -> e = 0")
     l2 = out2.splitlines()
     j2 = [i for i, l in enumerate(l2) if starts(l, "joint")]
     _check("new joint grouped after the last joint",
@@ -1218,7 +1218,7 @@ def test_edit_section_grouping():
 
     # anim-first ordering (geo → anim → finish): finish still groups with finishes
     b = ("h = shape {\n" + mats + "  part hull = cube 1\n" + anc
-         + "  joint spin = hinge of hull to:ax -> d = 0\n  finish hull with:steel\n}\n")
+         + "  joint spin = hinge hull to:ax -> d = 0\n  finish hull with:steel\n}\n")
     out3, info3 = ED.insert_statement(b, "finish hull with:amber")
     l3 = out3.splitlines()
     f3 = [i for i, l in enumerate(l3) if starts(l, "finish")]

@@ -29,7 +29,7 @@ reactor_lid = shape {
   attach handwheel to:(stem_top @ center)
 
   -- the wheel turns about the stem's vertical axis, same seat frame as the attach above
-  joint valve_turn = spin of handwheel to:(stem_top @ center)
+  joint valve_turn = spin handwheel to:(stem_top @ center)
   animate valve_turn loop period:4 ease:sine.inOut
 
   finish (cylindrical on vessel axis:(0,0,1)) with:hull_steel

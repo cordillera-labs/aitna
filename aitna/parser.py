@@ -385,9 +385,15 @@ class Parser:
             listing = ", ".join(f"'{w}'" for w in words[:-1]) + f" or '{words[-1]}'"
             raise ParseError(f"joint must be {listing}", jk.line, jk.col)
         jkind = self.next().val
-        of_expr = None
-        if self.at_word("of"):
-            self.next(); of_expr = self.parse_postfix()
+        # canonical form is `<kind> <part> [on …] to:… [-> …]` — the target part follows
+        # the kind directly. The retired `<kind> of <part>` alias still parses (with a
+        # deprecation warning at check time) until the burndown removes it (§4). `of` was
+        # never required by anything but this reader; parse_postfix stops at `on`/`to:`/`->`
+        # the same way it does after `of`, so a bare target needs no extra guard.
+        of_kw = self.at_word("of")
+        if of_kw:
+            self.next()
+        of_expr = self.parse_postfix()
         on_expr = None
         if self.at_word("on"):
             self.next(); on_expr = self.parse_postfix()
@@ -398,7 +404,7 @@ class Parser:
         elif self.at_word("to"):
             tk = self.peek()
             raise ParseError("joint anchor uses the colon form `to:<anchor>` "
-                             "(e.g. `hinge of door to:hinge_axis`), not a bare `to`",
+                             "(e.g. `hinge door to:hinge_axis`), not a bare `to`",
                              tk.line, tk.col)
         # -> freed DOF, either:
         #   param   form:  -> name: kind in domain = default   (independent search/rig knob)
@@ -451,7 +457,7 @@ class Parser:
                                      lo=A.Num(t.line, t.col, val=0.0),
                                      hi=A.Num(t.line, t.col, val=1.0))
         return self._finish(A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
-                           on=on_expr, to=to_expr,
+                           of_kw=of_kw, on=on_expr, to=to_expr,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
                            dof_default=dof_default, dof_expr=dof_expr))
 

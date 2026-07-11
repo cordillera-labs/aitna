@@ -35,14 +35,14 @@ service_bot = shape {
   -- ── joints (each frees exactly one DOF param) ────────────────────────────
 
   -- Head swivel: full rotation about vertical neck axis.
-  joint head_swivel = hinge of head to:neck_axis
+  joint head_swivel = hinge head to:neck_axis
     -> angle: angle in -3.14..3.14 = 0
 
   -- Shoulder: raises / lowers the upper arm.
-  joint shoulder = hinge of upper_arm to:shoulder_axis
+  joint shoulder = hinge upper_arm to:shoulder_axis
     -> angle: angle in -1.0..1.2 = 0
 
   -- Elbow: bends the forearm relative to the upper arm.
-  joint elbow = hinge of forearm to:elbow_axis
+  joint elbow = hinge forearm to:elbow_axis
     -> angle: angle in 0.0..2.2 = 0.5
 }

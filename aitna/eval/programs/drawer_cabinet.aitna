@@ -61,9 +61,9 @@ drawer_cabinet = shape {
 
   -- coupled DOF: all three joints derive off the SAME driver `pull`, so one
   -- control opens/closes every drawer together, each filling its own range.
-  joint slide_bottom = slide of drawer_bottom to:rail_bottom -> s = pull
-  joint slide_middle = slide of drawer_middle to:rail_middle -> s = pull
-  joint slide_top    = slide of drawer_top    to:rail_top    -> s = pull
+  joint slide_bottom = slide drawer_bottom to:rail_bottom -> s = pull
+  joint slide_middle = slide drawer_middle to:rail_middle -> s = pull
+  joint slide_top    = slide drawer_top    to:rail_top    -> s = pull
 
   animate pull pingpong period:2.4 ease:sine.inOut
 

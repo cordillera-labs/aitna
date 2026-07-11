@@ -51,21 +51,21 @@ work_lamp = shape {
 
   -- 2-DOF shoulder: pan and tilt share the same pivot origin.
   -- The tilt joint is nested `on` the pan joint so pan carries the whole arm.
-  joint shoulder_pan  = hinge of lower_arm
+  joint shoulder_pan  = hinge lower_arm
                           to:shoulder_frame
                           -> pan_angle = shoulder_pan_angle
 
-  joint shoulder_tilt = hinge of lower_arm on shoulder_pan
+  joint shoulder_tilt = hinge lower_arm on shoulder_pan
                           to:(pivot (0, 0, 0.12) about:(1, 0, 0))
                           -> tilt_angle = shoulder_tilt_angle
 
   -- Elbow: upper_arm rides shoulder_tilt so it follows the lower arm
-  joint elbow         = hinge of upper_arm on shoulder_tilt
+  joint elbow         = hinge upper_arm on shoulder_tilt
                           to:elbow_axis
                           -> bend_angle = elbow_bend_angle
 
   -- Head tilt: head rides elbow so it follows the whole chain
-  joint head_tilt     = hinge of head on elbow
+  joint head_tilt     = hinge head on elbow
                           to:head_axis
                           -> tilt = head_tilt_angle
 

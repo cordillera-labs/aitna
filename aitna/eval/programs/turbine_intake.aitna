@@ -38,7 +38,7 @@ turbine_intake = shape {
 
   -- ---- Spin: one hinge about the central duct axis drives the whole rotor ----
   anchor spin_axis = axis (segment (0, 0, -0.2) (0, 0, 0.2))
-  joint  spin = hinge of rotor to:spin_axis -> angle: angle in 0..tau = 0
+  joint  spin = hinge rotor to:spin_axis -> angle: angle in 0..tau = 0
   animate spin loop                            -- rotor spins continuously about the duct axis
 
   anchor mount = point (0, 0, 0)

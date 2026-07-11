@@ -69,16 +69,16 @@ gear_spinner_beacon = shape {
   -- ── Joints — two fully independent spin channels ──────────────────────────
 
   -- Gear body rotates as the main hazard spinner
-  joint gear_spin = spin of gear_body to:spin_axis
+  joint gear_spin = spin gear_body to:spin_axis
 
   -- Hub collar is rigidly locked to the gear (rides on gear_spin)
-  joint hub_spin = spin of hub_collar on gear_spin to:spin_axis
+  joint hub_spin = spin hub_collar on gear_spin to:spin_axis
 
   -- Light carrier orbits independently at a different rate
-  joint light_spin = spin of light_carrier to:spin_axis
+  joint light_spin = spin light_carrier to:spin_axis
 
   -- Indicator lights ride the light carrier
-  joint indicator_spin = spin of indicator_lights on light_spin to:spin_axis
+  joint indicator_spin = spin indicator_lights on light_spin to:spin_axis
 
   -- ── Animation — two clocks with a non-integer period ratio ────────────────
 

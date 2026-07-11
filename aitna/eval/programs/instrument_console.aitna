@@ -157,7 +157,7 @@ instrument_console = shape {
   -- The DOF: pressing inward = sliding from 0 (rest) to 1 (fully pressed in).
   param key_press: ratio in 0..1 = 0
 
-  joint hero_key_joint = slide of hero_key to:hero_slide_axis -> key_press_dof = key_press
+  joint hero_key_joint = slide hero_key to:hero_slide_axis -> key_press_dof = key_press
 
   -- ── finishes ──────────────────────────────────────────────────────────────
   finish cabinet      with:mat_cabinet

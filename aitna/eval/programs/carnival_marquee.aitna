@@ -33,8 +33,8 @@ carnival_marquee = shape {
   anchor vane_axle   = axis (segment (0,0,1.5) (0,0,1.7))
   anchor topper_axle = axis (segment (0,0,2.85) (0,0,3.05))
 
-  joint vane_spin   = spin of rotor  to:vane_axle
-  joint topper_spin = spin of topper to:topper_axle
+  joint vane_spin   = spin rotor  to:vane_axle
+  joint topper_spin = spin topper to:topper_axle
 
   finish base_plinth with:steel
   finish pole        with:steel

@@ -14,7 +14,7 @@ service_cage = shape {
   part bracket_pad = box (0.25,-0.12,0.12) (0.36,0.12,0.18)
   part inspection_flap = box (0.02,-0.13,0.02) (0.18,0.13,0.10)
 
-  joint flap_pivot = hinge of inspection_flap to:(pivot (0.18,0,0.06) about:(0,1,0)) -> inspect: angle in -1.2..0.2 = -0.45
+  joint flap_pivot = hinge inspection_flap to:(pivot (0.18,0,0.06) about:(0,1,0)) -> inspect: angle in -1.2..0.2 = -0.45
 }
 
 arm_module = shape {
@@ -31,7 +31,7 @@ upper_assembly = shape {
   part slewing_head = cyl 0.32 0.18 |> move (0,0,0.09)
   part arm = arm_module |> move (0.18,0,0.11)
 
-  joint boom_hinge = hinge of arm to:(pivot (0.18,0,0.11) about:(0,1,0)) -> lift: angle in -0.25..1.1 = 0.45
+  joint boom_hinge = hinge arm to:(pivot (0.18,0,0.11) about:(0,1,0)) -> lift: angle in -0.25..1.1 = 0.45
 }
 
 maintenance_gantry = shape {
@@ -39,5 +39,5 @@ maintenance_gantry = shape {
   part column = cyl 0.24 1.42 |> move (0,0,0.89)
   part upper = upper_assembly |> move (0,0,1.60)
 
-  joint slew = spin of upper to:(pivot (0,0,1.60) about:(0,0,1))
+  joint slew = spin upper to:(pivot (0,0,1.60) about:(0,0,1))
 }

@@ -29,7 +29,7 @@ arm = shape {
   -- whole arm tilts up/down in the vertical (XZ) plane.
   anchor shoulder_axis = axis (segment (0, -knuckle_width/2 - 0.01, 0)
                                         (0,  knuckle_width/2 + 0.01, 0))
-  joint tilt_hinge = hinge of arm_assembly to:shoulder_axis -> angle = tilt_drive
+  joint tilt_hinge = hinge arm_assembly to:shoulder_axis -> angle = tilt_drive
 
   let arm_metal: Material = material base_color:(0.62, 0.65, 0.68) metallic:0.9 roughness:0.35
   let lens_glow: Material = material base_color:(1, 0.86, 0.55) emission:(1, 0.78, 0.4) emission_strength:6

@@ -13,7 +13,7 @@ segment = shape {
   let pf: Frame = pivot (0,0,0) about:(1,0,0)        -- hinge plane at the inlet
   let body: Solid = cyl 0.07 0.42 |> move (0,0,0.21) -- centred → base at z=0
   part link = body |> bevel 0.012
-  joint flex = hinge of link to:pf.normal -> a = bend
+  joint flex = hinge link to:pf.normal -> a = bend
 }
 
 tentacle = shape {

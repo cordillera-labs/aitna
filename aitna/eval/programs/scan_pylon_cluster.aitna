@@ -58,6 +58,6 @@ scan_pylon_cluster = shape {
   part dish =
     (dish_bowl ∪ dish_spine ∪ dish_trunnion) |> round 0.012
 
-  joint scan = spin of collar to:(spindle @ axis)
-  joint tilt = hinge of dish on scan to:(pivot (0,0,2.30) about:(1,0,0)) -> pitch: angle in -0.45..0.65 = 0.12
+  joint scan = spin collar to:(spindle @ axis)
+  joint tilt = hinge dish on scan to:(pivot (0,0,2.30) about:(1,0,0)) -> pitch: angle in -0.45..0.65 = 0.12
 }

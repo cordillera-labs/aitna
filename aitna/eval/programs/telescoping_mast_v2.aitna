@@ -73,11 +73,11 @@ telescoping_mast = shape {
   -- carries segment_1 (and everything above it) along for the ride, which
   -- then adds its OWN slide on top — true compounding telescoping instead of
   -- five independent joints that only share a driver value.
-  joint raise_0 = slide of segment_0                to:rail_0 -> s = extend
-  joint raise_1 = slide of segment_1 on raise_0     to:rail_1 -> s = extend
-  joint raise_2 = slide of segment_2 on raise_1     to:rail_2 -> s = extend
-  joint raise_3 = slide of segment_3 on raise_2     to:rail_3 -> s = extend
-  joint raise_4 = slide of segment_4 on raise_3     to:rail_4 -> s = extend
+  joint raise_0 = slide segment_0                to:rail_0 -> s = extend
+  joint raise_1 = slide segment_1 on raise_0     to:rail_1 -> s = extend
+  joint raise_2 = slide segment_2 on raise_1     to:rail_2 -> s = extend
+  joint raise_3 = slide segment_3 on raise_2     to:rail_3 -> s = extend
+  joint raise_4 = slide segment_4 on raise_3     to:rail_4 -> s = extend
 
   animate extend pingpong period: 6 ease: sine.inOut
 

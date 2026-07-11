@@ -26,7 +26,7 @@ wing = shape {
   part membrane = membrane_outline |> thicken 0.004
 
   anchor wing_root = axis (segment (0,-0.02,0) (0,0.02,0))
-  joint wing_hinge = hinge of membrane to:wing_root -> sweep = flap
+  joint wing_hinge = hinge membrane to:wing_root -> sweep = flap
 
   finish membrane with:membrane_finish
 }

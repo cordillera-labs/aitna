@@ -69,11 +69,11 @@ telescoping_mast = shape {
 
   -- five COUPLED slide joints, all driven by the same `extend` param — one
   -- control, and each segment's rise is proportional to its own stroke length
-  joint raise_0 = slide of segment_0 to:rail_0 -> s = extend
-  joint raise_1 = slide of segment_1 to:rail_1 -> s = extend
-  joint raise_2 = slide of segment_2 to:rail_2 -> s = extend
-  joint raise_3 = slide of segment_3 to:rail_3 -> s = extend
-  joint raise_4 = slide of segment_4 to:rail_4 -> s = extend
+  joint raise_0 = slide segment_0 to:rail_0 -> s = extend
+  joint raise_1 = slide segment_1 to:rail_1 -> s = extend
+  joint raise_2 = slide segment_2 to:rail_2 -> s = extend
+  joint raise_3 = slide segment_3 to:rail_3 -> s = extend
+  joint raise_4 = slide segment_4 to:rail_4 -> s = extend
 
   animate extend pingpong period: 6 ease: sine.inOut
 

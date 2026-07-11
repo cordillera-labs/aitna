@@ -46,14 +46,14 @@ walker_bot = shape {
   anchor knee_rr = axis (segment ( 0.30, -0.22, -0.46) ( 0.46, -0.22, -0.46))
 
   -- Hip hinge joints — each thigh swings fore/aft about its hip axis
-  joint hip_joint_fl = hinge of thigh_fl to:hip_fl -> angle: angle in -0.8..0.8 = 0.0
-  joint hip_joint_fr = hinge of thigh_fr to:hip_fr -> angle: angle in -0.8..0.8 = 0.0
-  joint hip_joint_rl = hinge of thigh_rl to:hip_rl -> angle: angle in -0.8..0.8 = 0.0
-  joint hip_joint_rr = hinge of thigh_rr to:hip_rr -> angle: angle in -0.8..0.8 = 0.0
+  joint hip_joint_fl = hinge thigh_fl to:hip_fl -> angle: angle in -0.8..0.8 = 0.0
+  joint hip_joint_fr = hinge thigh_fr to:hip_fr -> angle: angle in -0.8..0.8 = 0.0
+  joint hip_joint_rl = hinge thigh_rl to:hip_rl -> angle: angle in -0.8..0.8 = 0.0
+  joint hip_joint_rr = hinge thigh_rr to:hip_rr -> angle: angle in -0.8..0.8 = 0.0
 
   -- Knee hinge joints — each shin folds under the thigh (one-sided: 0 = straight, 1.4 = deeply bent)
-  joint knee_joint_fl = hinge of shin_fl to:knee_fl -> angle: angle in 0.0..1.4 = 0.3
-  joint knee_joint_fr = hinge of shin_fr to:knee_fr -> angle: angle in 0.0..1.4 = 0.3
-  joint knee_joint_rl = hinge of shin_rl to:knee_rl -> angle: angle in 0.0..1.4 = 0.3
-  joint knee_joint_rr = hinge of shin_rr to:knee_rr -> angle: angle in 0.0..1.4 = 0.3
+  joint knee_joint_fl = hinge shin_fl to:knee_fl -> angle: angle in 0.0..1.4 = 0.3
+  joint knee_joint_fr = hinge shin_fr to:knee_fr -> angle: angle in 0.0..1.4 = 0.3
+  joint knee_joint_rl = hinge shin_rl to:knee_rl -> angle: angle in 0.0..1.4 = 0.3
+  joint knee_joint_rr = hinge shin_rr to:knee_rr -> angle: angle in 0.0..1.4 = 0.3
 }

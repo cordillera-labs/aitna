@@ -572,7 +572,7 @@ def generate_structured(seed: int):
         jkind = r.choice(["hinge", "slide", "travel"])
         if jkind == "travel":                         # rides a closed Path
             lets.append(f"  let jpath{u}: Path = circle {_f(r, 0.3, 0.6)}")
-            joints.append(f"  joint jt{u} = travel of {pj} to:jpath{u} -> "
+            joints.append(f"  joint jt{u} = travel {pj} to:jpath{u} -> "
                           f"dof{u}: ratio in 0..1 = 0")
         else:                                         # hinge=angle, slide=ratio, on an axis
             anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
@@ -647,7 +647,7 @@ fn fz_gait(s: angle): angle = {_f(r, 0.1, 0.4)} + {_f(r, 0.2, 0.5)} * sin(s)
   part body = cyl radius:{_f(r, 0.1, 0.3)} height:(fz_len(k))
   part arm = cube ({_f(r, 0.03, 0.08)}, {_f(r, 0.1, 0.35)}, {_f(r, 0.03, 0.08)}) |> move (0, {_f(r, 0.08, 0.2)}, {zj})
   anchor ax = axis (segment (-0.1, 0, {zj}) (0.1, 0, {zj}))
-  joint j = hinge of arm to:ax -> b = fz_gait(phase)
+  joint j = hinge arm to:ax -> b = fz_gait(phase)
   animate phase loop
 }}"""
     return name, src

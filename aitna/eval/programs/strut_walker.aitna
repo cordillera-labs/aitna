@@ -31,7 +31,7 @@ leg = shape {
   anchor hip = pivot (0, 0, 0) about:(1, 0, 0)   -- hinge axis along local X:
                                                    -- swings the leg in the Y-Z
                                                    -- (fore-aft) plane
-  joint swing = hinge of strut to:hip -> bend = phase
+  joint swing = hinge strut to:hip -> bend = phase
 }
 
 strut_walker = shape {

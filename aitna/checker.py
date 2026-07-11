@@ -1019,7 +1019,27 @@ class Checker:
         from the SAME shared decider the evaluator uses (aitna.units), so the
         warning and the behavior can never disagree."""
         for st in sd.body:
-            if not isinstance(st, A.JointStmt) or st.jkind not in ("slide", "travel"):
+            if not isinstance(st, A.JointStmt):
+                continue
+            if st.jkind == "hinge":
+                # keyword→DOF-unit lint, rotation side (§6.2, §13.F): a `hinge` rotates,
+                # so its DOF is units-by-sort — `angle` (absolute radians) OR `ratio`
+                # (fraction of a full turn, scaled ×τ by the evaluator) are BOTH valid.
+                # An ABSOLUTE TRANSLATION unit (`distance`/`length`) has no rotational
+                # meaning → a PROVEN conflict, a hard error. An un-provable kind
+                # (`unitless` constant `-> ride = 0`, a derived `sin(phase)*k`, an unset
+                # kind, or None) PASSES — only a proven conflict errors (§13.D), so the
+                # shipped coupled/animated hinges stay clean.
+                k = st.dof_kind or (_units.dof_expr_kind(sd, st.dof_expr)
+                                    if st.dof_expr is not None else None)
+                if k in _units.ABS_KINDS:
+                    self.err("E-DOF",
+                             f"joint '{st.name}': a `hinge` rotates — its DOF can't be a "
+                             f"`{k}` (absolute translation along a rail). Use `angle` "
+                             f"(radians) or `ratio` (fraction of a full turn); for a "
+                             f"linear stroke use `slide` (§4).", st)
+                continue
+            if st.jkind not in ("slide", "travel"):
                 continue
             units, kind = _units.decide_units(st.jkind, st.dof_kind, st.dof_expr, sd)
             if kind is None:
@@ -3025,6 +3045,16 @@ class Checker:
         return False
 
     def check_joint(self, st: A.JointStmt):
+        if st.of_kw:
+            # the retired `<kind> of <part>` alias (§4): canonical is `<kind> <part>
+            # to:… -> …`. Warned (not errored) so out-of-tree assets don't hard-break;
+            # the warning drives the in-tree burndown to zero, then the alias is removed.
+            _tgt = st.of.id if isinstance(st.of, A.Name) else "<part>"
+            self.err("W-JOINT-OF-DEPRECATED",
+                     f"joint '{st.name}': the `of` keyword is retired — put the target "
+                     f"part directly after the joint kind (`<kind> {_tgt} to:… -> …`), "
+                     f"dropping `of`. `of` now belongs to distribution blocks "
+                     f"(`… of {{ … }}`) only (§4).", st)
         if st.of is not None:
             self.infer(st.of)
         if st.on is not None:

@@ -110,7 +110,7 @@ POS["animate_mode_before_range"] = """
 tick = shape {
   part hand = box (-0.02, -0.02, 0) (0.02, 0.02, 0.4)
   anchor ax = axis (segment (0, -0.1, 0) (0, 0.1, 0))
-  joint sweep = hinge of hand to:ax -> a: angle in -0.5..0.5 = 0
+  joint sweep = hinge hand to:ax -> a: angle in -0.5..0.5 = 0
   animate sweep pingpong over -0.5..0.5
 }
 """
@@ -134,8 +134,8 @@ robot_arm = shape {
   part fore    = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
   anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))
   anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
-  joint s = hinge of upper to:shoulder -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge of fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
+  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
 }
 """
 
@@ -143,7 +143,31 @@ POS["frame_joint"] = """
 turret = shape {
   part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
   anchor mount = frame origin:(0,0,0.2) normal:(0,1,0)
-  joint pitch = hinge of barrel to:mount -> angle: angle in -0.4..0.8 = 0.2
+  joint pitch = hinge barrel to:mount -> angle: angle in -0.4..0.8 = 0.2
+}
+"""
+
+# a `hinge` DOF is units-by-sort (§13.F): `angle` (absolute radians) AND `ratio`
+# (a fraction of a FULL turn, scaled ×τ by the evaluator) are BOTH valid.
+POS["hinge_ratio_is_a_normalized_turn"] = """
+dial = shape {
+  part pip = box (-0.05,-0.05,0) (0.05,0.05,0.04)
+  anchor ax = axis (segment (0,0,0) (0,0,0.1))
+  joint turn = hinge pip to:ax -> t: ratio in 0..1 = 25%
+  animate turn loop
+}
+"""
+
+# §13.D — the hinge DOF-unit lint fires ONLY on a PROVEN conflict: a constant
+# `-> x = 0` (unitless) and a derived `-> x = sin(phase)*k` (opaque) hinge must PASS,
+# else every coupled/animated robot hinge would break.
+POS["hinge_unprovable_dof_kinds_pass"] = """
+rig = shape {
+  param phase: angle in 0..tau = 0
+  part flap = box (-0.04,-0.04,0) (0.04,0.04,0.5)
+  anchor ax = axis (segment (0,0,0) (0.2,0,0))
+  joint hold  = hinge flap to:ax -> ride = 0
+  joint swing = hinge flap on hold to:ax -> s = sin(phase) * 0.32
 }
 """
 
@@ -160,7 +184,7 @@ POS["pivot_sugar"] = """
 turret = shape {
   part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
   let m: Frame = pivot (0,0,0.2) about:(0,1,0)
-  joint pitch = hinge of barrel to:m -> angle: angle in -0.4..0.8 = 0.2
+  joint pitch = hinge barrel to:m -> angle: angle in -0.4..0.8 = 0.2
 }
 """
 
@@ -169,8 +193,8 @@ leg = shape {
   -- a 2-DOF hip: both hinges share ONE frame (origin + two basis axes)
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   let hip: Frame = pivot (0,0,0) about:(1,0,0)
-  joint swing = hinge of thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
-  joint lift  = hinge of thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
+  joint swing = hinge thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
+  joint lift  = hinge thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
 }
 """
 
@@ -181,8 +205,8 @@ gear_rig = shape {
   let ax: Frame = pivot (0,0,0) about:(0,0,1)
   part gear = cyl 0.8 0.12
   part hub  = cyl 0.2 0.2 |> move (0,0,0.12)
-  joint gear_spin = spin of gear to:ax
-  joint hub_spin  = spin of hub on gear_spin to:ax
+  joint gear_spin = spin gear to:ax
+  joint hub_spin  = spin hub on gear_spin to:ax
   animate gear_spin loop
 }
 """
@@ -192,7 +216,7 @@ cart_rig = shape {
   param u: ratio in 0..1 = 0
   let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
   part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-  joint run = travel of cart to:track -> t = u
+  joint run = travel cart to:track -> t = u
   animate u loop
 }
 """
@@ -201,7 +225,7 @@ POS["spine_sample_anchor"] = """
 pipe = shape {
   let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
   part tube = sweep (circle 0.1) along rail
-  joint bend = hinge of tube to:(tube @ 0.5) -> a: angle in -0.5..0.5 = 0
+  joint bend = hinge tube to:(tube @ 0.5) -> a: angle in -0.5..0.5 = 0
 }
 """
 
@@ -238,7 +262,7 @@ leg = shape {
   param lift: angle in 0.0..1.2 = 0.2
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
 }
 octopod = shape {
   part body = cyl 0.6 0.3
@@ -252,7 +276,7 @@ leg = shape {
   param lift: angle in 0.0..1.2 = 0.2
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
 }
 octopod = shape {
   param gait_phase: angle in 0.0..6.28 = 0
@@ -268,8 +292,8 @@ leg = shape {
   part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
   anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-  joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.3 * max(0, sin(phase))
-  joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.3 * cos(phase)
+  joint hip_lift  = hinge limb to:lift_ax              -> e = 0.3 * max(0, sin(phase))
+  joint hip_swing = hinge limb on hip_lift to:swing_ax -> s = 0.3 * cos(phase)
 }
 strider = shape {
   param phase: angle in 0..tau = 0
@@ -287,8 +311,8 @@ gripper = shape {
   part finger_r = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move ( 0.12, 0, 0.15)
   anchor rail_l = axis (segment (-0.18, 0, 0.2) (0.0, 0, 0.2))
   anchor rail_r = axis (segment ( 0.18, 0, 0.2) (0.0, 0, 0.2))
-  joint slide_l = slide of finger_l to:rail_l -> s = grip        -- coupled to the driver
-  joint slide_r = slide of finger_r to:rail_r -> s = grip        -- both fingers, one DOF
+  joint slide_l = slide finger_l to:rail_l -> s = grip        -- coupled to the driver
+  joint slide_r = slide finger_r to:rail_r -> s = grip        -- both fingers, one DOF
 }
 """
 
@@ -512,7 +536,7 @@ dial = shape {
   surface top = planar on plate normal:(0,0,1)
   attach pip to:(top @ (20%, 50%))
   anchor ax = axis (segment (0,0,0) (0,0,0.1))
-  joint spin = hinge of pip to:ax -> a = turn
+  joint spin = hinge pip to:ax -> a = turn
 }
 """
 
@@ -762,7 +786,7 @@ POS["animate_joint_default"] = """
 turntable = shape {
   anchor ax = axis (segment (0, 0, -0.2) (0, 0, 0.2))
   part rotor = cyl 0.3 0.1
-  joint spin = hinge of rotor to:ax -> angle: angle in 0..tau = 0
+  joint spin = hinge rotor to:ax -> angle: angle in 0..tau = 0
   animate spin loop
 }
 """
@@ -1195,7 +1219,17 @@ NEG["E-PARSE joint anchor needs colon to:"] = ("E-PARSE", """
 thing = shape {
   part a = cube 1
   anchor ax = axis (segment (0,0,0) (0,1,0))
-  joint j = hinge of a to ax -> u: angle in -1..1 = 0
+  joint j = hinge a to ax -> u: angle in -1..1 = 0
+}
+""")
+
+# an absolute TRANSLATION unit on a rotation keyword is a PROVEN conflict → E-DOF
+# (§13.F): use `angle`/`ratio` for a hinge, or `slide` for a linear stroke.
+NEG["E-DOF distance unit on a hinge"] = ("E-DOF", """
+asset = shape {
+  part arm = box (-0.04,-0.04,0) (0.04,0.04,0.6)
+  anchor ax = axis (segment (0,0,0) (0.2,0,0))
+  joint swing = hinge arm to:ax -> s: distance in 0..0.5 = 0.1
 }
 """)
 
@@ -1239,7 +1273,7 @@ NEG["E-DOF travel needs a Path not a Frame"] = ("E-DOF", """
 thing = shape {
   let f: Frame = pivot (0,0,0) about:(0,0,1)
   part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-  joint run = travel of cart to:f -> t: ratio in 0..1 = 0
+  joint run = travel cart to:f -> t: ratio in 0..1 = 0
 }
 """)
 
@@ -1343,7 +1377,7 @@ NEG["E-DOF hinge missing param"] = ("E-DOF", """
 thing = shape {
   part a = cube 1
   anchor ax = axis (segment (0,0,0) (1,0,0))
-  joint j = hinge of a to:ax
+  joint j = hinge a to:ax
 }
 """)
 
@@ -1426,7 +1460,7 @@ NEG["E-NAME bad DOF on shape instance"] = ("E-NAME", """
 leg = shape {
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
 }
 bot = shape {
   param g: angle in 0.0..6.28 = 0
@@ -1439,7 +1473,7 @@ leg = shape {
   part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor hip = axis (segment (0,0,0) (0.2,0,0))
   let seat: Frame = pivot (0,0,0.2) about:(0,0,1)
-  joint h = hinge of thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
   attach thigh to:seat
 }
 bot = shape {
@@ -1576,7 +1610,7 @@ leg = shape {
   param phase: angle in 0..tau = 0
   part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-  joint h = hinge of limb to:ax -> e = 0.3 * sin(phase)
+  joint h = hinge limb to:ax -> e = 0.3 * sin(phase)
 }
 """
 NEG["E-INSTANCE map fed a FrameSet not a count"] = ("E-INSTANCE", _LEG + """
@@ -1704,7 +1738,7 @@ LINT["joint DOF named after a constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
   part p = cube 0.2 |> move (0,0,0.3)
   anchor r = axis (segment (0,0,0.3) (0,0,1.0))
-  joint j = slide of p to:r -> tau: distance in 0..0.5 = 0
+  joint j = slide p to:r -> tau: distance in 0..0.5 = 0
 }
 """)
 LINT["untyped slide DOF can't pick units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
@@ -1712,7 +1746,7 @@ pusher = shape {
   param go: ratio in 0..1 = 0
   part ram = cube 0.2 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
-  joint push = slide of ram to:rail -> s = 0.5
+  joint push = slide ram to:rail -> s = 0.5
   animate go loop
 }
 """)
@@ -1721,12 +1755,21 @@ swayer = shape {
   param a: angle in 0..1 = 0
   part ram = cube 0.2 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
-  joint push = slide of ram to:rail -> s = a
+  joint push = slide ram to:rail -> s = a
 }
 """)
 LINT["sector revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 wedge = shape {
   part w = (sector 0.3 0 2.0) |> revolve tau
+}
+""")
+# the retired `<kind> of <part>` joint alias still parses, with a deprecation warning
+# driving the burndown (§4). Canonical is the bare `<kind> <part> to:… -> …`.
+LINT["joint `of` keyword is deprecated (W-JOINT-OF-DEPRECATED)"] = ("W-JOINT-OF-DEPRECATED", """
+hinge_door = shape {
+  part door = box (-0.02,0,0) (0.02,0.6,0.4)
+  anchor ax = axis (segment (0,0,0) (0,0,0.4))
+  joint swing = hinge of door to:ax -> a: angle in -1..1 = 0
 }
 """)
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
@@ -1775,8 +1818,8 @@ crawler_bot = shape {
   part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
   anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
   anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
-  joint whirl = hinge of rotor to:rotor_axis -> a = drive
-  joint pan = hinge of head to:head_axis -> yaw = sin(scan) * 0.5
+  joint whirl = hinge rotor to:rotor_axis -> a = drive
+  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.1
   animate scan loop period: 3.4
 }
@@ -1803,7 +1846,7 @@ mounted = shape {
   part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
   anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
   let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
   attach arm to:seat
   animate swing loop
 }
@@ -1825,7 +1868,7 @@ mount = shape {
   let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
   anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
   attach arm to:seat
-  joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
 }
 """)
 LINT["isolated joint then attach is warned (W-REL-OVERRIDE)"] = ("W-REL-OVERRIDE", """
@@ -1833,7 +1876,7 @@ mount = shape {
   part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
   anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
   let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
   attach arm to:seat
 }
 """)
@@ -1899,7 +1942,7 @@ IMPROVE["slide on a curved path wants travel (I-TRAVEL)"] = ("I-TRAVEL", """
 thing = shape {
   param u: length in 0..1 = 0
   part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-  joint run = slide of cart to:(arc (0,0,0) 1 0 1.57) -> s = u
+  joint run = slide cart to:(arc (0,0,0) 1 0 1.57) -> s = u
 }
 """)
 # an animated param that ROTATES a replicated limb works, but is hand-rolled
@@ -1975,7 +2018,7 @@ belt = shape {
                             (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
                             (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
   part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.06)
-  joint run = travel of cleat to:loop -> t = drive
+  joint run = travel cleat to:loop -> t = drive
 }
 """)
 # boundary bracket, OVER: on a 90-deg r=0.5 arc a 0.12 footprint turns 13.7
@@ -1984,7 +2027,7 @@ IMPROVE["arc footprint just past the turn threshold (I-TRAVEL-SEG)"] = ("I-TRAVE
 slider = shape {
   param drive: ratio in 0..1 = 0
   part shoe = box (-0.02,-0.02,-0.06) (0.02,0.02,0.06)
-  joint run = travel of shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+  joint run = travel shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
 }
 """)
 # a declared param that nothing reads is dead — the author hardcoded the value it
@@ -2004,8 +2047,8 @@ turret = shape {
   part head = cyl 0.1 0.1 |> move (0,0,topz)
   anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
   anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
-  joint yaw  = hinge of base to:yax -> angle: angle in 0..tau = 0
-  joint tilt = hinge of head to:tax -> angle: angle in 0..1   = 0
+  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0
 }
 """)
 
@@ -2014,7 +2057,7 @@ turret = shape {
   part turntable = cyl 0.3 0.08
   part gun = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (turntable @ center)
   anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-  joint yaw = hinge of turntable to:ax -> angle: angle in 0..tau = 0
+  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau = 0
 }
 """)
 
@@ -2061,8 +2104,8 @@ gripper = shape {
   part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
   anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
   anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
-  joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
-  joint jr = slide of fr to:rr -> s: ratio in 0.0..1.0 = 0
+  joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
+  joint jr = slide fr to:rr -> s: ratio in 0.0..1.0 = 0
 }
 """)
 
@@ -2078,7 +2121,7 @@ ileg = shape {
   param phase: angle in 0..tau = 0
   part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0
+  joint h = hinge limb to:ax -> a: angle in -1..1 = 0
 }
 strider = shape {
   param phase: angle in 0..tau = 0
@@ -2092,7 +2135,7 @@ ileg = shape {
   param phase: angle in 0..tau = 0
   part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
   anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0
+  joint h = hinge limb to:ax -> a: angle in -1..1 = 0
 }
 strider = shape {
   param phase: angle in 0..tau = 0
@@ -2141,7 +2184,7 @@ strider = shape {
   part base  = cyl 0.3 0.1
   part upper = box (-0.05,-0.05,0) (0.05,0.05,0.6) |> move (0,0,0.1)
   anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
-  joint shoulder = hinge of upper to:sax -> a: angle in -1..1 = 0
+  joint shoulder = hinge upper to:sax -> a: angle in -1..1 = 0
   animate shoulder loop
 }
 """)
@@ -2162,8 +2205,8 @@ turret = shape {
   part head = cyl 0.1 0.1 |> move (0,0,topz)
   anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
   anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
-  joint yaw  = hinge of base to:yax -> angle: angle in 0..tau = 0
-  joint tilt = hinge of head to:tax -> angle: angle in 0..1   = 0  -- aitna-ignore: I-MOUNT
+  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- aitna-ignore: I-MOUNT
 }
 """)
 
@@ -2175,7 +2218,7 @@ turret = shape {
   surface deck = planar on base normal:(0,0,1)
   attach gun to:deck at:(0,0) roll:0
   anchor ax = axis (segment (0,0,0.2) (0,0,0.4))
-  joint spin = hinge of rotor to:ax -> angle: angle in 0..tau = 0
+  joint spin = hinge rotor to:ax -> angle: angle in 0..tau = 0
 }
 """)
 NO_IMPROVE["I-CARRY not fired for nested attach carry under a moving host"] = ("I-CARRY", """
@@ -2188,7 +2231,7 @@ turret = shape {
   attach bracket to:(deck @ (0.5,0.5))
   attach sensor to:(top @ (0.5,0.5))
   anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-  joint yaw = hinge of base to:ax -> angle: angle in 0..tau = 0
+  joint yaw = hinge base to:ax -> angle: angle in 0..tau = 0
 }
 """)
 NO_IMPROVE["I-CARRY not fired for a dead overridden joint"] = ("I-CARRY", """
@@ -2199,7 +2242,7 @@ turret = shape {
   attach gun to:deck at:(0,0) roll:0
   anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
   let seat: Frame = pivot (1,0,0) about:(0,0,1)
-  joint yaw = hinge of turntable to:ax -> angle: angle in 0..tau = 0
+  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau = 0
   attach turntable to:seat
 }
 """)
@@ -2224,7 +2267,7 @@ belt = shape {
                             (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
                             (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
   part seg = box (-0.05,0,-0.01) (0.05,0.02,0.01) |> roty (pi/8)
-  joint run = travel of seg to:loop -> t = drive
+  joint run = travel seg to:loop -> t = drive
 }
 """)
 # boundary bracket, UNDER: 0.07 footprint on the same 90-deg arc turns 8.0
@@ -2234,7 +2277,7 @@ NO_IMPROVE["arc footprint just under the turn threshold"] = ("I-TRAVEL-SEG", """
 slider = shape {
   param drive: ratio in 0..1 = 0
   part shoe = box (-0.02,-0.02,-0.035) (0.02,0.02,0.035)
-  joint run = travel of shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+  joint run = travel shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
 }
 """)
 # a dead-straight path never turns: any footprint length is fine.
@@ -2242,7 +2285,7 @@ NO_IMPROVE["long part on a straight travel path is fine"] = ("I-TRAVEL-SEG", """
 rail = shape {
   param drive: ratio in 0..1 = 0
   part carriage = box (-0.05,-0.05,-0.4) (0.05,0.05,0.4)
-  joint run = travel of carriage to:(polyline [(0,0,0),(0,1,0),(0,2,0)]) -> t = drive
+  joint run = travel carriage to:(polyline [(0,0,0),(0,1,0),(0,2,0)]) -> t = drive
 }
 """)
 # a rectangular loop bends ONLY at sharp corners (>= 45 deg at one vertex):
@@ -2254,7 +2297,7 @@ belt = shape {
   let loop: Path = polyline [(0,-0.4,0.06),(0,0.4,0.06),(0,0.4,0.02),
                              (0,-0.4,0.02),(0,-0.4,0.06)]
   part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.07)
-  joint run = travel of cleat to:loop -> t = drive
+  joint run = travel cleat to:loop -> t = drive
 }
 """)
 # long ACROSS the belt, thin ALONG travel: across maps to the path's radial
@@ -2266,7 +2309,7 @@ belt = shape {
                             (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
                             (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
   part bar = box (-0.3,0,-0.01) (0.3,0.02,0.01)
-  joint run = travel of bar to:loop -> t = drive
+  joint run = travel bar to:loop -> t = drive
 }
 """)
 # geometry the static folder can't bound (a boolean difference) -> the lint
@@ -2278,7 +2321,7 @@ belt = shape {
                             (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
                             (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
   part cleat = (box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8)) ∖ (box (0,0,-1) (0.01,0.01,1))
-  joint run = travel of cleat to:loop -> t = drive
+  joint run = travel cleat to:loop -> t = drive
 }
 """)
 NO_IMPROVE["I-LET not fired for a trivial wrap of one bound name"] = ("I-LET", """
@@ -2298,8 +2341,8 @@ g = shape {
   part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
   anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
   anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
-  joint jl = slide of fl to:rl -> s: ratio in 0.0..1.0 = 0
-  joint jr = slide of fr to:rr -> s = grip
+  joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
+  joint jr = slide fr to:rr -> s = grip
 }
 """)
 NO_IMPROVE["different domains → no I-COUPLE"] = ("I-COUPLE", """
@@ -2308,8 +2351,8 @@ g = shape {
   part f = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0.6,0,0)
   anchor sh = axis (segment (0,0,0.2) (0.2,0,0.2))
   anchor el = axis (segment (0,0,1.0) (0.2,0,1.0))
-  joint s = hinge of u to:sh -> angle: angle in -1.0..1.2 = 0
-  joint e = hinge of f to:el -> angle: angle in  0.0..2.4 = 0.5
+  joint s = hinge u to:sh -> angle: angle in -1.0..1.2 = 0
+  joint e = hinge f to:el -> angle: angle in  0.0..2.4 = 0.5
 }
 """)
 
@@ -2364,8 +2407,8 @@ rover_like = shape {
   part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
   anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
   anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
-  joint whirl = hinge of rotor to:rotor_axis -> a = drive
-  joint pan = hinge of head to:head_axis -> yaw = sin(scan) * 0.5
+  joint whirl = hinge rotor to:rotor_axis -> a = drive
+  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.2
   animate scan loop period: 4.8
 }
@@ -2402,7 +2445,7 @@ lifter = shape {
   param ext: ratio in 0..1 = 0
   part ram = cube 0.2 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
-  joint push = slide of ram to:rail -> s = ext
+  joint push = slide ram to:rail -> s = ext
 }
 """)
 NO_LINT["ratio × typed length slide DOF is a clear absolute stroke"] = ("W-DOF-UNITS", """
@@ -2411,7 +2454,7 @@ strider = shape {
   let stroke_len: distance = 0.4
   part ram = cube 0.2 |> move (0,0,0.3)
   anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
-  joint push = slide of ram to:rail -> s = ext * stroke_len
+  joint push = slide ram to:rail -> s = ext * stroke_len
 }
 """)
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
@@ -2433,8 +2476,8 @@ mount = shape {
   anchor shoulder = axis (segment (-0.1,0,0) (0.1,0,0))
   anchor wrist = axis (segment (-0.08,0,0.4) (0.08,0,0.4))
   let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0
-  joint bend = hinge of hand on swing to:wrist -> b: angle in -1..1 = 0
+  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0
+  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 = 0
   attach arm to:seat
 }
 """)
@@ -2680,8 +2723,8 @@ def _import_tests():
                 "  part dish = box (-0.08,-0.02,0) (0.08,0.02,0.04) |> move (0,0,0.12)\n"
                 "  anchor yaw_ax = axis (segment (0,0,0) (0,0,0.08))\n"
                 "  anchor pitch_ax = axis (segment (-0.08,0,0.12) (0.08,0,0.12))\n"
-                "  joint azimuth = hinge of mast to:yaw_ax -> a = az\n"
-                "  joint elevate = hinge of dish on azimuth to:pitch_ax -> b = el\n"
+                "  joint azimuth = hinge mast to:yaw_ax -> a = az\n"
+                "  joint elevate = hinge dish on azimuth to:pitch_ax -> b = el\n"
                 "}\n"
             )
         # valid: alias.member resolves (fn call) + a bare member value
@@ -2751,14 +2794,14 @@ def _import_tests():
                 "  surface top = planar on shell normal:(0,0,1)\n"
                 "  anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))\n"
                 "  attach scanner to:(top @ (0.5,0.5))\n"
-                "  joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0\n"
+                "  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
                 "pod_warn = shape {\n"
                 "  part shell = cube 0.2\n"
                 "  anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))\n"
                 "  let seat: Frame = pivot (0,0,0.1) about:(0,0,1)\n"
                 "  attach shell to:seat\n"
-                "  joint swivel = hinge of shell to:spin_ax -> a: angle in 0..1 = 0\n"
+                "  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         with open(os.path.join(d, "lib", "wrapped_rig.aitna"), "w") as f:
@@ -2767,7 +2810,7 @@ def _import_tests():
                 "  param phase: angle in 0..tau = 0\n"
                 "  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)\n"
                 "  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))\n"
-                "  joint h = hinge of limb to:ax -> a: angle in -1..1 = 0\n"
+                "  joint h = hinge limb to:ax -> a: angle in -1..1 = 0\n"
                 "}\n"
                 "fn wrap(v: angle): Group = ileg(phase: v)\n"
             )
@@ -2796,8 +2839,8 @@ def _import_tests():
                 "  anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))\n"
                 "  anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))\n"
                 "  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)\n"
-                "  joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0\n"
-                "  joint bend = hinge of hand on swing to:wrist -> b: angle in -1..1 = 0\n"
+                "  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0\n"
+                "  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 = 0\n"
                 "  attach arm to:seat\n"
                 "}\n"
                 "attached_override = shape {\n"
@@ -2808,8 +2851,8 @@ def _import_tests():
                 "  anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))\n"
                 "  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)\n"
                 "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0\n"
-                "  joint bend = hinge of payload on swing to:wrist -> b: angle in -1..1 = 0\n"
+                "  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0\n"
+                "  joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 = 0\n"
                 "  attach arm to:seat\n"
                 "}\n"
                 "ambig_wrap = shape {\n"
@@ -2848,7 +2891,7 @@ def _import_tests():
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach mast to:(deck @ (0.5,0.5))\n"
                 "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         carry_swivel = os.path.join(d, "carry_swivel.aitna")
@@ -2865,7 +2908,7 @@ def _import_tests():
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach mast to:(deck @ (0.5,0.5))\n"
                 "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         carry_ref = os.path.join(d, "carry_ref.aitna")
@@ -2882,7 +2925,7 @@ def _import_tests():
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach mast to:(deck @ (0.5,0.5))\n"
                 "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         carry_bank = os.path.join(d, "carry_bank.aitna")
@@ -2896,7 +2939,7 @@ def _import_tests():
                 "  surface deck = planar on base normal:(0,0,1)\n"
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach bank to:deck at:(0.5,0.5)\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         carry_twins = os.path.join(d, "carry_twins.aitna")
@@ -2912,7 +2955,7 @@ def _import_tests():
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach left to:deck at:(0.2,0.5)\n"
                 "  attach right to:deck at:(0.8,0.5)\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         good_warn_import = os.path.join(d, "good_warn_import.aitna")
@@ -2947,7 +2990,7 @@ def _import_tests():
                 "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
                 "  attach mast to:(deck @ (0.5,0.5))\n"
                 "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge of base to:yaw_ax -> a: angle in 0..1 = 0\n"
+                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
                 "}\n"
             )
         bad_cycle_import = os.path.join(d, "bad_cycle_import.aitna")
@@ -3261,8 +3304,8 @@ def main():
       anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))
       let seat: Frame = pivot (0,0,0.2) about:(0,0,1)
       attach payload to:(top @ (0.5,0.5))
-      joint swing = hinge of arm to:shoulder -> a: angle in -1..1 = 0
-      joint bend = hinge of payload on swing to:wrist -> b: angle in -1..1 = 0
+      joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0
+      joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 = 0
       attach arm to:seat
     }""", "attached-live-override")
     if "E-REL-OVERRIDE" in {d.code for d in _rel_mix.errors}:

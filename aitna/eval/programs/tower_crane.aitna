@@ -185,25 +185,25 @@ tower_crane = shape {
 
   -- ── Slew (DOF 1) ───────────────────────────────────────────────────────────
   anchor slew_axis = axis (segment (0, 0, base_top) (0, 0, base_top + 0.01))
-  joint slew_joint = hinge of yellow_super to:slew_axis -> slew: angle in 0..tau = 0
-  joint slew_dark  = hinge of dark_super    on slew_joint to:slew_axis -> s_dark = slew
-  joint slew_cabs  = hinge of cab_shell     on slew_joint to:slew_axis -> s_cab = slew
-  joint slew_cabg  = hinge of cab_glass     on slew_joint to:slew_axis -> s_cabg = slew
-  joint slew_cw    = hinge of counterweight on slew_joint to:slew_axis -> s_cw = slew
-  joint slew_pend  = hinge of pendants      on slew_joint to:slew_axis -> s_pd = slew
-  joint slew_troll = hinge of trolley       on slew_joint to:slew_axis -> s_tr = slew
-  joint slew_hook  = hinge of hook          on slew_joint to:slew_axis -> s_hk = slew
-  joint slew_hcab  = hinge of hook_cables   on slew_joint to:slew_axis -> s_hc = slew
+  joint slew_joint = hinge yellow_super to:slew_axis -> slew: angle in 0..tau = 0
+  joint slew_dark  = hinge dark_super    on slew_joint to:slew_axis -> s_dark = slew
+  joint slew_cabs  = hinge cab_shell     on slew_joint to:slew_axis -> s_cab = slew
+  joint slew_cabg  = hinge cab_glass     on slew_joint to:slew_axis -> s_cabg = slew
+  joint slew_cw    = hinge counterweight on slew_joint to:slew_axis -> s_cw = slew
+  joint slew_pend  = hinge pendants      on slew_joint to:slew_axis -> s_pd = slew
+  joint slew_troll = hinge trolley       on slew_joint to:slew_axis -> s_tr = slew
+  joint slew_hook  = hinge hook          on slew_joint to:slew_axis -> s_hk = slew
+  joint slew_hcab  = hinge hook_cables   on slew_joint to:slew_axis -> s_hc = slew
 
   -- ── Trolley travel (DOF 2) ─────────────────────────────────────────────────
   anchor trolley_rail = axis (segment (rail_x0, 0, mast_top) (rail_x1, 0, mast_top))
-  joint trolley_travel = slide of trolley on slew_troll to:trolley_rail -> trolley_pos: distance in -troll_back..troll_fwd = 0
-  joint hook_x  = slide of hook        on slew_hook to:trolley_rail -> hx = trolley_pos
-  joint cable_x = slide of hook_cables on slew_hcab to:trolley_rail -> cx = trolley_pos
+  joint trolley_travel = slide trolley on slew_troll to:trolley_rail -> trolley_pos: distance in -troll_back..troll_fwd = 0
+  joint hook_x  = slide hook        on slew_hook to:trolley_rail -> hx = trolley_pos
+  joint cable_x = slide hook_cables on slew_hcab to:trolley_rail -> cx = trolley_pos
 
   -- ── Hoist (DOF 3) — the hook block climbs on its falls ─────────────────────
   anchor hoist_axis = axis (segment (trolley_x, 0, hook_z) (trolley_x, 0, hook_z + hoist_lift))
-  joint hoist_joint = slide of hook on hook_x to:hoist_axis -> hoist: distance in 0..hoist_lift = 0
+  joint hoist_joint = slide hook on hook_x to:hoist_axis -> hoist: distance in 0..hoist_lift = 0
 
   -- ── Idle animation (3 joints + the beacon's emission channel) ─────────────
   animate slew_joint     loop     period: 22.0  ease: sine.inOut

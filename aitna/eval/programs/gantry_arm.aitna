@@ -49,9 +49,9 @@ gantry_arm = shape {
   -- The carriage rides the rail; the shoulder rides the carriage (on rail);
   -- the elbow rides the upper arm (on shoulder). Each binds an independent
   -- animated DOF.
-  joint rail     = slide of carriage to:rail_axis            -> shift: length in 0..1.4 = 0
-  joint shoulder = hinge of upper    on rail  to:shoulder_axis -> swing: angle in -0.8..0.8 = 0
-  joint elbow    = hinge of fore     on shoulder to:elbow_axis -> bend:  angle in 0..2.0   = 0.4
+  joint rail     = slide carriage to:rail_axis            -> shift: length in 0..1.4 = 0
+  joint shoulder = hinge upper    on rail  to:shoulder_axis -> swing: angle in -0.8..0.8 = 0
+  joint elbow    = hinge fore     on shoulder to:elbow_axis -> bend:  angle in 0..2.0   = 0.4
 
   -- Drive all three as runtime channels. pingpong = back-and-forth within the
   -- limited range (the rail shuttles, the joints swing).

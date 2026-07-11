@@ -26,7 +26,7 @@ damper_valve = shape {
   -- closed travel always fills the opening whatever size the duct is built.
   anchor gate_track = axis (segment (-duct_width, 0, gate_z) (0, 0, gate_z))
 
-  joint gate_drive = slide of gate to:gate_track -> close: ratio in 0..1 = 25%
+  joint gate_drive = slide gate to:gate_track -> close: ratio in 0..1 = 25%
 
   finish housing with:duct_metal
   finish gate    with:gate_metal

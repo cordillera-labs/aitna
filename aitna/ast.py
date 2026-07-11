@@ -183,6 +183,7 @@ class JointStmt(Node):
     name: str = ""
     jkind: str = ""           # hinge / slide
     of: Node = None
+    of_kw: bool = False       # was the retired `of` keyword written? (drives W-JOINT-OF-DEPRECATED)
     on: Node = None           # explicit parent joint it rides (`on <joint>`); nests the rig
     to: Node = None
     dof_name: str = ""

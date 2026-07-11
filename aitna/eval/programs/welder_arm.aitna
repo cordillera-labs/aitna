@@ -84,8 +84,8 @@ welder_arm = shape {
   -- Shoulder swings the upper arm; the elbow rides it (`on shoulder_joint`) so
   -- bending the forearm composes on top of the shoulder swing — the tip is
   -- carried by the whole chain. Each binds a coupled DOF off a driver param.
-  joint shoulder_joint = hinge of upper to:shoulder_axis -> angle = shoulder_swing
-  joint elbow_joint    = hinge of fore on shoulder_joint to:elbow_axis -> angle = elbow_bend
+  joint shoulder_joint = hinge upper to:shoulder_axis -> angle = shoulder_swing
+  joint elbow_joint    = hinge fore on shoulder_joint to:elbow_axis -> angle = elbow_bend
 
   -- Drive both joints as runtime animation channels. pingpong = a
   -- back-and-forth swing inside the limited range (not a continuous spin).

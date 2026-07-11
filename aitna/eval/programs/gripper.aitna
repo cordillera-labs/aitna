@@ -25,8 +25,8 @@ gripper = shape {
   anchor rail_r = axis (segment ( 0.12, 0, 0.12) (-0.12, 0, 0.12))
 
   -- both joints DERIVE their freed DOF from the one driver — coupled motion.
-  joint slide_l = slide of claw_l to:rail_l -> s = grip
-  joint slide_r = slide of claw_r to:rail_r -> s = grip
+  joint slide_l = slide claw_l to:rail_l -> s = grip
+  joint slide_r = slide claw_r to:rail_r -> s = grip
 
   -- one channel drives the whole jaw; pingpong = open/close cycle.
   animate grip over 0..0.1 pingpong

@@ -43,6 +43,6 @@ scanner = shape {
   -- across the yoke.  elevate rides azimuth (`on`) so the dish sweeps WITH the head.
   anchor az_ax = axis (segment (0, 0, 0.36) (0, 0, 0.52))
   anchor el_ax = axis (segment (-0.12, 0, 0.45) (0.12, 0, 0.45))
-  joint azimuth = hinge of head to:az_ax            -> a = az
-  joint elevate = hinge of dish on azimuth to:el_ax -> elev = el
+  joint azimuth = hinge head to:az_ax            -> a = az
+  joint elevate = hinge dish on azimuth to:el_ax -> elev = el
 }

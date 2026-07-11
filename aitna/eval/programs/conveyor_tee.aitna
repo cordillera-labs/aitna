@@ -23,7 +23,7 @@ out_cleat = shape {
 
   part cleat = cube (0.04, 0.22, 0.035)         -- transverse lug (short in X, wide in Y)
 
-  joint run = travel of cleat to:out_loop -> t = phase
+  joint run = travel cleat to:out_loop -> t = phase
 }
 
 -- ── sub-shape: one cleat riding the LEFT input lane loop ─────────────────────
@@ -39,7 +39,7 @@ left_cleat = shape {
 
   part cleat = cube (0.22, 0.04, 0.035)           -- transverse lug (wide in X, short in Y)
 
-  joint run = travel of cleat to:left_loop -> t = phase
+  joint run = travel cleat to:left_loop -> t = phase
 }
 
 -- ── sub-shape: one cleat riding the RIGHT input lane loop ────────────────────
@@ -55,7 +55,7 @@ right_cleat = shape {
 
   part cleat = cube (0.22, 0.04, 0.035)             -- transverse lug (wide in X, short in Y)
 
-  joint run = travel of cleat to:right_loop -> t = phase
+  joint run = travel cleat to:right_loop -> t = phase
 }
 
 -- ── main shape ───────────────────────────────────────────────────────────────

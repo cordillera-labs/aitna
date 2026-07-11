@@ -4147,6 +4147,13 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             if p is not None:
                 dof_kind = dof_kind or p.kind
                 dom = dom if dom is not None else p.domain
+        # UNITS BY SORT, rotation side (§13.F): a `hinge` DOF typed `ratio` is a FRACTION
+        # of a FULL TURN — scale it to radians HERE at the row source (like slide's
+        # ratio→distance ×alen), so dof_values/build_rig/keyframes/export/instancing all
+        # inherit it. `angle` stays absolute radians; an unset/derived kind (a coupled
+        # `sin(phase)*k`, a constant `= 0`) stays raw — only an explicit `ratio` scales.
+        if st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS:
+            dof_value *= 2 * math.pi
         domain = None
         if isinstance(dom, A.Range):
             try:
@@ -4157,6 +4164,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                   and math.dist(path[0], path[-1]) < 1e-6)
         cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
                   and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
+            or (st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS and domain is not None
+                and abs((domain[1] - domain[0]) - 1.0) < 1e-6) \
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,

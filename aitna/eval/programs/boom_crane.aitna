@@ -61,8 +61,8 @@ boom_crane = shape {
   -- strokes compound into the total reach.
   param extend: ratio in 0..1 = 0
 
-  joint boom_b_slide = slide of boom_section_b            to:rail_b -> s = extend
-  joint boom_c_slide = slide of boom_section_c on boom_b_slide to:rail_c -> s = extend
+  joint boom_b_slide = slide boom_section_b            to:rail_b -> s = extend
+  joint boom_c_slide = slide boom_section_c on boom_b_slide to:rail_c -> s = extend
 
   animate extend over 0..1 pingpong period: 4.0 ease: sine.inOut
 }

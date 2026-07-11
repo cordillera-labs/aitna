@@ -30,11 +30,11 @@ leg = shape {
   anchor knee_axis = axis (segment (-0.05, 0, -thigh_length) (0.05, 0, -thigh_length))
 
   -- hip: lift (~sin wave)
-  joint hip_lift  = hinge of thigh to:hip_axis
+  joint hip_lift  = hinge thigh to:hip_axis
                     -> lift = gait(phase)
 
   -- knee: swing — lags the hip by a quarter turn for a natural step
-  joint knee_swing = hinge of shin on hip_lift to:knee_axis
+  joint knee_swing = hinge shin on hip_lift to:knee_axis
                      -> swing = gait(phase - tau / 4)
 
   animate phase loop period: 1.6 ease: sine.inOut

@@ -24,7 +24,7 @@ reactor_lid_v2 = shape {
     |> move (0,0, vessel_height + stem_height)
 
   anchor stem_axis = axis (segment (0,0,vessel_height) (0,0, vessel_height + stem_height))
-  joint hub = spin of wheel to:stem_axis
+  joint hub = spin wheel to:stem_axis
 
   finish vessel_top with:hazard_coat
   finish (cylindrical on vessel axis:(0,0,1)) with:hull_steel

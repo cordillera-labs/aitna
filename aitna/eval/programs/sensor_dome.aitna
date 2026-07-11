@@ -47,7 +47,7 @@ sensor_dome = shape {
     (panel_x_pos, -(panel_width/2), panel_z_centre + panel_height/2))
 
   -- The access panel swings open on this hinge (0 = closed, pi*0.75 = fully open).
-  joint panel_hinge = hinge of access_panel to:hinge_axis
+  joint panel_hinge = hinge access_panel to:hinge_axis
     -> open_angle: angle in 0..(pi * 0.75) = 0
 
   -- Animate the panel swinging open and back for a rigged idle preview.

@@ -30,8 +30,8 @@ surveillance_pod = shape {
     cyl radius:0.042 height:0.022 |> move (0.06, 0, 0.071)
   ) |> move (0, 0, 0.18)
 
-  joint pan_joint = spin of pan_base to:(pivot (0, 0, 0.065) about:(0, 0, 1)) -> r = pan
-  joint tilt_joint = hinge of head on pan_joint to:(pivot (0, 0, 0.18) about:(0, 1, 0)) -> a = tilt
+  joint pan_joint = spin pan_base to:(pivot (0, 0, 0.065) about:(0, 0, 1)) -> r = pan
+  joint tilt_joint = hinge head on pan_joint to:(pivot (0, 0, 0.18) about:(0, 1, 0)) -> a = tilt
 }
 
 sensor_mast_array = shape {

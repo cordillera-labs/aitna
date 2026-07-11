@@ -30,10 +30,10 @@ tentacle_lash = shape {
 
   -- the chain: each joint rides the one below (`on`) and lags it by 0.5 rad, so
   -- the gait crests at the base first and arrives at the tip last — a whip.
-  joint j0 = hinge of seg0          to:a0 -> bend = gait(phase)
-  joint j1 = hinge of seg1 on j0    to:a1 -> bend = gait(phase - 0.5)
-  joint j2 = hinge of seg2 on j1    to:a2 -> bend = gait(phase - 1.0)
-  joint j3 = hinge of seg3 on j2    to:a3 -> bend = gait(phase - 1.5)
+  joint j0 = hinge seg0          to:a0 -> bend = gait(phase)
+  joint j1 = hinge seg1 on j0    to:a1 -> bend = gait(phase - 0.5)
+  joint j2 = hinge seg2 on j1    to:a2 -> bend = gait(phase - 1.0)
+  joint j3 = hinge seg3 on j2    to:a3 -> bend = gait(phase - 1.5)
 
   animate phase loop period: 1.6        -- one clock; the travelling wave emerges
 }

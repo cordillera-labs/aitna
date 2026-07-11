@@ -208,27 +208,27 @@ harbor_crane = shape {
   -- Pivot is at gantry deck level, axis = +Z (vertical)
   anchor slew_axis = axis (segment (0, 0, tower_base_z) (0, 0, tower_base_z + 0.01))
 
-  joint slew_joint = hinge of tower_column to:slew_axis -> slew: angle in 0..tau = 0
+  joint slew_joint = hinge tower_column to:slew_axis -> slew: angle in 0..tau = 0
 
   -- Tower column carries the rest of the superstructure via the chain
-  joint slew_mast        = hinge of mast_arm       on slew_joint to:slew_axis -> slew_mast_angle = slew
-  joint slew_machine     = hinge of machine_room   on slew_joint to:slew_axis -> slew_machine_angle = slew
-  joint slew_jib         = hinge of jib_boom       on slew_joint to:slew_axis -> slew_jib_angle = slew
-  joint slew_counterjib  = hinge of counter_jib    on slew_joint to:slew_axis -> slew_cj_angle = slew
-  joint slew_cweight     = hinge of counterweight  on slew_joint to:slew_axis -> slew_cw_angle = slew
-  joint slew_tie_f       = hinge of tie_front      on slew_joint to:slew_axis -> slew_tf_angle = slew
-  joint slew_tie_b       = hinge of tie_back       on slew_joint to:slew_axis -> slew_tb_angle = slew
+  joint slew_mast        = hinge mast_arm       on slew_joint to:slew_axis -> slew_mast_angle = slew
+  joint slew_machine     = hinge machine_room   on slew_joint to:slew_axis -> slew_machine_angle = slew
+  joint slew_jib         = hinge jib_boom       on slew_joint to:slew_axis -> slew_jib_angle = slew
+  joint slew_counterjib  = hinge counter_jib    on slew_joint to:slew_axis -> slew_cj_angle = slew
+  joint slew_cweight     = hinge counterweight  on slew_joint to:slew_axis -> slew_cw_angle = slew
+  joint slew_tie_f       = hinge tie_front      on slew_joint to:slew_axis -> slew_tf_angle = slew
+  joint slew_tie_b       = hinge tie_back       on slew_joint to:slew_axis -> slew_tb_angle = slew
 
   -- ── Trolley joint (DOF 2): trolley slides along jib rail ───────────────────
   -- `slide` on a straight axis; the DOF is an absolute distance along +X. The
   -- trolley (and the whole hoist/spreader assembly that rides it) is authored at
   -- the rail start, so the DOF carries it out along the jib. Rest ≈ 40% out.
-  joint trolley_travel   = slide of trolley_car    on slew_jib to:trolley_rail -> trolley_pos: distance in -trolley_back..trolley_fwd = 0
-  joint trolley_whl_ride = slide of trolley_wheels on slew_jib to:trolley_rail -> trolley_whl = trolley_pos
+  joint trolley_travel   = slide trolley_car    on slew_jib to:trolley_rail -> trolley_pos: distance in -trolley_back..trolley_fwd = 0
+  joint trolley_whl_ride = slide trolley_wheels on slew_jib to:trolley_rail -> trolley_whl = trolley_pos
 
   -- Hoist cables ride the trolley (fixed at the top, attached at rest)
-  joint cable_port_ride = slide of hoist_cable_port on slew_jib to:trolley_rail -> cab_p = trolley_pos
-  joint cable_stbd_ride = slide of hoist_cable_stbd on slew_jib to:trolley_rail -> cab_s = trolley_pos
+  joint cable_port_ride = slide hoist_cable_port on slew_jib to:trolley_rail -> cab_p = trolley_pos
+  joint cable_stbd_ride = slide hoist_cable_stbd on slew_jib to:trolley_rail -> cab_s = trolley_pos
 
   -- ── Hoist joint (DOF 3): spreader raises/lowers beneath the trolley ─────────
   -- A vertical slide along +Z beneath the trolley. The spreader is authored at its
@@ -238,24 +238,24 @@ harbor_crane = shape {
                                       (assembly_x, 0, spreader_top_z)
                                       (assembly_x, 0, spreader_top_z + hoist_lift))
 
-  joint spreader_hoist = slide of spreader_body on trolley_travel
+  joint spreader_hoist = slide spreader_body on trolley_travel
                            to:spreader_hoist_axis -> hoist: distance in 0..hoist_lift = 0
 
   -- Spreader sub-parts ride with spreader_body via explicit on-chains
-  joint spreader_side_a_hoist = slide of spreader_side_a on spreader_hoist
+  joint spreader_side_a_hoist = slide spreader_side_a on spreader_hoist
                                    to:spreader_hoist_axis -> ssa = hoist
-  joint spreader_side_b_hoist = slide of spreader_side_b on spreader_hoist
+  joint spreader_side_b_hoist = slide spreader_side_b on spreader_hoist
                                    to:spreader_hoist_axis -> ssb = hoist
-  joint spreader_side_c_hoist = slide of spreader_side_c on spreader_hoist
+  joint spreader_side_c_hoist = slide spreader_side_c on spreader_hoist
                                    to:spreader_hoist_axis -> ssc = hoist
 
-  joint twistlock_fl_hoist = slide of twistlock_fl on spreader_hoist
+  joint twistlock_fl_hoist = slide twistlock_fl on spreader_hoist
                                to:spreader_hoist_axis -> tfl = hoist
-  joint twistlock_fr_hoist = slide of twistlock_fr on spreader_hoist
+  joint twistlock_fr_hoist = slide twistlock_fr on spreader_hoist
                                to:spreader_hoist_axis -> tfr = hoist
-  joint twistlock_bl_hoist = slide of twistlock_bl on spreader_hoist
+  joint twistlock_bl_hoist = slide twistlock_bl on spreader_hoist
                                to:spreader_hoist_axis -> tbl = hoist
-  joint twistlock_br_hoist = slide of twistlock_br on spreader_hoist
+  joint twistlock_br_hoist = slide twistlock_br on spreader_hoist
                                to:spreader_hoist_axis -> tbr = hoist
 
   -- ── Spreader extension joint (DOF 4): spreader beams extend outward ─────────
@@ -270,9 +270,9 @@ harbor_crane = shape {
 
   param spreader_extend: ratio in 0..1 = 0.0
 
-  joint spreader_port_slide = slide of spreader_side_a on spreader_hoist
+  joint spreader_port_slide = slide spreader_side_a on spreader_hoist
                                 to:spreader_extend_port -> ext_port = spreader_extend
-  joint spreader_stbd_slide = slide of spreader_side_b on spreader_hoist
+  joint spreader_stbd_slide = slide spreader_side_b on spreader_hoist
                                 to:spreader_extend_stbd -> ext_stbd = spreader_extend
 
   -- ── Animate the four primary DOFs for a working idle ───────────────────────

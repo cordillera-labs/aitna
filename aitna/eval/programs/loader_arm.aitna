@@ -30,11 +30,11 @@ loader_arm = shape {
   anchor finger_rail = axis (segment (-0.12, 0, 1.58) (0.12, 0, 1.58))
 
   -- Shoulder hinge: rotates the shoulder boom (and everything above it)
-  joint shoulder_joint = hinge of shoulder_boom to:shoulder_axis -> angle: shoulder_angle in -1.2..1.2 = 0
+  joint shoulder_joint = hinge shoulder_boom to:shoulder_axis -> angle: shoulder_angle in -1.2..1.2 = 0
 
   -- Elbow hinge: rotates the forearm relative to the shoulder boom
-  joint elbow_joint = hinge of forearm to:elbow_axis -> angle: elbow_angle in 0.0..2.2 = 0.4
+  joint elbow_joint = hinge forearm to:elbow_axis -> angle: elbow_angle in 0.0..2.2 = 0.4
 
   -- Gripper slide: controls how far the fingers travel outward (open = positive offset)
-  joint gripper_joint = slide of finger_left to:finger_rail -> s: grip_travel in 0.0..0.08 = 0.0
+  joint gripper_joint = slide finger_left to:finger_rail -> s: grip_travel in 0.0..0.08 = 0.0
 }

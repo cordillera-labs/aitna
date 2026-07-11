@@ -22,9 +22,9 @@ leg = shape {
   -- hip axes at the leg origin: elevation about local X, protraction about Z.
   anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
   anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-  joint hip_lift  = hinge of limb to:lift_ax
+  joint hip_lift  = hinge limb to:lift_ax
                     -> lift = step_lift / (leg_span*0.55) * max(0, sin(phase))
-  joint hip_swing = hinge of limb on hip_lift to:swing_ax
+  joint hip_swing = hinge limb on hip_lift to:swing_ax
                     -> s = step_swing * cos(phase)
 }
 

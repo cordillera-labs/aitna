@@ -128,7 +128,7 @@ CARRY_SEATED = """t = shape {
   part base = cyl 0.3 0.1
   part flag = cube (0.1, 0.1, 0.3) |> move (0, 0, 0.2)
   anchor ax = axis (segment (0, 0, -0.1) (0, 0, 0.1))
-  joint spin = hinge of base to:ax -> angle: angle in 0..tau = 0
+  joint spin = hinge base to:ax -> angle: angle in 0..tau = 0
   animate spin loop
 }"""
 CARRY_STATIC = CARRY_SEATED.replace("  animate spin loop\n", "")
@@ -136,7 +136,7 @@ CARRY_GIMBAL = """t = shape {
   part base = cyl 0.3 0.1
   part dish = cube (0.4, 0.4, 0.05) |> move (0, 0, 0.6)
   anchor ax = axis (segment (0, 0, -0.1) (0, 0, 0.1))
-  joint spin = hinge of base to:ax -> angle: angle in 0..tau = 0
+  joint spin = hinge base to:ax -> angle: angle in 0..tau = 0
   animate spin loop
 }"""
 
@@ -275,8 +275,8 @@ CHAIN = """t = shape {
   part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.5) |> move (0, 0, 0.7)
   anchor sax = axis (segment (0, -0.1, 0.1) (0, 0.1, 0.1))
   anchor eax = axis (segment (0, -0.06, 0.7) (0, 0.06, 0.7))
-  joint shoulder = hinge of upper to:sax -> a: angle in -1.6..1.6 = 0
-  joint elbow    = hinge of fore on shoulder to:eax -> b: angle in -1.6..1.6 = 0
+  joint shoulder = hinge upper to:sax -> a: angle in -1.6..1.6 = 0
+  joint elbow    = hinge fore on shoulder to:eax -> b: angle in -1.6..1.6 = 0
   animate shoulder pingpong
   animate elbow pingpong
 }"""
@@ -369,8 +369,8 @@ GRIPPER = """t = shape {
   part claw_r = box (-0.03,-0.03,0) (0.03,0.03,0.22) |> move ( 0.12,0,0.08)
   anchor rl = axis (segment (-0.12,0,0.12) ( 0.12,0,0.12))
   anchor rr = axis (segment ( 0.12,0,0.12) (-0.12,0,0.12))
-  joint slide_l = slide of claw_l to:rl -> s = grip
-  joint slide_r = slide of claw_r to:rr -> s = grip
+  joint slide_l = slide claw_l to:rl -> s = grip
+  joint slide_r = slide claw_r to:rr -> s = grip
   animate grip over 0..0.1 pingpong
 }"""
 
@@ -412,7 +412,7 @@ def test_subshape_value_build():
           part body = cube 0.2
           part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
           anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-          joint bend = hinge of dish to:ax -> a = tilt
+          joint bend = hinge dish to:ax -> a = tilt
         }
         tower = shape {
           param scan: angle in -1..1 = 0.35
@@ -445,7 +445,7 @@ def test_geo_review_keeps_subshape_scope():
           part body = cube 0.2
           part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
           anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-          joint bend = hinge of dish to:ax -> a = tilt
+          joint bend = hinge dish to:ax -> a = tilt
         }
         tower = shape {
           param scan: angle in -1..1 = 0.35
@@ -570,8 +570,8 @@ leg = shape {
   part limb = box (-0.04,-0.04,0) (0.04,0.04,0.5) |> move (0,0.1,0)
   anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
   anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-  joint hip_lift  = hinge of limb to:lift_ax              -> e = 0.6 * max(0, sin(phase))
-  joint hip_swing = hinge of limb on hip_lift to:swing_ax -> s = 0.4 * cos(phase)
+  joint hip_lift  = hinge limb to:lift_ax              -> e = 0.6 * max(0, sin(phase))
+  joint hip_swing = hinge limb on hip_lift to:swing_ax -> s = 0.4 * cos(phase)
 }
 strider = shape {
   param phase: angle in 0..tau = 0
@@ -691,7 +691,7 @@ segment = shape {
   param bend: angle in -1..1 = 0
   let pf: Frame = pivot (0,0,0) about:(1,0,0)
   part link = cyl 0.08 0.5 |> move (0,0,0.25)
-  joint flex = hinge of link to:pf.normal -> a = bend
+  joint flex = hinge link to:pf.normal -> a = bend
 }
 tentacle = shape {
   param phase: angle in 0..tau = 0
@@ -751,7 +751,7 @@ rig = shape {
   param u: ratio in 0..1 = 0
   let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
   part cart = box (-0.08,-0.08,0) (0.08,0.08,0.08)
-  joint run = travel of cart to:track -> t = u
+  joint run = travel cart to:track -> t = u
   animate u loop
 }"""
 
@@ -800,7 +800,7 @@ link = shape {
   param u: ratio in 0..1 = 0
   let loop: Path = polyline [(0,0,0.6),(0.5,0,0.6),(0.5,0,-0.6),(0,0,-0.6),(0,0,0.6)]
   part body = box (-0.05,-0.05,-0.05) (0.05,0.05,0.05)
-  joint ride = travel of body to:loop -> t = u
+  joint ride = travel body to:loop -> t = u
 }
 chain_loop = shape {
   param phase: ratio in 0..1 = 0
@@ -2233,7 +2233,7 @@ def test_subshape_finish_inherit_override():
       part base = cyl 0.16 0.08
       part cap  = cyl 0.12 0.06 |> move (0,0,0.08)
       anchor rail = axis (segment (0,0,0.08) (0,0,0.02))
-      joint depress = slide of cap to:rail -> s = press
+      joint depress = slide cap to:rail -> s = press
       finish base with:gun
       finish cap with:red
     }
@@ -2608,7 +2608,7 @@ def test_planar_chart_tracks_rotation():
             "  part panel = cube (0.6,0.4,0.05) |> rotx (-0.5)\n"
             "  part key = cube (0.08,0.08,0.03)\n"
             "  attach key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5))\n"
-            "  joint depress = slide of key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) "
+            "  joint depress = slide key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) "
             "-> press: ratio in -0.3..0 = 0\n}", "console")
         wantj = (0.0, _m.sin(0.5), _m.cos(0.5))
         if abs(abs(sum(jax[i] * wantj[i] for i in range(3))) - 1.0) > 0.05:
@@ -3419,7 +3419,7 @@ def test_frame_joint_poses():
         src = """turret = shape {
           part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
           let m: Frame = pivot (0,0,0.2) about:(0,1,0)
-          joint pitch = hinge of barrel to:m -> a: angle in -0.4..0.8 = 0.3
+          joint pitch = hinge barrel to:m -> a: angle in -0.4..0.8 = 0.3
         }"""
         nodes = _parse(src)
         objs, rig = Rnd.build(nodes, {})
@@ -3994,7 +3994,7 @@ paddle_unit = shape {
   param stroke: angle in 0..tau = 0
   part hub = cyl radius:0.04 height:0.1 |> roty (pi / 2) |> move (0.2, 0, 0.3)
   part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
-  joint row = hinge of blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
+  joint row = hinge blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
 }
 rower = shape {
   param stroke: angle in 0..tau = 0
@@ -4348,7 +4348,7 @@ def main():
       attach base to:(planar on ground normal:(0,0,1) @ (0.5,0.5))
       part arm = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0,0,0.3)
       anchor ax = axis (segment (-0.1,0,0.3) (0.1,0,0.3))
-      joint swing = hinge of arm to:ax -> a: angle in -1..1 = 0
+      joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
     }"""
     check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
                "arm", (1.49e-3, 1.51e-3))

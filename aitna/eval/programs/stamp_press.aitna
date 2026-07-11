@@ -89,7 +89,7 @@ stamp_press = shape {
 
   -- Slide DOF: s=0 → ram at bottom (contact), s=1 → ram retracted at top.
   -- We start at s=1 (ram up) and the animation drives it down then back up.
-  joint ram_slide = slide of ram to:ram_rail -> stroke: ratio in 0..1 = 1
+  joint ram_slide = slide ram to:ram_rail -> stroke: ratio in 0..1 = 1
 
   -- Mechanical easing: a bezier that hammers down fast, pauses at the bottom,
   -- then lifts cleanly. We approximate a "punch" curve with a very steep initial

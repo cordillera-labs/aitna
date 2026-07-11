@@ -114,14 +114,14 @@ conveyor_curved = shape {
   part cleat_6 = cleat_shape
   part cleat_7 = cleat_shape
 
-  joint run_0 = travel of cleat_0 to:belt_loop -> t = belt_phase + 0.000
-  joint run_1 = travel of cleat_1 to:belt_loop -> t = belt_phase + 0.125
-  joint run_2 = travel of cleat_2 to:belt_loop -> t = belt_phase + 0.250
-  joint run_3 = travel of cleat_3 to:belt_loop -> t = belt_phase + 0.375
-  joint run_4 = travel of cleat_4 to:belt_loop -> t = belt_phase + 0.500
-  joint run_5 = travel of cleat_5 to:belt_loop -> t = belt_phase + 0.625
-  joint run_6 = travel of cleat_6 to:belt_loop -> t = belt_phase + 0.750
-  joint run_7 = travel of cleat_7 to:belt_loop -> t = belt_phase + 0.875
+  joint run_0 = travel cleat_0 to:belt_loop -> t = belt_phase + 0.000
+  joint run_1 = travel cleat_1 to:belt_loop -> t = belt_phase + 0.125
+  joint run_2 = travel cleat_2 to:belt_loop -> t = belt_phase + 0.250
+  joint run_3 = travel cleat_3 to:belt_loop -> t = belt_phase + 0.375
+  joint run_4 = travel cleat_4 to:belt_loop -> t = belt_phase + 0.500
+  joint run_5 = travel cleat_5 to:belt_loop -> t = belt_phase + 0.625
+  joint run_6 = travel cleat_6 to:belt_loop -> t = belt_phase + 0.750
+  joint run_7 = travel cleat_7 to:belt_loop -> t = belt_phase + 0.875
 
   -- ── attachment anchors ────────────────────────────────────────────────────
   anchor entry_port = point (0.0,       -tile_half, 0.0)

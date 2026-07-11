@@ -20,7 +20,7 @@ wheel_arm = shape {
   anchor wheel_axle = axis (segment (0, arm_length - wheel_width/2, 0)
                                      (0, arm_length + wheel_width/2, 0))
 
-  joint wheel_roll = spin of wheel_hub to:wheel_axle
+  joint wheel_roll = spin wheel_hub to:wheel_axle
 }
 
 camera_dolly = shape {

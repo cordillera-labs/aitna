@@ -19,7 +19,7 @@ conveyor_cleat = shape {
   part bar = box (-0.48, -0.04, -0.007) (0.48, 0.04, 0.007)
              |> rotz (pi / 6)
 
-  joint cleat_travel = travel of bar to:belt_loop_path -> travel_t = cleat_phase
+  joint cleat_travel = travel bar to:belt_loop_path -> travel_t = cleat_phase
 }
 
 -- ── Main tile shape ───────────────────────────────────────────────────────────
@@ -62,8 +62,8 @@ conveyor_straight = shape {
   -- ── Roller spin joints (coupled to belt_speed) ────────────────────────────
   -- spin DOF is angle in 0..tau; couple it as a derived expression so
   -- belt_speed drives both rollers in lockstep.
-  joint spin_near = hinge of roller_near to:near_axle -> spin_angle = belt_speed * tau
-  joint spin_far  = hinge of roller_far  to:far_axle  -> spin_angle = belt_speed * tau
+  joint spin_near = hinge roller_near to:near_axle -> spin_angle = belt_speed * tau
+  joint spin_far  = hinge roller_far  to:far_axle  -> spin_angle = belt_speed * tau
 
   -- ── Chevron cleats (instanced, phase-distributed around the loop) ─────────
   -- Each copy of conveyor_cleat gets a phase offset of i/cleat_count,

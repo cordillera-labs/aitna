@@ -40,7 +40,7 @@ marker_light = shape {
   anchor slot_axis = axis (segment (0, 0, 0.15) (0, 0, (0.15 + slot_travel)))
 
   -- couple the slide DOF to the pulse param so the instancing site can drive it
-  joint lens_extend = slide of lens to:slot_axis -> travel = pulse
+  joint lens_extend = slide lens to:slot_axis -> travel = pulse
 
   finish post with:mat_housing
   finish cap  with:mat_housing

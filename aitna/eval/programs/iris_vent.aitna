@@ -31,7 +31,7 @@ blade = shape {
   -- hinge angle is always exactly whatever `swing_angle` it was
   -- instantiated with, so the six copies stay perfectly in lockstep when
   -- `iris_vent` drives them all off the same param.
-  joint swing = hinge of panel to:hinge_axis -> angle = swing_angle
+  joint swing = hinge panel to:hinge_axis -> angle = swing_angle
 }
 
 iris_vent = shape {

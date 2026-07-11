@@ -45,10 +45,10 @@ radar_sentry = shape {
   -- ── joints ─────────────────────────────────────────────────────────────────
 
   -- yaw: full 360° spin of the turntable (and everything above it) about the vertical axis
-  joint yaw  = hinge of turntable to:yaw_axis  -> angle: angle in 0..6.283 = 0
+  joint yaw  = hinge turntable to:yaw_axis  -> angle: angle in 0..6.283 = 0
 
   -- tilt: dish elevation from -0.52 rad (depressed) to +1.05 rad (elevated)
-  joint tilt = hinge of dish      to:tilt_axis -> angle: angle in -0.52..1.05 = 0
+  joint tilt = hinge dish      to:tilt_axis -> angle: angle in -0.52..1.05 = 0
 
   animate yaw  loop                       -- idle: turntable sweeps a full circle
   animate tilt over -0.52..1.05 pingpong  -- dish rocks through its elevation range

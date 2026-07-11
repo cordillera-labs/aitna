@@ -82,16 +82,16 @@ parked_tool_arm = shape {
   -- ── Arm joints ─────────────────────────────────────────────────────────────
   -- shoulder: lifts the whole arm up from the parked (near-horizontal) pose
   -- Default angle = 0 = arm resting horizontally in the saddle (parked pose)
-  joint shoulder = hinge of arm_upper to:shoulder_axis
+  joint shoulder = hinge arm_upper to:shoulder_axis
                    -> lift: angle in 0.0..1.8 = 0.0
 
   -- elbow: bends the forearm relative to the upper arm; chain on shoulder so it rides it
   -- Default angle = 0 = forearm extended straight (parked, folded along upper arm)
-  joint elbow = hinge of arm_fore on shoulder to:elbow_axis
+  joint elbow = hinge arm_fore on shoulder to:elbow_axis
                 -> bend: angle in 0.0..2.2 = 0.0
 
   -- tool_head rides the elbow chain
-  joint wrist = hinge of arm_tool_head on elbow to:elbow_axis
+  joint wrist = hinge arm_tool_head on elbow to:elbow_axis
                 -> flex: angle in -0.4..0.4 = 0.0
 
   -- ── Place the arm into the cradle saddle (INDEPENDENT — not a child) ───────

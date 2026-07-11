@@ -43,10 +43,10 @@ centrifuge = shape {
   -- ── joints ─────────────────────────────────────────────────────────────────
 
   -- continuous spin of the drum about its own cylinder axis (derived, tracks resize)
-  joint drum_spin = spin of drum to:(drum @ axis)
+  joint drum_spin = spin drum to:(drum @ axis)
 
   -- lid swings open upward/backward about the rear edge hinge
-  joint lid_hinge = hinge of lid to:hinge_axis
+  joint lid_hinge = hinge lid to:hinge_axis
     -> open_angle: angle in 0..deg(110) = 0
 
   -- ── animation ──────────────────────────────────────────────────────────────

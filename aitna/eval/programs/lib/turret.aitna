@@ -29,6 +29,6 @@ cannon = shape {
   -- the body.  elevate rides traverse (`on`) so the barrels swing WITH the body.
   anchor yaw_ax   = axis (segment (0, 0, 0.0) (0, 0, 0.18))
   anchor pitch_ax = axis (segment (-0.12, 0, 0.11) (0.12, 0, 0.11))
-  joint traverse = hinge of body to:yaw_ax               -> y = yaw
-  joint elevate  = hinge of guns on traverse to:pitch_ax -> p = pitch
+  joint traverse = hinge body to:yaw_ax               -> y = yaw
+  joint elevate  = hinge guns on traverse to:pitch_ax -> p = pitch
 }

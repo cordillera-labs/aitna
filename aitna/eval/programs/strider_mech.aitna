@@ -31,8 +31,8 @@ leg = shape {
   -- act in the same sagittal (Y-Z) plane, and knee's positive-only gait
   -- range keeps the fold permanently backward (never crossing into a
   -- forward-knee pose).
-  joint hip  = hinge of thigh       to:hip_axis  -> swing = swing_gait(walk_phase)
-  joint knee = hinge of shin on hip to:knee_axis -> bend  = knee_gait(walk_phase)
+  joint hip  = hinge thigh       to:hip_axis  -> swing = swing_gait(walk_phase)
+  joint knee = hinge shin on hip to:knee_axis -> bend  = knee_gait(walk_phase)
 }
 
 strider_mech = shape {

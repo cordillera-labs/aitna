@@ -51,7 +51,7 @@ beacon = shape {
   -- raised). lens_lift is a TYPED length so the stroke reads as absolute units
   -- (units-by-sort: a bare `blink * 0.36` would be ratio → a fraction of the rail).
   let lens_lift: distance = 0.36
-  joint blink_slide = slide of lens to:blink_rail -> lens_pos = blink * lens_lift
+  joint blink_slide = slide lens to:blink_rail -> lens_pos = blink * lens_lift
 
   -- Drive the blink param: fast pingpong with a stepped ease (snap on, dwell, snap off)
   animate blink pingpong period:1.4 ease:(stops([0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]))

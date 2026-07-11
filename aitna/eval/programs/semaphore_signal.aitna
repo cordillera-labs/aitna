@@ -25,7 +25,7 @@ semaphore_signal = shape {
 
   -- Pivot derived from the pin's native cylinder axis (not a hand-typed coordinate).
   -- pin @ axis returns the cyl's own axis as a Framed Path, origin at midpoint, normal along pin axis.
-  joint pivot = hinge of arm to:(pin @ axis) -> sweep: angle in (-(pi * 0.5))..(pi * 0.5) = (-(pi * 0.25))
+  joint pivot = hinge arm to:(pin @ axis) -> sweep: angle in (-(pi * 0.5))..(pi * 0.5) = (-(pi * 0.25))
 
   animate pivot pingpong ease: sine.inOut
 }
