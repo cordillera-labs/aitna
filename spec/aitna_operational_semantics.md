@@ -825,8 +825,9 @@ joint. With that in mind:
 
 ```
 d = 0  (Frame anchor)   : attach B to:a                       — complete, no DOF clause
-d = 1  (Path anchor)    : MUST be a hinge/slide with `-> name: kind in D = v`
-                          (a bare `attach` over a Path anchor is an ERROR)
+d = 1  (Axis/Path anchor): MUST be articulated with `-> name: kind in D = v` —
+                          a hinge/spin over an Axis, a slide/travel over a Path
+                          (a bare `attach` over either is an ERROR)
 d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a number)
                           or a declared `param`; if `u,v` are both pinned then
                           omitted `roll:` defaults to `0`; otherwise a missing
@@ -881,9 +882,14 @@ sampled point. A `slide` whose anchor is an inherently curved path is steered to
 `cyclic`-for-travel is a GEOMETRY fact (is the path closed?), so only the
 evaluator/manifest reports it — the geometry-free checker leaves it to eval.
 
-A joint's `to:` anchor is a **1-D Path axis** (`axis (segment a b)` → pivot =
-midpoint, axis = b−a) **or a Frame** (`frame`/`pivot`/`@axis`/`@center`/`path @ t`/
-`surf @ (u,v)`): a Frame
+A joint's `to:` anchor is dispatched by SORT (the D7 ladder — Frame → static
+mate, **Axis → rotating**, **Path → translating**): a hinge/spin takes an
+**Axis** (`axis (segment a b)` → pivot = midpoint, axis = b−a; a measured
+`@ axis`; `frame.normal`/`.up`/`.right`), a slide takes a **Path** rail
+(`segment a b` → pivot = midpoint, axis = the chord; a ratio DOF scales by its
+length), and either takes a **Frame** (`frame`/`pivot`/`@center`/`path @ t`/
+`surf @ (u,v)`). Crossing Axis→Path is the explicit `path(<axis>)` coercion —
+never a silent subtype. A Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
 `.up`/`.right` select a specific basis axis (each a 1-D directed line through the
 origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**

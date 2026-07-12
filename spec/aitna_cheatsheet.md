@@ -704,17 +704,21 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
   `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
-  Think in terms of the VALUE consumed:
-    `attach` consumes a Frame or a Surface
-    `joint` consumes a Frame or a raw Path
-    so a raw Path is articulated-only, but `path @ t` gives a Frame you may STATICALLY
+  Think in terms of the VALUE consumed — the ladder is dispatched by SORT:
+    Frame → static mate (`attach`; a joint takes it too — its normal is the axis)
+    Axis  → rotating   (`hinge`/`spin` rotate ABOUT it — a straight directed line)
+    Path  → translating (`slide`/`travel` move ALONG it — any shape)
+    `attach` consumes a Frame or a Surface; `path @ t` gives a Frame you may STATICALLY
     attach to. `surf @ (u,v)` is the surface analogue: raw Surface = 2-D seating domain,
-    sampled Frame = direct `attach` / `joint` target.
+    sampled Frame = direct `attach` / `joint` target. Crossing Axis→Path is explicit:
+    `path(<axis>)` (you rarely translate along a rotation line).
   Frame   attach panel to:wall.mount                              0 DOF — rigid
           hinge barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
                                                                   pivot=frame.origin, axis=frame.normal
-  Path    hinge door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — independent param
-          slide car  to:rail       -> s:     ratio in 0..1   = 0
+  Axis    hinge door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — rotate ABOUT
+          (`anchor hinge_axis = axis (segment …)`, a measured `@ axis`, or `frame.normal`)
+  Path    slide car  to:rail       -> s:     ratio in 0..1   = 0    move ALONG
+          (`anchor rail = segment …` — a ratio DOF scales by the rail length)
           travel cart to:track     -> t:     ratio in 0..1   = .25   raw Path stays articulated
           slide claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
@@ -878,10 +882,11 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (indepen
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
           short segments, one travel joint each, at staggered t offsets: the path then draws the shape and the
           pieces articulate. Sharp corners (end rollers) are fine — a rigid piece pivots there legitimately.)
-a `slide` DOF MULTIPLIES the anchor segment vector: `slide … to:(axis (segment a b)) -> s` moves the part `s·(b−a)`,
+a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment a b) -> s` moves the part `s·(b−a)`,
         so size the segment = the full stroke and `s` is a 0..1 fraction, OR use a unit-length segment and `s` is a
         raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).
-anchor `to:` a joint is a Path axis (`axis (segment a b)`, pivot=midpoint) OR a Frame:
+anchor `to:` a joint by SORT — hinge: an Axis (`axis (segment a b)`, pivot=midpoint); slide: a Path rail
+        (`segment a b`); either also takes a Frame:
         pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
         joint pitch = hinge barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
@@ -1388,7 +1393,7 @@ service_arm = shape {
   part upper = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
   part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
 
-  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Path{Framed}, a 1-D handle
+  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Axis: a rotation line
   anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
 
   joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
@@ -1403,7 +1408,7 @@ service_arm = shape {
 - `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
 - `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
 - `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
-- `hinge`/`slide` over a `Frame` (point) anchor → joints need a 1-D `axis (segment …)` (Path) anchor.
+- `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis (segment …)`), slide moves ALONG a Path rail (`segment …`); a Frame serves either (pivot=origin, axis=normal).
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 
 Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,

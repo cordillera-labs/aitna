@@ -37,7 +37,7 @@ marker_light = shape {
 
   -- the rail along which the lens slides: from inside the housing up to flush-with-cap
   let slot_travel: length = 0.045
-  anchor slot_axis = axis (segment (0, 0, 0.15) (0, 0, (0.15 + slot_travel)))
+  anchor slot_axis = segment (0, 0, 0.15) (0, 0, (0.15 + slot_travel))
 
   -- couple the slide DOF to the pulse param so the instancing site can drive it
   joint lens_extend = slide lens to:slot_axis -> travel = pulse

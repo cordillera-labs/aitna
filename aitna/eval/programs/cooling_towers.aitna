@@ -45,7 +45,7 @@ beacon = shape {
   part lens = sphere 0.15 |> move (0.0, 0.0, 0.30)
 
   -- Slide axis: vertical through centre of stalk/housing
-  anchor blink_rail = axis (segment (0.0, 0.0, 0.0) (0.0, 0.0, 0.80))
+  anchor blink_rail = segment (0.0, 0.0, 0.0) (0.0, 0.0, 0.80)
 
   -- Coupled slide: lens rises blink * lens_lift (blink=0 → seated, 1 → fully
   -- raised). lens_lift is a TYPED length so the stroke reads as absolute units

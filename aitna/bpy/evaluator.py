@@ -953,6 +953,21 @@ class Env:
         b = self._v3(self.eval(n.pos[1]))
         return ("segment", a, b)
 
+    def _call_path(self, n: A.Call):
+        """`path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is a
+        rotation line, a path a translation domain. pivot±dir/2 reconstruct the
+        authoring segment losslessly (axis() keeps the segment's chord)."""
+        v = self.eval(n.pos[0])
+        if isinstance(v, tuple) and len(v) == 3 and v[0] == "axis":
+            _, mid, d = v
+            a = (mid[0] - d[0] / 2, mid[1] - d[1] / 2, mid[2] - d[2] / 2)
+            b = (mid[0] + d[0] / 2, mid[1] + d[1] / 2, mid[2] + d[2] / 2)
+            return ("segment", a, b)
+        if isinstance(v, tuple) and v and v[0] == "segment":
+            return v
+        raise EvalError("path(…) coerces an Axis to a translation Path — got "
+                        + type(v).__name__)
+
     def _call_axis(self, n: A.Call):
         s = self.eval(n.pos[0])
         if isinstance(s, tuple) and s and s[0] == "segment":
@@ -1646,6 +1661,9 @@ class Env:
         # a replicated/posed limb's hinge axis moves with its geometry. Pivot is a
         # point (full transform); direction is a free vector (rotation only — no
         # translation). Bare 3-tuples (plain vectors) are left alone.
+        if isinstance(subj, tuple) and len(subj) == 3 and subj[0] == "segment":
+            # a segment rail anchor rides a transform endpoint-wise
+            return ("segment", mat.xform_point(subj[1]), mat.xform_point(subj[2]))
         if isinstance(subj, tuple) and len(subj) == 3 and subj[0] == "axis":
             # a bare axis anchor's LAW is decided by the joint that consumes it
             # (hinge → pseudovector, slide → vector), which happens at joint
@@ -1735,7 +1753,8 @@ class Env:
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
         _apply_mat (their direction laws — covector normal, vector axis — live there);
         a bare point is a position (full transform). Anything else is left as-is."""
-        if isinstance(v, tuple) and len(v) in (3, 5) and v and v[0] in ("frame", "axis"):
+        if isinstance(v, tuple) and len(v) in (3, 5) and v \
+                and v[0] in ("frame", "axis", "segment"):
             return self._apply_mat(v, mat)
         if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, (int, float)) for c in v):
             return mat.xform_point(v)
@@ -4427,6 +4446,25 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
                         pivot, axis = av[1], av[2]
+                    elif av[0] == "segment":
+                        # a Path rail (the slide law: translation ALONG it) —
+                        # pivot at the midpoint, axis = the chord (its length
+                        # scales a ratio DOF, same as the old axis() spelling)
+                        a, b = av[1], av[2]
+                        pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
+                                 (a[2] + b[2]) / 2)
+                        axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+                if av is not None and not isinstance(av, tuple):
+                    pts = None
+                    try:
+                        pts = env._geo_path_pts(av)
+                    except EvalError:
+                        pass
+                    if pts and len(pts) >= 2:
+                        a, b = pts[0], pts[-1]
+                        pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
+                                 (a[2] + b[2]) / 2)
+                        axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
             except EvalError:
                 pass
         if st.reversed:

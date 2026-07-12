@@ -21,8 +21,8 @@ gripper = shape {
 
   -- slide rails point INWARD (toward the centreline) so a positive `grip`
   -- closes the jaw. Each rail's direction = (b − a) of its segment.
-  anchor rail_l = axis (segment (-0.12, 0, 0.12) ( 0.12, 0, 0.12))
-  anchor rail_r = axis (segment ( 0.12, 0, 0.12) (-0.12, 0, 0.12))
+  anchor rail_l = segment (-0.12, 0, 0.12) ( 0.12, 0, 0.12)
+  anchor rail_r = segment ( 0.12, 0, 0.12) (-0.12, 0, 0.12)
 
   -- both joints DERIVE their freed DOF from the one driver — coupled motion.
   joint slide_l = slide claw_l to:rail_l -> s = grip

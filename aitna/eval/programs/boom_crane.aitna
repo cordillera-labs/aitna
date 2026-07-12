@@ -53,8 +53,8 @@ boom_crane = shape {
     box (0, -boom_c_width / 2, -boom_c_height / 2) (boom_c_length, boom_c_width / 2, boom_c_height / 2)
     |> move (0, 0, boom_axis_z)
 
-  anchor rail_b = axis (segment (0, 0, boom_axis_z) (boom_b_stroke, 0, boom_axis_z))
-  anchor rail_c = axis (segment (0, 0, boom_axis_z) (boom_c_stroke, 0, boom_axis_z))
+  anchor rail_b = segment (0, 0, boom_axis_z) (boom_b_stroke, 0, boom_axis_z)
+  anchor rail_c = segment (0, 0, boom_axis_z) (boom_c_stroke, 0, boom_axis_z)
 
   -- One extend control drives both telescoping joints; C rides ON B's joint
   -- (the cross-copy `on`-link) so B's motion carries C along, and the two

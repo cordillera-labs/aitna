@@ -41,7 +41,7 @@ gantry_arm = shape {
 
   -- ---- joint axes (all 1-D swing/slide pins) ----
   -- rail slides along +X; shoulder & elbow swing about +Y.
-  anchor rail_axis     = axis (segment (-rail_len, 0, 0.05) (rail_len, 0, 0.05))
+  anchor rail_axis     = segment (-rail_len, 0, 0.05) (rail_len, 0, 0.05)
   anchor shoulder_axis = axis (segment (0, -0.09, shoulder_z) (0, 0.09, shoulder_z))
   anchor elbow_axis    = axis (segment (0, -0.06, elbow_z)    (0, 0.06, elbow_z))
 

@@ -6,6 +6,12 @@ from typing import Optional, FrozenSet
 # Sorts (the dimension of a value).
 POINT, PATH, SURFACE, SOLID = "Point", "Path", "Surface", "Solid"
 FRAME, FRAMESET, GROUP, EMPTY = "Frame", "FrameSet", "Group", "Empty"
+# Axis = a ROTATION line (a straight directed line: pivot + direction) — split
+# from Path by OPERATION, not geometry (D7): hinge/spin rotate ABOUT an Axis;
+# slide/travel move ALONG a Path (any shape). A Frame yields an Axis from its
+# normal; Axis→Path is the EXPLICIT `path(<axis>)` coercion, never a silent
+# subtype (you rarely want to translate along a rotation line).
+AXIS = "Axis"
 # Non-geometry value sorts used for arithmetic / params / predicates.
 SCALAR, VEC, BOOL, ANCHORV = "Scalar", "Vec", "Bool", "Anchor"
 # Ease = an animation easing curve: a pure total function [0,1]→ℝ (§9). A VALUE
@@ -28,7 +34,7 @@ COUNT, INDEX, SCALE, RATIO = "Count", "Index", "Scale", "Ratio"
 # for arithmetic; the kind is carried for readability + domain/lint semantics).
 NUMERIC = {SCALAR, ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO}
 
-DIM = {POINT: 0, FRAME: 0, PATH: 1, SURFACE: 2, SOLID: 3}
+DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
 
 # Capability facets.
 FIELD, FACES, EDGES = "Field", "Faces", "Edges"

@@ -627,10 +627,12 @@ def generate_structured(seed: int):
             lets.append(f"  let jpath{u}: Path = circle {_f(r, 0.3, 0.6)}")
             joints.append(f"  joint jt{u} = travel {pj} to:jpath{u} -> "
                           f"dof{u}: ratio in 0..1 = 0")
-        else:                                         # hinge=angle, slide=ratio, on an axis
+        elif jkind == "hinge":                        # rotates ABOUT an Axis (D7)
             anchors.append(f"  anchor ax{u} = axis (segment (-0.1,0,0) (0.1,0,0))")
-            dom = "angle in -1..1" if jkind == "hinge" else "ratio in 0..1"
-            joints.append(f"  joint jt{u} = {jkind} {pj} to:ax{u} -> dof{u}: {dom} = 0")
+            joints.append(f"  joint jt{u} = hinge {pj} to:ax{u} -> dof{u}: angle in -1..1 = 0")
+        else:                                         # slide moves ALONG a Path rail (D7)
+            anchors.append(f"  anchor ax{u} = segment (-0.1,0,0) (0.1,0,0)")
+            joints.append(f"  joint jt{u} = slide {pj} to:ax{u} -> dof{u}: ratio in 0..1 = 0")
         if r.random() < 0.6:
             animates.append(f"  animate dof{u} loop period:{_f(r, 1.0, 3.0)} ease:sine.inOut")
 

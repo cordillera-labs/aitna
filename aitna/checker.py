@@ -18,7 +18,7 @@ from . import easing as _easing
 from . import pathmath
 from .lexer import LexError
 from .parser import parse, ParseError
-from .types import (Type, T, group_of, subtype, accepts, DIM,
+from .types import (Type, T, group_of, subtype, accepts, DIM, AXIS,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
                     SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
@@ -2008,9 +2008,9 @@ class Checker:
         elif isinstance(st, A.AnchorStmt):
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("anchor", ty)
-            if ty.sort not in (FRAME, PATH, SURFACE, POINT, "Any", EMPTY):
+            if ty.sort not in (FRAME, PATH, AXIS, SURFACE, POINT, "Any", EMPTY):
                 self.err("E-SORT",
-                         f"anchor '{st.name}' must be Frame/Path/Surface, got {ty.sort} (§10)", st)
+                         f"anchor '{st.name}' must be Frame/Axis/Path/Surface, got {ty.sort} (§10)", st)
         elif isinstance(st, A.SurfaceStmt):
             ty = self.infer(st.expr)
             # rebind with the INFERRED type so references see the facets (a
@@ -3081,12 +3081,18 @@ class Checker:
             nm = expr.name
             if nm in ("front", "back"):
                 return T(SURFACE, ONESIDED)
-            if nm in ("track", "rail", "axis", "seam", "edge", "spine"):
+            if nm in ("track", "rail", "seam", "edge", "spine"):
+                # genuinely CURVES (a sweep rail, a loft spine, a boundary):
+                # translation domains — travel/slide territory, never a hinge.
                 return T(PATH, FRAMED)
+            if nm == "axis":
+                # a measured centerline — straight by construction: a rotation line
+                return T(AXIS, FRAMED)
             # a frame-basis axis selector — `f.normal`/`f.up`/`f.right` picks one
-            # of the frame's three axes as a 1-D directed line (a joint anchor).
+            # of the frame's three axes as a 1-D directed LINE (already an axis
+            # value at eval; a rotation line, not a translation path).
             if nm in ("normal", "up", "right"):
-                return T(PATH, FRAMED)
+                return T(AXIS, FRAMED)
             if nm in ("rim",):
                 return T(PATH, CLOSED)
             return T(FRAME)
@@ -3169,11 +3175,31 @@ class Checker:
                 self.err("E-DOF",
                          f"joint '{st.name}': travel's DOF is an arc-length fraction "
                          f"(a `ratio in 0..1`), not `{st.dof_kind}` (§10)", st)
-        elif atype is not None and atype.sort not in ("Any", PATH, FRAME):
+        elif st.jkind == "slide":
+            if atype is not None and atype.sort == AXIS:
+                self.err("E-SORT",
+                         f"joint '{st.name}': a slide moves ALONG a translation "
+                         f"Path — author the rail as a `segment …` anchor; an "
+                         f"`axis(…)` is a rotation line (to reuse one: "
+                         f"`path(<axis>)`) (§10)", st)
+            elif atype is not None and atype.sort not in ("Any", PATH, FRAME):
+                self.err("E-DOF",
+                         f"joint '{st.name}': slide needs a Path rail "
+                         f"(`segment …`) or a Frame anchor, target is "
+                         f"{atype.sort} (§10)", st)
+        elif atype is not None and atype.sort == PATH:
+            # the D7 ladder closes the curved-hinge hole by SORT: a Path is a
+            # curve, not a rotation line — no straight-Path→Axis coercion.
+            self.err("E-SORT",
+                     f"joint '{st.name}': {st.jkind} rotates ABOUT an Axis — a "
+                     f"Path is a translation curve, not a rotation line. Use "
+                     f"`axis(segment …)`, a measured `@ axis`, or a Frame port "
+                     f"(its normal is the axis) (§10)", st)
+        elif atype is not None and atype.sort not in ("Any", AXIS, FRAME):
             self.err("E-DOF",
-                     f"joint '{st.name}': {st.jkind} needs a Path axis "
-                     f"(`axis(segment …)`) or a Frame anchor (`frame`/`pivot`/`@axis`), "
-                     f"target is {atype.sort} (§10)", st)
+                     f"joint '{st.name}': {st.jkind} needs an Axis "
+                     f"(`axis(segment …)`) or a Frame anchor (`frame`/`pivot`/"
+                     f"`@axis`), target is {atype.sort} (§10)", st)
         # a slide is STRAIGHT (one axis) — if its anchor is an inherently curved path
         # it silently won't follow it; steer to `travel` (I-TRAVEL).
         if st.jkind == "slide" and self._curved_path_anchor(st.to):
@@ -4380,6 +4406,16 @@ class Checker:
             return T(PATH, FRAMED)
         if h == "axis":
             for p in e.pos: self.infer(p)
+            return T(AXIS, FRAMED)
+        if h == "path":
+            # `path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is
+            # a rotation line, a path a translation domain; the crossing is
+            # spelled out, never silent.
+            at = self.infer(e.pos[0]) if e.pos else ANY
+            if at.sort not in (AXIS, PATH, "Any", EMPTY):
+                self.err("E-SORT",
+                         f"path(…) coerces an Axis to a translation Path — got "
+                         f"{at.sort} (§10)", e)
             return T(PATH, FRAMED)
 
         # transforms — positional only (no named args / clauses)

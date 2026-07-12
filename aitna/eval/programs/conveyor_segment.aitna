@@ -30,7 +30,7 @@ conveyor_segment = shape {
     |> move (0, 0, carrier_z)
 
   -- 1-D prismatic track anchor spanning travel range along X at carrier height
-  anchor track = axis (segment (0 - roller_x_offset, 0, carrier_z) (roller_x_offset, 0, carrier_z))
+  anchor track = segment (0 - roller_x_offset, 0, carrier_z) (roller_x_offset, 0, carrier_z)
 
   -- slide joint: carrier travels along track; s=0 at near end, s=1 at far end
   joint travel = slide carrier to:track -> s: ratio in 0.0..1.0 = 0

@@ -60,7 +60,7 @@ pile_driver = shape {
     |> move (0, 0, 0.55)
     |> bevel 0.02
 
-  anchor ram_rail = axis (segment (0, 0, 0) (0, 0, 1))
+  anchor ram_rail = segment (0, 0, 0) (0, 0, 1)
 
   joint ram_lift = slide ram to:ram_rail -> stroke: distance in 0..0.45 = 0
   animate ram_lift pingpong period:1.6 ease:sine.inOut

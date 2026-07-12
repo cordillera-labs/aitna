@@ -309,8 +309,8 @@ gripper = shape {
   part palm     = cube (0.4, 0.4, 0.15)
   part finger_l = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move (-0.12, 0, 0.15)
   part finger_r = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move ( 0.12, 0, 0.15)
-  anchor rail_l = axis (segment (-0.18, 0, 0.2) (0.0, 0, 0.2))
-  anchor rail_r = axis (segment ( 0.18, 0, 0.2) (0.0, 0, 0.2))
+  anchor rail_l = segment (-0.18, 0, 0.2) (0.0, 0, 0.2)
+  anchor rail_r = segment ( 0.18, 0, 0.2) (0.0, 0, 0.2)
   joint slide_l = slide finger_l to:rail_l -> s = grip        -- coupled to the driver
   joint slide_r = slide finger_r to:rail_r -> s = grip        -- both fingers, one DOF
 }
@@ -1758,7 +1758,7 @@ t = shape {
 LINT["joint DOF named after a constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
   part p = cube 0.2 |> move (0,0,0.3)
-  anchor r = axis (segment (0,0,0.3) (0,0,1.0))
+  anchor r = segment (0,0,0.3) (0,0,1.0)
   joint j = slide p to:r -> tau: distance in 0..0.5 = 0
 }
 """)
@@ -1766,7 +1766,7 @@ LINT["untyped slide DOF can't pick units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
 pusher = shape {
   param go: ratio in 0..1 = 0
   part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  anchor rail = segment (0,0,0.3) (0,0,1.0)
   joint push = slide ram to:rail -> s = 0.5
   animate go loop
 }
@@ -1775,7 +1775,7 @@ LINT["angle-typed slide DOF has no rail units (W-DOF-UNITS)"] = ("W-DOF-UNITS", 
 swayer = shape {
   param a: angle in 0..1 = 0
   part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  anchor rail = segment (0,0,0.3) (0,0,1.0)
   joint push = slide ram to:rail -> s = a
 }
 """)
@@ -2105,8 +2105,8 @@ gripper = shape {
   param b: ratio in 0.0..1.0 = 0
   part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
   part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
-  anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
-  anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
+  anchor rl = segment (-0.18,0,0.2) (0,0,0.2)
+  anchor rr = segment ( 0.18,0,0.2) (0,0,0.2)
   joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
   joint jr = slide fr to:rr -> s: ratio in 0.0..1.0 = 0
 }
@@ -2342,8 +2342,8 @@ g = shape {
   param grip: ratio in 0.0..1.0 = 0
   part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
   part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
-  anchor rl = axis (segment (-0.18,0,0.2) (0,0,0.2))
-  anchor rr = axis (segment ( 0.18,0,0.2) (0,0,0.2))
+  anchor rl = segment (-0.18,0,0.2) (0,0,0.2)
+  anchor rr = segment ( 0.18,0,0.2) (0,0,0.2)
   joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
   joint jr = slide fr to:rr -> s = grip
 }
@@ -2676,6 +2676,39 @@ t = shape {
   part deck = cube (2, 2, 0.2)
   part pads = ring count:2 radius:0.6 of [pad_a, pad_c]
   attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+""")
+POS["slide_on_segment_rail_and_path_coercion"] = """
+t = shape {
+  part deck = cube (2,2,0.2)
+  part car = cube 0.1
+  part car2 = cube 0.1
+  anchor rail = segment (0,0,0.1) (0,0,0.9)
+  anchor spin_ax = axis (segment (0,0,0) (0,0,0.4))
+  joint run  = slide car  to:rail -> s: ratio in 0..1 = 0.25
+  joint run2 = slide car2 to:(path(spin_ax)) -> t: ratio in 0..1 = 0.5
+}
+"""
+NEG["E-SORT hinge on a curve (the D7 ladder)"] = ("E-SORT", """
+t = shape {
+  part deck = cube (2,2,0.2)
+  part rotor = cube 0.1
+  joint j = hinge rotor to:(catmull [(0,0,0), (0.2,0.1,0), (0.4,0,0)]) -> a: angle in -1..1 = 0
+}
+""")
+NEG["E-SORT slide on a rotation axis"] = ("E-SORT", """
+t = shape {
+  part deck = cube (2,2,0.2)
+  part car = cube 0.1
+  anchor ax = axis (segment (0,0,0.1) (0,0,0.9))
+  joint run = slide car to:ax -> s: ratio in 0..1 = 0.25
+}
+""")
+NEG["E-SORT path() wants an Axis"] = ("E-SORT", """
+t = shape {
+  part deck = cube (2,2,0.2)
+  part car = cube 0.1
+  joint run = slide car to:(path(deck)) -> s: ratio in 0..1 = 0.25
 }
 """)
 POS["joint_as_mount_spin_by_port"] = """

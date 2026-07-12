@@ -27,7 +27,7 @@ loader_arm = shape {
   anchor elbow_axis = axis (segment (-0.10, 0, 0.95) (0.10, 0, 0.95))
 
   -- Gripper slide axis: horizontal rail along X through the palm
-  anchor finger_rail = axis (segment (-0.12, 0, 1.58) (0.12, 0, 1.58))
+  anchor finger_rail = segment (-0.12, 0, 1.58) (0.12, 0, 1.58)
 
   -- Shoulder hinge: rotates the shoulder boom (and everything above it)
   joint shoulder_joint = hinge shoulder_boom to:shoulder_axis -> angle: shoulder_angle in -1.2..1.2 = 0

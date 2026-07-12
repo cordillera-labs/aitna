@@ -2032,6 +2032,44 @@ def test_joint_mount_anonymous_subject():
     ok("joint mount: anonymous spin pivots at the port, RH about its normal",
        piv == (0.0, 0.0, 0.1) and ax == (0.0, 0.0, 1.0), f"{piv} {ax}")
 
+
+def test_slide_on_segment_rail():
+    # D7: a slide moves ALONG a Path — `anchor rail = segment …` is the
+    # canonical spelling (the old axis() wrapper was a workaround for the
+    # broken segment path). Pivot = the rail midpoint, axis = the chord, and
+    # a ratio DOF scales by the rail length exactly as axis() did.
+    src = """t = shape {
+      part deck = cube (2,2,0.2)
+      part car = cube 0.1
+      anchor rail = segment (0,0,0.1) (0,0,0.9)
+      joint run = slide car to:rail -> s: ratio in 0..1 = 0.25
+    }"""
+    joints, _ = E.eval_rig(_shape(src), {})
+    j = joints[0]
+    piv = tuple(round(c, 6) for c in j["pivot"])
+    ax = tuple(round(c, 6) for c in j["axis"])
+    ok("slide on segment: midpoint pivot, chord axis, ratio scaled by length",
+       piv == (0.0, 0.0, 0.5) and ax == (0.0, 0.0, 0.8)
+       and abs(j["dof_value"] - 0.2) < 1e-9,
+       f"{piv} {ax} dof={j['dof_value']}")
+
+    # `path(<axis>)` — the explicit Axis→Path coercion reconstructs the
+    # authoring segment losslessly (same rail, same numbers).
+    src2 = """t = shape {
+      part deck = cube (2,2,0.2)
+      part car = cube 0.1
+      anchor spin_ax = axis (segment (0,0,0.1) (0,0,0.9))
+      joint run = slide car to:(path(spin_ax)) -> s: ratio in 0..1 = 0.25
+    }"""
+    joints, _ = E.eval_rig(_shape(src2), {})
+    j = joints[0]
+    piv = tuple(round(c, 6) for c in j["pivot"])
+    ax = tuple(round(c, 6) for c in j["axis"])
+    ok("path(<axis>): lossless coercion — identical rail numbers",
+       piv == (0.0, 0.0, 0.5) and ax == (0.0, 0.0, 0.8)
+       and abs(j["dof_value"] - 0.2) < 1e-9,
+       f"{piv} {ax} dof={j['dof_value']}")
+
 def test_attach_distributes_over_ring():
     # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
     # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
@@ -3994,6 +4032,7 @@ def main():
     test_joint_mount_sense_survives_mirror()
     test_joint_mount_bare_axis_coalign()
     test_joint_mount_anonymous_subject()
+    test_slide_on_segment_rail()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()

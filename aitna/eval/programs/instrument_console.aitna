@@ -148,11 +148,11 @@ instrument_console = shape {
   -- Panel outward normal: (0, -sin_tilt, cos_tilt).
   -- Inward stroke direction: (0, +sin_tilt, -cos_tilt).
   -- Segment end = rest position displaced inward by full stroke length.
-  anchor hero_slide_axis = axis (segment
+  anchor hero_slide_axis = segment
       (hero_world_x, hero_world_y, hero_world_z)
       (hero_world_x,
        hero_world_y + stroke * sin_tilt,
-       hero_world_z - stroke * cos_tilt))
+       hero_world_z - stroke * cos_tilt)
 
   -- The DOF: pressing inward = sliding from 0 (rest) to 1 (fully pressed in).
   param key_press: ratio in 0..1 = 0

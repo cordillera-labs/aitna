@@ -196,13 +196,13 @@ tower_crane = shape {
   joint slew_hcab  = hinge hook_cables   on slew_joint to:slew_axis -> s_hc = slew
 
   -- ── Trolley travel (DOF 2) ─────────────────────────────────────────────────
-  anchor trolley_rail = axis (segment (rail_x0, 0, mast_top) (rail_x1, 0, mast_top))
+  anchor trolley_rail = segment (rail_x0, 0, mast_top) (rail_x1, 0, mast_top)
   joint trolley_travel = slide trolley on slew_troll to:trolley_rail -> trolley_pos: distance in -troll_back..troll_fwd = 0
   joint hook_x  = slide hook        on slew_hook to:trolley_rail -> hx = trolley_pos
   joint cable_x = slide hook_cables on slew_hcab to:trolley_rail -> cx = trolley_pos
 
   -- ── Hoist (DOF 3) — the hook block climbs on its falls ─────────────────────
-  anchor hoist_axis = axis (segment (trolley_x, 0, hook_z) (trolley_x, 0, hook_z + hoist_lift))
+  anchor hoist_axis = segment (trolley_x, 0, hook_z) (trolley_x, 0, hook_z + hoist_lift)
   joint hoist_joint = slide hook on hook_x to:hoist_axis -> hoist: distance in 0..hoist_lift = 0
 
   -- ── Idle animation (3 joints + the beacon's emission channel) ─────────────
