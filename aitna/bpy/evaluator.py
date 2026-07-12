@@ -1028,11 +1028,10 @@ class Env:
 
         return ("frame", origin, normal, _dir(up), _dir(right))
 
-    def _attach_source_frame(self, st: A.AttachStmt):
-        if st.by is None:
+    def _attach_source_frame(self, raw):
+        if raw is None:
             return self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
-        src = self.eval(st.by)
-        return self._coerce_source_frame(src)
+        return self._coerce_source_frame(raw)
 
     def _coerce_source_frame(self, src):
         """A `by:` source must be a Frame; coerce the mount-handle shapes an anchor
@@ -1074,8 +1073,30 @@ class Env:
             roll += math.pi
         return self._roll_frame(frame, roll)
 
+    def _mate_frame(self, frame):
+        """mate(S) = mat(S)·diag(1,−1,−1): negate the `up` and `normal` columns —
+        a π rotation about `right`, det stays +1. Anti-aligns the outward normals
+        (the two faces press together) while co-aligning `right`/t_u, so exactly-
+        opposed cardinal chart faces seat by pure translation. Negating ONLY the
+        normal would be det −1 — a reflection that mirrors the part and flips
+        every pseudovector joint axis through it."""
+        _, origin, normal, up, right = frame
+        return ("frame", origin,
+                (-normal[0], -normal[1], -normal[2]),
+                (-up[0], -up[1], -up[2]),
+                right)
+
     def _attach_mat(self, st: A.AttachStmt):
-        src = self._attach_source_frame(st)
+        raw = self.eval(st.by) if st.by is not None else None
+        src = self._attach_source_frame(raw)
+        if isinstance(raw, tuple) and raw and raw[0] == "frame":
+            # An explicit `by:<Frame>` is a MATE (glue two outward-authored
+            # faces), not orient-and-drop. Gate on the RAW tag: axis/point
+            # handles coerce to frames above but keep the co-align seat (a
+            # shared line has no face to press); no `by:` keeps the plain
+            # orient-out drop. `roll:`/`flip` ride the target frame, which is
+            # RH about the TARGET's outward normal composed after the mate.
+            src = self._mate_frame(src)
         tgt = self._attach_target_frame(st)
         return self._frame_mat(tgt) @ self._frame_inv(src)
 

@@ -1362,10 +1362,12 @@ def test_attach_distributes_over_mirror():
 
 def test_attach_by_anchor_distributes():
     # `by:sub.anchor` on a distributed attach seats each copy by its OWN named mount
-    # handle (§5.3): the leg's `hip` anchor (not its origin) lands on the target and
-    # its mirror. The body's -Z face at (0.5,0.5) is (0,0,-0.1); hip is at z=0.2 with
-    # +Z normal, so the seat maps hip→that face (a z-flip), placing the knee pivot at
-    # its reflected spot — pivots ±x, hinge axes same-sign (pseudovector).
+    # handle (§5.3), and a Frame `by:` is a MATE: the hip's outward +Z face presses
+    # against the body's -Z underside (normals anti-aligned, right/t_u co-aligned),
+    # so the legs hang BELOW the body. Hip frame (right=+X, up=+Y, n=+Z) mates the
+    # underside chart (t_u=+X, t_v=-Y, n=-Z) by PURE TRANSLATION: hip (0,0,0.2) →
+    # face (0,0,-0.1), knee pivots drop to z=-0.3 — pivots ±x, hinge axes same-sign
+    # (pseudovector; conjugation keeps every distributed seat det +1).
     src = """
     leg = shape {
       anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
@@ -1386,12 +1388,166 @@ def test_attach_by_anchor_distributes():
     xs = sorted(round(j["pivot"][0], 3) for j in joints)
     zs = sorted(round(j["pivot"][2], 3) for j in joints)
     axs = sorted(round(j["axis"][0], 3) for j in joints)
-    ok("by:anchor: hip seated onto face — knee pivots reflected across x",
+    ok("by:anchor: hip mated onto face — knee pivots reflected across x",
        len(joints) == 2 and abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.05, str(xs))
-    ok("by:anchor: hip's z=0.2 maps onto the -Z face (both knees at z=0.1)",
-       len(joints) == 2 and abs(zs[0] - 0.1) < 1e-6 and abs(zs[1] - 0.1) < 1e-6, str(zs))
+    ok("by:anchor: hip's +Z face presses the -Z underside — legs hang below (z=-0.3)",
+       len(joints) == 2 and abs(zs[0] + 0.3) < 1e-6 and abs(zs[1] + 0.3) < 1e-6, str(zs))
     ok("by:anchor: hinge axes pseudovector-preserved (same sign)",
        len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
+
+
+def test_attach_frame_mate():
+    # A Frame `by:` is a MATE (ANCHOR_COMPOSITION_PLAN §3): mate(S)=mat(S)·diag(1,-1,-1),
+    # M = mat(T)·inv(mate(S)) — normals anti-aligned (the faces press together),
+    # `right`/t_u co-aligned, det(M)=+1. Chart t_u is an EVEN function of N, so
+    # exactly-opposed cardinal faces seat by PURE TRANSLATION. These tests assert
+    # the seat matrix M itself (an attached prim is Xf(M)) — strictly stronger
+    # than geometry probes, so subject symmetry can't mask a wrong pin.
+    def seat(src, name="blk"):
+        sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "t")
+        return dict(E.eval_shape(sd, {}, program=parse(src)))[name]
+
+    def lin(g):
+        m = g.mat.m
+        return [round(v, 6) + 0.0
+                for v in (m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10])]
+
+    def pos(g):
+        m = g.mat.m
+        return tuple(round(v, 6) + 0.0 for v in (m[3], m[7], m[11]))
+
+    IDENT = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+    # Block on table, both ports natural-outward chart faces: pure translation.
+    blk = seat("""t = shape {
+      part tbl = cube (1, 1, 0.2)
+      part blk = cube (0.2, 0.3, 0.3)
+      attach blk to:(planar on tbl normal:(0,0,1) @ (0.5,0.5))
+                 by:(planar on blk normal:(0,0,-1) @ (0.5,0.5))
+    }""")
+    ok("mate: opposed z-faces seat by pure translation (no silent rotation)",
+       lin(blk) == IDENT, str(lin(blk)))
+    ok("mate: block ON the table — z 0.1..0.4, centre lifted to 0.25",
+       pos(blk) == (0.0, 0.0, 0.25), str(pos(blk)))
+    ok("mate: det(M)=+1 (proper rigid motion, not a reflection)",
+       abs(blk.mat.linear_det() - 1.0) < 1e-9, str(blk.mat.linear_det()))
+
+    # Side-mount onto a wall face: also pure translation — the part must NOT
+    # hang upside-down (the co-align-up pin would flip it; chart t_v flips sign
+    # between opposed faces, t_u does not).
+    pod = seat("""t = shape {
+      part base = cube (0.4, 0.4, 0.4)
+      part pod = cube (0.2, 0.2, 0.2)
+      attach pod to:(planar on base normal:(1,0,0) @ (0.5,0.5))
+                 by:(planar on pod normal:(-1,0,0) @ (0.5,0.5))
+    }""", "pod")
+    ok("mate: side-mount stays right-side-up (opposed x-faces, pure translation)",
+       lin(pod) == IDENT and pos(pod) == (0.3, 0.0, 0.0),
+       f"{lin(pod)} @ {pos(pod)}")
+
+    # Hand-built port whose `right` is -X (up:(0,1,0) with n:(0,0,-1)): the mate
+    # lands S.right on T.right — a π yaw about Z, diag(-1,-1,1), det +1. This
+    # pins the column convention: a normal-only flip (reflection) would give
+    # diag(-1,1,1); the wrong in-plane pin (co-align `up`) would give identity.
+    wing = seat("""t = shape {
+      part base = cube (1, 1, 0.2)
+      part wing = cube (0.5, 0.3, 0.1)
+      attach wing to:(planar on base normal:(0,0,1) @ (0.5,0.5))
+                  by:(frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,1,0))
+    }""", "wing")
+    ok("mate: hand-built right=-X port yaws π about Z (right lands on right, det +1)",
+       lin(wing) == [-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0]
+       and pos(wing) == (0.0, 0.0, 0.15)
+       and abs(wing.mat.linear_det() - 1.0) < 1e-9,
+       f"{lin(wing)} @ {pos(wing)}")
+
+    # roll: composes AFTER the mate, RH about the TARGET's outward normal (+Z
+    # here): +90° takes +X to +Y (SIGNED — row m[4] must be +1, not -1). The
+    # port origin sits on the roll axis, so the translation is unchanged.
+    rolled = seat("""t = shape {
+      part tbl = cube (1, 1, 0.2)
+      part blk = cube (0.2, 0.3, 0.3)
+      attach blk to:(planar on tbl normal:(0,0,1) @ (0.5,0.5))
+                 by:(planar on blk normal:(0,0,-1) @ (0.5,0.5)) roll:(pi / 2)
+    }""")
+    ok("mate: roll +90° is RH about the target normal (+X goes to +Y)",
+       lin(rolled) == [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+       and pos(rolled) == (0.0, 0.0, 0.25), f"{lin(rolled)} @ {pos(rolled)}")
+
+    # bare `flip` = roll π: still det +1, still seated ON the table.
+    flipped = seat("""t = shape {
+      part tbl = cube (1, 1, 0.2)
+      part blk = cube (0.2, 0.3, 0.3)
+      attach blk to:(planar on tbl normal:(0,0,1) @ (0.5,0.5))
+                 by:(planar on blk normal:(0,0,-1) @ (0.5,0.5)) flip
+    }""")
+    ok("mate: flip composes as roll π after the mate",
+       lin(flipped) == [-1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0]
+       and pos(flipped) == (0.0, 0.0, 0.25), f"{lin(flipped)} @ {pos(flipped)}")
+
+    # Part-dotted port on a non-stamped sub-shape instance: the FieldAcc hop
+    # yields a raw frame value, so it classifies as a mate (the RAW tag gates,
+    # not the syntax). gizmo's foot (right=+X, up=-Y, n=-Z) matches the chart
+    # bottom-face basis exactly — pure translation onto the base top.
+    gz = """
+    gizmo = shape {
+      anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+      part hull = cube (0.3, 0.3, 0.1)
+    }
+    t = shape {
+      part base = cube (1, 1, 0.2)
+      part g = gizmo
+      attach g to:(planar on base normal:(0,0,1) @ (0.5,0.5)) by:g.foot
+    }"""
+    gnodes = parse(gz)
+    gsd = next(n for n in gnodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    gparts = dict(E.eval_shape(gsd, {}, program=gnodes))
+    gname = next((nm for nm in gparts if "hull" in nm), None)
+    ok("mate: part-dotted instance port (by:g.foot) mates through the name-hop",
+       gname is not None and lin(gparts[gname]) == IDENT
+       and pos(gparts[gname]) == (0.0, 0.0, 0.15),
+       f"{sorted(gparts)} → {gname and (lin(gparts[gname]), pos(gparts[gname]))}")
+
+
+def test_attach_nonframe_by_inert():
+    # The mate gates on the RAW `by:` tag (D1/A2): an `axis` or point handle
+    # coerces to a frame AFTER classification and keeps the plain co-align seat;
+    # no `by:` keeps orient-and-drop. These pin the pre-mate behavior bytes.
+    def seat(src):
+        sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef))
+        return dict(E.eval_shape(sd, {}))["blk"]
+
+    def lin(g):
+        m = g.mat.m
+        return [round(v, 6) + 0.0
+                for v in (m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10])]
+
+    def pos(g):
+        m = g.mat.m
+        return tuple(round(v, 6) + 0.0 for v in (m[3], m[7], m[11]))
+
+    plain = seat("""t = shape {
+      part tbl = cube (1, 1, 0.2)
+      part blk = cube (0.2, 0.3, 0.3)
+      attach blk to:(planar on tbl normal:(0,0,1) @ (0.5,0.5))
+    }""")
+    ok("no-by: orient-and-drop unchanged (origin AT the face point, no mate lift)",
+       lin(plain) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+       and pos(plain) == (0.0, 0.0, 0.1), f"{lin(plain)} @ {pos(plain)}")
+
+    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir): with |n_z|>0.9
+    # the ref is +X, giving right=(0,-1,0), up=(1,0,0) — the historical co-align
+    # seat is a +90° yaw with the pivot (the segment MIDPOINT, z=0.05) dropped on
+    # the face point. Pinned bytes: this must NOT change when the Frame mate lands.
+    hnd = seat("""t = shape {
+      part tbl = cube (1, 1, 0.2)
+      part blk = cube (0.2, 0.3, 0.3)
+      attach blk to:(planar on tbl normal:(0,0,1) @ (0.5,0.5))
+                 by:(axis (segment (0,0,0) (0,0,0.1)))
+    }""")
+    ok("by:<axis>: coerced handle keeps the historical co-align seat (no mate)",
+       lin(hnd) == [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+       and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
 
 
 def test_attach_distributes_over_ring():
@@ -3342,6 +3498,8 @@ def main():
     test_attach_mounts()
     test_attach_distributes_over_mirror()
     test_attach_by_anchor_distributes()
+    test_attach_frame_mate()
+    test_attach_nonframe_by_inert()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()
     test_relation_resolution()
