@@ -8,8 +8,12 @@
 dock_pylon = shape {
   param arm_l: distance in 0.6..2.0 = 1.2
   part boom   = cyl 0.09 arm_l |> move (0, 0, arm_l/2)
-  part collar = cyl 0.13 0.1  |> move (0, 0, 0.05)
-  part tip_plate = cyl 0.12 0.08 |> move (0, 0, arm_l - 0.04)
+  part collar = cyl 0.13 0.1  |> move (0, 0, 0.07)
+  part brace_a = cyl 0.025 (arm_l*0.42) |> roty (0.5)  |> move ( 0.11, 0, arm_l*0.18)
+  part brace_b = cyl 0.025 (arm_l*0.42) |> roty (-0.5) |> move (-0.11, 0, arm_l*0.18)
+  part stripe = cyl 0.095 0.06 |> move (0, 0, arm_l*0.55)
+  finish stripe with:(material base_color:(0.9,0.6,0.05) metallic:0.3 roughness:0.6)
+  part tip_plate = cyl 0.12 0.08 |> move (0, 0, arm_l - 0.06)
   anchor root = frame origin:(0,0,0)     normal:(0,0,-1) up:(0,-1,0)
   anchor tip  = frame origin:(0,0,arm_l) normal:(0,0,1)  up:(0,1,0)
   finish all with:(material base_color:(0.45,0.47,0.52) metallic:0.8 roughness:0.4)
@@ -49,12 +53,12 @@ nav_beacon = shape {
   part bulb = sphere 0.06   |> move (0, 0, 0.14)
   anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
   finish bulb with:lamp
-  animate blink loop period:1.4
+  animate blink loop period:1.5
 }
 
 squat_beacon = shape {
   part drum = cyl 0.07 0.06 |> move (0, 0, 0.03)
-  part ring_lens = cyl 0.075 0.02 |> move (0, 0, 0.05)
+  part ring_lens = cyl 0.075 0.02 |> move (0, 0, 0.0505)
   anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
   finish ring_lens with:(material base_color:(0.2,0.9,0.5) emission_strength:2.0)
   finish drum with:(material base_color:(0.35,0.36,0.4) metallic:0.7)
@@ -85,6 +89,30 @@ orbital_dock = shape {
   finish spine with:(material base_color:(0.32,0.34,0.4) metallic:0.6 roughness:0.5)
   finish collars with:(material base_color:(0.24,0.25,0.3) metallic:0.7 roughness:0.4)
 
+  -- hull plating: a grid of panel lines embossed into the wall chart, plus
+  -- two emissive running-light bands that pulse with the beacon clock
+  param pulse: ratio in 0..1 = 0
+  surface plates = grid rows:3 cols:10 on (cylindrical on spine axis:(0,0,1) facing:outward) of { quad 0.16 0.5 }
+  engrave plates depth:0.012
+  part band_a = cyl 0.505 0.03 |> move (0, 0, spine_l*0.14)
+  part band_b = cyl 0.505 0.03 |> move (0, 0, -spine_l*0.14)
+  let strip: Material = material base_color:(0.15,0.75,0.9) emission_strength:(0.6 + 4*pulse)
+  finish band_a with:strip
+  finish band_b with:strip
+  animate pulse loop period:3.0
+
+  -- habitat ring: a torus around the spine mid, tied in by four spokes
+  part habitat = sweep (disc 0.16) along (circle 1.55)
+  part spoke_x = cyl 0.05 3.1 |> roty (pi/2)
+  part spoke_y = cyl 0.05 3.1 |> rotx (pi/2)
+  finish habitat with:(material base_color:(0.42,0.44,0.5) metallic:0.55 roughness:0.45)
+  finish spoke_x with:(material base_color:(0.26,0.27,0.32) metallic:0.7 roughness:0.4)
+  finish spoke_y with:(material base_color:(0.26,0.27,0.32) metallic:0.7 roughness:0.4)
+
+  -- comms cluster on the forward collar: three whip antennas + a horn
+  part whips = ring count:3 radius:0.3 of { cyl 0.012 0.7 |> move (0, 0, 0.35) }
+  part horn = cone r_base:0.09 height:0.16 r_top:0.03 |> move (0, 0, 0.08)
+
   -- the spine's wall chart is the mounting surface for everything radial
   let skin_chart = cylindrical on spine axis:(0,0,1) facing:outward
   anchor top_cap = planar on spine normal:(0,0,1)  @ center
@@ -111,6 +139,8 @@ orbital_dock = shape {
   -- a docking clamp on the forward cap, cycling its jaw on its own rail
   attach dock_clamp(grip: cycle) to:top_cap by:foot
   animate cycle loop period:3.0
+  attach whips to:top_cap
+  attach horn to:(skin_chart @ (0.60, 0.88))
 
   -- pad ring on the aft cap: two beacon designs ALTERNATING around the ring,
   -- each seated flush by its own foot (variant-cycle per-copy ports)
