@@ -2678,6 +2678,40 @@ t = shape {
   attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
 }
 """)
+NEG["E-PORT-PLACED bare by: on a frame-placed family"] = ("E-PORT-PLACED", """
+pad = shape {
+  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.2)
+}
+t = shape {
+  part deck = cube (2, 2, 0.2)
+  part pads = ring count:3 radius:0.6 of { f: Frame -> pad |> move f.origin }
+  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+""")
+POS["unused_frame_binder_is_not_frame_placed"] = """
+pad = shape {
+  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.2)
+}
+t = shape {
+  part deck = cube (2, 2, 0.2)
+  part pads = ring count:3 radius:0.6 of { f: Frame -> pad }
+  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+"""
+NEG["E-PORT-SUBJECT let-bound instance alias in by:"] = ("E-PORT-SUBJECT", """
+gizmo = shape {
+  anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+  part k = cube (0.3, 0.3, 0.1)
+}
+t = shape {
+  part deck = cube (1, 1, 0.2)
+  part g = gizmo
+  let other = gizmo |> move (0.5, 0, 0)
+  attach g to:(planar on deck normal:(0,0,1) @ center) by:other.foot
+}
+""")
 NEG["E-REL-CSG attach target selected on a raw CSG expression"] = ("E-REL-CSG", """
 t = shape {
   part a = cube 0.4

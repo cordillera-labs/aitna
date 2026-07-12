@@ -736,8 +736,8 @@ computed z. Ports track geometry, so resizing either part keeps the joint flush:
 ```
 attach cap to:(planar on tank normal:(0,0,1) @ center)
            by:(planar on cap  normal:(0,0,-1) @ center)   -- cap seats flat on the tank top
-attach b   to:(planar on deck normal:(0,0,1) @ center) by:b.foot
-                                                          -- b's own `anchor foot = frame …` port
+attach b   to:(planar on deck normal:(0,0,1) @ center) by:foot
+                                                          -- bare = b's OWN `anchor foot = frame …` port
 ```
 A port is any Frame: an inline selector (shown), a hand-built `anchor foot = frame
 origin:… normal:… up:…`, or a named instance's anchor read off THAT instance

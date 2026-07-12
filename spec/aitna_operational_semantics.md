@@ -1090,7 +1090,14 @@ are applied once at the stamp step and survive distribution unchanged. Stamps
 also survive a later pipeline pose `A` (rebased `Mᵢ → A·Mᵢ·A⁻¹`, so the group
 still distributes after `mirror of {…} |> move …`); the conjugation uses a TRUE
 matrix inverse because a rebased stamp stops being orthogonal the moment `A`
-carries non-uniform scale.
+carries non-uniform scale. The rebase means the stamp GEOMETRY rides the pose —
+a mirror plane moved along its own normal reflects the twin about the MOVED
+plane (only a pose the stamp commutes with, e.g. a move within the mirror
+plane, leaves the mated result byte-identical to the unmoved group). A
+FRAME-PLACED family (§7.1 — the closure consumes its `Frame` binder and places
+each copy itself) has identity stamp maps, so a per-copy `by:` port seat cannot
+separate its copies: that spelling is an ERROR (seat the family rigidly with a
+plain `attach`, or fold the seat offset into the closure placement).
 
 **`by:` source = the subject's own anchor.** The base seat `S` takes its
 **source** frame from `by:` (§5). A bare `by:hip` resolves ONLY in the

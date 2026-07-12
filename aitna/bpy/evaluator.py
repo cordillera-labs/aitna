@@ -1135,9 +1135,6 @@ class Env:
         tgt = self._attach_target_frame(st)
         return self._frame_mat(tgt) @ self._frame_inv(src)
 
-    def _apply_attach(self, geo, st: A.AttachStmt):
-        return self._apply_mat(geo, self._attach_mat(st, subject=geo))
-
     def _distribute_attach(self, group: "G.Group", st: A.AttachStmt) -> "G.Group":
         """Attach DISTRIBUTES over a stamp: instead of seating the whole group with
         one matrix, seat each copy independently — copy i's seat is the base seat S
@@ -1174,6 +1171,21 @@ class Env:
         for k, v in group.rig.anchors.items():
             buckets[cidx(k)]["anc"][k] = v
 
+        # FRAME-PLACED families (§7.1 embed ≠ pose): a closure that consumes its
+        # `Frame` binder places each copy ITSELF, so the stamp maps are identity
+        # — per-copy conjugation cannot separate the copies, and a bare-port
+        # seat would silently stack every copy on the single target (red-team
+        # 3b finding). Loud, with the working spellings.
+        if bare_port is not None and n and all(
+                Mi.m == G.Mat4().m for Mi in stamps):
+            raise EvalError(
+                f"attach `by:{bare_port}`: this family is frame-placed (its "
+                f"closure places each copy itself, so the stamp maps are "
+                f"identity) — a per-copy port seat cannot separate the copies "
+                f"and would stack them all on the target. Seat the family "
+                f"rigidly with a plain `attach` (no `by:`), or fold the seat "
+                f"offset into the closure placement itself.")
+
         # Variant-port law (D9.3b): the referenced port must exist on EVERY copy
         # with the SAME runtime tag — a cycle where `foot` is a frame on one
         # variant and an axis on another would silently mate one copy and
@@ -1190,13 +1202,19 @@ class Env:
             carried_all = [buckets[i]["anc"].get(f"{i}__{bare_port}")
                            for i in range(n)]
             if any(c is None for c in carried_all):
+                stripped = [k.split('__', 1)[1] for i in range(n)
+                            for k in buckets[i]["anc"]]
                 per = "; ".join(
                     f"copy {i}: " + (", ".join(sorted(
                         k.split('__', 1)[1] for k in buckets[i]["anc"])) or "(none)")
                     for i in range(n))
+                nested = (" (nested stamped family — ports resolve one stamp "
+                          "level per attach; attach inside the inner shape or "
+                          "flatten to one stamp)"
+                          if any("__" in s for s in stripped) else "")
                 raise EvalError(
                     f"attach `by:{bare_port}`: every stamped copy must carry the "
-                    f"port — {per}")
+                    f"port — {per}{nested}")
             tags = [_tag(c) for c in carried_all]
             if len(set(tags)) > 1:
                 per = "; ".join(f"copy {i}: {t}" for i, t in enumerate(tags))

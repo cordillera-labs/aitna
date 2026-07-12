@@ -1756,9 +1756,14 @@ def test_stamped_attach_rides_host_seat():
 def test_stamps_survive_pipeline_pose():
     # Stamps survive `_apply_mat` (rebased Mi → A·Mi·A⁻¹): a mirror group moved
     # by a pipeline pose still DISTRIBUTES a later attach, and bare `by:hip`
-    # recovers each copy's port in the group's current (moved) frame — so the
-    # final mated geometry is IDENTICAL to the unmoved case (the seat fully
-    # compensates the move, same law as a moved non-stamped instance).
+    # recovers each copy's port in the group's current (moved) frame. The LAW
+    # is plane-rides-the-pose: the rebased mirror reflects about the MOVED
+    # plane. Case 1 moves along z — IN the mirror plane, so A commutes with Mi
+    # and the mated geometry matches the unmoved case exactly. Case 2 moves
+    # along x (the mirror normal): copy 0's own hip still mates the target
+    # exactly, and the twin lands reflected about the moved plane x=0.4 —
+    # pivots at 0.3 and 0.5, NOT ±0.3 (red-team fold: the seat does NOT
+    # "fully compensate" a move out of the mirror plane, by design).
     src = """
     leg = shape {
       anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
@@ -1778,11 +1783,21 @@ def test_stamps_survive_pipeline_pose():
     axs = sorted(round(j["axis"][0], 3) for j in joints)
     ok("stamps survive a pipeline move — attach still distributes (2 hinges)",
        len(joints) == 2, str(len(joints)))
-    ok("moved group's bare by:hip seats identically to the unmoved case",
+    ok("in-plane (z) move: bare by:hip seats identically to the unmoved case",
        len(joints) == 2 and abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.05
        and abs(zs[0] + 0.3) < 1e-6 and abs(zs[1] + 0.3) < 1e-6, f"{xs} {zs}")
     ok("moved group's hinge axes stay pseudovector-preserved",
        len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
+
+    # Case 2: move along the mirror NORMAL — the plane rides to x=0.4.
+    nodes = parse(src.replace("move (0, 0, 0.5)", "move (0.4, 0, 0)"))
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    xs = sorted(round(j["pivot"][0], 3) for j in joints)
+    zs = sorted(round(j["pivot"][2], 3) for j in joints)
+    ok("out-of-plane (x) move: the mirror plane rides — pivots 0.3 and 0.5",
+       len(joints) == 2 and xs == [0.3, 0.5]
+       and abs(zs[0] + 0.3) < 1e-6 and abs(zs[1] + 0.3) < 1e-6, f"{xs} {zs}")
 
 
 def test_variant_cycle_per_copy_ports():
@@ -1826,6 +1841,46 @@ def test_variant_cycle_per_copy_ports():
     except E.EvalError as e:
         ok("variant cycle: mixed port kinds (frame vs axis) error",
            "SAME kind" in str(e), str(e))
+
+
+def test_frame_placed_family_bare_by_is_loud():
+    # A frame-placed closure (`f: Frame ->` consumed in the body) places each
+    # copy itself — the stamp maps are identity, so per-copy conjugation cannot
+    # separate the copies and a bare-port seat would silently stack them all on
+    # the target (red-team BLOCKER on 3b). Loud on both sides; the checker's
+    # static mirror is E-PORT-PLACED (run_tests).
+    src = """
+    pad = shape {
+      anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+      part slab = cube (0.1, 0.1, 0.2)
+    }
+    t = shape {
+      part deck = cube (2, 2, 0.2)
+      part pads = ring count:3 radius:0.6 of { f: Frame -> pad |> move f.origin }
+      attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    try:
+        E.eval_shape(sd, {}, program=nodes, strict=True)
+        ok("frame-placed family: bare by: errors (would stack all copies)", False,
+           "no error raised")
+    except E.EvalError as e:
+        ok("frame-placed family: bare by: errors (would stack all copies)",
+           "frame-placed" in str(e), str(e))
+
+    # An UNUSED Frame binder does NOT frame-place (it's just an annotation):
+    # copies pose normally, stamps are real, and the per-copy seat works.
+    src2 = src.replace("of { f: Frame -> pad |> move f.origin }",
+                       "of { f: Frame -> pad }")
+    nodes = parse(src2)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    slabs = [v for k, v in parts.items() if "slab" in k]
+    zs = sorted(round(_world_mat_pos(v)[2], 3) for v in slabs)
+    xy = {(_world_mat_pos(v)[0], _world_mat_pos(v)[1]) for v in slabs}
+    ok("unused Frame binder still poses copies — flush AND separated",
+       zs == [0.2, 0.2, 0.2] and len(xy) == 3, f"{zs} {sorted(xy)}")
 
 
 def test_frame_degenerate_up():
@@ -3804,6 +3859,7 @@ def main():
     test_stamped_attach_rides_host_seat()
     test_stamps_survive_pipeline_pose()
     test_variant_cycle_per_copy_ports()
+    test_frame_placed_family_bare_by_is_loud()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()

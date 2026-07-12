@@ -34,7 +34,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
-        "E-PORT-VARIANT"}
+        "E-PORT-VARIANT", "E-PORT-PLACED"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -3213,6 +3213,9 @@ class Checker:
             head = b.id if isinstance(b, A.Name) else (
                 b.head if isinstance(b, A.Call) else None)
             if head is not None and head in self.shape_defs:
+                lb = self.lookup(head)   # locals shadow shapes → opaque
+                if lb is not None and lb[0] != "shape":
+                    return None, False
                 return self._port_names_of(head), True
             return None, False
         head = e.id if isinstance(e, A.Name) else (
@@ -3227,6 +3230,50 @@ class Checker:
         if head in _GEOM_PRIM_HEADS:
             return [], True
         return None, False
+
+    def _subject_frame_placed(self, subject):
+        """True when the subject part is a stamp whose closure CONSUMES a
+        Frame-sorted binder (§7.1 embed ≠ pose): the copies place THEMSELVES,
+        the stamp maps are identity, and a per-copy port seat would stack
+        every copy on the single target. Mirrors evaluator._stamp exactly."""
+        if not isinstance(subject, A.Name) or self._sd is None:
+            return False
+        pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
+                   and s.name == subject.id), None)
+        if pd is None:
+            return False
+        e = pd.expr
+        while isinstance(e, A.Pipe):
+            e = e.left
+        if not (isinstance(e, A.Call)
+                and (e.head in _STAMP_HEADS or e.head == "mirror")
+                and "of" in e.blocks):
+            return False
+        clo = e.blocks["of"]
+        fparams = {nm for (nm, srt) in (clo.params or []) if srt == "Frame"}
+        return bool(fparams) and bool(fparams & refgraph.refd_names(clo.body))
+
+    def _instanceish_binding(self, base_id):
+        """Does a let/surface binding alias an INSTANCE (a part, or a shape
+        instantiation)? Reading a port off such an alias in `by:` is the D9.2
+        seat-by-an-unrelated-instance trap; reading a field off a plain value
+        binding (a Frame let, a selector) is an ordinary inline expression."""
+        if self._sd is None:
+            return False
+        rhs = refgraph.defmap(self._sd).get(base_id)
+        if rhs is None:
+            return False
+        e = rhs
+        while isinstance(e, A.Pipe):
+            e = e.left
+        head = e.id if isinstance(e, A.Name) else (
+            e.head if isinstance(e, A.Call) else None)
+        if head is None:
+            return False
+        if head in {s.name for s in self._sd.body if isinstance(s, A.PartStmt)}:
+            return True
+        return head in self.shape_defs and (
+            (self.lookup(head) or ("shape",))[0] == "shape")
 
     def _subject_variant_shapes(self, subject):
         """Shape names of a statically-enumerable variant cycle subject
@@ -3314,6 +3361,18 @@ class Checker:
         # scope. Error only when the interface is statically resolvable; an
         # opaque subject defers to eval (which enforces the same law).
         if isinstance(st.by, A.Name):
+            # Frame-placed family: identity stamp maps, per-copy seat cannot
+            # separate the copies (mirrors the evaluator's loud error).
+            if self._subject_frame_placed(st.shape):
+                self.err("E-PORT-PLACED",
+                         f"`by:{st.by.id}` on a frame-placed family: the "
+                         f"closure places each copy itself (its `Frame` binder "
+                         f"is consumed in the body), so the stamp maps are "
+                         f"identity and a per-copy port seat would stack every "
+                         f"copy on the target. Seat the family rigidly with a "
+                         f"plain `attach` (no `by:`), or fold the seat offset "
+                         f"into the closure placement itself.", st)
+                return
             # D9.3b: a statically-enumerable variant cycle needs the port on
             # EVERY variant, with the same kind — diagnostics are per-variant.
             variants = self._subject_variant_shapes(st.shape)
@@ -3358,7 +3417,10 @@ class Checker:
                 and (not isinstance(st.shape, A.Name)
                      or st.by.base.id != st.shape.id):
             b = self.lookup(st.by.base.id)
-            if b is not None and b[0] == "part":
+            if b is not None and (
+                    b[0] == "part"
+                    or (b[0] in ("let", "surface")
+                        and self._instanceish_binding(st.by.base.id))):
                 ports, resolvable = self._subject_static_ports(st.shape)
                 hint = (f" (its ports: {', '.join(ports)})"
                         if resolvable and ports else "")
