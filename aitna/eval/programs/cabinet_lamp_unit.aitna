@@ -1,0 +1,74 @@
+-- Equipment cabinet: a tall closed box, floor-standing (base sits at z=0).
+cabinet = shape {
+  param cabinet_width:  distance in 0.4..1.2 = 0.6
+  param cabinet_depth:  distance in 0.3..0.8 = 0.45
+  param cabinet_height: distance in 0.8..2.2 = 1.6
+
+  let cabinet_steel: Material = material base_color:(0.5,0.52,0.55) metallic:0.8 roughness:0.35
+
+  part cabinet_body = box (0,0,0) (cabinet_width, cabinet_depth, cabinet_height)
+
+  -- The +X face is the cabinet's vertical side wall. Left un-sampled (a
+  -- Surface, not a Frame) so a composing kit can pick where on the wall to
+  -- mount something; the chart re-samples the actual built face every
+  -- build, so it tracks any resize of the cabinet automatically.
+  anchor side_wall = planar on cabinet_body normal:(1,0,0)
+
+  finish cabinet_body with:cabinet_steel
+}
+
+-- Inspection lamp: a self-contained base plate + short stalk + lamp head.
+-- Its `foot` port is measured off its own base plate's underside, outward
+-- from the unit's body (the plate's -Z face) -- the same "port points
+-- outward from its own part" convention a mate needs on both sides.
+inspection_lamp = shape {
+  param stalk_length: distance in 0.08..0.3 = 0.14
+
+  let plate_width:           distance = 0.12
+  let plate_depth:           distance = 0.09
+  let plate_thickness:       distance = 0.012
+  let stalk_radius:          distance = 0.012
+  let lamp_head_length:      distance = 0.06
+  let lamp_head_near_radius: distance = 0.02
+  let lamp_head_far_radius:  distance = 0.045
+
+  let lamp_housing_material: Material = material base_color:(0.82,0.78,0.18) metallic:0.6 roughness:0.4
+  let lamp_lens_material:    Material = material base_color:(1,0.95,0.75) emission:(1,0.9,0.6) emission_strength:3
+
+  part base_plate = cube (plate_width, plate_depth, plate_thickness)
+
+  part stalk = cyl stalk_radius stalk_length
+    |> move (0, 0, plate_thickness/2 + stalk_length/2)
+
+  part lamp_head = cone r_base:lamp_head_near_radius height:lamp_head_length r_top:lamp_head_far_radius
+    |> move (0, 0, plate_thickness/2 + stalk_length + lamp_head_length/2)
+
+  -- The mounting face: the plate's underside, pointing away from the body
+  -- (which grows up along +Z from here) -- an outward-facing port.
+  anchor foot = planar on base_plate normal:(0,0,-1) @ center
+
+  finish base_plate with:lamp_housing_material
+  finish stalk       with:lamp_housing_material
+  finish lamp_head    with:lamp_lens_material
+}
+
+-- The composed scene piece: two independently-designed units mated by
+-- their own ports. The lamp's `foot` bolts to a chart coordinate on the
+-- cabinet's side wall -- a fractional (u,v) on the wall's ACTUAL built
+-- face, not a baked world position -- so widening or heightening the
+-- cabinet keeps the lamp seated flush on that wall with no hand-tuned
+-- offsets to update.
+cabinet_lamp_unit = shape {
+  param cabinet_width:     distance in 0.4..1.2 = 0.6
+  param cabinet_depth:     distance in 0.3..0.8 = 0.45
+  param cabinet_height:    distance in 0.8..2.2 = 1.6
+  param lamp_mount_height: ratio    in 0.2..0.9 = 0.65
+
+  part cabinet_body = cabinet(
+    cabinet_width:  cabinet_width,
+    cabinet_depth:  cabinet_depth,
+    cabinet_height: cabinet_height
+  )
+
+  attach inspection_lamp() to:(cabinet_body.side_wall @ (0.5, lamp_mount_height)) by:foot
+}

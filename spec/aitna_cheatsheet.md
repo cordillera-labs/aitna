@@ -435,7 +435,9 @@ combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold t
 `Solid`. The chart tracks the host's FULL transform — move AND rotate — so `planar on
 <tilted panel> normal:(0,0,1)` charts the panel's actual tilted face (`normal:` names a
 face in the host's OWN frame — `(0,0,1)` = its top — and the chart carries it wherever
-the host is turned). Mounting on a `|> rotx`'d / `|> move`d face just works.
+the host is turned). Mounting on a `|> rotx`'d / `|> move`d face just works — and so
+does mounting on an `attach`-SEATED part: a selector charts the part where its seat
+put it, so you can attach a deck onto a mast and then chart the deck's top.
 
 On a surface the spacing args are the chart's `(u, v)`, NOT 3-D — `linear` walks **u**,
 `grid`'s `cols` walk **u** and `rows` walk **v**; `at:(u,v)` re-centers the block (default
@@ -761,7 +763,47 @@ attach beacon(dome_r:0.14) to:stbd_hp by:foot   -- a second one, its own args
 ```
 Each anonymous attach mints an implicit part (auto-named `beacon`, `beacon_2`, … in
 output/IR). Bind the instance (`part b = beacon(…)`) when something else must address
-it later — a `finish`, a selector host, or a joint `on` it.
+it later — a `finish`, a selector host, a joint `on` it, or the next unit in a stack
+mating onto ITS port (`part mid = drum(…)` … `attach mid to:base.top by:bottom` …
+`attach roof to:mid.top by:underside` — a bound instance is a legal attach subject,
+and the chain rides the parenting graph tier by tier).
+
+**The kit pattern (compose self-contained units) — measurement lives INSIDE the unit
+that owns the geometry, composition outside.** Each unit declares its mount as an
+`anchor` MEASURED off its own built solid (a `cap`/`planar` selector on its raw part);
+the kit reads ports off instances and mates them. Because each port re-samples its
+unit's actual geometry every build, a resize on either side carries the other along —
+no hand-tuned heights anywhere:
+
+```aitna
+pedestal = shape {
+  param mast_h: distance in 0.3..0.9 = 0.45
+  part body = cone r_base:0.36 height:mast_h r_top:0.16 |> move (0, 0, mast_h/2)
+  anchor top = (cap on body at:end) @ center      -- measured off the BUILT top face
+}
+
+antenna_head = shape {
+  part collar = cyl 0.1 0.03
+  part rod    = cyl 0.02 0.3 |> move (0, 0, 0.165)
+  anchor foot = planar on collar normal:(0,0,-1) @ center   -- its own underside, outward
+}
+
+relay_mast = shape {
+  param mast_h: distance in 0.3..0.9 = 0.45
+  part base = pedestal(mast_h: mast_h)
+  attach antenna_head to:base.top by:foot   -- ports mate: raise mast_h, the head rides along
+}
+```
+
+The division of labour: `pedestal` measures its own top (only IT can — selectors chart
+raw solids), `antenna_head` names its own underside, and the kit is pure composition —
+one `attach`, two ports, zero coordinates.
+
+A unit may also expose a whole REGION as its port — an anchor holding an unsampled
+Surface — when the composition site should choose the spot: `anchor side_wall =
+planar on body normal:(1,0,0)` in the unit, then `attach lamp() to:(cab.side_wall
+@ (0.5, v)) by:foot` in the kit. The chart re-samples the unit's built face every
+build, so the `(u,v)` seat tracks a resize the same way a sampled port does.
 
 **A joint MOUNTS the same way — the identical seat, plus its DOF:**
 ```
@@ -770,7 +812,8 @@ joint sway = spin rotor to:(planar on mast normal:(1,0,0) @ center) by:foot reve
 ```
 `by:` on a hinge/spin/slide seats the subject exactly like `attach … by:` (the same
 mate — a spinning turret is placed like a static beacon), then frees the DOF about the
-port: pivot = the port origin, axis = its outward normal. Positive DOF turns by the
+TARGET port: pivot = its origin (the mated ports' origins coincide, so this is also
+where the subject's port sits), axis = the target's outward normal. Positive DOF turns by the
 right-hand rule about that normal; the bare `reversed` flag picks the other sense (the
 sign is an authoring choice — once chosen it survives mirrors and re-mates with no
 driver negation). A bare-`axis` port pair CO-aligns the line instead (origins
