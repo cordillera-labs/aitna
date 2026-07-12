@@ -2530,6 +2530,60 @@ t = shape {
   attach x to:s at:(0.5,0.5)
 }
 """)
+NEG["E-PORT-DEFAULT shape-dotted by: reads a fresh default"] = ("E-PORT-DEFAULT", """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part stalk = cyl 0.05 0.4
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  attach b to:(planar on deck normal:(0,0,1) @ center) by:beacon.foot
+}
+""")
+NEG["E-PORT-DEFAULT shape-dotted to: reads a fresh default"] = ("E-PORT-DEFAULT", """
+pylon = shape {
+  anchor top = frame origin:(0,0,0.5) normal:(0,0,1) up:(0,1,0)
+  part mast = cyl 0.06 1.0
+}
+rig = shape {
+  part py = pylon
+  part cap = cube 0.2
+  attach cap to:pylon.top
+}
+""")
+NEG["E-REL-SUBJECT instance-call attach subject must be named"] = ("E-REL-SUBJECT", """
+beacon = shape {
+  param dome_r: distance in 0.1..0.4 = 0.2
+  part dome = sphere dome_r
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ center)
+}
+""")
+POS["part_dotted_by_port_is_legal"] = """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part stalk = cyl 0.05 0.4
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  attach b to:(planar on deck normal:(0,0,1) @ center) by:b.foot
+}
+"""
+POS["stamped_subject_shape_dotted_by_still_legal"] = """
+leg = shape {
+  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
+  part shin = cyl 0.03 0.35
+}
+critter = shape {
+  part body = cube (0.8, 0.4, 0.2)
+  part legs = mirror axis:x of { leg }
+  attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+}
+"""
 NEG["E-REL-AMBIG rebuilt attach target with multiple hosts is invalid"] = ("E-REL-AMBIG", """
 bad = shape {
   part a = cube 1

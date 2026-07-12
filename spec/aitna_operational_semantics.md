@@ -903,6 +903,35 @@ static assembly relation, `joint` is the articulated assembly relation, and both
 consume a `Frame` value. This is denotational (lowering), not a static check; the
 checker only verifies the DOF is accounted for.
 
+**Seat construction (the mating law).** The seat is ONE rigid matrix `M`,
+dispatched on the RAW `by:` value (before anchor coercion — a `let`/anchor hop
+does not change the classification, the value's tag does):
+
+```
+no by:                 M = mat(T)                       orient-out: B's local +Z
+                                                        aligns to T's outward normal
+by:<Frame port S>      M = mat(T) · inv(mate(S))        MATE: the two faces press
+                       mate(S) = mat(S) · diag(1,−1,−1) together — normals ANTI-align,
+                                                        `right` co-aligns, det(M)=+1
+by:<axis | point>      the handle coerces to a frame    co-align seat (a shared line
+                       (axis → normal at its pivot,     has no face to press)
+                        point → +Z there)
+```
+
+Both ports are authored **outward** (a foot's normal points out of the sole, a
+deck's out of the deck); the mate anti-aligns them so the part sits on the
+outward side of the target. `mate(S)` is a **π rotation about the port's
+`right`** — two sign flips, `det = +1`. (Negating only the normal would be a
+reflection: `det = −1`, a mirrored part, and every pseudovector joint axis
+through it flipped.) Chart tangents make `t_u`/`right` an EVEN function of the
+face normal, so exactly-opposed cardinal faces mate by **pure translation** —
+"just press them together", zero silent rotation. Hand-built `frame … up:`
+ports set their own in-plane basis; `up`/`right` ARE the rest-roll authoring,
+and `roll:θ`/`flip` compose after the seat as a RH rotation about the
+**target's** outward normal. `M` routes through the §3.2.1 law layer like any
+rigid map (normals as covectors, joint axes as pseudovectors), so a mated
+sub-shape's joints keep their sense with no driver negation.
+
 ### 5.1 Relation resolution on one part
 
 Relation resolution is defined per TARGET PART. There are two relation families:

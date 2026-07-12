@@ -31,7 +31,8 @@ ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
-        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG"}
+        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
+        "E-PORT-DEFAULT", "E-REL-SUBJECT"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -3145,6 +3146,59 @@ class Checker:
                                                 kind=st.dof_kind, domain=st.dof_domain,
                                                 default=st.dof_default))
 
+    # ---- instance-port spelling law (D9, ANCHOR_COMPOSITION_PLAN §4.1) ------
+    def _shape_dotted_port(self, e):
+        """`<shape>.<port>` — a FieldAcc whose base names a SHAPE and no local
+        binding (locals shadow shapes, mirroring `_ev_Name`). Such a read mints
+        a FRESH default instance, so the port is stale under the real instance's
+        args AND pipeline transforms — the D9.3 trap spelling. Returns
+        (shape_name, port_name) or None."""
+        if not isinstance(e, A.FieldAcc) or not isinstance(e.base, A.Name):
+            return None
+        base = e.base.id
+        b = self.lookup(base)   # innermost binding wins — locals shadow shapes
+        if b is None or b[0] != "shape" or base not in self.shape_defs:
+            return None
+        return (base, e.name)
+
+    def _subject_is_stamped(self, subject) -> bool:
+        """True when the attach subject is a part built by a stamping combinator
+        (mirror / place / ring / …): its copies share one bind-pose handle, so
+        the shape-dotted `by:` spelling is genuinely un-stale there. It stays
+        legal until the bare per-copy spelling lands (plan step 3b)."""
+        if not isinstance(subject, A.Name) or self._sd is None:
+            return False
+        pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
+                   and s.name == subject.id), None)
+        if pd is None:
+            return False
+        stamp_heads = vocab.STAMP_HEADS | {"mirror"}
+        found = False
+
+        def walk(n):
+            nonlocal found
+            if found:
+                return
+            if isinstance(n, A.Call) and n.head in stamp_heads:
+                found = True
+                return
+            for f in getattr(n, "__dataclass_fields__", {}):
+                v = getattr(n, f)
+                if isinstance(v, A.Node):
+                    walk(v)
+                elif isinstance(v, list):
+                    for x in v:
+                        if isinstance(x, A.Node):
+                            walk(x)
+        walk(pd.expr)
+        return found
+
+    def _port_names_of(self, shape_name: str):
+        sd = self.shape_defs.get(shape_name)
+        if sd is None:
+            return []
+        return [s.name for s in sd.body if isinstance(s, A.AnchorStmt)]
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -3152,8 +3206,37 @@ class Checker:
                      "`emboss`/`engrave` it; attach seats an independent part (§3.9)",
                      st)
             return
+        if not isinstance(st.shape, A.Name):
+            # An instance-call subject (`attach beacon(…) to:…`) is not wired to
+            # the relation graph yet — it would silently seat NOTHING. Loud until
+            # anonymous-instance identity is specced (plan §6.1b(c)).
+            self.err("E-REL-SUBJECT",
+                     "attach subject must be a NAMED part — bind the instance "
+                     "first: `part b = beacon(dome_r:0.2)` … `attach b to:… "
+                     "by:b.foot`", st)
+            return
         if st.to is None:
             self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
+            return
+        for slot, e in (("to", st.to), ("by", st.by)):
+            hit = self._shape_dotted_port(e)
+            if hit is None:
+                continue
+            if slot == "by" and self._subject_is_stamped(st.shape):
+                continue    # scoped rollout (plan v8 U1): legal until step 3b
+            shape_name, port = hit
+            ports = self._port_names_of(shape_name)
+            plist = ", ".join(ports) if ports else "(none declared)"
+            subj = st.shape.id
+            fix = (f"`by:{subj}.{port}`" if slot == "by"
+                   else f"`part py = {shape_name}(…)` … `to:py.{port}`")
+            self.err("E-PORT-DEFAULT",
+                     f"`{slot}:{shape_name}.{port}` reads a port off a FRESH "
+                     f"default '{shape_name}' — stale under the real instance's "
+                     f"args and pipeline transforms. Read it off the named "
+                     f"instance instead: {fix}, or select it inline "
+                     f"(`planar on <part> … @ center`). Ports on "
+                     f"'{shape_name}': {plist}", st)
             return
         adim = self.anchor_dim(st.to)
         if adim is None:

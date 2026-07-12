@@ -3847,10 +3847,24 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     _apply_reliefs(sd, env, raw_parts, part_ix, strict)
 
     for st in sd.body:
-        if not isinstance(st, A.AttachStmt) or id(st) not in surviving_attach_ids:
+        if not isinstance(st, A.AttachStmt):
             continue
-        name = st.shape.id if isinstance(st.shape, A.Name) else None
-        if name is None or name not in part_ix:
+        if not isinstance(st.shape, A.Name):
+            # A non-Name subject (`attach beacon(…) to:…`) never enters the
+            # relation graph, so without this it would silently seat NOTHING
+            # (plan §6.1b(c) — loud until anonymous-instance identity is built).
+            err = EvalError(
+                "attach subject must be a NAMED part — bind the instance first: "
+                "`part b = beacon(…)` … `attach b to:… by:b.foot`")
+            if strict:
+                raise err
+            EVAL_SKIPS.append((sd.name, f"attach@{st.line}", f"{type(err).__name__}: {err}"))
+            print(f"  ! attach skipped: {err}")
+            continue
+        if id(st) not in surviving_attach_ids:
+            continue
+        name = st.shape.id
+        if name not in part_ix:
             err = EvalError("attach must name an already-declared part")
             if strict:
                 raise err

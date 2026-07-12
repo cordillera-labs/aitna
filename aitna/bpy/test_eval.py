@@ -1550,6 +1550,73 @@ def test_attach_nonframe_by_inert():
        and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
 
 
+def test_attach_mate_pylon_chain():
+    # Stepped-pylon v2 (plan §7 step 3): tiers stack FLUSH by mating inline
+    # selector ports — no hand-computed z ladder. Chained targets ride the
+    # parenting graph (tier3 seats onto tier2's FINAL top), so changing a lower
+    # tier's height cascades through every tier above it automatically.
+    src = """t = shape {
+      param h1: distance in 0.2..0.8 = 0.42
+      part tier1 = cube (0.9, 0.9, h1) |> move (0, 0, h1/2)
+      part tier2 = cube (0.83, 0.83, 0.4)
+      part tier3 = cube (0.76, 0.76, 0.38)
+      attach tier2 to:(planar on tier1 normal:(0,0,1) @ center)
+                  by:(planar on tier2 normal:(0,0,-1) @ center)
+      attach tier3 to:(planar on tier2 normal:(0,0,1) @ center)
+                  by:(planar on tier3 normal:(0,0,-1) @ center)
+    }"""
+    sd = _shape(src)
+
+    def pose(parts, nm):
+        m = parts[nm].mat.m
+        lin = [round(v, 6) + 0.0
+               for v in (m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10])]
+        return lin, tuple(round(v, 6) + 0.0 for v in (m[3], m[7], m[11]))
+
+    IDENT = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    parts = dict(E.eval_shape(sd, {}))
+    l2, p2 = pose(parts, "tier2")
+    l3, p3 = pose(parts, "tier3")
+    ok("pylon: tier2 mates flush on tier1 (spans 0.42..0.82, pure translation)",
+       l2 == IDENT and p2 == (0.0, 0.0, 0.62), f"{l2} @ {p2}")
+    ok("pylon: tier3 rides tier2's seat through the graph (spans 0.82..1.20)",
+       l3 == IDENT and p3 == (0.0, 0.0, 1.01), f"{l3} @ {p3}")
+
+    # cascade: raise tier1's height — every tier above shifts up by the delta,
+    # with no other statement touched.
+    tall = dict(E.eval_shape(sd, {"h1": 0.6}))
+    _, q2 = pose(tall, "tier2")
+    _, q3 = pose(tall, "tier3")
+    ok("pylon: h1 0.42→0.6 cascades (+0.18) through both tiers above",
+       q2 == (0.0, 0.0, 0.8) and q3 == (0.0, 0.0, 1.19), f"{q2} {q3}")
+
+
+def test_attach_call_subject_is_loud():
+    # `attach beacon(…) to:…` used to be a checker-clean SILENT NO-OP (the
+    # relation graph records only Name subjects, so the statement seated
+    # nothing). Until anonymous-instance identity is built (plan §6.1b(c)) it
+    # must be LOUD: strict eval raises, and the checker rejects (E-REL-SUBJECT,
+    # covered in run_tests).
+    src = """
+    beacon = shape {
+      param dome_r: distance in 0.1..0.4 = 0.2
+      part dome = sphere dome_r
+    }
+    t = shape {
+      part deck = cube (1, 1, 0.2)
+      attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ center)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    try:
+        E.eval_shape(sd, {}, program=nodes, strict=True)
+        ok("attach Call-subject: strict eval raises (not a silent no-op)", False,
+           "no error raised")
+    except E.EvalError as e:
+        ok("attach Call-subject: strict eval raises (not a silent no-op)",
+           "NAMED part" in str(e), str(e))
+
+
 def test_attach_distributes_over_ring():
     # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
     # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
@@ -3500,6 +3567,8 @@ def main():
     test_attach_by_anchor_distributes()
     test_attach_frame_mate()
     test_attach_nonframe_by_inert()
+    test_attach_mate_pylon_chain()
+    test_attach_call_subject_is_loud()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()
     test_relation_resolution()

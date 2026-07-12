@@ -700,7 +700,7 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
 ### Assembly (attach) — every residual DOF is pinned or a declared param (never implicit)
 
 ```
-attach B to:a [by:B.anchor]            align B's frame onto anchor a; residual DOF = dim(a)
+attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES, below); residual DOF = dim(a)
   `attach`/`joint`/`anchor`/`surface` are STATEMENTS (own line in the shape body), NOT
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
@@ -728,6 +728,24 @@ normal:… @ (u,v))` re-samples the host's ACTUAL geometry every build, so the s
 for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for a raw `move`
 only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
 to land it on another part's face.
+
+**`by:` a Frame port = a MATE (bolt two parts face-to-face).** Author BOTH ports
+outward — a foot's normal points down out of the sole, the deck's up out of the deck —
+and the mate presses them together: the part sits ON the target, right-side-up, no
+computed z. Ports track geometry, so resizing either part keeps the joint flush:
+```
+attach cap to:(planar on tank normal:(0,0,1) @ center)
+           by:(planar on cap  normal:(0,0,-1) @ center)   -- cap seats flat on the tank top
+attach b   to:(planar on deck normal:(0,0,1) @ center) by:b.foot
+                                                          -- b's own `anchor foot = frame …` port
+```
+A port is any Frame: an inline selector (shown), a hand-built `anchor foot = frame
+origin:… normal:… up:…`, or a named instance's anchor read off THAT instance
+(`part b = beacon(stalk:0.9)` … `by:b.foot` — the port is positioned by b's args and
+rides b's pipeline transforms). `up`/`right` set the rest roll; `roll:θ`/`flip` twist
+about the target normal after the seat. Without `by:` the part's own +Z simply orients
+out of the target face (a knob pointing out of a panel). An `axis`/point `by:` is a
+plain mount handle (pivot alignment), not a mate.
 
 **Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
