@@ -2908,6 +2908,53 @@ seg = shape { part b = cyl 0.05 0.1 }
 bad = shape { part tail = chain count:4 of [seg, seg] }
 """)
 
+# ---- slide-as-MOUNT target law (creak 2): Axis|Frame seat, Path steers ----
+
+POS["slide MOUNT against an Axis port pair (piston: D8 co-align seat, §10)"] = """
+rod_unit = shape {
+  part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)
+  anchor spine = axis (segment (0, 0, 0.05) (0, 0, 0.35))
+}
+cyl_body = shape {
+  part barrel = cyl 0.06 0.5 |> move (0, 0, 0.25)
+  anchor bore = axis (segment (0, 0, 0.1) (0, 0, 0.5))
+}
+piston = shape {
+  param stroke: ratio in 0..1 = 0.3
+  part body = cyl_body()
+  part rod  = rod_unit()
+  joint push = slide rod to:body.bore by:spine -> s = stroke
+}
+"""
+
+NEG["E-SORT slide MOUNT against a Path rail (nothing to mate — steer to axis/carriage)"] = ("E-SORT", """
+pod_unit = shape {
+  part sled = box (-0.05, -0.05, 0) (0.05, 0.05, 0.08)
+  anchor foot = planar on sled normal:(0,0,-1) @ center
+}
+gantry = shape {
+  part beam = box (-0.6, -0.05, 0.3) (0.6, 0.05, 0.4)
+  anchor rail = segment (-0.5, 0, 0.35) (0.5, 0, 0.35)
+}
+dolly = shape {
+  param glide: ratio in 0..1 = 0.5
+  part g = gantry()
+  part pod = pod_unit()
+  joint ride = slide pod to:g.rail by:foot -> s = glide
+}
+""")
+
+NEG["E-SORT instance-port sorts resolve through the read (an Axis port is not a Frame)"] = ("E-SORT", """
+wheel_unit = shape {
+  part disk = cyl 0.2 0.05
+  anchor hub = axis (segment (0, 0, -0.05) (0, 0, 0.05))
+}
+cart = shape {
+  part w = wheel_unit()
+  joint roll = slide w to:w.hub -> s: ratio in 0..1 = 0
+}
+""")
+
 # `with { … }` is no longer a body block — the body is ALWAYS `of { … }`; `with`
 # now names only an applied resource (`finish with:m`, `connect … with strut`).
 NEG["E-PARSE `with { … }` body block retired (use `of { … }`)"] = ("E-PARSE", """

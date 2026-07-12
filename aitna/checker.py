@@ -3078,6 +3078,57 @@ class Checker:
             return None
         return DIM.get(ty.sort)
 
+    def _instance_shape_def(self, name: str):
+        """The ShapeDef a local part instances (Call/bare-Name head, pipes
+        unwrapped, imported `@apply`) — None when opaque or not an instance."""
+        if self._sd is None:
+            return None
+        pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
+                   and s.name == name), None)
+        if pd is None:
+            return None
+        e = pd.expr
+        while isinstance(e, A.Pipe):
+            e = e.left
+        if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
+                and isinstance(e.pos[0], A.FieldAcc) \
+                and isinstance(e.pos[0].base, A.Name):
+            return self._module_shape_def(e.pos[0].base.id, e.pos[0].name)
+        head = e.id if isinstance(e, A.Name) else (
+            e.head if isinstance(e, A.Call) else None)
+        if head is not None and head in self.shape_defs:
+            b = self.lookup(head)
+            if b is not None and b[0] != "shape":   # locals shadow shapes
+                return None
+            return self.shape_defs[head]
+        return None
+
+    _PATH_ANCHOR_HEADS = ("segment", "polyline", "catmull", "arc", "circle",
+                          "rect", "elbow", "path")
+    _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular")
+
+    def _anchor_decl_sort(self, expr):
+        """Best-effort syntactic SORT of an anchor declaration's expr — the
+        port's kind as its interface. None = opaque (the checker stays silent,
+        eval is the truth)."""
+        e = expr
+        while isinstance(e, A.Pipe):     # ports ride pipes; transforms keep sort
+            e = e.left
+        if isinstance(e, A.At):          # sampling a chart/path → a placement
+            return FRAME
+        if isinstance(e, A.Call):
+            if e.head == "axis":
+                return AXIS
+            if e.head in self._PATH_ANCHOR_HEADS:
+                return PATH
+            if e.head in ("frame", "pivot"):
+                return FRAME
+            if e.head == "point":
+                return POINT
+            if e.head in self._SURF_ANCHOR_HEADS:
+                return SURFACE           # an unsampled region port
+        return None
+
     def anchor_type(self, expr: A.Node) -> Optional[Type]:
         if expr is None:
             return None
@@ -3088,6 +3139,21 @@ class Checker:
             return None
         if isinstance(expr, A.FieldAcc):
             nm = expr.name
+            # a DECLARED port read off a local/imported instance resolves to
+            # its declaration's sort — the port interface is typed, so naming
+            # a Frame port `rail` must not re-sort it. Selectors on raw solids
+            # (no decl) fall through to the name heuristics below.
+            if isinstance(expr.base, A.Name):
+                sd2 = self._instance_shape_def(expr.base.id)
+                if sd2 is not None:
+                    a = next((s for s in sd2.body if isinstance(s, A.AnchorStmt)
+                              and s.name == nm), None)
+                    if a is not None:
+                        srt = self._anchor_decl_sort(a.expr)
+                        if srt in (AXIS, PATH):
+                            return T(srt, FRAMED)
+                        if srt is not None:
+                            return T(srt)
             if nm in ("front", "back"):
                 return T(SURFACE, ONESIDED)
             if nm in ("track", "rail", "seam", "edge", "spine"):
@@ -3185,7 +3251,30 @@ class Checker:
                          f"joint '{st.name}': travel's DOF is an arc-length fraction "
                          f"(a `ratio in 0..1`), not `{st.dof_kind}` (§10)", st)
         elif st.jkind == "slide":
-            if atype is not None and atype.sort == AXIS:
+            if st.by is not None:
+                # slide-as-MOUNT (`by:`): the target is the LINE the unit
+                # engages — an Axis port (the D8 co-align mate seats it:
+                # origins coincident; same-direction axes = pure translation;
+                # the ratio DOF scales by the line's length) or a Frame (mate,
+                # then slide along its normal). A Path rail has no mate frame
+                # (nothing to press against) — the seat would be silently
+                # underdetermined, the r38-class divergence.
+                if atype is not None and atype.sort == PATH:
+                    self.err("E-SORT",
+                             f"joint '{st.name}': a `by:` slide MOUNT seats "
+                             f"against a LINE — a Path rail has nothing to "
+                             f"mate. Spell the track as an Axis port "
+                             f"(`anchor track = axis (segment …)`) and mate "
+                             f"the unit's own glide line (`by:<its axis "
+                             f"port>`), or slide a carriage part along the "
+                             f"rail and attach the unit to the carriage (§10)",
+                             st)
+                elif atype is not None and atype.sort not in ("Any", AXIS, FRAME):
+                    self.err("E-DOF",
+                             f"joint '{st.name}': a `by:` slide mount takes an "
+                             f"Axis port (the track line) or a Frame anchor, "
+                             f"target is {atype.sort} (§10)", st)
+            elif atype is not None and atype.sort == AXIS:
                 self.err("E-SORT",
                          f"joint '{st.name}': a slide moves ALONG a translation "
                          f"Path — author the rail as a `segment …` anchor; an "

@@ -819,6 +819,47 @@ sign is an authoring choice — once chosen it survives mirrors and re-mates wit
 driver negation). A bare-`axis` port pair CO-aligns the line instead (origins
 coincident — nothing to press). Instance-call subjects work here too.
 
+**A SLIDING mount is an Axis×Axis mate** — the unit names its own glide LINE (a
+piston rod's spine, a drawer's runner, a trolley's clamp bore), the host names the
+track line, and the mate seats line-on-line: origins coincident, and axes authored
+in the SAME direction seat by pure translation (a drawer authored upright slides
+upright). The DOF translates along the mated line; a `ratio` DOF is a fraction of
+the track's length:
+```
+rod_unit = shape {
+  part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)
+  anchor spine = axis (segment (0, 0, 0.05) (0, 0, 0.35))    -- its glide line
+}
+piston = shape {
+  param stroke: ratio in 0..1 = 0.3
+  part body = cyl_body()                                  -- exposes `anchor bore = axis (…)`
+  joint push = slide rod_unit() to:body.bore by:spine -> s = stroke
+}
+joint pull = slide tray to:cabinet.track by:runner -> s: ratio in 0..1 = 0   -- a drawer
+```
+For a unit that exposes no line port (a sealed library part with only a face
+`foot`), slide a CARRIAGE along the track and attach the unit to the carriage by
+its port — the carriage is the trolley, and the whole seated subtree rides its
+DOF (`joint feed = slide shoe to:gantry.track by:clamp` … `attach pod
+to:(planar on shoe …) by:foot`).
+
+**Multi-DOF mounts = stacked joints on one mounted unit** (the octopod law, on the
+mount surface): the `by:` joint seats the unit and frees DOF one; each further DOF is
+a joint `on` the previous, its axis spelled off the SUBJECT's own ports (or a
+host-declared anchor written at the unit's authoring pose — it rides the seat):
+```
+joint pan  = spin  head to:mast.top     by:foot -> az = sweep         -- seats + DOF 1
+joint tilt = hinge head on pan to:head.tilt_ax  -> el = nod           -- DOF 2 rides pan
+joint ride = slide pod to:gantry.track by:clamp -> s = glide          -- or a slide base…
+joint look = spin  pod on ride to:pod.pan_ax    -> az = 0.8*sin(phase) -- …with a spin on it
+```
+The stacked axis may also read the TARGET's port frame (`to:base.top.up` — pitch
+about the mount port's in-plane axis: a true interface gimbal with zero extra
+anchors); a sibling part's port is host truth and never re-seated. Mirrored
+multi-DOF units follow the pseudovector law per axis: axes ⊥ the mirror plane keep
+their sense (mirrored knees kneel the same way), axes ∥ the plane sweep
+mirror-symmetrically (twin scan dishes converge/diverge together).
+
 **Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:

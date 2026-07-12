@@ -895,6 +895,78 @@ gimbal_hostax = shape {
        _close(jb["rock"]["pivot"], (0, 0, 0.52)), str(jb["rock"]["pivot"]))
 
 
+def test_slide_mount_axis_pair():
+    # slide-as-MOUNT (creak 2): `slide rod to:body.bore by:spine` — Axis×Axis.
+    # The D8 co-align mate SEATS the unit (line origins coincident; same-
+    # direction axes = pure translation), the DOF translates along the mated
+    # line, and a ratio DOF scales by the line's LENGTH. The bore is authored
+    # OFFSET from the rod (x+0.3, mid z 0.3 vs spine mid z 0.2) so a missing
+    # seat is unmissable.
+    src = """
+rod_unit = shape {
+  part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)
+  anchor spine = axis (segment (0, 0, 0.05) (0, 0, 0.35))
+}
+cyl_body = shape {
+  part barrel = cyl 0.06 0.5 |> move (0.3, 0, 0.25)
+  anchor bore = axis (segment (0.3, 0, 0.1) (0.3, 0, 0.5))
+}
+piston = shape {
+  param stroke: ratio in 0..1 = 0.3
+  part body = cyl_body()
+  part rod  = rod_unit()
+  joint push = slide rod to:body.bore by:spine -> s = stroke
+}
+drawer_unit = shape {
+  part tray = box (-0.1, -0.15, 0) (0.1, 0.15, 0.08)
+  anchor runner = axis (segment (0, -0.12, 0.04) (0, 0.12, 0.04))
+}
+cabinet = shape {
+  part shell = box (-0.14, -0.2, 0) (0.14, 0.2, 0.5)
+  anchor track = axis (segment (0, -0.16, 0.3) (0, 0.16, 0.3))
+}
+chest = shape {
+  param pull: ratio in 0..1 = 0
+  part box_u = cabinet()
+  part tray  = drawer_unit()
+  joint slide_out = slide tray to:box_u.track by:runner -> s = pull
+}"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "piston")
+    parts, joints, _ = E.eval_assembly(sd, {}, nodes, ".")
+    j = next(x for x in joints if x["name"] == "push")
+    ok("slide mount: pivot = the bore line midpoint",
+       _close(j["pivot"], (0.3, 0, 0.3)), str(j["pivot"]))
+    ok("slide mount: axis = the bore chord",
+       _close(j["axis"], (0, 0, 0.4)), str(j["axis"]))
+    ok("slide mount: ratio DOF scales by the line length (0.3 × 0.4)",
+       abs(j["dof_value"] - 0.12) < 1e-9, str(j["dof_value"]))
+    # the SEAT: spine mid (0,0,0.2) mates to bore mid (0.3,0,0.3) — the rod
+    # geometry carries a pure translation of (0.3, 0, 0.1)
+    rod = dict(parts).get("rod__rod")
+    ok("slide mount: seat translates the unit onto the line",
+       isinstance(rod, G.Xf)
+       and _close((rod.mat.m[3], rod.mat.m[7], rod.mat.m[11]), (0.3, 0, 0.1))
+       and _close((rod.mat.m[0], rod.mat.m[5], rod.mat.m[10]), (1, 1, 1)),
+       str(getattr(rod, "mat", type(rod).__name__)))
+    # drawer: same-direction horizontal axes — the mate is PURE TRANSLATION
+    # (the tray stays upright), runner mid (0,0,0.04) -> track mid (0,0,0.3)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "chest")
+    parts, joints, _ = E.eval_assembly(sd, {}, nodes, ".")
+    j = next(x for x in joints if x["name"] == "slide_out")
+    ok("slide mount: drawer rides the track line (pivot)",
+       _close(j["pivot"], (0, 0, 0.3)), str(j["pivot"]))
+    ok("slide mount: drawer DOF along the track (+Y)",
+       _close(j["axis"], (0, 0.32, 0)), str(j["axis"]))
+    tray = dict(parts).get("tray__tray")
+    ok("slide mount: same-direction axes seat by PURE TRANSLATION (upright tray)",
+       isinstance(tray, G.Xf)
+       and _close((tray.mat.m[3], tray.mat.m[7], tray.mat.m[11]), (0, 0, 0.26))
+       and _close((tray.mat.m[0], tray.mat.m[5], tray.mat.m[10]), (1, 1, 1))
+       and abs(tray.mat.m[1]) + abs(tray.mat.m[2]) + abs(tray.mat.m[4]) < 1e-9,
+       str(getattr(tray, "mat", type(tray).__name__)))
+
+
 def test_imported_rig():
     # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
     # and binds their coupled DOFs to the HOST's animated param — channel discovery
@@ -4248,6 +4320,7 @@ def main():
     test_travel_joint()
     test_moving_parent_assembly()
     test_joint_target_transport_partition()
+    test_slide_mount_axis_pair()
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()
