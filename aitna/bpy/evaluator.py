@@ -1323,9 +1323,22 @@ class Env:
             return self._pts_aabb(q["pts"])
         return None
 
+    def _aabb_intersect(self, a, b):
+        if a is None or b is None:
+            return a or b
+        lo = tuple(max(a[0][i], b[0][i]) for i in range(3))
+        hi = tuple(min(a[1][i], b[1][i]) for i in range(3))
+        if any(lo[i] > hi[i] for i in range(3)):
+            return None                     # disjoint operands — empty result
+        return (lo, hi)
+
     def _geo_aabb(self, geo):
         """Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
-        union = both, diff = the minuend, intersect/smin = both (over-approx)."""
+        union = both, diff = the minuend, INTERSECT = the interval intersection
+        (the result lies within BOTH operands — the old union over-approx put
+        `planar` faces on the larger operand's extent: a `sphere ∩ halfspace`
+        dome's base face landed on the cut-away pole, floating anything mated
+        to it off the surface), smin = both (the blend can bulge)."""
         if isinstance(geo, G.Prim):
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
@@ -1339,6 +1352,9 @@ class Env:
         if isinstance(geo, G.Op):
             if geo.op == "diff":
                 return self._geo_aabb(geo.a)
+            if geo.op == "intersect":
+                return self._aabb_intersect(self._geo_aabb(geo.a),
+                                            self._geo_aabb(geo.b))
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Smin):
             return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
@@ -4196,6 +4212,16 @@ def _resolve_joint_membership(sd: A.ShapeDef, joints: List[dict],
                 owners,
                 key=lambda k: (len(closures[k["name"]]), tree_depth(k["name"]))
             )["name"]
+    # ANONYMOUS mount subjects (`spin turret(…) to:hp by:foot`) have no PartStmt,
+    # so the closure loop above never assigns them an owner — and an unowned
+    # group part's harvested meshes would never parent to the joint's empty
+    # (the spin would render frozen). The subject is unnameable from source, so
+    # its owner is exactly its own mount joint.
+    declared = {st.name for st in sd.body if isinstance(st, A.PartStmt)}
+    for k in joints:
+        pt = k.get("part")
+        if pt and pt not in declared and pt not in part_owner:
+            part_owner[pt] = k["name"]
     graph.joint_closure = closures
     graph.joint_parent = joint_parent
     graph.part_owner = part_owner
@@ -4292,9 +4318,17 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                         host_part=st_name,
                     ))
             local_owner = {ns(p): ns(o) for p, o in val.rig.part_owner.items()}
-            if host_owner:
+            # a group that is ITSELF a joint's subject (`spin turret(…) by:foot`
+            # or `joint j = spin tr …` on a declared instance): every harvested
+            # mesh without an internal owner is moved by THAT joint — this must
+            # win over host_owner (riding an attached host's joint), else the
+            # mount spins its empty while the meshes stay parented elsewhere
+            # and render frozen.
+            self_owner = graph.part_owner.get(st_name)
+            own = self_owner or host_owner
+            if own:
                 for p, _ in val.rig.parts:
-                    local_owner.setdefault(ns(p), host_owner)
+                    local_owner.setdefault(ns(p), own)
             owner.update(local_owner)
             for p, o in local_owner.items():
                 edges.append(_AssemblyEdge(

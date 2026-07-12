@@ -2110,6 +2110,40 @@ def test_imported_instance_ports():
         ok("imports: sibling chains onto py.top through the graph",
            lid == (0.0, 0.0, 2.13), str(lid))
 
+
+def test_joint_mount_group_ownership():
+    # A whole-instance joint subject (anonymous OR declared) must OWN its
+    # harvested meshes — part_owner expands over the group's per-copy names —
+    # or the renderer parents nothing to the joint empty and the spin renders
+    # FROZEN (frigate exercise: 24 identical GIF frames).
+    src = """
+    turret = shape {
+      anchor foot = frame origin:(0,0,-0.06) normal:(0,0,-1) up:(0,-1,0)
+      part cradle = cyl 0.18 0.12
+      part barrel = cyl 0.05 0.5 |> rotx (pi/2) |> move (0, 0.3, 0.12)
+    }
+    t = shape {
+      part deck = cube (1, 1, 0.2)
+      joint scan = spin turret() to:(planar on deck normal:(0,0,1) @ center) by:foot -> az: angle in 0..tau = 0
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    _, joints, owner = E.eval_assembly(sd, {}, program=nodes)
+    ok("mount ownership: anonymous instance meshes owned by the mount joint",
+       owner.get("turret__cradle") == "scan" and owner.get("turret__barrel") == "scan",
+       str(owner))
+
+    src2 = src.replace(
+        "joint scan = spin turret() to:",
+        "part tr = turret()\n      joint scan = spin tr to:").replace(
+        "by:foot ->", "by:foot ->")
+    nodes = parse(src2)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    _, joints, owner = E.eval_assembly(sd, {}, program=nodes)
+    ok("mount ownership: declared instance meshes owned by its joint (self over host)",
+       owner.get("tr__cradle") == "scan" and owner.get("tr__barrel") == "scan",
+       str(owner))
+
 def test_attach_distributes_over_ring():
     # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
     # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
@@ -4073,6 +4107,7 @@ def main():
     test_joint_mount_bare_axis_coalign()
     test_joint_mount_anonymous_subject()
     test_slide_on_segment_rail()
+    test_joint_mount_group_ownership()
     test_imported_instance_ports()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
