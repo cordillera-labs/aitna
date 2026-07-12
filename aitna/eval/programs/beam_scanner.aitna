@@ -1,0 +1,89 @@
+-- Inspection scanner rig: a beam on two end posts, and a self-contained
+-- scanner unit that both glides along the beam (translation) and turns
+-- side to side (rotation) to aim its sensor -- two independent DOF on one
+-- riding unit, following the stacked "ride then look" joint pattern.
+--
+-- Kit shape: `scanner_unit` owns its own geometry and ports (a glide LINE
+-- and a pan AXIS, both measured off its own local origin). `beam_scanner`
+-- is pure composition: it builds the frame, derives a beam-relative glide
+-- rail from `beam_length`, and mounts the unit onto it with two stacked
+-- joints. Because the rail is derived from `beam_length` (not a literal),
+-- lengthening the beam carries the glide range along automatically.
+
+let hull_steel: Material = material base_color:(0.5, 0.53, 0.57) metallic:0.85 roughness:0.35
+let frame_steel: Material = material base_color:(0.42, 0.45, 0.49) metallic:0.7 roughness:0.4
+let sensor_lens: Material = material base_color:(0.05, 0.5, 0.55) emission:(0.1, 0.9, 0.95) emission_strength:2.5 roughness:0.15
+
+-- The self-contained scanner unit: a carriage block (its underside is the
+-- contact point with the beam), a drop neck, and a sensor head with a
+-- forward-facing lens. Local origin sits at the carriage's TOP-CENTER, so
+-- the unit rides the beam's underside directly at that point.
+scanner_unit = shape {
+  let carriage_width: distance = 0.22
+  let carriage_depth: distance = 0.16
+  let carriage_drop: distance = 0.09
+  let neck_length: distance = 0.12
+  let sensor_radius: distance = 0.07
+  let lens_radius: distance = 0.03
+  let lens_length: distance = 0.03
+
+  part carriage = box (-carriage_width/2, -carriage_depth/2, -carriage_drop) (carriage_width/2, carriage_depth/2, 0)
+    |> bevel 0.012
+  part neck = cyl 0.02 neck_length
+    |> move (0, 0, -carriage_drop - neck_length/2)
+  part sensor_head = sphere sensor_radius
+    |> move (0, 0, -carriage_drop - neck_length - sensor_radius)
+  part lens = cyl lens_radius lens_length
+    |> rotx (pi/2)
+    |> move (0, -(sensor_radius + lens_length/2), -carriage_drop - neck_length - sensor_radius)
+
+  -- The unit's own glide line: where it clamps onto the beam underside.
+  anchor clamp = axis (segment (-carriage_width/2, 0, 0) (carriage_width/2, 0, 0))
+  -- The unit's own pan axis: vertical, through its center, for the
+  -- side-to-side turn that aims the sensor.
+  anchor pan_axis = axis (segment (0, 0, 0) (0, 0, -0.3))
+
+  finish carriage with:hull_steel
+  finish neck with:frame_steel
+  finish sensor_head with:hull_steel
+  finish lens with:sensor_lens
+}
+
+beam_scanner = shape {
+  param beam_length: distance in 1.2..4.0 = 2.4
+  param post_height: distance in 0.6..1.4 = 1.0
+
+  let post_radius: distance = 0.05
+  let post_inset: distance = 0.06
+  let beam_width: distance = 0.12
+  let beam_height: distance = 0.1
+  let travel_clearance: distance = 0.18
+  let half_travel_span: distance = beam_length/2 - travel_clearance
+
+  part post_left = cyl post_radius post_height
+    |> move (-(beam_length/2 - post_inset), 0, post_height/2)
+  part post_right = cyl post_radius post_height
+    |> move (beam_length/2 - post_inset, 0, post_height/2)
+  part beam = box (-beam_length/2, -beam_width/2, post_height) (beam_length/2, beam_width/2, post_height + beam_height)
+    |> bevel 0.01
+
+  -- The host's track line, same direction as the unit's `clamp` port and
+  -- derived from beam_length -- resizing the beam rescales the rail, so
+  -- the glide range always tracks the beam automatically.
+  anchor beam_track = axis (segment (-half_travel_span, 0, post_height) (half_travel_span, 0, post_height))
+
+  part scanner = scanner_unit
+
+  -- DOF 1: glide along the beam (translation, a ratio of the rail).
+  joint glide = slide scanner to:beam_track by:clamp -> position: ratio in 0..1 = 0.5
+  -- DOF 2: turn side to side to aim the sensor, riding the glide (rotation
+  -- about the unit's own vertical pan_axis) -- independent of DOF 1.
+  joint aim = hinge scanner on glide to:scanner.pan_axis -> bearing: angle in -0.6..0.6 = 0
+
+  animate glide pingpong period:4.8 ease:sine.inOut
+  animate aim pingpong period:2.4 ease:sine.inOut
+
+  finish post_left with:frame_steel
+  finish post_right with:frame_steel
+  finish beam with:frame_steel
+}

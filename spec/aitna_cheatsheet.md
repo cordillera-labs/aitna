@@ -821,10 +821,12 @@ coincident — nothing to press). Instance-call subjects work here too.
 
 **A SLIDING mount is an Axis×Axis mate** — the unit names its own glide LINE (a
 piston rod's spine, a drawer's runner, a trolley's clamp bore), the host names the
-track line, and the mate seats line-on-line: origins coincident, and axes authored
-in the SAME direction seat by pure translation (a drawer authored upright slides
-upright). The DOF translates along the mated line; a `ratio` DOF is a fraction of
-the track's length:
+track line (BOTH ports `axis (segment …)` — the Axis pair is the mate), and the
+mate seats line-on-line: each line's MIDPOINT is its seat point (midpoints
+coincide — author the two segments so their midpoints are where the unit should
+rest), and axes authored in the SAME direction seat by pure translation (a drawer
+authored upright slides upright). The DOF translates along the mated line; a
+`ratio` DOF is a fraction of the track's length:
 ```
 rod_unit = shape {
   part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)

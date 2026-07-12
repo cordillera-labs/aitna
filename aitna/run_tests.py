@@ -2955,6 +2955,14 @@ cart = shape {
 }
 """)
 
+NEG["E-CALL unspaced subtraction juxtaposes a call on a scalar binding (r40)"] = ("E-CALL", """
+chest = shape {
+  param height: distance in 0.2..0.6 = 0.3
+  param wall: distance = 0.02
+  part carcass = box (0, 0, 0) (0.5, 0.35, height-wall)
+}
+""")
+
 # `with { … }` is no longer a body block — the body is ALWAYS `of { … }`; `with`
 # now names only an applied resource (`finish with:m`, `connect … with strut`).
 NEG["E-PARSE `with { … }` body block retired (use `of { … }`)"] = ("E-PARSE", """

@@ -1,0 +1,76 @@
+-- Workshop parts chest: an open-fronted carcass unit + an independently-designed
+-- drawer unit, mated with a genuine `slide` joint so the drawer is riggable
+-- (a real ratio DOF), not a baked transform. The chest exposes its own glide
+-- rail (`anchor track`, derived purely from its own width/depth/height/wall
+-- params); the drawer exposes its own natural travel line (`anchor runner`,
+-- derived purely from its own w/d/h). Composition just mates the two ports,
+-- so resizing the chest (or the drawer's own footprint) re-measures both
+-- ends automatically -- no hand-typed coordinates anywhere.
+
+chest_body = shape {
+  param width:  distance in 0.3..1.0 = 0.5
+  param depth:  distance in 0.2..0.6 = 0.35
+  param height: distance in 0.2..0.6 = 0.3
+  param wall: distance = 0.02
+  param open_extent: distance in 0.05..0.3 = 0.16   -- how far the drawer can pull out
+
+  -- an open-fronted cabinet shell: cavity is inset on back/sides/top/bottom
+  -- but its front (+Y) face pokes past the outer box, so no wall remains there
+  part carcass = (box (-width/2, -depth/2, 0) (width/2, depth/2, height))
+                 difference
+                 (box (-width/2+wall, -depth/2+wall, wall) (width/2-wall, depth/2+wall, height-wall))
+
+  -- the physical rail: origin sits on the front opening plane (drawer flush
+  -- here at s=0), running +Y (out toward the user) for `open_extent`
+  anchor track = axis (segment (0, depth/2, height/2) (0, depth/2 + open_extent, height/2))
+}
+
+drawer = shape {
+  param w: distance in 0.1..0.5 = 0.3
+  param d: distance in 0.1..0.4 = 0.22
+  param h: distance in 0.05..0.3 = 0.14
+  param wall: distance = 0.008
+  param face_margin: distance = 0.012
+  param face_t: distance = 0.012
+
+  -- an open-topped tray: cavity is inset on sides/front/back/floor but its
+  -- top pokes past the outer box, so the drawer is open for parts to sit in
+  part body = (box (-w/2, -d/2, 0) (w/2, d/2, h))
+              difference
+              (box (-w/2+wall, -d/2+wall, wall) (w/2-wall, d/2-wall, h+wall))
+
+  -- a flush face plate, slightly proud of the tray footprint so it covers
+  -- the chest's opening trim when closed
+  part face = box (-w/2-face_margin, d/2, -face_margin) (w/2+face_margin, d/2+face_t, h+face_margin)
+
+  -- a small horizontal pull handle standing off the face
+  part handle = cyl 0.008 (w*0.35) |> roty (pi/2) |> move (0, d/2 + face_t + 0.012, h/2)
+
+  -- the drawer's OWN natural travel direction: origin pinned at the face's
+  -- own front-center (mid-height), pointing further +Y -- straight out,
+  -- toward whoever is pulling it, entirely in the drawer's own local frame
+  anchor runner = axis (segment (0, d/2, h/2) (0, d/2 + 0.05, h/2))
+}
+
+parts_drawer = shape {
+  param width:  distance in 0.3..1.0 = 0.5
+  param depth:  distance in 0.2..0.6 = 0.35
+  param height: distance in 0.2..0.6 = 0.3
+  param wall: distance = 0.02
+  param gap:  distance = 0.01
+  param open_extent: distance in 0.05..0.3 = 0.16
+
+  part chest = chest_body(width: width, depth: depth, height: height, wall: wall, open_extent: open_extent)
+
+  -- the drawer's own footprint, sized to the chest's actual interior clearance
+  -- (single source: the same width/depth/height/wall feed both units, so a
+  -- chest resize keeps the drawer fitted)
+  let drawer_w: distance = width - 2*wall - 2*gap
+  let drawer_d: distance = depth - wall - gap
+  let drawer_h: distance = height - 2*wall - gap
+
+  -- the mate: drawer's own runner seats onto the chest's own track, both
+  -- authored pointing +Y so the slide is pure translation (no rotation) --
+  -- a genuine ratio DOF, riggable/animatable, resting flush at s=0
+  joint pull = slide drawer(w: drawer_w, d: drawer_d, h: drawer_h) to:chest.track by:runner -> s: ratio in 0..1 = 0
+}

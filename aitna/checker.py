@@ -30,7 +30,7 @@ from . import units as _units
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
@@ -5161,6 +5161,23 @@ class Checker:
                 for p in e.pos: self.infer(p)
                 return group_of(ANY)
             for p in e.pos: self.infer(p)
+            self._infer_named(e)
+            if e.pos:
+                # a non-callable binding applied to POSITIONAL arguments: the
+                # evaluator has no head for it — a guaranteed silent part
+                # drop. The classic trigger is UNSPACED subtraction: after an
+                # identifier `-x` reads as a juxtaposed (negative) call
+                # argument, so `height-wall` parses as `height (-wall)`.
+                # (Named-only forms stay: a selector clause like `faces from
+                # notch axis:(0,0,1)` nests the filter arg under the name.)
+                neg = (len(e.pos) == 1 and isinstance(e.pos[0], A.Unary)
+                       and e.pos[0].op in ("-", "neg"))
+                hint = (f" Unspaced subtraction parses as a call — `{h}-x` "
+                        f"reads as `{h} (-x)`; space it: `{h} - x`." if neg
+                        else "")
+                self.err("E-CALL",
+                         f"'{h}' is a {b[0]}, not a function or shape — it "
+                         f"cannot take arguments.{hint}", e)
             return b[1]
         # a statement keyword used in expression position (`part x = attach …`,
         # `let f = joint …`) — `attach`/`joint`/`anchor`/`surface`/`emit` are
