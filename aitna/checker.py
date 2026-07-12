@@ -3232,7 +3232,17 @@ class Checker:
         a FRESH default instance, so the port is stale under the real instance's
         args AND pipeline transforms — the D9.3 trap spelling. Returns
         (shape_name, port_name) or None."""
-        if not isinstance(e, A.FieldAcc) or not isinstance(e.base, A.Name):
+        if not isinstance(e, A.FieldAcc):
+            return None
+        # `p.pylon.foot` — a port read through the module ALIAS (no instance):
+        # the same fresh-default trap across the import boundary (U3).
+        if isinstance(e.base, A.FieldAcc) and isinstance(e.base.base, A.Name):
+            alias, member = e.base.base.id, e.base.name
+            if self.lookup(alias) is None or (self.lookup(alias) or ("",))[0] == "import":
+                if self._module_shape_def(alias, member) is not None:
+                    return (f"{alias}.{member}", e.name)
+            return None
+        if not isinstance(e.base, A.Name):
             return None
         base = e.base.id
         b = self.lookup(base)   # innermost binding wins — locals shadow shapes
@@ -3268,6 +3278,17 @@ class Checker:
         e = pd.expr
         while isinstance(e, A.Pipe):
             e = e.left
+        if isinstance(e, A.Call) and e.head == "@apply" and e.pos \
+                and isinstance(e.pos[0], A.FieldAcc) \
+                and isinstance(e.pos[0].base, A.Name):
+            # an IMPORTED instance (`part py = p.pylon(h:2)`): its ports come
+            # from the module's exported ShapeDef (names for the checker; the
+            # VALUES ride the instance, D10).
+            sd2 = self._module_shape_def(e.pos[0].base.id, e.pos[0].name)
+            if sd2 is not None:
+                return ([a.name for a in sd2.body
+                         if isinstance(a, A.AnchorStmt)], True)
+            return None, False
         if isinstance(e, A.Call) and (e.head in _STAMP_HEADS or e.head == "mirror") \
                 and "of" in e.blocks:
             b = e.blocks["of"].body
@@ -3376,8 +3397,17 @@ class Checker:
         return {"frame": "frame", "pivot": "frame",
                 "axis": "axis", "point": "point"}.get(a.expr.head)
 
+    def _module_shape_def(self, alias: str, member: str):
+        """The ShapeDef an import alias exports under `member`, or None."""
+        mod = self.module_defs.get(alias)
+        exp = getattr(mod, "exports", {}).get(member) if mod is not None else None
+        return exp if isinstance(exp, A.ShapeDef) else None
+
     def _port_names_of(self, shape_name: str):
         sd = self.shape_defs.get(shape_name)
+        if sd is None and "." in shape_name:
+            alias, member = shape_name.split(".", 1)
+            sd = self._module_shape_def(alias, member)
         if sd is None:
             return []
         return [s.name for s in sd.body if isinstance(s, A.AnchorStmt)]

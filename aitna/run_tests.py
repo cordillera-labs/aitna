@@ -3100,6 +3100,56 @@ def _import_tests():
         want("missing file -> E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
 
+        # ---- anchor export across imports (anchor plan step 6) ----
+        with open(os.path.join(d, "lib", "pylon.aitna"), "w") as f:
+            f.write("pylon = shape {\n"
+                    "  param h: distance in 0.5..3 = 1.0\n"
+                    "  anchor top  = frame origin:(0,0,h) normal:(0,0,1) up:(0,1,0)\n"
+                    "  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)\n"
+                    "  part mast = cyl 0.06 h |> move (0, 0, h/2)\n"
+                    "}\n")
+        ok_imp = os.path.join(d, "ports.aitna")
+        with open(ok_imp, "w") as f:
+            f.write('import "lib/pylon" as p\n'
+                    "hat = shape {\n"
+                    "  anchor foot = frame origin:(0,0,-0.03) normal:(0,0,-1) up:(0,-1,0)\n"
+                    "  part lid = cyl 0.1 0.06\n"
+                    "}\n"
+                    "station = shape {\n"
+                    "  part deck = cube (1, 1, 0.2)\n"
+                    "  part py = p.pylon(h: 2.0)\n"
+                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:foot\n"
+                    "  part cover = hat\n"
+                    "  attach cover to:py.top by:foot\n"
+                    "}\n")
+        r = check_file(ok_imp)
+        want("imported instance ports (bare by: + part-dotted to:)", r.valid, r.report())
+
+        bad_port = os.path.join(d, "modport.aitna")
+        with open(bad_port, "w") as f:
+            f.write('import "lib/pylon" as p\n'
+                    "station = shape {\n"
+                    "  part deck = cube (1, 1, 0.2)\n"
+                    "  part py = p.pylon(h: 2.0)\n"
+                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:p.pylon.foot\n"
+                    "}\n")
+        r = check_file(bad_port)
+        want("module-alias port read -> E-PORT-DEFAULT (U3)",
+             "E-PORT-DEFAULT" in {x.code for x in r.errors}, r.report())
+
+        bad_miss = os.path.join(d, "portmiss.aitna")
+        with open(bad_miss, "w") as f:
+            f.write('import "lib/pylon" as p\n'
+                    "station = shape {\n"
+                    "  part deck = cube (1, 1, 0.2)\n"
+                    "  part py = p.pylon(h: 2.0)\n"
+                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:sole\n"
+                    "}\n")
+        r = check_file(bad_miss)
+        want("imported instance missing port -> E-PORT-MISSING lists ports",
+             "E-PORT-MISSING" in {x.code for x in r.errors}
+             and any("top" in x.msg and "foot" in x.msg for x in r.errors), r.report())
+
         # cycle -> E-IMPORT
         with open(os.path.join(d, "a.aitna"), "w") as f:
             f.write('import "b" as b\nfn fa(): Solid = b.fb()\n')

@@ -2070,6 +2070,46 @@ def test_slide_on_segment_rail():
        and abs(j["dof_value"] - 0.2) < 1e-9,
        f"{piv} {ax} dof={j['dof_value']}")
 
+
+def test_imported_instance_ports():
+    # Anchor plan step 6: a library part's ports cross the import boundary on
+    # the INSTANCE value (D10) — `part py = p.pylon(h:2)` exposes args-bound
+    # `top`/`foot`, bare `by:` mates by them, and a sibling chains onto
+    # `py.top` through the parenting graph. Port VALUES are only readable off
+    # the named instance (module-alias reads are E-PORT-DEFAULT, checker-side).
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "pylonlib.aitna"), "w") as f:
+            f.write(
+                "pylon = shape {\n"
+                "  param h: distance in 0.5..3 = 1.0\n"
+                "  anchor top  = frame origin:(0,0,h) normal:(0,0,1) up:(0,1,0)\n"
+                "  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)\n"
+                "  part mast = cyl 0.06 h |> move (0, 0, h/2)\n"
+                "}\n")
+        src = (
+            'import "pylonlib" as p\n'
+            "hat = shape {\n"
+            "  anchor foot = frame origin:(0,0,-0.03) normal:(0,0,-1) up:(0,-1,0)\n"
+            "  part lid = cyl 0.1 0.06\n"
+            "}\n"
+            "station = shape {\n"
+            "  part deck = cube (1, 1, 0.2)\n"
+            "  part py = p.pylon(h: 2.0)\n"
+            "  attach py to:(planar on deck normal:(0,0,1) @ center) by:foot\n"
+            "  part cover = hat\n"
+            "  attach cover to:py.top by:foot\n"
+            "}\n")
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "station")
+        parts = dict(E.eval_shape(sd, {}, program=nodes, base_dir=d, strict=True))
+        mast = _world_mat_pos(parts["py__mast"])
+        lid = _world_mat_pos(parts["cover__lid"])
+        ok("imports: args-bound foot mates the deck (mast spans 0.1..2.1)",
+           mast == (0.0, 0.0, 1.1), str(mast))
+        ok("imports: sibling chains onto py.top through the graph",
+           lid == (0.0, 0.0, 2.13), str(lid))
+
 def test_attach_distributes_over_ring():
     # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
     # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
@@ -4033,6 +4073,7 @@ def main():
     test_joint_mount_bare_axis_coalign()
     test_joint_mount_anonymous_subject()
     test_slide_on_segment_rail()
+    test_imported_instance_ports()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()
