@@ -4461,15 +4461,24 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
     dm = refgraph.defmap(sd)
     subj_names = relation_resolution.attach_subject_names(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+    all_parts = ({s.name for s in sd.body if isinstance(s, A.PartStmt)}
+                 | set(subj_names.values()))
     out = []
     for st in sd.body:
         if not isinstance(st, A.JointStmt) or st.name in dead_joint_names:
             continue
         part = st.of.id if isinstance(st.of, A.Name) else subj_names.get(id(st))
         part_mat = graph.world_attach_mats.get(part) if part else None
-        target_depends_on_part = (
-            st.to is not None and part is not None and part in refgraph.ref_closure(sd, st.to, dm)
-        )
+        tocl = (refgraph.ref_closure(sd, st.to, dm)
+                if st.to is not None else set())
+        target_depends_on_part = part is not None and part in tocl
+        # The seat-transport partition (creak 1): a target that reads a
+        # SIBLING part (another placed part's port/face/frame — `base.top.up`)
+        # is host-frame truth, its value already carries THAT part's own
+        # placement; re-applying the SUBJECT's seat double-transforms (the
+        # gimbal pod orbited off its seat). Only targets authored in the
+        # subject's pre-seat frame — referencing NO part — ride the seat.
+        target_on_sibling = bool((tocl & all_parts) - {part})
 
         def _pose_anchor(val):
             # a joint-as-mount (`by:`) SEATED the part BY this target — the
@@ -4477,7 +4486,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             # (the seat exists to bring the part TO it).
             if st.by is not None:
                 return val
-            if part_mat is None or target_depends_on_part:
+            if part_mat is None or target_depends_on_part or target_on_sibling:
                 return val
             return env._apply_mat(val, part_mat)
 

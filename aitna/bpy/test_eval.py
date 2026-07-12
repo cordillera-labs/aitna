@@ -811,6 +811,90 @@ def test_moving_parent_assembly():
        str([round(x, 3) for x in pw["arm3__upper"].m]))
 
 
+def test_joint_target_transport_partition():
+    # The seat-transport partition for a stacked joint's target on a SEATED
+    # subject (Phase B creak 1). A target is transported by the subject's
+    # seat ONLY when it is authored in the subject's pre-seat frame:
+    #   refs the SUBJECT       -> no transport (the value carries the seat)
+    #   refs NOTHING (anchor)  -> transported  (authored alongside the part)
+    #   refs a SIBLING part    -> no transport (host-frame truth) <- the fix:
+    #     `to:base.top.up` was double-transformed (pivot = port + seat) and
+    #     the gimbal pod orbited off its seat.
+    src = """
+lamp_pod = shape {
+  part body   = sphere 0.13
+  part collar = cyl 0.05 0.05 |> move (0, 0, -0.145)
+  anchor foot     = (cap on collar at:start) @ center
+  anchor tip      = (cap on collar at:end) @ center
+  anchor swing_ax = axis (segment (-0.06, 0, -0.145) (0.06, 0, -0.145))
+}
+gimbal_base = shape {
+  part plinth = box (-0.14, -0.14, 0) (0.14, 0.14, 0.05)
+  part stem   = cyl 0.045 0.3 |> move (0, 0, 0.2)
+  anchor top  = (cap on stem at:end) @ center
+}
+gimbal = shape {
+  part base = gimbal_base()
+  part pod  = lamp_pod()
+  joint yaw   = spin  pod to:base.top by:foot   -> az: angle in 0..tau = 0
+  joint pitch = hinge pod on yaw to:base.top.up -> el: angle in -1..1 = 0
+}
+gimbal_subj = shape {
+  part base = gimbal_base()
+  part pod  = lamp_pod()
+  joint yaw  = spin  pod to:base.top by:foot     -> az: angle in 0..tau = 0
+  joint tilt = hinge pod on yaw to:pod.swing_ax  -> el: angle in -1..1 = 0
+}
+gimbal_mix = shape {
+  part base = gimbal_base()
+  part pod  = lamp_pod()
+  anchor mix_ax = axis (segment base.top.origin pod.tip.origin)
+  joint yaw = spin pod to:base.top by:foot -> az: angle in 0..tau = 0
+  joint k   = hinge pod on yaw to:mix_ax   -> e: angle in -1..1 = 0
+}
+gimbal_hostax = shape {
+  part base = gimbal_base()
+  part pod  = lamp_pod()
+  anchor rock_ax = axis (segment (-0.06, 0, 0) (0.06, 0, 0))
+  joint yaw  = spin  pod to:base.top by:foot -> az: angle in 0..tau = 0
+  joint rock = hinge pod on yaw to:rock_ax   -> el: angle in -1..1 = 0
+}"""
+    nodes = parse(src)
+
+    def joints_of(shape):
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape)
+        return {j["name"]: j for j in E.eval_assembly(sd, {}, nodes, ".")[1]}
+
+    # sibling-port target: pivot = the PORT origin (0,0,0.35), NOT port+seat
+    # (the pod's seat is +0.52: foot -0.17 mated to top 0.35)
+    jb = joints_of("gimbal")
+    ok("transport partition: by:-mount pivot = the measured port",
+       _close(jb["yaw"]["pivot"], (0, 0, 0.35)), str(jb["yaw"]["pivot"]))
+    ok("transport partition: SIBLING-port target is host truth (no re-seat)",
+       _close(jb["pitch"]["pivot"], (0, 0, 0.35)), str(jb["pitch"]["pivot"]))
+    ok("transport partition: sibling target axis stays in-plane",
+       abs(jb["pitch"]["axis"][2]) < 1e-9, str(jb["pitch"]["axis"]))
+
+    # subject-port target: the port RIDES the seat (swing_ax -0.145 + 0.52)
+    jb = joints_of("gimbal_subj")
+    ok("transport partition: SUBJECT-port target rides the seat",
+       _close(jb["tilt"]["pivot"], (0, 0, 0.375)), str(jb["tilt"]["pivot"]))
+
+    # subject+sibling target: both ends are world truth already — no transport.
+    # tip (-0.12) rides the seat to 0.40; segment 0.35->0.40, midpoint pivot.
+    jb = joints_of("gimbal_mix")
+    ok("transport partition: subject+sibling target untouched",
+       _close(jb["k"]["pivot"], (0, 0, 0.375)), str(jb["k"]["pivot"]))
+
+    # no-ref target (a HOST-authored anchor spelling the subject's pre-seat
+    # local axis — the kit author adds the axis the unit forgot to expose):
+    # transported by the mount seat — the load-bearing branch. Pod authored
+    # at origin, its equator line rides the +0.52 seat.
+    jb = joints_of("gimbal_hostax")
+    ok("transport partition: no-ref anchor rides the subject's seat",
+       _close(jb["rock"]["pivot"], (0, 0, 0.52)), str(jb["rock"]["pivot"]))
+
+
 def test_imported_rig():
     # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
     # and binds their coupled DOFs to the HOST's animated param — channel discovery
@@ -4163,6 +4247,7 @@ def main():
     test_chain_combinator()
     test_travel_joint()
     test_moving_parent_assembly()
+    test_joint_target_transport_partition()
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()

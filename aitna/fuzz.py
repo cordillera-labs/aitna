@@ -748,8 +748,44 @@ def generate_structured(seed: int):
                 finishes.append(f"  {r.choice(['emboss', 'engrave'])} mk{u}_{i} "
                                 f"depth:{_f(r, 0.01, 0.05, 3)}{iwm}")
 
+    # ~1 in 4 shapes gains a MOUNT-STACK: a small ported unit spun onto a
+    # host slab by its own foot, plus a second hinge stacked on the mount
+    # whose target sweeps the seat-transport partition (subject port / host
+    # no-ref anchor / SIBLING frame read — the creak-1 classes; all three
+    # must build and pose without tearing the unit off its seat). The host
+    # is a DEDICATED box so its top chart is always measurable — mounting
+    # onto random composed solids surfaced the chart-time E-CAP divergence
+    # (checker-valid, eval-dropped seat), tracked in the anchor plan's
+    # Phase B section, not fuzzed here.
+    prelude = ""
+    if r.random() < 0.25:
+        host = f"fzbase{u}"
+        parts.append(f"  part {host} = box (-0.2, -0.2, 0) "
+                     f"(0.2, 0.2, {_f(r, 0.1, 0.4)})")
+        prelude = (f"fzunit{u} = shape {{\n"
+                   f"  part slab = box (-0.06, -0.06, 0) (0.06, 0.06, 0.1)\n"
+                   f"  anchor foot = planar on slab normal:(0,0,-1) @ center\n"
+                   f"  anchor rim  = axis (segment (-0.07, 0, 0.05) (0.07, 0, 0.05))\n"
+                   f"}}\n\n")
+        parts.append(f"  part fzmnt{u} = fzunit{u}()")
+        joints.append(f"  joint jm{u} = spin fzmnt{u} "
+                      f"to:(planar on {host} normal:(0,0,1) @ center) by:foot "
+                      f"-> mz{u}: angle in 0..tau = 0")
+        tkind = r.random()
+        if tkind < 0.4:      # subject-port target (rides the mount seat)
+            tgt = f"fzmnt{u}.rim"
+        elif tkind < 0.7:    # host-authored no-ref anchor (transported)
+            anchors.append(f"  anchor mx{u} = axis (segment (-0.05,0,0.05) (0.05,0,0.05))")
+            tgt = f"mx{u}"
+        else:                # SIBLING frame read (host truth — never re-seated)
+            lets.append(f"  let sib{u}: Frame = planar on {host} "
+                        f"normal:(0,0,1) @ center")
+            tgt = f"sib{u}.up"
+        joints.append(f"  joint jn{u} = hinge fzmnt{u} on jm{u} to:{tgt} "
+                      f"-> nz{u}: angle in -1..1 = 0")
+
     body = params + lets + anchors + parts + joints + finishes + attaches + animates
-    return name, f"{name} = shape {{\n" + "\n".join(body) + "\n}"
+    return name, prelude + f"{name} = shape {{\n" + "\n".join(body) + "\n}"
 
 
 def generate_fnscope(seed: int):
