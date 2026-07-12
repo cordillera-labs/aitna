@@ -396,14 +396,27 @@ class Parser:
         if self.at_word("on"):
             self.next(); on_expr = self.parse_postfix()
         to_expr = None
-        # `to:` anchor — colon-only (like `attach to:`); a bare `to` is an error.
-        if self.peek().kind == "KEYARG" and self.peek().val == "to":
-            self.next(); to_expr = self.parse_postfix()
-        elif self.at_word("to"):
+        by_expr = None
+        reversed_flag = False
+        # `to:` anchor / `by:` mount port / bare `reversed`, any order — the
+        # `by:` slot makes the joint a MOUNT (seats the subject exactly like
+        # `attach … by:` — same mate — then adds the DOF about the port normal);
+        # `reversed` flips the DOF sense (the sign is a free authoring param,
+        # plan D8; same grammatical slot as attach's bare `flip`).
+        while True:
             tk = self.peek()
-            raise ParseError("joint anchor uses the colon form `to:<anchor>` "
-                             "(e.g. `hinge door to:hinge_axis`), not a bare `to`",
-                             tk.line, tk.col)
+            if tk.kind == "KEYARG" and tk.val == "to":
+                self.next(); to_expr = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "by":
+                self.next(); by_expr = self.parse_postfix()
+            elif self.at_word("reversed"):
+                self.next(); reversed_flag = True
+            elif self.at_word("to"):
+                raise ParseError("joint anchor uses the colon form `to:<anchor>` "
+                                 "(e.g. `hinge door to:hinge_axis`), not a bare `to`",
+                                 tk.line, tk.col)
+            else:
+                break
         # -> freed DOF, either:
         #   param   form:  -> name: kind in domain = default   (independent search/rig knob)
         #   derived form:  -> name = expr                       (coupled: a let of driver params)
@@ -455,7 +468,7 @@ class Parser:
                                      lo=A.Num(t.line, t.col, val=0.0),
                                      hi=A.Num(t.line, t.col, val=1.0))
         return self._finish(A.JointStmt(t.line, t.col, name=name, jkind=jkind, of=of_expr,
-                           on=on_expr, to=to_expr,
+                           on=on_expr, to=to_expr, by=by_expr, reversed=reversed_flag,
                            dof_name=dof_name, dof_kind=dof_kind, dof_domain=dof_domain,
                            dof_default=dof_default, dof_expr=dof_expr))
 

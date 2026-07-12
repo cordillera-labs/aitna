@@ -185,6 +185,8 @@ class JointStmt(Node):
     of: Node = None           # the target part (`<kind> <part> to:…`); the `of` keyword is retired
     on: Node = None           # explicit parent joint it rides (`on <joint>`); nests the rig
     to: Node = None
+    by: Optional[Node] = None  # joint-as-mount: the SUBJECT's port — seats like attach, plus the DOF
+    reversed: bool = False     # negate the DOF sense (default = RH about the port's outward normal)
     dof_name: str = ""
     dof_kind: str = ""
     dof_domain: Node = None

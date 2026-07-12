@@ -43,6 +43,9 @@ class RelationAnalysis:
     # so the seat would silently not ride a later attach of the operands (D11.2:
     # the checker turns these into an error-with-steer).
     csg_host_attaches: List[Tuple[str, A.Node]] = field(default_factory=list)
+    # (part, second joint node, joint names) — more than one by:-joint seats the
+    # same part (a part carries exactly one seat; E-RESEAT class).
+    multi_seat_joint_errors: List[Tuple[str, A.Node, Tuple[str, ...]]] = field(default_factory=list)
     # (part, stamp-call node, combinator head) — an attached part (surviving seat)
     # is ALSO referenced inside a body-combinator's `of {…}`/`of {…}` block, which
     # re-emits it UNSEATED per copy while the seated original remains. See the lint.
@@ -205,19 +208,29 @@ def attach_subject_names(sd: A.ShapeDef) -> Dict[int, str]:
     the two can never disagree on identity."""
     taken = {getattr(s, "name", None) for s in sd.body} - {None}
     out: Dict[int, str] = {}
+
+    def auto(base):
+        name, k = base, 1
+        while name in taken:
+            k += 1
+            name = f"{base}_{k}"
+        taken.add(name)
+        return name
+
     for st in sd.body:
-        if not isinstance(st, A.AttachStmt):
+        if isinstance(st, A.AttachStmt):
+            subj = st.shape
+        elif isinstance(st, A.JointStmt) and getattr(st, "by", None) is not None:
+            # a joint-as-mount (`by:` slot) seats its subject exactly like an
+            # attach — same identity rules, incl. anonymous instance calls
+            # (`spin turret(barrel_l:0.6) to:hp by:foot`).
+            subj = st.of
+        else:
             continue
-        if isinstance(st.shape, A.Name):
-            out[id(st)] = st.shape.id
-        elif isinstance(st.shape, A.Call) and st.shape.head:
-            base = st.shape.head
-            name, k = base, 1
-            while name in taken:
-                k += 1
-                name = f"{base}_{k}"
-            taken.add(name)
-            out[id(st)] = name
+        if isinstance(subj, A.Name):
+            out[id(st)] = subj.id
+        elif isinstance(subj, A.Call) and subj.head:
+            out[id(st)] = auto(subj.head)
     return out
 
 
@@ -238,10 +251,15 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
             )
             if _csg_clause_hosts(sd, st.to, dm, []):
                 out.csg_host_attaches.append((part, st))
-        elif isinstance(st, A.JointStmt) and isinstance(st.of, A.Name):
-            out.by_part.setdefault(st.of.id, []).append(
-                RelationRecord(st.of.id, "joint", idx, st, joint_name=st.name)
+        elif isinstance(st, A.JointStmt) and (
+                isinstance(st.of, A.Name) or id(st) in subj_names):
+            part = st.of.id if isinstance(st.of, A.Name) else subj_names[id(st)]
+            out.by_part.setdefault(part, []).append(
+                RelationRecord(part, "joint", idx, st, joint_name=st.name)
             )
+            if getattr(st, "by", None) is not None \
+                    and _csg_clause_hosts(sd, st.to, dm, []):
+                out.csg_host_attaches.append((part, st))
 
     for part, rels in out.by_part.items():
         active_attach: Optional[RelationRecord] = None
@@ -296,6 +314,28 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
                     if len(hidden) == 1:
                         out.opaque_attach_warnings.append((part, rec.node, hidden[0]))
                 break
+
+    # A joint-as-mount (`by:` slot) SEATS its part like an attach: it takes the
+    # same host edge in the parenting graph (so its seat rides the host's final
+    # placement and cycles are detected). A part may carry at most ONE seat —
+    # a second by:-joint on the same part is the E-RESEAT class.
+    for part, rels in out.by_part.items():
+        seat_joints = [rec for rec in rels
+                       if rec.kind == "joint"
+                       and rec.joint_name in out.surviving_joint_names
+                       and getattr(rec.node, "by", None) is not None]
+        if not seat_joints:
+            continue
+        if len(seat_joints) > 1:
+            out.multi_seat_joint_errors.append(
+                (part, seat_joints[1].node,
+                 tuple(r.joint_name for r in seat_joints)))
+        if part not in out.attach_parent:
+            rec = seat_joints[0]
+            hosts = tuple(sorted(_attach_host_parts(sd, rec.node.to, dm)))
+            if len(hosts) > 1:
+                out.ambiguous_attach_errors.append((part, rec.node, hosts))
+            out.attach_parent[part] = hosts[0] if len(hosts) == 1 else None
 
     # detect surviving attach ancestry cycles
     for part in out.attach_parent:

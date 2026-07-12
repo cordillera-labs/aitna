@@ -1902,6 +1902,136 @@ def test_frame_degenerate_up():
            "parallel" in str(e), str(e))
 
 
+
+def test_joint_mount_seats_like_attach():
+    # plan step 4 (a)+(b): a `by:` joint seats its subject EXACTLY like the
+    # equivalent attach (D8 — same mate, there is no separate "rotating seat"),
+    # then adds the DOF: pivot = the port origin, axis = the port's outward
+    # normal (default sense = RH about it); bare `reversed` gives the other
+    # sense — a free authoring param, not geometry.
+    gz = """
+    gizmo = shape {{
+      anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+      part hull = cube (0.3, 0.3, 0.1)
+    }}
+    t = shape {{
+      part deck = cube (1, 1, 0.2)
+      part g = gizmo
+      {stmt}
+    }}"""
+
+    def build(stmt):
+        nodes = parse(gz.format(stmt=stmt))
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+        return nodes, sd
+
+    nodes, sd = build("attach g to:(planar on deck normal:(0,0,1) @ center) by:foot")
+    a = _world_mat_pos(dict(E.eval_shape(sd, {}, program=nodes, strict=True))["g__hull"])
+    nodes, sd = build("joint az = spin g to:(planar on deck normal:(0,0,1) @ center)"
+                      " by:foot -> a: angle in 0..tau = 0")
+    j = _world_mat_pos(dict(E.eval_shape(sd, {}, program=nodes, strict=True))["g__hull"])
+    ok("joint mount: seat is byte-identical to the attach seat",
+       a == j == (0.0, 0.0, 0.15), f"attach {a} vs joint {j}")
+
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(jj for jj in joints if jj["name"] == "az")
+    piv = tuple(round(c, 6) for c in jr["pivot"])
+    ax = tuple(round(c, 6) for c in jr["axis"])
+    ok("joint mount: pivot = port origin, axis = port outward normal (RH default)",
+       piv == (0.0, 0.0, 0.1) and ax == (0.0, 0.0, 1.0), f"{piv} {ax}")
+
+    nodes, sd = build("joint az = spin g to:(planar on deck normal:(0,0,1) @ center)"
+                      " by:foot reversed -> a: angle in 0..tau = 0")
+    j2 = _world_mat_pos(dict(E.eval_shape(sd, {}, program=nodes, strict=True))["g__hull"])
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(jj for jj in joints if jj["name"] == "az")
+    ax = tuple(round(c, 6) for c in jr["axis"])
+    ok("joint mount: `reversed` flips ONLY the sense — seat untouched",
+       j2 == (0.0, 0.0, 0.15) and ax == (0.0, 0.0, -1.0), f"{j2} {ax}")
+
+
+def test_joint_mount_sense_survives_mirror():
+    # plan step 4 (c): the chosen sense is PRESERVED through a mirror — the
+    # pseudovector law (D6) carries it, no driver negation. A side-mounted
+    # rotor spins about +X; the x-mirrored twin's axis is ALSO +X (a naive
+    # vector transport would flip it to -X and the wheel would roll backward).
+    src = """
+    pod = shape {
+      part base = cube (0.3, 0.3, 0.3)
+      part rotor = cube (0.1, 0.1, 0.1)
+      joint r = spin rotor to:(planar on base normal:(1,0,0) @ center)
+                by:(planar on rotor normal:(-1,0,0) @ center) -> a: angle in 0..tau = 0
+    }
+    t = shape {
+      part pods = mirror axis:x of { pod } |> move (0.5, 0, 0)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    axs = sorted(round(j["axis"][0], 6) for j in joints)
+    ok("joint mount: two mirrored spins, axes SAME sign (pseudovector)",
+       len(joints) == 2 and axs[0] == axs[1] and abs(axs[0]) > 0.5, str(axs))
+
+
+def test_joint_mount_bare_axis_coalign():
+    # plan step 4 (d): a bare-Axis x Axis mount CO-aligns the line (D8 — no
+    # face to press), origins coincident; the rest roll falls out of both
+    # sides deriving their in-plane bases from the same canonical-transverse
+    # rule (_make_frame), so same-direction axes seat by PURE TRANSLATION.
+    src = """
+    rod = shape {
+      anchor axp = axis (segment (0,0,0) (0,0,0.2))
+      part bar = cube (0.08, 0.08, 0.2)
+    }
+    t = shape {
+      part deck = cube (1, 1, 0.2)
+      part r = rod
+      joint h = hinge r to:(axis (segment (0,0.4,0.1) (0,0.4,0.5))) by:axp -> a: angle in -1..1 = 0
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    bar = _world_mat_pos(parts["r__bar"])
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(jj for jj in joints if jj["name"] == "h")
+    piv = tuple(round(c, 6) for c in jr["pivot"])
+    L = math.sqrt(sum(c * c for c in jr["axis"])) or 1.0
+    ax = tuple(round(c / L, 6) for c in jr["axis"])   # axis keeps segment length
+    ok("joint mount: bare-Axis co-align — pure translation, pivot on the line",
+       bar == (0.0, 0.4, 0.2) and piv == (0.0, 0.4, 0.3) and ax == (0.0, 0.0, 1.0),
+       f"bar {bar} pivot {piv} axis {ax}")
+
+
+def test_joint_mount_anonymous_subject():
+    # The appendix row: `spin turret(barrel_l:…) to:hp by:foot` — an anonymous
+    # instance-call joint subject mints an implicit part (same identity law as
+    # attach), seats by ITS OWN args-bound foot, and the spin annotates it.
+    src = """
+    turret = shape {
+      param barrel_l: distance in 0.2..1 = 0.5
+      anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+      part cradle = cube (0.2, 0.2, 0.24) |> move (0, 0, 0.12)
+      part barrel = cube (0.04, barrel_l, 0.04) |> move (0, barrel_l/2, 0.2)
+    }
+    t = shape {
+      part deck = cube (1, 1, 0.2)
+      joint scan = spin turret(barrel_l:0.8) to:(planar on deck normal:(0,0,1) @ center) by:foot -> az: angle in 0..tau = 0
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    cr = _world_mat_pos(parts["turret__cradle"])
+    br = _world_mat_pos(parts["turret__barrel"])
+    ok("joint mount: anonymous turret seated by its foot, args bound",
+       cr == (0.0, 0.0, 0.22) and br == (0.0, 0.4, 0.3),
+       f"{sorted(parts)} → {cr} {br}")
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(jj for jj in joints if jj["name"] == "scan")
+    piv = tuple(round(c, 6) for c in jr["pivot"])
+    ax = tuple(round(c, 6) for c in jr["axis"])
+    ok("joint mount: anonymous spin pivots at the port, RH about its normal",
+       piv == (0.0, 0.0, 0.1) and ax == (0.0, 0.0, 1.0), f"{piv} {ax}")
+
 def test_attach_distributes_over_ring():
     # Stamp maps are recorded for EVERY stamper, not just mirror (§3.5/§5.3): a ring
     # of 4 bolts attached to the disc's top face lifts each bolt onto the face AT its
@@ -3860,6 +3990,10 @@ def main():
     test_stamps_survive_pipeline_pose()
     test_variant_cycle_per_copy_ports()
     test_frame_placed_family_bare_by_is_loud()
+    test_joint_mount_seats_like_attach()
+    test_joint_mount_sense_survives_mirror()
+    test_joint_mount_bare_axis_coalign()
+    test_joint_mount_anonymous_subject()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()

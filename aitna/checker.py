@@ -2907,6 +2907,11 @@ class Checker:
                      f"target takes no placement edge (it won't ride a later attach "
                      f"of its operands). Bind the CSG to a part first "
                      f"(`part hull = a + b`) and select on the named part.", st)
+        for part, node, names in rel.multi_seat_joint_errors:
+            self.err("E-RESEAT",
+                     f"'{part}' is seated by more than one `by:` joint "
+                     f"({', '.join(names)}) — a part carries exactly ONE seat; "
+                     f"chain extra DOFs with `on <joint>` instead.", node)
         for part, st, head in rel.stamped_attach_warnings:
             # NOTE: when attach-distributes-over-stamps ships (DEFERRED), this
             # upgrades to "attach distributes over stamps — mirror first, then
@@ -3104,6 +3109,38 @@ class Checker:
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
+        # joint-as-mount (`by:` slot): seats the subject exactly like attach
+        # (same mate), then adds the DOF about the port normal (plan §6.2/D8).
+        if st.by is not None:
+            if st.jkind == "travel":
+                self.err("E-DOF",
+                         f"joint '{st.name}': `by:` mounts are for rotating/"
+                         f"sliding joints — travel follows a Path and has no "
+                         f"mount seat. Attach the part, then travel it.", st)
+                return
+            if not isinstance(st.of, (A.Name, A.Call)):
+                self.err("E-REL-SUBJECT",
+                         f"joint '{st.name}': a `by:` mount subject must be a "
+                         f"named part or an instance call "
+                         f"(`spin turret(…) to:hp by:foot`)", st)
+                return
+        elif isinstance(st.of, A.Call):
+            self.err("E-REL-SUBJECT",
+                     f"joint '{st.name}': an instance-call subject needs a "
+                     f"`by:` mount port to seat it (`spin turret(…) to:hp "
+                     f"by:foot`); without `by:` a joint only annotates an "
+                     f"already-placed part", st)
+            return
+        if st.reversed and st.jkind == "travel":
+            self.err("E-DOF",
+                     f"joint '{st.name}': `reversed` flips a rotation/slide "
+                     f"sense — travel has none (its DOF is an arc fraction; "
+                     f"swap the path direction instead)", st)
+        subj_label = (st.of.id if isinstance(st.of, A.Name)
+                      else (st.of.head if isinstance(st.of, A.Call) and st.of.head
+                            else "the subject"))
+        if self._check_port_spellings(st.of, subj_label, st.to, st.by, st):
+            return
         if st.on is not None:
             # `on <joint>` — the parent joint this one rides; must be a declared
             # joint (and not itself). Resolves the rig nesting deterministically.
@@ -3319,6 +3356,105 @@ class Checker:
             return []
         return [s.name for s in sd.body if isinstance(s, A.AnchorStmt)]
 
+    def _check_port_spellings(self, subject, subj_label, to_e, by_e, st):
+        """The D9 port-spelling law, shared by `attach` and joint-as-mount
+        (`by:` slot): shape-dotted reads are the fresh-default trap
+        (E-PORT-DEFAULT), bare `by:` resolves in the SUBJECT's ports only
+        (frame-placed / variant / missing checks), and a dotted `by:` head
+        must name the subject itself. Returns True if an error was emitted."""
+        for slot, e in (("to", to_e), ("by", by_e)):
+            hit = self._shape_dotted_port(e)
+            if hit is None:
+                continue
+            shape_name, port = hit
+            ports = self._port_names_of(shape_name)
+            plist = ", ".join(ports) if ports else "(none declared)"
+            fix = (f"`by:{port}` (the subject's own port)" if slot == "by"
+                   else f"`part py = {shape_name}(…)` … `to:py.{port}`")
+            self.err("E-PORT-DEFAULT",
+                     f"`{slot}:{shape_name}.{port}` reads a port off a FRESH "
+                     f"default '{shape_name}' — stale under the real instance's "
+                     f"args and pipeline transforms. Read it off the named "
+                     f"instance instead: {fix}, or select it inline "
+                     f"(`planar on <part> … @ center`). Ports on "
+                     f"'{shape_name}': {plist}", st)
+            return True
+        # D9.1: bare `by:` resolves in the SUBJECT's ports only — never host
+        # scope. Error only when the interface is statically resolvable; an
+        # opaque subject defers to eval (which enforces the same law).
+        if isinstance(by_e, A.Name):
+            # Frame-placed family: identity stamp maps, per-copy seat cannot
+            # separate the copies (mirrors the evaluator's loud error).
+            if self._subject_frame_placed(subject):
+                self.err("E-PORT-PLACED",
+                         f"`by:{by_e.id}` on a frame-placed family: the "
+                         f"closure places each copy itself (its `Frame` binder "
+                         f"is consumed in the body), so the stamp maps are "
+                         f"identity and a per-copy port seat would stack every "
+                         f"copy on the target. Seat the family rigidly with a "
+                         f"plain `attach` (no `by:`), or fold the seat offset "
+                         f"into the closure placement itself.", st)
+                return True
+            # D9.3b: a statically-enumerable variant cycle needs the port on
+            # EVERY variant, with the same kind — diagnostics are per-variant.
+            variants = self._subject_variant_shapes(subject)
+            if variants is not None:
+                per = {v: self._port_names_of(v) for v in variants}
+                if any(by_e.id not in ps for ps in per.values()):
+                    listing = "; ".join(f"'{v}': {', '.join(ps) or '(none)'}"
+                                        for v, ps in per.items())
+                    self.err("E-PORT-MISSING",
+                             f"`by:{by_e.id}`: every variant of "
+                             f"'{subj_label}' must declare the port — "
+                             f"ports per variant: {listing}.", st)
+                    return True
+                kinds = {v: self._anchor_static_kind(v, by_e.id)
+                         for v in variants}
+                known = {k for k in kinds.values() if k is not None}
+                if len(known) > 1:
+                    listing = "; ".join(f"'{v}': {k or 'derived'}"
+                                        for v, k in kinds.items())
+                    self.err("E-PORT-VARIANT",
+                             f"`by:{by_e.id}`: the port must have the SAME "
+                             f"kind on every variant (a frame MATES, an "
+                             f"axis/point only aligns) — {listing}.", st)
+                    return True
+            ports, resolvable = self._subject_static_ports(subject)
+            if resolvable and by_e.id not in (ports or []):
+                plist = ", ".join(ports) if ports else "(none declared)"
+                self.err("E-PORT-MISSING",
+                         f"`by:{by_e.id}`: the subject '{subj_label}' has no "
+                         f"port '{by_e.id}' — its ports: {plist}. Bare `by:` "
+                         f"reads the subject's ports only; declare "
+                         f"`anchor {by_e.id} = …` in its shape, or use an "
+                         f"inline selector (`by:(planar on <part> … @ center)`).",
+                         st)
+                return True
+        # D9.2 (v7): a part-dotted `by:` head must name the SUBJECT itself —
+        # seating A by an unrelated B's frame contradicts "by: is about the
+        # subject" (relative positioning is `to:`'s job). An anonymous
+        # instance-call subject has no dotted spelling at all: bare `by:` is
+        # its only port form.
+        if isinstance(by_e, A.FieldAcc) and isinstance(by_e.base, A.Name) \
+                and (not isinstance(subject, A.Name)
+                     or by_e.base.id != subject.id):
+            b = self.lookup(by_e.base.id)
+            if b is not None and (
+                    b[0] == "part"
+                    or (b[0] in ("let", "surface")
+                        and self._instanceish_binding(by_e.base.id))):
+                ports, resolvable = self._subject_static_ports(subject)
+                hint = (f" (its ports: {', '.join(ports)})"
+                        if resolvable and ports else "")
+                self.err("E-PORT-SUBJECT",
+                         f"`by:{by_e.base.id}.{by_e.name}` names a different "
+                         f"part than the subject '{subj_label}' — `by:` is the "
+                         f"subject's own mount{hint}. Use `by:<port>`; to "
+                         f"position relative to another part, target its port "
+                         f"in `to:`.", st)
+                return True
+        return False
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -3340,97 +3476,8 @@ class Checker:
         if st.to is None:
             self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
             return
-        for slot, e in (("to", st.to), ("by", st.by)):
-            hit = self._shape_dotted_port(e)
-            if hit is None:
-                continue
-            shape_name, port = hit
-            ports = self._port_names_of(shape_name)
-            plist = ", ".join(ports) if ports else "(none declared)"
-            fix = (f"`by:{port}` (the subject's own port)" if slot == "by"
-                   else f"`part py = {shape_name}(…)` … `to:py.{port}`")
-            self.err("E-PORT-DEFAULT",
-                     f"`{slot}:{shape_name}.{port}` reads a port off a FRESH "
-                     f"default '{shape_name}' — stale under the real instance's "
-                     f"args and pipeline transforms. Read it off the named "
-                     f"instance instead: {fix}, or select it inline "
-                     f"(`planar on <part> … @ center`). Ports on "
-                     f"'{shape_name}': {plist}", st)
+        if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
-        # D9.1: bare `by:` resolves in the SUBJECT's ports only — never host
-        # scope. Error only when the interface is statically resolvable; an
-        # opaque subject defers to eval (which enforces the same law).
-        if isinstance(st.by, A.Name):
-            # Frame-placed family: identity stamp maps, per-copy seat cannot
-            # separate the copies (mirrors the evaluator's loud error).
-            if self._subject_frame_placed(st.shape):
-                self.err("E-PORT-PLACED",
-                         f"`by:{st.by.id}` on a frame-placed family: the "
-                         f"closure places each copy itself (its `Frame` binder "
-                         f"is consumed in the body), so the stamp maps are "
-                         f"identity and a per-copy port seat would stack every "
-                         f"copy on the target. Seat the family rigidly with a "
-                         f"plain `attach` (no `by:`), or fold the seat offset "
-                         f"into the closure placement itself.", st)
-                return
-            # D9.3b: a statically-enumerable variant cycle needs the port on
-            # EVERY variant, with the same kind — diagnostics are per-variant.
-            variants = self._subject_variant_shapes(st.shape)
-            if variants is not None:
-                per = {v: self._port_names_of(v) for v in variants}
-                if any(st.by.id not in ps for ps in per.values()):
-                    listing = "; ".join(f"'{v}': {', '.join(ps) or '(none)'}"
-                                        for v, ps in per.items())
-                    self.err("E-PORT-MISSING",
-                             f"`by:{st.by.id}`: every variant of "
-                             f"'{subj_label}' must declare the port — "
-                             f"ports per variant: {listing}.", st)
-                    return
-                kinds = {v: self._anchor_static_kind(v, st.by.id)
-                         for v in variants}
-                known = {k for k in kinds.values() if k is not None}
-                if len(known) > 1:
-                    listing = "; ".join(f"'{v}': {k or 'derived'}"
-                                        for v, k in kinds.items())
-                    self.err("E-PORT-VARIANT",
-                             f"`by:{st.by.id}`: the port must have the SAME "
-                             f"kind on every variant (a frame MATES, an "
-                             f"axis/point only aligns) — {listing}.", st)
-                    return
-            ports, resolvable = self._subject_static_ports(st.shape)
-            if resolvable and st.by.id not in (ports or []):
-                plist = ", ".join(ports) if ports else "(none declared)"
-                self.err("E-PORT-MISSING",
-                         f"`by:{st.by.id}`: the subject '{subj_label}' has no "
-                         f"port '{st.by.id}' — its ports: {plist}. Bare `by:` "
-                         f"reads the subject's ports only; declare "
-                         f"`anchor {st.by.id} = …` in its shape, or use an "
-                         f"inline selector (`by:(planar on <part> … @ center)`).",
-                         st)
-                return
-        # D9.2 (v7): a part-dotted `by:` head must name the SUBJECT itself —
-        # seating A by an unrelated B's frame contradicts "by: is about the
-        # subject" (relative positioning is `to:`'s job). An anonymous
-        # instance-call subject has no dotted spelling at all: bare `by:` is
-        # its only port form.
-        if isinstance(st.by, A.FieldAcc) and isinstance(st.by.base, A.Name) \
-                and (not isinstance(st.shape, A.Name)
-                     or st.by.base.id != st.shape.id):
-            b = self.lookup(st.by.base.id)
-            if b is not None and (
-                    b[0] == "part"
-                    or (b[0] in ("let", "surface")
-                        and self._instanceish_binding(st.by.base.id))):
-                ports, resolvable = self._subject_static_ports(st.shape)
-                hint = (f" (its ports: {', '.join(ports)})"
-                        if resolvable and ports else "")
-                self.err("E-PORT-SUBJECT",
-                         f"`by:{st.by.base.id}.{st.by.name}` names a different "
-                         f"part than the subject '{subj_label}' — `by:` is the "
-                         f"subject's own mount{hint}. Use `by:<port>`; to "
-                         f"position relative to another part, target its port "
-                         f"in `to:`.", st)
-                return
         adim = self.anchor_dim(st.to)
         if adim is None:
             return  # unknown anchor dimension; can't account, stay silent

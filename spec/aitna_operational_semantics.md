@@ -929,6 +929,21 @@ IR, manifest), not a source binding — to address an instance from source
 anonymous attach is its own part, so repeated anonymous instances of one
 shape coexist and never trip the single-seat law against each other.
 
+**Joint-as-mount.** A hinge/spin/slide with a `by:` slot SEATS its subject
+through the SAME construction (the identical mate — `attach ⊆ joint`: a
+spinning turret is placed exactly like a static beacon), then frees the DOF
+about the port: pivot = the port's origin, axis = its outward normal. The seat
+determines position and the axis LINE; the rotation SIGN is not recoverable
+from two outward frames — it is a free authoring parameter: positive DOF is
+the right-hand rule about the port's outward normal, and the bare `reversed`
+flag picks the other sense. The sign rides the axis vector, so the §3.2.1
+pseudovector law preserves a chosen sense through later mirrors/mates with no
+driver negation. A `by:` mount onto a bare **Axis** target CO-aligns the line
+(origins coincident — there is no face to press); the rest roll falls out of
+both sides deriving their in-plane bases from the same canonical-transverse
+rule, so same-direction axes seat by pure translation. `travel` takes no
+`by:` (it follows a Path; it has no mount seat and no rotation sense).
+
 Both ports are authored **outward** (a foot's normal points out of the sole, a
 deck's out of the deck); the mate anti-aligns them so the part sits on the
 outward side of the target. `mate(S)` is a **π rotation about the port's

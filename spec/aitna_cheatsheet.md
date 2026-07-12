@@ -756,6 +756,19 @@ Each anonymous attach mints an implicit part (auto-named `beacon`, `beacon_2`, �
 output/IR). Bind the instance (`part b = beacon(…)`) when something else must address
 it later — a `finish`, a selector host, or a joint `on` it.
 
+**A joint MOUNTS the same way — the identical seat, plus its DOF:**
+```
+joint scan = spin turret(barrel_l:0.6) to:hardpoint by:foot -> az: angle in 0..tau = 0
+joint sway = spin rotor to:(planar on mast normal:(1,0,0) @ center) by:foot reversed -> a: angle in 0..tau = 0
+```
+`by:` on a hinge/spin/slide seats the subject exactly like `attach … by:` (the same
+mate — a spinning turret is placed like a static beacon), then frees the DOF about the
+port: pivot = the port origin, axis = its outward normal. Positive DOF turns by the
+right-hand rule about that normal; the bare `reversed` flag picks the other sense (the
+sign is an authoring choice — once chosen it survives mirrors and re-mates with no
+driver negation). A bare-`axis` port pair CO-aligns the line instead (origins
+coincident — nothing to press). Instance-call subjects work here too.
+
 **Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:

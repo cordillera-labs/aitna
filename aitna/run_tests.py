@@ -2678,6 +2678,58 @@ t = shape {
   attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
 }
 """)
+POS["joint_as_mount_spin_by_port"] = """
+turret = shape {
+  param barrel_l: distance in 0.2..1 = 0.5
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part cradle = cyl 0.1 0.12
+}
+t = shape {
+  part deck = cube (1,1,0.2)
+  part tr = turret
+  joint scan = spin tr to:(planar on deck normal:(0,0,1) @ center) by:foot -> az: angle in 0..tau = 0
+}
+"""
+POS["joint_as_mount_anonymous_instance_subject"] = """
+turret = shape {
+  param barrel_l: distance in 0.2..1 = 0.5
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part cradle = cyl 0.1 0.12
+}
+t = shape {
+  part deck = cube (1,1,0.2)
+  joint scan = spin turret(barrel_l:0.6) to:(planar on deck normal:(0,0,1) @ center) by:foot reversed -> az: angle in 0..tau = 0
+}
+"""
+NEG["E-DOF travel takes no by: mount"] = ("E-DOF", """
+t = shape {
+  part deck = cube (4,4,0.2)
+  part cart = cube 0.1
+  joint run = travel cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) by:(planar on cart normal:(0,0,-1) @ center) -> s: ratio in 0..1 = 0.25
+}
+""")
+NEG["E-REL-SUBJECT instance-call joint subject needs by:"] = ("E-REL-SUBJECT", """
+turret = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part cradle = cyl 0.1 0.12
+}
+t = shape {
+  part deck = cube (1,1,0.2)
+  joint scan = spin turret() to:(planar on deck normal:(0,0,1) @ center) -> az: angle in 0..tau = 0
+}
+""")
+NEG["E-RESEAT two by: joints on one part"] = ("E-RESEAT", """
+gizmo = shape {
+  anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+  part hull = cube (0.3, 0.3, 0.1)
+}
+t = shape {
+  part deck = cube (1,1,0.2)
+  part g = gizmo
+  joint a1 = spin g to:(planar on deck normal:(0,0,1) @ (0.3,0.5)) by:foot -> a: angle in 0..tau = 0
+  joint a2 = spin g to:(planar on deck normal:(0,0,1) @ (0.7,0.5)) by:foot -> b: angle in 0..tau = 0
+}
+""")
 NEG["E-PORT-PLACED bare by: on a frame-placed family"] = ("E-PORT-PLACED", """
 pad = shape {
   anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)

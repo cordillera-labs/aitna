@@ -1057,15 +1057,24 @@ class Env:
             "attach `by:` must evaluate to a Frame (or an anchor: a frame, an "
             "`axis`, or a point). Got " + type(src).__name__)
 
-    def _attach_target_frame(self, st: A.AttachStmt):
+    def _attach_target_frame(self, st):
+        # `st` is an AttachStmt or a JointStmt-as-mount (joint `by:` seats reuse
+        # this path — joints have no at:/roll:/flip slots, hence the getattrs).
+        at = getattr(st, "at", None)
         tgt = self.eval(st.to)
         frame = None
         if isinstance(tgt, tuple) and tgt and tgt[0] == "frame":
             frame = tgt
+        elif isinstance(tgt, tuple) and len(tgt) == 3 and tgt[0] == "axis":
+            # a bare Axis target (a joint mount onto a rotation line): Axis×Axis
+            # co-aligns the LINE, origins coincident (D8 — nothing to press).
+            # The rest roll falls out of both sides deriving their in-plane
+            # bases from the same _make_frame canonical-transverse rule.
+            frame = self._make_frame(tgt[1], tgt[2])
         elif self._is_surface_value(tgt):
-            if st.at is None:
+            if at is None:
                 raise EvalError("attach to:Surface needs `at:(u,v)`")
-            uv = self.eval(st.at)
+            uv = self.eval(at)
             if not isinstance(uv, tuple) or len(uv) != 2:
                 raise EvalError("attach at: expects a `(u,v)` pair")
             ch = _chart.surface_chart(self, tgt)
@@ -1076,8 +1085,9 @@ class Env:
             frame = ("frame", o, nrm, tv, tu)
         else:
             raise EvalError("attach `to:` must evaluate to a Frame or Surface")
-        roll = float(self.eval(st.roll)) if st.roll is not None else 0.0
-        if st.flip:
+        roll_e = getattr(st, "roll", None)
+        roll = float(self.eval(roll_e)) if roll_e is not None else 0.0
+        if getattr(st, "flip", False):
             roll += math.pi
         return self._roll_frame(frame, roll)
 
@@ -3913,7 +3923,8 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     # an `import` must re-raise at every depth, not be silently skipped two layers
     # down (which would build a valid-looking asset minus the bad geometry).
     env._strict = strict
-    surviving_attach_ids, _, ambiguous_attach_errors = _resolve_part_relations(sd)
+    surviving_attach_ids, dead_joint_names, ambiguous_attach_errors = \
+        _resolve_part_relations(sd)
     if ambiguous_attach_errors:
         part, _, hosts = ambiguous_attach_errors[0]
         names = ", ".join(hosts)
@@ -3949,26 +3960,31 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         raw_parts.append((st.name, val))
         env.cache[st.name] = val
 
-    # ANONYMOUS instance subjects (`attach beacon(dome_r:…) to:… by:foot`):
-    # the attach mints an implicit part named by the shared identity helper
-    # (`beacon`, `beacon_2`, … — relation_resolution.attach_subject_names, so
-    # checker and evaluator agree). Evaluated in the parts phase like any
-    # declared part; ports/rig ride the instance value, so bare `by:` reads
-    # THIS instance's args-bound port.
+    # ANONYMOUS instance subjects (`attach beacon(dome_r:…) to:… by:foot`, and
+    # joint-as-mount `spin turret(…) to:hp by:foot`): the statement mints an
+    # implicit part named by the shared identity helper (`beacon`, `beacon_2`,
+    # … — relation_resolution.attach_subject_names, so checker and evaluator
+    # agree). Evaluated in the parts phase like any declared part; ports/rig
+    # ride the instance value, so bare `by:` reads THIS instance's port.
     subj_names = relation_resolution.attach_subject_names(sd)
     for st in sd.body:
-        if not isinstance(st, A.AttachStmt) or isinstance(st.shape, A.Name):
+        if isinstance(st, A.AttachStmt) and not isinstance(st.shape, A.Name):
+            subj_expr = st.shape
+        elif isinstance(st, A.JointStmt) and st.by is not None \
+                and not isinstance(st.of, A.Name):
+            subj_expr = st.of
+        else:
             continue
         name = subj_names.get(id(st))
         if name is None:
             continue
         try:
-            val = env.eval(st.shape)
+            val = env.eval(subj_expr)
         except Exception as e:
             if strict:
                 raise
             EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
-            print(f"  ! part '{name}' (anonymous attach subject) skipped: "
+            print(f"  ! part '{name}' (anonymous mount subject) skipped: "
                   f"{type(e).__name__}: {e}")
             continue
         part_ix[name] = len(raw_parts)
@@ -4036,6 +4052,47 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             # statement, where the failure is, not the part's declaration line)
             EVAL_SKIPS.append((sd.name, f"attach {name}", f"{type(e).__name__}: {e}"))
             print(f"  ! attach '{name}' skipped: {type(e).__name__}: {e}")
+            continue
+
+    # Joint-as-mount seats (plan §6.2 — DESUGAR, not a third seat path): a
+    # live joint with a `by:` slot registers the SAME attach-seat as an
+    # `attach` would (identical mate, identical parenting edge — the D8 law:
+    # a spinning turret is placed exactly like a static beacon), and the
+    # existing annotation pass then reads that placement and adds the DOF.
+    for st in sd.body:
+        if not isinstance(st, A.JointStmt) or st.by is None:
+            continue
+        if st.name in dead_joint_names:
+            continue
+        name = subj_names.get(id(st)) or (
+            st.of.id if isinstance(st.of, A.Name) else None)
+        if name is None or name not in part_ix:
+            err = EvalError(
+                f"joint '{st.name}': a `by:` mount needs a named part or an "
+                f"instance-call subject")
+            if strict:
+                raise err
+            EVAL_SKIPS.append((sd.name, f"joint {st.name}", f"{type(err).__name__}: {err}"))
+            print(f"  ! joint '{st.name}' mount skipped: {err}")
+            continue
+        subj = raw_parts[part_ix[name]][1]
+        try:
+            if isinstance(subj, G.Group) and getattr(subj, "stamps", None):
+                raise EvalError(
+                    f"joint '{st.name}': a `by:` mount on a STAMPED family is "
+                    f"not built — mount inside the sub-shape, or bind one "
+                    f"instance per joint")
+            if name in local_attach_mats:
+                raise EvalError(
+                    f"joint '{st.name}': '{name}' already carries a seat — a "
+                    f"part is seated exactly once (one attach OR one `by:` "
+                    f"joint)")
+            local_attach_mats[name] = env._attach_mat(st, subject=subj)
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, f"joint {st.name}", f"{type(e).__name__}: {e}"))
+            print(f"  ! joint '{st.name}' mount skipped: {type(e).__name__}: {e}")
             continue
 
     stack = set()
@@ -4336,18 +4393,24 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
     """
     _, dead_joint_names, _ = _resolve_part_relations(sd)
     dm = refgraph.defmap(sd)
+    subj_names = relation_resolution.attach_subject_names(sd)
     pnames = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
     out = []
     for st in sd.body:
         if not isinstance(st, A.JointStmt) or st.name in dead_joint_names:
             continue
-        part = st.of.id if isinstance(st.of, A.Name) else None
+        part = st.of.id if isinstance(st.of, A.Name) else subj_names.get(id(st))
         part_mat = graph.world_attach_mats.get(part) if part else None
         target_depends_on_part = (
             st.to is not None and part is not None and part in refgraph.ref_closure(sd, st.to, dm)
         )
 
         def _pose_anchor(val):
+            # a joint-as-mount (`by:`) SEATED the part BY this target — the
+            # target is host-frame truth, never re-posed by the part's seat
+            # (the seat exists to bring the part TO it).
+            if st.by is not None:
+                return val
             if part_mat is None or target_depends_on_part:
                 return val
             return env._apply_mat(val, part_mat)
@@ -4366,6 +4429,12 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot, axis = av[1], av[2]
             except EvalError:
                 pass
+        if st.reversed:
+            # D8: the rotation SIGN is a free authoring param — default is RH
+            # about the port's outward normal; `reversed` picks the other
+            # sense. Carried on the axis vector, so the pseudovector law (D6)
+            # preserves the chosen sense through later mirrors/mates.
+            axis = tuple(-c for c in axis)
         dof_value, drivers = 0.0, set()
         dof_node = st.dof_expr if st.dof_expr is not None else st.dof_default
         if dof_node is not None:
