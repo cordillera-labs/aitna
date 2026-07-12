@@ -36,6 +36,8 @@ ASSETS = os.path.join(os.path.dirname(HERE), "assets", "reroute")
 FIXTURES = [
     ("robot_rover.aitna", "robot_rover"),     # nested hinge chains + instance
     ("conveyor_bend.aitna", "conveyor_bend"),  # travel joints on a curved path
+    ("gantry_rider.aitna", "gantry_rider"),    # arm unit riding a slide parent
+    ("gantry_rider.aitna", "travel_rider"),    # arm unit riding a TRAVEL parent
 ]
 
 FAILS = []

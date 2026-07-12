@@ -620,8 +620,9 @@ def generate_structured(seed: int):
         animates.append(f"  animate {sp} loop period:{_f(r, 1.0, 4.0)} "
                         f"ease:{r.choice(['linear', 'sine.inOut'])}")
 
+    jointed_part = None                               # the moving part, if any
     if r.random() < 0.55:                             # a joint on a part (+ maybe animate)
-        pj = pnames[0]; used.add(pj)
+        pj = pnames[0]; used.add(pj); jointed_part = pj
         jkind = r.choice(["hinge", "slide", "travel"])
         if jkind == "travel":                         # rides a closed Path
             lets.append(f"  let jpath{u}: Path = circle {_f(r, 0.3, 0.6)}")
@@ -635,8 +636,22 @@ def generate_structured(seed: int):
             joints.append(f"  joint jt{u} = slide {pj} to:ax{u} -> dof{u}: ratio in 0..1 = 0")
         if r.random() < 0.6:
             animates.append(f"  animate dof{u} loop period:{_f(r, 1.0, 3.0)} ease:sine.inOut")
+        # ~half of jointed shapes STACK a second joint riding the first (a
+        # multi-DOF chain on a moving parent — hinge on hinge/slide/TRAVEL,
+        # the gantry-rider class the moving-parent composition law covers):
+        # the child's subtree must transport with the carriage, whatever the
+        # parent kind.
+        rest = [p for p in pnames if p not in used]
+        if rest and r.random() < 0.5:
+            pk = rest[0]; used.add(pk)
+            anchors.append(f"  anchor axs{u} = axis (segment (0,-0.1,0.2) (0,0.1,0.2))")
+            joints.append(f"  joint js{u} = hinge {pk} on jt{u} to:axs{u} -> "
+                          f"dofs{u}: angle in -1..1 = 0")
 
     free = [p for p in pnames if p not in used]       # attach a part rigidly onto a FRAME
+    if jointed_part and free and r.random() < 0.35:    # CARRIED: attach onto the moving
+        a = free.pop(0)                                # part — the rig must carry the
+        attaches.append(f"  attach {a} to:({jointed_part} @ center)")  # seated subtree
     if len(free) >= 2 and r.random() < 0.4:            # on another part (`to:` needs a
         a, b = r.sample(free, 2)                       # Frame/Surface, never a bare Solid)
         attaches.append(f"  attach {a} to:({b} @ center)")

@@ -1775,7 +1775,14 @@ def build_rig(objs_by_name, joints, part_owner=None):
         p = j.get("parent")
         if p and p in empties:
             empties[j["name"]].parent = empties[p]
-            empties[j["name"]].matrix_parent_inverse = Matrix.Translation(-pivots[p])
+            if rig[p]["kind"] == "travel":
+                # a travel parent seats its followers ABSOLUTELY on the curve
+                # frame — child joints ride the same map as its meshes (step 3):
+                # identity parent-inverse, NOT T(-pivot) (travel has no
+                # T(pivot)-shaped rest). Mirrors rigmath.joint_worlds.
+                empties[j["name"]].matrix_parent_inverse = Matrix()
+            else:
+                empties[j["name"]].matrix_parent_inverse = Matrix.Translation(-pivots[p])
     # 3. parent each part mesh under the deepest joint that moves it
     for name, obj in objs_by_name.items():
         if obj is None:

@@ -27,7 +27,9 @@ ASSETS = os.path.join(HERE, "assets", "reroute")
 GOLDEN = os.path.join(HERE, "golden", "rigmath_golden.json")
 
 FIXTURES = [("robot_rover.aitna", "robot_rover"),
-            ("conveyor_bend.aitna", "conveyor_bend")]
+            ("conveyor_bend.aitna", "conveyor_bend"),
+            ("gantry_rider.aitna", "gantry_rider"),    # arm unit riding a slide
+            ("gantry_rider.aitna", "travel_rider")]    # …and a travel parent
 
 _FAILS = []
 
@@ -88,6 +90,70 @@ def test_units():
     # part under hinge at dof 0: world = identity (verts baked in place)
     pw = rigmath.part_worlds(js, {"arm": "p"}, {"p": 0.0, "c": 0.0})
     _check("part at rest = identity", _close(pw["arm"], Mat4()))
+
+
+def test_moving_parent_law():
+    """A moving carriage (slide or travel `ride`) carrying a hinge chain: the
+    whole jointed subtree must ride it RIGIDLY — at rest child DOFs, a part
+    owned by any chain joint has the SAME world matrix as the carriage itself.
+    The travel case is the composition law fix: a travel parent has no
+    T(pivot)-shaped rest, so its children compose with the IDENTITY parent-
+    inverse (exactly like travel-owned meshes), not T(-pivot_parent)."""
+    owner = {"carriage": "ride", "upper": "sh", "fore": "el"}
+
+    # -- slide parent: pinned regression (correct behavior, must stay) --------
+    js = [
+        {"name": "ride", "kind": "slide", "pivot": (0, 0, 1.04),
+         "axis": (1, 0, 0), "parent": None},
+        {"name": "sh", "kind": "hinge", "pivot": (0, 0, 1.14),
+         "axis": (1, 0, 0), "parent": "ride"},
+        {"name": "el", "kind": "hinge", "pivot": (0, 0, 1.54),
+         "axis": (1, 0, 0), "parent": "sh"},
+    ]
+    for s in (0.0, 0.7):
+        pw = rigmath.part_worlds(js, owner, {"ride": s, "sh": 0.0, "el": 0.0})
+        _check(f"slide parent: chain rides rigidly (s={s})",
+               _close(pw["upper"], pw["carriage"])
+               and _close(pw["fore"], pw["carriage"]))
+    # a bent elbow on a slid carriage rotates about the TRANSLATED pivot
+    s, b = 0.7, math.pi / 2
+    pw = rigmath.part_worlds(js, owner, {"ride": s, "sh": 0.0, "el": b})
+    want = (Mat4.translate((s, 0, 0)) @ Mat4.translate((0, 0, 1.54))
+            @ Mat4.rot("x", b) @ Mat4.translate((0, 0, -1.54)))
+    _check("slide parent: bent child orbits the translated pivot",
+           _close(pw["fore"], want))
+
+    # -- travel parent: THE FIX (fails under T(-pivot_parent) composition) ----
+    js = [
+        {"name": "ride", "kind": "travel", "pivot": (-0.8, 0, 1.04),
+         "axis": (1, 0, 0), "parent": None,
+         "path": [(-0.8, 0, 1.04), (0.8, 0, 1.04)]},
+        {"name": "sh", "kind": "hinge", "pivot": (0, 0, 1.14),
+         "axis": (1, 0, 0), "parent": "ride"},
+        {"name": "el", "kind": "hinge", "pivot": (0, 0, 1.54),
+         "axis": (1, 0, 0), "parent": "sh"},
+    ]
+    for t in (0.0, 0.5, 1.0):
+        dofs = {"ride": t, "sh": 0.0, "el": 0.0}
+        pw = rigmath.part_worlds(js, owner, dofs)
+        _check(f"travel parent: chain rides rigidly (t={t})",
+               _close(pw["upper"], pw["carriage"])
+               and _close(pw["fore"], pw["carriage"]))
+        # child pivots live in the follower's curve frame:
+        # world(sh) = world(ride) · local(sh)
+        jw = rigmath.joint_worlds(js, dofs)
+        _check(f"travel parent: child pivot in the curve frame (t={t})",
+               _close(jw["sh"], jw["ride"] @ Mat4.translate((0, 0, 1.14))))
+    # a bent elbow while travelling: the rotation happens INSIDE the curve
+    # frame — world(fore) = world(ride) · [T(el)·Rx(b)·T(-el)]
+    t, b = 0.5, math.pi / 3
+    dofs = {"ride": t, "sh": 0.0, "el": b}
+    pw = rigmath.part_worlds(js, owner, dofs)
+    jw = rigmath.joint_worlds(js, dofs)
+    want = (jw["ride"] @ Mat4.translate((0, 0, 1.54))
+            @ Mat4.rot("x", b) @ Mat4.translate((0, 0, -1.54)))
+    _check("travel parent: bent child rotates inside the curve frame",
+           _close(pw["fore"], want))
 
 
 # --------------------------------------------------------------------------- #
@@ -160,7 +226,7 @@ def test_golden():
 
 
 def main():
-    for t in (test_units, test_golden):
+    for t in (test_units, test_moving_parent_law, test_golden):
         print(f"-- {t.__name__}")
         t()
     n = len(_FAILS)

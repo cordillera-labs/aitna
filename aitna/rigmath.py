@@ -24,7 +24,11 @@ Frame laws (single source — previously implicit in bpy/mathutils calls):
 
 Composition (Blender parenting parity):
 
-- world(j) = world(parent) · T(-pivot_parent) · local(j)   (root: local(j))
+- world(j) = world(parent) · T(-pivot_parent) · local(j)   (root: local(j));
+  a TRAVEL parent uses the identity parent-inverse instead of T(-pivot):
+  world(j) = world(travel_parent) · local(j) — travel has no T(pivot)-shaped
+  rest, and its children must ride the curve frame exactly like its meshes
+  (the gantry-rider law: a jointed arm on a travelling carriage stays rigid).
 - a part owned by hinge/slide j: world(part) = world(j) · T(-pivot_j)
 - a part owned by travel j:      world(part) = world(j)    (followers seat
   ABSOLUTELY on the curve frame; identity parent-inverse)
@@ -168,9 +172,16 @@ def joint_worlds(joints: List, dofs: Optional[Dict[str, float]] = None) -> Dict[
         loc = joint_local(j, float(dofs.get(name, _rest(j))))
         parent = _get(j, "parent")
         if parent and parent in by and parent not in stack:
-            ppivot = tuple(float(c) for c in _get(by[parent], "pivot", (0, 0, 0)))
-            w = world(parent, stack + (name,)) \
-                @ Mat4.translate(tuple(-c for c in ppivot)) @ loc
+            if _get(by[parent], "kind") == "travel":
+                # a travel parent has no T(pivot)-shaped rest — its followers
+                # (meshes AND stacked child joints alike) seat ABSOLUTELY on
+                # the curve frame: identity parent-inverse, so the whole
+                # jointed subtree rides the carriage rigidly.
+                w = world(parent, stack + (name,)) @ loc
+            else:
+                ppivot = tuple(float(c) for c in _get(by[parent], "pivot", (0, 0, 0)))
+                w = world(parent, stack + (name,)) \
+                    @ Mat4.translate(tuple(-c for c in ppivot)) @ loc
         else:
             w = loc
         out[name] = w

@@ -733,6 +733,84 @@ def test_travel_joint():
        f"{p_wrap} vs {p_quarter}")
 
 
+_RIDER_SRC = """
+arm3 = shape {
+  part base  = cyl 0.08 0.06 |> move (0, 0, 0.03)
+  part upper = box (-0.03, -0.03, 0.06)   (0.03, 0.03, 0.46)
+  part fore  = box (-0.025, -0.025, 0.46) (0.025, 0.025, 0.78)
+  part hand  = box (-0.02, -0.05, 0.78)   (0.02, 0.05, 0.88)
+  anchor foot  = planar on base normal:(0,0,-1) @ center
+  anchor sh_ax = axis (segment (-0.05, 0, 0.06) (0.05, 0, 0.06))
+  anchor el_ax = axis (segment (-0.05, 0, 0.46) (0.05, 0, 0.46))
+  anchor wr_ax = axis (segment (-0.05, 0, 0.78) (0.05, 0, 0.78))
+  joint sh = hinge upper to:sh_ax -> a: angle in -1.2..1.2 = 0
+  joint el = hinge fore on sh to:el_ax -> b: angle in -2.0..0.0 = 0
+  joint wr = hinge hand on el to:wr_ax -> c: angle in -1.0..1.0 = 0
+}
+gantry_rider = shape {
+  part beam     = box (-1.0, -0.06, 0.9) (1.0, 0.06, 1.0)
+  part carriage = box (-0.09, -0.08, 1.0) (0.09, 0.08, 1.08)
+  part hook     = cyl 0.02 0.1 |> rotx (pi/2) |> move (0, 0.12, 1.04)
+  anchor rail    = segment (-0.8, 0, 1.04) (0.8, 0, 1.04)
+  anchor hook_ax = axis (segment (0, 0.08, 1.04) (0, 0.16, 1.04))
+  joint ride = slide carriage to:rail -> s: ratio in 0..1 = 0
+  joint yawh = hinge hook on ride to:hook_ax -> h: angle in -1.0..1.0 = 0
+  attach arm3() to:(planar on carriage normal:(0,0,1) @ center) by:foot
+}
+travel_rider = shape {
+  part beam     = box (-1.0, -0.06, 0.9) (1.0, 0.06, 1.0)
+  part carriage = box (-0.09, -0.08, 1.0) (0.09, 0.08, 1.08)
+  anchor track = segment (-0.8, 0, 1.04) (0.8, 0, 1.04)
+  joint ride = travel carriage to:track -> t: ratio in 0..1 = 0
+  attach arm3() to:(planar on carriage normal:(0,0,1) @ center) by:foot
+}"""
+
+
+def test_moving_parent_assembly():
+    # Phase B target composition: a moving carriage carrying a multi-DOF arm
+    # UNIT (the whole instance seated by attach, its 3-hinge chain namespaced
+    # in). The ENTIRE jointed subtree must ride the carriage — at rest arm
+    # DOFs every arm part's world matrix equals the carriage's, at every ride
+    # value, for BOTH moving-parent kinds (slide AND travel).
+    from aitna import rigmath
+
+    def mclose(a, b, tol=1e-6):
+        ra, rb = a.rows(), b.rows()
+        return max(abs(ra[i][j] - rb[i][j]) for i in range(4) for j in range(4)) < tol
+
+    nodes = parse(_RIDER_SRC)
+    arm_parts = ["arm3__base", "arm3__upper", "arm3__fore", "arm3__hand"]
+    for shape, rides in (("gantry_rider", (0.0, 0.7)),
+                         ("travel_rider", (0.0, 0.5, 1.0))):
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape)
+        _, joints, part_owner = E.eval_assembly(sd, {}, nodes, ".")
+        jby = {j["name"]: j for j in joints}
+        ok(f"moving parent [{shape}]: arm chain wired ride→sh→el→wr",
+           jby["arm3__sh"].get("parent") == "ride"
+           and jby["arm3__el"].get("parent") == "arm3__sh"
+           and jby["arm3__wr"].get("parent") == "arm3__el"
+           and part_owner.get("arm3__base") == "ride",
+           str({n: jby[n].get("parent") for n in jby}))
+        for v in rides:
+            pw = rigmath.part_worlds(joints, part_owner, {"ride": v})
+            bad = [p for p in arm_parts if not mclose(pw[p], pw["carriage"])]
+            ok(f"moving parent [{shape}]: arm rides rigidly at ride={v}",
+               not bad,
+               str({p: [round(x, 3) for x in pw[p].m] for p in bad[:1]}))
+    # a bent shoulder on a slid carriage: the WHOLE upper chain (fore+hand)
+    # rotates about the arm's TRANSLATED shoulder pivot (seat z=1.08 + 0.06,
+    # slid by s along x) — pose math on the full evaluator-produced rig.
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "gantry_rider")
+    _, joints, part_owner = E.eval_assembly(sd, {}, nodes, ".")
+    s, a = 0.7, math.pi / 2
+    pw = rigmath.part_worlds(joints, part_owner, {"ride": s, "arm3__sh": a})
+    want = (G.Mat4.translate((s, 0, 0)) @ G.Mat4.translate((0, 0, 1.14))
+            @ G.Mat4.rot("x", a) @ G.Mat4.translate((0, 0, -1.14)))
+    ok("moving parent [gantry_rider]: bent shoulder orbits the translated pivot",
+       all(mclose(pw[p], want) for p in ("arm3__upper", "arm3__fore", "arm3__hand")),
+       str([round(x, 3) for x in pw["arm3__upper"].m]))
+
+
 def test_imported_rig():
     # Mounting IMPORTED sub-shapes (radar + turret from lib/) preserves their rigs
     # and binds their coupled DOFs to the HOST's animated param — channel discovery
@@ -4084,6 +4162,7 @@ def main():
     test_nested_instancing()
     test_chain_combinator()
     test_travel_joint()
+    test_moving_parent_assembly()
     test_imported_rig()
     test_rig_interface()
     test_spin_sugar()
