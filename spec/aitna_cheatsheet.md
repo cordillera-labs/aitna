@@ -752,11 +752,11 @@ plain mount handle (pivot alignment), not a mate.
 whole group onto one anchor). One line → the whole family:
 ```
 part arms = mirror axis:x of { arm }
-attach arms by:arm.shoulder to:(planar on body normal:(1,0,0) @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
+attach arms by:shoulder to:(planar on body normal:(1,0,0) @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
 part bolts = ring count:6 radius:.4 of { bolt }
-attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))               -- each bolt lifted onto the face at its ring angle
+attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))            -- each bolt lifted onto the face at its ring angle
 ```
-`by:sub.anchor` seats each copy by the sub-shape's own `anchor NAME` handle (its shoulder,
+Bare `by:shoulder` seats each copy by its OWN carried `anchor NAME` handle (its shoulder,
 not its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
 ⚠ Each copy lands where its STAMP maps the seat, so aim the seat at a spot the stamp actually
 SEPARATES: a ring radius, a side face, an off-centre `(u,v)`. A seat ON the symmetry axis (a

@@ -32,7 +32,8 @@ ANY = T("Any")
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
-        "E-PORT-DEFAULT", "E-REL-SUBJECT"}
+        "E-PORT-DEFAULT", "E-REL-SUBJECT",
+        "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -2879,9 +2880,14 @@ class Checker:
             where = ov.replaced_node or ov.node
             if ov.replaced_kind == "attach":
                 if isinstance(ov.node, A.AttachStmt):
-                    self.err("W-REL-OVERRIDE",
-                             f"this attach on '{ov.part}' is dead code — a later attach on "
-                             f"the same part replaces it.", where)
+                    # attach-replaces-attach is a HARD error (E-RESEAT, D11.1):
+                    # placement is single-valued and a silently-dead seat is the
+                    # ordering trap the parenting graph exists to prevent.
+                    # joint↔attach replacement stays a warning below.
+                    self.err("E-RESEAT",
+                             f"'{ov.part}' is seated twice — a later attach replaces "
+                             f"this one (placement is single-valued). Keep ONE attach "
+                             f"per part; to reposition, edit that seat.", where)
                 else:
                     self.err("W-REL-OVERRIDE",
                              f"this attach on '{ov.part}' is dead code — the joint "
@@ -2891,6 +2897,15 @@ class Checker:
                 self.err("W-REL-OVERRIDE",
                          f"this relation is dead code — a later attach on '{ov.part}' "
                          f"replaces joint(s) {names}.", where)
+        for part, st in rel.csg_host_attaches:
+            # D11.2: `on <CSG>` takes NO dependency edge (a Bin is by-value, the
+            # relation graph doesn't traverse it), so this seat would silently
+            # not ride a later attach of the operands. Error-with-steer.
+            self.err("E-REL-CSG",
+                     f"attach on '{part}' selects on a raw CSG expression — that "
+                     f"target takes no placement edge (it won't ride a later attach "
+                     f"of its operands). Bind the CSG to a part first "
+                     f"(`part hull = a + b`) and select on the named part.", st)
         for part, st, head in rel.stamped_attach_warnings:
             # NOTE: when attach-distributes-over-stamps ships (DEFERRED), this
             # upgrades to "attach distributes over stamps — mirror first, then
@@ -3161,37 +3176,45 @@ class Checker:
             return None
         return (base, e.name)
 
-    def _subject_is_stamped(self, subject) -> bool:
-        """True when the attach subject is a part built by a stamping combinator
-        (mirror / place / ring / …): its copies share one bind-pose handle, so
-        the shape-dotted `by:` spelling is genuinely un-stale there. It stays
-        legal until the bare per-copy spelling lands (plan step 3b)."""
+    def _subject_static_ports(self, subject):
+        """The SUBJECT part's static port interface: (port-names, resolvable).
+        Resolvable when the part def is a shape instance (optionally piped
+        through transforms — ports ride pipes, D10), a prim (no ports, and
+        never any), or a uniform stamp of a shape closure (each copy carries
+        the sub-shape's ports). Opaque defs (CSG, fn calls, variant cycles…)
+        return (None, False) — eval is the truth there, the checker stays
+        silent."""
         if not isinstance(subject, A.Name) or self._sd is None:
-            return False
+            return None, False
         pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
                    and s.name == subject.id), None)
         if pd is None:
-            return False
-        stamp_heads = vocab.STAMP_HEADS | {"mirror"}
-        found = False
-
-        def walk(n):
-            nonlocal found
-            if found:
-                return
-            if isinstance(n, A.Call) and n.head in stamp_heads:
-                found = True
-                return
-            for f in getattr(n, "__dataclass_fields__", {}):
-                v = getattr(n, f)
-                if isinstance(v, A.Node):
-                    walk(v)
-                elif isinstance(v, list):
-                    for x in v:
-                        if isinstance(x, A.Node):
-                            walk(x)
-        walk(pd.expr)
-        return found
+            return None, False
+        e = pd.expr
+        while isinstance(e, A.Pipe):
+            e = e.left
+        if isinstance(e, A.Call) and (e.head in _STAMP_HEADS or e.head == "mirror") \
+                and "of" in e.blocks:
+            b = e.blocks["of"].body
+            while isinstance(b, A.Pipe):
+                b = b.left
+            head = b.id if isinstance(b, A.Name) else (
+                b.head if isinstance(b, A.Call) else None)
+            if head is not None and head in self.shape_defs:
+                return self._port_names_of(head), True
+            return None, False
+        head = e.id if isinstance(e, A.Name) else (
+            e.head if isinstance(e, A.Call) else None)
+        if head is None:
+            return None, False
+        if head in self.shape_defs:
+            b = self.lookup(head)   # locals shadow shapes → opaque
+            if b is not None and b[0] != "shape":
+                return None, False
+            return self._port_names_of(head), True
+        if head in _GEOM_PRIM_HEADS:
+            return [], True
+        return None, False
 
     def _port_names_of(self, shape_name: str):
         sd = self.shape_defs.get(shape_name)
@@ -3222,8 +3245,6 @@ class Checker:
             hit = self._shape_dotted_port(e)
             if hit is None:
                 continue
-            if slot == "by" and self._subject_is_stamped(st.shape):
-                continue    # scoped rollout (plan v8 U1): legal until step 3b
             shape_name, port = hit
             ports = self._port_names_of(shape_name)
             plist = ", ".join(ports) if ports else "(none declared)"
@@ -3238,6 +3259,38 @@ class Checker:
                      f"(`planar on <part> … @ center`). Ports on "
                      f"'{shape_name}': {plist}", st)
             return
+        # D9.1: bare `by:` resolves in the SUBJECT's ports only — never host
+        # scope. Error only when the interface is statically resolvable; an
+        # opaque subject defers to eval (which enforces the same law).
+        if isinstance(st.by, A.Name):
+            ports, resolvable = self._subject_static_ports(st.shape)
+            if resolvable and st.by.id not in (ports or []):
+                plist = ", ".join(ports) if ports else "(none declared)"
+                self.err("E-PORT-MISSING",
+                         f"`by:{st.by.id}`: the subject '{st.shape.id}' has no "
+                         f"port '{st.by.id}' — its ports: {plist}. Bare `by:` "
+                         f"reads the subject's ports only; declare "
+                         f"`anchor {st.by.id} = …` in its shape, or use an "
+                         f"inline selector (`by:(planar on <part> … @ center)`).",
+                         st)
+                return
+        # D9.2 (v7): a part-dotted `by:` head must name the SUBJECT itself —
+        # seating A by an unrelated B's frame contradicts "by: is about the
+        # subject" (relative positioning is `to:`'s job).
+        if isinstance(st.by, A.FieldAcc) and isinstance(st.by.base, A.Name) \
+                and st.by.base.id != st.shape.id:
+            b = self.lookup(st.by.base.id)
+            if b is not None and b[0] == "part":
+                ports, resolvable = self._subject_static_ports(st.shape)
+                hint = (f" (its ports: {', '.join(ports)})"
+                        if resolvable and ports else "")
+                self.err("E-PORT-SUBJECT",
+                         f"`by:{st.by.base.id}.{st.by.name}` names a different "
+                         f"part than the subject '{st.shape.id}' — `by:` is the "
+                         f"subject's own mount{hint}. Use `by:<port>` or "
+                         f"`by:{st.shape.id}.<port>`; to position relative to "
+                         f"another part, target its port in `to:`.", st)
+                return
         adim = self.anchor_dim(st.to)
         if adim is None:
             return  # unknown anchor dimension; can't account, stay silent

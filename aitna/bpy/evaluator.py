@@ -987,7 +987,15 @@ class Env:
         n = self._norm3(normal)
         ref = up if up is not None else (
             (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
-        right = self._norm3(self._cross3(ref, n))
+        c = self._cross3(ref, n)
+        if up is not None and abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
+            # up ∥ normal would silently yield a ZERO in-plane basis — and
+            # up/right ARE the port's rest-roll authoring under the mate law.
+            raise EvalError(
+                "frame `up:` is parallel to `normal:` — the in-plane basis is "
+                "degenerate. Pick an `up` transverse to the normal (it sets the "
+                "port's rest roll)")
+        right = self._norm3(c)
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
 
@@ -1086,8 +1094,35 @@ class Env:
                 (-up[0], -up[1], -up[2]),
                 right)
 
-    def _attach_mat(self, st: A.AttachStmt):
-        raw = self.eval(st.by) if st.by is not None else None
+    def _subject_port(self, subject, port):
+        """Bare `by:<port>` resolves ONLY in the SUBJECT's port record — never
+        the host scope (D9.1: a subject without the port must not silently
+        capture a host anchor of the same name). The missing-port error lists
+        the subject's actual ports."""
+        anchors = {}
+        if isinstance(subject, G.Group) and subject.rig is not None:
+            anchors = subject.rig.anchors
+        if port in anchors:
+            return anchors[port]
+        # stamped groups namespace per-copy anchors (0__hip); strip for listing
+        names = sorted({k.split("__", 1)[1] if "__" in k else k for k in anchors})
+        avail = ", ".join(names) if names else "(none declared)"
+        raise EvalError(
+            f"attach `by:{port}`: the subject has no port '{port}' — its ports: "
+            f"{avail}. Bare `by:` reads the SUBJECT's ports only; declare "
+            f"`anchor {port} = …` in its shape, or use an inline selector "
+            f"(`by:(planar on <part> … @ center)`)")
+
+    def _attach_mat(self, st: A.AttachStmt, subject=None, source_override=None):
+        if source_override is not None:
+            raw = source_override
+        elif st.by is not None and isinstance(st.by, A.Name):
+            # bare `by:foot` — the subject's own port, no host-scope fallback
+            raw = self._subject_port(subject, st.by.id)
+        elif st.by is not None:
+            raw = self.eval(st.by)
+        else:
+            raw = None
         src = self._attach_source_frame(raw)
         if isinstance(raw, tuple) and raw and raw[0] == "frame":
             # An explicit `by:<Frame>` is a MATE (glue two outward-authored
@@ -1101,7 +1136,7 @@ class Env:
         return self._frame_mat(tgt) @ self._frame_inv(src)
 
     def _apply_attach(self, geo, st: A.AttachStmt):
-        return self._apply_mat(geo, self._attach_mat(st))
+        return self._apply_mat(geo, self._attach_mat(st, subject=geo))
 
     def _distribute_attach(self, group: "G.Group", st: A.AttachStmt) -> "G.Group":
         """Attach DISTRIBUTES over a stamp: instead of seating the whole group with
@@ -1112,14 +1147,16 @@ class Env:
         along (joints already replicated per copy).
 
         The base seat S comes from `_attach_mat(st)`, so `by:` composes for free:
-        with no `by:` the source is the copy's local origin; with `by:leg.hip` it is
-        the sub-shape's `hip` anchor (resolved once off a fresh instance — the same
-        bind-pose handle every copy shares), so each copy's HIP (not its origin)
-        lands on the target and its mirror. Conjugation preserves determinant, so
-        every Ti is a proper isometry even when a stamp Mi reflects."""
-        S = self._attach_mat(st)
+        with no `by:` the source is the copy's local origin; a bare `by:hip`
+        resolves PER COPY from the copy's own CARRIED anchor (`i__hip`), recovered
+        to its pre-stamp pose through Mi⁻¹ (D12 — never a fresh-instance eval, so
+        it is exact for args-bound and variant ports alike). Conjugation preserves
+        determinant, so every Ti is a proper isometry even when a stamp Mi
+        reflects."""
         stamps = group.stamps
         n = len(stamps)
+        bare_port = st.by.id if isinstance(st.by, A.Name) else None
+        S = self._attach_mat(st) if bare_port is None else None
 
         def cidx(nm):
             return int(nm.split("__", 1)[0]) if nm and "__" in nm else 0
@@ -1139,7 +1176,23 @@ class Env:
 
         parts, joints, owner, ap, anc = [], [], {}, {}, {}
         for i in range(n):
-            Ti = stamps[i] @ S @ stamps[i].ortho_inverse()
+            Minv = stamps[i].ortho_inverse()
+            if bare_port is not None:
+                carried = buckets[i]["anc"].get(f"{i}__{bare_port}")
+                if carried is None:
+                    names = sorted({k.split("__", 1)[1] for k in group.rig.anchors
+                                    if "__" in k})
+                    avail = ", ".join(names) if names else "(none declared)"
+                    raise EvalError(
+                        f"attach `by:{bare_port}`: copy {i} of the stamped subject "
+                        f"has no port '{bare_port}' — its ports: {avail}")
+                # pre-stamp recovery (D12): the carried anchor is already posed
+                # by Mi; the seat needs the copy's OWN port in its local frame.
+                S_i = self._attach_mat(
+                    st, source_override=self._pose_anchor_value(carried, Minv))
+            else:
+                S_i = S
+            Ti = stamps[i] @ S_i @ Minv
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
                         attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
             posed = self._pose_rig(sub, Ti)
@@ -3887,7 +3940,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
             continue
         try:
-            local_attach_mats[name] = env._attach_mat(st)
+            local_attach_mats[name] = env._attach_mat(st, subject=subj)
         except Exception as e:
             if strict:
                 raise

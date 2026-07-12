@@ -1079,15 +1079,16 @@ are applied once at the stamp step and survive distribution unchanged. `Mᵢ` mu
 be orthogonal (rigid ± reflection, no scale) for `Mᵢ⁻¹ = Mᵢᵀ`; the stampers only
 ever produce such maps.
 
-**`by:` source = a sub-shape anchor.** The base seat `S` takes its **source**
-frame from `by:` (§5). `by:sub.anchor` reads the sub-shape's own `anchor NAME`
-mount handle — a `frame`/`axis`/`point` value the sub-shape declares — so each
-copy's HANDLE (not its local origin) lands on the target: `attach legs
-by:leg.hip to:(body_side)` mates every leg by its hip. The anchor rides the
-value (it is namespaced and posed per copy alongside parts/joints), so
-`sub.anchor` resolves at the composition site; a non-`frame` anchor coerces to a
-seat frame (an `axis` → frame at its pivot with the axis as normal; a point →
-frame there facing `+Z`).
+**`by:` source = the subject's own anchor.** The base seat `S` takes its
+**source** frame from `by:` (§5). A bare `by:hip` resolves ONLY in the
+subject's port record (never the enclosing scope — a subject without the port
+errors, listing its actual ports). On a distributed subject each copy carries
+its own namespaced, posed anchor (`i__hip`); the seat recovers the copy's
+pre-stamp handle through `Mᵢ⁻¹` and seats THAT — so each copy's HANDLE (not
+its local origin) lands on the target: `attach legs by:hip to:(body_side)`
+mates every leg by its own hip. A non-`frame` anchor coerces to a seat frame
+(an `axis` → frame at its pivot with the axis as normal; a point → frame there
+facing `+Z`).
 
 **Provenance.** The seat is baked per copy (it takes no whole-group seat matrix),
 and each copy's **root part** — one with no internal `attach` to a sibling within

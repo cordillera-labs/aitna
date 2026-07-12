@@ -1361,12 +1361,13 @@ def test_attach_distributes_over_mirror():
 
 
 def test_attach_by_anchor_distributes():
-    # `by:sub.anchor` on a distributed attach seats each copy by its OWN named mount
-    # handle (§5.3), and a Frame `by:` is a MATE: the hip's outward +Z face presses
-    # against the body's -Z underside (normals anti-aligned, right/t_u co-aligned),
-    # so the legs hang BELOW the body. Hip frame (right=+X, up=+Y, n=+Z) mates the
-    # underside chart (t_u=+X, t_v=-Y, n=-Z) by PURE TRANSLATION: hip (0,0,0.2) →
-    # face (0,0,-0.1), knee pivots drop to z=-0.3 — pivots ±x, hinge axes same-sign
+    # Bare `by:hip` on a distributed attach seats each copy by its OWN carried
+    # port (recovered pre-stamp through Mi⁻¹ — D9.1/D12), and a Frame `by:` is a
+    # MATE: the hip's outward +Z face presses against the body's -Z underside
+    # (normals anti-aligned, right/t_u co-aligned), so the legs hang BELOW the
+    # body. Hip frame (right=+X, up=+Y, n=+Z) mates the underside chart
+    # (t_u=+X, t_v=-Y, n=-Z) by PURE TRANSLATION: hip (0,0,0.2) → face
+    # (0,0,-0.1), knee pivots drop to z=-0.3 — pivots ±x, hinge axes same-sign
     # (pseudovector; conjugation keeps every distributed seat det +1).
     src = """
     leg = shape {
@@ -1377,7 +1378,7 @@ def test_attach_by_anchor_distributes():
     critter = shape {
       part body = cube (0.8, 0.4, 0.2)
       part legs = mirror axis:x of { leg }
-      attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+      attach legs by:hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
     }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
@@ -1615,6 +1616,84 @@ def test_attach_call_subject_is_loud():
     except E.EvalError as e:
         ok("attach Call-subject: strict eval raises (not a silent no-op)",
            "NAMED part" in str(e), str(e))
+
+
+def test_attach_bare_by_subject_port():
+    # D9.1: bare `by:foot` resolves ONLY in the SUBJECT's port record. The port
+    # rides the instance's pipeline transforms (D10), so a moved subject seats
+    # with the move compensated — the foot, not the origin, lands on the target.
+    def parts_of(src):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+        return nodes, sd
+
+    gz = """
+    gizmo = shape {
+      anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+      part hull = cube (0.3, 0.3, 0.1)
+    }
+    t = shape {
+      part deck = cube (1, 1, 0.2)
+      part g = gizmo |> move (0.3, 0, 0)
+      attach g to:(planar on deck normal:(0,0,1) @ center) by:foot
+    }"""
+    nodes, sd = parts_of(gz)
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    gname = next((nm for nm in parts if "hull" in nm), None)
+
+    def world(v):
+        # compose nested Xf wrappers (seat over pipeline move) to the world mat
+        m = None
+        while isinstance(v, G.Xf):
+            m = v.mat if m is None else m @ v.mat
+            v = v.child
+        return tuple(round(c, 6) + 0.0 for c in (m.m[3], m.m[7], m.m[11]))
+
+    pos = world(parts[gname]) if gname else None
+    ok("bare-by: port rides the pipeline move — hull re-centred on the deck",
+       pos == (0.0, 0.0, 0.15), f"{sorted(parts)} → {pos}")
+
+    # No host-scope capture: the host declares an anchor with the SAME name the
+    # subject lacks — bare `by:` must error listing the subject's ports, not
+    # silently seat by the host frame.
+    bad = """
+    gizmo = shape {
+      anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+      part hull = cube (0.3, 0.3, 0.1)
+    }
+    t = shape {
+      anchor nofoot = frame origin:(0,0,0.5) normal:(0,0,1) up:(0,1,0)
+      part deck = cube (1, 1, 0.2)
+      part g = gizmo
+      attach g to:(planar on deck normal:(0,0,1) @ center) by:nofoot
+    }"""
+    nodes, sd = parts_of(bad)
+    try:
+        E.eval_shape(sd, {}, program=nodes, strict=True)
+        ok("bare-by: missing port errors (no host-anchor capture)", False,
+           "no error raised")
+    except E.EvalError as e:
+        ok("bare-by: missing port errors (no host-anchor capture)",
+           "no port 'nofoot'" in str(e) and "foot" in str(e), str(e))
+
+
+def test_frame_degenerate_up():
+    # D10: `frame normal:n up:±n` used to silently yield a ZERO in-plane basis;
+    # up/right are the port's rest-roll authoring under the mate, so it errors.
+    src = """t = shape {
+      part deck = cube (1, 1, 0.2)
+      part b = cube 0.2
+      attach b to:(planar on deck normal:(0,0,1) @ center)
+               by:(frame origin:(0,0,0) normal:(0,0,-1) up:(0,0,1))
+    }"""
+    sd = _shape(src)
+    try:
+        E.eval_shape(sd, {}, strict=True)
+        ok("frame: up parallel to normal is a degeneracy error", False,
+           "no error raised")
+    except E.EvalError as e:
+        ok("frame: up parallel to normal is a degeneracy error",
+           "parallel" in str(e), str(e))
 
 
 def test_attach_distributes_over_ring():
@@ -3569,6 +3648,8 @@ def main():
     test_attach_nonframe_by_inert()
     test_attach_mate_pylon_chain()
     test_attach_call_subject_is_loud()
+    test_attach_bare_by_subject_port()
+    test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()
     test_relation_resolution()

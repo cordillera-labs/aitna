@@ -38,6 +38,11 @@ class RelationAnalysis:
     blocked_attach_errors: List[Tuple[str, A.AttachStmt, Tuple[str, ...]]] = field(default_factory=list)
     override_warnings: List[OverrideWarning] = field(default_factory=list)
     attach_cycles: List[Tuple[str, ...]] = field(default_factory=list)
+    # (part, attach node) — the attach target selects `on <X>` where X traces to a
+    # raw CSG expression (a Bin). A Bin is by-value and takes NO dependency edge,
+    # so the seat would silently not ride a later attach of the operands (D11.2:
+    # the checker turns these into an error-with-steer).
+    csg_host_attaches: List[Tuple[str, A.Node]] = field(default_factory=list)
     # (part, stamp-call node, combinator head) — an attached part (surviving seat)
     # is ALSO referenced inside a body-combinator's `of {…}`/`of {…}` block, which
     # re-emits it UNSEATED per copy while the seated original remains. See the lint.
@@ -100,6 +105,42 @@ def _attach_host_part(sd: A.ShapeDef, node, dm=None):
     if len(hosts) == 1:
         return hosts[0]
     return None
+
+
+def _traces_to_csg(sd: A.ShapeDef, node, dm, _seen=None):
+    """Does an `on`/`from` clause HOST trace (through transparent Name hops) to a
+    raw CSG expression? A named PART whose def is CSG is fine (the part name IS
+    the edge); a bare Bin — inline or behind a `let` — is the D11.2 trap."""
+    if node is None:
+        return False
+    if _seen is None:
+        _seen = set()
+    if isinstance(node, A.Bin):
+        return True
+    if isinstance(node, A.Pipe):
+        return _traces_to_csg(sd, node.left, dm, _seen)
+    if isinstance(node, A.Name):
+        if node.id in _seen:
+            return False
+        _seen.add(node.id)
+        if node.id in {s.name for s in sd.body if isinstance(s, A.PartStmt)}:
+            return False
+        bound = dm.get(node.id)
+        return _traces_to_csg(sd, bound, dm, _seen) if bound is not None else False
+    return False
+
+
+def _csg_clause_hosts(sd: A.ShapeDef, node, dm, _out, _seen=None):
+    """Collect every on/from clause in an attach target whose host traces to CSG."""
+    if node is None or not isinstance(node, A.Node):
+        return _out
+    if isinstance(node, A.Call):
+        host = node.clause_expr.get("on") or node.clause_expr.get("from")
+        if host is not None and _traces_to_csg(sd, host, dm):
+            _out.append(node)
+    for c in refgraph.child_nodes(node):
+        _csg_clause_hosts(sd, c, dm, _out, _seen)
+    return _out
 
 
 def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
@@ -166,6 +207,8 @@ def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
             out.by_part.setdefault(st.shape.id, []).append(
                 RelationRecord(st.shape.id, "attach", idx, st)
             )
+            if _csg_clause_hosts(sd, st.to, dm, []):
+                out.csg_host_attaches.append((st.shape.id, st))
         elif isinstance(st, A.JointStmt) and isinstance(st.of, A.Name):
             out.by_part.setdefault(st.of.id, []).append(
                 RelationRecord(st.of.id, "joint", idx, st, joint_name=st.name)

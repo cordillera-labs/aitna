@@ -1863,16 +1863,7 @@ mounted = shape {
   animate swing loop
 }
 """)
-LINT["repeated attach is warned (W-REL-OVERRIDE)"] = ("W-REL-OVERRIDE", """
-mount = shape {
-  part deck = cube 1
-  part pod  = cube 0.2
-  let a: Frame = pivot (0,0,0.5) about:(0,0,1)
-  let b: Frame = pivot (0.3,0,0.5) about:(0,0,1)
-  attach pod to:a
-  attach pod to:b
-}
-""")
+# (repeated attach was W-REL-OVERRIDE here; it is now the hard E-RESEAT — see NEG)
 LINT["attach then joint is warned (W-REL-OVERRIDE)"] = ("W-REL-OVERRIDE", """
 mount = shape {
   part base = cube 1
@@ -2573,7 +2564,7 @@ rig = shape {
   attach b to:(planar on deck normal:(0,0,1) @ center) by:b.foot
 }
 """
-POS["stamped_subject_shape_dotted_by_still_legal"] = """
+NEG["E-PORT-DEFAULT stamped shape-dotted by: is the fresh-default trap too"] = ("E-PORT-DEFAULT", """
 leg = shape {
   anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
   part shin = cyl 0.03 0.35
@@ -2583,7 +2574,69 @@ critter = shape {
   part legs = mirror axis:x of { leg }
   attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
 }
+""")
+POS["bare_by_reads_subject_port"] = """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part stalk = cyl 0.05 0.4
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  attach b to:(planar on deck normal:(0,0,1) @ center) by:foot
+}
 """
+POS["bare_by_on_stamped_subject_reads_subshape_port"] = """
+leg = shape {
+  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
+  part shin = cyl 0.03 0.35
+}
+critter = shape {
+  part body = cube (0.8, 0.4, 0.2)
+  part legs = mirror axis:x of { leg }
+  attach legs by:hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+}
+"""
+NEG["E-PORT-MISSING bare by: never captures a host anchor"] = ("E-PORT-MISSING", """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part stalk = cyl 0.05 0.4
+}
+rig = shape {
+  anchor nofoot = frame origin:(0,0,0.5) normal:(0,0,1) up:(0,1,0)
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  attach b to:(planar on deck normal:(0,0,1) @ center) by:nofoot
+}
+""")
+NEG["E-PORT-SUBJECT dotted by: must name the subject"] = ("E-PORT-SUBJECT", """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part stalk = cyl 0.05 0.4
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  part c = beacon
+  attach c to:(planar on deck normal:(0,0,1) @ center) by:b.foot
+}
+""")
+NEG["E-REL-CSG attach target selected on a raw CSG expression"] = ("E-REL-CSG", """
+t = shape {
+  part a = cube 0.4
+  part c = cube 0.4 |> move (1,0,0)
+  part x = cube 0.1
+  attach x to:(planar on (a + c) normal:(0,0,1) @ center)
+}
+""")
+NEG["E-RESEAT a part seated twice is an error"] = ("E-RESEAT", """
+t = shape {
+  part deck = cube (1,1,0.2)
+  part b = cube 0.2
+  attach b to:(planar on deck normal:(0,0,1) @ (0.3,0.5))
+  attach b to:(planar on deck normal:(0,0,1) @ (0.7,0.5))
+}
+""")
 NEG["E-REL-AMBIG rebuilt attach target with multiple hosts is invalid"] = ("E-REL-AMBIG", """
 bad = shape {
   part a = cube 1
