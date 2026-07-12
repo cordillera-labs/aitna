@@ -2621,6 +2621,50 @@ rig = shape {
   attach c to:(planar on deck normal:(0,0,1) @ center) by:b.foot
 }
 """)
+POS["variant_cycle_bare_by_port_on_every_variant"] = """
+pad_a = shape {
+  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.2)
+}
+pad_b = shape {
+  anchor foot = frame origin:(0,0,-0.3) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.6)
+}
+t = shape {
+  part deck = cube (2, 2, 0.2)
+  part pads = ring count:2 radius:0.6 of [pad_a, pad_b]
+  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+"""
+NEG["E-PORT-MISSING variant cycle missing the port on one variant"] = ("E-PORT-MISSING", """
+pad_a = shape {
+  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.2)
+}
+bare_pad = shape {
+  part slab = cube (0.1, 0.1, 0.6)
+}
+t = shape {
+  part deck = cube (2, 2, 0.2)
+  part pads = ring count:2 radius:0.6 of [pad_a, bare_pad]
+  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+""")
+NEG["E-PORT-VARIANT mixed port kinds across variants"] = ("E-PORT-VARIANT", """
+pad_a = shape {
+  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+  part slab = cube (0.1, 0.1, 0.2)
+}
+pad_c = shape {
+  anchor foot = axis (segment (0,0,-0.3) (0,0,0.3))
+  part slab = cube (0.1, 0.1, 0.6)
+}
+t = shape {
+  part deck = cube (2, 2, 0.2)
+  part pads = ring count:2 radius:0.6 of [pad_a, pad_c]
+  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+}
+""")
 NEG["E-REL-CSG attach target selected on a raw CSG expression"] = ("E-REL-CSG", """
 t = shape {
   part a = cube 0.4

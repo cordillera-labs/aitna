@@ -33,7 +33,8 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
-        "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG"}
+        "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
+        "E-PORT-VARIANT"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -3216,6 +3217,44 @@ class Checker:
             return [], True
         return None, False
 
+    def _subject_variant_shapes(self, subject):
+        """Shape names of a statically-enumerable variant cycle subject
+        (`part pads = ring … of [pad_a, pad_b]`), or None."""
+        if not isinstance(subject, A.Name) or self._sd is None:
+            return None
+        pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
+                   and s.name == subject.id), None)
+        if pd is None:
+            return None
+        e = pd.expr
+        while isinstance(e, A.Pipe):
+            e = e.left
+        if not (isinstance(e, A.Call)
+                and (e.head in _STAMP_HEADS or e.head == "mirror")):
+            return None
+        of = e.clause_expr.get("of")
+        if not isinstance(of, A.ListLit):
+            return None
+        names = []
+        for it in of.items:
+            if not (isinstance(it, A.Name) and it.id in self.shape_defs):
+                return None    # non-shape variants → opaque, eval enforces
+            names.append(it.id)
+        return names
+
+    def _anchor_static_kind(self, shape_name, port):
+        """The port's statically-knowable kind ('frame'/'axis'/'point'), or None
+        when the anchor RHS is a derived expression the checker can't classify."""
+        sd = self.shape_defs.get(shape_name)
+        if sd is None:
+            return None
+        a = next((s for s in sd.body if isinstance(s, A.AnchorStmt)
+                  and s.name == port), None)
+        if a is None or not isinstance(a.expr, A.Call):
+            return None
+        return {"frame": "frame", "pivot": "frame",
+                "axis": "axis", "point": "point"}.get(a.expr.head)
+
     def _port_names_of(self, shape_name: str):
         sd = self.shape_defs.get(shape_name)
         if sd is None:
@@ -3263,6 +3302,30 @@ class Checker:
         # scope. Error only when the interface is statically resolvable; an
         # opaque subject defers to eval (which enforces the same law).
         if isinstance(st.by, A.Name):
+            # D9.3b: a statically-enumerable variant cycle needs the port on
+            # EVERY variant, with the same kind — diagnostics are per-variant.
+            variants = self._subject_variant_shapes(st.shape)
+            if variants is not None:
+                per = {v: self._port_names_of(v) for v in variants}
+                if any(st.by.id not in ps for ps in per.values()):
+                    listing = "; ".join(f"'{v}': {', '.join(ps) or '(none)'}"
+                                        for v, ps in per.items())
+                    self.err("E-PORT-MISSING",
+                             f"`by:{st.by.id}`: every variant of "
+                             f"'{st.shape.id}' must declare the port — "
+                             f"ports per variant: {listing}.", st)
+                    return
+                kinds = {v: self._anchor_static_kind(v, st.by.id)
+                         for v in variants}
+                known = {k for k in kinds.values() if k is not None}
+                if len(known) > 1:
+                    listing = "; ".join(f"'{v}': {k or 'derived'}"
+                                        for v, k in kinds.items())
+                    self.err("E-PORT-VARIANT",
+                             f"`by:{st.by.id}`: the port must have the SAME "
+                             f"kind on every variant (a frame MATES, an "
+                             f"axis/point only aligns) — {listing}.", st)
+                    return
             ports, resolvable = self._subject_static_ports(st.shape)
             if resolvable and st.by.id not in (ports or []):
                 plist = ", ".join(ports) if ports else "(none declared)"

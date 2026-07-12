@@ -1174,22 +1174,48 @@ class Env:
         for k, v in group.rig.anchors.items():
             buckets[cidx(k)]["anc"][k] = v
 
+        # Variant-port law (D9.3b): the referenced port must exist on EVERY copy
+        # with the SAME runtime tag — a cycle where `foot` is a frame on one
+        # variant and an axis on another would silently mate one copy and
+        # orient-drop the next. Diagnostics list ports PER VARIANT (a union
+        # would suggest spellings that fail on some copies).
+        if bare_port is not None:
+            def _tag(v):
+                if isinstance(v, tuple) and v and isinstance(v[0], str):
+                    return v[0]                       # "frame" / "axis"
+                if isinstance(v, tuple) and len(v) == 3:
+                    return "point"
+                return None
+
+            carried_all = [buckets[i]["anc"].get(f"{i}__{bare_port}")
+                           for i in range(n)]
+            if any(c is None for c in carried_all):
+                per = "; ".join(
+                    f"copy {i}: " + (", ".join(sorted(
+                        k.split('__', 1)[1] for k in buckets[i]["anc"])) or "(none)")
+                    for i in range(n))
+                raise EvalError(
+                    f"attach `by:{bare_port}`: every stamped copy must carry the "
+                    f"port — {per}")
+            tags = [_tag(c) for c in carried_all]
+            if len(set(tags)) > 1:
+                per = "; ".join(f"copy {i}: {t}" for i, t in enumerate(tags))
+                raise EvalError(
+                    f"attach `by:{bare_port}`: the port must have the SAME kind "
+                    f"on every variant (a frame MATES, an axis/point only "
+                    f"aligns) — {per}")
+
         parts, joints, owner, ap, anc = [], [], {}, {}, {}
         for i in range(n):
-            Minv = stamps[i].ortho_inverse()
+            # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
+            # can be non-orthogonal under non-uniform scale.
+            Minv = stamps[i].inverse()
             if bare_port is not None:
-                carried = buckets[i]["anc"].get(f"{i}__{bare_port}")
-                if carried is None:
-                    names = sorted({k.split("__", 1)[1] for k in group.rig.anchors
-                                    if "__" in k})
-                    avail = ", ".join(names) if names else "(none declared)"
-                    raise EvalError(
-                        f"attach `by:{bare_port}`: copy {i} of the stamped subject "
-                        f"has no port '{bare_port}' — its ports: {avail}")
                 # pre-stamp recovery (D12): the carried anchor is already posed
                 # by Mi; the seat needs the copy's OWN port in its local frame.
                 S_i = self._attach_mat(
-                    st, source_override=self._pose_anchor_value(carried, Minv))
+                    st, source_override=self._pose_anchor_value(
+                        buckets[i]["anc"][f"{i}__{bare_port}"], Minv))
             else:
                 S_i = S
             Ti = stamps[i] @ S_i @ Minv
@@ -1569,9 +1595,22 @@ class Env:
         # return a non-Group, dropping the rig by sort change).  Non-rigged groups
         # keep the old behaviour (wrap whole-Group in one Xf) below.
         if isinstance(subj, G.Group) and subj.rig is not None:
+            stamps = None
+            if getattr(subj, "stamps", None):
+                # Stamps SURVIVE a pose: rebase each copy map into the new
+                # coordinates (Mi → A·Mi·A⁻¹ — TRUE inverse, A may scale
+                # non-uniformly). The carried per-copy anchors are posed by A
+                # via _pose_rig, so pre-stamp recovery through the rebased
+                # Mi'⁻¹ yields the bind handle POSED BY A — the group's current
+                # local frame, matching the non-stamped pipeline law. Without
+                # this, `mirror of {leg} |> move …` silently stopped
+                # distributing a later attach.
+                inv = mat.inverse()
+                stamps = [mat @ Mi @ inv for Mi in subj.stamps]
             return G.Group(
                 items=[self._apply_mat(it, mat) for it in subj.items],
                 rig=self._pose_rig(subj.rig, mat),
+                stamps=stamps,
             )
         if isinstance(subj, list):
             return [self._apply_mat(s, mat) for s in subj]
@@ -3933,6 +3972,12 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 seated = env._distribute_attach(subj, st)
                 raw_parts[part_ix[name]] = (name, seated)
                 env.cache[name] = seated
+                # D11.5: the per-copy seats above are baked in the HOST's local
+                # frame — register an identity local seat so the stamped part
+                # rides its host's FINAL world seat through the same parenting
+                # pass as every named part (previously it bypassed the DAG and
+                # a later `attach <host> …` left the copies behind).
+                local_attach_mats[name] = G.Mat4()
             except Exception as e:
                 if strict:
                     raise
@@ -3973,6 +4018,9 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             continue
         pname, geo = raw_parts[idx]
         mat = world_attach_mat(name)
+        if mat.m == G.Mat4().m:
+            continue    # identity world seat (e.g. a distributed part whose
+            # host never moved) — applying it is a no-op wrap
         raw_parts[idx] = (pname, env._apply_mat(geo, mat))
         env.cache[name] = raw_parts[idx][1]
     graph.assembly_edges = [

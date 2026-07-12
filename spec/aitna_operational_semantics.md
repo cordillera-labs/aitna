@@ -1075,9 +1075,11 @@ mirror plane (left+right from one line); a `ring` of bolts lifts **each** bolt
 onto the target at its own ring angle. Conjugation **preserves determinant**, so
 every `Tᵢ` is a proper isometry even when `Mᵢ` reflects — the reflection's
 direction laws (pivots reflected, hinge axes pseudovector-preserved; §3.2.1)
-are applied once at the stamp step and survive distribution unchanged. `Mᵢ` must
-be orthogonal (rigid ± reflection, no scale) for `Mᵢ⁻¹ = Mᵢᵀ`; the stampers only
-ever produce such maps.
+are applied once at the stamp step and survive distribution unchanged. Stamps
+also survive a later pipeline pose `A` (rebased `Mᵢ → A·Mᵢ·A⁻¹`, so the group
+still distributes after `mirror of {…} |> move …`); the conjugation uses a TRUE
+matrix inverse because a rebased stamp stops being orthogonal the moment `A`
+carries non-uniform scale.
 
 **`by:` source = the subject's own anchor.** The base seat `S` takes its
 **source** frame from `by:` (§5). A bare `by:hip` resolves ONLY in the

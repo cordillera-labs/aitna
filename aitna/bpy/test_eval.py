@@ -1677,6 +1677,117 @@ def test_attach_bare_by_subject_port():
            "no port 'nofoot'" in str(e) and "foot" in str(e), str(e))
 
 
+def _world_mat_pos(v):
+    """Compose a part's nested Xf chain and return the world translation."""
+    m = None
+    while isinstance(v, G.Xf):
+        m = v.mat if m is None else m @ v.mat
+        v = v.child
+    return tuple(round(c, 6) + 0.0 for c in (m.m[3], m.m[7], m.m[11])) if m else (0.0, 0.0, 0.0)
+
+
+def test_stamped_attach_rides_host_seat():
+    # D11.5: a stamped attach used to BYPASS the parenting DAG (seats baked
+    # eagerly, no local_attach_mat) — `attach legs to:(… on carrier …)` then
+    # `attach carrier to:…` left the legs at the carrier's OLD position. The
+    # per-copy seats are still baked in the carrier's local frame, but the
+    # part now registers an identity local seat, so it rides the carrier's
+    # FINAL world seat through the same composition pass as named parts.
+    src = """
+    leg = shape {
+      part thigh = box (-0.04,-0.04,-0.4) (0.04,0.04,0.0)
+    }
+    critter = shape {
+      part carrier = cube (0.8, 0.4, 0.2)
+      part legs = mirror axis:x of { leg }
+      attach legs to:(planar on carrier normal:(0,0,-1) @ (0.75, 0.5))
+      part base = cube (2, 2, 0.2)
+      attach carrier to:(planar on base normal:(0,0,1) @ center)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    o0 = _world_mat_pos(parts["legs__0__thigh"])
+    o1 = _world_mat_pos(parts["legs__1__thigh"])
+    ok("stamped seats ride the host's later seat (carrier lifted 0.1 onto base)",
+       o0 == (0.2, 0.0, 0.0) and o1 == (-0.2, 0.0, 0.0), f"{o0} {o1}")
+
+
+def test_stamps_survive_pipeline_pose():
+    # Stamps survive `_apply_mat` (rebased Mi → A·Mi·A⁻¹): a mirror group moved
+    # by a pipeline pose still DISTRIBUTES a later attach, and bare `by:hip`
+    # recovers each copy's port in the group's current (moved) frame — so the
+    # final mated geometry is IDENTICAL to the unmoved case (the seat fully
+    # compensates the move, same law as a moved non-stamped instance).
+    src = """
+    leg = shape {
+      anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
+      part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
+      joint bend = hinge shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+    }
+    critter = shape {
+      part body = cube (0.8, 0.4, 0.2)
+      part legs = mirror axis:x of { leg } |> move (0, 0, 0.5)
+      attach legs by:hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "critter")
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    xs = sorted(round(j["pivot"][0], 3) for j in joints)
+    zs = sorted(round(j["pivot"][2], 3) for j in joints)
+    axs = sorted(round(j["axis"][0], 3) for j in joints)
+    ok("stamps survive a pipeline move — attach still distributes (2 hinges)",
+       len(joints) == 2, str(len(joints)))
+    ok("moved group's bare by:hip seats identically to the unmoved case",
+       len(joints) == 2 and abs(xs[0] + xs[1]) < 1e-6 and xs[1] > 0.05
+       and abs(zs[0] + 0.3) < 1e-6 and abs(zs[1] + 0.3) < 1e-6, f"{xs} {zs}")
+    ok("moved group's hinge axes stay pseudovector-preserved",
+       len(joints) == 2 and abs(axs[0] - axs[1]) < 1e-6 and axs[1] > 0.05, str(axs))
+
+
+def test_variant_cycle_per_copy_ports():
+    # D12: a variant cycle (`of [a, b]`) resolves the port PER COPY from the
+    # carried anchor — pad_a's foot is 0.1 deep, pad_b's 0.3, and each copy
+    # seats FLUSH on the deck by its OWN foot at its own ring position (a
+    # shared bind handle would bury one variant / float the other).
+    src = """
+    pad_a = shape {
+      anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
+      part slab = cube (0.1, 0.1, 0.2)
+    }
+    pad_b = shape {
+      anchor foot = frame origin:(0,0,-0.3) normal:(0,0,-1) up:(0,-1,0)
+      part slab = cube (0.1, 0.1, 0.6)
+    }
+    t = shape {
+      part deck = cube (2, 2, 0.2)
+      part pads = ring count:2 radius:0.6 of [pad_a, pad_b]
+      attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    p0 = _world_mat_pos(parts["pads__0__slab"])
+    p1 = _world_mat_pos(parts["pads__1__slab"])
+    ok("variant cycle: each copy seated flush by ITS OWN foot depth",
+       p0 == (0.6, 0.0, 0.2) and p1 == (-0.6, 0.0, 0.4), f"{p0} {p1}")
+
+    # D9.3b: the port must carry the SAME kind on every variant — a frame
+    # MATES while an axis only aligns, so a mixed cycle is an error.
+    bad = src.replace(
+        "anchor foot = frame origin:(0,0,-0.3) normal:(0,0,-1) up:(0,-1,0)",
+        "anchor foot = axis (segment (0,0,-0.3) (0,0,0.3))")
+    nodes = parse(bad)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    try:
+        E.eval_shape(sd, {}, program=nodes, strict=True)
+        ok("variant cycle: mixed port kinds (frame vs axis) error", False,
+           "no error raised")
+    except E.EvalError as e:
+        ok("variant cycle: mixed port kinds (frame vs axis) error",
+           "SAME kind" in str(e), str(e))
+
+
 def test_frame_degenerate_up():
     # D10: `frame normal:n up:±n` used to silently yield a ZERO in-plane basis;
     # up/right are the port's rest-roll authoring under the mate, so it errors.
@@ -3649,6 +3760,9 @@ def main():
     test_attach_mate_pylon_chain()
     test_attach_call_subject_is_loud()
     test_attach_bare_by_subject_port()
+    test_stamped_attach_rides_host_seat()
+    test_stamps_survive_pipeline_pose()
+    test_variant_cycle_per_copy_ports()
     test_frame_degenerate_up()
     test_attach_distributes_over_ring()
     test_planar_chart_basis()

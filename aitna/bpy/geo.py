@@ -154,6 +154,34 @@ class Mat4:
                      r6, r7, r8, -(r6 * tx + r7 * ty + r8 * tz),
                      0.0, 0.0, 0.0, 1.0])
 
+    def inverse(self) -> "Mat4":
+        """TRUE affine inverse (adjugate of the 3×3 linear part + translation).
+        Required wherever a conjugation map may be NON-orthogonal — a stamp map
+        rebased through a pipeline pose (Mi → A·Mi·A⁻¹) stops being orthogonal
+        the moment A carries non-uniform scale, and ortho_inverse's Rᵀ shortcut
+        silently produces a wrong seat there."""
+        m = self.m
+        a, b, c = m[0], m[1], m[2]
+        d, e, f = m[4], m[5], m[6]
+        g, h, i = m[8], m[9], m[10]
+        det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+        if abs(det) < 1e-15:
+            raise ValueError("Mat4.inverse: singular linear part")
+        ia = (e * i - f * h) / det
+        ib = (c * h - b * i) / det
+        ic = (b * f - c * e) / det
+        id_ = (f * g - d * i) / det
+        ie = (a * i - c * g) / det
+        if_ = (c * d - a * f) / det
+        ig = (d * h - e * g) / det
+        ih = (b * g - a * h) / det
+        ii = (a * e - b * d) / det
+        tx, ty, tz = m[3], m[7], m[11]
+        return Mat4([ia, ib, ic, -(ia * tx + ib * ty + ic * tz),
+                     id_, ie, if_, -(id_ * tx + ie * ty + if_ * tz),
+                     ig, ih, ii, -(ig * tx + ih * ty + ii * tz),
+                     0.0, 0.0, 0.0, 1.0])
+
     def xform_point(self, p: Vec) -> Vec:
         m = self.m
         x, y, z = p
