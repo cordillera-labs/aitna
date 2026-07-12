@@ -1,0 +1,29 @@
+-- SPIKE Phase B asset 4: a 2-DOF stack INSIDE a unit, mirrored — the per-axis
+-- pseudovector law through a stacked pair. Both pods must sweep and nod the
+-- SAME way (the mirrored copy must not counter-rotate on either DOF).
+
+scan_pod = shape {
+  param phase: angle in 0..tau = 0
+
+  part post  = cyl 0.03 0.16 |> move (0, 0, 0.08)
+  part fork  = box (-0.05, -0.04, 0.16) (0.05, 0.04, 0.22)
+  part dish  = cone r_base:0.11 height:0.06 r_top:0.02 |> rotx (-pi/2)
+               |> move (0, 0.05, 0.26)
+
+  anchor foot     = planar on post normal:(0,0,-1) @ center
+  anchor pan_ax   = axis (segment (0, 0, 0.02) (0, 0, 0.14))     -- vertical
+  anchor tilt_ax  = axis (segment (-0.06, 0, 0.24) (0.06, 0, 0.24))  -- in-plane
+
+  joint pan  = hinge fork to:pan_ax          -> az = 0.6 * sin(phase)
+  joint tilt = hinge dish on pan to:tilt_ax  -> el = 0.35 * sin(2*phase)
+}
+
+mirror_scan_rig = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop period:6
+
+  part chassis = box (-0.35, -0.2, 0) (0.35, 0.2, 0.3) |> bevel 0.02
+
+  part pods = mirror axis:x of { scan_pod(phase: phase) }
+  attach pods by:foot to:(planar on chassis normal:(0,0,1) @ (0.78, 0.5))
+}
