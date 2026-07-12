@@ -1592,30 +1592,70 @@ def test_attach_mate_pylon_chain():
        q2 == (0.0, 0.0, 0.8) and q3 == (0.0, 0.0, 1.19), f"{q2} {q3}")
 
 
-def test_attach_call_subject_is_loud():
-    # `attach beacon(…) to:…` used to be a checker-clean SILENT NO-OP (the
-    # relation graph records only Name subjects, so the statement seated
-    # nothing). Until anonymous-instance identity is built (plan §6.1b(c)) it
-    # must be LOUD: strict eval raises, and the checker rejects (E-REL-SUBJECT,
-    # covered in run_tests).
+def test_attach_anonymous_instance_subject():
+    # `attach beacon(stalk:…) to:… by:foot` mints an implicit part (auto-named
+    # `beacon`, `beacon_2`, … — plan §6.1b(c)): the instance evaluates with ITS
+    # OWN args, bare `by:foot` reads THAT instance's port, and two anonymous
+    # instances of the same shape coexist. (This replaces the former silent
+    # no-op / loud-error stopgap.)
     src = """
     beacon = shape {
-      param dome_r: distance in 0.1..0.4 = 0.2
-      part dome = sphere dome_r
+      param stalk: distance in 0.1..1 = 0.4
+      anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
+      part hull = cube (0.3, 0.3, 0.1)
+      part mast = cyl 0.02 stalk |> move (0, 0, stalk/2)
     }
     t = shape {
       part deck = cube (1, 1, 0.2)
-      attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ center)
+      attach beacon(stalk:0.6) to:(planar on deck normal:(0,0,1) @ (0.25,0.5)) by:foot
+      attach beacon(stalk:0.2) to:(planar on deck normal:(0,0,1) @ (0.75,0.5)) by:foot
     }"""
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
-    try:
-        E.eval_shape(sd, {}, program=nodes, strict=True)
-        ok("attach Call-subject: strict eval raises (not a silent no-op)", False,
-           "no error raised")
-    except E.EvalError as e:
-        ok("attach Call-subject: strict eval raises (not a silent no-op)",
-           "NAMED part" in str(e), str(e))
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    ok("anonymous subjects: both instances emitted under auto-names",
+       {"beacon__hull", "beacon__mast", "beacon_2__hull", "beacon_2__mast"}
+       <= set(parts), str(sorted(parts)))
+    h1 = _world_mat_pos(parts["beacon__hull"])
+    h2 = _world_mat_pos(parts["beacon_2__hull"])
+    ok("anonymous subjects: each foot mates its own target point",
+       h1 == (-0.25, 0.0, 0.15) and h2 == (0.25, 0.0, 0.15), f"{h1} {h2}")
+    m1 = _world_mat_pos(parts["beacon__mast"])
+    m2 = _world_mat_pos(parts["beacon_2__mast"])
+    ok("anonymous subjects: each instance carries its OWN args (mast heights)",
+       m1 == (-0.25, 0.0, 0.45) and m2 == (0.25, 0.0, 0.25), f"{m1} {m2}")
+
+
+def test_attach_mate_pylon_v3_instance_ports():
+    # Stepped-pylon v3 (plan §7 step 3b): the same stack as v2, spelled entirely
+    # through INSTANCE ports — `attach tierK to:tierJ.top by:foot`. The library
+    # `tier` shape exposes top/foot; instances position them by their args (and
+    # tier1's pipeline move), and the chain rides the parenting graph. Same
+    # numbers as v2: tiers flush at 0.42 / 0.82 / 1.20.
+    src = """
+    tier = shape {
+      param w: distance in 0.1..2 = 0.9
+      param h: distance in 0.05..1 = 0.4
+      anchor top  = frame origin:(0,0,h/2)  normal:(0,0,1)  up:(0,1,0)
+      anchor foot = frame origin:(0,0,-h/2) normal:(0,0,-1) up:(0,-1,0)
+      part slab = cube (w, w, h)
+    }
+    t = shape {
+      part tier1 = tier(w:0.9, h:0.42) |> move (0, 0, 0.21)
+      part tier2 = tier(w:0.83, h:0.4)
+      part tier3 = tier(w:0.76, h:0.38)
+      attach tier2 to:tier1.top by:foot
+      attach tier3 to:tier2.top by:foot
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    p1 = _world_mat_pos(parts["tier1__slab"])
+    p2 = _world_mat_pos(parts["tier2__slab"])
+    p3 = _world_mat_pos(parts["tier3__slab"])
+    ok("pylon v3: instance-port chain stacks flush (0.42 / 0.82 / 1.20)",
+       p1 == (0.0, 0.0, 0.21) and p2 == (0.0, 0.0, 0.62)
+       and p3 == (0.0, 0.0, 1.01), f"{p1} {p2} {p3}")
 
 
 def test_attach_bare_by_subject_port():
@@ -3758,7 +3798,8 @@ def main():
     test_attach_frame_mate()
     test_attach_nonframe_by_inert()
     test_attach_mate_pylon_chain()
-    test_attach_call_subject_is_loud()
+    test_attach_anonymous_instance_subject()
+    test_attach_mate_pylon_v3_instance_ports()
     test_attach_bare_by_subject_port()
     test_stamped_attach_rides_host_seat()
     test_stamps_survive_pipeline_pose()

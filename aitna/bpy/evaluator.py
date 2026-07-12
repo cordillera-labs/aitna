@@ -3931,6 +3931,32 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         raw_parts.append((st.name, val))
         env.cache[st.name] = val
 
+    # ANONYMOUS instance subjects (`attach beacon(dome_r:…) to:… by:foot`):
+    # the attach mints an implicit part named by the shared identity helper
+    # (`beacon`, `beacon_2`, … — relation_resolution.attach_subject_names, so
+    # checker and evaluator agree). Evaluated in the parts phase like any
+    # declared part; ports/rig ride the instance value, so bare `by:` reads
+    # THIS instance's args-bound port.
+    subj_names = relation_resolution.attach_subject_names(sd)
+    for st in sd.body:
+        if not isinstance(st, A.AttachStmt) or isinstance(st.shape, A.Name):
+            continue
+        name = subj_names.get(id(st))
+        if name is None:
+            continue
+        try:
+            val = env.eval(st.shape)
+        except Exception as e:
+            if strict:
+                raise
+            EVAL_SKIPS.append((sd.name, name, f"{type(e).__name__}: {e}"))
+            print(f"  ! part '{name}' (anonymous attach subject) skipped: "
+                  f"{type(e).__name__}: {e}")
+            continue
+        part_ix[name] = len(raw_parts)
+        raw_parts.append((name, val))
+        env.cache[name] = val
+
     # charted-mark relief (§3.9): boolean the emboss/engrave marks into their
     # host parts — an additive height field, built container-first so stacked
     # marks compose order-independently. env.cache keeps the ORIGINAL part
@@ -3941,13 +3967,13 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     for st in sd.body:
         if not isinstance(st, A.AttachStmt):
             continue
-        if not isinstance(st.shape, A.Name):
-            # A non-Name subject (`attach beacon(…) to:…`) never enters the
-            # relation graph, so without this it would silently seat NOTHING
-            # (plan §6.1b(c) — loud until anonymous-instance identity is built).
+        name = subj_names.get(id(st))
+        if name is None:
+            # neither a named part nor an instance call — never wired, loud
             err = EvalError(
-                "attach subject must be a NAMED part — bind the instance first: "
-                "`part b = beacon(…)` … `attach b to:… by:b.foot`")
+                "attach subject must be a named part or an instance call "
+                "(`attach beacon(…) to:… by:foot`); bind other forms first: "
+                "`part b = …` … `attach b …`")
             if strict:
                 raise err
             EVAL_SKIPS.append((sd.name, f"attach@{st.line}", f"{type(err).__name__}: {err}"))
@@ -3955,7 +3981,6 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             continue
         if id(st) not in surviving_attach_ids:
             continue
-        name = st.shape.id
         if name not in part_ix:
             err = EvalError("attach must name an already-declared part")
             if strict:

@@ -3185,6 +3185,17 @@ class Checker:
         the sub-shape's ports). Opaque defs (CSG, fn calls, variant cycles…)
         return (None, False) — eval is the truth there, the checker stays
         silent."""
+        if isinstance(subject, A.Call) and subject.head:
+            # anonymous instance-call subject — ports come from the shape head
+            head = subject.head
+            if head in self.shape_defs:
+                b = self.lookup(head)
+                if b is not None and b[0] != "shape":
+                    return None, False
+                return self._port_names_of(head), True
+            if head in _GEOM_PRIM_HEADS:
+                return [], True
+            return None, False
         if not isinstance(subject, A.Name) or self._sd is None:
             return None, False
         pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
@@ -3268,15 +3279,17 @@ class Checker:
                      "`emboss`/`engrave` it; attach seats an independent part (§3.9)",
                      st)
             return
-        if not isinstance(st.shape, A.Name):
-            # An instance-call subject (`attach beacon(…) to:…`) is not wired to
-            # the relation graph yet — it would silently seat NOTHING. Loud until
-            # anonymous-instance identity is specced (plan §6.1b(c)).
+        if not isinstance(st.shape, (A.Name, A.Call)):
+            # A subject that is neither a named part nor an instance call
+            # (`attach beacon(…) …` mints an implicit part) is not wired to
+            # the relation graph — it would silently seat NOTHING.
             self.err("E-REL-SUBJECT",
-                     "attach subject must be a NAMED part — bind the instance "
-                     "first: `part b = beacon(dome_r:0.2)` … `attach b to:… "
-                     "by:b.foot`", st)
+                     "attach subject must be a named part or an instance call "
+                     "(`attach beacon(dome_r:0.2) to:… by:foot`); bind other "
+                     "forms first: `part b = …` … `attach b …`", st)
             return
+        subj_label = (st.shape.id if isinstance(st.shape, A.Name)
+                      else (st.shape.head or "the subject"))
         if st.to is None:
             self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
             return
@@ -3287,8 +3300,7 @@ class Checker:
             shape_name, port = hit
             ports = self._port_names_of(shape_name)
             plist = ", ".join(ports) if ports else "(none declared)"
-            subj = st.shape.id
-            fix = (f"`by:{subj}.{port}`" if slot == "by"
+            fix = (f"`by:{port}` (the subject's own port)" if slot == "by"
                    else f"`part py = {shape_name}(…)` … `to:py.{port}`")
             self.err("E-PORT-DEFAULT",
                      f"`{slot}:{shape_name}.{port}` reads a port off a FRESH "
@@ -3312,7 +3324,7 @@ class Checker:
                                         for v, ps in per.items())
                     self.err("E-PORT-MISSING",
                              f"`by:{st.by.id}`: every variant of "
-                             f"'{st.shape.id}' must declare the port — "
+                             f"'{subj_label}' must declare the port — "
                              f"ports per variant: {listing}.", st)
                     return
                 kinds = {v: self._anchor_static_kind(v, st.by.id)
@@ -3330,7 +3342,7 @@ class Checker:
             if resolvable and st.by.id not in (ports or []):
                 plist = ", ".join(ports) if ports else "(none declared)"
                 self.err("E-PORT-MISSING",
-                         f"`by:{st.by.id}`: the subject '{st.shape.id}' has no "
+                         f"`by:{st.by.id}`: the subject '{subj_label}' has no "
                          f"port '{st.by.id}' — its ports: {plist}. Bare `by:` "
                          f"reads the subject's ports only; declare "
                          f"`anchor {st.by.id} = …` in its shape, or use an "
@@ -3339,9 +3351,12 @@ class Checker:
                 return
         # D9.2 (v7): a part-dotted `by:` head must name the SUBJECT itself —
         # seating A by an unrelated B's frame contradicts "by: is about the
-        # subject" (relative positioning is `to:`'s job).
+        # subject" (relative positioning is `to:`'s job). An anonymous
+        # instance-call subject has no dotted spelling at all: bare `by:` is
+        # its only port form.
         if isinstance(st.by, A.FieldAcc) and isinstance(st.by.base, A.Name) \
-                and st.by.base.id != st.shape.id:
+                and (not isinstance(st.shape, A.Name)
+                     or st.by.base.id != st.shape.id):
             b = self.lookup(st.by.base.id)
             if b is not None and b[0] == "part":
                 ports, resolvable = self._subject_static_ports(st.shape)
@@ -3349,10 +3364,10 @@ class Checker:
                         if resolvable and ports else "")
                 self.err("E-PORT-SUBJECT",
                          f"`by:{st.by.base.id}.{st.by.name}` names a different "
-                         f"part than the subject '{st.shape.id}' — `by:` is the "
-                         f"subject's own mount{hint}. Use `by:<port>` or "
-                         f"`by:{st.shape.id}.<port>`; to position relative to "
-                         f"another part, target its port in `to:`.", st)
+                         f"part than the subject '{subj_label}' — `by:` is the "
+                         f"subject's own mount{hint}. Use `by:<port>`; to "
+                         f"position relative to another part, target its port "
+                         f"in `to:`.", st)
                 return
         adim = self.anchor_dim(st.to)
         if adim is None:

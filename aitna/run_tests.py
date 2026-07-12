@@ -2543,14 +2543,27 @@ rig = shape {
   attach cap to:pylon.top
 }
 """)
-NEG["E-REL-SUBJECT instance-call attach subject must be named"] = ("E-REL-SUBJECT", """
+POS["anonymous_instance_call_attach_subject"] = """
 beacon = shape {
   param dome_r: distance in 0.1..0.4 = 0.2
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
   part dome = sphere dome_r
 }
 rig = shape {
   part deck = cube (1,1,0.2)
-  attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ center)
+  attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ (0.3,0.5)) by:foot
+  attach beacon(dome_r:0.15) to:(planar on deck normal:(0,0,1) @ (0.7,0.5)) by:foot
+}
+"""
+NEG["E-REL-SUBJECT attach subject must be a part name or instance call"] = ("E-REL-SUBJECT", """
+beacon = shape {
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
+  part dome = sphere 0.2
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part b = beacon
+  attach b.foot to:(planar on deck normal:(0,0,1) @ center)
 }
 """)
 POS["part_dotted_by_port_is_legal"] = """

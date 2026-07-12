@@ -918,6 +918,17 @@ by:<axis | point>      the handle coerces to a frame    co-align seat (a shared 
                         point → +Z there)
 ```
 
+**Attach subjects.** The subject is a **named part** or an **instance call**
+(`attach beacon(dome_r:…) to:… by:foot`): an instance-call subject mints an
+implicit part evaluated with its own args — auto-named after the shape head
+(`beacon`, then `beacon_2`, … in statement order, skipping declared member
+names; single-sourced in `relation_resolution.attach_subject_names` so the
+checker and evaluator agree). The auto-name is an OUTPUT identity (parts,
+IR, manifest), not a source binding — to address an instance from source
+(`finish`, selector hosts, joint `on`), bind it: `part b = beacon(…)`. Each
+anonymous attach is its own part, so repeated anonymous instances of one
+shape coexist and never trip the single-seat law against each other.
+
 Both ports are authored **outward** (a foot's normal points out of the sole, a
 deck's out of the deck); the mate anti-aligns them so the part sits on the
 outward side of the target. `mate(S)` is a **π rotation about the port's

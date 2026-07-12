@@ -747,6 +747,15 @@ about the target normal after the seat. Without `by:` the part's own +Z simply o
 out of the target face (a knob pointing out of a panel). An `axis`/point `by:` is a
 plain mount handle (pivot alignment), not a mate.
 
+**One-liner bolting — the subject can be an instance call:**
+```
+attach beacon(dome_r:0.2) to:dorsal by:foot     -- seats a fresh beacon by ITS OWN foot
+attach beacon(dome_r:0.14) to:stbd_hp by:foot   -- a second one, its own args
+```
+Each anonymous attach mints an implicit part (auto-named `beacon`, `beacon_2`, … in
+output/IR). Bind the instance (`part b = beacon(…)`) when something else must address
+it later — a `finish`, a selector host, or a joint `on` it.
+
 **Attach DISTRIBUTES over a stamp.** `attach` on a `mirror`/`ring`/`radial`/`linear`/
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:

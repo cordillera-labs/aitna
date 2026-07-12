@@ -194,21 +194,50 @@ def _body_combinator_calls(node, _out=None):
     return _out
 
 
+def attach_subject_names(sd: A.ShapeDef) -> Dict[int, str]:
+    """id(AttachStmt) → subject part name, covering ANONYMOUS instance-call
+    subjects (`attach beacon(dome_r:…) to:… by:foot`): the attach itself mints
+    an implicit part named after the shape head — `beacon`, then `beacon_2`, …
+    in statement order, skipping every declared member name. The auto-name is
+    an OUTPUT identity (parts dict / IR / manifest), not a source binding —
+    to address an instance downstream (finish, selectors, `on`), bind it:
+    `part b = beacon(…)`. Shared by the relation pass and the evaluator so
+    the two can never disagree on identity."""
+    taken = {getattr(s, "name", None) for s in sd.body} - {None}
+    out: Dict[int, str] = {}
+    for st in sd.body:
+        if not isinstance(st, A.AttachStmt):
+            continue
+        if isinstance(st.shape, A.Name):
+            out[id(st)] = st.shape.id
+        elif isinstance(st.shape, A.Call) and st.shape.head:
+            base = st.shape.head
+            name, k = base, 1
+            while name in taken:
+                k += 1
+                name = f"{base}_{k}"
+            taken.add(name)
+            out[id(st)] = name
+    return out
+
+
 def analyze_shape_relations(sd: A.ShapeDef) -> RelationAnalysis:
     """Resolve same-part attach/joint replacement for one shape body."""
     out = RelationAnalysis()
     dependents: Dict[str, set] = {}
     dm = refgraph.defmap(sd)
+    subj_names = attach_subject_names(sd)
 
     for idx, st in enumerate(sd.body):
         if isinstance(st, A.JointStmt) and isinstance(st.on, A.Name):
             dependents.setdefault(st.on.id, set()).add(st.name)
-        if isinstance(st, A.AttachStmt) and isinstance(st.shape, A.Name):
-            out.by_part.setdefault(st.shape.id, []).append(
-                RelationRecord(st.shape.id, "attach", idx, st)
+        if isinstance(st, A.AttachStmt) and id(st) in subj_names:
+            part = subj_names[id(st)]
+            out.by_part.setdefault(part, []).append(
+                RelationRecord(part, "attach", idx, st)
             )
             if _csg_clause_hosts(sd, st.to, dm, []):
-                out.csg_host_attaches.append((st.shape.id, st))
+                out.csg_host_attaches.append((part, st))
         elif isinstance(st, A.JointStmt) and isinstance(st.of, A.Name):
             out.by_part.setdefault(st.of.id, []).append(
                 RelationRecord(st.of.id, "joint", idx, st, joint_name=st.name)
