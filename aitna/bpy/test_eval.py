@@ -148,7 +148,16 @@ def test_corpus_smoke():
                                  base_dir=os.path.dirname(p), strict=True)
             ok(f"corpus eval: {name}", len(parts) >= 1, "0 parts")
         except Exception as exc:
-            ok(f"corpus eval: {name}", False, f"{type(exc).__name__}: {exc}")
+            # the sweep hunts CHECKER-VALID programs that break at eval (the
+            # drift class). The corpus deliberately keeps a few checker-
+            # INVALID exemplars tagged with their codes (relay_mast_kit,
+            # parts_drawer/E-CALL) — those are already loud statically, so an
+            # eval failure there is expected, not drift.
+            from ..checker import check_file
+            if not check_file(p).valid:
+                ok(f"corpus eval: {name} (checker-invalid exemplar, skipped)", True)
+            else:
+                ok(f"corpus eval: {name}", False, f"{type(exc).__name__}: {exc}")
 
 
 # ------------------------------------------------------------ suppression ---
