@@ -1,0 +1,34 @@
+-- harbor_searchlight: a dockside wall with a searchlight unit mounted on its
+-- vertical face. The unit (housing + lamp + visor) is authored as one rigid
+-- sub-assembly (searchlight_head) instanced onto the wall by a single `spin`
+-- joint, so housing/lamp/visor turn together as one piece about the point
+-- where the unit meets the wall, sweeping the beam direction around. The
+-- wall itself carries no joint and never moves.
+
+let concrete:      Material = material base_color:(0.55,0.55,0.52) roughness:0.85
+let housing_metal: Material = material base_color:(0.12,0.13,0.15) metallic:0.85 roughness:0.35
+let lamp_glow:     Material = material base_color:(1,0.95,0.8) emission:(1,0.9,0.55) emission_strength:6
+
+searchlight_head = shape {
+  part housing = cyl radius:0.18 height:0.5
+  part lamp    = cyl radius:0.13 height:0.04 |> move (0, 0, 0.26)
+  part visor   = (sphere 0.24 ∩ halfspace normal:(0,1,0) at:(0,0,0))
+                   |> scale (1.05, 0.55, 0.85)
+                   |> move (0, 0.14, 0.30)
+
+  anchor foot = frame origin:(0,0,-0.25) normal:(0,0,-1) up:(0,1,0)
+
+  finish all  with:housing_metal
+  finish lamp with:lamp_glow
+}
+
+harbor_searchlight = shape {
+  part wall = box (-1.2,-0.12,0) (1.2,0.12,2.4)
+
+  surface wall_face = planar on wall normal:(0,-1,0)
+
+  joint beam_turn = spin searchlight_head to:(wall_face @ (0.5,0.75)) by:foot -> azimuth: angle in 0..tau = 0
+  animate beam_turn loop period:8
+
+  finish wall with:concrete
+}

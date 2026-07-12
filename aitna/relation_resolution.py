@@ -197,16 +197,21 @@ def _body_combinator_calls(node, _out=None):
     return _out
 
 
-def attach_subject_names(sd: A.ShapeDef) -> Dict[int, str]:
-    """id(AttachStmt) → subject part name, covering ANONYMOUS instance-call
-    subjects (`attach beacon(dome_r:…) to:… by:foot`): the attach itself mints
-    an implicit part named after the shape head — `beacon`, then `beacon_2`, …
-    in statement order, skipping every declared member name. The auto-name is
-    an OUTPUT identity (parts dict / IR / manifest), not a source binding —
-    to address an instance downstream (finish, selectors, `on`), bind it:
-    `part b = beacon(…)`. Shared by the relation pass and the evaluator so
-    the two can never disagree on identity."""
-    taken = {getattr(s, "name", None) for s in sd.body} - {None}
+def attach_subject_names(sd: A.ShapeDef, shape_names=None) -> Dict[int, str]:
+    """id(AttachStmt) → subject part name, covering ANONYMOUS instance
+    subjects: an instance CALL (`attach beacon(dome_r:…) to:… by:foot`) or a
+    bare SHAPE NAME with no part binding (`spin searchlight_head to:… by:foot`
+    — the natural no-args spelling; declared members shadow shapes, so a part
+    of the same name wins). The mint names after the shape head — `beacon`,
+    then `beacon_2`, … in statement order, skipping every declared member
+    name. The auto-name is an OUTPUT identity (parts dict / IR / manifest),
+    not a source binding — to address an instance downstream (finish,
+    selectors, `on`), bind it: `part b = beacon(…)`. Shared by the relation
+    pass and the evaluator so the two can never disagree on identity;
+    `shape_names` (the program's shape table) enables the bare-Name mint —
+    without it a bare Name is always read as a part reference."""
+    declared = {getattr(s, "name", None) for s in sd.body} - {None}
+    taken = set(declared)
     out: Dict[int, str] = {}
 
     def auto(base):
@@ -228,7 +233,10 @@ def attach_subject_names(sd: A.ShapeDef) -> Dict[int, str]:
         else:
             continue
         if isinstance(subj, A.Name):
-            out[id(st)] = subj.id
+            if subj.id not in declared and shape_names and subj.id in shape_names:
+                out[id(st)] = auto(subj.id)      # bare shape-name mint
+            else:
+                out[id(st)] = subj.id
         elif isinstance(subj, A.Call) and subj.head:
             out[id(st)] = auto(subj.head)
     return out

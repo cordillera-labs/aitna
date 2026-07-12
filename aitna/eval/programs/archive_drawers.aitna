@@ -1,0 +1,88 @@
+-- A records cabinet: a hollow open-fronted carcass housing three stacked
+-- drawers. Each drawer is its own rigid body fused to a slightly proud front
+-- panel + pull handle, and slides independently along its own straight rail
+-- (0 = pushed in flush, 1 = pulled fully out toward the viewer).
+
+archive_drawers = shape {
+  let cab_w: distance = 0.6
+  let cab_d: distance = 0.5
+  let cab_h: distance = 0.84
+  let wall_t: distance = 0.02
+  let bay_h: distance = 0.26
+  let divider_t: distance = 0.01
+  let drawer_gap: distance = 0.01
+  let reveal_gap: distance = 0.006
+  let front_protrusion: distance = 0.02
+  let pull_stroke: distance = 0.3
+
+  let interior_x_min: distance = -cab_w/2 + wall_t
+  let interior_x_max: distance = cab_w/2 - wall_t
+  let interior_y_min: distance = -cab_d/2 + wall_t
+  let divider_front_y: distance = cab_d/2 - 0.02
+
+  let body_x_min: distance = interior_x_min + drawer_gap
+  let body_x_max: distance = interior_x_max - drawer_gap
+  let body_y_min: distance = interior_y_min + drawer_gap
+  let body_y_max: distance = 0.18
+  let front_face_y: distance = cab_d/2 + front_protrusion
+  let front_x_min: distance = -cab_w/2 + 0.01
+  let front_x_max: distance = cab_w/2 - 0.01
+
+  let bay0_bottom_z: distance = wall_t
+  let bay1_bottom_z: distance = wall_t + bay_h + divider_t
+  let bay2_bottom_z: distance = wall_t + 2*(bay_h + divider_t)
+
+  -- the carcass: a solid outer box with an open-fronted cavity carved
+  -- through it (the cavity overshoots the front face so the cut is clean)
+  let carcass_outer: Solid = box (-cab_w/2, -cab_d/2, 0) (cab_w/2, cab_d/2, cab_h)
+  let carcass_cavity: Solid = box (interior_x_min, interior_y_min, wall_t) (interior_x_max, cab_d/2 + 0.05, cab_h - wall_t)
+  part carcass = carcass_outer ∖ carcass_cavity
+
+  part divider_lower = box (interior_x_min, interior_y_min, bay0_bottom_z + bay_h) (interior_x_max, divider_front_y, bay0_bottom_z + bay_h + divider_t)
+  part divider_upper = box (interior_x_min, interior_y_min, bay1_bottom_z + bay_h) (interior_x_max, divider_front_y, bay1_bottom_z + bay_h + divider_t)
+
+  -- one drawer = a body that rides inside the carcass, fused to a slightly
+  -- larger front panel that stands proud of the cabinet's own front face
+  fn drawer_solid(bay_bottom_z: distance): Solid = {
+    let body_z_min: distance = bay_bottom_z + drawer_gap
+    let body_z_max: distance = bay_bottom_z + bay_h - drawer_gap
+    let front_z_min: distance = bay_bottom_z + reveal_gap
+    let front_z_max: distance = bay_bottom_z + bay_h - reveal_gap
+    let drawer_body: Solid = box (body_x_min, body_y_min, body_z_min) (body_x_max, body_y_max, body_z_max)
+    let front_panel: Solid = box (front_x_min, body_y_max, front_z_min) (front_x_max, front_face_y, front_z_max)
+    result drawer_body ∪ front_panel
+  }
+
+  part drawer_bottom = drawer_solid(bay_bottom_z: bay0_bottom_z)
+  part drawer_middle = drawer_solid(bay_bottom_z: bay1_bottom_z)
+  part drawer_top    = drawer_solid(bay_bottom_z: bay2_bottom_z)
+
+  -- each drawer gets its own straight rail and its own independent ratio DOF
+  anchor drawer_rail = segment (0,0,0) (0, pull_stroke, 0)
+
+  joint slide_bottom = slide drawer_bottom to:drawer_rail -> pull_bottom: ratio in 0..1 = 0
+  joint slide_middle = slide drawer_middle to:drawer_rail -> pull_middle: ratio in 0..1 = 0
+  joint slide_top    = slide drawer_top    to:drawer_rail -> pull_top:    ratio in 0..1 = 0
+
+  fn handle(): Solid = cyl 0.012 0.14 |> roty (pi/2)
+
+  part handle_bottom = handle()
+  part handle_middle = handle()
+  part handle_top    = handle()
+
+  attach handle_bottom to:(planar on drawer_bottom normal:(0,1,0) @ center)
+  attach handle_middle to:(planar on drawer_middle normal:(0,1,0) @ center)
+  attach handle_top    to:(planar on drawer_top    normal:(0,1,0) @ center)
+
+  let carcass_finish: Material = material base_color:(0.32,0.21,0.13) metallic:0.0 roughness:0.6
+  let drawer_finish: Material = material base_color:(0.44,0.29,0.16) metallic:0.0 roughness:0.5
+  let pull_finish: Material = material base_color:(0.75,0.72,0.68) metallic:0.85 roughness:0.3
+
+  finish all with:carcass_finish
+  finish drawer_bottom with:drawer_finish
+  finish drawer_middle with:drawer_finish
+  finish drawer_top    with:drawer_finish
+  finish handle_bottom with:pull_finish
+  finish handle_middle with:pull_finish
+  finish handle_top    with:pull_finish
+}

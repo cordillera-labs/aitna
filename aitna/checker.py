@@ -2104,6 +2104,15 @@ class Checker:
                 for nd in (s.dof_expr, s.of, s.to, s.on):
                     if nd is not None:
                         used |= refgraph.ref_closure(sd, nd, dm)
+            elif isinstance(s, A.AttachStmt) and id(s) not in rel.dead_attach_ids:
+                # an attach is an output too: a param feeding its subject's
+                # instance args (`attach clamp(grip: cycle) …`) or its target
+                # frame visibly moves geometry — without this, animating such
+                # a param false-flagged W-ANIM-DEAD (found authoring the
+                # orbital-dock production asset).
+                for nd in (s.shape, s.to, s.by, s.at, s.roll):
+                    if nd is not None:
+                        used |= refgraph.ref_closure(sd, nd, dm)
             elif isinstance(s, A.FinishStmt) and s.material is not None:
                 used |= refgraph.ref_closure(sd, s.material, dm)
         return name in used
@@ -3274,6 +3283,13 @@ class Checker:
         pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
                    and s.name == subject.id), None)
         if pd is None:
+            # a bare SHAPE NAME with no member binding mints an anonymous
+            # instance (same law as an instance call) — its ports are the
+            # shape's anchors
+            b = self.lookup(subject.id)
+            if b is not None and b[0] == "shape" \
+                    and subject.id in self.shape_defs:
+                return self._port_names_of(subject.id), True
             return None, False
         e = pd.expr
         while isinstance(e, A.Pipe):
@@ -4862,7 +4878,13 @@ class Checker:
                 self.infer(v)
             if host is not None:
                 ht = self.infer(host)
-                if ht.sort not in (SOLID, "Any", EMPTY):
+                if ht.sort == GROUP:
+                    self.err("E-SORT",
+                             f"`{h}` cannot reach inside a sub-shape INSTANCE — an "
+                             f"instance is mounted/measured by its PORTS: declare "
+                             f"`anchor top = …` in the shape and use "
+                             f"`to:<part>.top` (selectors chart raw solids only)", e)
+                elif ht.sort not in (SOLID, "Any", EMPTY):
                     self.err("E-SORT", f"`{h}` selects an end cap of a Solid — a loft, "
                              "sweep, sector `revolve`, extrude, or cyl/cone/prism (§10)", e)
             else:
@@ -4938,6 +4960,14 @@ class Checker:
             if dm is not None:
                 return dm
             self._check_mount(e)
+            # `ring … of {…}` / `of [kit]` STAMPS geometry per pose (the eval
+            # path shared with place/radial/grid) — only a BARE ring is a
+            # FrameSet of poses. Typing the stamped form FrameSet made
+            # W-FRAMESET-PART + finish E-SORT fire on working assets.
+            if "of" in e.blocks or e.clause_expr.get("of") is not None:
+                elem = self._block_elem(e)
+                return group_of(elem, *((UNIFORM, RIGGED)
+                                        if self._stamp_is_rigged(e) else (UNIFORM,)))
             return T(FRAMESET)
         if h == "place":
             for p in e.pos: self.infer(p)

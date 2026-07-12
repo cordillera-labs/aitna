@@ -1800,6 +1800,46 @@ def _world_bbox(o):
     return mn, mx
 
 
+def seat_advisories(objs, joints, part_owner=None):
+    """B-SEAT — a hinge/spin subject that was never SEATED (no attach, no `by:`
+    mount) pivoting about an anchor far outside its own bounds: the classic
+    "I expected the joint to place it" trap (r38: a valve wheel authored at
+    the origin, `spin wheel to:<stem-top frame>` — the wheel stayed buried in
+    the pipe and orbited a distant pivot). Joints ANNOTATE placement; the
+    steer is to mount (`by:<port>`) or author the part at its pivot. A distant
+    pivot on a seated/authored-in-place part is legitimate (a crank) — this
+    only fires when the pivot lies OUTSIDE the part's bbox by more than half
+    its diagonal."""
+    by = {o.name: o for o in objs}
+    out = []
+    for j in joints:
+        if j.get("kind") not in ("hinge",):
+            continue
+        tgt = by.get(j["part"])
+        if tgt is None:
+            continue
+        mn, mx = _world_bbox(tgt)
+        piv = Vector(j["pivot"])
+        diag = (mx - mn).length or 1e-9
+        # distance from the pivot to the bbox (0 inside)
+        dx = max(mn.x - piv.x, 0, piv.x - mx.x)
+        dy = max(mn.y - piv.y, 0, piv.y - mx.y)
+        dz = max(mn.z - piv.z, 0, piv.z - mx.z)
+        d = Vector((dx, dy, dz)).length
+        if d > diag * 0.5:
+            out.append({
+                "code": "B-SEAT",
+                "parts": [j["part"]],
+                "msg": (f"joint '{j['name']}' pivots '{j['part']}' about an anchor "
+                        f"{d:.2f} away from the part (outside its bounds) and the "
+                        f"part carries no seat — joints ANNOTATE placement, they "
+                        f"don't move parts. To place it at the anchor, mount it "
+                        f"(`{j.get('kind','hinge')} {j['part']} to:<anchor> "
+                        f"by:<port>`) or author the part AT its pivot."),
+            })
+    return out
+
+
 def carry_advisories(objs, joints):
     """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
     it lives here, NOT in the symbolic type checker).  Flags a part whose
@@ -2240,7 +2280,7 @@ def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
 
 
 def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
-                    contact_tol_frac=0.02, min_overlap_frac=0.35):
+                    contact_tol_frac=0.02, min_overlap_frac=0.35, part_owner=None):
     """Nudge each FLUSH-attached part a sub-visible distance along its host's face
     normal so the two coincident faces don't z-fight (the shimmer B-SEAM steers
     authors away from hand-fixing with a raw move). Cosmetic + build-time ONLY: it
@@ -2264,6 +2304,13 @@ def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
     # unified mount tree (child → the part it is mounted on)
     mount = {c: h for c, h in attach_parent.items() if h and h in by and c in by}
     articulated = set()
+    # every mesh OWNED by a joint is articulated — it hangs under the joint's
+    # EMPTY, and a matrix_world write on a parented object before a depsgraph
+    # update resolves against the parent's STALE matrix (a group-instance
+    # mount's meshes jumped by exactly the pivot). The rig owns their pose;
+    # they only inherit ancestor lifts, never take their own.
+    for p in (part_owner or {}):
+        articulated.add(p)
     for j in joints:
         p = j.get("part")
         if not p or p not in by:

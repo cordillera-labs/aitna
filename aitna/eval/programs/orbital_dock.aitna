@@ -1,0 +1,126 @@
+-- ORBITAL DOCK — production-push asset (authored, not a blind-eval artifact).
+-- A large animated station assembled ENTIRELY through the port machinery:
+-- library units expose Frame ports; the station bolts them on (static mates,
+-- spin mounts, slide rails, a travelling tram, mirrored wings, a variant pad
+-- ring), and every DOF is a real joint riding its mount.
+
+-- ── library unit: DOCKING PYLON (param length; ports at root and tip) ──────
+dock_pylon = shape {
+  param arm_l: distance in 0.6..2.0 = 1.2
+  part boom   = cyl 0.09 arm_l |> move (0, 0, arm_l/2)
+  part collar = cyl 0.13 0.1  |> move (0, 0, 0.05)
+  part tip_plate = cyl 0.12 0.08 |> move (0, 0, arm_l - 0.04)
+  anchor root = frame origin:(0,0,0)     normal:(0,0,-1) up:(0,-1,0)
+  anchor tip  = frame origin:(0,0,arm_l) normal:(0,0,1)  up:(0,1,0)
+  finish all with:(material base_color:(0.45,0.47,0.52) metallic:0.8 roughness:0.4)
+}
+
+-- ── library unit: RADAR HEAD (whole unit spins on its mount) ───────────────
+radar_head = shape {
+  param dish_r: distance in 0.15..0.5 = 0.3
+  part hub  = cyl 0.08 0.1 |> move (0, 0, 0.05)
+  part mast = cyl 0.03 0.16 |> move (0, 0, 0.18)
+  part dish = (sphere dish_r) ∩ (halfspace normal:(0,1,0) at:(0, dish_r*0.55, 0))
+              |> move (0, -dish_r*0.35, 0.3)
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+  finish all with:(material base_color:(0.85,0.87,0.9) metallic:0.3 roughness:0.5)
+}
+
+-- ── library unit: SOLAR WING (deploy hinge is INTERNAL to the unit) ────────
+solar_wing = shape {
+  param deploy: angle in 0..1.4 = 1.1
+  part yoke  = box (-0.06,-0.06,0) (0.06,0.06,0.18)
+  part spar  = cyl 0.035 1.5 |> roty (pi/2) |> move (0.75, 0, 0.24)
+  part sail = box (0.1,-0.42,0.21) (1.48,0.42,0.27)
+  anchor fold_ax = axis (segment (0,-0.08,0.24) (0,0.08,0.24))
+  joint fold = hinge spar to:fold_ax -> a = deploy
+  joint pane = hinge sail on fold to:fold_ax -> b = deploy
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+  finish sail with:(material base_color:(0.08,0.12,0.35) metallic:0.6 roughness:0.25)
+  finish yoke with:(material base_color:(0.5,0.5,0.55) metallic:0.8)
+  finish spar with:(material base_color:(0.5,0.5,0.55) metallic:0.8)
+}
+
+-- ── library unit: NAV BEACON (pulsing lamp; two sizes used on the pad ring) ─
+nav_beacon = shape {
+  param blink: ratio in 0..1 = 0
+  let lamp: Material = material base_color:(0.95,0.3,0.1) emission_strength:(0.4 + 8*blink)
+  part stem = cyl 0.03 0.1  |> move (0, 0, 0.05)
+  part bulb = sphere 0.06   |> move (0, 0, 0.14)
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+  finish bulb with:lamp
+  animate blink loop period:1.4
+}
+
+squat_beacon = shape {
+  part drum = cyl 0.07 0.06 |> move (0, 0, 0.03)
+  part ring_lens = cyl 0.075 0.02 |> move (0, 0, 0.05)
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+  finish ring_lens with:(material base_color:(0.2,0.9,0.5) emission_strength:2.0)
+  finish drum with:(material base_color:(0.35,0.36,0.4) metallic:0.7)
+}
+
+-- ── library unit: DOCK CLAMP (slides along its own rail when cycling) ──────
+dock_clamp = shape {
+  param grip: ratio in 0..1 = 0.25
+  part shoe = box (-0.1,-0.14,0) (0.1,0.14,0.1)
+  part jaw  = box (-0.08,-0.02,0.1) (0.08,0.1,0.34)
+  anchor run = segment (0,-0.18,0) (0,0.18,0)
+  joint bite = slide jaw to:run -> s = grip
+  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
+  finish all with:(material base_color:(0.75,0.55,0.15) metallic:0.7 roughness:0.45)
+}
+
+-- ── THE STATION ────────────────────────────────────────────────────────────
+orbital_dock = shape {
+  param spine_l: distance in 3..8 = 5.0
+  param slew:    angle in 0..tau = 0
+  param patrol:  ratio in 0..1   = 0
+  param cycle:   ratio in 0..1   = 0.25
+
+  -- central spine + structural collars (one machine: ring frames merge)
+  part spine = cyl 0.5 spine_l
+  part collars = ring count:2 radius:0 of { i ->
+    cyl 0.62 0.14 |> move (0, 0, (i - 0.5) * (spine_l * 0.56)) }
+  finish spine with:(material base_color:(0.32,0.34,0.4) metallic:0.6 roughness:0.5)
+  finish collars with:(material base_color:(0.24,0.25,0.3) metallic:0.7 roughness:0.4)
+
+  -- the spine's wall chart is the mounting surface for everything radial
+  let skin_chart = cylindrical on spine axis:(0,0,1) facing:outward
+  anchor top_cap = planar on spine normal:(0,0,1)  @ center
+  anchor aft_cap = planar on spine normal:(0,0,-1) @ center
+
+  -- three docking pylons at staggered angles/heights, different lengths —
+  -- anonymous instances: three of one design, each with its own args
+  attach dock_pylon(arm_l: 1.6) to:(skin_chart @ (0.50, 0.72)) by:root
+  attach dock_pylon(arm_l: 1.2) to:(skin_chart @ (0.833, 0.50)) by:root
+  attach dock_pylon(arm_l: 0.9) to:(skin_chart @ (0.167, 0.30)) by:root
+
+  -- the radar rides the LONG pylon's tip — an instance-port chain — and the
+  -- whole head slews as one piece about that tip's outward normal
+  part mast_pylon = dock_pylon(arm_l: 1.8)
+  attach mast_pylon to:(skin_chart @ (0.75, 0.62)) by:root
+  joint slew_head = spin radar_head(dish_r: 0.34) to:mast_pylon.tip by:foot -> az = slew
+  animate slew loop period:6.0
+
+  -- mirrored solar wings on opposed walls: ONE design, the twin folds the
+  -- SAME way (pseudovector law); bare port seats each copy
+  part wings = mirror axis:x of { solar_wing }
+  attach wings by:foot to:(skin_chart @ (0.50, 0.45))
+
+  -- a docking clamp on the forward cap, cycling its jaw on its own rail
+  attach dock_clamp(grip: cycle) to:top_cap by:foot
+  animate cycle loop period:3.0
+
+  -- pad ring on the aft cap: two beacon designs ALTERNATING around the ring,
+  -- each seated flush by its own foot (variant-cycle per-copy ports)
+  part pad_ring = ring count:6 radius:0.34 of [nav_beacon, squat_beacon]
+  attach pad_ring by:foot to:aft_cap
+
+  -- service tram riding a sagging catenary line strung along the spine
+  let tramline: Path = catmull [(0.62, 0, -1.9), (0.98, 0, -0.6), (0.98, 0, 0.6), (0.62, 0, 1.9)]
+  part tram = box (-0.09,-0.07,-0.06) (0.09,0.07,0.06)
+  joint shuttle = travel tram to:tramline -> t = patrol
+  animate patrol loop period:6.0
+  finish tram with:(material base_color:(0.8,0.25,0.1) metallic:0.4 roughness:0.5)
+}

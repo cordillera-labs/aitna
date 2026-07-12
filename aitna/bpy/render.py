@@ -1132,7 +1132,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
                               if n.startswith(array + "__") and n.endswith("__" + sub))
                              if ci is not None)
             if not matches:
-                print(f"  ! finish: no sub-part '{sub}' under array '{array}' (skipped)")
+                print(f"  ! finish: no sub-part '{sub}' under array '{array}' — a "
+                      f"single-part instance flattens to one solid, so finish "
+                      f"'{array}' itself (skipped)")
             for ci, ob in matches:
                 paint(ob, cyc[ci % len(cyc)] if cyc else mat)
             continue
@@ -1345,11 +1347,12 @@ def lift_seated_parts(sd, objs):
     seat). Gathers the attach parentage + articulated parts (excluded — the rig owns
     their pose) and hands them to realize.apply_seat_lift."""
     try:
-        ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
+        graph = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR)
     except Exception:
         return
     joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
-    R.apply_seat_lift(objs, ap, joints)
+    R.apply_seat_lift(objs, graph.attach_parent, joints,
+                      part_owner=graph.assembly_part_owner)
 
 
 def _eval_world_pts(objs):
@@ -2053,6 +2056,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.empty_advisories(objs))                    # both tiers — a part built nothing
     keep(list(FINISH_MISS))                           # both tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints))
+    keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # both tiers
     keep(relation_advisories(sd, objs, intensive=(mode == "intensive"),  # B-FLOAT (+B-LOOSE)
                              analysis=analysis))

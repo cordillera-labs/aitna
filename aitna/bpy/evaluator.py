@@ -4001,12 +4001,25 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
     # … — relation_resolution.attach_subject_names, so checker and evaluator
     # agree). Evaluated in the parts phase like any declared part; ports/rig
     # ride the instance value, so bare `by:` reads THIS instance's port.
-    subj_names = relation_resolution.attach_subject_names(sd)
+    _shape_names = {n.name for n in env._file_nodes() or []
+                    if isinstance(n, A.ShapeDef)}
+    _declared = {getattr(m, "name", None) for m in sd.body} - {None}
+
+    def _anon_subject(e):
+        # an instance CALL, or a bare SHAPE NAME with no member binding (the
+        # natural no-args spelling `spin searchlight_head … by:foot` — found
+        # by the r38 blind round: it passed the checker and silently dropped)
+        if isinstance(e, A.Call):
+            return True
+        return (isinstance(e, A.Name) and e.id not in _declared
+                and e.id in _shape_names)
+
+    subj_names = relation_resolution.attach_subject_names(sd, _shape_names)
     for st in sd.body:
-        if isinstance(st, A.AttachStmt) and not isinstance(st.shape, A.Name):
+        if isinstance(st, A.AttachStmt) and _anon_subject(st.shape):
             subj_expr = st.shape
         elif isinstance(st, A.JointStmt) and st.by is not None \
-                and not isinstance(st.of, A.Name):
+                and _anon_subject(st.of):
             subj_expr = st.of
         else:
             continue

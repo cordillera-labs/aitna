@@ -281,6 +281,11 @@ def _cap_on_solid(ev, host, which):
     such cap (a closed-rail sweep / full revolution, or a non-profile solid) is
     uncharted → the evaluator raises a clean E-CAP."""
     base, mat = _peel_xf(host)
+    if isinstance(base, G.Group):
+        return _uncharted(
+            "`cap` cannot reach inside a sub-shape INSTANCE — an instance is "
+            "mounted/measured by its PORTS: declare `anchor top = …` in the "
+            "shape and use `to:<part>.top` (selectors chart raw solids only)")
     ch = _cap_chart(ev, base, which)
     if ch is None:
         return _uncharted(

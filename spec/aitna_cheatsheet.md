@@ -743,6 +743,9 @@ attach cap to:(planar on tank normal:(0,0,1) @ center)
 attach b   to:(planar on deck normal:(0,0,1) @ center) by:foot
                                                           -- bare = b's OWN `anchor foot = frame …` port
 ```
+**Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
+`cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
+mount as an `anchor` in the shape and read it off the instance (`to:py.top`).
 A port is any Frame: an inline selector (shown), a hand-built `anchor foot = frame
 origin:… normal:… up:…`, or a named instance's anchor read off THAT instance
 (`part b = beacon(stalk:0.9)` … `by:b.foot` — the port is positioned by b's args and

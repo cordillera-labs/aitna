@@ -1,0 +1,55 @@
+-- relay_mast_kit: a modular comms mast — a squat pedestal base and a
+-- self-contained antenna head, each a separately-defined shape, valid and
+-- buildable on its own. The kit composes them by mating the head's own
+-- resting underside to the pedestal's flat mounting top; the mount frame
+-- is measured off the pedestal's actual built top cap (not a literal z),
+-- so resizing the pedestal's height carries the head along automatically.
+
+pedestal_base = shape {
+  param mast_height: distance in 0.3..0.85 = 0.42
+
+  let footing_radius: distance = 0.36
+  let mount_radius: distance = 0.16
+
+  part body = cone r_base:footing_radius height:mast_height r_top:mount_radius |> move (0, 0, mast_height / 2)
+}
+
+antenna_head = shape {
+  let collar_radius: distance = 0.1
+  let collar_height: distance = 0.03
+  let mast_rod_radius: distance = 0.02
+  let mast_rod_height: distance = 0.3
+  let crossbar_depth: distance = 0.012
+  let crossbar_thickness: distance = 0.012
+  let low_crossbar_span: distance = 0.16
+  let mid_crossbar_span: distance = 0.11
+  let high_crossbar_span: distance = 0.06
+  let beacon_radius: distance = 0.035
+
+  part collar = disc collar_radius |> extrude collar_height
+  part mast_rod = cyl mast_rod_radius mast_rod_height |> move (0, 0, collar_height + mast_rod_height / 2)
+  part low_crossbar = box (-low_crossbar_span, -crossbar_depth/2, 0) (low_crossbar_span, crossbar_depth/2, crossbar_thickness) |> move (0, 0, collar_height + mast_rod_height * 0.28)
+  part mid_crossbar = box (-mid_crossbar_span, -crossbar_depth/2, 0) (mid_crossbar_span, crossbar_depth/2, crossbar_thickness) |> move (0, 0, collar_height + mast_rod_height * 0.6)
+  part high_crossbar = box (-high_crossbar_span, -crossbar_depth/2, 0) (high_crossbar_span, crossbar_depth/2, crossbar_thickness) |> move (0, 0, collar_height + mast_rod_height * 0.88)
+  part beacon = sphere beacon_radius |> move (0, 0, collar_height + mast_rod_height)
+
+  let beacon_lamp: Material = material base_color:(1, 0.15, 0.05) emission:(1, 0.15, 0.05) emission_strength:4
+  finish beacon with:beacon_lamp
+
+  -- the head's own natural resting underside: local origin, facing down —
+  -- this is the port that mates flush to whatever it is seated on
+  anchor foot = frame origin:(0, 0, 0) normal:(0, 0, -1) up:(0, 1, 0)
+}
+
+relay_mast_kit = shape {
+  param mast_height: distance in 0.3..0.85 = 0.42
+
+  part pedestal = pedestal_base(mast_height: mast_height)
+  part head = antenna_head
+
+  -- measured off the pedestal's actual built top cap, not a hand-tuned z —
+  -- resizing mast_height re-samples this every build, so the head rides along
+  anchor mount_face = (cap on pedestal at:end) @ center
+
+  attach head to:mount_face by:foot
+}
