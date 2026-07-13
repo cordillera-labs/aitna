@@ -379,6 +379,17 @@ linear count:N …      on S of {e}  a row of e along the chart u-axis
 radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
 ```
 
+**Chart (u,v) directions (planar face).** `u` = the first of local +X, +Y, +Z NOT
+along the face normal; `v` = n̂ × u. So a TOP/bottom face (n̂=±Z) charts u=+X, v=+Y,
+but a VERTICAL face's `v` is **not "up the wall"**: a +Y (front) or −X (left) face
+runs v DOWNWARD, a −Y (back) or +X (right) face runs v UP. Don't assume (u,v)=(0,0)
+is the bottom-left corner. To put elements in ONE PART of a face (a corner block, an
+edge strip, a low band), confine the layout to a **sub-patch** `S @ (a..b, c..d)` —
+it fills that chart fraction edge-to-edge regardless of element count/size, so the
+block lands in the right region even if you guessed the axis sense (worst case it is
+the mirror-image corner, still confined). Prefer that over hand-placing with `at:` +
+a metric pitch, which floats or lands in the wrong band if the direction is off.
+
 **`of` vs `with` — one law.** `of` is the CONTENT; `with` is an APPLIED RESOURCE.
 - **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,
   or per-frame `of { f: Frame -> … }`. **`of [ a, b, … ]`** = a cycle of bodies. Every
@@ -527,7 +538,7 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 
 ```
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
-planar on solid  (cube/box/cyl-cap faces)    metric gap
+planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal ∦ n̂, v = n̂×u (top: u,v=+X,+Y; a side face's v runs down/up by normal — see "Chart (u,v) directions")
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
     · host = a `cyl`/`prism`, or a `disc`/`annulus` extruded into a band (a hollow collar). A
       BOOLEAN host (`cyl ∖ cyl`) is NOT charted — a subtraction can remove the very wall you'd

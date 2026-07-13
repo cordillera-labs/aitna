@@ -1,0 +1,30 @@
+-- A single keypad button: a raised pad that presses into the panel along its
+-- own local rail. Stamped 12x by the grid below (each copy keeps its own DOF).
+key = shape {
+  part pad = cube (0.022, 0.022, 0.012) |> move (0, 0, 0.006)
+  anchor press_travel = segment (0, 0, 0) (0, 0, 0.01)
+  joint depress = slide pad to:press_travel -> press: ratio in -1..0 = 0
+}
+
+airlock_keypad = shape {
+  param panel_size:      distance in 0.4..0.8  = 0.6
+  param panel_thickness: distance in 0.03..0.06 = 0.04
+
+  let steel:           Material = material base_color:(0.58,0.6,0.63) metallic:0.85 roughness:0.35
+  let key_face:        Material = material base_color:(0.86,0.87,0.89) metallic:0.15 roughness:0.3
+  let viewport_glass:  Material = material base_color:(0.25,0.55,0.65) roughness:0.05
+    transmission:0.85 ior:1.45 alpha:0.35
+
+  part panel = cube (panel_size, panel_size, panel_thickness) |> bevel 0.008
+
+  surface panel_face  = planar on panel normal:(0, 0, 1)
+  surface keypad_zone = panel_face @ (0.68..0.95, 0.08..0.92)   -- tall narrow strip, right side
+
+  part keys = grid rows:4 cols:3 spread:(0.15..0.85, 0.1..0.9) on keypad_zone of { key }
+
+  surface viewport = disc 0.14 on panel_face @ (33%, 50%)        -- centred in the blank left 2/3
+
+  finish panel     with:steel
+  finish keys.pad  with:key_face
+  engrave viewport depth:0.006 with:viewport_glass
+}
