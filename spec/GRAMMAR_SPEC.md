@@ -384,22 +384,36 @@ the current parser and the corpus's parenthesization habits.
 
 ---
 
-## 6. Deliberate context-sensitivity inventory
+## 6. What is (and is not) context-sensitive
 
-Everything the grammar does that a pure CFG-on-characters wouldn't:
+Post-freeze the language is **context-free with a stateful lexer**. The
+precise inventory, by kind:
 
-1. **Logical-line assembly** (§1.6) — bracket depth + line-edge token
-   classes. Same family as Python; specified, deterministic.
-2. **LABEL gluing** (`name:` vs `name :`) — lexical, one rule.
-3. **Glued `(`/`[` postfix** (§3.6) — lexical adjacency flag.
-4. **Closure `->` lookahead** (§3.8) — bounded, structural.
-5. **`x`/`y`/`z` enum positions** (§1.5) — resolved at the consuming
-   argument, not lexically.
+1. **Stateful lexer — logical-line assembly** (§1.6): NEWLINE-vs-whitespace
+   needs bracket depth + the line-edge tokens. The Python
+   implicit-line-joining class; the parser sees a clean token stream;
+   tree-sitter implements it as a standard external scanner.
+2. **Whitespace-significant token rules** (regular, adjacency-only):
+   glued `%` (ratio literal) and the glued LABEL colon (`name:` vs
+   `name :`). These two carry MEANING. The glued `(`/`[` postfix rule
+   (§3.6) DEMOTES post-freeze from disambiguation to error quality: with
+   juxtaposition gone, two adjacent primaries are invalid outright, so
+   gluedness only selects between "call" and a steered parse error.
+3. **Non-LL(k), still context-free — closure parameters** (§3.8): params
+   vs body needs the depth-0 `->` scan. Not context-sensitivity — an
+   implementation-strategy note (recursive descent: bounded scan; GLR /
+   tree-sitter: resolved structurally).
+4. **Semantic-only — `x`/`y`/`z` enum positions** (§1.5): the grammar
+   parses an ordinary named argument; the CHECKER reads the enum. Zero
+   parser impact; listed only so spec readers aren't surprised.
 
-That is the complete list. (Pre-freeze there were also: statement-keyword
-stop-words, `IDENT =` lookahead, spaced-minus arg splitting, juxtaposed
-argument gathering, block-scoped `result`, `√` operand-class restrictions —
-all retired by the batch.)
+Invariant worth stating: there is **no symbol-table feedback into the
+parser** — the parse of a token stream is independent of declared names
+(no C-typedef-style lexer hack), before and after the freeze. What the
+freeze removes is the heuristic layer, which was symbol-independent but
+unspecifiable: statement-keyword stop-words, the `IDENT =` lookahead,
+spaced-minus arg splitting, greedy juxtaposed argument gathering,
+block-scoped `result`, and the `√` operand-class restriction.
 
 ---
 
