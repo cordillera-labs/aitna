@@ -451,6 +451,18 @@ def _planar_on_solid(ev, host, N):
     c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
     half = ((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)
     N = _norm(N)
+    # `planar on <solid>` charts an axis-aligned BBOX FACE: the normal must name a
+    # CARDINAL ±X/±Y/±Z face of the host's own (peeled) frame. An oblique normal has
+    # no bbox face — the slide `c + N·half` lands OFF the geometry, silently FLOATING
+    # the mounted parts (a boolean-cut wedge top, a lofted/tapered end). Reject it
+    # loudly (a genuinely oblique face is uncharted here).
+    if sum(1 for k in N if abs(k) > 1e-6) != 1:
+        return _uncharted(
+            "planar on a solid charts an axis-aligned face — normal: must be a cardinal "
+            "±X/±Y/±Z of the host's own frame. An OBLIQUE face (a boolean-cut wedge, a "
+            "lofted/tapered end) has no bounding-box face to chart, so the mount would "
+            "float; model the slanted surface as its own flat prim and mount on that, or "
+            "select an end cap with `cap on <profile-solid> at:start|end`")
     # slide the centre to the face along N, set extents to the two in-plane spans
     face_c = tuple(c[i] + N[i] * half[i] for i in range(3))
     t_u, t_v = _axis_basis(N)

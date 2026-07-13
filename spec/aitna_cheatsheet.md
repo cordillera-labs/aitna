@@ -389,6 +389,12 @@ it fills that chart fraction edge-to-edge regardless of element count/size, so t
 block lands in the right region even if you guessed the axis sense (worst case it is
 the mirror-image corner, still confined). Prefer that over hand-placing with `at:` +
 a metric pitch, which floats or lands in the wrong band if the direction is off.
+`planar on <solid> normal:n` charts an axis-aligned BBOX face, so `n` must be a
+CARDINAL ±X/±Y/±Z of the host's own frame (a rotated host is fine — its LOCAL top
+is still `(0,0,1)`). An OBLIQUE face — a boolean-cut wedge top, a lofted/tapered
+end — has no bbox face and is refused (loud E-CAP, not a silent float): model that
+slanted surface as its OWN flat prim (a `quad`/`box` rotated to the slant) and mount
+on its cardinal face, or take a profile-along-axis end with `cap on <solid> at:end`.
 
 **`of` vs `with` — one law.** `of` is the CONTENT; `with` is an APPLIED RESOURCE.
 - **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,

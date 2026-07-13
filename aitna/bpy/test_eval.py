@@ -1575,6 +1575,30 @@ def test_bound_subrect_region():
        f"bound={sorted(bp)} literal={sorted(lp)}")
 
 
+def test_planar_noncardinal_normal():
+    # `planar on <solid> normal:(n)` charts an axis-aligned BBOX FACE — it slides the
+    # bbox centre along n (`c + n·half`), which only lands on a real face when n is a
+    # CARDINAL ±X/±Y/±Z. A non-cardinal normal (a boolean-cut wedge top, a lofted taper)
+    # used to chart a bogus plane and silently FLOAT the mounted parts; it now drops
+    # them loudly (E-CAP). Cardinal normals — including a ROTATED host whose LOCAL top
+    # is cardinal (the CAPSTONE case) — still mount.
+    def parts_of(src):
+        prog = parse(src)
+        sd = next(x for x in prog if type(x).__name__ == "ShapeDef")
+        return dict(E.eval_shape(sd, {}, program=prog))
+    mount = ("  surface s = planar on b normal:%s\n"
+             "  part g = grid rows:2 cols:2 on s of { box (-0.05,-0.05,0)(0.05,0.05,0.05) }")
+    noncard = parts_of("t = shape { part b = cube 1\n" + (mount % "(0,0.3,1)") + " }")
+    ok("planar on solid: a non-cardinal normal DROPS the mount (loud E-CAP, not a silent float)",
+       "g" not in noncard and "b" in noncard, f"parts={sorted(noncard)}")
+    card = parts_of("t = shape { part b = cube 1\n" + (mount % "(0,0,1)") + " }")
+    ok("planar on solid: a cardinal normal still mounts",
+       "g" in card, f"parts={sorted(card)}")
+    rot = parts_of("t = shape { part b = cube 1 |> rotx 0.4\n" + (mount % "(0,0,1)") + " }")
+    ok("planar on solid: a rotated host's LOCAL-cardinal normal still mounts (CAPSTONE)",
+       "g" in rot, f"parts={sorted(rot)}")
+
+
 def test_attach_distributes_over_mirror():
     # attach on a mirror-stamped part DISTRIBUTES: one seat statement seats each
     # copy through its own stamp map. An off-centre target on the body underside →
@@ -4365,6 +4389,7 @@ def main():
     test_derived_anchor()
     test_attach_mounts()
     test_bound_subrect_region()
+    test_planar_noncardinal_normal()
     test_attach_distributes_over_mirror()
     test_attach_by_anchor_distributes()
     test_attach_frame_mate()
