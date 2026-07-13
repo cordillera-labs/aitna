@@ -1,5 +1,13 @@
 # GRAMMAR_SPEC.md — red-team findings (round 1)
 
+> **DISPOSITION (2026-07-13): APPLIED.** All blockers + majors folded into
+> GRAMMAR_SPEC.md r2 (same-day commit); Q1/Q2 ratified per the
+> recommendations below; comment syntax moved to `#` and identifiers to
+> UAX-31 XID in the same pass (Alex's calls, superseding the M3 `--`
+> carve-out fix). Minors: all addressed in r2 except the checker-side steer
+> items, which land with the codemod. This file stays as the evidence
+> record (corpus counts, counterexamples).
+
 2026-07-13. Four independent adversarial reviewers, distinct lenses: language-lawyer
 (ambiguity hunt), parser implementer (tree-sitter twin + Rust RD feasibility),
 migration/codemod (full-corpus audit, 209 files), author experience (LLM-author
