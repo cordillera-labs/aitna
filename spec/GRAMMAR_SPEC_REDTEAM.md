@@ -374,3 +374,38 @@ spaced-minus class the freeze kills. `1..2..3` = parse error everywhere
 nonsense. Checker/evaluator implementation of the RANGE sort is queued as
 the next work item (today `_inf_Range` returns a SCALAR placeholder and
 domain positions match the syntactic node only).
+
+## First-class Range SHIPPED + reviewed (2026-07-13) — EBNF unchanged
+
+The RANGE sort landed (commits c1331f3, 8cdc3d1, 23d8b81) and was reviewed
+by four adversarial lenses. **No EBNF production changed** — the r4 grammar
+already covers everything the sort work made valid, and this was verified
+against the parser on the boundary cases:
+
+- `domain ::= range` with `range ::= or_expr ('..' or_expr)?` (optional `..`)
+  already admits a bound-range domain (`param x in dom`) and range arithmetic
+  (`in dom * 0.5`) — a bare `or_expr` IS a domain. `'over' range` likewise.
+- `bare_range`'s MANDATORY `..` already rejects a bare-name over-less domain
+  (`animate x dom` → parse error; must write `over dom`), and `range`
+  non-associativity already rejects `1..2..3`.
+- point-vs-sub-rect, mixed-coord rejection, and region-vs-seat are all
+  SEMANTIC (checker sort rules), correctly outside the grammar.
+
+**The review validated the freeze rather than challenging it.** A HIGH
+finding — the current RD parser silently swallowed a trailing mode word /
+keyarg after a bound `over` domain (`animate x pingpong over dom period: 2`
+lost the period), because bare juxtaposition let `dom period: 2` gather into
+a call — is a PURELY PRE-FREEZE artifact. The frozen grammar has no bare
+juxtaposition (a call needs glued parens), so `over dom loop` parses as
+`over dom` + mode `loop` BY CONSTRUCTION; the frozen twin cannot exhibit the
+bug. Had the tree-sitter twin existed, the conformance diff would have caught
+it as a divergence.
+
+**Migration note (bridge, delete at freeze):** the fix is a parser flag
+`Parser._no_juxt` that suppresses bare Name/FieldAcc application while parsing
+an `animate over` range-domain (`aitna/parser.py` `_domain_expr`), so today's
+RD parser AGREES with the frozen grammar on `over dom <clause>`. It exists
+only to bridge pre-freeze juxtaposition; **at the freeze it is deleted** — the
+frozen grammar suppresses juxtaposition globally, so the flag is redundant.
+The checker also gained sort-guards on the two never-checked domain positions
+(`animate over`, joint DOF `in`) — those are semantic (E-SORT), not grammar.
