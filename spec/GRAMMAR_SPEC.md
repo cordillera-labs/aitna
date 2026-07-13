@@ -1,12 +1,16 @@
-# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r3)
+# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r4)
 
-> **STATUS: DRAFT r3 (2026-07-13) — red-team rounds 1 and 2 applied.**
-> Round 2 (four fresh lenses + a corpus rule-A simulation, findings appended
-> to `GRAMMAR_SPEC_REDTEAM.md`) confirmed the round-1 repairs hold and
-> closed the residue: at-coordinate greediness law, bracket-stack error
-> recovery, the `empty` symbol-blind rule, prefix operators in `operand`,
-> zero-local `result`, the animate longest-extent law (the last silent
-> reparse class), and a rescoped lexer-equivalence obligation.
+> **STATUS: DRAFT r4 (2026-07-14) — red-team rounds 1–3 applied.**
+> Round 3 (single deep reviewer vs r3) reconciled two colliding r2 repairs
+> (the coord ladder now bottoms in `operand`), closed the `-`-initial
+> animate silent-reparse seam (bare domains require `..`), pinned the two
+> greedy laws as blind-greedy with checker-level slot rules, made the
+> bracket recovery rule total, and recorded ride-alongs. r4 also adds the
+> **first-class Range** decision (Alex, 2026-07-14): Range is a value
+> sort with endpoint-wise arithmetic; `..` stays the loosest operator
+> (endpoint arithmetic like `0..π/2` is untouched); `Range .. scalar` is
+> nonsense, which is WHY `1..2..3` and a residual `..` after an
+> @-coordinate are parse errors. Findings log: `GRAMMAR_SPEC_REDTEAM.md`.
 > This describes the language **after** the mandatory freeze batch
 > (`DEFERRED.md` "Aitna Rust core", memory `aitna-rust-core-plan`):
 > parenthesized expression calls · `rest:` DOF clause · newline rule A ·
@@ -124,6 +128,11 @@ Lexical laws:
   exception for `..`). Consequence: in a choice set, `<3,4,6>= 4` lexes
   `>=` and does not close the set — the space before `=` is required (the
   parse error steers).
+- **Three or more consecutive dots are a lexical error.** With trailing-dot
+  NUMs banned and leading-dot NUMs legal, `1...5` would otherwise silently
+  lex as `1 .. .5` — the *reversed* range (Ruby/Swift `...` muscle memory,
+  same footgun family as the retired `--` comment). Spaced `.. .5` stays
+  legal.
 - **`::` lexes as two annotation colons.** The pair never forms a LABEL
   and is not a token; `a::b` lexes IDENT `:` `:` IDENT — a guaranteed,
   loud downstream parse error (the spelling stays reserved for tooling
@@ -144,7 +153,7 @@ animate  emboss  engrave  emit  import  where  result
 
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
 (`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), clause
-words (`on`, `of`, `in`, `over`, `as`, `along`, `from`, `with`, `at`,
+words (`on`, `of`, `in`, `over`, `as`, `along`, `from`, `with`,
 `reversed`, `flip`), operator words (`union`, `intersect`, `difference`,
 `boundary`, `empty`), and enum words (`x`, `y`, `z`, easing names, anim
 modes) — is **unreserved**. Clause/operator/enum words are *contextual*:
@@ -231,15 +240,18 @@ most one NEWLINE per gap; the grammar's `NEWLINE+` is belt-and-braces).
 A NEWLINE terminates the current statement. There are no semicolons, and
 no two statements share a physical line.
 
-**Error recovery (normative — the lexer twin must match it):** a closing
-bracket that does not match the innermost open frame is a lexical error.
-A `}` additionally force-closes any `(`/`[` frames above the nearest open
-`{` (popping to and closing that `{`), so brace transparency and
-statement boundaries resume immediately after a typo instead of the rest
-of the file silently re-tokenizing. A stray closer at an empty stack is an
-error and pops nothing. `(`/`[` frames still open at EOF are reported at
-the opener (the §3.8 precedent). These cases are part of the
-lexer-equivalence corpus (§6.1).
+**Error recovery (normative — the lexer twin must match it, stated as a
+total rule):** a closing bracket that does not match the innermost open
+frame is a lexical error and **pops nothing** — with the single exception
+of `}`, which pops (force-closing) every `(`/`[` frame down to the
+nearest open `{` and closes it, or down to the empty stack when no `{` is
+open. Force-closed frames emit **no synthetic closer tokens**; the `}`
+itself (and, when the resulting depth permits it, a preceding NEWLINE)
+is emitted normally. So a stray `(` glues everything up to the next `}`
+into one logical line, and statement boundaries resume from that brace
+onward instead of the rest of the file silently re-tokenizing. `(`/`[`
+frames still open at EOF are reported at the opener (the §3.8 precedent).
+These cases are part of the lexer-equivalence corpus (§6.1).
 
 > This retires the pre-freeze heuristics entirely: statement keywords are no
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
@@ -250,7 +262,9 @@ lexer-equivalence corpus (§6.1).
 ## 2. Compilation units
 
 ```
-program        ::= NEWLINE* toplevel (NEWLINE+ toplevel)* NEWLINE* EOF
+program        ::= NEWLINE* (toplevel (NEWLINE+ toplevel)*)? NEWLINE* EOF
+                                       (* empty/comment-only files parse —
+                                          the web IDE's first buffer state *)
 
 toplevel       ::= import_stmt
                  | fn_def
@@ -328,25 +342,33 @@ anim_item      ::= anim_mode
                  | 'rate:'   postfix_or_block
                  | 'ease:'   postfix_or_block
 anim_mode      ::= 'loop' | 'pingpong' | 'once'
-bare_range     ::= range              (* start-set restricted — see below *)
+bare_range     ::= add_expr '..' add_expr   (* the '..' is MANDATORY —
+                                               see below; start-set restricted *)
 postfix_or_block ::= closure | operand
 ```
 
-Items may appear in any order; each slot at most once — `'over' range` and
-`bare_range` fill the **same** (domain) slot. (The order freedom is
-deliberate — agents shouldn't memorize a slot order.)
+Items may appear in any order. `'over' range` and `bare_range` fill the
+**same** (domain) slot; slot-uniqueness ("each slot at most once") is a
+**checker rule** (E-ANIM-DUP), not a parse rule — duplicate slots parse
+and fail loudly at check. (The order freedom is deliberate — agents
+shouldn't memorize a slot order.)
 
 Disambiguation (lexical, symbol-blind): in item position, `loop`,
 `pingpong`, `once` always read as modes; a **bare** (over-less) range item
 must begin with `NUM`, `√`, or `-` — an identifier-initial or
 paren-initial domain requires the explicit `over`. *(Promotes the
-pre-freeze parser's unstated start-set rule to law; `(` was removed from
-the start set at red-team r2 — it let a spaced call paren after
-`period:`/`ease:` silently re-parse as a separate domain item, the last
-surviving silent-reparse class.)* **Longest-extent law:** each anim item
-consumes the maximal token span it can derive — `animate j over 1 - 2..3`
-is one domain item `(1-2)..3`, never a degenerate `over 1` followed by a
-bare `-2..3`.
+pre-freeze parser's unstated start-set rule to law; `(` was removed at
+red-team r2 and the mandatory `..` was added at r3: without it,
+`rate: base - trim` silently split into rate `base` + bare domain `-trim`
+— the same spaced-token reparse mechanism as the `(` case. A scalar
+"domain" was never meaningful; `-0.5..0.5` still works bare, and an
+expression-valued domain is spelled `over r`.)* **Longest-extent law
+(blind-greedy):** each anim item consumes the maximal token span it can
+derive, *regardless of whether the remaining tokens can then derive* —
+`animate j over 1 - 2..3` is one domain item `(1-2)..3`; `animate j over
+0..1 - 2..3` takes the maximal range `0..(1-2)` and the leftover `..3` is
+a **parse error** (never re-segmented into two items to make the parse
+fit). Conformance corpus carries both examples.
 
 ### 3.3 Relations: attach
 
@@ -427,8 +449,12 @@ at_expr        ::= unary ('@' at_coord)*
 at_coord       ::= coord_add ('..' coord_add)?              (* a number, (u,v),
                                                                lo..hi, center *)
 coord_add      ::= coord_mul (('+' | '-') coord_mul)*
-coord_mul      ::= coord_unary (('*' | '/') coord_unary)*
-coord_unary    ::= ('-' | '√') coord_unary | operand        (* clause-free, no '∂' *)
+coord_mul      ::= operand (('*' | '/') operand)*
+                                        (* operand already carries the prefix
+                                           ops, clause-free — one derivation
+                                           per coord; ∂ in a coordinate is
+                                           grammatical (as today) and left to
+                                           the checker's sort rules *)
 unary          ::= '-' unary
                  | ('∂' | 'boundary') unary
                  | '√' unary
@@ -460,17 +486,47 @@ list_lit       ::= '[' (expr (',' expr)* ','?)? ']'         (* trailing comma OK
 coordinate after `@` is plain arithmetic, an explicit `lo..hi`, or a
 parenthesized expression/vector (via `coord_unary → operand → paren`).
 Pipes, comparisons, and unions to the right of `@` must be parenthesized.
-**Coordinate greediness law (normative):** to the right of `@`, arithmetic
-and `..` bind INTO the coordinate — maximal coord: `a @ b * c` is
-`a @ (b*c)`; `edge @ 0.3..0.7` is the sub-path range. Applying an outer
-`* / + - ..` to an @-value requires parens: `(a @ b) * c`. (This matches
-the current parser and what §7.9 assumes; §4's table rows for those
-operators govern the operators *excluded* from coords — `|>`, comparisons,
-`∪ ∩ ∖` — and parenthesized @-values.) *(Red-team B3 + r2-F1.)*
+**Coordinate greediness law (normative, blind-greedy):** to the right of
+`@`, arithmetic and `..` bind INTO the coordinate — maximal coord:
+`a @ b * c` is `a @ (b*c)`; `edge @ 0.3..0.7` is the sub-path range.
+Applying an outer `* / + -` to an @-value requires parens: `(a @ b) * c`.
+A **residual `..` after a maximal coordinate is a parse error** —
+`a @ 1..2..3` does not parse: the coord takes `1..2` (a Range), and
+`Range .. scalar` is nonsense (Alex, 2026-07-14; the same reason bare
+`1..2..3` fails at `range`'s non-associativity). (This matches the current
+parser and what §7.9 assumes; §4's table rows for those operators govern
+the operators *excluded* from coords — `|>`, comparisons, `∪ ∩ ∖` — and
+parenthesized @-values.) *(Red-team B3 + r2-F1 + r3-F5.)*
 
 Chained comparisons do not parse (`0.1 < r < 0.5` errors, steering: split
 into two `where` statements). *(Red-team M7 — Python muscle memory would
 otherwise silently compare a Bool to a NUM.)*
+
+**Ranges are first-class values** (decided 2026-07-14; sort rules are
+checker-level, like the Q1 coercion — the grammar above is unchanged).
+`Range` is a value sort carrying its element kind (a distance-range, an
+angle-range, …): `let dom = 0..π/2` binds one, and every range-consuming
+position (`in` domains, `over`, `@ lo..hi`) accepts a Range-sorted
+expression as well as a literal. Endpoint-wise arithmetic:
+
+```
+R + R,  R - R    →  (lo₁ ± lo₂)..(hi₁ ± hi₂)     (kinds must match)
+R * k,  k * R    →  (lo·k)..(hi·k)               (k scalar; kind algebra
+R / k            →  (lo/k)..(hi/k)                as for scalars)
+```
+
+Because `..` is the loosest operator (deliberately — endpoint arithmetic
+like `0..tau/2` and `-r..r*2` is the every-program case), inline
+range-on-range arithmetic parenthesizes its literals: `(0..1) - (2..3)`.
+In practice the operands are named and no parens are needed — `dom - trim`
+and `dom * 0.5` are plain `add_expr`/`mul_expr` on identifiers, sorted as
+Range ops by the checker. The bare spelling `0..1 - 2..3` is a **loud**
+parse error (leftover `..`) steering "parenthesize the ranges, or bind
+them to names". A whitespace rule (glued ops binding into endpoints,
+spaced ops acting on ranges) was considered and REJECTED — it would
+reintroduce the silent glued-vs-spaced `-` class the freeze exists to
+kill. A computed Range may be reversed (lo > hi); it is a legal value,
+and the existing W-RANGE domain checks fire where it is consumed.
 
 Whitespace notes (the *only* two that remain, both at the token level):
 
@@ -657,10 +713,20 @@ precise inventory, by kind:
    vs body needs the depth-0 `->` scan, bounded by the matching `}`. Not
    context-sensitivity — an implementation-strategy note (recursive
    descent: bounded scan; GLR / tree-sitter: resolved structurally).
-4. **Semantic-only** — the `x`/`y`/`z` enum positions (§1.5) and the
-   Q1 scalar→vector coercion (§3.7): the grammar parses ordinary
-   arguments; the CHECKER reads the enum / coerces the arity. Zero parser
-   impact; listed only so spec readers aren't surprised.
+3b. **Blind-greedy phrase laws** — the coordinate greediness law (§3.6)
+   and the animate longest-extent law (§3.2). Both are maximal-munch
+   tie-breaks over a formally ambiguous CFG: a recursive-descent parser
+   gets them for free (greedy loops); a tree-sitter/GLR twin must resolve
+   the conflicts greedily (`prec.dynamic`/conflict resolution) and must
+   NOT parse-to-fit — the conformance corpus carries inputs (e.g.
+   `animate j over 0..1 - 2..3`) that blind-greedy rejects and
+   parse-to-fit would accept.
+4. **Semantic-only** — the `x`/`y`/`z` enum positions (§1.5), the
+   Q1 scalar→vector coercion (§3.7), and the first-class Range sort +
+   endpoint-wise arithmetic (§3.6): the grammar parses ordinary
+   arguments/operators; the CHECKER reads the enum / coerces the arity /
+   sorts the range ops. Zero parser impact; listed only so spec readers
+   aren't surprised.
 
 Invariant worth stating: there is **no symbol-table feedback into the
 parser** — the parse of a token stream is independent of declared names
@@ -745,7 +811,12 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
     `x = expr` E-BIND diagnosis moves from a parsed-then-checked form to a
     parse error — the implementation should keep a parse-for-diagnosis
     production so the E-BIND steer ("did you mean `let x = …`/`part x =
-    …`?") survives.
+    …`?") survives. Also retired with zero corpus uses: paren-initial
+    bare animate domains (`animate j (a+b)..c` — post-freeze needs
+    `over`), and `...`-runs (now a lexical error, §1.3). Deliberate
+    asymmetry, for the record: trailing prefix ops (`√` `∂`) are NOT
+    rule-A continuations while trailing `-` is (as a binary operator) —
+    a line ending in a prefix op errors loudly.
 11. **Namespace**: no rewrite (reserved set ⊆ current soft-reserved set;
     corpus has zero collisions, zero `result`/`where` bindings).
 12. Proof obligations: corpus-wide vertex-hash + rig-identity equality

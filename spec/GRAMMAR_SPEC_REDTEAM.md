@@ -316,3 +316,61 @@ after r2 rules = 16 benign joins + 55 re-serialized splits + 0 policy-sensitive
 gap sites + 0 same-line statements. `--` inside strings: 0 (comment codemod
 trivially safe). Trailing-dot NUMs: 0. Commaless multi-param closures: 0.
 `#` in corpus: 0.
+
+---
+
+# Round 3 (2026-07-14) — single deep reviewer vs DRAFT r3
+
+Brief: attack the r3 repairs (newest text), hunt layered-edit contradictions,
+one systematic sweep (chose: rule-A simulator extended to the r3 token lists —
+`:` cond-2, `=` cond-3 — zero new corpus sites; plus a full cheatsheet
+derivation sweep, all families derive).
+
+**Verdict: structurally sound, one more batch (r4) needed.** All APPLIED
+2026-07-14:
+
+- **F1 (MAJOR, layered-edit collision):** `coord_unary` said `(* no ∂ *)` but
+  bottoms in `operand`, which the SAME round gave prefix `∂` — the annotation
+  was false and every prefixed coord derived twice. → `coord_mul ::= operand
+  (('*'|'/') operand)*`; ∂-in-coord explicitly grammatical (matches ghost),
+  left to sort rules.
+- **F2 (MAJOR, surviving silent-reparse):** `rate: base - trim` — operand
+  maximally takes `base`, `-` was still in the bare-range start set → `-trim`
+  silently became a domain item. → `bare_range ::= add_expr '..' add_expr`
+  (mandatory `..`; zero corpus bare domains exist, so free).
+- **F3 (MAJOR):** longest-extent law ambiguous between blind-greedy and
+  parse-to-fit (`over 0..1 - 2..3`: error vs two-items). → blind-greedy stated
+  normative (leftover tokens error; never re-segment); slot-uniqueness =
+  checker rule (E-ANIM-DUP).
+- **F4 (MAJOR):** recovery rule not total (mismatched closer at non-empty
+  stack; `}` with no `{`; emitted stream unspecified). → total rule: any
+  mismatched closer errors + pops nothing, EXCEPT `}` which pops `(`/`[` to
+  the nearest `{` or to empty; no synthetic closers emitted; "immediately"
+  softened.
+- **F5:** `a @ 1..2..3` — law's two sentences disagreed (parens-required vs
+  residual-`..`-attaches-at-range). → RESOLVED as parse error per Alex's sort
+  rule: the coord takes `1..2` (a Range) and `Range .. scalar` is nonsense.
+- **F6:** stale `at` dropped from §1.4's clause-word list. **F7:** `program`
+  now derives empty/comment-only files (web-IDE first state). **F8:** 3+
+  consecutive dots = lexical error (`1...5` would silently lex as the
+  REVERSED range `1 .. .5` under the exact NUM rules — `--`-class footgun).
+  **F9:** both blind-greedy laws added to §6 (item 3b) with the
+  tree-sitter `prec.dynamic`/no-parse-to-fit obligation. **F10:** §7 lines
+  for the animate-`(` retirement + the deliberate trailing-prefix-op
+  asymmetry.
+
+## Decided at r4 (Alex, 2026-07-14) — first-class Range
+
+Range becomes a value sort (element-kind-carrying) with endpoint-wise
+arithmetic: R±R (kinds match), R*k / k*R / R/k. `..` stays the LOOSEST
+operator — endpoint arithmetic (`0..π/2`, `-r..r*2`) is the every-program
+case and is untouched; inline range-on-range parenthesizes literals
+(`(0..1) - (2..3)`), and the common case is named operands (`dom - trim`,
+`dom * 0.5` — no parens needed). Bare `0..1 - 2..3` = loud parse error with
+a steer. A glued-vs-spaced whitespace rule (glued ops bind endpoints, spaced
+ops act on ranges) was considered and REJECTED — it re-arms the silent
+spaced-minus class the freeze kills. `1..2..3` = parse error everywhere
+(non-assoc `..`; at-coord residual banned) because `Range .. scalar` is
+nonsense. Checker/evaluator implementation of the RANGE sort is queued as
+the next work item (today `_inf_Range` returns a SCALAR placeholder and
+domain positions match the syntactic node only).
