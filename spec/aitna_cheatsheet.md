@@ -1543,7 +1543,7 @@ the renderer (e.g. `B-CARRY`). Named math constants: `pi`/`π`, `tau`/`τ`, `eul
 constant — it is a free author name (edge, elevation, …). Don't reuse the constant
 names as param/let/DOF names — your declaration would win (shadowing the constant,
 W-NAME-CONST); pick another name.
-`√` is sugar for `sqrt`, glued only: `√2` / `√(a+b)` ✓, `√ 2` / `√x` ✗.
+`√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
 `sin cos tan asin acos atan atan2 sqrt abs min max deg mod`. (`mod(x, n)` = x wrapped
 into `[0, n)` — the prefix modulo for tiling/texture coords; there is no infix `%`.)

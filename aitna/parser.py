@@ -856,10 +856,16 @@ class Parser:
         if t.kind == "SYM" and t.val == "√":
             self.next()
             nxt = self.peek()
-            # sugar for sqrt — valid only directly against a number or '(' (no space)
-            if nxt.ws or not (nxt.kind == "NUM" or (nxt.kind == "SYM" and nxt.val == "(")):
-                raise ParseError("√ must sit directly against a number or '(' — "
-                                 "write √2 or √(…), not √ 2 / √x", t.line, t.col)
+            # sugar for sqrt — GLUED to its operand (a number, identifier, or
+            # `(…)`): `√2`, `√leg_span`, `√(a+b)`. A spaced `√` stays invalid
+            # until the grammar freeze — under juxtaposition it could grab
+            # across an argument boundary (`cyl 0.05 √ 2`); post-freeze √
+            # becomes a whitespace-insensitive prefix operator (see the
+            # rust-core plan's freeze batch).
+            if nxt.ws or not (nxt.kind in ("NUM", "IDENT")
+                              or (nxt.kind == "SYM" and nxt.val == "(")):
+                raise ParseError("√ sits directly against its operand — "
+                                 "√2, √name, or √(…)", t.line, t.col)
             operand = self.parse_postfix()
             return self._finish(A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True))
         if t.kind == "IDENT" and t.val == "boundary":

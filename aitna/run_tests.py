@@ -2993,6 +2993,19 @@ t = shape {
 }
 """)
 
+POS["√ glues to a number, an identifier, or a paren expr"] = """
+t = shape {
+  let side: distance = 0.3
+  part p = box (0, 0, 0) (√2 * 0.1, √side, √(side*side + 0.04))
+}
+"""
+
+NEG["E-PARSE spaced √ stays invalid until the grammar freeze"] = ("E-PARSE", """
+t = shape {
+  part p = box (0, 0, 0) (0.2, 0.2, √ 2)
+}
+""")
+
 NEG["E-CONSTR omitted DOF rest with a domain excluding 0 (rest must be declared)"] = ("E-CONSTR", """
 t = shape {
   part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
