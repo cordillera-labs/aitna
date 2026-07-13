@@ -2979,6 +2979,32 @@ t = shape {
 }
 """)
 
+# ---- the DOF pun gate (interim until `rest:` at the grammar freeze): in the
+# independent form, `= expr` is a one-shot REST value — a param-referencing
+# default is the coupling the author meant, silently frozen. ----
+
+NEG["E-DOF param-referencing DOF default (the frozen-turret pun)"] = ("E-DOF", """
+t = shape {
+  param sweep_a: angle in 0..tau = 0
+  animate sweep_a loop period:4
+  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
+  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
+  joint j = hinge arm to:ax -> a: angle in 0..tau = sweep_a
+}
+""")
+
+POS["constant DOF rest values stay legal (literal, const expr, param-free let)"] = """
+t = shape {
+  let start_tilt: angle = 0.25
+  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
+  part arm2 = box (0.1,-0.02,0.1) (0.14,0.02,0.5)
+  anchor ax  = axis (segment (0,0,0.1) (0,0,0.2))
+  anchor ax2 = axis (segment (0.12,0,0.1) (0.12,0,0.2))
+  joint j  = hinge arm  to:ax  -> a: angle in -1..1 = start_tilt
+  joint j2 = hinge arm2 to:ax2 -> b: angle in 0..tau = pi/2
+}
+"""
+
 # `with { … }` is no longer a body block — the body is ALWAYS `of { … }`; `with`
 # now names only an applied resource (`finish with:m`, `connect … with strut`).
 NEG["E-PARSE `with { … }` body block retired (use `of { … }`)"] = ("E-PARSE", """

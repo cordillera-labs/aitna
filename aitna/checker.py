@@ -3318,6 +3318,26 @@ class Checker:
             self.bind(st.dof_name, "let", T(SCALAR))
         else:
             self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            # THE DOF PUN GATE (interim until `rest:` at the grammar freeze):
+            # in the independent form `-> name: kind in domain = default`, the
+            # trailing `= expr` is a REST value sampled once — the same glyph
+            # the coupled form uses for a LIVE equation. A default whose
+            # ref-closure reaches a param is essentially always the coupling
+            # the author meant, silently frozen (the frigate-turret class).
+            if st.dof_default is not None and self._sd is not None:
+                cl = refgraph.ref_closure(self._sd, st.dof_default,
+                                          refgraph.defmap(self._sd))
+                pnames2 = {s2.name for s2 in self._sd.body
+                           if isinstance(s2, A.ParamStmt)}
+                drivers = sorted(cl & pnames2)
+                if drivers:
+                    self.err("E-DOF",
+                             f"joint '{st.name}': the `= …` after a domain is a "
+                             f"one-shot REST value, not a live channel — this "
+                             f"default reads param(s) {', '.join(drivers)}, which "
+                             f"would freeze at the build value. To drive the DOF, "
+                             f"couple it: `-> {st.dof_name} = <expr>` (no domain). "
+                             f"For a fixed rest pose, use a constant (§10)", st)
             # a joint DOF is a param too — same math-domain + natural-band checks
             self.check_param_domain(A.ParamStmt(st.line, st.col, name=st.dof_name,
                                                 kind=st.dof_kind, domain=st.dof_domain,
