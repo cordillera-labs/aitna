@@ -3338,6 +3338,22 @@ class Checker:
                              f"would freeze at the build value. To drive the DOF, "
                              f"couple it: `-> {st.dof_name} = <expr>` (no domain). "
                              f"For a fixed rest pose, use a constant (§10)", st)
+            # an OMITTED rest value means "rest at the authored pose" (dof 0) —
+            # legal only when 0 is IN the domain. A domain excluding 0 declares
+            # the mechanism can never sit where it was authored, so the author
+            # must say where it rests (the still pose, the GLB bind pose, and
+            # the optimizer's start all read this number).
+            if st.dof_default is None and isinstance(st.dof_domain, A.Range):
+                lo = self._const(st.dof_domain.lo)
+                hi = self._const(st.dof_domain.hi)
+                if lo is not None and hi is not None and not (lo <= 0 <= hi):
+                    near = lo if lo > 0 else hi
+                    self.err("E-CONSTR",
+                             f"joint '{st.name}': the DOF domain {lo}..{hi} "
+                             f"excludes 0, so the rest pose can't default to "
+                             f"the authored position — declare it explicitly "
+                             f"(e.g. `= {near}`, the bound nearest the "
+                             f"authored pose) (§11)", st)
             # a joint DOF is a param too — same math-domain + natural-band checks
             self.check_param_domain(A.ParamStmt(st.line, st.col, name=st.dof_name,
                                                 kind=st.dof_kind, domain=st.dof_domain,

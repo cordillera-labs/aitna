@@ -2993,6 +2993,22 @@ t = shape {
 }
 """)
 
+NEG["E-CONSTR omitted DOF rest with a domain excluding 0 (rest must be declared)"] = ("E-CONSTR", """
+t = shape {
+  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
+  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
+  joint j = hinge arm to:ax -> a: angle in 0.2..0.8
+}
+""")
+
+POS["omitted DOF rest is legal when 0 is in the domain (rest = authored pose)"] = """
+t = shape {
+  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
+  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
+  joint j = hinge arm to:ax -> a: angle in -1..1
+}
+"""
+
 POS["constant DOF rest values stay legal (literal, const expr, param-free let)"] = """
 t = shape {
   let start_tilt: angle = 0.25
