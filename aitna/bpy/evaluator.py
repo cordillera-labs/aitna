@@ -2210,15 +2210,70 @@ class Env:
         # `faces s` (or `faces from X`) → the solid's faces as mountable Surfaces, in a
         # canonical order. `normal:`/`axis:` narrows to faces pointing that way (the
         # PRINCIPLED selector — stable regardless of realizer polygon order).
-        src = n.clause_expr.get("from")
-        if src is None:
-            src = n.pos[0] if n.pos else None
+        frm = n.clause_expr.get("from")
+        src = frm if frm is not None else (n.pos[0] if n.pos else None)
         nrm = None
         if "normal" in n.named:
             nrm = self._v3(self.eval(n.named["normal"]))
         elif "axis" in n.named:
             nrm = self._v3(self.eval(n.named["axis"]))
-        return G.Faces(self.eval(src), normal=nrm)
+        # `faces from <halfspace-cutter>` names the SINGLE planar face the plane cut —
+        # stash its analytic chart data so the same selector can also MOUNT (§10).
+        cut = self._faces_cut_plane(frm) if frm is not None else None
+        return G.Faces(self.eval(src), normal=nrm, cut=cut)
+
+    def _faces_cut_plane(self, frm):
+        """(N_out, P, aabb) for `faces from <cutter>` when `cutter` is a HALFSPACE (a
+        genuine plane) whose cut face can be charted analytically — else None (a
+        general cutter has no single planar face; the mount path E-CAPs with a steer).
+        N_out is the cut face's OUTWARD normal, sign-corrected for ∩ vs ∖."""
+        if not isinstance(frm, A.Name):
+            return None
+        st = self.defs.get(frm.id)
+        expr = getattr(st, "expr", None)
+        if not (isinstance(expr, A.Call) and expr.head == "halfspace"
+                and "normal" in expr.named):
+            return None
+        N = self._v3(self.eval(expr.named["normal"]))
+        P = self._v3(self.eval(expr.named["at"])) if "at" in expr.named else (0.0, 0.0, 0.0)
+        host, sense = self._find_cut_host(frm.id)
+        if host is None:
+            return None
+        aabb = self._geo_aabb(self.eval(host))
+        if aabb is None:
+            return None
+        # ∩ keeps the +N side of the host → cut face outward = −N; `host ∖ cutter`
+        # keeps the −N side → outward = +N.
+        N_out = tuple(-k for k in N) if sense == "∩" else N
+        return (N_out, P, aabb)
+
+    def _find_cut_host(self, cname):
+        """The host solid a halfspace `cname` cuts, and the sense: scan the shape body
+        for `A ∩ cname` / `cname ∩ A` (host = the other operand) or `A ∖ cname`
+        (cutter on the right). Returns (host_expr, '∩'|'∖') or (None, None)."""
+        def scan(e):
+            if isinstance(e, A.Bin) and e.op in ("∩", "∖"):
+                r = e.right
+                if e.op == "∩":
+                    for host, other in ((e.left, e.right), (e.right, e.left)):
+                        if isinstance(other, A.Name) and other.id == cname:
+                            return host, "∩"
+                elif isinstance(r, A.Name) and r.id == cname:   # host ∖ cutter only
+                    return e.left, "∖"
+            for a in ("left", "right", "operand", "base", "child", "of", "on"):
+                c = getattr(e, a, None)
+                if isinstance(c, A.Node):
+                    got = scan(c)
+                    if got:
+                        return got
+            return None
+        for st in (self.sd.body if self.sd else []):
+            e = getattr(st, "expr", None)
+            if isinstance(e, A.Node):
+                got = scan(e)
+                if got:
+                    return got
+        return None, None
 
     def _call_edges(self, n: A.Call):
         # `edges s` (or `edges from X`) → the solid's edges as PATH geometry (a Group of

@@ -3761,6 +3761,36 @@ def main():
     except Exception as _e:                                                 # pragma: no cover
         nfail += 1
         fails.append(("CHART BASIS import/eval", repr(_e)))
+    # CUT-PLANE CHART (§10, boolean-planar-face mount): `_planar_cut_chart` charts the
+    # planar face a plane cut into a box (a `A ∩ halfspace` wedge). Pure vector math —
+    # no bpy. The control_console wedge: box [-0.6,-0.35,0]..[0.6,0.35,0.57] cut by the
+    # plane through (0,0,0.32) with cut-face outward normal (0,-0.286,1). Face centre =
+    # (0,0,0.32) (mid-slant), full width E_u=1.2, slant depth E_v=√(0.7²+0.2²)=0.728.
+    try:
+        from .bpy.chart import _planar_cut_chart as _pcc, _norm as _cn
+        _ch = _pcc((-0.6, -0.35, 0.0), (0.6, 0.35, 0.57), (0.0, -0.286, 1.0), (0.0, 0.0, 0.32))
+        _o, _n, _tu2, _tv2 = _ch.sample(0.5, 0.5)         # chart centre = face centre
+        _en = _cn((0.0, -0.286, 1.0))
+        _okc = (_ch.charted
+                and all(abs(a - b) < 1e-3 for a, b in zip(_o, (0.0, 0.0, 0.32)))
+                and all(abs(a - b) < 1e-3 for a, b in zip(_n, _en))
+                and abs(_ch.E_u - 1.2) < 1e-3 and abs(_ch.E_v - 0.728) < 1e-2)
+        if _okc:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("CUT-PLANE CHART wedge",
+                          f"o={_o} n={_n} Eu={_ch.E_u} Ev={_ch.E_v} charted={_ch.charted}"))
+        # a plane that misses the box → uncharted (no cut face)
+        _miss = _pcc((-0.6, -0.35, 0.0), (0.6, 0.35, 0.57), (0.0, 0.0, 1.0), (0.0, 0.0, 9.0))
+        if not _miss.charted:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("CUT-PLANE CHART miss", "a non-crossing plane must be uncharted"))
+    except Exception as _e:                                                 # pragma: no cover
+        nfail += 1
+        fails.append(("CUT-PLANE CHART import/eval", repr(_e)))
     # `%` RATIO LITERAL: `20%` parses to 0.2 with ratio=True and sorts as Ratio
     # (not Scalar), so a fraction reads itself inline. Pure — no bpy.
     try:

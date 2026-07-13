@@ -376,6 +376,9 @@ class Faces:                         # a solid's faces as Surfaces, in a CANONIC
     child: "GeoNode" = None          # (by normal then centroid — stable across realizer
     index: object = None             # emission order); index None → all, int → subscript
     normal: object = None            # optional filter: only faces whose normal ~matches
+    cut: object = None               # for `faces from <halfspace>`: (N_out, P, aabb) — the
+                                     # analytic planar cut face's plane + host bbox, so the
+                                     # SAME selector both finishes AND mounts (§10)
 
 
 @dataclass

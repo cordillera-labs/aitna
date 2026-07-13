@@ -476,6 +476,45 @@ def _planar_on_solid(ev, host, N):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
+def _planar_cut_chart(bmin, bmax, N_out, P):
+    """Chart the PLANAR face a plane cut into an axis-aligned box — the analytic
+    mount face of a `A ∩ halfspace` / `A ∖ halfspace` wedge (§10). `N_out` is the
+    cut face's OUTWARD unit normal (caller sign-corrects for ∩ vs ∖); `P` is any
+    point on the plane; `(bmin, bmax)` is the host solid's AABB. The face is the
+    plane clipped to the box: intersect the box's 12 edges with the plane, then
+    take the intersection polygon's centroid + its extent in the `_axis_basis`
+    tangent frame. `_uncharted` if the plane misses the box (< 3 crossings)."""
+    N_out = _norm(N_out)
+    d = _dot(N_out, P)                                   # plane: N·x = d
+    xs, ys, zs = (bmin[0], bmax[0]), (bmin[1], bmax[1]), (bmin[2], bmax[2])
+    corners = [(x, y, z) for x in xs for y in ys for z in zs]
+    pts = []
+    for i, a in enumerate(corners):
+        for b in corners[i + 1:]:
+            if sum(1 for k in range(3) if abs(a[k] - b[k]) > 1e-12) != 1:
+                continue                                 # not a box edge (differ in >1 axis)
+            da, db = _dot(N_out, a) - d, _dot(N_out, b) - d
+            if (da > 0) != (db > 0) and abs(da - db) > 1e-12:
+                t = da / (da - db)
+                pts.append(tuple(a[k] + t * (b[k] - a[k]) for k in range(3)))
+    if len(pts) < 3:
+        return _uncharted("the cut plane does not cross the host solid — no cut face "
+                          "to mount on")
+    o0 = tuple(sum(p[k] for p in pts) / len(pts) for k in range(3))
+    t_u, t_v = _axis_basis(N_out)
+    us = [_dot(_sub(p, o0), t_u) for p in pts]
+    vs = [_dot(_sub(p, o0), t_v) for p in pts]
+    E_u, E_v = max(us) - min(us), max(vs) - min(vs)
+    # recentre the origin on the extent box (the chart's (0.5,0.5) = face centre)
+    face_c = _add(o0, _add(_mul(t_u, (max(us) + min(us)) / 2),
+                           _mul(t_v, (max(vs) + min(vs)) / 2)))
+
+    def smp(u, v):
+        o = _add(face_c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
+        return (o, N_out, t_u, t_v)
+    return Chart(smp, E_u, E_v, metric=True, simply=True)
+
+
 def _cylindrical_on_solid(ev, host, facing="outward"):
     base, mat = _peel_xf(host)
     # `cyl |> shell t` hollows the solid to a wall (Solidify, offset inward): the OUTER wall
@@ -941,6 +980,17 @@ def surface_chart(ev, geo, facing="outward"):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
         return _loft_ribbon(ev, geo)
+    if isinstance(geo, G.Faces):
+        # `faces from <halfspace>` — the single PLANAR cut face charts analytically
+        # (plane clipped to the host bbox). A general cutter has no single planar face.
+        if geo.cut is not None:
+            (N_out, P, aabb) = geo.cut
+            return _planar_cut_chart(aabb[0], aabb[1], N_out, P)
+        return _uncharted(
+            "mounting on `faces from X` needs X to be a HALFSPACE (a plane) — its one "
+            "planar cut face charts analytically. A general cutter (a cyl/box/…) makes "
+            "non-planar or several faces with no single chart: cut with a `halfspace` "
+            "to mount on the cut face, or mount on the cutter's own primitive face")
     if isinstance(geo, G.Op) and geo.op == "diff":
         return _uncharted("a holed / boolean face has no single chart — mount a "
                           "world-space `ring`, or a hole-free sub-range")

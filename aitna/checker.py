@@ -400,8 +400,20 @@ class Checker:
         host = e.clause_expr.get("on")
         if host is None:
             return
+        # resolve the host's head (following one let/surface binding hop) and whether
+        # it is a `faces from X` PROVENANCE selector — that is a Group(Surface), but a
+        # mount on it selects the single provenance face (a halfspace cut face charts
+        # analytically; a general cutter E-CAPs at build with a steer), so it passes
+        # the Surface gate (§10).
+        hcall = host if isinstance(host, A.Call) else None
+        if hcall is None and isinstance(host, A.Name) and self._sd is not None:
+            _rhs = refgraph.defmap(self._sd).get(host.id)
+            hcall = _rhs if isinstance(_rhs, A.Call) else None
+        hd = hcall.head if hcall is not None else None
+        is_faces_prov = (hcall is not None and hd == "faces"
+                         and hcall.clause_expr.get("from") is not None)
         ht = self.infer(host)
-        if ht.sort not in (SURFACE, "Any", EMPTY):
+        if ht.sort not in (SURFACE, "Any", EMPTY) and not is_faces_prov:
             self.err("E-SORT", "`… on S` mounts on a Surface (a face/ribbon/shell); "
                      f"got {ht.sort}. A group of surfaces? map the mount over `faces` "
                      "(§3.8)", e)

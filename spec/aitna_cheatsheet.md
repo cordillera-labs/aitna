@@ -245,6 +245,12 @@ planar on s normal:(0,0,1)        a flat face, named in the host's OWN frame ((0
                                   never hand-compute a world normal (a real face's local normal;
                                   an off-axis (1,1,0) on a box names no face → paints nothing)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
+faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
+                                  `finish` AND mount: `surface slant = faces from cutter` then
+                                  `finish slant …` OR `grid … on slant of {…}` (the slanted cut
+                                  face charts analytically, so a layout lands flush on the slope).
+                                  A non-halfspace cutter can be finished but NOT mounted (no single
+                                  planar face — cut with a `halfspace` to mount on the cut face).
 cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
 cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
                                   (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
@@ -391,10 +397,12 @@ the mirror-image corner, still confined). Prefer that over hand-placing with `at
 a metric pitch, which floats or lands in the wrong band if the direction is off.
 `planar on <solid> normal:n` charts an axis-aligned BBOX face, so `n` must be a
 CARDINAL ±X/±Y/±Z of the host's own frame (a rotated host is fine — its LOCAL top
-is still `(0,0,1)`). An OBLIQUE face — a boolean-cut wedge top, a lofted/tapered
-end — has no bbox face and is refused (loud E-CAP, not a silent float): model that
-slanted surface as its OWN flat prim (a `quad`/`box` rotated to the slant) and mount
-on its cardinal face, or take a profile-along-axis end with `cap on <solid> at:end`.
+is still `(0,0,1)`). An OBLIQUE face has no bbox face and is
+refused (loud E-CAP, not a silent float). To mount on a slanted face: if it is a
+`halfspace` CUT (a wedge = `solid ∩/∖ halfspace`), name the cut face with `faces from
+<cutter>` and mount on that (it charts analytically); otherwise model the slant as its
+OWN flat prim (a `quad`/`box` rotated to it) and mount its cardinal face, or take a
+profile-along-axis end with `cap on <solid> at:end`.
 
 **`of` vs `with` — one law.** `of` is the CONTENT; `with` is an APPLIED RESOURCE.
 - **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,

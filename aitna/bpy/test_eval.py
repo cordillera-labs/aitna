@@ -1599,6 +1599,50 @@ def test_planar_noncardinal_normal():
        "g" in rot, f"parts={sorted(rot)}")
 
 
+def test_faces_from_cut_mount():
+    # `faces from <halfspace-cutter>` is BOTH a finish target AND a mount surface (§10):
+    # the plane's single cut face charts analytically (plane clipped to the host bbox),
+    # so a layout mounted on it lands ON the oblique cut plane (not floating). The SAME
+    # named surface finishes it. A non-halfspace cutter drops the mount (loud E-CAP).
+    def frames(node, acc):
+        if isinstance(node, G.Group):
+            for c in node.items:
+                frames(c, acc)
+        elif isinstance(node, G.Xf):
+            m = node.mat.m
+            acc.append((m[7], m[11]))          # (y, z) of the frame origin
+        return acc
+    src = """t = shape {
+      let cutter = halfspace normal:(0,0.5,-1) at:(0,0,0.35)
+      part body = (box (-0.6,-0.35,0)(0.6,0.35,0.6)) ∩ cutter
+      surface slant = faces from cutter
+      part g = grid rows:3 cols:4 spread:(0.1..0.9,0.1..0.9) on slant of { box (-0.02,-0.02,0)(0.02,0.02,0.02) }
+    }"""
+    parts = dict(E.eval_shape(_shape(src), {}))
+    fr = frames(parts.get("g"), []) if "g" in parts else []
+    # every button frame lies on the cut plane z = 0.5*y + 0.35 (the halfspace)
+    on_plane = bool(fr) and all(abs(z - (0.5 * y + 0.35)) < 1e-6 for y, z in fr)
+    ok("faces from <halfspace> mounts a layout ON the oblique cut plane",
+       "g" in parts and on_plane, f"n={len(fr)} sample={fr[:2]}")
+    # the same named surface also produces a finish descriptor (provenance)
+    fins = E.eval_materials(_shape("""t = shape {
+      let cutter = halfspace normal:(0,0.5,-1) at:(0,0,0.35)
+      part body = (box (-0.6,-0.35,0)(0.6,0.35,0.6)) ∩ cutter
+      surface slant = faces from cutter
+      finish slant with:(material base_color:(0.8,0.3,0.1))
+    }"""), {})
+    ok("faces from <halfspace> also FINISHES (same selector, both uses)", len(fins) == 1,
+       f"fins={len(fins)}")
+    # a GENERAL (non-halfspace) cutter can't chart — the mount drops with a steer
+    gen = dict(E.eval_shape(_shape("""t = shape {
+      let cutter = cyl 0.25 2
+      part body = (box (-0.5,-0.5,0)(0.5,0.5,0.5)) ∖ cutter
+      part g = grid rows:2 cols:2 on (faces from cutter) of { box (-0.02,-0.02,0)(0.02,0.02,0.02) }
+    }"""), {}))
+    ok("faces from <general cutter> drops the mount loudly (E-CAP, not a silent float)",
+       "g" not in gen, f"parts={sorted(gen)}")
+
+
 def test_attach_distributes_over_mirror():
     # attach on a mirror-stamped part DISTRIBUTES: one seat statement seats each
     # copy through its own stamp map. An off-centre target on the body underside →
@@ -4390,6 +4434,7 @@ def main():
     test_attach_mounts()
     test_bound_subrect_region()
     test_planar_noncardinal_normal()
+    test_faces_from_cut_mount()
     test_attach_distributes_over_mirror()
     test_attach_by_anchor_distributes()
     test_attach_frame_mate()
