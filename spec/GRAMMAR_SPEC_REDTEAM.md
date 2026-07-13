@@ -409,3 +409,50 @@ only to bridge pre-freeze juxtaposition; **at the freeze it is deleted** — the
 frozen grammar suppresses juxtaposition globally, so the flag is redundant.
 The checker also gained sort-guards on the two never-checked domain positions
 (`animate over`, joint DOF `in`) — those are semantic (E-SORT), not grammar.
+
+# Round 4 (2026-07-13) — single deep reviewer vs §3.2 under first-class Range
+
+Brief: first-class Range now pushes real authoring traffic onto the loosest-`..`
+domain slot (`over <bound-name>`, `over dom * 0.5`, bare `-r..r`) interleaved with
+modes + `period:`/`rate:`/`ease:` keyargs in any order. Re-attack the `animate`
+segmentation for silent-mutation or clause-order holes the Range work newly
+exercises. (This is the NEXT the "First-class Range SHIPPED" note queued.)
+
+**Verdict: the frozen §3.2 EBNF is SOUND as written — the defect was a
+reference-parser divergence, now fixed.** One MAJOR, everything else held.
+
+- **MAJOR (parser/spec divergence, silent instance) — F2's mandatory-`..` was
+  never enforced on the BARE path.** `bare_range ::= add_expr '..' add_expr`
+  (§3.2, r3/F2) makes the `..` mandatory, but `parser.py::_starts_domain(False)`
+  fired on any leading `NUM`/`√`/`-`/`(` without a `..` and `_domain_expr` called
+  the full `parse_expr` (`..` optional). So the reference silently accepted every
+  string F2 was written to reject — `animate x 5`, `animate x -trim`,
+  `animate x loop 5`, and the F2 target `rate: base - trim` → **`rate = base`,
+  phantom domain `-trim`**. Worst case is fully silent: when the leftover is
+  Range-sorted (`let trim = 0..1`), even the checker's `_check_over_domain`
+  backstop accepts the fabricated `-trim` domain → **zero diagnostics**, the
+  author's `rate` expression silently truncated. This is the exact spaced-token
+  reparse class (E-CALL / F2) the freeze exists to kill, alive in the reference —
+  a tree-sitter twin built to §3.2 would have diffed against it. The SPEC was
+  right; the parser hadn't caught up. *Fix (parser, applied):* two disjoint
+  start-sets in `_starts_domain` — the `over` path stays permissive (NUM/√/-/(
+  or a bound NAME, scalars caught semantically), the BARE path is NUM/√/- only
+  (drops `(`, retired §7.10) and `_domain_expr(bare=True)` rejects a non-`Range`
+  result with a steer ("write `lo..hi`, or for an expression domain use
+  `over <range>`"). Zero corpus/bpy bare domains exist (F2's audit re-confirmed),
+  so the tightening is free. 10 conformance cases locked in `run_tests.py`
+  (5 must-reject F2 strings + 5 must-accept legit bare/`over` forms, incl. the
+  parenthesized-keyarg spelling `rate: (base - trim)` a compound keyarg now
+  requires — a keyarg value is a single `operand`, §3.2/§3.3). Checker 449→459.
+
+- **Attacked but held (parser agrees with frozen §3.2):** keyarg capture after a
+  bound `over` domain (`over dom period: 2` — `_no_juxt` bridge works, LABEL is
+  unabsorbable across `..`); range arithmetic on the right endpoint then a keyarg
+  (`over dom - trim period: 2` — `add_expr` stops at the LABEL, no bleed across
+  the loosest `..`); blind-greedy leftover `..` (`over 0..1 - 2..3` → parse
+  error, F3's normative answer, never re-segmented); bare named domain without
+  `over` (parse error); prefix-minus bare range (`-r..r` = one `bare_range`);
+  full mode/keyarg/domain ordering freedom; `postfix_or_block` operand extent in
+  the well-formed cases; newline/rule-A (single-line, no `{}`/paren-depth trap).
+  No novel grammar-level defect surfaced — the round validated the freeze and
+  repaired the reference to match it.

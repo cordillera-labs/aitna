@@ -245,7 +245,7 @@ class Parser:
         # with juxtaposition SUPPRESSED (`_domain_expr`), so a trailing mode word or
         # keyarg is never swallowed into a call.
         if self._starts_domain(saw_over):
-            domain = self._domain_expr()
+            domain = self._domain_expr(bare=not saw_over)
         # the mode word (loop/pingpong/once), the `over <range>` domain, and the colon
         # args (period:/rate:/ease:, §9) may appear in ANY order — agents shouldn't have
         # to remember a fixed slot order (`… pingpong over 0..1` reads as naturally as
@@ -269,28 +269,45 @@ class Parser:
                 self.next()
                 domain = self._domain_expr()          # `… loop over dom` — bound name ok
             elif domain is None and self._starts_domain(False):
-                domain = self._domain_expr()          # a bare literal range after the mode
+                domain = self._domain_expr(bare=True)  # a bare literal range after the mode
             else:
                 break
         return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
                              period=period, rate=rate, ease=ease))
 
     def _starts_domain(self, allow_name: bool) -> bool:
-        """Does the next token begin an animate range-domain? A bare NAME is a domain
-        ONLY when `allow_name` (right after an explicit `over`) — without it a leading
-        IDENT is ambiguous with the next statement (no newline significance yet)."""
+        """Does the next token begin an animate range-domain? Two disjoint start-sets
+        (GRAMMAR_SPEC §3.2). After an explicit `over` (`allow_name`) ANY range
+        expression is admitted: NUM / √ / - / ( or a bound-range NAME (`over dom`). A
+        BARE (over-less) domain's start-set is NUM / √ / - ONLY — not `(` (retired,
+        §7.10) and not a name (ambiguous with the next statement, no newline
+        significance yet); and it must derive a genuine range (bare_range's mandatory
+        `..`, enforced in `_domain_expr(bare=True)`)."""
         pk = self.peek()
-        if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
-            return True
-        return allow_name and pk.kind == "IDENT" and pk.val not in ANIM_MODES
+        if allow_name:
+            if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
+                return True
+            return pk.kind == "IDENT" and pk.val not in ANIM_MODES
+        return pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("√", "-"))
 
-    def _domain_expr(self) -> A.Node:
-        """Parse an animate range-domain with juxtaposition suppressed (§3.6)."""
+    def _domain_expr(self, bare: bool = False) -> A.Node:
+        """Parse an animate range-domain with juxtaposition suppressed (§3.6). A BARE
+        (over-less) domain MUST be a genuine range — `bare_range ::= add_expr '..'
+        add_expr`, the mandatory `..` (§3.2, red-team F2). Without this a scalar
+        (`animate x 5`) or a stray operator (`rate: base - trim` → phantom domain
+        `-trim`) would silently become a fabricated domain item — the spaced-token
+        reparse class the freeze exists to kill."""
         self._no_juxt += 1
         try:
-            return self.parse_expr()
+            node = self.parse_expr()
         finally:
             self._no_juxt -= 1
+        if bare and not isinstance(node, A.Range):
+            raise ParseError(
+                "a bare animate domain must be a range — write `lo..hi`, or for an "
+                "expression-valued domain use `over <range>`",
+                node.line, node.col)
+        return node
 
     def parse_domain(self) -> A.Node:
         t = self.peek()

@@ -4019,6 +4019,50 @@ a = shape {
         nfail += 1
         fails.append(("RANGE over-order parse", repr(_e)))
 
+    # a BARE (over-less) animate domain must be a genuine range — `bare_range`'s
+    # mandatory `..` (GRAMMAR_SPEC §3.2, red-team F2). A scalar or a stray operator
+    # after a keyarg (`rate: base - trim`, `- trim` a phantom domain) must be a LOUD
+    # parse error, never a silently-fabricated domain item. This locks the parser to
+    # the frozen production — pre-fix the reference accepted all of these (the exact
+    # spaced-token reparse class the freeze exists to kill). Legit bare ranges and the
+    # permissive `over` path (a bound name / arithmetic) must still parse.
+    try:
+        from .parser import parse as _parse_bd, ParseError as _PE_bd
+        def _parses_bd(stmt):
+            src = ("t = shape { param x: angle in 0..tau = 0\n"
+                   "  let base = 0.0\n  let trim = 0..1\n"
+                   "  part p = cyl 0.3 0.2 |> rotz x\n"
+                   f"  {stmt} }}")
+            try:
+                _parse_bd(src)
+                return True
+            except _PE_bd:
+                return False
+        _bd_cases = [
+            # F2 silent-split class — must now REJECT
+            ("animate x rate: base - trim",   False),   # phantom `-trim` domain
+            ("animate x 5",                   False),   # bare scalar, no `..`
+            ("animate x -trim",               False),   # bare negation, no `..`
+            ("animate x loop 5",              False),   # scalar after a mode
+            ("animate x (a)..b",              False),   # `(`-initial bare (retired §7.10)
+            # legit — must still ACCEPT
+            ("animate x -0.5..0.5",           True),
+            ("animate x 0..1 loop",           True),
+            ("animate x over dom",            True),    # `over` path: bound name ok
+            ("animate x over dom * 0.5",      True),    # `over` path: arithmetic ok
+            ("animate x over 0..1 rate: (base - trim)", True),  # compound keyarg parenthesized
+        ]
+        for stmt, want in _bd_cases:
+            if _parses_bd(stmt) == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"BARE-DOMAIN `{stmt}`",
+                              f"parses={not want} (want parses={want})"))
+    except Exception as _e:                                          # pragma: no cover
+        nfail += 1
+        fails.append(("BARE-DOMAIN mandatory-.. parse", repr(_e)))
+
     # a surface sub-rect `surf @ (a..b, c..d)` must be recognised whether the bands
     # are LITERAL ranges or bound NAMES (first-class Range, §3.6): a BOUND sub-rect
     # is a SubSurf (a region), not a point seat. Detecting it by a literal `..` node
