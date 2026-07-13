@@ -1,6 +1,12 @@
-# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r2)
+# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r3)
 
-> **STATUS: DRAFT r2 (2026-07-13) — red-team round 1 applied.**
+> **STATUS: DRAFT r3 (2026-07-13) — red-team rounds 1 and 2 applied.**
+> Round 2 (four fresh lenses + a corpus rule-A simulation, findings appended
+> to `GRAMMAR_SPEC_REDTEAM.md`) confirmed the round-1 repairs hold and
+> closed the residue: at-coordinate greediness law, bracket-stack error
+> recovery, the `empty` symbol-blind rule, prefix operators in `operand`,
+> zero-local `result`, the animate longest-extent law (the last silent
+> reparse class), and a rescoped lexer-equivalence obligation.
 > This describes the language **after** the mandatory freeze batch
 > (`DEFERRED.md` "Aitna Rust core", memory `aitna-rust-core-plan`):
 > parenthesized expression calls · `rest:` DOF clause · newline rule A ·
@@ -63,9 +69,10 @@ IDENT     an XID_Start character or '_' followed by XID_Continue*, where
           Names, heads, keywords. `π`, `τ`, `θ`, `Δh`, `radius` are IDENTs.
 SORT      an ASCII uppercase letter [A-Z] followed by XID_Continue*:
           sort/type names ONLY (Solid, Surface, Path, Frame, Axis, …)
-NUM       digits with one optional '.', optionally leading '.', optionally
-          a GLUED '%' suffix (a ratio literal: 20% = 0.2). No exponent
-          form. '..' never folds into a NUM (it is the range operator).
+NUM       ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) '%'?  — the '%' is the GLUED
+          ratio suffix (20% = 0.2). No exponent form; NO trailing dot
+          (`1.` is a lexical error — zero corpus uses). '..' never folds
+          into a NUM (it is the range operator), so `1..5` is NUM .. NUM.
 STR       "…" or '…' — single-line, no escape sequences (import paths,
           image data). A string cannot span a newline.
 LABEL     IDENT immediately followed by a GLUED ':' (no space): a named-
@@ -80,13 +87,22 @@ SYM       one of:  |>  ..  ->  <=  >=  ==  !=  ∪  ∩  ∖  ∂  ∅  √  •
 Lexical laws:
 
 - **Identifiers are UAX #31.** The identifier class is `XID_Start`/
-  `XID_Continue` (plus `_`), the same class Rust and Python use.
-  Identifiers are compared after **NFC normalization** (composed and
-  decomposed spellings of the same name are the same name). The operator
-  codepoints (`∂ √ ∪ ∩ ∖ ∅ · •`) are symbol-category and not XID_Start,
-  so the class excludes them automatically — `√θ` is operator-then-
-  identifier with no extra rule. (A W-CONFUSABLE homoglyph lint slot is
-  reserved; not part of the grammar.)
+  `XID_Continue` (plus `_`), with two carve-outs: `U+00B7 ·` and
+  `U+0387 ·` are excluded from XID_Continue (they are XID-legal by
+  default, which would let `a·b` lex as ONE identifier; here a bare `·`
+  outside comments/strings is a lexical error — `•` is the reserved
+  dot-product symbol). Sources are **NFC-normalized at lex time**, and
+  SORT/IDENT classification applies to the normalized form (so a
+  combining-sequence capital classifies the same as its composed
+  spelling); LABEL identity and the rule-A cond-3 scan use the same
+  normalized names. Deliberate divergence from Python: Python normalizes
+  identifiers with NFKC, which folds `ℯ` (U+212F) to `e` — that would
+  destroy the ℯ/`euler`-vs-bare-`e` distinction. Aitna uses NFC; do not
+  "align" this with Python later. The operator codepoints (`∂ √ ∪ ∩ ∖ ∅
+  •`) are symbol-category and not XID_Start, so the class excludes them
+  automatically — `√θ` is operator-then-identifier with no extra rule.
+  (A W-CONFUSABLE homoglyph lint slot is reserved; not part of the
+  grammar.)
 - **Capitalization is lexical class — ASCII only.** A SORT begins with an
   ASCII `[A-Z]`; **every other letter starts an IDENT**, including
   non-ASCII capitals (`Δh` is a user name, not a sort). Sorts are
@@ -108,6 +124,10 @@ Lexical laws:
   exception for `..`). Consequence: in a choice set, `<3,4,6>= 4` lexes
   `>=` and does not close the set — the space before `=` is required (the
   parse error steers).
+- **`::` lexes as two annotation colons.** The pair never forms a LABEL
+  and is not a token; `a::b` lexes IDENT `:` `:` IDENT — a guaranteed,
+  loud downstream parse error (the spelling stays reserved for tooling
+  ids).
 - **`•` is reserved** (lexes as a symbol, no grammar rule consumes it) for
   a future dot product.
 
@@ -133,14 +153,23 @@ below, and are ordinary IDENTs everywhere else. A user binding shadows any
 unreserved word within its scope (declared-wins; the W-SHADOW/W-NAME-CONST/
 I-LABEL-NAME lints apply style pressure but never block).
 
-Two lexical caveats to declared-wins (rule A and the prefix-word rule are
-**symbol-blind** — see §1.6 and §3.6):
+Three lexical caveats to declared-wins (rule A and the fixed word rules
+are **symbol-blind** — see §1.6 and §3.6):
 
 - A line-initial continuation word (§1.6 cond 3) always continues the
   previous line, even when a user has bound it. W-SHADOW warns at any
   binding of a cond-3 word.
 - The word `boundary` in operator position reads as the prefix operator by
   the fixed lexical rule of §3.6, binding or no binding.
+- The word `empty` in atom position always reads as the empty literal
+  (consuming an immediately following SORT as its type), binding or no
+  binding — resolving it by lookup would need the symbol-table feedback
+  §6 forbids. W-SHADOW warns at any binding of `empty`.
+
+Reserved words remain derivable as `atom ::= IDENT` in **expression**
+position (only *declaring* them is reserved): `f(shape)` parses and fails
+at name resolution with the E-BIND-style steer — keeping the diagnosis
+loud and specific rather than a raw parse error.
 
 > Forward-compatibility guarantee: because heads are unreserved, adding a
 > new builtin can never break an existing program.
@@ -170,19 +199,24 @@ context holds, in which case it is whitespace:
    separators), or
 2. the last token on the line is a binary operator — `+ - * / .. @`,
    `<= >= == !=`, `∪ ∩ ∖`, or the word aliases `union intersect
-   difference` — or `|>`, `=`, `->`, `,`, or **any LABEL**.
+   difference` — or `|>`, `=`, `->`, `,`, the annotation colon `:`
+   (spaced — no statement can end with one), or **any LABEL**.
    Carve-out: a trailing bare `<` or `>` does **not** continue (they
    open/close choice sets; wrap a comparison after its operand instead).
 3. the first token of the **immediately next physical line** is `|>`,
-   `->`, `.`, a binary operator from the cond-2 set (including the word
-   aliases), **any LABEL**, or a bare clause word:
+   `->`, `.`, `=`, a binary operator from the cond-2 set (including the
+   word aliases), **any LABEL**, or a bare clause word:
    `on  of  along  from  over  in  as  reversed  flip  with`.
 
 Policies (all decided at red-team r1):
 
 - **Locality.** Cond 3 examines only the immediately next physical line
-  (after stripping its comment). A blank or comment-only line always
-  terminates the statement — there are no retroactive joins across gaps.
+  (after stripping its comment). For cond 2, "the line" is the physical
+  line just ended; a physical line whose post-comment token stream is
+  empty satisfies **no** continuation condition — so a blank or
+  comment-only line always terminates the statement, under both cond 2
+  and cond 3, even mid-expression after a trailing operator. There are no
+  retroactive joins across gaps.
 - **Comments are invisible to rule A.** The "last token on the line" is
   computed on the post-comment token stream (a trailing `# …` does not
   hide or become the line's last token).
@@ -192,9 +226,20 @@ Policies (all decided at red-team r1):
   under future clause labels (`rest:`, `period:`, `rate:`, `ease:`, named
   arguments) with no sync obligation.
 
-Consecutive NEWLINEs collapse to one. A NEWLINE terminates the current
-statement. There are no semicolons, and no two statements share a physical
-line.
+Consecutive NEWLINEs collapse to one (normatively: the lexer emits at
+most one NEWLINE per gap; the grammar's `NEWLINE+` is belt-and-braces).
+A NEWLINE terminates the current statement. There are no semicolons, and
+no two statements share a physical line.
+
+**Error recovery (normative — the lexer twin must match it):** a closing
+bracket that does not match the innermost open frame is a lexical error.
+A `}` additionally force-closes any `(`/`[` frames above the nearest open
+`{` (popping to and closing that `{`), so brace transparency and
+statement boundaries resume immediately after a typo instead of the rest
+of the file silently re-tokenizing. A stray closer at an empty stack is an
+error and pops nothing. `(`/`[` frames still open at EOF are reported at
+the opener (the §3.8 precedent). These cases are part of the
+lexer-equivalence corpus (§6.1).
 
 > This retires the pre-freeze heuristics entirely: statement keywords are no
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
@@ -243,7 +288,9 @@ labeled_name   ::= LABEL | IDENT ':'          (* the §1.3 fusion law:
 
 param_stmt     ::= 'param' labeled_name kind_name
                    ('in' domain)? ('=' expr)?
-kind_name      ::= IDENT                       (* distance, angle, ratio, count, … *)
+kind_name      ::= IDENT | SORT                (* distance, angle, ratio, count, … —
+                                                  sort names are case-insensitive, so
+                                                  `param r: Distance` is legal *)
 domain         ::= range
                  | '<' add_expr (',' add_expr)* '>'      (* choice set *)
 
@@ -282,17 +329,24 @@ anim_item      ::= anim_mode
                  | 'ease:'   postfix_or_block
 anim_mode      ::= 'loop' | 'pingpong' | 'once'
 bare_range     ::= range              (* start-set restricted — see below *)
-postfix_or_block ::= closure | postfix
+postfix_or_block ::= closure | operand
 ```
 
-Items may appear in any order; each slot at most once. (The order freedom is
+Items may appear in any order; each slot at most once — `'over' range` and
+`bare_range` fill the **same** (domain) slot. (The order freedom is
 deliberate — agents shouldn't memorize a slot order.)
 
 Disambiguation (lexical, symbol-blind): in item position, `loop`,
 `pingpong`, `once` always read as modes; a **bare** (over-less) range item
-must begin with `NUM`, `(`, `√`, or `-`. An identifier-initial domain
-requires the explicit `over`. *(Promotes the pre-freeze parser's unstated
-start-set rule to law — red-team M5.)*
+must begin with `NUM`, `√`, or `-` — an identifier-initial or
+paren-initial domain requires the explicit `over`. *(Promotes the
+pre-freeze parser's unstated start-set rule to law; `(` was removed from
+the start set at red-team r2 — it let a spaced call paren after
+`period:`/`ease:` silently re-parse as a separate domain item, the last
+surviving silent-reparse class.)* **Longest-extent law:** each anim item
+consumes the maximal token span it can derive — `animate j over 1 - 2..3`
+is one domain item `(1-2)..3`, never a degenerate `over 1` followed by a
+bare `-2..3`.
 
 ### 3.3 Relations: attach
 
@@ -373,7 +427,8 @@ at_expr        ::= unary ('@' at_coord)*
 at_coord       ::= coord_add ('..' coord_add)?              (* a number, (u,v),
                                                                lo..hi, center *)
 coord_add      ::= coord_mul (('+' | '-') coord_mul)*
-coord_mul      ::= unary (('*' | '/') unary)*
+coord_mul      ::= coord_unary (('*' | '/') coord_unary)*
+coord_unary    ::= ('-' | '√') coord_unary | operand        (* clause-free, no '∂' *)
 unary          ::= '-' unary
                  | ('∂' | 'boundary') unary
                  | '√' unary
@@ -383,10 +438,14 @@ postfix_op     ::= call_args                                (* f(…) — GLUED 
                  | '[' expr ']'                             (* subscript — GLUED '[' *)
                  | '.' IDENT                                (* field / port read *)
                  | call_clause                              (* §3.7 *)
-operand        ::= atom (call_args | '[' expr ']' | '.' IDENT)*
+operand        ::= ('-' | '∂' | 'boundary' | '√') operand
+                 | atom (call_args | '[' expr ']' | '.' IDENT)*
                                                             (* postfix WITHOUT clauses —
                                                                all clause/statement
-                                                               operand positions *)
+                                                               operand positions. Prefix
+                                                               ops are clause-free, so
+                                                               roll: -0.25 / to: -a are
+                                                               legal with no capture risk *)
 atom           ::= NUM | STR | IDENT | SORT
                  | '∅' | 'empty' SORT?
                  | paren | list_lit | closure
@@ -399,11 +458,15 @@ list_lit       ::= '[' (expr (',' expr)* ','?)? ']'         (* trailing comma OK
 
 `at_coord` deliberately does **not** re-enter the expression ladder: the
 coordinate after `@` is plain arithmetic, an explicit `lo..hi`, or a
-parenthesized expression/vector (via `unary → postfix → paren`). Pipes,
-comparisons, and unions to the right of `@` must be parenthesized. This is
-what makes the §4 precedence facts theorems rather than claims.
-*(Red-team B3; the pre-freeze parser's bare-coord greediness is a behavior
-change — §7.9.)*
+parenthesized expression/vector (via `coord_unary → operand → paren`).
+Pipes, comparisons, and unions to the right of `@` must be parenthesized.
+**Coordinate greediness law (normative):** to the right of `@`, arithmetic
+and `..` bind INTO the coordinate — maximal coord: `a @ b * c` is
+`a @ (b*c)`; `edge @ 0.3..0.7` is the sub-path range. Applying an outer
+`* / + - ..` to an @-value requires parens: `(a @ b) * c`. (This matches
+the current parser and what §7.9 assumes; §4's table rows for those
+operators govern the operators *excluded* from coords — `|>`, comparisons,
+`∪ ∩ ∖` — and parenthesized @-values.) *(Red-team B3 + r2-F1.)*
 
 Chained comparisons do not parse (`0.1 < r < 0.5` errors, steering: split
 into two `where` statements). *(Red-team M7 — Python muscle memory would
@@ -430,10 +493,16 @@ whole postfix value (`√(x.len)`, `-(deg(20))`).
 Prefix-word rule (lexical, symbol-blind — red-team M6): the word
 `boundary` reads as the prefix operator exactly when the next token can
 **start an operand** (`NUM STR IDENT SORT ( [ { ∅ ∂ √` or `boundary`
-itself); followed by anything else — in particular `-` — it reads as an
-ordinary IDENT. So `boundary - x` is subtraction on a binding named
-`boundary`; the boundary-of-a-negation reading is written `∂(-x)` (and is
-geometrically meaningless anyway). The symbol `∂` is never ambiguous.
+itself — but NOT the word operators `union intersect difference`, which
+keep their infix reading so the word and symbol twins agree); followed by
+anything else — in particular `-` — it reads as an ordinary IDENT. So
+`boundary - x` is subtraction on a binding named `boundary`; the
+boundary-of-a-negation reading is written `∂(-x)` (and is geometrically
+meaningless anyway). The prefix-word rule takes **priority over the
+glued-`(` call rule**: `boundary(x)` is `∂(x)`, never a call to a user
+binding named `boundary` (W-SHADOW at the binding site is the guard).
+The symbol `∂` is never ambiguous. The `empty` atom rule (§1.4) is the
+same fixed-lexical pattern.
 
 ### 3.7 Calls, arguments, clauses
 
@@ -461,9 +530,9 @@ clause can never swallow the next:
 ```aitna
 part bank   = place(ring(count: tanks, radius: 0.9)) of { tank }
 part plate  = sweep(disc(0.05)) along rail
-surface sh  = planar(normal: (0,0,1)) on base       -- Q2: args in parens, clauses after
-anchor top  = (cap(at: end) on body) @ center       -- selector heads are uniform
-part grid   = faces from peg                        -- argless heads stay bare
+surface sh  = planar(normal: (0,0,1)) on base       # Q2: args in parens, clauses after
+anchor top  = (cap(at: end) on body) @ center       # selector heads are uniform
+part grid   = faces from peg                        # argless heads stay bare
 ```
 
 An operand that is itself piped or composed must be parenthesized
@@ -482,20 +551,26 @@ arity/sort rule knows.
 
 ```
 closure        ::= '{' NEWLINE* (closure_params '->')? block_body '}'
-closure_params ::= closure_param ((',')? closure_param)*
+closure_params ::= closure_param (',' closure_param)* ','?
 closure_param  ::= labeled_name sort_ann | binding_name
 
-block_body     ::= NEWLINE* ( (local NEWLINE+)+ 'result' expr
+block_body     ::= NEWLINE* ( (local NEWLINE+)* 'result' expr
                             | expr ) NEWLINE*
 local          ::= let_def | fn_def
 ```
 
-`result` is **required** when the block declares locals — the grammar now
+Closure params are comma-separated (the pre-freeze optional comma was the
+last surviving juxtaposition; zero corpus sites omit it), with a trailing
+comma allowed, matching `call_args`.
+
+`result` is **required** when the block declares locals — the grammar
 encodes it (a locals-then-bare-expr tail would silently split
-`{ let a = b - c }` at the unary/binary `-` seam; red-team M4). `result` is
-a reserved word (§1.4), so the pre-freeze block-depth scoping of `result`
-is gone. Shape-level statements (`part`, `emit`, …) are not permitted in a
-block: a block denotes a value.
+`{ let a = b - c }` at the unary/binary `-` seam; red-team M4) — and is
+**permitted** with zero locals: `fn f() = { result compute(x) }` is the
+natural return-style idiom and parses. `result` is a reserved word
+(§1.4), so the pre-freeze block-depth scoping of `result` is gone.
+Shape-level statements (`part`, `emit`, …) are not permitted in a block: a
+block denotes a value.
 
 The `->` params-vs-body decision requires a lookahead scan to the first
 `->` at brace depth 0, **bounded by the matching `}`** (an unterminated `{`
@@ -515,7 +590,7 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 | additive | `+` `-` | left |
 | multiplicative | `*` `/` | left |
 | pipe | `\|>` | left |
-| at | `@` (coordinate side restricted, §3.6) | left |
+| at | `@` (coordinate side restricted & greedy, §3.6) | left |
 | unary | `-` `∂` `√` (prefix) | right |
 | postfix | `f(…)` `x[i]` `.field` clauses | left |
 
@@ -555,17 +630,29 @@ precise inventory, by kind:
    parser cannot accept a NEWLINE mid-bracket or after a trailing-glue
    token); cond 3 is a raw-character lookahead in the scanner
    (re-implementing IDENT/LABEL scanning, the fixed word list, and
-   comment/blank skipping). The serialized scanner state is empty
-   (position-independent — resumable anywhere). **Equivalence obligation**
-   (part of the conformance plan): byte-identical NEWLINE decisions
-   between the reference lexer and the scanner over the migrated corpus
-   and fuzzer output.
+   comment/blank skipping — the scanner embeds the UAX-31 XID tables for
+   this, and re-implements first-token maximal munch: line-initial `.5`
+   is a NUM ⇒ terminator, `..` ⇒ continuation, `.x` ⇒ continuation). The
+   serialized scanner state is empty (position-independent — resumable
+   anywhere). **Equivalence obligation** (part of the conformance plan,
+   rescoped at r2): identical NEWLINE decisions between the reference
+   lexer and the twin **over programs the reference accepts** (the
+   migrated corpus + accepted fuzzer output). On *invalid* input the twin
+   is deliberately lenient — `valid_symbols` suppression accepts a strict
+   superset of conds 1–2 (e.g. it glues a mid-statement break the
+   reference rejects loudly) — which is the standard tree-sitter posture;
+   equivalence is not claimed there, and the §1.6 error-recovery cases
+   are conformance-tested against the reference only.
 2. **Whitespace-significant token rules** (regular, adjacency-only):
    glued `%` (ratio literal) and the glued LABEL colon (`name:` vs
    `name :`). These two carry MEANING. The glued `(`/`[` postfix rule
    (§3.6) DEMOTES post-freeze from disambiguation to error quality: with
    juxtaposition gone, two adjacent primaries are invalid outright, so
    gluedness only selects between "call" and a steered parse error.
+   Interface note: the token stream carries adjacency flags (glued `(`,
+   `[`, `%`, the LABEL colon) — the reference exposes them as `Tok.ws`,
+   tree-sitter realizes them as `token.immediate`, and the Rust lexer
+   needs the same bit.
 3. **Non-LL(k), still context-free — closure parameters** (§3.8): params
    vs body needs the depth-0 `->` scan, bounded by the matching `}`. Not
    context-sensitivity — an implementation-strategy note (recursive
@@ -577,10 +664,12 @@ precise inventory, by kind:
 
 Invariant worth stating: there is **no symbol-table feedback into the
 parser** — the parse of a token stream is independent of declared names
-(no C-typedef-style lexer hack), before and after the freeze. The two
-places this bites are stated as fixed lexical rules instead: rule A's
-continuation words (§1.6) and the `boundary` prefix-word rule (§3.6), both
-symbol-blind with W-SHADOW pressure at the binding site. What the freeze
+(no C-typedef-style lexer hack), before and after the freeze. The places
+this bites are stated as fixed lexical rules instead — rule A's
+continuation words (§1.6), the `boundary` prefix-word rule (§3.6), the
+`empty` atom rule (§1.4), and the animate mode/start-set rule (§3.2) —
+all symbol-blind, with W-SHADOW pressure at the binding site where a
+binding could collide. What the freeze
 removes is the heuristic layer, which was symbol-independent but
 unspecifiable: statement-keyword stop-words, the `IDENT =` lookahead,
 spaced-minus arg splitting, greedy juxtaposed argument gathering,
@@ -616,6 +705,13 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
    parens enclose them; 5 statements wrap at word operators, legal only via
    rule A's word-alias entries.) Statement-boundary direction verified:
    0 absorption sites in 5,177 boundaries — no silent meaning changes.
+   Re-verified at r2 with a full rule-A simulation over the tokenized
+   corpus: all 16 join sites are closure-internal and parse identically
+   joined or split; all 55 split sites are the juxtaposed-args class that
+   re-serialization rewrites; 0 blank/comment lines inside statements.
+   Re-serialization also covers inserting NEWLINEs into any single-line
+   multi-local block (`{ let a = …  let b = …  result … }` needs one local
+   per line post-freeze).
 5. **`√`**: no rewrite (all corpus uses are glued and stay valid); any
    juxtaposed `sqrt x` becomes `sqrt(x)` under item 1.
 6. **`.axis` / `@ axis`**: `p @ axis` → `p.axis` — 12 live sites, all
@@ -642,10 +738,14 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
 10. **Retired forms** (each verified zero/near-zero corpus uses): bare
     top-level expressions; the `()` empty vector literal; `at world:(…)`
     respells head-based as `at:(world(0,0,1))` (`world` is already a head;
-    cheatsheet scope table updates); the in-shape `x = expr` E-BIND
-    diagnosis moves from a parsed-then-checked form to a parse error — the
-    implementation should keep a parse-for-diagnosis production so the
-    E-BIND steer ("did you mean `let x = …`/`part x = …`?") survives.
+    cheatsheet scope table updates); spaced subscripts (`x [0]` was a
+    subscript pre-freeze via the comma-scan — post-freeze `[` glues, the
+    spaced form is a list literal in an invalid position → steered error;
+    ~0 corpus); trailing-dot NUMs (`1.` — zero corpus); the in-shape
+    `x = expr` E-BIND diagnosis moves from a parsed-then-checked form to a
+    parse error — the implementation should keep a parse-for-diagnosis
+    production so the E-BIND steer ("did you mean `let x = …`/`part x =
+    …`?") survives.
 11. **Namespace**: no rewrite (reserved set ⊆ current soft-reserved set;
     corpus has zero collisions, zero `result`/`where` bindings).
 12. Proof obligations: corpus-wide vertex-hash + rig-identity equality

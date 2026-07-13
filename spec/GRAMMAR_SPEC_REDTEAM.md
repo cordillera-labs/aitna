@@ -238,3 +238,81 @@ Fix order: B1–B4 + M1 + M2 are one spec-editing batch (they interlock: B1's br
 policy feeds M2's scanner restatement; M1 answers Q5 and shapes Q2). M3–M8 ride
 the same pass. Q1/Q2 decisions unblock §7's checklist to "runs unattended"
 (migration reviewer's verdict, conditional on exactly this list).
+
+---
+
+# Round 2 (2026-07-13) — four fresh lenses vs DRAFT r2
+
+Lenses: fix-regression hunter (attack the r1 repairs), cold ambiguity hunt,
+implementer re-check, corpus retro-parse (agent died to session limit after
+building its harness; the orchestrator recovered the scratchpad scripts and ran
+the rule-A simulation directly — no findings lost).
+
+**Verdict: the r1 repairs held.** No clause capture, `@`/`|>` reassociation, or
+silent statement-boundary shift was reconstructible through the repaired
+machinery; the full corpus derives post-codemod (all 536 finish selector sites
+already parenthesized; every `@` coordinate derives); rule-A empirical residue
+= 0 (16 join sites all closure-internal and parse-identical; 55 splits all in
+the re-serialized juxtaposed-args class; 0 blank/comment lines inside
+statements). New findings were one under-specified corner per subsystem.
+
+## Majors (all APPLIED in r3, same day)
+
+- **at_coord vs mul/add/range still formally ambiguous** (implementer,
+  blocker-for-conformance): `a @ b * c` derivable both ways; §4's table picked
+  one, the coord ladder the other. → Normative **coordinate greediness law**
+  (maximal coord, matching the ghost parser and §7.9), §4 scoped.
+- **Bracket-kind stack error behavior undefined** (two lenses independently):
+  stray `}` / unclosed `(` silently re-tokenizes the rest of the file; web-IDE
+  mid-edit states hit this constantly. → §1.6 recovery paragraph: mismatched
+  closer = lexical error; `}` force-closes `(`/`[` above the nearest `{`; stray
+  closer pops nothing; EOF reports at the opener; cases join the equivalence
+  corpus.
+- **`empty` = unhandled third symbol-blind word**: derivable as IDENT and as
+  the ∅ literal; declared-wins would need symbol feedback. → Fixed lexical rule
+  (always the literal in atom position, consuming a following SORT), W-SHADOW,
+  §1.4 caveat list now three + reserved-words-parse-as-IDENT sentence.
+- **§6.1 equivalence obligation unsatisfiable on invalid input**: tree-sitter
+  valid_symbols accepts a strict superset of conds 1–2 (glues mid-statement
+  breaks the reference rejects). On accepted programs the algorithms agree. →
+  Rescoped to reference-accepted programs; twin leniency documented; scanner
+  XID-table + first-token-munch obligations added.
+- **`operand` couldn't start with `-`/`√`/`∂`** — `roll: -0.25` unwritable. →
+  operand admits prefix ops (clause-free, no capture risk); coord ladder
+  rebased on `coord_unary ::= ('-'|'√') coord_unary | operand` (also kills the
+  `s @ 0.3 on h` derivable-nonsense).
+- **block_body forbade zero-local `result`** (`fn f() = { result compute(x) }`
+  — the dominant author idiom — mis-parsed as juxtaposition). → `(local
+  NEWLINE+)*`; prose states required-with-locals AND permitted-always.
+- **Animate items: the last silent-reparse class** — `animate lamp period:
+  pulse (0..2)` re-parsed the spaced paren as a separate bare domain item;
+  plus expression bleed across items (`over 1 - 2..3`). → `(` dropped from the
+  bare-range start set; longest-extent law; over-range/bare-range share one
+  slot; postfix_or_block → closure | operand.
+
+## Minors (APPLIED in r3 unless noted)
+
+cond-2 defined for token-less lines (blank/comment terminates under BOTH
+conds); leading `=` restored to cond 3 + trailing spaced `:` added to cond 2
+(fusion equivalence now holds across line breaks); `kind_name ::= IDENT |
+SORT`; exact NUM regex, trailing dot banned (0 corpus); NFC at lex time +
+classify-normalized + deliberate NFC≠Python-NFKC note (NFKC folds ℯ→e);
+`·` U+00B7/U+0387 carved out of XID_Continue (it IS XID_Continue by default —
+`a·b` would lex as one identifier; corpus uses are comment-only); `::` lexes
+as two annotation colons; boundary prefix-word rule excludes the infix word
+aliases + takes priority over glued-`(` (`boundary(x)` = ∂(x)); closure params
+comma-required + trailing comma (0 commaless corpus sites); NEWLINE-collapse
+normativity; §3.7 example block's own `--` comments → `#`; §7 lines for
+single-line multi-local blocks, spaced subscripts, trailing-dot NUMs;
+adjacency-flags interface note (Tok.ws / token.immediate). NOT applied
+(checker-side, ride the codemod): steer texts for `rest:`-vs-`=`
+cross-contamination, `body..top` did-you-mean, colon-vs-bare clause words.
+
+## Empirics (recovered harness, runnable at
+`/tmp/claude-1000/…/scratchpad/{harness,task1_ruleA,task1b_detail}.py`)
+
+6,357 inter-codeline boundaries / 1,025 in-statement joins measured; residue
+after r2 rules = 16 benign joins + 55 re-serialized splits + 0 policy-sensitive
+gap sites + 0 same-line statements. `--` inside strings: 0 (comment codemod
+trivially safe). Trailing-dot NUMs: 0. Commaless multi-param closures: 0.
+`#` in corpus: 0.
