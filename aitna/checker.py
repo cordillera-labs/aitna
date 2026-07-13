@@ -5095,6 +5095,23 @@ class Checker:
             # named operand, not geometry. The faces may be non-Planar.
             src = e.clause_expr.get("from")
             if src is not None:
+                # provenance keys on the operand's IDENTITY, so `from X` must NAME the
+                # operand (a `let`/part) — a `.member`, or `<name>` optionally carrying
+                # a normal:/axis: filter (`notch axis:(…)` parses as head=notch). An
+                # INLINE constructor (`halfspace …`, `cube 1`) is a distinct object from
+                # the one the boolean consumed, so it matches no face (a silent empty
+                # finish) and can't be tracked to its cut (no mount): block it.
+                _ref = (src.id if isinstance(src, A.Name)
+                        else src.head if isinstance(src, A.Call) else None)
+                _named_ref = (isinstance(src, A.FieldAcc)
+                              or (_ref is not None and self.lookup(_ref) is not None))
+                if not _named_ref:
+                    self.err("E-BIND",
+                             "`faces from X` needs X to NAME the operand (a `let`/part) — "
+                             "bind it (`let cutter = halfspace …`, `part w = solid ∩ "
+                             "cutter`) then `faces from cutter`. An inline expression is a "
+                             "different object than the one the boolean used, so it selects "
+                             "nothing (§10)", e)
                 st = self.infer(src)
                 if st.sort not in (SOLID, "Any", EMPTY):
                     self.err("E-SORT",

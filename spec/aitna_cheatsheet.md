@@ -244,7 +244,11 @@ planar on s normal:(0,0,1)        a flat face, named in the host's OWN frame ((0
                                   and FINISHES the identical face however the host is turned —
                                   never hand-compute a world normal (a real face's local normal;
                                   an off-axis (1,1,0) on a box names no face → paints nothing)
-faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface)
+faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface).
+                                  X must NAME the operand (a `let`/part) — provenance keys on its
+                                  identity, so bind it first (an inline `faces from (halfspace …)`
+                                  selects nothing → E-BIND). `finish (faces from cutter)` on a
+                                  region that matches no face warns `B-FINISH-EMPTY` at build.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid … on slant of {…}` (the slanted cut

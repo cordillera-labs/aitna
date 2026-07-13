@@ -3166,6 +3166,13 @@ bad = shape {
 }
 """)
 
+NEG["E-BIND faces from an inline operand must be named"] = ("E-BIND", """
+bad = shape {
+  part w = (box (-0.5,-0.5,0)(0.5,0.5,0.6)) ∩ (halfspace normal:(0,0,1) at:(0,0,0.4))
+  finish (faces from (halfspace normal:(0,0,1) at:(0,0,0.4))) with:(material base_color:(0.5,0.5,0.5))
+}
+""")
+
 
 def _import_tests():
     """`import` resolution needs files on disk, so these run check_file in a
