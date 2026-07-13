@@ -1,59 +1,31 @@
--- A slanted control console: a low wedge-shaped desk whose flat (but
--- tilted) top carries a dense, evenly-spaced grid of square push-buttons
--- confined to the front-left corner. The rest of the top stays clear —
--- that is where a label plate would later go.
-
 control_console = shape {
-  param desk_width:      distance in 1.0..2.4   = 1.6
-  param desk_depth:      distance in 0.5..1.1   = 0.85
-  param front_thickness: distance in 0.03..0.08 = 0.05
-  param back_height:     distance in 0.2..0.45  = 0.3
+  param desk_width:   distance in 0.6..1.4 = 1.0
+  param desk_depth:   distance in 0.4..0.8 = 0.6
+  param front_height: distance in 0.08..0.2 = 0.12
+  param back_height:  distance in 0.24..0.4 = 0.32
 
-  param button_size:   distance in 0.03..0.06   = 0.045
-  param button_height: distance in 0.012..0.025 = 0.018
-  param button_rows:   count in <2,3,4>         = 3
-  param button_cols:   count in <3,4,5,6>       = 5
+  let desk_rise: distance = back_height - front_height   -- how much the top climbs, front to back
 
-  -- The wedge is a loft between the front cross-section (short) and the
-  -- back cross-section (tall). Both sit flush at z=0 so the underside
-  -- stays flat on the floor and only the TOP slopes.
-  let front_face: Surface = quad desk_width front_thickness
-    |> rotx (pi/2)
-    |> move (0, desk_depth/2, front_thickness/2)
-  let back_face: Surface = quad desk_width back_height
-    |> rotx (pi/2)
-    |> move (0, -desk_depth/2, back_height/2)
+  -- The slanted top is a halfspace CUT off a full-height block: the cutter's own
+  -- normal/at define the ramp plane (perpendicular to the front-low/back-high slope),
+  -- and its "faces from" face IS that slanted top — chartable for a flush mount.
+  let slope_cutter: Solid = halfspace normal:(0, desk_rise, -desk_depth) at:(0, 0, front_height)
+  part desk = (box (-desk_width/2, 0, 0) (desk_width/2, desk_depth, back_height)) ∩ slope_cutter
 
-  part desk = loft front_face back_face
+  surface console_top = faces from slope_cutter   -- the analytic slanted face — mounts flush on the slope
 
-  -- The top's own tilt, derived from the wedge's own build params (never
-  -- hand-guessed): the slope runs from the low front edge up to the tall
-  -- back edge, so its outward normal leans toward +Y (front) and +Z (up)
-  -- by that slope's rise-over-run.
-  let top_rise: distance         = back_height - front_thickness
-  let top_slope_length: distance = sqrt(top_rise * top_rise + desk_depth * desk_depth)
-  let top_normal_y = top_rise / top_slope_length
-  let top_normal_z = desk_depth / top_slope_length
+  let button_span:   distance = 0.03
+  let button_height: distance = 0.015
+  -- base at the origin so a seat lands the button flush, not half-embedded
+  let button_unit: Solid = box (-button_span/2, -button_span/2, 0) (button_span/2, button_span/2, button_height)
 
-  surface desk_top = planar on desk normal:(0, top_normal_y, top_normal_z)
+  -- Confine the block to the near-left third of the slanted top: a sub-patch fills
+  -- that chart fraction edge-to-edge regardless of which way u/v run on this face.
+  part button_bank = grid rows:4 cols:6 on (console_top @ (0..0.33, 0..0.33)) of { button_unit }
 
-  -- Confine the button bank to the front-left corner (the nearer third,
-  -- toward the left edge) as a sub-patch of the top's chart; a bare grid
-  -- then fills that block edge-to-edge, evenly, without touching the
-  -- rest of the desk.
-  let corner_u_span = 0%..33%
-  let corner_v_span = 67%..100%
+  let deck_steel:     Material = material base_color:(0.42,0.45,0.5) metallic:0.8 roughness:0.4
+  let button_plastic: Material = material base_color:(0.15,0.55,0.65) metallic:0.1 roughness:0.35
 
-  let button: Solid = box (-button_size/2, -button_size/2, 0)
-                          (button_size/2,  button_size/2,  button_height)
-    |> bevel 0.003
-
-  part buttons = grid rows:button_rows cols:button_cols
-    on (desk_top @ (corner_u_span, corner_v_span)) of { button }
-
-  let console_hull: Material  = material base_color:(0.16, 0.18, 0.2) metallic:0.6 roughness:0.35
-  let button_finish: Material = material base_color:(0.85, 0.25, 0.15) metallic:0.1 roughness:0.4
-
-  finish desk    with:console_hull
-  finish buttons with:button_finish
+  finish desk        with:deck_steel
+  finish button_bank with:button_plastic
 }

@@ -1633,6 +1633,26 @@ def test_faces_from_cut_mount():
     }"""), {})
     ok("faces from <halfspace> also FINISHES (same selector, both uses)", len(fins) == 1,
        f"fins={len(fins)}")
+    # a sub-patch composes on the cut face: `S @ (a..b,c..d)` confines the layout to
+    # a region of the slanted face (the r41 region selector over a boolean cut face).
+    sub = dict(E.eval_shape(_shape("""t = shape {
+      let cutter = halfspace normal:(0,0.5,-1) at:(0,0,0.35)
+      part body = (box (-0.6,-0.35,0)(0.6,0.35,0.6)) ∩ cutter
+      surface slant = faces from cutter
+      part g = grid rows:2 cols:3 on (slant @ (0..0.4, 0..0.4)) of { box (-0.02,-0.02,0)(0.02,0.02,0.02) }
+    }"""), {}))
+    sx = frames(sub.get("g"), []) if "g" in sub else []   # frames() returns (y,z); need x too
+    # re-collect with x: a confined block sits in one corner (x all < 0, not spanning ±0.6)
+    xs = []
+    def _xs(node):
+        if isinstance(node, G.Group):
+            for c in node.items:
+                _xs(c)
+        elif isinstance(node, G.Xf):
+            xs.append(node.mat.m[3])
+    _xs(sub.get("g"))
+    ok("a sub-patch `S @ (…)` confines a layout on the cut face",
+       bool(xs) and max(xs) < 0.0, f"x_range={min(xs) if xs else None}..{max(xs) if xs else None}")
     # a GENERAL (non-halfspace) cutter can't chart — the mount drops with a steer
     gen = dict(E.eval_shape(_shape("""t = shape {
       let cutter = cyl 0.25 2

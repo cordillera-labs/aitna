@@ -474,6 +474,10 @@ class Env:
     def _is_surface_value(self, v) -> bool:
         if isinstance(v, (G.SurfaceSel, G.SubSurf, G.SideRef, G.Sweep, G.Loft)):
             return True
+        # a `faces from <halfspace>` cut face is a chartable Surface (§10), so a
+        # sub-patch `S @ (a..b,c..d)` / a seat `S @ (u,v)` composes on it too.
+        if isinstance(v, G.Faces) and v.cut is not None:
+            return True
         if isinstance(v, G.Prim):
             return v.kind in _vocab.SURFACE_PRIM_KINDS
         if isinstance(v, G.Revolve):
