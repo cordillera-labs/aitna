@@ -2963,6 +2963,22 @@ chest = shape {
 }
 """)
 
+NEG["E-SORT arithmetic minus on a call result (unparenthesized argument)"] = ("E-SORT", """
+t = shape {
+  param height: distance in 0.2..0.6 = 0.3
+  param wall: distance = 0.02
+  part p = cyl 0.05 height - wall
+}
+""")
+
+NEG["E-SORT arithmetic minus between Solids (steer to the CSG op)"] = ("E-SORT", """
+t = shape {
+  part b1 = box (0,0,0) (0.5,0.5,0.5)
+  part b2 = box (0.2,0.2,0.2) (0.7,0.7,0.7)
+  part p = b1 - b2
+}
+""")
+
 # `with { … }` is no longer a body block — the body is ALWAYS `of { … }`; `with`
 # now names only an applied resource (`finish with:m`, `connect … with strut`).
 NEG["E-PARSE `with { … }` body block retired (use `of { … }`)"] = ("E-PARSE", """

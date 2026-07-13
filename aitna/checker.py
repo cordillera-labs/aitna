@@ -4055,7 +4055,34 @@ class Checker:
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
         if e.op in ("+", "-", "*", "/"):
-            # arithmetic over numerics (any kind interconverts) -> Scalar
+            # arithmetic over numerics (any kind interconverts) -> Scalar.
+            # A GEOMETRIC operand is always a mistake here: either a CSG op
+            # spelled with the arithmetic symbol, or the juxtaposed-call
+            # misparse (`cyl 0.05 height - wall` = `(cyl 0.05 height) - wall`
+            # — the infix binds OUTSIDE the call; the argument wanted parens).
+            geo = (SOLID, SURFACE, PATH, GROUP, FRAME, AXIS)
+            lg, rg = lt.sort in geo, rt.sort in geo
+            if lg or rg:
+                if lg and rg:
+                    csg = {"-": "`∖` (or the word `difference`)",
+                           "+": "`∪` (or `union`)"}.get(e.op)
+                    hint = f" — for CSG use {csg}" if csg else ""
+                    self.err("E-SORT",
+                             f"'{e.op}' is numeric arithmetic — it isn't "
+                             f"defined on {lt.sort} × {rt.sort}{hint} (§3.3)", e)
+                else:
+                    n = e.left if lg else e.right
+                    while isinstance(n, A.Pipe):
+                        n = n.right
+                    hint = ""
+                    if isinstance(n, A.Call) and n.pos:
+                        hint = (f" A juxtaposed call binds tighter than infix "
+                                f"— `{n.head} … x {e.op} y` reads as "
+                                f"`({n.head} … x) {e.op} y`; parenthesize the "
+                                f"argument: `{n.head} … (x {e.op} y)`.")
+                    self.err("E-SORT",
+                             f"'{e.op}' mixes {lt.sort} and {rt.sort} — "
+                             f"arithmetic needs numeric operands.{hint}", e)
             return T(SCALAR)
         return ANY
 
