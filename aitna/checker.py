@@ -18,9 +18,9 @@ from . import easing as _easing
 from . import pathmath
 from .lexer import LexError
 from .parser import parse, ParseError
-from .types import (Type, T, group_of, subtype, accepts, DIM, AXIS,
+from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
-                    SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
+                    RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED)
@@ -365,6 +365,9 @@ class Checker:
         # check_shape in run(), so it must exist up-front — else a file whose FIRST shape
         # instances a local `fn` (`x = shape { part p = mk() }`) crashes with AttributeError.
         self._sd: Optional[A.ShapeDef] = None
+        # top-level let name -> defining expr, so a bound range (`let dom = 0..π/2`)
+        # referenced from a domain position resolves its endpoints (§3.6).
+        self._top_lets: Dict[str, A.Node] = {}
 
     # -- diagnostics --
     def err(self, code, msg, node):
@@ -577,6 +580,7 @@ class Checker:
                 self.bind(st.name, "fn", self.ann_type(st.ret))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
+                self._top_lets[st.name] = st.expr
             elif isinstance(st, A.ShapeDef):
                 # bind the shape name (so it is instanceable cross-shape) and record
                 # its drivable signature: params + independent joint DOF names (§10)
@@ -857,10 +861,13 @@ class Checker:
                       and m.name == st.dof_expr.id), None)
             if p is not None:
                 kind, dom = p.kind, p.domain
-        if kind != "angle" or not isinstance(dom, A.Range):
+        if kind != "angle":
             return False
-        lo, hi = self._const(dom.lo), self._const(dom.hi)
-        return lo is not None and hi is not None and abs((hi - lo) - 2 * _math.pi) < 1e-6
+        rb = self._range_bounds(dom)
+        if rb is None or rb[0] is None or rb[1] is None:
+            return False
+        lo, hi = rb
+        return abs((hi - lo) - 2 * _math.pi) < 1e-6
 
     def _shape_rigged(self, shape: A.ShapeDef, _seen=None) -> bool:
         """Is this shape `Rigged` (§4.1)? — it owns joints, OR it instances/mounts a
@@ -1735,8 +1742,9 @@ class Checker:
                          f"(Independent is fine too; suppress with --no-improve.)", js[0])
 
     def _domain_sig(self, dom):
-        if isinstance(dom, A.Range):
-            return ("range", self._const(dom.lo), self._const(dom.hi))
+        rb = None if isinstance(dom, A.ChoiceSet) else self._range_bounds(dom)
+        if rb is not None:
+            return ("range", rb[0], rb[1])
         if isinstance(dom, A.ChoiceSet):
             return ("choice", tuple(sorted(str(self._const(i)) for i in dom.items)))
         return ("?",)
@@ -2074,13 +2082,15 @@ class Checker:
         constant range."""
         rel = relation_resolution.analyze_shape_relations(self._sd)
         for s in self._sd.body:
-            if isinstance(s, A.ParamStmt) and s.name == name \
-                    and isinstance(s.domain, A.Range):
-                return (self._const(s.domain.lo), self._const(s.domain.hi))
+            if isinstance(s, A.ParamStmt) and s.name == name:
+                rb = self._range_bounds(s.domain)
+                if rb is not None:
+                    return rb
             if isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names \
-                    and name in (s.name, s.dof_name) \
-                    and isinstance(s.dof_domain, A.Range):
-                return (self._const(s.dof_domain.lo), self._const(s.dof_domain.hi))
+                    and name in (s.name, s.dof_name):
+                rb = self._range_bounds(s.dof_domain)
+                if rb is not None:
+                    return rb
         return None
 
     def _is_animated(self, name: str) -> bool:
@@ -2122,9 +2132,10 @@ class Checker:
         noise — the driver already defaults to it. Suggest dropping it (a real
         `over` should name a SUB-range). One uniform rule for params AND joints,
         now that a joint's DOF domain backfills too (§9)."""
-        if not isinstance(st.domain, A.Range):
+        rb = self._range_bounds(st.domain)
+        if rb is None:
             return
-        lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
+        lo, hi = rb
         decl = self._channel_domain(st.name)
         if (lo is not None and hi is not None and decl
                 and decl[0] is not None and decl[1] is not None
@@ -2938,33 +2949,40 @@ class Checker:
             self.err("E-SORT",
                      f"param '{st.name}': unknown kind '{st.kind}' "
                      f"(count/index/angle/distance/scale/ratio/length/bool/choice) (§6)", st)
-        # domain shape: choice => ChoiceSet, continuous => Range
-        if st.domain is not None and not isinstance(st.domain, (A.ChoiceSet, A.Range)):
-            self.err("E-DELIM",
-                     f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi (range) (§16)", st)
+        # domain shape: choice => ChoiceSet, continuous => a Range VALUE (a literal
+        # `lo..hi`, a bound range name, or range arithmetic — all sort Range) (§3.6)
+        dom = st.domain
+        if dom is not None and not isinstance(dom, (A.ChoiceSet, A.Range)):
+            dt = self.infer(dom)
+            if dt.sort not in (RANGE, "Any", EMPTY):
+                self.err("E-DELIM",
+                         f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
+                         f"(range) (§16)", st)
         self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
         self.check_param_domain(st)
         # a param pinned to a single value is not a search variable — at compile
         # time this usually signals a mistake (use a `let`); warn.
-        if isinstance(st.domain, A.Range):
-            lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
-            if lo is not None and hi is not None and abs(lo - hi) < 1e-12:
+        if isinstance(dom, A.ChoiceSet):
+            if len(dom.items) == 1:
                 self.err("W-CONST",
-                         f"param '{st.name}' has a single-value domain {lo}..{hi} — it cannot "
-                         f"vary; use a `let` for a derived/constant value (§11)", st)
-        elif isinstance(st.domain, A.ChoiceSet) and len(st.domain.items) == 1:
-            self.err("W-CONST",
-                     f"param '{st.name}' has a one-element choice set — it cannot vary; "
-                     f"use a `let` (§11)", st)
+                         f"param '{st.name}' has a one-element choice set — it cannot vary; "
+                         f"use a `let` (§11)", st)
+        elif dom is not None:
+            rb = self._range_bounds(dom)
+            if rb is not None and rb[0] is not None and rb[1] is not None \
+                    and abs(rb[0] - rb[1]) < 1e-12:
+                self.err("W-CONST",
+                         f"param '{st.name}' has a single-value domain {rb[0]}..{rb[1]} — it "
+                         f"cannot vary; use a `let` for a derived/constant value (§11)", st)
 
     # math domain (hard) + natural band (lint) per kind; default within domain.
     def check_param_domain(self, st: A.ParamStmt):
         kind = st.kind
         # the concrete numbers this param can take: range bounds, choice items, default
         bounds = []   # (label, value)
-        if isinstance(st.domain, A.Range):
-            bounds += [("lower bound", self._const(st.domain.lo)),
-                       ("upper bound", self._const(st.domain.hi))]
+        rb = None if isinstance(st.domain, A.ChoiceSet) else self._range_bounds(st.domain)
+        if rb is not None:
+            bounds += [("lower bound", rb[0]), ("upper bound", rb[1])]
         elif isinstance(st.domain, A.ChoiceSet):
             bounds += [(f"choice {i}", self._const(it)) for i, it in enumerate(st.domain.items)]
         dval = self._const(st.default) if st.default is not None else None
@@ -2977,11 +2995,12 @@ class Checker:
             self._kind_hard(st, kind, label, v)
             self._kind_lint(st, kind, label, v)
 
-        # default must lie in the declared domain (both literal)
+        # default must lie in the declared domain (both literal). A reversed range
+        # (lo > hi) is a legal value — judge membership by the interval it spans.
         if dval is not None:
-            if isinstance(st.domain, A.Range):
-                lo, hi = self._const(st.domain.lo), self._const(st.domain.hi)
-                if lo is not None and hi is not None and not (lo <= dval <= hi):
+            if rb is not None:
+                lo, hi = rb
+                if lo is not None and hi is not None and not (min(lo, hi) <= dval <= max(lo, hi)):
                     self.err("E-CONSTR",
                              f"param '{st.name}': default {dval} outside domain {lo}..{hi} (§11)", st)
             elif isinstance(st.domain, A.ChoiceSet):
@@ -3025,6 +3044,54 @@ class Checker:
                 return
             self.err("W-RANGE",
                      f"param '{st.name}': {kind} {label} 0 is degenerate (empty / zero-size) (§6)", st)
+
+    def _resolve_let_expr(self, name):
+        """The defining expr of a `let name = …`, shape-body first then top-level;
+        None if `name` isn't a let (a param/arg/unknown). Used to reach a bound
+        range's endpoints (§3.6)."""
+        if self._sd is not None:
+            for s in self._sd.body:
+                if isinstance(s, A.LetStmt) and s.name == name:
+                    return s.expr
+        return self._top_lets.get(name)
+
+    def _range_bounds(self, node, depth: int = 0):
+        """Best-effort constant endpoints (lo, hi) of a range-DENOTING node — a
+        literal `lo..hi`, a bound range name, or endpoint-wise range arithmetic
+        (R±R, R*k, k*R, R/k) (§3.6). Returns None if `node` is not a range; a
+        member of the tuple is None if that endpoint isn't a compile-time constant.
+        A reversed range (lo > hi) is returned as-is — the W-RANGE lints judge it."""
+        if node is None or depth > 32:
+            return None
+        if isinstance(node, A.Range):
+            return (self._const(node.lo), self._const(node.hi))
+        if isinstance(node, A.Name):
+            e = self._resolve_let_expr(node.id)
+            return self._range_bounds(e, depth + 1) if e is not None else None
+        if isinstance(node, A.Unary) and node.op == "neg":
+            b = self._range_bounds(node.operand, depth + 1)
+            if b is None:
+                return None
+            lo, hi = b
+            return (None if lo is None else -lo, None if hi is None else -hi)
+        if isinstance(node, A.Bin) and node.op in ("+", "-", "*", "/"):
+            lb = self._range_bounds(node.left, depth + 1)
+            rb = self._range_bounds(node.right, depth + 1)
+            def _combine(a, b, f):
+                return None if a is None or b is None else f(a, b)
+            if lb is not None and rb is not None and node.op in ("+", "-"):
+                f = (lambda a, b: a + b) if node.op == "+" else (lambda a, b: a - b)
+                return (_combine(lb[0], rb[0], f), _combine(lb[1], rb[1], f))
+            if lb is not None and rb is None and node.op in ("*", "/"):
+                k = self._const(node.right)
+                f = (lambda a, b: a * b) if node.op == "*" else (
+                    lambda a, b: a / b if b else None)
+                return (_combine(lb[0], k, f), _combine(lb[1], k, f))
+            if lb is None and rb is not None and node.op == "*":
+                k = self._const(node.left)
+                return (_combine(rb[0], k, lambda a, b: a * b),
+                        _combine(rb[1], k, lambda a, b: a * b))
+        return None
 
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
@@ -3343,10 +3410,10 @@ class Checker:
             # the mechanism can never sit where it was authored, so the author
             # must say where it rests (the still pose, the GLB bind pose, and
             # the optimizer's start all read this number).
-            if st.dof_default is None and isinstance(st.dof_domain, A.Range):
-                lo = self._const(st.dof_domain.lo)
-                hi = self._const(st.dof_domain.hi)
-                if lo is not None and hi is not None and not (lo <= 0 <= hi):
+            _dofrb = self._range_bounds(st.dof_domain) if st.dof_default is None else None
+            if _dofrb is not None and _dofrb[0] is not None and _dofrb[1] is not None:
+                lo, hi = _dofrb
+                if not (min(lo, hi) <= 0 <= max(lo, hi)):
                     near = lo if lo > 0 else hi
                     self.err("E-CONSTR",
                              f"joint '{st.name}': the DOF domain {lo}..{hi} "
@@ -3871,7 +3938,32 @@ class Checker:
         return T(SCALAR)
 
     def _inf_Range(self, e):
-        self.infer(e.lo); self.infer(e.hi)
+        lt, rt = self.infer(e.lo), self.infer(e.hi)
+        for side, ty, node in (("lower", lt, e.lo), ("upper", rt, e.hi)):
+            if ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
+                self.err("E-SORT",
+                         f"a range's {side} bound must be numeric — got {ty.sort} "
+                         f"(`lo..hi` is a numeric interval) (§3.6)", node)
+        # a reversed range (lo > hi) is a legal value; the W-RANGE lints fire at the
+        # consuming domain, not here.
+        return range_of(self._num_kind_join(lt, rt))
+
+    @staticmethod
+    def _num_kind_join(lt: Type, rt: Type) -> Type:
+        """Element kind of a Range from its two endpoint types: a tagged numeric
+        kind wins over untagged Scalar; disagreeing tags collapse to Scalar."""
+        a = lt.sort if lt.sort in NUMERIC else None
+        b = rt.sort if rt.sort in NUMERIC else None
+        if a is None and b is None:
+            return T(SCALAR)
+        if a is None:
+            return T(b)
+        if b is None or a == b:
+            return T(a)
+        if a == SCALAR:
+            return T(b)
+        if b == SCALAR:
+            return T(a)
         return T(SCALAR)
 
     def _inf_Unary(self, e: A.Unary) -> Type:
@@ -3976,9 +4068,9 @@ class Checker:
             # `face @ center` — the chart CENTRE (0.5,0.5) seat: the SAME Frame as
             # `face @ (0.5,0.5)`, a natural spelling for the middle of a face.
             return T(FRAME)
-        is_range = isinstance(e.coord, A.Range) or (
+        ctype = self.infer(e.coord)
+        is_range = isinstance(e.coord, A.Range) or ctype.sort == RANGE or (
             isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
-        self.infer(e.coord)
         if is_range:
             return base if base.sort in (PATH, SURFACE) else ANY
         # single coord -> Frame on oriented source, else Point
@@ -4091,6 +4183,9 @@ class Checker:
         if e.op in ("<", ">", "<=", ">=", "==", "!="):
             return T(BOOL)
         if e.op in ("+", "-", "*", "/"):
+            lr, rr = lt.sort == RANGE, rt.sort == RANGE
+            if lr or rr:
+                return self._inf_range_arith(e, lt, rt, lr, rr)
             # arithmetic over numerics (any kind interconverts) -> Scalar.
             # A GEOMETRIC operand is always a mistake here: either a CSG op
             # spelled with the arithmetic symbol, or the juxtaposed-call
@@ -4121,6 +4216,56 @@ class Checker:
                              f"arithmetic needs numeric operands.{hint}", e)
             return T(SCALAR)
         return ANY
+
+    def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
+        """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
+        R±R (kinds must match) → R; R*k, k*R, R/k → R. Everything else is loud."""
+        op = e.op
+        le = lt.elem or T(SCALAR)      # element kinds (numeric Types)
+        re = rt.elem or T(SCALAR)
+        if op in ("+", "-"):
+            if lr and rr:
+                if not self._kind_compat(le, re):
+                    self.err("E-SORT",
+                             f"'{op}' adds ranges endpoint-wise but their element kinds "
+                             f"differ ({le.sort} vs {re.sort}) — the endpoints must be the "
+                             f"same numeric kind (§3.6)", e)
+                    return range_of(T(SCALAR))
+                return range_of(self._num_kind_join(le, re))
+            # a Range with a non-Range under +/- : undefined.
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Range and a {(rt if lr else lt).sort} — "
+                     f"add two ranges endpoint-wise, or scale the range by a scalar "
+                     f"(`R * k`, `R / k`) (§3.6)", e)
+            return range_of(le if lr else re)
+        if op == "*":
+            if lr and rr:
+                self.err("E-SORT",
+                         "'*' can't multiply two ranges — scale a range by a single "
+                         "scalar (`R * k`) (§3.6)", e)
+                return range_of(le)
+            other = rt if lr else lt
+            if other.sort not in NUMERIC and other.sort not in ("Any", EMPTY):
+                self.err("E-SORT",
+                         f"'*' scales a range by a scalar — got a {other.sort} (§3.6)", e)
+            return range_of(le if lr else re)
+        # op == "/"
+        if lr and not rr:
+            if rt.sort not in NUMERIC and rt.sort not in ("Any", EMPTY):
+                self.err("E-SORT",
+                         f"'/' divides a range by a scalar — got a {rt.sort} (§3.6)", e)
+            return range_of(le)
+        # right operand is a Range: k/R or R/R — undefined.
+        self.err("E-SORT",
+                 "'/' can't divide by a range — divide a range by a scalar "
+                 "(`R / k`) (§3.6)", e)
+        return range_of(re)
+
+    @staticmethod
+    def _kind_compat(a: Type, b: Type) -> bool:
+        """Two numeric element kinds match for R±R: equal, or either untagged Scalar."""
+        return a.sort == b.sort or a.sort == SCALAR or b.sort == SCALAR \
+            or a.sort not in NUMERIC or b.sort not in NUMERIC
 
     def require_solid(self, node, ty, opname):
         if ty.sort not in (SOLID, "Any", EMPTY):

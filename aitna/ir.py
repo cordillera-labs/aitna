@@ -1117,7 +1117,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
 
     return AssetIR(
         shape=sd.name, source=source, param_values=params,
-        params={n: dict(m) for n, m in E.shape_params(sd).items()},
+        params={n: dict(m) for n, m in E.shape_params(sd, program, base_dir).items()},
         channels=channels, drivers=drivers, parts=parts, anchors=anchors, joints=joints,
         instances=[InstanceNode(id=i.name, parent_part=i.parent_part,
                                 parent_joint=i.parent_joint,

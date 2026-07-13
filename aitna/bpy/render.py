@@ -1485,7 +1485,7 @@ def pick_anim_param(sd, requested):
     """Resolve which channel to drive. Explicit `animate` declarations win; the
     type heuristic is only a fallback for programs that predate the keyword."""
     anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
-    params = E.shape_params(sd)
+    params = E.shape_params(sd, PROGRAM, BASE_DIR)
     by_name = {a["name"]: a for a in anims}
     if requested:
         if requested in by_name:
@@ -1614,7 +1614,7 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     nodes = nodes if nodes is not None else PROGRAM
     base_dir = base_dir if base_dir is not None else BASE_DIR
     anims = E.shape_animations(sd, nodes, base_dir)
-    params = E.shape_params(sd)
+    params = E.shape_params(sd, nodes, base_dir)
     chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
              for a in anims]
     if requested:

@@ -235,7 +235,10 @@ class Parser:
             self.next()
         domain = None
         # a range bound starts with a number, '(', '√' or unary '-'; a bare mode
-        # word or the next statement keyword ends the declaration.
+        # word or the next statement keyword ends the declaration. A BOUND range
+        # (`let dom = 0..tau` then `over dom`, §3.6) is written mode-first —
+        # `animate x loop over dom` — so the trailing name doesn't juxtapose the
+        # mode word into a call; the `over` branch below parses it via parse_expr.
         pk = self.peek()
         if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
             domain = self.parse_expr()

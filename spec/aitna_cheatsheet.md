@@ -26,6 +26,12 @@ hidden state (§3.8, §12).
             `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
+            first-class VALUE: bind it (`let dom = 0..tau`) and reuse in any domain
+            (`param x: angle in dom`, `-> a: angle in dom`, `animate x loop over dom`).
+            Endpoint arithmetic: two ranges add/subtract (`dom - trim`, same kind), and a
+            range scales/divides by a scalar (`dom * 0.5`, `span / 2`). Inline literals
+            parenthesize before an op: `(0..1) - (2..3)`. `..` is loosest, so `0..tau/2`
+            stays endpoint arithmetic. A driven `over` range goes AFTER the mode word.
 N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-documents a fraction
             inline: `@ (20%, 50%)`, `spread:(20%,20%)`, `ratio in 0..1 = 25%`, ranges `0..100%` /
             `20%..80%`. (`%` must GLUE to the digits; there is NO infix modulo — a spaced `20 % 3`

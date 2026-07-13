@@ -4584,11 +4584,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         if st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS:
             dof_value *= 2 * math.pi
         domain = None
-        if isinstance(dom, A.Range):
-            try:
-                domain = (float(env.eval(dom.lo)), float(env.eval(dom.hi)))
-            except EvalError:
-                domain = None
+        _dr = _domain_range(env, dom)
+        if _dr is not None:
+            domain = (float(_dr[0]), float(_dr[1]))
         closed = (path is not None and len(path) >= 2
                   and math.dist(path[0], path[-1]) < 1e-6)
         cyclic = (st.jkind == "hinge" and dof_kind == "angle" and domain is not None
@@ -5223,6 +5221,25 @@ def eval_expr(sd: A.ShapeDef, node, params: Dict[str, float],
                outer=_file_scope(program, base_dir)).eval(node)
 
 
+def _domain_range(env, node):
+    """(lo, hi) for a range-DENOTING domain node — a literal `lo..hi`, or a bound
+    range name / range arithmetic that evaluates to a 2-tuple (§3.6). None if the
+    node isn't a range. A 2-tuple is unambiguous in a domain position (a Vec would
+    be a checker type error there)."""
+    if node is None:
+        return None
+    if isinstance(node, A.Range):
+        return (env.eval(node.lo), env.eval(node.hi))
+    try:
+        v = env.eval(node)
+    except EvalError:
+        return None
+    if isinstance(v, tuple) and len(v) == 2 \
+            and all(isinstance(x, (int, float)) for x in v):
+        return v
+    return None
+
+
 def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
     """The explicit `animate` channels: [{name, mode, domain:(lo,hi)?, period?,
     ease?}]. `ease` is the evaluated Ease CALLABLE (a function [0,1]→ℝ).
@@ -5240,18 +5257,19 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
     # param channel, whose domain backfills from shape_params).
     jdom: Dict[str, tuple] = {}
     for st in sd.body:
-        if isinstance(st, A.JointStmt) and st.name not in dead_joint_names \
-                and isinstance(st.dof_domain, A.Range):
-            d = (env.eval(st.dof_domain.lo), env.eval(st.dof_domain.hi))
-            jdom[st.name] = d
-            if st.dof_name:
-                jdom[st.dof_name] = d
+        if isinstance(st, A.JointStmt) and st.name not in dead_joint_names:
+            d = _domain_range(env, st.dof_domain)
+            if d is not None:
+                jdom[st.name] = d
+                if st.dof_name:
+                    jdom[st.dof_name] = d
     out = []
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
             entry = {"name": st.name, "mode": st.mode or ""}
-            if isinstance(st.domain, A.Range):
-                entry["domain"] = (env.eval(st.domain.lo), env.eval(st.domain.hi))
+            dom_r = _domain_range(env, st.domain)
+            if dom_r is not None:
+                entry["domain"] = dom_r
             elif st.name in jdom:                 # backfill a joint's DOF domain
                 entry["domain"] = jdom[st.name]
             # timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
@@ -5276,16 +5294,19 @@ def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
                outer=_file_scope(program, base_dir)).eval(node)
 
 
-def shape_params(sd: A.ShapeDef) -> Dict[str, dict]:
-    """Map param name → {kind, domain:(lo,hi)|list, default} for animation."""
+def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]:
+    """Map param name → {kind, domain:(lo,hi)|list, default} for animation.
+
+    `program`/`base_dir` let a domain reference a TOP-LEVEL bound range
+    (`let dom = 0..tau` then `param x in dom`, §3.6); without them only
+    shape-body lets resolve (a top-level bound range's domain reads None,
+    as it did before ranges were first-class)."""
     out = {}
-    env = Env(sd, {})
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
     for st in sd.body:
         if isinstance(st, A.ParamStmt):
-            dom = None
-            if isinstance(st.domain, A.Range):
-                dom = (env.eval(st.domain.lo), env.eval(st.domain.hi))
-            elif isinstance(st.domain, A.ChoiceSet):
+            dom = _domain_range(env, st.domain)
+            if dom is None and isinstance(st.domain, A.ChoiceSet):
                 dom = [env.eval(x) for x in st.domain.items]
             default = env.eval(st.default) if st.default is not None else None
             out[st.name] = {"kind": st.kind, "domain": dom, "default": default}
@@ -5360,7 +5381,7 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     return {
         "shape": sd.name,
         "rigged": len(joints) > 0,
-        "params": {n: _pmeta(m) for n, m in shape_params(sd).items()},
+        "params": {n: _pmeta(m) for n, m in shape_params(sd, program, base_dir).items()},
         "channels": channels,
         "drivers": {p: sorted(js) for p, js in drivers.items()},
         "joints": [_jrow(j) for j in joints],

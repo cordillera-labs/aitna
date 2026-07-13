@@ -3817,6 +3817,108 @@ def main():
         else:
             nfail += 1
             fails.append((f"HINT {label} (msg must mention '{needle}')", r.report()))
+    # --- first-class Range sort (§3.6): Range is a VALUE sort carrying its element
+    # kind; endpoint-wise R±R / R*k / R/k; bound ranges work in domain positions;
+    # everything else is a LOUD error. Pure checker — no bpy.
+    try:
+        from .parser import parse as _parse_r
+        from .checker import Checker as _ChkR
+        from . import types as _TYR
+
+        def _rng_infer(expr, binds=None):
+            c = _ChkR("t")
+            for nm, srt in (binds or {}).items():
+                c.scopes[-1][nm] = ("param", _TYR.T(srt))
+            e = _parse_r(f"x = {expr}")[0].expr
+            t = c.infer(e)
+            err = any(d.code == "E-SORT" for d in c.diags)
+            return t, err
+
+        _KD = {"d1": _TYR.DISTANCE, "a1": _TYR.ANGLE}
+        # (expr, want_sort, want_elem_sort|None, want_E_SORT)
+        _range_cases = [
+            ("0..1",             _TYR.RANGE, _TYR.SCALAR,   False),
+            ("0..(tau/2)",       _TYR.RANGE, _TYR.SCALAR,   False),
+            ("d1..(d1+1)",       _TYR.RANGE, _TYR.DISTANCE, False),
+            ("(0..1) + (2..3)",  _TYR.RANGE, _TYR.SCALAR,   False),
+            ("(0..1) - (2..3)",  _TYR.RANGE, _TYR.SCALAR,   False),
+            ("(0..1) * 0.5",     _TYR.RANGE, _TYR.SCALAR,   False),
+            ("0.5 * (0..1)",     _TYR.RANGE, _TYR.SCALAR,   False),
+            ("(0..1) / 2",       _TYR.RANGE, _TYR.SCALAR,   False),
+            ("(d1..d1) + (d1..d1)", _TYR.RANGE, _TYR.DISTANCE, False),
+            ("(d1..d1) * 2",     _TYR.RANGE, _TYR.DISTANCE, False),
+            # loud errors (each returns a Range for recovery but flags E-SORT)
+            ("(0..1) + 5",       _TYR.RANGE, None, True),   # R + scalar undefined
+            ("(0..1) * (2..3)",  _TYR.RANGE, None, True),   # R * R undefined
+            ("3 / (0..1)",       _TYR.RANGE, None, True),   # k / R undefined
+            ("(0..1) / (2..3)",  _TYR.RANGE, None, True),   # R / R undefined
+            ("(d1..d1) + (a1..a1)", _TYR.RANGE, None, True),  # kind mismatch
+        ]
+        for expr, wsort, welem, werr in _range_cases:
+            t, err = _rng_infer(expr, _KD)
+            ok = (t.sort == wsort and err == werr
+                  and (welem is None or (t.elem is not None and t.elem.sort == welem)))
+            if ok:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"RANGE infer {expr}",
+                              f"got {t} elem={t.elem} E-SORT={err}; "
+                              f"want {wsort}/{welem} E-SORT={werr}"))
+    except Exception as _e:                                          # pragma: no cover
+        nfail += 1
+        fails.append(("RANGE infer import/eval", repr(_e)))
+
+    # bound ranges in domain positions (§3.6): a `let dom = lo..hi` (or range
+    # arithmetic) is accepted where a literal `lo..hi` is, and its endpoints
+    # resolve for the domain lints.
+    _range_dom = [
+        ("bound param domain valid", True, """
+let dom = 0..tau
+t = shape {
+  param spin: angle in dom = 0
+  part p = cyl 0.3 0.2 |> rotz spin
+}"""),
+        ("scaled bound domain valid", True, """
+let dom = 0..tau
+t = shape {
+  param spin: angle in dom * 0.5 = 0
+  part p = cyl 0.3 0.2 |> rotz spin
+}"""),
+        ("scalar as domain rejected", False, """
+let bad = 5
+t = shape {
+  param x: distance in bad = 1
+  part p = cube 1
+}"""),
+        ("default outside bound domain", False, """
+let dom = 0..1
+t = shape {
+  param x: distance in dom = 5
+  part p = cube 1
+}"""),
+        ("mode-first over bound range", True, """
+let dom = 0..tau
+let half = 0..(tau/2)
+t = shape {
+  param spin: angle in dom = 0
+  part p = cyl 0.3 0.2 |> rotz spin
+  animate spin loop over half
+}"""),
+        ("reversed range is a legal value", True, """
+t = shape {
+  param spin: angle in tau..0 = 1
+  part p = cyl 0.3 0.2 |> rotz spin
+}"""),
+    ]
+    for label, want_valid, src in _range_dom:
+        r = check_text(src, label)
+        if r.valid == want_valid:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append((f"RANGE domain {label} (want valid={want_valid})", r.report()))
+
     # replacing a live host joint that already carries an attached descendant and an
     # articulated dependent must remain a hard relation error.
     _rel_mix = check_text("""bad = shape {

@@ -262,7 +262,7 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
             hit = TRACK_CACHE.get((rel_path, sd.name))
             if hit and hit["key"] == key:
                 return hit["tracks"]
-            metas = {n: dict(m) for n, m in E.shape_params(sd).items()}
+            metas = {n: dict(m) for n, m in E.shape_params(sd, nodes, base_dir).items()}
             out = {"rig_key": key, "samples": samples, "channels": {}}
             for ch in asset.channels:
                 if ch.name not in asset.drivers:

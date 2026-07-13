@@ -26,6 +26,14 @@ MATERIAL, TEXTURE = "Material", "Texture"
 # String = a literal text value. Only an asset-path carrier today (texture images);
 # not geometry, not numeric, no arithmetic.
 STRING = "String"
+# Range = a first-class 1-D interval value (`lo..hi`) carrying its element kind in
+# `elem` (a numeric Type): a distance-range, an angle-range, … A VALUE sort, not
+# geometry and not itself Numeric — you cannot add a scalar to a range, only add two
+# ranges endpoint-wise or scale/divide a range by a scalar (§3.6). A range may be
+# reversed (lo > hi); that is a legal value and the W-RANGE lints fire where it is
+# consumed by a domain, not at construction. `..` is the loosest operator so endpoint
+# arithmetic (`0..tau/2`, `-r..r*2`) is untouched.
+RANGE = "Range"
 
 # Param kinds are DISTINCT numeric types (local info explicit at the binding).
 ANGLE, DISTANCE, LENGTH = "Angle", "Distance", "Length"
@@ -100,6 +108,11 @@ def T(sort: str, *facets: str, elem: Optional[Type] = None) -> Type:
 
 def group_of(elem: Type, *facets: str) -> Type:
     return Type(GROUP, frozenset(facets), elem)
+
+
+def range_of(elem: Optional[Type] = None) -> Type:
+    """A Range value carrying its element kind (a numeric Type) in `elem`."""
+    return Type(RANGE, frozenset(), elem)
 
 
 def subtype(a: Type, b: Type) -> bool:
