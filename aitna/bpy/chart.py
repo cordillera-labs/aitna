@@ -983,6 +983,8 @@ def surface_chart(ev, geo, facing="outward"):
     if isinstance(geo, G.Faces):
         # `faces from <halfspace>` — the single PLANAR cut face charts analytically
         # (plane clipped to the host bbox). A general cutter has no single planar face.
+        if isinstance(geo.cut, str):            # a halfspace that couldn't resolve (inline / no cut)
+            return _uncharted(geo.cut)
         if geo.cut is not None:
             (N_out, P, aabb) = geo.cut
             return _planar_cut_chart(aabb[0], aabb[1], N_out, P)

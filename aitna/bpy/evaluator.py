@@ -2230,7 +2230,15 @@ class Env:
         """(N_out, P, aabb) for `faces from <cutter>` when `cutter` is a HALFSPACE (a
         genuine plane) whose cut face can be charted analytically — else None (a
         general cutter has no single planar face; the mount path E-CAPs with a steer).
-        N_out is the cut face's OUTWARD normal, sign-corrected for ∩ vs ∖."""
+        N_out is the cut face's OUTWARD normal, sign-corrected for ∩ vs ∖. Returns a
+        string REASON (routed to a build-time E-CAP) when the operand IS a halfspace
+        but can't be resolved — an inline (unnamed) one, or one that feeds no cut."""
+        # an INLINE halfspace has no name to key provenance on: steer to a `let`.
+        if isinstance(frm, A.Call) and frm.head == "halfspace":
+            return ("mounting on `faces from <halfspace>` needs the halfspace bound to "
+                    "a NAME used in BOTH the cut and the selector — `let cutter = "
+                    "halfspace …`, `part w = solid ∩ cutter`, then `faces from cutter`; "
+                    "an inline halfspace can't be tracked to its cut face")
         if not isinstance(frm, A.Name):
             return None
         st = self.defs.get(frm.id)
@@ -2242,7 +2250,9 @@ class Env:
         P = self._v3(self.eval(expr.named["at"])) if "at" in expr.named else (0.0, 0.0, 0.0)
         host, sense = self._find_cut_host(frm.id)
         if host is None:
-            return None
+            return (f"`faces from {frm.id}` found no `solid ∩ {frm.id}` / `solid ∖ "
+                    f"{frm.id}` cut to mount on — the selector reads the cut face of the "
+                    f"boolean this halfspace feeds")
         aabb = self._geo_aabb(self.eval(host))
         if aabb is None:
             return None
