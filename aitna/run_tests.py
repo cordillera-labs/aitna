@@ -3982,6 +3982,49 @@ a = shape {
         nfail += 1
         fails.append(("RANGE over-order parse", repr(_e)))
 
+    # a surface sub-rect `surf @ (a..b, c..d)` must be recognised whether the bands
+    # are LITERAL ranges or bound NAMES (first-class Range, §3.6): a BOUND sub-rect
+    # is a SubSurf (a region), not a point seat. Detecting it by a literal `..` node
+    # instead of by SORT mis-seated it as a point → a valid region-mount was rejected,
+    # and an illegal `attach to:(region)` was accepted (then crashed in eval).
+    _subrect = [
+        # bound sub-rect region-mount is VALID (a SubSurf feeds `on`)
+        ("bound sub-rect region-mount", True, """
+let du = 0.2..0.8
+let dv = 0.1..0.9
+dock = shape {
+  part stand = cube (0.4, 0.4, 0.6)
+  surface top = planar on stand normal:(0,0,1)
+  part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (du, dv)) of { cube (0.05,0.05,0.05) }
+}"""),
+        # a region is NOT a seat point — attaching to it is a loud E-SORT (parity
+        # with the literal `attach to:(surf @ (a..b,c..d))`), not a silent crash
+        ("bound sub-rect is not a seat", False, """
+let du = 0.2..0.8
+let dv = 0.1..0.9
+dock = shape {
+  part stand = cube (0.4, 0.4, 0.6)
+  part probe = cube (0.05,0.05,0.05)
+  surface top = planar on stand normal:(0,0,1)
+  attach probe to:(top @ (du, dv))
+}"""),
+        # a MIXED coord (one band, one point) is nonsense — loud, both spellings
+        ("mixed range/point coord rejected", False, """
+let du = 0.2..0.8
+dock = shape {
+  part stand = cube (0.4, 0.4, 0.6)
+  surface top = planar on stand normal:(0,0,1)
+  part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (du, 0.5)) of { cube (0.05,0.05,0.05) }
+}"""),
+    ]
+    for label, want_valid, src in _subrect:
+        r = check_text(src, label)
+        if r.valid == want_valid:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append((f"RANGE sub-rect {label} (want valid={want_valid})", r.report()))
+
     # replacing a live host joint that already carries an attached descendant and an
     # articulated dependent must remain a hard relation error.
     _rel_mix = check_text("""bad = shape {

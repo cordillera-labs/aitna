@@ -488,14 +488,17 @@ class Env:
         items = coord.items if isinstance(coord, A.VecLit) else None
         if not items or len(items) != 2:
             return None
-        ranges = [isinstance(it, A.Range) for it in items]
+        # a band is a Range whether spelled `a..b` or bound to a name (§3.6): a range
+        # VALUE evaluates to a 2-tuple, a point to a scalar — decide by the value, not
+        # by a literal `..` node, so `@ (du, dv)` sub-rects work like the literal form.
+        vals = [self.eval(it) for it in items]
+        ranges = [isinstance(v, tuple) and len(v) == 2 for v in vals]
         if all(ranges):
-            (u0, u1) = self.eval(items[0])
-            (v0, v1) = self.eval(items[1])
+            (u0, u1), (v0, v1) = vals
             return G.SubSurf(surf, float(u0), float(u1), float(v0), float(v1))
         if not any(ranges):
-            u = float(self.eval(items[0]))
-            v = float(self.eval(items[1]))
+            u = float(vals[0])
+            v = float(vals[1])
             ch = _chart.surface_chart(self, surf)
             if not ch.charted:
                 raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")

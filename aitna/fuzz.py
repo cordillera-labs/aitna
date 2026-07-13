@@ -702,6 +702,20 @@ def generate_structured(seed: int):
                 if r.random() < 0.4 else f"of {{ sphere {_f(r, 0.04, 0.08)} }}")
         parts.append(f"  part mnt{u} = {_mount_layout(r, crv)} on {host} {seat}")
 
+    if r.random() < 0.3:                              # BOUND-range surface sub-patch (§3.6)
+        # a `@ (a..b,c..d)` region-mount whose two bands are bound to NAMES (first-class
+        # Range) instead of written as literal `..` nodes. The checker/evaluator must
+        # detect the band by SORT — a bound range is still a SubSurf region, not a point
+        # seat — else the mount is mis-seated (checker rejects OR eval drops the part).
+        # Flat metric host so `spread` stays sound and the sub-patch is hole-free.
+        a, b = _f(r, 0.1, 0.3), _f(r, 0.7, 0.9)
+        c, d = _f(r, 0.1, 0.3), _f(r, 0.7, 0.9)
+        lets.append(f"  let sru{u} = {a}..{b}")
+        lets.append(f"  let srv{u} = {c}..{d}")
+        lets.append(f"  let srfsr{u}: Surface = quad 1.4 1.4")
+        parts.append(f"  part smr{u} = grid rows:2 cols:2 spread:(0.3,0.3) "
+                     f"on (srfsr{u} @ (sru{u}, srv{u})) of {{ sphere {_f(r, 0.04, 0.07)} }}")
+
     if r.random() < 0.4:                              # charted marks + relief (§3.9)
         # a roomy plate host with 1–3 marks at RANDOM anchors/sizes — nesting,
         # disjointness, and straddling all arise by chance, and the region law

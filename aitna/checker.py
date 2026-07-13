@@ -3116,6 +3116,11 @@ class Checker:
                         _combine(rb[1], k, lambda a, b: a * b))
         return None
 
+    def _range_component(self, it) -> bool:
+        """Is a surface/path coord component a RANGE band — a literal `a..b` or a
+        name/expr whose inferred sort is Range (a bound range, §3.6)?"""
+        return isinstance(it, A.Range) or self.infer(it).sort == RANGE
+
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
         if n is None:
@@ -4102,8 +4107,19 @@ class Checker:
             # `face @ (0.5,0.5)`, a natural spelling for the middle of a face.
             return T(FRAME)
         ctype = self.infer(e.coord)
-        is_range = isinstance(e.coord, A.Range) or ctype.sort == RANGE or (
-            isinstance(e.coord, A.VecLit) and any(isinstance(i, A.Range) for i in e.coord.items))
+        # a coord band is a RANGE whether spelled `a..b` or bound to a name (§3.6):
+        # detect it by SORT, per component. A surface sub-rect `(a..b, c..d)` needs
+        # BOTH axes to be bands; a MIX of a band and a point is a loud error (parity
+        # with the evaluator, which rejects the mix rather than mis-seating it).
+        if isinstance(e.coord, A.VecLit):
+            rc = [self._range_component(i) for i in e.coord.items]
+            if any(rc) and not all(rc):
+                self.err("E-ARG",
+                         "a surface coord is a POINT `(u,v)` or a sub-rect "
+                         "`(a..b, c..d)` — not a mix of a band and a point (§3.8)", e)
+            is_range = bool(rc) and all(rc)
+        else:
+            is_range = isinstance(e.coord, A.Range) or ctype.sort == RANGE
         if is_range:
             return base if base.sort in (PATH, SURFACE) else ANY
         # single coord -> Frame on oriented source, else Point

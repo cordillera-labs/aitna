@@ -1547,6 +1547,34 @@ def test_attach_mounts():
        f'{j3.get("path")} / {j3["pivot"]}')
 
 
+def test_bound_subrect_region():
+    # `surf @ (du, dv)` where du/dv are BOUND ranges (first-class Range, §3.6) is a
+    # SubSurf region-mount, exactly like the literal `@ (a..b, c..d)`. The band must
+    # be detected by SORT (it evaluates to a 2-tuple), not by a literal `..` node —
+    # before the fix the bound coord was mis-seated as a POINT, so `float((lo,hi))`
+    # raised and the mounted part was silently DROPPED. Build both spellings and
+    # assert they yield the same parts (studs present, a Group from the grid bank).
+    lit = """t = shape {
+      part stand = cube (4, 4, 0.4)
+      surface top = planar on stand normal:(0,0,1)
+      part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (0.2..0.8, 0.1..0.9)) of { cube (0.1,0.1,0.1) }
+    }"""
+    bnd = """t = shape {
+      let du = 0.2..0.8
+      let dv = 0.1..0.9
+      part stand = cube (4, 4, 0.4)
+      surface top = planar on stand normal:(0,0,1)
+      part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (du, dv)) of { cube (0.1,0.1,0.1) }
+    }"""
+    lp = dict(E.eval_shape(_shape(lit), {}))
+    bp = dict(E.eval_shape(_shape(bnd), {}))
+    ok("bound sub-rect region-mount builds the studs part (not dropped)",
+       "studs" in bp, f"parts={sorted(bp)}")
+    ok("bound sub-rect region-mount matches the literal spelling",
+       sorted(bp) == sorted(lp) and type(bp.get("studs")).__name__ == type(lp.get("studs")).__name__,
+       f"bound={sorted(bp)} literal={sorted(lp)}")
+
+
 def test_attach_distributes_over_mirror():
     # attach on a mirror-stamped part DISTRIBUTES: one seat statement seats each
     # copy through its own stamp map. An off-centre target on the body underside →
@@ -4336,6 +4364,7 @@ def main():
     test_frame_joint()
     test_derived_anchor()
     test_attach_mounts()
+    test_bound_subrect_region()
     test_attach_distributes_over_mirror()
     test_attach_by_anchor_distributes()
     test_attach_frame_mate()
