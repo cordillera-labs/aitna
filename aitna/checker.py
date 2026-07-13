@@ -2127,6 +2127,21 @@ class Checker:
                 used |= refgraph.ref_closure(sd, s.material, dm)
         return name in used
 
+    def _check_over_domain(self, st: A.AnimateStmt):
+        """`animate … over <dom>` needs a RANGE (§3.6). A non-range operand (a vector,
+        a bare scalar) is a loud E-SORT — without this a 2-vector slips into the
+        manifest as a bogus sub-range (the `_domain_range` 2-tuple would eat it)."""
+        if st.domain is None:
+            return
+        dt = self.infer(st.domain)
+        if dt.sort in (RANGE, "Any", EMPTY):
+            return
+        if self._range_bounds(st.domain) is not None:
+            return                         # a bound range whose let-body is a range
+        self.err("E-SORT",
+                 f"animate '{st.name}': `over` needs a range (`lo..hi` or a bound "
+                 f"range), got {dt.sort} (§3.6)", st.domain)
+
     def _redundant_over(self, st: A.AnimateStmt):
         """`over A..B` that merely repeats the channel's own declared domain is
         noise — the driver already defaults to it. Suggest dropping it (a real
@@ -2161,6 +2176,7 @@ class Checker:
             self.err("E-DELIM",
                      f"animate '{st.name}': mode must be {'/'.join(sorted(vocab.ANIM_MODES))}", st)
         self._check_timebase(st)
+        self._check_over_domain(st)
         self._redundant_over(st)
         if st.name in joint_chan:
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3049,6 +3065,13 @@ class Checker:
         """The defining expr of a `let name = …`, shape-body first then top-level;
         None if `name` isn't a let (a param/arg/unknown). Used to reach a bound
         range's endpoints (§3.6)."""
+        # honour shadowing: if the name is currently bound as a param/arg (or any
+        # non-let), it is NOT the top-level `let` of the same name — don't reach past
+        # the shadow (else a param `x` sharing a top-level `let x = lo..hi`'s name
+        # fabricates that let's endpoints as x's domain).
+        b = self.lookup(name)
+        if b is not None and b[0] not in ("let", "import"):
+            return None
         if self._sd is not None:
             for s in self._sd.body:
                 if isinstance(s, A.LetStmt) and s.name == name:
@@ -3385,6 +3408,16 @@ class Checker:
             self.bind(st.dof_name, "let", T(SCALAR))
         else:
             self.bind(st.dof_name, "param", T(PARAM_KIND_SORT.get(st.dof_kind, SCALAR)))
+            # the DOF domain must be a RANGE (§3.6). Infer it so a non-range operand
+            # (a vector, a bare scalar) OR illegal range arithmetic (`d + 1` — R+scalar)
+            # is a loud E-SORT here, matching the param-domain path (without this the
+            # joint domain was never sort-checked, so those slipped through silently).
+            _dt = self.infer(st.dof_domain)
+            if _dt.sort not in (RANGE, "Any", EMPTY) \
+                    and self._range_bounds(st.dof_domain) is None:
+                self.err("E-SORT",
+                         f"joint '{st.name}': DOF domain must be a range (`lo..hi` or a "
+                         f"bound range), got {_dt.sort} (§3.6)", st)
             # THE DOF PUN GATE (interim until `rest:` at the grammar freeze):
             # in the independent form `-> name: kind in domain = default`, the
             # trailing `= expr` is a REST value sampled once — the same glyph

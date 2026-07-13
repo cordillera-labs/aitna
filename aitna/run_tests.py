@@ -3910,6 +3910,20 @@ t = shape {
   param spin: angle in tau..0 = 1
   part p = cyl 0.3 0.2 |> rotz spin
 }"""),
+        # a NON-range in a range-only domain must be LOUD (review c1331f3):
+        ("vector as `over` domain rejected", False, """
+t = shape {
+  param spin: angle in 0..tau = 0
+  part p = cyl 0.3 0.2 |> rotz spin
+  animate spin loop over (0.5, 2.0)
+}"""),
+        ("illegal arith in DOF domain rejected", False, """
+let d = 0..tau
+t = shape {
+  anchor ax = axis (segment (0,0,-0.2) (0,0,0.2))
+  part rotor = cyl 0.3 0.1
+  joint yaw = hinge rotor to:ax -> a: angle in d + 1
+}"""),
     ]
     for label, want_valid, src in _range_dom:
         r = check_text(src, label)
@@ -3918,6 +3932,55 @@ t = shape {
         else:
             nfail += 1
             fails.append((f"RANGE domain {label} (want valid={want_valid})", r.report()))
+
+    # a param that SHADOWS a top-level `let <range>` of the same name must NOT
+    # fabricate that let's endpoints as its domain (review c1331f3, F1).
+    _shadow = check_text("""let swing = 3..4
+a = shape {
+  param swing: angle in 0..tau = 0
+  param x: angle in swing = 0
+  part p = cyl 0.3 0.2 |> rotz (swing + x)
+}""", "range-shadow")
+    if not any("3.0..4.0" in d.msg for d in _shadow.diagnostics):
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("RANGE param shadow must not fabricate a domain", _shadow.report()))
+
+    # bound-range `over` must parse correctly in EVERY clause order — a trailing
+    # mode word / keyarg must not juxtapose into a call and get swallowed (review
+    # c1331f3): assert (domain-node-kind, mode, has-period) for each ordering.
+    try:
+        from .parser import parse as _parse_ov
+        def _anim(stmt):
+            src = ("t = shape { param x: angle in 0..tau = 0\n"
+                   "  let dom = 0..(tau/2)\n"
+                   "  part p = cyl 0.3 0.2 |> rotz x\n"
+                   f"  {stmt} }}")
+            an = next(s for s in _parse_ov(src)[0].body
+                      if type(s).__name__ == "AnimateStmt")
+            dk = type(an.domain).__name__ if an.domain is not None else None
+            return (dk, an.mode, an.period is not None)
+        _ov_cases = [
+            ("animate x pingpong over dom period: 2", ("Name", "pingpong", True)),
+            ("animate x period: 2 over dom loop",     ("Name", "loop", True)),
+            ("animate x pingpong over dom loop",      ("Name", "loop", False)),
+            ("animate x over dom loop",               ("Name", "loop", False)),
+            ("animate x loop over dom",               ("Name", "loop", False)),
+            ("animate x loop over dom*0.5",           ("Bin", "loop", False)),
+            ("animate x over 0..1 loop",              ("Range", "loop", False)),
+            ("animate x loop",                        (None, "loop", False)),
+        ]
+        for stmt, want in _ov_cases:
+            got = _anim(stmt)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"RANGE over-order `{stmt}`", f"got {got} want {want}"))
+    except Exception as _e:                                          # pragma: no cover
+        nfail += 1
+        fails.append(("RANGE over-order parse", repr(_e)))
 
     # replacing a live host joint that already carries an attached descendant and an
     # articulated dependent must remain a hard relation error.

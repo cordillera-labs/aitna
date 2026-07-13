@@ -41,6 +41,11 @@ class Parser:
         self.i = 0
         self._block_depth = 0   # >0 while inside a {} block body → `result` is the
                                 # result keyword there (and only there)
+        self._no_juxt = 0       # >0 while parsing a RANGE-domain expr (`animate … over
+                                # <dom>`): a bare Name head must NOT gather juxtaposed
+                                # args, so a trailing mode word / keyarg (`over dom loop`,
+                                # `over dom period: 2`) is left for the animate clause loop
+                                # instead of being swallowed into a call (§3.6).
 
     # -- token helpers --
     def peek(self, k=0) -> Tok:
@@ -231,17 +236,16 @@ class Parser:
         # animate <name> [over] [<range>] [loop|pingpong|once]
         t = self.next()  # animate
         nm = self.expect_kind("IDENT").val
-        if self.at_word("over"):
+        saw_over = self.at_word("over")
+        if saw_over:
             self.next()
         domain = None
-        # a range bound starts with a number, '(', '√' or unary '-'; a bare mode
-        # word or the next statement keyword ends the declaration. A BOUND range
-        # (`let dom = 0..tau` then `over dom`, §3.6) is written mode-first —
-        # `animate x loop over dom` — so the trailing name doesn't juxtapose the
-        # mode word into a call; the `over` branch below parses it via parse_expr.
-        pk = self.peek()
-        if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
-            domain = self.parse_expr()
+        # a range domain starts with a number / '(' / '√' / unary '-', or — right
+        # after an explicit `over` — a bound-range NAME (`over dom`, §3.6). It parses
+        # with juxtaposition SUPPRESSED (`_domain_expr`), so a trailing mode word or
+        # keyarg is never swallowed into a call.
+        if self._starts_domain(saw_over):
+            domain = self._domain_expr()
         # the mode word (loop/pingpong/once), the `over <range>` domain, and the colon
         # args (period:/rate:/ease:, §9) may appear in ANY order — agents shouldn't have
         # to remember a fixed slot order (`… pingpong over 0..1` reads as naturally as
@@ -263,14 +267,30 @@ class Parser:
                     ease = val
             elif domain is None and self.at_word("over"):
                 self.next()
-                domain = self.parse_expr()
-            elif domain is None and (pk.kind == "NUM"
-                                     or (pk.kind == "SYM" and pk.val in ("(", "√", "-"))):
-                domain = self.parse_expr()          # a bare range after the mode
+                domain = self._domain_expr()          # `… loop over dom` — bound name ok
+            elif domain is None and self._starts_domain(False):
+                domain = self._domain_expr()          # a bare literal range after the mode
             else:
                 break
         return self._finish(A.AnimateStmt(t.line, t.col, name=nm, domain=domain, mode=mode,
                              period=period, rate=rate, ease=ease))
+
+    def _starts_domain(self, allow_name: bool) -> bool:
+        """Does the next token begin an animate range-domain? A bare NAME is a domain
+        ONLY when `allow_name` (right after an explicit `over`) — without it a leading
+        IDENT is ambiguous with the next statement (no newline significance yet)."""
+        pk = self.peek()
+        if pk.kind == "NUM" or (pk.kind == "SYM" and pk.val in ("(", "√", "-")):
+            return True
+        return allow_name and pk.kind == "IDENT" and pk.val not in ANIM_MODES
+
+    def _domain_expr(self) -> A.Node:
+        """Parse an animate range-domain with juxtaposition suppressed (§3.6)."""
+        self._no_juxt += 1
+        try:
+            return self.parse_expr()
+        finally:
+            self._no_juxt -= 1
 
     def parse_domain(self) -> A.Node:
         t = self.peek()
@@ -641,13 +661,15 @@ class Parser:
     def parse_app(self) -> A.Node:
         head = self.parse_postfix()
         # any Name head may take juxtaposed args; with none gathered it collapses
-        # back to the bare Name (so a plain variable reference stays a Name).
-        if isinstance(head, A.Name):
+        # back to the bare Name (so a plain variable reference stays a Name). Inside
+        # a range-domain expr (`_no_juxt`) a bare Name never applies — it stays a
+        # Name so `over dom loop` reads dom as the domain, loop as the mode.
+        if isinstance(head, A.Name) and not self._no_juxt:
             call = A.Call(head.line, head.col, head=head.id)
             self._gather_args(call)
             self._finish(call)
             node = call if (call.pos or call.named or call.blocks or call.clause_expr) else head
-        elif isinstance(head, A.FieldAcc):
+        elif isinstance(head, A.FieldAcc) and not self._no_juxt:
             # a qualified member may be CALLED by juxtaposition too (`hw.bolt 0.06
             # 0.12`), exactly like a local fn — represented as @apply with the
             # member as pos[0]. With no args gathered it stays a bare member value
