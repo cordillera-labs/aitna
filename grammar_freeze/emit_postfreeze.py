@@ -154,8 +154,13 @@ def _emit_call(n: A.Call) -> str:
         member = emit(n.pos[0], P_POSTFIX)
         args = _emit_args(n.pos, n.named, start=1)
         return f'{member}{args}{_emit_clauses(n)}'
-    has_args = bool(n.pos or n.named)
-    args = _emit_args(n.pos, n.named) if has_args else ''
+    if n.pos or n.named:
+        args = _emit_args(n.pos, n.named)
+    elif n.clause_expr or n.blocks:
+        args = ''                               # argless selector head (`faces from peg`)
+    else:
+        args = '()'                             # zero-arg INVOCATION — parenthesize so it
+                                                # stays a call, not a bare Name reference
     return f'{n.head}{args}{_emit_clauses(n)}'
 
 

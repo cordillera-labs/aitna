@@ -86,9 +86,29 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   exclusion — doesn't parse pre-freeze either). This validates that the frozen
   r6 grammar covers every construct the real corpus uses.
 
+- **`structural_equiv.py`** — the blind-spot guard. The coverage oracle proves
+  the grammar ACCEPTS the corpus, but the re-emitter and PEG are both authored
+  to the same spec and could share a wrong assumption. This uses the pre-freeze
+  AST as an INDEPENDENT third party: for every expression node E in the corpus,
+  `emit(E)` -> `grammar_peg.parse_expr` -> assert `canon(E) == canon(peg)`.
+  `canon` normalizes both to a common S-expr (word-ops -> symbols, `Range` ==
+  `..`-Bin, ratio nums -> floats, the call/clause postfix spine -> a flat CALL
+  record, zero-local block == its result) so only genuine STRUCTURAL
+  disagreement (a precedence/associativity/greed mismatch the two might jointly
+  hold) surfaces.
+
+      python3 -m scripts.grammar_freeze.structural_equiv
+      python3 -m scripts.grammar_freeze.structural_equiv -v   # mismatches in full
+
+  **Current result: 30592 expressions, 0 mismatch, 0 error** — the frozen
+  grammar parses every corpus expression into the SAME structure the
+  independent AST has. Building this caught a real emitter bug: a zero-arg
+  INVOCATION (`Call(head='blade')`, no args/clauses) must re-emit as `blade()`,
+  not bare `blade` (which is a Name *reference*) — the `()` keeps the call/
+  reference distinction the frozen grammar draws.
+
 Not yet done (the follow-ons): the codemod's comment-preservation half (for a
 source-faithful migration), the **semantic** oracle (build migrated source ->
-vertex-hash-diff geometry vs original, needs Blender), structural equivalence
-between the PEG tree and the AST (guards against re-emitter+PEG sharing a
-blind spot), and richer negatives. Then transcribe `grammar_peg.py` layer 3
-into the Rust `peg` grammar.
+vertex-hash-diff geometry vs original, needs Blender), statement-level (not just
+expression-level) structural equivalence, and richer negatives. Then transcribe
+`grammar_peg.py` layer 3 into the Rust `peg` grammar.

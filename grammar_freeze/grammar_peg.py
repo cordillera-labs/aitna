@@ -909,6 +909,21 @@ def p_program(toks):
     return ('OK', stmts)
 
 
+def parse_expr(src):
+    """Parse a single post-freeze EXPRESSION, return its PEG tree (raise on
+    reject or leftover). Used by the structural-equivalence oracle."""
+    toks = lex(src)
+    i = _skip_nl(toks, 0)
+    r = p_expr(toks, i)
+    if not r:
+        raise SyntaxError(f'expr parse-fail at {toks[i].kind}:{toks[i].val!r}')
+    node, j = r
+    j = _skip_nl(toks, j)
+    if toks[j].kind != 'EOF':
+        raise SyntaxError(f'expr leftover at {toks[j].kind}:{toks[j].val!r}')
+    return node
+
+
 def parse(src):
     """Parse post-freeze source; raise on reject (for the oracle)."""
     toks = lex(src)
