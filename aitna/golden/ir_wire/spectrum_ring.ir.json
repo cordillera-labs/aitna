@@ -99,11 +99,11 @@
         "kind": "part",
         "line": 7,
         "name": "stem",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/spectrum_ring.aitna"
+        "path": "aitna/gallery/spectrum_ring.aitna"
       }
     }
   ],
   "shape": "bar",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/spectrum_ring.aitna"
+  "source": "aitna/gallery/spectrum_ring.aitna"
 }

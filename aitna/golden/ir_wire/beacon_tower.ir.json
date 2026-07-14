@@ -31,7 +31,7 @@
         "kind": "anchor",
         "line": 47,
         "name": "tip",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "up": null,
       "up_x_source_ref": null,
@@ -108,7 +108,7 @@
         "kind": "part",
         "line": 3,
         "name": "base",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -178,7 +178,7 @@
         "kind": "part",
         "line": 7,
         "name": "collar_low_ring",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -207,7 +207,7 @@
         "kind": "part",
         "line": 7,
         "name": "collar_low_ring",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -401,7 +401,7 @@
         "kind": "part",
         "line": 18,
         "name": "mast_posts",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -831,7 +831,7 @@
         "kind": "part",
         "line": 29,
         "name": "mast_braces",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -901,7 +901,7 @@
         "kind": "part",
         "line": 33,
         "name": "collar_high_ring",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -930,7 +930,7 @@
         "kind": "part",
         "line": 33,
         "name": "collar_high_ring",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -1020,7 +1020,7 @@
         "kind": "part",
         "line": 39,
         "name": "lamp_cage",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -1049,7 +1049,7 @@
         "kind": "part",
         "line": 39,
         "name": "lamp_cage",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -1105,7 +1105,7 @@
         "kind": "part",
         "line": 42,
         "name": "lamp_core",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -1134,7 +1134,7 @@
         "kind": "part",
         "line": 42,
         "name": "lamp_core",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     },
     {
@@ -1191,7 +1191,7 @@
         "kind": "part",
         "line": 45,
         "name": "finial",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -1220,11 +1220,11 @@
         "kind": "part",
         "line": 45,
         "name": "finial",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+        "path": "aitna/eval/programs/beacon_tower.aitna"
       }
     }
   ],
   "shape": "beacon_tower",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/programs/beacon_tower.aitna"
+  "source": "aitna/eval/programs/beacon_tower.aitna"
 }

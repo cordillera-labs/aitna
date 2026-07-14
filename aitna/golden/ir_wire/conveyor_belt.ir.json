@@ -35,7 +35,7 @@
         "kind": "anchor",
         "line": 68,
         "name": "near_axle",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       },
       "up": null,
       "up_x_source_ref": null,
@@ -75,7 +75,7 @@
         "kind": "anchor",
         "line": 69,
         "name": "far_axle",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       },
       "up": null,
       "up_x_source_ref": null,
@@ -2554,7 +2554,7 @@
         "kind": "part",
         "line": 14,
         "name": "chassis",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -2568,7 +2568,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     }
   ],
@@ -2608,7 +2608,7 @@
         "kind": "anchor",
         "line": 68,
         "name": "near_axle",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -2630,7 +2630,7 @@
         "kind": "joint",
         "line": 70,
         "name": "spin_near",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -2668,7 +2668,7 @@
         "kind": "anchor",
         "line": 69,
         "name": "far_axle",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -2690,7 +2690,7 @@
         "kind": "joint",
         "line": 71,
         "name": "spin_far",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -2768,7 +2768,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -2846,7 +2846,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -2924,7 +2924,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3002,7 +3002,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3080,7 +3080,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3158,7 +3158,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3236,7 +3236,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3314,7 +3314,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3392,7 +3392,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3470,7 +3470,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3548,7 +3548,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3626,7 +3626,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3704,7 +3704,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3782,7 +3782,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3860,7 +3860,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -3938,7 +3938,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4016,7 +4016,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4094,7 +4094,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4172,7 +4172,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4250,7 +4250,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4328,7 +4328,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4406,7 +4406,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4484,7 +4484,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4562,7 +4562,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4640,7 +4640,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4718,7 +4718,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4796,7 +4796,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4874,7 +4874,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -4952,7 +4952,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5030,7 +5030,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5108,7 +5108,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5186,7 +5186,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5264,7 +5264,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5342,7 +5342,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5420,7 +5420,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -5498,7 +5498,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     }
   ],
@@ -5577,7 +5577,7 @@
         "kind": "part",
         "line": 62,
         "name": "deck_plate",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -5640,7 +5640,7 @@
         "kind": "part",
         "line": 63,
         "name": "side_rail_left",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -5703,7 +5703,7 @@
         "kind": "part",
         "line": 64,
         "name": "side_rail_right",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -5761,7 +5761,7 @@
         "kind": "part",
         "line": 65,
         "name": "belt_panel",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -5859,7 +5859,7 @@
         "kind": "part",
         "line": 66,
         "name": "roller_near",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -5940,7 +5940,7 @@
         "kind": "part",
         "line": 67,
         "name": "roller_far",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -5969,7 +5969,7 @@
         "kind": "part",
         "line": 67,
         "name": "roller_far",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_lib.aitna"
+        "path": "aitna/assets/reroute/conveyor_lib.aitna"
       }
     },
     {
@@ -6099,7 +6099,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6229,7 +6229,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6359,7 +6359,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6489,7 +6489,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6619,7 +6619,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6749,7 +6749,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -6879,7 +6879,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7009,7 +7009,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7139,7 +7139,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7269,7 +7269,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7399,7 +7399,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7529,7 +7529,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7659,7 +7659,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7789,7 +7789,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -7919,7 +7919,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8049,7 +8049,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8179,7 +8179,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8309,7 +8309,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8439,7 +8439,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8569,7 +8569,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8699,7 +8699,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8829,7 +8829,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -8959,7 +8959,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9089,7 +9089,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9219,7 +9219,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9349,7 +9349,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9479,7 +9479,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9609,7 +9609,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9739,7 +9739,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9869,7 +9869,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -9999,7 +9999,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10129,7 +10129,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10259,7 +10259,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10389,7 +10389,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10519,7 +10519,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10649,7 +10649,7 @@
         "kind": "part",
         "line": 18,
         "name": "cleats",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10716,7 +10716,7 @@
         "kind": "part",
         "line": 25,
         "name": "glow_rail_left",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     },
     {
@@ -10783,11 +10783,11 @@
         "kind": "part",
         "line": 26,
         "name": "glow_rail_right",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+        "path": "aitna/assets/reroute/conveyor_belt.aitna"
       }
     }
   ],
   "shape": "conveyor_belt",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/conveyor_belt.aitna"
+  "source": "aitna/assets/reroute/conveyor_belt.aitna"
 }

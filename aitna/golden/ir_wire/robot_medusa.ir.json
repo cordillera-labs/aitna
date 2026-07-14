@@ -35,7 +35,7 @@
         "kind": "anchor",
         "line": 18,
         "name": "link_root",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_medusa.aitna"
+        "path": "aitna/assets/reroute/robot_medusa.aitna"
       },
       "up": null,
       "up_x_source_ref": null,
@@ -106,7 +106,7 @@
         "kind": "anchor",
         "line": 18,
         "name": "link_root",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_medusa.aitna"
+        "path": "aitna/assets/reroute/robot_medusa.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -128,7 +128,7 @@
         "kind": "joint",
         "line": 19,
         "name": "flex",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_medusa.aitna"
+        "path": "aitna/assets/reroute/robot_medusa.aitna"
       }
     }
   ],
@@ -200,11 +200,11 @@
         "kind": "part",
         "line": 17,
         "name": "link",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_medusa.aitna"
+        "path": "aitna/assets/reroute/robot_medusa.aitna"
       }
     }
   ],
   "shape": "tendril_link",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_medusa.aitna"
+  "source": "aitna/assets/reroute/robot_medusa.aitna"
 }

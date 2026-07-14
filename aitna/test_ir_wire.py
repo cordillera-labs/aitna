@@ -54,12 +54,16 @@ ROOT = os.path.dirname(HERE)
 
 
 def _wire(rel_path):
-    """Serialize the FIRST shape of an asset to its canonical IR JSON string."""
+    """Serialize the FIRST shape of an asset to its canonical IR JSON string.
+    Paths are made repo-relative (`source=rel_path`, `source_root=ROOT`) so the
+    golden is PORTABLE — the wire's determinism claim ("same source → byte-
+    identical wire") only holds if source refs aren't absolute machine paths."""
     path = os.path.join(ROOT, rel_path)
     nodes = parse(open(path).read())
     bdir = os.path.dirname(os.path.abspath(path))
     shape = next(n for n in nodes if isinstance(n, A.ShapeDef))
-    obj = ir.asset_to_json(ir.compile_ir(shape, {}, program=nodes, base_dir=bdir, source=path))
+    obj = ir.asset_to_json(ir.compile_ir(shape, {}, program=nodes, base_dir=bdir,
+                                         source=rel_path, source_root=ROOT))
     return obj, json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 

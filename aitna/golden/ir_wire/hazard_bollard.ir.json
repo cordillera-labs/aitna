@@ -104,7 +104,7 @@
         "kind": "part",
         "line": 14,
         "name": "body",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/hazard_bollard.aitna"
+        "path": "aitna/gallery/hazard_bollard.aitna"
       }
     },
     {
@@ -197,7 +197,7 @@
         "kind": "part",
         "line": 19,
         "name": "dome",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/hazard_bollard.aitna"
+        "path": "aitna/gallery/hazard_bollard.aitna"
       },
       "scale_x_source_ref": null,
       "scale_y_source_ref": null,
@@ -209,11 +209,11 @@
         "kind": "part",
         "line": 19,
         "name": "dome",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/hazard_bollard.aitna"
+        "path": "aitna/gallery/hazard_bollard.aitna"
       }
     }
   ],
   "shape": "hazard_bollard",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/hazard_bollard.aitna"
+  "source": "aitna/gallery/hazard_bollard.aitna"
 }

@@ -520,11 +520,11 @@
         "kind": "part",
         "line": 13,
         "name": "plate",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/tread_plate.aitna"
+        "path": "aitna/gallery/tread_plate.aitna"
       }
     }
   ],
   "shape": "tread_plate",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/gallery/tread_plate.aitna"
+  "source": "aitna/gallery/tread_plate.aitna"
 }

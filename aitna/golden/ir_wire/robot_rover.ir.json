@@ -35,7 +35,7 @@
         "kind": "anchor",
         "line": 38,
         "name": "rocker_axis",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "up": null,
       "up_x_source_ref": null,
@@ -195,7 +195,7 @@
         "kind": "anchor",
         "line": 38,
         "name": "rocker_axis",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -217,7 +217,7 @@
         "kind": "joint",
         "line": 39,
         "name": "rocker",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -258,7 +258,7 @@
         "kind": "part",
         "line": 29,
         "name": "wheel_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -280,7 +280,7 @@
         "kind": "joint",
         "line": 41,
         "name": "roll_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -321,7 +321,7 @@
         "kind": "part",
         "line": 30,
         "name": "wheel_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -343,7 +343,7 @@
         "kind": "joint",
         "line": 42,
         "name": "roll_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -384,7 +384,7 @@
         "kind": "part",
         "line": 31,
         "name": "wheel_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -406,7 +406,7 @@
         "kind": "joint",
         "line": 43,
         "name": "roll_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -447,7 +447,7 @@
         "kind": "part",
         "line": 34,
         "name": "hub_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -469,7 +469,7 @@
         "kind": "joint",
         "line": 44,
         "name": "cap_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -510,7 +510,7 @@
         "kind": "part",
         "line": 35,
         "name": "hub_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -532,7 +532,7 @@
         "kind": "joint",
         "line": 45,
         "name": "cap_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -573,7 +573,7 @@
         "kind": "part",
         "line": 36,
         "name": "hub_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -595,7 +595,7 @@
         "kind": "joint",
         "line": 46,
         "name": "cap_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     }
   ],
@@ -874,7 +874,7 @@
         "kind": "part",
         "line": 27,
         "name": "arm",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -955,7 +955,7 @@
         "kind": "part",
         "line": 29,
         "name": "wheel_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -984,7 +984,7 @@
         "kind": "part",
         "line": 29,
         "name": "wheel_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -1082,7 +1082,7 @@
         "kind": "part",
         "line": 30,
         "name": "wheel_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -1180,7 +1180,7 @@
         "kind": "part",
         "line": 31,
         "name": "wheel_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -1262,7 +1262,7 @@
         "kind": "part",
         "line": 34,
         "name": "hub_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -1291,7 +1291,7 @@
         "kind": "part",
         "line": 34,
         "name": "hub_front",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -1390,7 +1390,7 @@
         "kind": "part",
         "line": 35,
         "name": "hub_mid",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     },
     {
@@ -1489,11 +1489,11 @@
         "kind": "part",
         "line": 36,
         "name": "hub_rear",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+        "path": "aitna/assets/reroute/robot_rover.aitna"
       }
     }
   ],
   "shape": "rover_side",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/assets/reroute/robot_rover.aitna"
+  "source": "aitna/assets/reroute/robot_rover.aitna"
 }

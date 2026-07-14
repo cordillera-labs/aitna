@@ -519,7 +519,7 @@
         "kind": "part",
         "line": 31,
         "name": "deck",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/showcase/corkscrew.aitna"
+        "path": "aitna/eval/showcase/corkscrew.aitna"
       }
     },
     {
@@ -1224,7 +1224,7 @@
         "kind": "part",
         "line": 34,
         "name": "spine_tube",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/showcase/corkscrew.aitna"
+        "path": "aitna/eval/showcase/corkscrew.aitna"
       }
     },
     {
@@ -1298,11 +1298,11 @@
         "kind": "part",
         "line": 37,
         "name": "core",
-        "path": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/showcase/corkscrew.aitna"
+        "path": "aitna/eval/showcase/corkscrew.aitna"
       }
     }
   ],
   "shape": "corkscrew",
   "skips": [],
-  "source": "/home/sonic/Projects/Alex/reroute-forge-wt/.agents/skills/asset-forge/aitna/eval/showcase/corkscrew.aitna"
+  "source": "aitna/eval/showcase/corkscrew.aitna"
 }
