@@ -62,17 +62,54 @@ def source_overlays(root: str, overlays: Optional[Dict[str, str]] = None):
         _TLS.source_overlays = prev
 
 
+def _active_root() -> Optional[str]:
+    return getattr(_TLS, "import_root", None)
+
+
+@contextmanager
+def import_root(root: Optional[str]):
+    """Confine import resolution to `root`: any import that resolves to a path
+    outside `root` raises ImportFailure. This is the SINGLE enforcement point for
+    import scope — a hosted/multi-tenant server wraps each request in it so a
+    program can only import within its own workspace (no `../../etc/passwd`
+    traversal). Off by default (local dev resolves anywhere). Because every import
+    path is formed by `resolve_path`, confinement cannot be widened by a stray
+    filesystem call elsewhere; see test_import_guard.py."""
+    prev = getattr(_TLS, "import_root", None)
+    _TLS.import_root = os.path.abspath(root) if root else None
+    try:
+        yield
+    finally:
+        _TLS.import_root = prev
+
+
+def _confine(path: str) -> str:
+    root = _active_root()
+    if root is not None:
+        try:
+            inside = os.path.commonpath([root, path]) == root
+        except ValueError:                       # different drive / relative mix
+            inside = False
+        if not inside:
+            raise ImportFailure(
+                f"import resolves outside the import root: {path!r} not under {root!r}")
+    return path
+
+
 def resolve_path(spec: str, base_dir: str) -> str:
     """Map an import spec + importing-file directory to an absolute .aitna path.
+    THE single import-path choke point (all import resolution funnels here, so
+    confinement and any future resolver policy live in one place).
 
     Quotes (if the lexer kept them) are stripped; a missing extension is added;
-    a relative spec is taken relative to `base_dir`."""
+    a relative spec is taken relative to `base_dir`. Under an active `import_root`
+    an escaping path raises ImportFailure."""
     p = spec.strip().strip('"').strip("'")
     if not p.endswith(".aitna"):
         p += ".aitna"
     if not os.path.isabs(p):
         p = os.path.join(base_dir or os.getcwd(), p)
-    return os.path.normpath(os.path.abspath(p))
+    return _confine(os.path.normpath(os.path.abspath(p)))
 
 
 def alias_of(st: A.ImportStmt) -> str:

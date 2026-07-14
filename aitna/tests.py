@@ -32,6 +32,12 @@ def main(argv):
     from aitna import test_ir
     results.append(("canonical asset IR", test_ir.main()))
 
+    from aitna import test_ir_wire
+    results.append(("IR wire contract (golden)", test_ir_wire.main([])))
+
+    from aitna import test_import_guard
+    results.append(("import choke-point guard", test_import_guard.main([])))
+
     from aitna.bpy import test_arrange
     results.append(("region arrangement (§3.9)", test_arrange.main()))
 
