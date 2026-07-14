@@ -52,3 +52,43 @@ matches the lexer/parser split; pest is scannerless and would fight it).
   Rust port is: reuse this lexer's token stream, transcribe layer 3 into a `peg` grammar.
 
     python3 token_peg_spike.py
+
+## The codemod->PEG oracle (2026-07-13)
+
+Grown from the spike into a real corpus-coverage oracle for the frozen grammar
+(GRAMMAR_SPEC.md r6). Three modules, run from the asset-forge dir:
+
+- **`grammar_peg.py`** — the frozen grammar as a full token-PEG (the spike's
+  three layers grown to cover §§2-3: all statements — shape/part/let/fn/param/
+  where/animate/joint/attach/finish/relief/emit/import — the full expression
+  ladder, calls with named args + clauses, closures/blocks, choice sets,
+  subscripts, `empty(Solid)`, B1 permissive `..`). Ports to Rust `peg`
+  mechanically. `python3 grammar_peg.py <file.aitna>` parses one post-freeze
+  file.
+- **`emit_postfreeze.py`** — the migration codemod's RE-EMIT half: the shipping
+  pre-freeze `aitna.parser` already destructures juxtaposed calls into
+  `Call(head, pos, named, …)`, so a precedence-aware AST printer emits
+  post-freeze source (`cyl 0.05 0.2` -> `cyl(0.05, 0.2)`, named args inside
+  parens, clauses bare after, `∂`/`empty(Solid)`) essentially for free. It
+  drops comments (fine for grammar coverage; a source-faithful codemod is the
+  separate semantic/vertex-hash oracle's concern). `python3 -m
+  scripts.grammar_freeze.emit_postfreeze <file>` prints the migrated source.
+- **`oracle.py`** — for every corpus `.aitna`: pre-parse -> re-emit -> the
+  token-PEG MUST accept; plus a NEGATIVES list the grammar must reject (spaced
+  call paren, chained compare, blind-greedy leftover `..`, `rate:` spaced
+  reparse, `empty Solid`, juxtaposition, `= `-default DOF, …).
+
+      python3 -m scripts.grammar_freeze.oracle        # coverage + negatives
+      python3 -m scripts.grammar_freeze.oracle -v      # + a re-emit sample
+
+  **Current result: 212/212 parseable corpus files accept, 8/8 negatives
+  reject** (`designs/robot_penny.aitna` is the pre-freeze `spin of tire`
+  exclusion — doesn't parse pre-freeze either). This validates that the frozen
+  r6 grammar covers every construct the real corpus uses.
+
+Not yet done (the follow-ons): the codemod's comment-preservation half (for a
+source-faithful migration), the **semantic** oracle (build migrated source ->
+vertex-hash-diff geometry vs original, needs Blender), structural equivalence
+between the PEG tree and the AST (guards against re-emitter+PEG sharing a
+blind spot), and richer negatives. Then transcribe `grammar_peg.py` layer 3
+into the Rust `peg` grammar.
