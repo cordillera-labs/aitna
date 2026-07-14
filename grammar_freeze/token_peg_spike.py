@@ -80,6 +80,8 @@ def lex_raw(src):
             while j < n and src[j] != c and src[j] != '\n':
                 j += 1
             push('STR', src[i + 1:j], start, j + 1, line); i = j + 1; continue
+        if c in ('▷', '⧐'):                       # unicode pipe twins → canonical '|>'
+            push('OP', '|>', start, i + 1, line); i += 1; continue
         two = src[i:i + 2]
         if two in OPS2:
             push('OP', two, start, i + 2, line); i += 2; continue
@@ -457,6 +459,11 @@ if __name__ == '__main__':
         ('cyl (0.3, 0.2)',  'spaced ( = REJECT (glue the paren)'),
         ('a.b.c',           'field chain'),
         ('f(g(x), y)',      'nested call'),
+    ])
+    show('pipe: three accepted spellings (|> / ▷ / ⧐) — all normalize', [
+        ('x |> f(2)',       'ASCII'),
+        ('x ▷ f(2)',        '▷ U+25B7 (canonical source form)'),
+        ('x ⧐ f(2)',        '⧐ U+29D0 (reserved rare anchor — reads as |>)'),
     ])
     show('empty(Solid) — F12 fix (no spaced-SORT juxtaposition)', [
         ('empty(Solid)',    'typed empty'),

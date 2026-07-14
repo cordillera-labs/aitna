@@ -27,6 +27,13 @@ SYMBOLS = ["|>", "..", "->", "<=", ">=", "==", "!=",
            "∪", "∩", "∖", "•", "∂", "∅", "√", "@", "=", "<", ">",
            "(", ")", "[", "]", "{", "}", ",", ":", "*", "/", "+", "-", "."]
 
+# Single-char unicode spellings that lex to a canonical SYM (the §1.1 twin policy,
+# same idea as BOOL_WORDS union→∪). The pipe operator has three accepted spellings —
+# `▷` (U+25B7, the canonical source form; Sm math operator), `⧐` (U+29D0 "vertical bar
+# beside right triangle", the reserved rare anchor glyph — it reads as `|>`), and ASCII
+# `|>` — all normalized to the internal SYM `|>` so the parser/AST only ever see one.
+SYM_ALIASES = {"▷": "|>", "⧐": "|>"}
+
 
 def lex(src: str) -> List[Tok]:
     toks: List[Tok] = []
@@ -93,6 +100,10 @@ def lex(src: str) -> List[Tok]:
             kind = "SORT" if word[0].isupper() else "IDENT"
             emit(kind, word, line, col)
             col = ncol; i = j; continue
+        # unicode pipe spellings → canonical SYM "|>"
+        if c in SYM_ALIASES:
+            emit("SYM", SYM_ALIASES[c], line, col)
+            i += 1; col += 1; continue
         # symbols
         matched = None
         for s in SYMBOLS:

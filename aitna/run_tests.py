@@ -4063,6 +4063,37 @@ a = shape {
         nfail += 1
         fails.append(("BARE-DOMAIN mandatory-.. parse", repr(_e)))
 
+    # the pipe operator has three accepted spellings — ASCII `|>`, `▷` (U+25B7,
+    # canonical source form), and `⧐` (U+29D0, the reserved rare anchor glyph) — all
+    # lexing to the internal SYM `|>` (§1.1 twin policy, lexer SYM_ALIASES). Assert the
+    # lexer normalizes both unicode spellings, and all three parse to structurally
+    # identical `Pipe` trees.
+    try:
+        from .lexer import lex as _lex_pipe
+        from .parser import parse as _parse_pipe
+        def _sym_vals(src):
+            return [t.val for t in _lex_pipe(src) if t.kind == 'SYM']
+        # lexer normalizes ▷ and ⧐ to "|>"
+        for spell in ('▷', '⧐'):
+            if _sym_vals(f'a {spell} b') == ['|>']:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"PIPE lexes {spell!r} -> |>", _sym_vals(f'a {spell} b')))
+        # all three parse to the same Pipe structure (left id + right head)
+        def _pipe_shape(src):
+            e = _parse_pipe(src)[0].expr
+            return (type(e).__name__, e.left.id, e.right.head)
+        shapes = {_pipe_shape(f'v = x {s} f(2)') for s in ('|>', '▷', '⧐')}
+        if shapes == {('Pipe', 'x', 'f')}:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("PIPE three spellings agree", repr(shapes)))
+    except Exception as _e:                                          # pragma: no cover
+        nfail += 1
+        fails.append(("PIPE spellings", repr(_e)))
+
     # a surface sub-rect `surf @ (a..b, c..d)` must be recognised whether the bands
     # are LITERAL ranges or bound NAMES (first-class Range, §3.6): a BOUND sub-rect
     # is a SubSurf (a region), not a point seat. Detecting it by a literal `..` node
