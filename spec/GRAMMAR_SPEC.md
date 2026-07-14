@@ -1,13 +1,29 @@
-# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r5)
+# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r6)
 
-> **STATUS: DRAFT r5 (2026-07-13) — red-team rounds 1–5 applied.**
-> r5 folded a cold external review (see GRAMMAR_SPEC_REDTEAM.md "Round 5" /
-> "Round 6"): block-initial `result` = marker (`expr_no_initial_result`),
-> glued-`[` under the prefix-word priority, NFC scoped to identifier lexemes,
-> `NEWLINE*`-frame ownership, plus horizontal-whitespace / line-ending / BOM
-> and Unicode-version pinning. Some findings (the `@`-coord residual `..`, the
-> formally-ambiguous-CFG-vs-prose-law question) are recorded there as open
-> decisions, not yet folded.
+> **STATUS: DRAFT r6 (2026-07-13) — red-team rounds 1–6 applied; B1 + F12
+> ratified and the adjacency/greedy laws FORMALIZED for parser generation
+> (Alex, 2026-07-13).** The grammar is now specified as a **PEG over a token
+> stream that carries the adjacency and contextual-word distinctions as
+> distinct terminals** (`IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK`,
+> `BOUNDARY_PREFIX`, `EMPTY_LIT`) — so the previously prose-only
+> disambiguations (glued call/subscript, the `boundary`/`empty` word rules,
+> the blind-greedy coord/animate laws) are now grammar/lexer facts a
+> generator can consume directly, not side conditions. This is the
+> **Category-C resolution (§9)**: the spec is the input to an auto-generated
+> parser (validated by the PEG spikes in `scripts/grammar_freeze/`), which may
+> itself be the shipped parser subject to performance.
+> **B1** (`a @ 1..2..3` and bare `1..2..3`): ratified **permissive parse +
+> checker reject** — `..` is syntactically left-associative and the checker
+> rejects a `Range`-left-operand `..` (E-RANGE-CHAIN), so recursive-descent
+> and a GLR/tree-sitter twin accept the same tree (no error-forcing greed).
+> **F12**: the typed empty literal is `empty(Solid)` (parenthesized), folding
+> into the parenthesized-calls batch and removing the last juxtaposition from
+> `atom`.
+> r5 folded a cold external review (GRAMMAR_SPEC_REDTEAM.md "Round 5"/"Round
+> 6"): block-initial `result` = marker (`expr_no_initial_result`), glued-`[`
+> under the prefix-word priority, NFC scoped to identifier lexemes,
+> `NEWLINE*`-frame ownership, horizontal-whitespace / line-ending / BOM and
+> Unicode-version pinning.
 > **STATUS (prior): DRAFT r4 (2026-07-14) — red-team rounds 1–3 applied.**
 > Round 3 (single deep reviewer vs r3) reconciled two colliding r2 repairs
 > (the coord ladder now bottoms in `operand`), closed the `-`-initial
@@ -116,8 +132,29 @@ LABEL     IDENT immediately followed by a GLUED ':' (no space): a named-
           annotation colon, a separate symbol token. '::' never forms a
           LABEL (the pair is reserved for tooling ids and is not a token
           of the language).
+IMMEDIATE_LPAREN / IMMEDIATE_LBRACK
+          a '(' / '[' GLUED to the preceding token (no whitespace and no
+          NEWLINE since it): the call-argument and subscript openers
+          (§3.6/§3.7). Formalizes the glued-postfix law as a terminal
+          (Category-C, 2026-07-13).
+LPAREN / LBRACK
+          a '(' / '[' that is NOT glued — preceded by whitespace, a NEWLINE,
+          an operator, a comma, a label, or the start of input: the
+          grouping/vector and list-literal openers.
+BOUNDARY_PREFIX
+          the word `boundary` when the next token can start an operand
+          (the §3.6 prefix-word rule). The lexer emits this contextual
+          terminal instead of IDENT so the ∂-prefix reading is a grammar
+          fact; `boundary` elsewhere stays an ordinary IDENT.
+EMPTY_LIT
+          the word `empty` (the ∅ twin, §1.4) — emitted for the lexeme
+          unconditionally, so the typed-empty rule `empty(Solid)` is
+          grammatical; a user `empty` binding warns (W-SHADOW) but the word
+          still reads as the literal.
 SYM       one of:  |>  ..  ->  <=  >=  ==  !=  ∪  ∩  ∖  ∂  ∅  √  •
-                   ( ) [ ] { } , : * / + - < > = @ .
+                   ) ] { } , : * / + - < > = @ .
+          ( and [ are NOT bare SYM: they always tokenize as the
+          (IMMEDIATE_)LPAREN / (IMMEDIATE_)LBRACK terminals above.
 EOF       end of input — a synthetic terminal the parser matches to close
           `program` (§2). Not produced from source text; emitted once.
 ```
@@ -177,6 +214,24 @@ Lexical laws:
   ids).
 - **`•` is reserved** (lexes as a symbol, no grammar rule consumes it) for
   a future dot product.
+- **Glued `(`/`[` are distinct terminals** (Category-C formalization,
+  2026-07-13). A `(` or `[` with no whitespace and no NEWLINE since the
+  previous token lexes as `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK`; otherwise as
+  `LPAREN`/`LBRACK`. This makes the call/subscript-vs-grouping/list decision a
+  terminal the CFG branches on (§3.6/§3.7), not a `Tok.ws` side lookup — the
+  reference's adjacency bit, tree-sitter's `token.immediate`, and the Rust
+  lexer's glued-open flag all realize the SAME two-terminal split. `call_args`
+  and `subscript` require the IMMEDIATE form; atom-position grouping/list take
+  either.
+- **`boundary` and `empty` are contextual terminals** (Category-C
+  formalization). Applying the fixed symbol-blind rules of §3.6 / §1.4 at lex
+  time, the lexer emits `BOUNDARY_PREFIX` for `boundary` in operator position
+  (next token starts an operand) and `EMPTY_LIT` for the lexeme `empty`; both
+  are handled the way a tree-sitter external scanner resolves a contextual
+  keyword. This keeps the parser free of symbol-table feedback (§6) while
+  letting the grammar name the operator/atom reading directly, so the priority
+  over the glued-`(`/`[` rules is structural (a `BOUNDARY_PREFIX` is not an
+  `atom`, so it can be neither called nor subscripted).
 
 ### 1.4 Reserved words (namespace law, decided 2026-07-12)
 
@@ -386,8 +441,25 @@ anim_item      ::= anim_mode
                  | 'rate:'   postfix_or_block
                  | 'ease:'   postfix_or_block
 anim_mode      ::= 'loop' | 'pingpong' | 'once'
-bare_range     ::= add_expr '..' add_expr   (* the '..' is MANDATORY —
-                                               see below; start-set restricted *)
+bare_range     ::= bare_dom_add '..' add_expr        (* '..' MANDATORY; the
+                                                        FIRST endpoint's lead
+                                                        token is restricted so
+                                                        ordered choice picks
+                                                        bare_range only on a
+                                                        NUM/-/√ lead *)
+bare_dom_add   ::= bare_dom_mul (('+' | '-') mul_expr)*
+bare_dom_mul   ::= bare_dom_un  (('*' | '/') pipe_expr)*
+bare_dom_un    ::= '-' unary | '√' unary | NUM postfix_op*
+                                            (* the leading atom of a BARE
+                                               animate domain is exactly
+                                               NUM / '-' / '√'; an IDENT- or
+                                               paren-initial domain requires
+                                               explicit `over`. Only the FIRST
+                                               token is restricted — every
+                                               endpoint/term after it is a full
+                                               expression. This factors the
+                                               §3.2 start-set INTO the grammar
+                                               (Category-C, 2026-07-13). *)
 postfix_or_block ::= closure | operand
 ```
 
@@ -397,22 +469,25 @@ Items may appear in any order. `'over' range` and `bare_range` fill the
 and fail loudly at check. (The order freedom is deliberate — agents
 shouldn't memorize a slot order.)
 
-Disambiguation (lexical, symbol-blind): in item position, `loop`,
+Disambiguation (now GRAMMATICAL, symbol-blind): in item position, `loop`,
 `pingpong`, `once` always read as modes; a **bare** (over-less) range item
-must begin with `NUM`, `√`, or `-` — an identifier-initial or
-paren-initial domain requires the explicit `over`. *(Promotes the
-pre-freeze parser's unstated start-set rule to law; `(` was removed at
-red-team r2 and the mandatory `..` was added at r3: without it,
-`rate: base - trim` silently split into rate `base` + bare domain `-trim`
-— the same spaced-token reparse mechanism as the `(` case. A scalar
-"domain" was never meaningful; `-0.5..0.5` still works bare, and an
-expression-valued domain is spelled `over r`.)* **Longest-extent law
-(blind-greedy):** each anim item consumes the maximal token span it can
-derive, *regardless of whether the remaining tokens can then derive* —
+must begin with `NUM`, `√`, or `-` — an identifier-initial or paren-initial
+domain requires the explicit `over`. This start-set is factored into the
+grammar as `bare_dom_add`/`bare_dom_mul`/`bare_dom_un` above (Category-C,
+2026-07-13), so PEG ordered choice selects `bare_range` only on a NUM/-/√
+lead rather than by a prose lexical rule. *(Promotes the pre-freeze parser's
+unstated start-set rule to grammar; `(` was removed at red-team r2 and the
+mandatory `..` was added at r3: without it, `rate: base - trim` silently
+split into rate `base` + bare domain `-trim` — the same spaced-token reparse
+mechanism as the `(` case. A scalar "domain" was never meaningful;
+`-0.5..0.5` still works bare, and an expression-valued domain is spelled
+`over r`.)* **Longest-extent law (PEG-greedy):** each anim item consumes the
+maximal token span it can derive — this is the greedy `*`/`?` of the
+productions under PEG semantics (§9), *not a separate prose tie-break*.
 `animate j over 1 - 2..3` is one domain item `(1-2)..3`; `animate j over
-0..1 - 2..3` takes the maximal range `0..(1-2)` and the leftover `..3` is
-a **parse error** (never re-segmented into two items to make the parse
-fit). Conformance corpus carries both examples.
+0..1 - 2..3` takes the maximal range `0..(1-2)` and the leftover `..3` has
+no complete parse — a **parse error** (never re-segmented to fit).
+Conformance corpus carries both examples.
 
 ### 3.3 Relations: attach
 
@@ -480,7 +555,12 @@ Precedence, loosest → tightest (each rule left-associative unless noted):
 
 ```
 expr           ::= range
-range          ::= or_expr ('..' or_expr)?                 (* non-associative *)
+range          ::= or_expr ('..' or_expr)*                 (* left-associative;
+                                                              chained '..' PARSES
+                                                              as (a..b)..c — the
+                                                              checker rejects a
+                                                              Range-left '..'
+                                                              (E-RANGE-CHAIN), B1 *)
 or_expr        ::= and_expr (('∪' | '∖' | 'union' | 'difference') and_expr)*
 and_expr       ::= cmp_expr (('∩' | 'intersect') cmp_expr)*
 cmp_expr       ::= add_expr (('<'|'>'|'<='|'>='|'=='|'!=') add_expr)?
@@ -490,8 +570,13 @@ add_expr       ::= mul_expr (('+' | '-') mul_expr)*
 mul_expr       ::= pipe_expr (('*' | '/') pipe_expr)*
 pipe_expr      ::= at_expr ('|>' at_expr)*
 at_expr        ::= unary ('@' at_coord)*
-at_coord       ::= coord_add ('..' coord_add)?              (* a number, (u,v),
-                                                               lo..hi, center *)
+at_coord       ::= coord_add ('..' coord_add)*              (* a number, (u,v),
+                                                               lo..hi, center;
+                                                               greedy '..' binds
+                                                               INTO the coord
+                                                               (maximal-coord law),
+                                                               chained '..' rejected
+                                                               by the checker (B1) *)
 coord_add      ::= coord_mul (('+' | '-') coord_mul)*
 coord_mul      ::= operand (('*' | '/') operand)*
                                         (* operand already carries the prefix
@@ -500,16 +585,17 @@ coord_mul      ::= operand (('*' | '/') operand)*
                                            grammatical (as today) and left to
                                            the checker's sort rules *)
 unary          ::= '-' unary
-                 | ('∂' | 'boundary') unary
+                 | ('∂' | BOUNDARY_PREFIX) unary
                  | '√' unary
                  | postfix
 postfix        ::= atom postfix_op*
-postfix_op     ::= call_args                                (* f(…) — GLUED '(' *)
-                 | '[' expr ']'                             (* subscript — GLUED '[' *)
+postfix_op     ::= call_args                                (* f(…) — IMMEDIATE_LPAREN *)
+                 | subscript                                (* x[i] — IMMEDIATE_LBRACK *)
                  | '.' IDENT                                (* field / port read *)
                  | call_clause                              (* §3.7 *)
-operand        ::= ('-' | '∂' | 'boundary' | '√') operand
-                 | atom (call_args | '[' expr ']' | '.' IDENT)*
+subscript      ::= IMMEDIATE_LBRACK expr ']'
+operand        ::= ('-' | BOUNDARY_PREFIX | '√') operand
+                 | atom (call_args | subscript | '.' IDENT)*
                                                             (* postfix WITHOUT clauses —
                                                                all clause/statement
                                                                operand positions. Prefix
@@ -517,30 +603,49 @@ operand        ::= ('-' | '∂' | 'boundary' | '√') operand
                                                                roll: -0.25 / to: -a are
                                                                legal with no capture risk *)
 atom           ::= NUM | STR | IDENT | SORT
-                 | '∅' | 'empty' SORT?
+                 | '∅' | empty_lit
                  | paren | list_lit | closure
+empty_lit      ::= EMPTY_LIT (IMMEDIATE_LPAREN SORT ')')?   (* bare `empty` = ∅ twin
+                                                               (untyped); `empty(Solid)`
+                                                               = typed empty — F12,
+                                                               ratified 2026-07-13 *)
 
-paren          ::= '(' expr (',' expr)* ')'
-                   (* one item = grouping; two+ = a vector literal (a,b,c).
+paren          ::= (LPAREN | IMMEDIATE_LPAREN) expr (',' expr)* ')'
+                   (* atom position takes either opener — `-(x)` and `- (x)`
+                      both group; only call_args REQUIRES IMMEDIATE_LPAREN.
+                      one item = grouping; two+ = a vector literal (a,b,c).
                       NO trailing comma — `(a,)` would blur the line *)
-list_lit       ::= '[' (expr (',' expr)* ','?)? ']'         (* trailing comma OK *)
+list_lit       ::= (LBRACK | IMMEDIATE_LBRACK) (expr (',' expr)* ','?)? ']'
+                                                            (* trailing comma OK;
+                                                               atom position takes
+                                                               either — subscript
+                                                               REQUIRES IMMEDIATE_LBRACK *)
 ```
 
-`at_coord` deliberately does **not** re-enter the expression ladder: the
+`at_coord` deliberately does **not** re-enter the full expression ladder: the
 coordinate after `@` is plain arithmetic, an explicit `lo..hi`, or a
 parenthesized expression/vector (via `coord_mul → operand → paren`).
 Pipes, comparisons, and unions to the right of `@` must be parenthesized.
-**Coordinate greediness law (normative, blind-greedy):** to the right of
-`@`, arithmetic and `..` bind INTO the coordinate — maximal coord:
-`a @ b * c` is `a @ (b*c)`; `edge @ 0.3..0.7` is the sub-path range.
-Applying an outer `* / + -` to an @-value requires parens: `(a @ b) * c`.
-A **residual `..` after a maximal coordinate is a parse error** —
-`a @ 1..2..3` does not parse: the coord takes `1..2` (a Range), and
-`Range .. scalar` is nonsense (Alex, 2026-07-14; the same reason bare
-`1..2..3` fails at `range`'s non-associativity). (This matches the current
-parser and what §7.9 assumes; §4's table rows for those operators govern
-the operators *excluded* from coords — `|>`, comparisons, `∪ ∩ ∖` — and
-parenthesized @-values.) *(Red-team B3 + r2-F1 + r3-F5.)*
+**Coordinate greediness law (PEG-greedy):** to the right of `@`, arithmetic
+and `..` bind INTO the coordinate — maximal coord: `a @ b * c` is `a @ (b*c)`;
+`edge @ 0.3..0.7` is the sub-path range. This is the greedy `*`/`?` of
+`at_coord`/`coord_add` under PEG semantics (§9), not a separate prose
+tie-break. Applying an outer `* / + -` to an @-value requires parens:
+`(a @ b) * c`.
+**B1 — chained `..` (ratified 2026-07-13: permissive parse + checker
+reject).** `a @ 1..2..3` and bare `1..2..3` both **parse** — `..` is
+syntactically left-associative (`range`/`at_coord` use `('..' …)*`) so
+`1..2..3` derives `(1..2)..3`. The **checker** rejects any `..` whose left
+operand is already a `Range` (E-RANGE-CHAIN: a Range has no further endpoint;
+`Range .. scalar` is nonsense). Both parsers — recursive-descent and a
+GLR/tree-sitter twin — accept the same tree and the *shared* checker rejects
+it, so there is no error-forcing greed where the two could diverge. This is
+the reason B1 moved from a parse error to a checker rule; it **supersedes**
+the r4 "does not parse" framing (which relied on `range`'s non-associativity
+and left `a @ 1..2..3` derivable via the OUTER range rule anyway — the
+EBNF-vs-prose contradiction the Round-6 review surfaced). §4's table rows
+govern the operators *excluded* from coords — `|>`, comparisons, `∪ ∩ ∖` —
+and parenthesized @-values. *(Red-team B3 + r2-F1 + r3-F5 + r6-B1.)*
 
 Chained comparisons do not parse (`0.1 < r < 0.5` errors, steering: split
 into two `where` statements). *(Red-team M7 — Python muscle memory would
@@ -564,24 +669,31 @@ like `0..tau/2` and `-r..r*2` is the every-program case), inline
 range-on-range arithmetic parenthesizes its literals: `(0..1) - (2..3)`.
 In practice the operands are named and no parens are needed — `dom - trim`
 and `dom * 0.5` are plain `add_expr`/`mul_expr` on identifiers, sorted as
-Range ops by the checker. The bare spelling `0..1 - 2..3` is a **loud**
-parse error (leftover `..`) steering "parenthesize the ranges, or bind
-them to names". A whitespace rule (glued ops binding into endpoints,
-spaced ops acting on ranges) was considered and REJECTED — it would
-reintroduce the silent glued-vs-spaced `-` class the freeze exists to
-kill. A computed Range may be reversed (lo > hi); it is a legal value,
-and the existing W-RANGE domain checks fire where it is consumed.
+Range ops by the checker. The bare spelling `0..1 - 2..3` **parses** (as the
+chained range `(0..(1-2))..3`) and the checker **rejects** it — E-RANGE-CHAIN,
+the B1 rule — steering "parenthesize the ranges, or bind them to names".
+(Pre-r6 this was described as a parse error via `range`'s non-associativity;
+B1's ratified permissive-parse-plus-checker-reject keeps the grammar
+unambiguous for the generated parser and makes RD and the GLR twin agree —
+§9.) A whitespace rule (glued ops binding into endpoints, spaced ops acting
+on ranges) was considered and REJECTED — it would reintroduce the silent
+glued-vs-spaced `-` class the freeze exists to kill. A computed Range may be
+reversed (lo > hi); it is a legal value, and the existing W-RANGE domain
+checks fire where it is consumed.
 
 Whitespace notes (the *only* two that remain, both at the token level):
 
-- A call's `(` and a subscript's `[` are **glued** to their base. A spaced
-  `(…)` is a parenthesized expression/vector in whatever position it
-  occupies; a spaced `[…]` is a list literal. (With parenthesized calls and
-  no juxtaposition this rarely matters, but it keeps `f (x, y)` — a
-  stylistic space — a loud error rather than a silent vector. The error is
-  verbatim-steered: "glue the paren: `f(x, y)`".) The glued rule applies
-  after **any** postfix base, including a parenthesized expression —
-  `(f)(x)` is a call. *(Q3 resolved: strict-with-steer.)*
+- A call's `(` and a subscript's `[` are **glued** to their base — the lexer
+  emits them as `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (§1.3), distinct from
+  the spaced `LPAREN`/`LBRACK`, so `call_args`/`subscript` vs
+  grouping/list-literal is a terminal the grammar branches on, not a `Tok.ws`
+  side lookup (Category-C formalization). A spaced `(…)` is a parenthesized
+  expression/vector; a spaced `[…]` is a list literal. This keeps `f (x, y)`
+  — a stylistic space — a loud error (`f` then a `LPAREN` vector, two adjacent
+  primaries, unrepresentable without juxtaposition) rather than a silent
+  parse, verbatim-steered "glue the paren: `f(x, y)`". The glued rule fires
+  after **any** postfix base, including a parenthesized expression — `(f)(x)`
+  is `)` then `IMMEDIATE_LPAREN`, a call. *(Q3 resolved: strict-with-steer.)*
 - `-` is infix in `add_expr` and prefix in `unary`; with no juxtaposed
   arguments the two never compete, so **whitespace around `-` carries no
   meaning**. `√` likewise is a plain prefix operator: `√2`, `√ 2`, `√x`,
@@ -590,32 +702,32 @@ Whitespace notes (the *only* two that remain, both at the token level):
 Unary binds looser than postfix: `-deg(20)` and `√x.len` negate/root the
 whole postfix value (`√(x.len)`, `-(deg(20))`).
 
-Prefix-word rule (lexical, symbol-blind — red-team M6): the word
-`boundary` reads as the prefix operator exactly when the next token can
-**start an operand** (`NUM STR IDENT SORT ( [ { ∅ ∂ √` or `boundary`
-itself — but NOT the word operators `union intersect difference`, which
-keep their infix reading so the word and symbol twins agree); followed by
-anything else — in particular `-` — it reads as an ordinary IDENT. So
-`boundary - x` is subtraction on a binding named `boundary`; the
-boundary-of-a-negation reading is written `∂(-x)` (and is geometrically
-meaningless anyway). The prefix-word rule takes **priority over BOTH the
-glued-`(` call rule and the glued-`[` subscript rule** (red-team r5/F2):
-`boundary(x)` is `∂(x)` and `boundary[0]` is `∂[0]` (the boundary of the list
-`[0]`), never a call/subscript on a user binding named `boundary` — a `boundary`
-binding can be neither called nor subscripted, consistent with §3.6's
-"`boundary` reads as the operator, binding or no binding" (W-SHADOW at the
-binding site is the guard). Both spellings agree: glued `boundary[0]` and spaced
-`boundary [0]` are the same `∂[0]`, because `[` starts an operand and the prefix
-rule fires either way. (Without this the glued-`[` case had two derivations — the
-start-set admits `[` as a prefix operand while the glued-`[` postfix law claims
-it as a subscript, and the priority was stated only for `(`.)
-The symbol `∂` is never ambiguous. The `empty` atom rule (§1.4) is the
-same fixed-lexical pattern.
+Prefix-word rule (now a contextual terminal — red-team M6, formalized
+Category-C): the lexer emits `BOUNDARY_PREFIX` (not IDENT) for the word
+`boundary` exactly when the next token can **start an operand**
+(`NUM STR IDENT SORT ( [ { ∅ ∂ √` or `boundary` itself — but NOT the word
+operators `union intersect difference`, which keep their infix reading so
+the word and symbol twins agree); followed by anything else — in particular
+`-` — it stays an ordinary IDENT. So `boundary - x` is subtraction on a
+binding named `boundary`; the boundary-of-a-negation reading is written
+`∂(-x)` (geometrically meaningless anyway). Because `BOUNDARY_PREFIX` is a
+distinct terminal that only `unary`/`operand` consume — never an `atom`, so
+never a postfix base — it **cannot** be called or subscripted: `boundary(x)`
+is `∂(x)` and `boundary[0]` is `∂[0]` (the boundary of the list `[0]`) with no
+competing derivation, since the glued-`(`/`[` postfix rules need an `atom`
+base and `BOUNDARY_PREFIX` is not one. Glued `boundary[0]` and spaced
+`boundary [0]` are the same `∂[0]`. This replaces the r5/F2 prose "priority
+over the glued-`(`/`[` rules" with a terminal fact — the priority is now
+structural. The symbol `∂` is never ambiguous. The `empty` atom rule (§1.4)
+is the same contextual-terminal pattern (`EMPTY_LIT`).
 
 ### 3.7 Calls, arguments, clauses
 
 ```
-call_args      ::= '(' (call_arg (',' call_arg)* ','?)? ')' (* trailing comma OK *)
+call_args      ::= IMMEDIATE_LPAREN (call_arg (',' call_arg)* ','?)? ')'
+                                                            (* trailing comma OK;
+                                                               the GLUED '(' is the
+                                                               call opener — §1.3 *)
 call_arg       ::= LABEL expr                               (* named:  height: h *)
                  | expr                                     (* positional *)
 
@@ -722,7 +834,7 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 
 | level (loose → tight) | operators | assoc |
 |---|---|---|
-| range | `..` | none |
+| range | `..` | left (syntactic); chained `Range..X` rejected by checker — B1 |
 | union | `∪` `∖` (`union`, `difference`) | left |
 | intersect | `∩` (`intersect`) | left |
 | compare | `<` `>` `<=` `>=` `==` `!=` | none (no chains) |
@@ -747,7 +859,7 @@ parenthesization habits, and both are now theorems of the restricted
 - `√x` → `sqrt(x)`.
 - Operator words → symbols (`union` → `∪`, etc.; `boundary` under the
   prefix-word rule of §3.6).
-- `empty Sort` → typed empty literal; bare `∅` untyped.
+- `empty(Sort)` → typed empty literal; bare `empty`/`∅` untyped (F12).
 - LABEL clause words on statements (`to:`/`by:`/…) are statement grammar,
   not call arguments.
 - N-scalar → vector coercion in a vector-typed call slot (Q1) is a checker
@@ -801,43 +913,54 @@ precise inventory, by kind:
    is deterministic while NEWLINE stays in the token stream. (The adjacent
    `NEWLINE*` at a `{`…block seam was also removed structurally — `closure`
    drops its leading `NEWLINE*` so `block_body` owns post-`{` newlines, §3.8.)
-2. **Whitespace-significant token rules** (regular, adjacency-only):
-   glued `%` (ratio literal) and the glued LABEL colon (`name:` vs
-   `name :`). These two carry MEANING. The glued `(`/`[` postfix rule
-   (§3.6) DEMOTES post-freeze from disambiguation to error quality: with
-   juxtaposition gone, two adjacent primaries are invalid outright, so
-   gluedness only selects between "call" and a steered parse error.
-   Interface note: the token stream carries adjacency flags (glued `(`,
-   `[`, `%`, the LABEL colon) — the reference exposes them as `Tok.ws`,
-   tree-sitter realizes them as `token.immediate`, and the Rust lexer
-   needs the same bit.
+2. **Whitespace-significant token rules** (regular, adjacency-only) — all
+   resolved **in the lexer**, so the parser sees ordinary terminals: glued
+   `%` (ratio literal), the glued LABEL colon (`name:` vs `name :`), and the
+   glued `(`/`[` which the lexer emits as the distinct terminals
+   `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` vs `LPAREN`/`LBRACK` (§1.3,
+   Category-C formalization). The grammar branches on those terminals
+   (§3.6/§3.7) — `call_args`/`subscript` require the IMMEDIATE form, atom
+   grouping/list take either — so gluedness is a token distinction, not a
+   `Tok.ws` side lookup. With juxtaposition gone a spaced `(`/`[` after a
+   base is two adjacent primaries, invalid outright (the steered error).
+   Interface note: the reference exposes the adjacency as `Tok.ws`,
+   tree-sitter as `token.immediate`, the Rust lexer as a glued-open flag;
+   all three realize the SAME two-terminal split.
 3. **Non-LL(k), still context-free — closure parameters** (§3.8): params
    vs body needs the depth-0 `->` scan, bounded by the matching `}`. Not
    context-sensitivity — an implementation-strategy note (recursive
    descent: bounded scan; GLR / tree-sitter: resolved structurally).
 3b. **Blind-greedy phrase laws** — the coordinate greediness law (§3.6)
-   and the animate longest-extent law (§3.2). Both are maximal-munch
-   tie-breaks over a formally ambiguous CFG: a recursive-descent parser
-   gets them for free (greedy loops); a tree-sitter/GLR twin must resolve
-   the conflicts greedily (`prec.dynamic`/conflict resolution) and must
-   NOT parse-to-fit — the conformance corpus carries inputs (e.g.
-   `animate j over 0..1 - 2..3`) that blind-greedy rejects and
-   parse-to-fit would accept.
+   and the animate longest-extent law (§3.2). These are the greedy `*`/`?`
+   of the `at_coord`/`coord_add`/`range`/`bare_range` productions under
+   **PEG semantics** (§9): PEG repetition is greedy and ordered choice is
+   committed, so "consume the maximal span, never re-segment to fit" is the
+   generator's default, not a side condition. The former error-FORCING cases
+   (a greedy parse that should be *rejected*, which a GLR twin cannot prefer)
+   are eliminated: B1's chained-`..` now parses and the checker rejects it
+   (item 4), and the animate bare-domain start-set is factored into the
+   grammar (`bare_dom_*`, §3.2) so ordered choice selects `bare_range` only
+   on a NUM/-/√ lead. The conformance corpus still carries the witnesses
+   (e.g. `animate j over 0..1 - 2..3`, which has no complete parse).
 4. **Semantic-only** — the `x`/`y`/`z` enum positions (§1.5), the
-   Q1 scalar→vector coercion (§3.7), and the first-class Range sort +
-   endpoint-wise arithmetic (§3.6): the grammar parses ordinary
-   arguments/operators; the CHECKER reads the enum / coerces the arity /
-   sorts the range ops. Zero parser impact; listed only so spec readers
-   aren't surprised.
+   Q1 scalar→vector coercion (§3.7), the first-class Range sort +
+   endpoint-wise arithmetic, and the **B1 chained-`..` rejection**
+   (E-RANGE-CHAIN, §3.6): the grammar parses ordinary arguments/operators;
+   the CHECKER reads the enum / coerces the arity / sorts the range ops /
+   rejects a `Range`-left `..`. Zero parser impact. B1 is deliberately here
+   rather than in the grammar so the CFG stays unambiguous and RD/GLR agree
+   (§9) — the shared checker is the single rejection site.
 
 Invariant worth stating: there is **no symbol-table feedback into the
 parser** — the parse of a token stream is independent of declared names
 (no C-typedef-style lexer hack), before and after the freeze. The places
-this bites are stated as fixed lexical rules instead — rule A's
-continuation words (§1.6), the `boundary` prefix-word rule (§3.6), the
-`empty` atom rule (§1.4), and the animate mode/start-set rule (§3.2) —
-all symbol-blind, with W-SHADOW pressure at the binding site where a
-binding could collide. What the freeze
+this bites are resolved in the **lexer** as fixed symbol-blind rules that
+emit ordinary or contextual terminals — rule A's continuation words (§1.6),
+the `boundary` prefix-word rule (now the `BOUNDARY_PREFIX` terminal, §3.6),
+the `empty` literal (the `EMPTY_LIT` terminal, §1.4), and the animate
+mode/start-set rule (now the `bare_dom_*` factoring, §3.2) — all
+symbol-blind, with W-SHADOW pressure at the binding site where a binding
+could collide. What the freeze
 removes is the heuristic layer, which was symbol-independent but
 unspecifiable: statement-keyword stop-words, the `IDENT =` lookahead,
 spaced-minus arg splitting, greedy juxtaposed argument gathering,
@@ -904,7 +1027,10 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
    bare coord that used the looser extent. Both covered by the vertex-hash
    diff.
 10. **Retired forms** (each verified zero/near-zero corpus uses): bare
-    top-level expressions; the `()` empty vector literal; `at world:(…)`
+    top-level expressions; the `()` empty vector literal; the spaced
+    typed-empty `empty Solid` → `empty(Solid)` (F12 — glued paren, so
+    `f(empty, Solid)` stays two args and `f(empty(Solid))` is one; bare
+    `empty`/`∅` unchanged); `at world:(…)`
     respells head-based as `at:(world(0,0,1))` (`world` is already a head;
     cheatsheet scope table updates); spaced subscripts (`x [0]` was a
     subscript pre-freeze via the comma-scan — post-freeze `[` glues, the
@@ -960,7 +1086,64 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
   `result` or `where` across the corpus — both reserved globally.
 
 Residual open items are tracked in `GRAMMAR_SPEC_REDTEAM.md` (minor
-section); none block the codemod.
+section); none block the codemod. The Round-6 majors are now **resolved**
+(Alex, 2026-07-13): B1 (chained `..`) = permissive parse + checker reject;
+F12 = `empty(Solid)`; Category-C = formalize the adjacency/greedy laws into
+the grammar as a PEG with contextual terminals (§9). The remaining Round-6
+minors (F13/F14/F15/F17) stay in the redteam log.
+
+---
+
+## 9. Formalization for parser generation (Category-C — Alex, 2026-07-13)
+
+The freeze target is not "an ambiguous CFG disambiguated by prose." It is a
+**Parsing Expression Grammar (PEG) over a token stream** whose stateful lexer
+(§1.6 + §1.3) has already resolved every adjacency and contextual-word
+decision into a distinct terminal. Under PEG semantics the remaining prose
+laws become the generator's defaults, so the spec can be transcribed to a
+parser generator with no side conditions:
+
+- **Ordered choice + greedy repetition ⇒ the blind-greedy laws.** PEG `/` is
+  committed (first match wins, no backtrack-to-fit) and `*`/`?`/`+` are
+  greedy. The coordinate-greediness law and the animate longest-extent law
+  (§3.2/§3.6) are exactly this — no `prec.dynamic`, no "maximal-munch
+  tie-break" prose. A GLR/tree-sitter twin must be configured to match
+  (greedy conflict resolution); the token-PEG spike is the reference
+  behaviour.
+- **Contextual terminals ⇒ no symbol-table feedback.** The lexer emits
+  `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (glued call/subscript vs spaced
+  grouping/list), `BOUNDARY_PREFIX` (the `∂` word reading), and `EMPTY_LIT`
+  (the `∅` word), plus the LABEL colon and glued `%`. Every place the parse
+  "depends on context" is a place the lexer produced a different terminal —
+  the parser itself is a pure function of the token stream (§6).
+- **Permissive grammar + shared checker ⇒ no error-forcing greed.** Where a
+  greedy parse should be *rejected* (chained `..`, B1), the grammar accepts
+  it and the shared checker rejects it (E-RANGE-CHAIN). A generator cannot be
+  asked to "prefer the error"; making rejection a checker rule keeps the
+  grammar an unambiguous CFG/PEG and makes the recursive-descent parser and
+  the GLR/tree-sitter twin accept the same trees. Same architecture as the Q1
+  coercion and the Range sort rules (§6 item 4).
+
+**Executable evidence** (`scripts/grammar_freeze/`): `peg_spike.py` (a char
+PEG) proves the `@`/range greediness law falls out of PEG greed for free and
+that the B1 disposition is a one-line tree predicate shared by parser and
+checker; `token_peg_spike.py` implements the three-layer architecture this
+spec assumes — `lex_raw` (adjacency bit) → `apply_ruleA` (the stateful
+NEWLINE/bracket layer, §1.6) → a pure token-PEG `p_program` — and passes the
+@/range greed, glued-call (`cyl(..)` = call, `cyl (..)` = reject),
+`empty(Solid)` (`f(empty, Solid)` = 2 args vs `f(empty(Solid))` = 1), animate
+blind-greedy, and rule-A multi-statement cases.
+
+**Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
+this spec's lexer/parser split — everything a stateless PEG cannot do lives in
+the rule-A lexer layer, so the port is mechanical: reuse the token stream,
+transcribe the productions of §§2–3 as `peg` rules. `pest` is scannerless
+(would force rule A into a source pre-pass); a tree-sitter grammar remains
+valuable for the web-IDE's incremental reparse and is conformance-diffed
+against the token-PEG. The auto-generated PEG both **validates the grammar**
+(the codemod→PEG oracle: the migrated corpus must parse, negatives must
+reject, vertex-hash goldens confirm semantics) and — subject to performance —
+may be the **shipped** parser.
 
 ---
 

@@ -612,3 +612,42 @@ hours earlier** (B3, B4 below) and re-confirmed the r1–5 hardened surface hold
   forbid vs document.
 
 **Reference suite unaffected (459 green): all r6 folds are spec/redteam text.**
+
+---
+
+## Round 6 dispositions — RATIFIED (Alex, 2026-07-13) → GRAMMAR_SPEC r6
+
+Alex ratified the three Round-6 majors and directed formalizing the
+adjacency/greedy laws into the grammar so it can drive an auto-generated
+parser (which may become the shipped parser subject to performance). All
+folded into GRAMMAR_SPEC.md §9 (new) + §§1.3/3.2/3.6/3.7/4/6/7:
+
+- **B1 — RESOLVED: permissive parse + checker reject.** `range` and `at_coord`
+  are now syntactically left-associative (`('..' …)*`); `a @ 1..2..3` and bare
+  `1..2..3` PARSE as `(1..2)..3`, and the shared checker rejects any `..` whose
+  left operand is already a `Range` (E-RANGE-CHAIN). This kills the
+  EBNF-vs-prose contradiction (the EBNF derived the string anyway via the outer
+  `range` rule) and — the deciding reason — makes RD and a GLR/tree-sitter twin
+  accept the SAME tree, with rejection at the single shared checker site.
+  Supersedes the r4 "does not parse" framing. Peg spike `peg_spike.py` already
+  demonstrated the permissive-parse-plus-1-line-predicate vs the awkward
+  error-forcing relocation into the parser.
+- **F12 — RESOLVED: `empty(Solid)`.** The typed empty literal is parenthesized
+  (`empty_lit ::= EMPTY_LIT (IMMEDIATE_LPAREN SORT ')')?`), folding into the
+  parenthesized-calls batch and removing the last juxtaposition from `atom`.
+  `f(empty, Solid)` = 2 args, `f(empty(Solid))` = 1; bare `empty`/`∅` unchanged.
+  F13 (empty's SORT-only vs case-insensitive) is moot under this spelling.
+- **Category C — RESOLVED: formalize into the grammar as a PEG with contextual
+  terminals.** The prose disambiguation laws become grammar/lexer facts:
+  `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` terminals (F5), restricted `bare_range`
+  left-endpoint via the `bare_dom_add`/`bare_dom_mul`/`bare_dom_un` factoring
+  (F9), contextual `BOUNDARY_PREFIX`/`EMPTY_LIT` tokens (F8). The blind-greedy
+  laws are now the greedy `*`/`?` of PEG semantics (no `prec.dynamic` prose);
+  the error-forcing cases are eliminated (B1 → checker; bare-domain start-set →
+  grammar). Executable evidence: `scripts/grammar_freeze/` (char-PEG +
+  token-PEG). Generator target = Rust `peg` (token-based); tree-sitter twin for
+  the web-IDE, conformance-diffed. Written up in GRAMMAR_SPEC §9.
+
+STILL OPEN (minors, redteam log only): F14 (finish/relief required-clause
+E-codes), F15 (`}` force-close preceding-NEWLINE timing — reference check),
+F17 (cond-3 words as bare `value_def` names — forbid vs document).
