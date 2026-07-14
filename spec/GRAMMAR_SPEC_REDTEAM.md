@@ -514,3 +514,77 @@ reference): `{ result -x }` ⇒ return `-x`; `boundary[0]` ⇒ `∂[0]`; decompo
 empty/comment-only file ⇒ single derivation. **Spec edits only — no reference-parser
 change (F2 already conformant; F1/F3/F4 are frozen-grammar features the pre-freeze
 reference does not yet implement).**
+
+# Round 6 (2026-07-13) — TOTALLY COLD external reviewer (gpt-5.6-sol) vs the whole spec
+
+Brief: a second gpt-5.6-sol pass, deliberately given **zero** priming — no red-team
+history, no "what's fixed/decided," not even the reference code. It was sandboxed to
+a directory containing ONLY a copy of GRAMMAR_SPEC.md and asked to critique
+everything with fresh eyes. It returned 4 blockers, 11 majors, 4 minors. Every claim
+re-verified by the orchestrator against the spec text + reference parser before
+disposition. Notably it independently caught **two defects introduced in the r5 edits
+hours earlier** (B3, B4 below) and re-confirmed the r1–5 hardened surface holds
+(clause-free operands, non-assoc ranges/compares, LABEL fusion, `...`/`--` kills).
+
+**APPLIED (straightforward, this round):**
+- **B3 (BLOCKER, r5 self-defect):** `expr_no_initial_result` was used in `block_body`
+  but never defined — prose "peek" isn't a production. → Added a formal production
+  (`= expr` constrained so its leftmost token isn't the bare word `result`;
+  `(result…)` unaffected) + realization note: it's a **static** first-token decision
+  (RD peek / tree-sitter `prec`), NOT the dynamic maximal-munch of §6 3b. Also fixes
+  `{ result.x }` (marker arm → loud fail, not a phantom field read).
+- **B4 (BLOCKER, r5 self-defect):** the F4 note said "tree-sitter models NEWLINE as
+  `extras`/trivia" — wrong: `extras` may be dropped between any symbols and would
+  rejoin `x = 1 ⏎ + 2`; it also contradicts §6 item 1 (NEWLINE is a *significant*
+  external token). → Rewrote: NEWLINE stays significant; the twin relies on the
+  scanner emitting ≤1 NEWLINE/gap fed to greedy `NEWLINE*` loops. Fixed §3.1→§3.8.
+- **F10 (MAJOR):** horizontal whitespace / line endings / BOM were undefined (CRLF,
+  NBSP-before-`(`, leading BOM all implementation-divergent). → §1.1 now pins: skip
+  only `U+0020`/`U+0009`; newline = LF or CRLF, bare CR is an error; one leading BOM
+  skipped, elsewhere an error; no other Unicode space un-glues.
+- **F11 (MAJOR):** UAX-31 XID + NFC tables are versioned but unpinned. → §1.1 pins a
+  single Unicode version (target 16.0) embedded by all impls, reference tables
+  conformance-checked, table-version tests in the corpus.
+- **F6 (MINOR, wording):** line-200 "tracks `()`/`[]` **only**" read as "`{` off the
+  stack," contradicting cond-1's "`{` pushes a context." Model was already correct
+  (cond-1 handles `({…})`); reworded to "stack of all three; only innermost `(`/`[`
+  suppresses; `{` is newline-significant." Downgraded from the reviewer's MAJOR.
+- **F16 (MINOR, wording):** "a blank line **always** terminates" overstated — cond-1
+  still governs inside an open `(`/`[`. → "defeats cond-2/3 … provided cond 1 does
+  not hold."
+- **F18 (MINOR, stale refs):** title/status bumped DRAFT r4 → r5; `coord_unary` →
+  `coord_mul` (renamed r3/F1); `boundary` added to the unary precedence row; two
+  `§6.1` → `§6 item 1`. (`R*k` paren was actually balanced across two lines —
+  reviewer per-line false positive.)
+- **F19 (MINOR):** `EOF` added to the §1.3 token inventory (was referenced by
+  `program`, undefined). The mismatched-closer *emission* half is left open (recovery
+  path, needs a reference check) — see below.
+
+**OPEN — deferred to Alex (design decisions, NOT folded):**
+- **B1 (BLOCKER, verified real):** the spec says `a @ 1..2..3` "does not parse," but
+  the reference PARSES it as `(edge @ (1..2))..3` (at_coord's `..` + the outer
+  `range`'s `..` are different productions — the "same as bare `1..2..3`
+  non-associativity" analogy is false). Decision needed: enforce the parse-error
+  (formal "no outer `..` after a ranged `@`-coord") vs accept + checker-reject
+  (`Range..scalar`). Reference currently silently accepts.
+- **Category C = B2 + F5/F7/F8/F9 (the deep one):** the EBNF is a formally-ambiguous
+  CFG whose disambiguation lives in prose laws (blind-greedy, glued-adjacency,
+  contextual words, priority). For the **error-forcing** greedy cases (`a@1..2..3`,
+  `animate over 0..1 - 2..3` — reference DOES reject the latter, confirmed) a GLR
+  twin can't "prefer the error"; it prefers the complete parse → latent RD-vs-twin
+  divergence. Reviewer's remedy = formalize into the grammar: `IMMEDIATE_LPAREN`/
+  `IMMEDIATE_LBRACK` terminals (F5), restricted `bare_range` left-endpoint (F9),
+  contextual `BOUNDARY_PREFIX`/`EMPTY_LIT` tokens (F8), reduce `postfix_or_block`→
+  `operand` / committed-brace `fn_body` (F7). Real architectural choice for the
+  freeze: formalize vs keep prose + conformance-corpus.
+- **F12 (MAJOR, verified real):** `empty SORT?` consumes a **spaced** SORT, so
+  `f(empty Solid)` = ONE typed-empty arg vs `f(empty, Solid)` = TWO — a forgotten
+  comma silently changes arity (the freeze's own silent-reparse class). Fix touches
+  surface syntax (`empty(Solid)` / `empty:Solid` / require glued SORT) — Alex's call.
+- **F13/F14/F15/F17:** empty's `SORT`-only vs case-insensitive sort names (moot if
+  F12 changes empty); finish/relief "required" clause enforcement needs real E-codes;
+  `}` force-close preceding-NEWLINE timing (recovery policy, needs reference check);
+  cond-3 words as bare top-level `value_def` names (`on = 2` layout-dependence) —
+  forbid vs document.
+
+**Reference suite unaffected (459 green): all r6 folds are spec/redteam text.**

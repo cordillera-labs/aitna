@@ -1,6 +1,14 @@
-# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r4)
+# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r5)
 
-> **STATUS: DRAFT r4 (2026-07-14) — red-team rounds 1–3 applied.**
+> **STATUS: DRAFT r5 (2026-07-13) — red-team rounds 1–5 applied.**
+> r5 folded a cold external review (see GRAMMAR_SPEC_REDTEAM.md "Round 5" /
+> "Round 6"): block-initial `result` = marker (`expr_no_initial_result`),
+> glued-`[` under the prefix-word priority, NFC scoped to identifier lexemes,
+> `NEWLINE*`-frame ownership, plus horizontal-whitespace / line-ending / BOM
+> and Unicode-version pinning. Some findings (the `@`-coord residual `..`, the
+> formally-ambiguous-CFG-vs-prose-law question) are recorded there as open
+> decisions, not yet folded.
+> **STATUS (prior): DRAFT r4 (2026-07-14) — red-team rounds 1–3 applied.**
 > Round 3 (single deep reviewer vs r3) reconciled two colliding r2 repairs
 > (the coord ladder now bottoms in `operand`), closed the `-`-initial
 > animate silent-reparse seam (bare domains require `..`), pinned the two
@@ -51,6 +59,30 @@ head). The named constants `π`/`pi`, `τ`/`tau`, `ℯ`/`euler`, `φ`/`phi`,
 `ϖ`/`varpi` are **ordinary identifiers** resolved in CONSTS — they need no
 lexical special case (see §1.3, identifiers law).
 
+**Whitespace, line endings, BOM** (red-team r5/F10 — pinned so gluedness and
+line-termination are implementation-independent):
+
+- **Horizontal whitespace** skipped between tokens is exactly ASCII space
+  `U+0020` and tab `U+0009`. No other Unicode space (NBSP `U+00A0`, form feed
+  `U+000C`, vertical tab, `U+2000…` etc.) is whitespace outside strings/comments
+  — a stray one is a lexical error. (This keeps the glued-`(`/`[`/`%`/LABEL-colon
+  adjacency rules of §3.6 exact: only a `U+0020`/`U+0009` gap un-glues.)
+- A **physical newline** is `LF` (`U+000A`) or `CRLF` (`U+000D U+000A`), each one
+  physical newline for rule A (§1.6). A bare `CR` not followed by `LF` is a
+  lexical error (no silent classic-Mac line ending).
+- A single **BOM** (`U+FEFF`) at the start of the file is permitted and skipped;
+  a `U+FEFF` anywhere else is a lexical error (never zero-width whitespace).
+
+**Unicode version pin** (red-team r5/F11): the UAX-31 `XID_Start`/`XID_Continue`
+tables (§1.3) and the NFC normalization data (§1.1/F3) are pinned to a **single
+Unicode version embedded by every implementation** — target **Unicode 16.0** at
+freeze — so a codepoint's identifier-legality and normalization are identical
+across the tree-sitter twin, the Rust parser, and the reference (whose
+runtime-provided tables are conformance-checked against the pinned version, with
+table-version tests in the corpus). Without the pin, a codepoint added in a newer
+release (e.g. `U+1C89`, Unicode 16.0) is an identifier start in one implementation
+and unassigned in another.
+
 ### 1.2 Comments
 
 `#` begins a comment that runs to end of line. It is the only comment form.
@@ -86,6 +118,8 @@ LABEL     IDENT immediately followed by a GLUED ':' (no space): a named-
           of the language).
 SYM       one of:  |>  ..  ->  <=  >=  ==  !=  ∪  ∩  ∖  ∂  ∅  √  •
                    ( ) [ ] { } , : * / + - < > = @ .
+EOF       end of input — a synthetic terminal the parser matches to close
+          `program` (§2). Not produced from source text; emitted once.
 ```
 
 Lexical laws:
@@ -197,11 +231,15 @@ scoped to the consuming argument position.)*
 
 ### 1.6 Logical lines — newline rule A (decided 2026-07-12; completed at red-team r1)
 
-The lexer tracks bracket depth across `( )` and `[ ]` **only**. `{ }` is
-**newline-transparent**: braces delimit statement bodies (`shape { … }`,
-closures, blocks), and newlines inside them are significant — they separate
-the statements/locals of the body. *(Red-team B1: counting `{}` in the
-depth rule contradicted every NEWLINE-separated body production.)*
+The lexer keeps a **stack of all three** bracket families, but only an
+innermost `(` or `[` **suppresses** newlines; `{ }` is
+**newline-transparent** — a `{` pushes a *newline-significant* frame (so a
+block nested in parens, `fn f() = ({ … })`, keeps its statement separators,
+cond 1). Braces delimit statement bodies (`shape { … }`, closures, blocks),
+and newlines inside them separate the statements/locals of the body.
+*(Red-team B1: counting `{}` as newline-**suppressing** contradicted every
+NEWLINE-separated body production; but `{` must still be on the stack so an
+innermost brace overrides an outer paren — r5/F6.)*
 
 A physical newline produces a `NEWLINE` token **unless** a continuation
 context holds, in which case it is whitespace:
@@ -226,10 +264,12 @@ Policies (all decided at red-team r1):
 - **Locality.** Cond 3 examines only the immediately next physical line
   (after stripping its comment). For cond 2, "the line" is the physical
   line just ended; a physical line whose post-comment token stream is
-  empty satisfies **no** continuation condition — so a blank or
-  comment-only line always terminates the statement, under both cond 2
-  and cond 3, even mid-expression after a trailing operator. There are no
-  retroactive joins across gaps.
+  empty satisfies **no** cond-2/cond-3 continuation — so a blank or
+  comment-only line defeats operator-continuation and terminates the
+  statement, even mid-expression after a trailing operator, **provided
+  cond 1 does not hold** (inside an unclosed `(`/`[` the innermost-bracket
+  rule still suppresses the newline — a blank line does not break out of an
+  open paren group; r5/F16). There are no retroactive joins across gaps.
 - **Comments are invisible to rule A.** The "last token on the line" is
   computed on the post-comment token stream (a trailing `# …` does not
   hide or become the line's last token).
@@ -255,7 +295,7 @@ is emitted normally. So a stray `(` glues everything up to the next `}`
 into one logical line, and statement boundaries resume from that brace
 onward instead of the rest of the file silently re-tokenizing. `(`/`[`
 frames still open at EOF are reported at the opener (the §3.8 precedent).
-These cases are part of the lexer-equivalence corpus (§6.1).
+These cases are part of the lexer-equivalence corpus (§6 item 1).
 
 > This retires the pre-freeze heuristics entirely: statement keywords are no
 > longer parser stop-words, the `IDENT =` lookahead is gone, and whitespace
@@ -488,7 +528,7 @@ list_lit       ::= '[' (expr (',' expr)* ','?)? ']'         (* trailing comma OK
 
 `at_coord` deliberately does **not** re-enter the expression ladder: the
 coordinate after `@` is plain arithmetic, an explicit `lo..hi`, or a
-parenthesized expression/vector (via `coord_unary → operand → paren`).
+parenthesized expression/vector (via `coord_mul → operand → paren`).
 Pipes, comparisons, and unions to the right of `@` must be parenthesized.
 **Coordinate greediness law (normative, blind-greedy):** to the right of
 `@`, arithmetic and `..` bind INTO the coordinate — maximal coord:
@@ -627,6 +667,11 @@ closure_param  ::= labeled_name sort_ann | binding_name
 block_body     ::= NEWLINE* ( (local NEWLINE+)* 'result' expr
                             | expr_no_initial_result ) NEWLINE*
 local          ::= let_def | fn_def
+expr_no_initial_result
+               ::= expr        (* = `expr` constrained so the leftmost token of the
+                                  derivation is not the bare word `result`; a
+                                  parenthesized `(result …)` is unaffected (its first
+                                  token is `(`). See the realization note below. *)
 ```
 
 **Block-initial `result` is always the marker** (symbol-blind fixed rule, like
@@ -643,9 +688,15 @@ toward the marker loses nothing — `result` is reserved and unbindable (§1.4),
 `result - x` ("subtract from a variable `result`") is never a meaningful reading.
 (`-` is the only operator affected: `+ * / .. |> ∪ …` are infix-only, so the bare
 arm can't start with them after `result`; `∂ √` are prefix-only, so only the
-marker arm applies.) A tree-sitter/RD twin encodes it as the named
-`expr_no_initial_result` alternative (RD: peek — a leading `result` commits to the
-marker arm before entering `expr`).
+marker arm applies.) The `expr_no_initial_result` production above defines the bare
+arm formally. Its realization is a **static** first-token decision (not the dynamic
+maximal-munch of §6 item 3b): RD peeks and, on a leading `result`, commits to the
+marker arm before entering `expr`; a GLR/tree-sitter twin gives the `'result' expr`
+alternative higher static `prec` than the bare arm, so the shared `result`-first
+conflict resolves toward the marker. `{ result.x }` (and any block-initial
+`result <postfix/operator>`) therefore takes the marker arm and — since `result`
+is unbindable — fails loudly rather than parsing as a field read on a nonexistent
+`result` binding.
 
 Closure params are comma-separated (the pre-freeze optional comma was the
 last surviving juxtaposition; zero corpus sites omit it), with a trailing
@@ -679,7 +730,7 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 | multiplicative | `*` `/` | left |
 | pipe | `\|>` | left |
 | at | `@` (coordinate side restricted & greedy, §3.6) | left |
-| unary | `-` `∂` `√` (prefix) | right |
+| unary | `-` `∂`/`boundary` `√` (prefix) | right |
 | postfix | `f(…)` `x[i]` `.field` clauses | left |
 
 Notable: **`|>` binds tighter than `*`/`+`** — `a |> f() * 2` is
@@ -742,10 +793,14 @@ precise inventory, by kind:
    same trivia). Normative tie-break: **the leftmost `NEWLINE*` is greedy**
    — it owns every NEWLINE up to the next significant token (or EOF/`}`),
    and a trailing `NEWLINE*` matches only what remains after the body. RD
-   gets this free (the leading loop runs first); a tree-sitter twin models
-   NEWLINE as `extras`/trivia so ownership never enters the CST. (Adjacent
-   `NEWLINE*` at a `{`…block seam was removed structurally — `closure` drops
-   its leading `NEWLINE*` so `block_body` owns post-`{` newlines, §3.1.)
+   gets this free (the leading loop runs first). NEWLINE is **not** a
+   tree-sitter `extra` — it is a significant token (it terminates statements,
+   item 1; `extras` may be dropped between arbitrary symbols and would rejoin
+   `x = 1 ⏎ + 2`). The twin instead relies on the scanner emitting **at most
+   one NEWLINE per gap** (§1.6) fed to greedy `NEWLINE*` loops, so ownership
+   is deterministic while NEWLINE stays in the token stream. (The adjacent
+   `NEWLINE*` at a `{`…block seam was also removed structurally — `closure`
+   drops its leading `NEWLINE*` so `block_body` owns post-`{` newlines, §3.8.)
 2. **Whitespace-significant token rules** (regular, adjacency-only):
    glued `%` (ratio literal) and the glued LABEL colon (`name:` vs
    `name :`). These two carry MEANING. The glued `(`/`[` postfix rule
@@ -867,7 +922,7 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
 11. **Namespace**: no rewrite (reserved set ⊆ current soft-reserved set;
     corpus has zero collisions, zero `result`/`where` bindings).
 12. Proof obligations: corpus-wide vertex-hash + rig-identity equality
-    pre/post migration (the Axis-sort/of-drop precedent), the §6.1 lexer
+    pre/post migration (the Axis-sort/of-drop precedent), the §6 item 1 lexer
     equivalence obligation, cheatsheet rewritten against this spec, fuzzer
     generators re-targeted, goldens unchanged.
 
