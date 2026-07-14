@@ -7,11 +7,14 @@ claiming to be v1. This pins the wire: a fixed set of corpus assets is serialize
 to committed golden JSON; any field added/renamed/removed/reshaped makes the diff
 fail, forcing a conscious decision:
 
-  - additive, backward-compatible (a new OPTIONAL field): keep the version,
+  - additive, backward-compatible (a new OPTIONAL field): bump ir.IR_MINOR,
     regenerate goldens (`python -m aitna.test_ir_wire --update`), review the diff.
-  - breaking (rename/remove/semantic change): bump ir.IR_VERSION first, then
+  - breaking (rename/remove/semantic change): bump ir.IR_MAJOR first, then
     regenerate. Downstream (the IDE, the closed server, the future wasm build)
-    depends on `aitna_ir N` meaning one fixed shape.
+    depends on `aitna_ir MAJOR.minor`: same major = readable, minor = additive.
+
+Also checks the READER rule directly (asset_from_json): a higher minor is
+accepted (forward-compatible), a different major is rejected.
 
 The golden diff IS the contract change — it shows up in review.
 
@@ -97,8 +100,9 @@ def main(argv=None):
             print(f"  FAIL  {rel}  serialize error: {type(ex).__name__}: {ex}")
             fails += 1
             continue
-        if obj.get("aitna_ir") != ir.IR_VERSION:
-            print(f"  FAIL  {rel}  wire version {obj.get('aitna_ir')!r} != IR_VERSION {ir.IR_VERSION}")
+        if obj.get("aitna_ir") != ir.IR_MAJOR or obj.get("aitna_ir_minor") != ir.IR_MINOR:
+            print(f"  FAIL  {rel}  wire version {obj.get('aitna_ir')}.{obj.get('aitna_ir_minor')} "
+                  f"!= {ir.IR_MAJOR}.{ir.IR_MINOR}")
             fails += 1
             continue
         if not os.path.exists(gp):
@@ -108,12 +112,35 @@ def main(argv=None):
         golden = open(gp).read()
         if golden != text:
             print(f"  FAIL  {rel}  IR wire drifted from golden — {_first_diff(golden, text)}")
-            print(f"        if intentional: additive → --update; breaking → bump ir.IR_VERSION then --update")
+            print(f"        if intentional: additive → bump ir.IR_MINOR; breaking → bump ir.IR_MAJOR; then --update")
             fails += 1
         else:
-            print(f"  ok    {os.path.basename(rel)}  (aitna_ir {ir.IR_VERSION}, {len(obj.get('parts', []))} parts)")
-    print(f"IR wire: {len(ASSETS) - fails}/{len(ASSETS)} assets match golden (wire version {ir.IR_VERSION})")
+            print(f"  ok    {os.path.basename(rel)}  (aitna_ir {ir.IR_MAJOR}.{ir.IR_MINOR}, {len(obj.get('parts', []))} parts)")
+    fails += _test_reader_rule()
+    print(f"IR wire: {len(ASSETS) - fails}/{len(ASSETS)} assets match golden (wire version {ir.IR_MAJOR}.{ir.IR_MINOR})")
     return 1 if fails else 0
+
+
+def _test_reader_rule():
+    """asset_from_json: a higher MINOR is accepted (forward-compatible additive),
+    a different MAJOR is rejected. Uses a real asset's wire as the base."""
+    fails = 0
+    base, _ = _wire(ASSETS[0])
+    # higher minor + an unknown additive field: must still decode
+    fwd = dict(base); fwd["aitna_ir_minor"] = ir.IR_MINOR + 1; fwd["_future_field"] = 42
+    try:
+        ir.asset_from_json(fwd)
+        print(f"  ok    reader accepts higher minor {ir.IR_MAJOR}.{ir.IR_MINOR + 1} (forward-compatible)")
+    except Exception as ex:
+        print(f"  FAIL  reader rejected a higher minor: {type(ex).__name__}: {ex}"); fails += 1
+    # different major: must reject
+    bad = dict(base); bad["aitna_ir"] = ir.IR_MAJOR + 1
+    try:
+        ir.asset_from_json(bad)
+        print(f"  FAIL  reader accepted major {ir.IR_MAJOR + 1} (should reject a different major)"); fails += 1
+    except ValueError:
+        print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
+    return fails
 
 
 if __name__ == "__main__":

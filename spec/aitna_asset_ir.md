@@ -86,16 +86,25 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 1, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 1, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
 ```
 
-- **Versioning**: `aitna_ir` is a single integer. Decoders reject a version
-  they don't know. Additive, non-breaking field additions are allowed within a
-  version (decoders ignore unknown fields on known tags); any change to the
-  *meaning* or shape of existing fields bumps the version.
+- **Versioning**: the wire is **`MAJOR.minor`** (glTF-style). `aitna_ir` is the
+  MAJOR integer; `aitna_ir_minor` rides alongside.
+  - **MAJOR** bumps on a **breaking** change — a field renamed, removed, or
+    re-typed, or a change to the *meaning* of an existing field. A decoder
+    **rejects a wire whose major differs from its own**.
+  - **minor** bumps on an **additive** change — a new *optional* field. A
+    decoder of the same major **accepts any minor** and ignores fields it does
+    not know, so a newer producer stays readable by an older consumer (the IDE,
+    the server, and the wasm build advance on different cadences).
+
+  The golden conformance test (`aitna/test_ir_wire.py`) pins the wire shape:
+  any change to the serialized bytes fails the diff, forcing the major-vs-minor
+  decision at review time.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as

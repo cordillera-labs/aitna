@@ -14,7 +14,8 @@ See `references/aitna_asset_ir.md` for the contract; the short version:
   boundary marker (`cleats::3::run`). The flat `__` spelling used by exports is
   a *projection* (`flat_name`), not the identity.
 - `asset_to_json` / `asset_from_json` are the versioned JSON wire format
-  (`{"aitna_ir": 1, …}`); `geo_to_json` / `geo_from_json` are the generic codec
+  (`{"aitna_ir": 1, "aitna_ir_minor": 0, …}` — major.minor, see IR_MAJOR/IR_MINOR);
+  `geo_to_json` / `geo_from_json` are the generic codec
   for `aitna.bpy.geo` value trees (Mat4, all Geo/appearance dataclasses).
 
 Pure Python, no bpy: importable in any runtime (CLI, tests, a web service).
@@ -29,7 +30,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import ast as A
 from .bpy import geo as G
 
-IR_VERSION = 1
+# Wire version is major.minor (glTF-style). MAJOR bumps on a BREAKING change
+# (a field renamed / removed / re-typed, or a semantic change) — a reader rejects
+# a wire whose major differs from its own. MINOR bumps on an ADDITIVE change (a
+# new OPTIONAL field) — a reader of the same major accepts ANY minor and ignores
+# fields it does not know, so a newer producer stays readable by an older consumer
+# (the IDE, the server, and the wasm build move on different cadences). `aitna_ir`
+# stays the major integer for backward compatibility; the minor rides alongside.
+IR_MAJOR = 1
+IR_MINOR = 0
 
 # ---------------------------------------------------------------------------
 #  Stable ids
@@ -1150,7 +1159,8 @@ def asset_to_json(ir: AssetIR) -> dict:
         return d
 
     return {
-        "aitna_ir": IR_VERSION,
+        "aitna_ir": IR_MAJOR,
+        "aitna_ir_minor": IR_MINOR,
         "shape": ir.shape,
         "source": ir.source,
         "param_values": {k: float(v) for k, v in ir.param_values.items()},
@@ -1204,9 +1214,14 @@ def _rec_from(cls, d: dict):
 
 
 def asset_from_json(data: dict) -> AssetIR:
-    v = data.get("aitna_ir")
-    if v != IR_VERSION:
-        raise ValueError(f"asset_from_json: wire version {v!r}, expected {IR_VERSION}")
+    major = data.get("aitna_ir")
+    if major != IR_MAJOR:
+        raise ValueError(
+            f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
+            f"{IR_MAJOR}.x (a different major is a breaking change)")
+    # MINOR is forward-compatible: a higher wire minor just carries additive
+    # optional fields this reader may not use — accepted, unknown keys ignored by
+    # the decoders below. (No check needed; documented for the contract.)
 
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):
