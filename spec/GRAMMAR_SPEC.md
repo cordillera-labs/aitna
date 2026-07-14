@@ -233,40 +233,52 @@ Lexical laws:
   over the glued-`(`/`[` rules is structural (a `BOUNDARY_PREFIX` is not an
   `atom`, so it can be neither called nor subscripted).
 
-### 1.4 Reserved words (namespace law, decided 2026-07-12)
+### 1.4 Reserved words (namespace law, decided 2026-07-12; F17 folded 2026-07-13)
 
-The **only** reserved words are the structural statement keywords and block
-delimiters — reserved as *binding names* (declaring them is an error), not as
-argument labels:
+Two sets of words are **reserved as binding names** — declaring one (as a
+`value_def`, `let`, `part`/`anchor`/`surface`, `param`, `fn`, or parameter
+name) is an **E-BIND** error. Neither set is reserved as an argument *label*,
+and each keeps its role in expression/operator/clause position — where a word
+would be a bare reference it fails at name resolution with a specific steer,
+not a raw parse error.
+
+1. The structural **statement keywords** and block delimiters:
 
 ```
 shape  part  let  fn  param  anchor  surface  joint  attach  finish
 animate  emboss  engrave  emit  import  where  result
 ```
 
+2. The **line-initial continuation words** — rule A's cond-3 set (§1.6): the
+   clause words `on of along from over in as reversed flip with` and the
+   word-operator aliases `union intersect difference` (13 total). Forbidden as
+   binding names because a line-initial occurrence has a FIXED grammatical
+   meaning — it continues the previous logical line (§1.6) — that a binding
+   cannot override, so a value named `on` would be *layout-dependent* (silently
+   glued onto the preceding line depending on what came before it). Forbidding
+   them removes that wart (F17, decided 2026-07-13); none is a good identifier
+   anyway, and the corpus binds none of them (sweep confirms at freeze). They
+   keep their contextual clause/operator meaning unchanged.
+
 Everything else — operation heads (`cyl`, `hull`, `sweep`, …), constants
-(`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), clause
-words (`on`, `of`, `in`, `over`, `as`, `along`, `from`, `with`,
-`reversed`, `flip`), operator words (`union`, `intersect`, `difference`,
-`boundary`, `empty`), and enum words (`x`, `y`, `z`, easing names, anim
-modes) — is **unreserved**. Clause/operator/enum words are *contextual*:
-they have their special meaning only in the grammatical positions given
-below, and are ordinary IDENTs everywhere else. A user binding shadows any
-unreserved word within its scope (declared-wins; the W-SHADOW/W-NAME-CONST/
-I-LABEL-NAME lints apply style pressure but never block).
+(`pi`, `tau`, …), joint kinds (`hinge`, `spin`, `slide`, `travel`), the
+operator words `boundary` and `empty`, and enum words (`x`, `y`, `z`, easing
+names, anim modes) — is **unreserved**. These contextual words have their
+special meaning only in the grammatical positions given below and are ordinary
+IDENTs everywhere else; a user binding shadows any unreserved word within its
+scope (declared-wins; the W-SHADOW/W-NAME-CONST/I-LABEL-NAME lints apply style
+pressure but never block).
 
-Three lexical caveats to declared-wins (rule A and the fixed word rules
-are **symbol-blind** — see §1.6 and §3.6):
+Two fixed word rules stay **symbol-blind** (they fire binding or no binding —
+§3.6; both warn W-SHADOW at a binding site, and neither word is cond-3, so
+both remain bindable):
 
-- A line-initial continuation word (§1.6 cond 3) always continues the
-  previous line, even when a user has bound it. W-SHADOW warns at any
-  binding of a cond-3 word.
-- The word `boundary` in operator position reads as the prefix operator by
-  the fixed lexical rule of §3.6, binding or no binding.
+- The word `boundary` in operator position reads as the prefix operator
+  (`BOUNDARY_PREFIX`) by the fixed lexical rule of §3.6.
 - The word `empty` in atom position always reads as the empty literal
-  (consuming an immediately following SORT as its type), binding or no
-  binding — resolving it by lookup would need the symbol-table feedback
-  §6 forbids. W-SHADOW warns at any binding of `empty`.
+  (`EMPTY_LIT`; it takes an optional parenthesized sort — `empty(Solid)`, F12),
+  because resolving it by lookup would need the symbol-table feedback §6
+  forbids.
 
 Reserved words remain derivable as `atom ::= IDENT` in **expression**
 position (only *declaring* them is reserved): `f(shape)` parses and fails
@@ -329,10 +341,12 @@ Policies (all decided at red-team r1):
   computed on the post-comment token stream (a trailing `# …` does not
   hide or become the line's last token).
 - **Rule A is lexical and shadow-proof.** The token lists above are fixed;
-  no binding changes them (see §1.4). "Any LABEL" is safe because no
-  statement production begins with a LABEL, and it keeps the list closed
-  under future clause labels (`rest:`, `period:`, `rate:`, `ease:`, named
-  arguments) with no sync obligation.
+  no binding changes them (see §1.4). The bare cond-3 continuation words are
+  additionally **unbindable** (E-BIND, §1.4/F17), so no binding can even
+  collide with them. "Any LABEL" is safe because no statement production
+  begins with a LABEL, and it keeps the list closed under future clause labels
+  (`rest:`, `period:`, `rate:`, `ease:`, named arguments) with no sync
+  obligation.
 
 Consecutive NEWLINEs collapse to one (normatively: the lexer emits at
 most one NEWLINE per gap; the grammar's `NEWLINE+` is belt-and-braces).
@@ -960,7 +974,9 @@ the `boundary` prefix-word rule (now the `BOUNDARY_PREFIX` terminal, §3.6),
 the `empty` literal (the `EMPTY_LIT` terminal, §1.4), and the animate
 mode/start-set rule (now the `bare_dom_*` factoring, §3.2) — all
 symbol-blind, with W-SHADOW pressure at the binding site where a binding
-could collide. What the freeze
+could collide — except the cond-3 continuation words, which are unbindable
+outright (E-BIND, §1.4/F17), so their line-initial meaning can never be
+shadowed. What the freeze
 removes is the heuristic layer, which was symbol-independent but
 unspecifiable: statement-keyword stop-words, the `IDENT =` lookahead,
 spaced-minus arg splitting, greedy juxtaposed argument gathering,
@@ -1045,8 +1061,10 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
     asymmetry, for the record: trailing prefix ops (`√` `∂`) are NOT
     rule-A continuations while trailing `-` is (as a binary operator) —
     a line ending in a prefix op errors loudly.
-11. **Namespace**: no rewrite (reserved set ⊆ current soft-reserved set;
-    corpus has zero collisions, zero `result`/`where` bindings).
+11. **Namespace**: no rewrite (the reserved-as-binding set — the 15 statement
+    keywords plus the 13 cond-3 continuation words, F17 — ⊆ the current
+    soft-reserved set; corpus has zero collisions, zero `result`/`where`
+    bindings, and zero bindings of any cond-3 word — sweep confirms at freeze).
 12. Proof obligations: corpus-wide vertex-hash + rig-identity equality
     pre/post migration (the Axis-sort/of-drop precedent), the §6 item 1 lexer
     equivalence obligation, cheatsheet rewritten against this spec, fuzzer

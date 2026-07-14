@@ -648,6 +648,25 @@ folded into GRAMMAR_SPEC.md §9 (new) + §§1.3/3.2/3.6/3.7/4/6/7:
   token-PEG). Generator target = Rust `peg` (token-based); tree-sitter twin for
   the web-IDE, conformance-diffed. Written up in GRAMMAR_SPEC §9.
 
-STILL OPEN (minors, redteam log only): F14 (finish/relief required-clause
-E-codes), F15 (`}` force-close preceding-NEWLINE timing — reference check),
-F17 (cond-3 words as bare `value_def` names — forbid vs document).
+STILL OPEN (minors, redteam log only): F15 (`}` force-close preceding-NEWLINE
+timing — reference check).
+
+**F14 — RESOLVED (2026-07-13, Sonnet subagent).** `finish` missing `with:` and
+`emboss`/`engrave` missing `depth:` were already PARSE errors (parser.py
+`parse_finish`/`parse_relief`), but collapsed into the generic `E-PARSE`/`E-DELIM`
+bucket. Added named codes `E-FINISH-NOWITH` / `E-RELIEF-NODEPTH` (HARD set,
+severity=error) with "add `with:`/`depth:`" steers, dispatched in `check_text`'s
+parse-error handler; 3 NEG + 2 POS conformance tests (suite 462→467 green). Code
+change on the CURRENT parser (not a freeze-only item). Files: parser.py (message
+steers), checker.py (codes + dispatch), run_tests.py (tests).
+
+**F17 — RESOLVED: forbid (Alex, 2026-07-13).** The 13 cond-3 continuation words
+(clause words `on of along from over in as reversed flip with` + word-operator
+aliases `union intersect difference`) are now **reserved as binding names**
+(E-BIND) — a second reserved tier alongside the 15 statement keywords (§1.4).
+Rationale: a line-initial occurrence has a fixed grammatical meaning (continues
+the previous line) a binding can't override, so binding one would be
+layout-dependent; and none is a good identifier. They keep their contextual
+clause/operator meaning. Spec-text (frozen surface); expected zero corpus
+fallout (§7.11 sweep at freeze). `boundary`/`empty` are NOT cond-3 and stay
+bindable-with-W-SHADOW.
