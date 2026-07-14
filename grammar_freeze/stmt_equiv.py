@@ -53,7 +53,8 @@ def _dof_a(s):
     if s.dof_expr is not None:
         return ('dof-expr', s.dof_name, canon_ast(s.dof_expr))
     if s.dof_name:
-        return ('dof', s.dof_name, _dom_a(s.dof_domain), _opt_a(s.dof_default))
+        return ('dof', s.dof_name, s.dof_kind or None,
+                _dom_a(s.dof_domain), _opt_a(s.dof_default))
     return None
 
 
@@ -62,7 +63,7 @@ def canon_ast_stmt(s):
     if T == 'ImportStmt': return ('import', s.path, s.alias or None)
     if T == 'LetStmt':    return ('let', s.name, canon_ast(s.expr))
     if T == 'FnStmt':     return ('fn', s.name, tuple(p for p, _ in s.params), canon_ast(s.body))
-    if T == 'ParamStmt':  return ('param', s.name, _dom_a(s.domain), _opt_a(s.default))
+    if T == 'ParamStmt':  return ('param', s.name, s.kind or None, _dom_a(s.domain), _opt_a(s.default))
     if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
     if T == 'AnimateStmt':
         return ('animate', s.name, _dom_a(s.domain), s.mode or None,
@@ -106,7 +107,7 @@ def _dof_p(d):
         return None
     if d[0] == 'dof-expr':
         return ('dof-expr', d[1], canon_peg(d[2]))
-    return ('dof', d[1], _dom_p(d[2]), _opt_p(d[3]))
+    return ('dof', d[1], d[2] or None, _dom_p(d[3]), _opt_p(d[4]))
 
 
 def canon_peg_stmt(t):
@@ -114,7 +115,7 @@ def canon_peg_stmt(t):
     if tag == 'import': return ('import', t[1], t[2])
     if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[2]))  # top-level name=expr == let
     if tag == 'fn':     return ('fn', t[1], tuple(t[2]), canon_peg(t[3]))
-    if tag == 'param':  return ('param', t[1], _dom_p(t[2]), _opt_p(t[3]))
+    if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':
         return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]), _opt_p(t[6]))

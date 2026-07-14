@@ -536,18 +536,24 @@ def _local(toks, i):
 
 # ---- helpers for annotated bindings ----
 def _binding_ann(toks, i):
-    """name (with optional sort annotation): LABEL sort? | NAME (':' sort)?"""
+    """name (with optional sort annotation): LABEL sort? | NAME (':' sort)?
+    Returns (name, sort_or_None, i). The sort is retained because a param/DOF
+    kind (`count`, `angle`, `ratio`, …) is geometry-affecting — it drives the
+    DOF unit/cyclicity decision in the evaluator (`decide_units`, hinge ratio
+    →radians, slide fraction→distance) — so canon must be able to compare it."""
     t = toks[i]
     if is_label(t):
         name = t.val; i += 1
+        sort = None
         if toks[i].kind in ('SORT', 'NAME'):
-            i += 1
-        return (name, i)
+            sort = toks[i].val; i += 1
+        return (name, sort, i)
     if t.kind == 'NAME':
         name = t.val; i += 1
+        sort = None
         if is_op(toks[i], ':') and toks[i + 1].kind in ('SORT', 'NAME'):
-            i += 2
-        return (name, i)
+            sort = toks[i + 1].val; i += 2
+        return (name, sort, i)
     return None
 
 
@@ -556,7 +562,7 @@ def p_let(toks, i):          # 'let' (LABEL sort | NAME) '=' expr
     r = _binding_ann(toks, i + 1)
     if not r:
         return None
-    name, j = r
+    name, _sort, j = r      # let's sort annotation is a type hint the evaluator ignores
     if not is_op(toks[j], '='):
         return None
     e = p_expr(toks, j + 1)
@@ -579,7 +585,7 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
             r = _binding_ann(toks, j)
             if not r:
                 return None
-            params.append(r[0]); j = r[1]
+            params.append(r[0]); j = r[2]   # fn param sorts are type hints the evaluator ignores
             if is_op(toks[j], ','):
                 j += 1; continue
             break
@@ -602,7 +608,7 @@ def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' exp
     r = _binding_ann(toks, i + 1)
     if not r:
         return None
-    name, j = r
+    name, kind, j = r        # kind (count/angle/ratio/…) is geometry-affecting — retain it
     domain = None
     if is_word(toks[j], 'in'):
         rd = p_domain(toks, j + 1)
@@ -615,7 +621,7 @@ def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' exp
         if not rv:
             return None
         default = rv[0]; j = rv[1]
-    return (('param', name, domain, default), j)
+    return (('param', name, kind, domain, default), j)
 
 
 def p_domain(toks, i):       # range | '<' add (',' add)* '>'
@@ -774,13 +780,14 @@ def _dof(toks, i):
             return None
         return (('dof-expr', toks[i].val, r[0]), r[1])
     # param DOF: labeled_name kind? ('in' domain)? ('rest:' expr)?
-    r = _binding_ann(toks, i)                            # name (: kind handled below)
+    r = _binding_ann(toks, i)                            # name (LABEL form consumes kind)
     if not r:
         return None
-    name, j = r
-    # if _binding_ann didn't consume the kind (NAME form has kind as next token)
-    if toks[j].kind in ('NAME', 'SORT') and not is_word(toks[j], 'in'):
-        j += 1
+    name, kind, j = r
+    # NAME form carries the kind as the next bare token (no colon) — capture it;
+    # dof_kind drives the evaluator's unit/cyclicity decision, so it is retained.
+    if kind is None and toks[j].kind in ('NAME', 'SORT') and not is_word(toks[j], 'in'):
+        kind = toks[j].val; j += 1
     domain = None
     if is_word(toks[j], 'in'):
         rd = p_domain(toks, j + 1)
@@ -793,7 +800,7 @@ def _dof(toks, i):
         if not rr:
             return None
         default = rr[0]; j = rr[1]
-    return (('dof', name, domain, default), j)
+    return (('dof', name, kind, domain, default), j)
 
 
 def p_animate(toks, i):

@@ -47,7 +47,7 @@ matches the lexer/parser split; pest is scannerless and would fight it).
      `f(empty(Solid))` = 1); and the animate corner (blind-greedy `over 0..1 - 2..3`
      rejects on the residual `..`; `rate: base - trim` rejects — parenthesize).
 
-  The rule-A layer is exercised on multi-statement programs (newline suppressed inside
+  The logical-line-rule layer is exercised on multi-statement programs (newline suppressed inside
   `()`, trailing `+` and leading `|>` continue, blank line breaks continuation into a loud
   dangling-operator error). Everything a stateless PEG can't do lives in layer 2, so the
   Rust port is: reuse this lexer's token stream, transcribe layer 3 into a `peg` grammar.
@@ -153,17 +153,42 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   @-coord when it sits left of a coord-absorbing operator. The corpus oracles
   stayed green through the fix — precisely why a fuzzer was needed.
 
+- **`canon_completeness.py`** — the geometry-completeness audit for `canon`. The
+  equivalence oracles only guarantee as much as `canon` is COMPLETE: a field it
+  silently drops could be mangled by the emitter and the oracle would stay green
+  (a false all-clear). This makes that assumption enforced. (1) An INVENTORY test:
+  every AST field carries an explicit disposition — `canon` (reflected in canon)
+  or `eval-ignored` (dropped, but the geometry evaluator provably never reads it,
+  with the evaluator.py site cited). Grow the AST and the test fails until the new
+  field is classified. (2) A SENSITIVITY test: perturb each classified field and
+  assert canon moves iff it is `canon`. Building this caught a real hole —
+  `ParamStmt.kind` and `JointStmt.dof_kind` are geometry-affecting (they drive the
+  evaluator's DOF unit/cyclicity decision: hinge `ratio`→radians, slide
+  `fraction`→distance, cyclic wrap) yet `canon` and the frozen PEG's payload both
+  dropped them. Fixed: `grammar_peg` now retains the param/DOF kind (`_binding_ann`
+  returns the sort), and both canons compare it. `emit` already preserved the kind,
+  so the fix stayed green — the oracle simply couldn't *prove* it before.
+
+      python3 -m scripts.grammar_freeze.canon_completeness
+
+  **Current result: 89 AST fields classified (85 canon, 4 eval-ignored), 8/8
+  sensitivity cases pass.**
+
 The oracle's **BOUNDARY** section (oracle.py) locks the permissive-parse
 contract: tier-2 strings that must PARSE (grammar accepts) yet be REJECTED by the
 checker — `finish` with no `with:` (E-FINISH-NOWITH), `emboss`/`engrave` with no
-`depth:` (E-RELIEF-NODEPTH), and two PENDING cases (B1 bare `1..2..3` range chain,
-F17 reserved cond-3-word bind) whose *semantic* reject the lagging reference
-checker does not yet implement (no E-RANGE-CHAIN; F17-as-E-BIND unwired). PENDING
-asserts the grammar-accept half now and flags the checker-side gap; flip to the
-code when the freeze batch wires the rule.
+`depth:` (E-RELIEF-NODEPTH), B1 bare `1..2..3` range chain (E-RANGE-CHAIN), and
+F17 reserved cond-3-word bind (E-BIND). All four are now full asserts (grammar
+accepts + exact checker code); the two once-PENDING semantic rejects
+(E-RANGE-CHAIN, F17 E-BIND) are wired into the reference checker.
 
 Not yet done (the follow-ons): the codemod's comment-preservation half (for a
-source-faithful migration), the **semantic** oracle (build migrated source ->
-vertex-hash-diff geometry vs original, needs Blender), wiring the PENDING checker
-rules (E-RANGE-CHAIN, F17 E-BIND). Then transcribe `grammar_peg.py` layer 3 into
-the Rust `peg` grammar.
+source-faithful migration); then transcribe `grammar_peg.py` layer 3 into the
+Rust `peg` grammar. Note on a **semantic/vertex** oracle: a same-parser build
+diff (build original vs build migrated, both through `pre_parse`) validates
+almost nothing — geometry is a deterministic function of the AST, so it reduces
+to the AST round-trip `pre_parse(emit(x)) == x`, which `structural_equiv` /
+`stmt_equiv` already prove structurally (and `canon_completeness` proves that
+structure is geometry-complete). A vertex oracle only earns its Blender cost when
+the two builds cross DIFFERENT front-ends — i.e. build via the frozen/Rust parser
+vs `pre_parse` — which belongs to the Rust-port cutover, not here.
