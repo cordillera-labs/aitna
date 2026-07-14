@@ -25,11 +25,11 @@ from .parser import parse
 from .bpy import geo as G
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ASSETS = os.path.join(HERE, "assets", "reroute")
+ASSETS = os.path.join(HERE, "assets", "lib")
 
 FIXTURES = [
-    ("conveyor_bend.aitna", "conveyor_bend"),   # import + travel joints + map instances
-    ("robot_rover.aitna", "robot_rover"),       # hinges + nested instanced sub-shape
+    ("belt_curve.aitna", "belt_curve"),      # travel DOF on a curved path + map-instanced cleats
+    ("hinge_walker.aitna", "hinge_walker"),  # nested hinges + mirror-instanced sub-shape (leg)
 ]
 
 _FAILS = []
@@ -1124,19 +1124,19 @@ def test_outline_authored_structure():
     # the IDE tree view: one node per SOURCE construct — a mirrored assembly
     # is ONE part node referencing its sub-shape, never per-stamp copies
     from aitna.outline import build_outline
-    src = open(os.path.join(HERE, "assets", "reroute", "robot_rover.aitna")).read()
+    src = open(os.path.join(HERE, "assets", "lib", "hinge_walker.aitna")).read()
     o = build_outline(src)
     names = [s["name"] for s in o["shapes"]]
-    _check("outline lists both shapes", names == ["rover_side", "robot_rover"], names)
-    rover = next(s for s in o["shapes"] if s["name"] == "robot_rover")
-    sides = next(m for m in rover["members"] if m["name"] == "sides")
+    _check("outline lists both shapes", names == ["leg", "hinge_walker"], names)
+    rover = next(s for s in o["shapes"] if s["name"] == "hinge_walker")
+    sides = next(m for m in rover["members"] if m["name"] == "legs")
     _check("mirror part is one authored node",
            sides["kind"] == "part" and sides["combinators"] == ["mirror"]
-           and sides["instances"] == ["rover_side"], repr(sides))
+           and sides["instances"] == ["leg"], repr(sides))
     _check("no per-stamp outline nodes",
            not any("::" in (m.get("name") or "") for s in o["shapes"]
                    for m in s["members"]))
-    side = next(s for s in o["shapes"] if s["name"] == "rover_side")
+    side = next(s for s in o["shapes"] if s["name"] == "leg")
     kinds = {m["kind"] for m in side["members"]}
     _check("sub-shape members typed",
            {"param", "let", "part", "anchor", "joint", "finish"} <= kinds, kinds)

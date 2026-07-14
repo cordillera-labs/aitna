@@ -1,0 +1,756 @@
+{
+  "aitna_ir": 1,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "arm_unit",
+      "host_part": null,
+      "kind": "attach",
+      "parent": "carriage",
+      "part": null
+    },
+    {
+      "child": "ride",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "carriage"
+    },
+    {
+      "child": "carriage",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "ride",
+      "part": "carriage"
+    },
+    {
+      "child": "arm_unit",
+      "host_part": "arm_unit",
+      "kind": "instance-parent",
+      "parent": "carriage",
+      "part": null
+    },
+    {
+      "child": "arm_unit::base",
+      "host_part": "arm_unit",
+      "kind": "instance-part",
+      "parent": "arm_unit",
+      "part": "arm_unit::base"
+    },
+    {
+      "child": "arm_unit::upper",
+      "host_part": "arm_unit",
+      "kind": "instance-part",
+      "parent": "arm_unit",
+      "part": "arm_unit::upper"
+    },
+    {
+      "child": "arm_unit::fore",
+      "host_part": "arm_unit",
+      "kind": "instance-part",
+      "parent": "arm_unit",
+      "part": "arm_unit::fore"
+    },
+    {
+      "child": "arm_unit::sh",
+      "host_part": "arm_unit",
+      "kind": "joint-parent",
+      "parent": "ride",
+      "part": "arm_unit::upper"
+    },
+    {
+      "child": "arm_unit::sh",
+      "host_part": "arm_unit",
+      "kind": "instance-root-joint",
+      "parent": "arm_unit",
+      "part": "arm_unit::upper"
+    },
+    {
+      "child": "arm_unit::el",
+      "host_part": "arm_unit",
+      "kind": "joint-parent",
+      "parent": "arm_unit::sh",
+      "part": "arm_unit::fore"
+    },
+    {
+      "child": "arm_unit::el",
+      "host_part": "arm_unit",
+      "kind": "instance-joint-parent",
+      "parent": "arm_unit::sh",
+      "part": "arm_unit::fore"
+    },
+    {
+      "child": "arm_unit::upper",
+      "host_part": "arm_unit",
+      "kind": "part-owner",
+      "parent": "arm_unit::sh",
+      "part": "arm_unit::upper"
+    },
+    {
+      "child": "arm_unit::fore",
+      "host_part": "arm_unit",
+      "kind": "part-owner",
+      "parent": "arm_unit::el",
+      "part": "arm_unit::fore"
+    },
+    {
+      "child": "arm_unit::base",
+      "host_part": "arm_unit",
+      "kind": "part-owner",
+      "parent": "ride",
+      "part": "arm_unit::base"
+    }
+  ],
+  "finishes": [],
+  "instances": [
+    {
+      "id": "arm_unit",
+      "parent_joint": "ride",
+      "parent_part": "carriage",
+      "source_ref": null
+    }
+  ],
+  "joints": [
+    {
+      "axis": [
+        0.03271908282177618,
+        0.9994645874763657,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "t",
+      "dof_kind": "ratio",
+      "domain": [
+        0.0,
+        1.0
+      ],
+      "drivers": [],
+      "id": "ride",
+      "kind": "travel",
+      "mount": "track",
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "anchor",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 41,
+        "kind": "anchor",
+        "line": 41,
+        "name": "track",
+        "path": "aitna/assets/lib/rail_carrier.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "carriage",
+      "path": [
+        [
+          -0.8,
+          9.797174393178826e-17,
+          1.04
+        ],
+        [
+          -0.7982871385908828,
+          0.052322503384114497,
+          1.04
+        ],
+        [
+          -0.7931558890990483,
+          0.10442095377604127,
+          1.04
+        ],
+        [
+          -0.7846282243225844,
+          0.1560722576129029,
+          1.04
+        ],
+        [
+          -0.7727406610312546,
+          0.2070552360820168,
+          1.04
+        ],
+        [
+          -0.7575441035960845,
+          0.25715157224252944,
+          1.04
+        ],
+        [
+          -0.7391036260090295,
+          0.3061467458920719,
+          1.04
+        ],
+        [
+          -0.7174981932261506,
+          0.35383095217520105,
+          1.04
+        ],
+        [
+          -0.692820323027551,
+          0.39999999999999997,
+          1.04
+        ],
+        [
+          -0.6651756898420363,
+          0.44445618641568174,
+          1.04
+        ],
+        [
+          -0.6346826722329881,
+          0.48700914320697675,
+          1.04
+        ],
+        [
+          -0.6014718459831818,
+          0.5274766520800552,
+          1.04
+        ],
+        [
+          -0.565685424949238,
+          0.5656854249492381,
+          1.04
+        ],
+        [
+          -0.5274766520800551,
+          0.6014718459831819,
+          1.04
+        ],
+        [
+          -0.4870091432069765,
+          0.6346826722329881,
+          1.04
+        ],
+        [
+          -0.44445618641568185,
+          0.6651756898420361,
+          1.04
+        ],
+        [
+          -0.4000000000000002,
+          0.6928203230275508,
+          1.04
+        ],
+        [
+          -0.35383095217520094,
+          0.7174981932261507,
+          1.04
+        ],
+        [
+          -0.3061467458920718,
+          0.7391036260090295,
+          1.04
+        ],
+        [
+          -0.25715157224252927,
+          0.7575441035960846,
+          1.04
+        ],
+        [
+          -0.2070552360820165,
+          0.7727406610312547,
+          1.04
+        ],
+        [
+          -0.15607225761290255,
+          0.7846282243225844,
+          1.04
+        ],
+        [
+          -0.10442095377604128,
+          0.7931558890990483,
+          1.04
+        ],
+        [
+          -0.05232250338411452,
+          0.7982871385908828,
+          1.04
+        ],
+        [
+          4.898587196589413e-17,
+          0.8,
+          1.04
+        ]
+      ],
+      "pivot": [
+        -0.8,
+        9.797174393178826e-17,
+        1.04
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 64,
+        "end_line": 43,
+        "kind": "joint",
+        "line": 43,
+        "name": "ride",
+        "path": "aitna/assets/lib/rail_carrier.aitna"
+      }
+    },
+    {
+      "axis": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "arm_unit::a",
+      "dof_kind": "angle",
+      "domain": [
+        -1.2,
+        1.2
+      ],
+      "drivers": [],
+      "id": "arm_unit::sh",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "ride",
+      "part": "arm_unit::upper",
+      "path": null,
+      "pivot": [
+        0.0,
+        0.0,
+        1.1400000000000001
+      ],
+      "rest": 0.0,
+      "source_ref": null
+    },
+    {
+      "axis": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "arm_unit::b",
+      "dof_kind": "angle",
+      "domain": [
+        -2.0,
+        0.0
+      ],
+      "drivers": [],
+      "id": "arm_unit::el",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "arm_unit::sh",
+      "part": "arm_unit::fore",
+      "path": null,
+      "pivot": [
+        0.0,
+        0.0,
+        1.54
+      ],
+      "rest": 0.0,
+      "source_ref": null
+    }
+  ],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            1.0,
+            0.06,
+            1.0
+          ],
+          "min": [
+            -1.0,
+            -0.06,
+            0.9
+          ]
+        }
+      },
+      "id": "beam",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 58,
+        "end_line": 38,
+        "kind": "part",
+        "line": 38,
+        "name": "beam",
+        "path": "aitna/assets/lib/rail_carrier.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "box",
+        "params": {
+          "max": [
+            0.09,
+            0.08,
+            1.08
+          ],
+          "min": [
+            -0.09,
+            -0.08,
+            1.0
+          ]
+        }
+      },
+      "id": "carriage",
+      "instance": null,
+      "owner": "ride",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 61,
+        "end_line": 39,
+        "kind": "part",
+        "line": 39,
+        "name": "carriage",
+        "path": "aitna/assets/lib/rail_carrier.aitna"
+      }
+    },
+    {
+      "attach_parent": "carriage",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "cyl",
+            "params": {
+              "h": 0.06,
+              "r": 0.08
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.03,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.08,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "arm_unit::base",
+      "instance": "arm_unit",
+      "owner": "ride",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": null
+    },
+    {
+      "attach_parent": "carriage",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.03,
+              0.03,
+              0.46
+            ],
+            "min": [
+              -0.03,
+              -0.03,
+              0.06
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.08,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "arm_unit::upper",
+      "instance": "arm_unit",
+      "owner": "arm_unit::sh",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": null
+    },
+    {
+      "attach_parent": "carriage",
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.025,
+              0.025,
+              0.78
+            ],
+            "min": [
+              -0.025,
+              -0.025,
+              0.46
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.08,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "arm_unit::fore",
+      "instance": "arm_unit",
+      "owner": "arm_unit::el",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": null
+    }
+  ],
+  "shape": "rail_traveler",
+  "skips": [],
+  "source": "aitna/assets/lib/rail_carrier.aitna"
+}

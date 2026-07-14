@@ -1,0 +1,56 @@
+-- Neutral rig fixture (aitna's own test asset — no product coupling).
+-- A two-legged hinge walker: a mirror-instanced `leg` sub-shape (carrying all
+-- six member kinds and a nested hinge chain) plus a panning head. Exercises the
+-- outline mirror-instancing pattern (test_ir), pose vectors (test_rigmath), and
+-- nested-hinge + instance rig parity (test_rig_parity).
+
+let steel: Material = material name:"Steel" base_color:(0.6,0.63,0.68) metallic:1.0 roughness:0.35
+let accent: Material = material name:"Accent" base_color:(0.9,0.5,0.1) emission:(0.9,0.5,0.1) emission_strength:3
+
+-- one leg: a knee hinge carrying a spinning foot (2-deep chain), authored once
+-- and mirrored into the body. Holds param/let/part/anchor/joint/finish.
+leg = shape {
+  param swing: angle in 0..tau = 0
+  param roll: angle in 0..tau = 0
+
+  let thigh: Solid = cube (0.04, 0.04, 0.22) |> move (0, 0, 0.22)
+  part hip  = cube (0.06, 0.06, 0.06) |> move (0, 0, 0.33)
+  part shin = thigh |> move (0, 0, -0.18)
+  part foot = cyl radius:0.05 height:0.03 |> move (0, 0, 0.03)
+
+  anchor hip_axis  = axis (segment (-0.05, 0, 0.33) (0.05, 0, 0.33))
+  anchor foot_axis = axis (segment (0, -0.05, 0.05) (0, 0.05, 0.05))
+  joint knee  = hinge shin to:hip_axis -> a = sin(swing) * 0.4
+  joint tread = spin foot on knee to:foot_axis -> r = roll
+
+  finish hip with:steel
+  finish shin with:steel
+  finish foot with:accent
+}
+
+hinge_walker = shape {
+  param stride: angle in 0..tau = 0
+  param wheel: angle in 0..tau = 0
+  param scan: angle in 0..tau = 0
+
+  part body = cube (0.24, 0.3, 0.12) |> move (0, 0, 0.5)
+
+  -- one canonical leg (outboard at +x), mirrored; the copy is the true mirror
+  -- image and the `with` index staggers the stride phase per side.
+  part legs = mirror axis:x of { i: index -> leg(swing: stride + (1 - i) * 2.3, roll: wheel) |> move (0.16, 0, 0) }
+
+  -- head mast: pans as it walks; a locked follower hinge sits on the pan
+  part mast = cyl radius:0.014 height:0.16 |> move (0, 0.1, 0.62)
+  part head = cube (0.08, 0.06, 0.05) |> move (0, 0.1, 0.72)
+  anchor mast_axis = axis (segment (0, 0.1, 0.66) (0, 0.1, 0.78))
+  joint pan      = hinge head to:mast_axis -> yaw = sin(scan) * 0.5
+  joint pan_lock = hinge head on pan to:mast_axis -> yaw2 = 0
+
+  finish body with:steel
+  finish mast with:steel
+  finish head with:accent
+
+  animate stride loop period: 1.2
+  animate wheel loop period: 1.2
+  animate scan loop period: 4.0
+}

@@ -32,12 +32,12 @@ from aitna.bpy import evaluator as E          # noqa: E402
 from aitna.bpy import realize as R            # noqa: E402
 from aitna.bpy import render as RD            # noqa: E402
 
-ASSETS = os.path.join(os.path.dirname(HERE), "assets", "reroute")
+ASSETS = os.path.join(os.path.dirname(HERE), "assets", "lib")
 FIXTURES = [
-    ("robot_rover.aitna", "robot_rover"),     # nested hinge chains + instance
-    ("conveyor_bend.aitna", "conveyor_bend"),  # travel joints on a curved path
-    ("gantry_rider.aitna", "gantry_rider"),    # arm unit riding a slide parent
-    ("gantry_rider.aitna", "travel_rider"),    # arm unit riding a TRAVEL parent
+    ("hinge_walker.aitna", "hinge_walker"),   # nested hinge chains + mirror instance
+    ("belt_curve.aitna", "belt_curve"),        # travel joints on a curved path
+    ("rail_carrier.aitna", "rail_slider"),     # arm unit riding a slide parent
+    ("rail_carrier.aitna", "rail_traveler"),   # arm unit riding a TRAVEL parent
 ]
 
 FAILS = []

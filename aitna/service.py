@@ -4,7 +4,7 @@
                             [--blender blender] [--ui ide/dist]
 
 Loads and saves .aitna designs under --root (default: the `designs/` workspace).
-Point --root at aitna/assets/reroute to browse/fork the shipped library.
+Point --root at aitna/assets/lib to browse/fork the shipped library.
 
 Pure-Python HTTP (stdlib only). Fast endpoints run the pure compiler in-process;
 mesh builds go to ONE warm Blender child (aitna/bpy/ide_worker.py — the
@@ -84,8 +84,8 @@ WORKER_LOCK = threading.Lock()    # one Blender, one job at a time
 
 CFG = {
     # The editable design workspace: the IDE loads and saves here by default.
-    # Shipped library sources live in aitna/assets/reroute (fork them in with
-    # `--root aitna/assets/reroute`, or copy a file into designs/ to start).
+    # Shipped library sources live in aitna/assets/lib (fork them in with
+    # `--root aitna/assets/lib`, or copy a file into designs/ to start).
     "root": os.path.join(SKILL, "designs"),
     "blender": os.environ.get("BLENDER", "blender"),
     "ui": None,

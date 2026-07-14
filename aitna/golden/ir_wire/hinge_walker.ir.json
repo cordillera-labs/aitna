@@ -1,0 +1,1883 @@
+{
+  "aitna_ir": 1,
+  "aitna_ir_minor": 0,
+  "anchors": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        0.12
+      ],
+      "axis_end_x_source_ref": null,
+      "axis_end_y_source_ref": null,
+      "axis_end_z_source_ref": null,
+      "axis_start_x_source_ref": null,
+      "axis_start_y_source_ref": null,
+      "axis_start_z_source_ref": null,
+      "axis_x_source_ref": null,
+      "axis_y_source_ref": null,
+      "axis_z_source_ref": null,
+      "id": "mast_axis",
+      "kind": "axis",
+      "origin": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "origin_x_source_ref": null,
+      "origin_y_source_ref": null,
+      "origin_z_source_ref": null,
+      "right": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 45,
+        "kind": "anchor",
+        "line": 45,
+        "name": "mast_axis",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "up": null,
+      "up_x_source_ref": null,
+      "up_y_source_ref": null,
+      "up_z_source_ref": null
+    }
+  ],
+  "channels": [
+    {
+      "domain": null,
+      "ease": null,
+      "mode": "loop",
+      "name": "stride",
+      "period": 1.2
+    },
+    {
+      "domain": null,
+      "ease": null,
+      "mode": "loop",
+      "name": "wheel",
+      "period": 1.2
+    },
+    {
+      "domain": null,
+      "ease": null,
+      "mode": "loop",
+      "name": "scan",
+      "period": 4.0
+    }
+  ],
+  "drivers": {
+    "scan": [
+      "pan"
+    ],
+    "stride": [
+      "legs::0__knee",
+      "legs::1__knee"
+    ],
+    "wheel": [
+      "legs::0__tread",
+      "legs::1__tread"
+    ]
+  },
+  "edges": [
+    {
+      "child": "pan",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "head"
+    },
+    {
+      "child": "pan_lock",
+      "host_part": null,
+      "kind": "joint-parent",
+      "parent": "pan",
+      "part": "head"
+    },
+    {
+      "child": "head",
+      "host_part": null,
+      "kind": "part-owner",
+      "parent": "pan_lock",
+      "part": "head"
+    },
+    {
+      "child": "legs::0__hip",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::0__hip"
+    },
+    {
+      "child": "legs::0__shin",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::0__shin"
+    },
+    {
+      "child": "legs::0__foot",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::0__foot"
+    },
+    {
+      "child": "legs::1__hip",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::1__hip"
+    },
+    {
+      "child": "legs::1__shin",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::1__shin"
+    },
+    {
+      "child": "legs::1__foot",
+      "host_part": "legs",
+      "kind": "instance-part",
+      "parent": "legs",
+      "part": "legs::1__foot"
+    },
+    {
+      "child": "legs::0__knee",
+      "host_part": "legs",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "legs::0__shin"
+    },
+    {
+      "child": "legs::0__knee",
+      "host_part": "legs",
+      "kind": "instance-root-joint",
+      "parent": "legs",
+      "part": "legs::0__shin"
+    },
+    {
+      "child": "legs::0__tread",
+      "host_part": "legs",
+      "kind": "joint-parent",
+      "parent": "legs::0__knee",
+      "part": "legs::0__foot"
+    },
+    {
+      "child": "legs::0__tread",
+      "host_part": "legs",
+      "kind": "instance-joint-parent",
+      "parent": "legs::0__knee",
+      "part": "legs::0__foot"
+    },
+    {
+      "child": "legs::1__knee",
+      "host_part": "legs",
+      "kind": "joint-parent",
+      "parent": null,
+      "part": "legs::1__shin"
+    },
+    {
+      "child": "legs::1__knee",
+      "host_part": "legs",
+      "kind": "instance-root-joint",
+      "parent": "legs",
+      "part": "legs::1__shin"
+    },
+    {
+      "child": "legs::1__tread",
+      "host_part": "legs",
+      "kind": "joint-parent",
+      "parent": "legs::1__knee",
+      "part": "legs::1__foot"
+    },
+    {
+      "child": "legs::1__tread",
+      "host_part": "legs",
+      "kind": "instance-joint-parent",
+      "parent": "legs::1__knee",
+      "part": "legs::1__foot"
+    },
+    {
+      "child": "legs::0__shin",
+      "host_part": "legs",
+      "kind": "part-owner",
+      "parent": "legs::0__knee",
+      "part": "legs::0__shin"
+    },
+    {
+      "child": "legs::0__foot",
+      "host_part": "legs",
+      "kind": "part-owner",
+      "parent": "legs::0__tread",
+      "part": "legs::0__foot"
+    },
+    {
+      "child": "legs::1__shin",
+      "host_part": "legs",
+      "kind": "part-owner",
+      "parent": "legs::1__knee",
+      "part": "legs::1__shin"
+    },
+    {
+      "child": "legs::1__foot",
+      "host_part": "legs",
+      "kind": "part-owner",
+      "parent": "legs::1__tread",
+      "part": "legs::1__foot"
+    }
+  ],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::0__hip"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::0__shin"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.9,
+          0.5,
+          0.1
+        ],
+        "emission": [
+          0.9,
+          0.5,
+          0.1
+        ],
+        "emission_strength": 3.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.0,
+        "name": "Accent",
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::0__foot"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::1__hip"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::1__shin"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.9,
+          0.5,
+          0.1
+        ],
+        "emission": [
+          0.9,
+          0.5,
+          0.1
+        ],
+        "emission_strength": 3.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.0,
+        "name": "Accent",
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": 0.0
+      },
+      "specificity": -100,
+      "target": [
+        "part",
+        "legs::1__foot"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [
+    {
+      "id": "legs",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    }
+  ],
+  "joints": [
+    {
+      "axis": [
+        0.0,
+        0.0,
+        0.12
+      ],
+      "cyclic": false,
+      "dof": "yaw",
+      "dof_kind": null,
+      "domain": null,
+      "drivers": [
+        "scan"
+      ],
+      "id": "pan",
+      "kind": "hinge",
+      "mount": "mast_axis",
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "anchor",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 45,
+        "kind": "anchor",
+        "line": 45,
+        "name": "mast_axis",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "head",
+      "path": null,
+      "pivot": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 68,
+        "end_line": 46,
+        "kind": "joint",
+        "line": 46,
+        "name": "pan",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        0.0,
+        0.12
+      ],
+      "cyclic": false,
+      "dof": "yaw2",
+      "dof_kind": null,
+      "domain": null,
+      "drivers": [],
+      "id": "pan_lock",
+      "kind": "hinge",
+      "mount": "mast_axis",
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": "anchor",
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 45,
+        "kind": "anchor",
+        "line": 45,
+        "name": "mast_axis",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "pan",
+      "part": "head",
+      "path": null,
+      "pivot": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 62,
+        "end_line": 47,
+        "kind": "joint",
+        "line": 47,
+        "name": "pan_lock",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "axis": [
+        0.1,
+        0.0,
+        0.0
+      ],
+      "cyclic": false,
+      "dof": "legs::0__a",
+      "dof_kind": null,
+      "domain": null,
+      "drivers": [
+        "stride"
+      ],
+      "id": "legs::0__knee",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "legs::0__shin",
+      "path": null,
+      "pivot": [
+        0.16,
+        0.0,
+        0.33
+      ],
+      "rest": 0.29828208487068814,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "axis": [
+        0.0,
+        0.1,
+        0.0
+      ],
+      "cyclic": true,
+      "dof": "legs::0__r",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [
+        "wheel"
+      ],
+      "id": "legs::0__tread",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "legs::0__knee",
+      "part": "legs::0__foot",
+      "path": null,
+      "pivot": [
+        0.16,
+        0.0,
+        0.05
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "axis": [
+        0.1,
+        -0.0,
+        -0.0
+      ],
+      "cyclic": false,
+      "dof": "legs::1__a",
+      "dof_kind": null,
+      "domain": null,
+      "drivers": [
+        "stride"
+      ],
+      "id": "legs::1__knee",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": null,
+      "part": "legs::1__shin",
+      "path": null,
+      "pivot": [
+        -0.16,
+        0.0,
+        0.33
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "axis": [
+        -0.0,
+        -0.1,
+        -0.0
+      ],
+      "cyclic": true,
+      "dof": "legs::1__r",
+      "dof_kind": "angle",
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "drivers": [
+        "wheel"
+      ],
+      "id": "legs::1__tread",
+      "kind": "hinge",
+      "mount": null,
+      "mount_axis_x_source_ref": null,
+      "mount_axis_y_source_ref": null,
+      "mount_axis_z_source_ref": null,
+      "mount_basis_u": null,
+      "mount_basis_v": null,
+      "mount_kind": null,
+      "mount_normal_x_source_ref": null,
+      "mount_normal_y_source_ref": null,
+      "mount_normal_z_source_ref": null,
+      "mount_origin_x_source_ref": null,
+      "mount_origin_y_source_ref": null,
+      "mount_origin_z_source_ref": null,
+      "mount_source_ref": null,
+      "mount_up_x_source_ref": null,
+      "mount_up_y_source_ref": null,
+      "mount_up_z_source_ref": null,
+      "mount_value": null,
+      "parent": "legs::1__knee",
+      "part": "legs::1__foot",
+      "path": null,
+      "pivot": [
+        -0.16,
+        0.0,
+        0.05
+      ],
+      "rest": 0.0,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {
+    "scan": {
+      "default": 0.0,
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "kind": "angle"
+    },
+    "stride": {
+      "default": 0.0,
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "kind": "angle"
+    },
+    "wheel": {
+      "default": 0.0,
+      "domain": [
+        0.0,
+        6.283185307179586
+      ],
+      "kind": "angle"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.12,
+              0.15,
+              0.06
+            ],
+            "min": [
+              -0.12,
+              -0.15,
+              -0.06
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "body",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 36,
+        "kind": "part",
+        "line": 36,
+        "name": "body",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 36,
+        "kind": "part",
+        "line": 36,
+        "name": "body",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  0.03,
+                  0.03,
+                  0.03
+                ],
+                "min": [
+                  -0.03,
+                  -0.03,
+                  -0.03
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.33,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::0__hip",
+      "instance": "legs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    0.02,
+                    0.02,
+                    0.11
+                  ],
+                  "min": [
+                    -0.02,
+                    -0.02,
+                    -0.11
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.22,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                -0.18,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::0__shin",
+      "instance": "legs",
+      "owner": "legs::0__knee",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": 0.03,
+                "r": 0.05
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.03,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::0__foot",
+      "instance": "legs",
+      "owner": "legs::0__tread",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "box",
+              "params": {
+                "max": [
+                  0.03,
+                  0.03,
+                  0.03
+                ],
+                "min": [
+                  -0.03,
+                  -0.03,
+                  -0.03
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.33,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::1__hip",
+      "instance": "legs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "box",
+                "params": {
+                  "max": [
+                    0.02,
+                    0.02,
+                    0.11
+                  ],
+                  "min": [
+                    -0.02,
+                    -0.02,
+                    -0.11
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "m": [
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0,
+                  0.22,
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                -0.18,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::1__shin",
+      "instance": "legs",
+      "owner": "legs::1__knee",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "cyl",
+              "params": {
+                "h": 0.03,
+                "r": 0.05
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "m": [
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0.03,
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.16,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "legs::1__foot",
+      "instance": "legs",
+      "owner": "legs::1__tread",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 116,
+        "end_line": 40,
+        "kind": "part",
+        "line": 40,
+        "name": "legs",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "cyl",
+          "params": {
+            "h": 0.16,
+            "r": 0.014
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.1,
+            0.0,
+            0.0,
+            1.0,
+            0.62,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "mast",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 43,
+        "kind": "part",
+        "line": 43,
+        "name": "mast",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.1,
+        0.62
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 66,
+        "end_line": 43,
+        "kind": "part",
+        "line": 43,
+        "name": "mast",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.04,
+              0.03,
+              0.025
+            ],
+            "min": [
+              -0.04,
+              -0.03,
+              -0.025
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.1,
+            0.0,
+            0.0,
+            1.0,
+            0.72,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "head",
+      "instance": null,
+      "owner": "pan_lock",
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 61,
+        "end_line": 44,
+        "kind": "part",
+        "line": 44,
+        "name": "head",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.1,
+        0.72
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 61,
+        "end_line": 44,
+        "kind": "part",
+        "line": 44,
+        "name": "head",
+        "path": "aitna/assets/lib/hinge_walker.aitna"
+      }
+    }
+  ],
+  "shape": "hinge_walker",
+  "skips": [],
+  "source": "aitna/assets/lib/hinge_walker.aitna"
+}

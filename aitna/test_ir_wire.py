@@ -39,9 +39,8 @@ GOLDEN = os.path.join(HERE, "golden", "ir_wire")
 # (spectrum_ring / hazard_bollard / tread_plate). Keep this list STABLE — adding
 # an asset is fine, churning it defeats the freeze.
 ASSETS = [
-    "aitna/assets/reroute/conveyor_belt.aitna",
-    "aitna/assets/reroute/robot_rover.aitna",
-    "aitna/assets/reroute/robot_medusa.aitna",
+    "aitna/assets/lib/hinge_walker.aitna",   # mirror-instanced nested-hinge rig + animation
+    "aitna/assets/lib/rail_carrier.aitna",   # moving-parent mount: slide/travel carrying an arm unit
     "aitna/eval/programs/beacon_tower.aitna",
     "aitna/eval/showcase/corkscrew.aitna",
     "aitna/gallery/spectrum_ring.aitna",
@@ -61,7 +60,9 @@ def _wire(rel_path):
     path = os.path.join(ROOT, rel_path)
     nodes = parse(open(path).read())
     bdir = os.path.dirname(os.path.abspath(path))
-    shape = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    # the LAST ShapeDef is the build target (same rule as the Blender worker /
+    # export), so a file with helper sub-shapes serializes its assembled shape.
+    shape = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
     obj = ir.asset_to_json(ir.compile_ir(shape, {}, program=nodes, base_dir=bdir,
                                          source=rel_path, source_root=ROOT))
     return obj, json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"

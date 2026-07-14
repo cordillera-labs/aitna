@@ -12,7 +12,7 @@ node-TRS representation"). What ships:
 
 * GEOMETRY — the realized part meshes, parented under ONE root empty named after
   the asset (--name, default: file stem). A consuming engine clones the root and
-  zeroes its transform (the Reroute prefab contract), so part transforms are
+  zeroes its transform (the prefab contract), so part transforms are
   baked (realize already does) and the rig empties carry only joint TRS.
 * MATERIALS — finish materials ride by NAME (a named Aitna material exports as a
   same-named GLB material slot, so a runtime palette table can re-bind by name;

@@ -23,13 +23,13 @@ from .parser import parse
 from .bpy.geo import Mat4
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ASSETS = os.path.join(HERE, "assets", "reroute")
+ASSETS = os.path.join(HERE, "assets", "lib")
 GOLDEN = os.path.join(HERE, "golden", "rigmath_golden.json")
 
-FIXTURES = [("robot_rover.aitna", "robot_rover"),
-            ("conveyor_bend.aitna", "conveyor_bend"),
-            ("gantry_rider.aitna", "gantry_rider"),    # arm unit riding a slide
-            ("gantry_rider.aitna", "travel_rider")]    # …and a travel parent
+FIXTURES = [("hinge_walker.aitna", "hinge_walker"),   # nested hinge chain + mirror instance
+            ("belt_curve.aitna", "belt_curve"),       # travel DOF on a curved path
+            ("rail_carrier.aitna", "rail_slider"),    # arm unit riding a slide parent
+            ("rail_carrier.aitna", "rail_traveler")]  # …and a travel parent
 
 _FAILS = []
 

@@ -1340,7 +1340,7 @@ An independent DOF is an ordinary `param`, so it is **riggable** (runtime drives
 A surface mate that should keep an in-plane DOF free declares it the same way
 (`at:(param u: …, …)`); one that's fully placed pins all three (`at:(u, v) roll:θ`).
 
-This is what lets us define Reroute's animated props cleanly — a **conveyor** is a
+This is what lets us define animated props cleanly — a **conveyor** is a
 `slide` along a belt `Path`, an **articulated robot** is a chain of `hinge` joints,
 each contributing one named `angle` the rig animates.
 
