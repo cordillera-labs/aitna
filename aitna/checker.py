@@ -34,7 +34,8 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
-        "E-PORT-VARIANT", "E-PORT-PLACED"}
+        "E-PORT-VARIANT", "E-PORT-PLACED",
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -5612,7 +5613,19 @@ def check_text(src: str, name: str = "<src>", library: bool = False,
         stmts = parse(src)
     except (ParseError, LexError) as ex:
         r = CheckResult(name, parsed=False)
-        code = "E-DELIM" if "delimiter" in str(ex).lower() else "E-PARSE"
+        msg = str(ex)
+        # `finish` with no `with:` and `emboss`/`engrave` with no `depth:` are
+        # required clauses (§3.5) — the parser already refuses to build the
+        # statement without them (parse_finish/parse_relief), so give that
+        # refusal its own named code instead of the generic E-PARSE bucket.
+        if "finish needs a material" in msg:
+            code = "E-FINISH-NOWITH"
+        elif "needs a depth —" in msg:
+            code = "E-RELIEF-NODEPTH"
+        elif "delimiter" in msg.lower():
+            code = "E-DELIM"
+        else:
+            code = "E-PARSE"
         r.diagnostics.append(Diagnostic(code, getattr(ex, "msg", str(ex)),
                                         getattr(ex, "line", 0), getattr(ex, "col", 0)))
         return r

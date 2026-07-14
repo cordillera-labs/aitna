@@ -1244,6 +1244,35 @@ thing = shape {
 }
 """)
 
+# `finish` requires `with:<material>` (§3.5) — a bare `finish <region>` is
+# refused, not silently a no-op.
+NEG["E-FINISH-NOWITH finish with no with:"] = ("E-FINISH-NOWITH", """
+thing = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  finish slab
+}
+""")
+
+# `emboss`/`engrave` require `depth:<d>` (§3.5) — a bare `emboss <mark>` is
+# refused, not silently a no-op.
+NEG["E-RELIEF-NODEPTH emboss with no depth:"] = ("E-RELIEF-NODEPTH", """
+thing = shape {
+  part post = cyl 0.3 1.2
+  surface cap_top = planar on post normal:(0,0,1)
+  surface medal = disc 0.1 on cap_top @ (50%,50%)
+  emboss medal
+}
+""")
+
+NEG["E-RELIEF-NODEPTH engrave with no depth:"] = ("E-RELIEF-NODEPTH", """
+thing = shape {
+  part post = cyl 0.3 1.2
+  surface cap_top = planar on post normal:(0,0,1)
+  surface slot = quad 0.2 0.05 on cap_top @ (50%,25%)
+  engrave slot
+}
+""")
+
 # an absolute TRANSLATION unit on a rotation keyword is a PROVEN conflict → E-DOF
 # (§13.F): use `angle`/`ratio` for a hinge, or `slide` for a linear stroke.
 NEG["E-DOF distance unit on a hinge"] = ("E-DOF", """
@@ -2845,6 +2874,26 @@ drum = shape {
   surface wall = cylindrical on body
   surface badge = quad 0.25 0.18 on wall @ center
   emboss badge depth:0.02 with:(material base_color:(0.9,0.7,0.1))
+}
+"""
+
+# required-clause counterparts to E-FINISH-NOWITH / E-RELIEF-NODEPTH — the
+# clause present must stay valid (no over-rejection).
+POS["finish with with: present"] = """
+thing = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  finish slab with:(material base_color:(0.2,0.4,0.5))
+}
+"""
+
+POS["emboss/engrave with depth: present"] = """
+thing = shape {
+  part post = cyl 0.3 1.2
+  surface cap_top = planar on post normal:(0,0,1)
+  surface medal = disc 0.1 on cap_top @ (50%,50%)
+  surface slot  = quad 0.2 0.05 on cap_top @ (50%,25%)
+  emboss medal depth:0.03
+  engrave slot depth:0.01
 }
 """
 

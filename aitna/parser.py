@@ -552,7 +552,8 @@ class Parser:
             else:
                 break
         if material is None:
-            raise ParseError("finish needs a material: `finish <region> with:<material>`",
+            raise ParseError("finish needs a material — add `with:<material>`: "
+                             "`finish <region> with:<material>`",
                              t.line, t.col)
         return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
 
@@ -574,7 +575,8 @@ class Parser:
             else:
                 break
         if depth is None:
-            raise ParseError(f"{t.val} needs a depth: `{t.val} <mark> depth:<d>`",
+            raise ParseError(f"{t.val} needs a depth — add `depth:<d>`: "
+                             f"`{t.val} <mark> depth:<d>`",
                              t.line, t.col)
         return self._finish(A.ReliefStmt(t.line, t.col, kind=t.val, target=target,
                                          depth=depth, material=material))
