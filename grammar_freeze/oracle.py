@@ -22,6 +22,7 @@ import glob
 import sys
 
 from aitna.parser import parse as pre_parse
+from aitna.checker import check_text
 from scripts.grammar_freeze import emit_postfreeze as E
 from scripts.grammar_freeze import grammar_peg as G
 
@@ -41,6 +42,44 @@ NEGATIVES = [
     ('dof default =',          'joint k = hinge a -> t: angle in 0..1 = 0.2'),  # rest: not =
     ('cross-line absorb',      'part p = cyl(0.05)\nstub = 2'),  # must be 2 stmts, not absorbed
 ]
+
+# TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND
+# the reference checker must REJECT. This locks the permissive-parse contract —
+# were the grammar ever tightened to reject one of these, the RD and GLR twins
+# would diverge (a generator can't "prefer the error"). `code` = the expected
+# HARD checker code; `None` = PENDING — the spec calls for a *semantic* reject
+# the lagging reference does not yet implement (B1 E-RANGE-CHAIN; F17 reserved
+# cond-3-word E-BIND). PENDING still asserts the grammar-accept half now; when
+# the freeze batch wires the checker rule, flip None -> the code.
+BOUNDARY = [
+    ('finish needs with:',   'foo = shape {\n  part g = cyl(1)\n  finish g\n}', 'E-FINISH-NOWITH'),
+    ('emboss needs depth:',  'foo = shape {\n  part g = cyl(1)\n  emboss g\n}', 'E-RELIEF-NODEPTH'),
+    ('B1 bare range chain',  'd = 1..2..3',   None),   # PENDING: reference parse-rejects, spec = E-RANGE-CHAIN
+    ('F17 clause-word bind', 'foo = shape {\n  let on = 5\n  part g = cyl(1)\n}', None),  # PENDING: spec = E-BIND
+]
+
+
+def check_boundary():
+    """(name, ok, detail) per boundary case: grammar must accept; a coded case
+    must also be checker-rejected with that code; a PENDING case asserts only the
+    grammar-accept contract and reports the reference's current disposition."""
+    out = []
+    for name, src, code in BOUNDARY:
+        try:
+            G.parse(src)
+        except SyntaxError as e:
+            out.append((name, False, f'grammar REJECTED (permissive-parse contract violated): {e}'))
+            continue
+        r = check_text(src)
+        rej = sorted({d.code for d in r.errors})
+        if code is None:
+            note = f'checker rejects {rej}' if not r.valid else 'checker ACCEPTS — gap'
+            out.append((name, True, f'grammar accepts; checker-reject PENDING ({note})'))
+        elif not r.valid and code in rej:
+            out.append((name, True, f'grammar accepts + checker {code}'))
+        else:
+            out.append((name, False, f'expected checker {code}, got valid={r.valid} codes={rej}'))
+    return out
 
 
 def check_positive(path):
@@ -95,6 +134,13 @@ def main():
             neg_ok += 1
     print(f'  {neg_ok}/{len(NEGATIVES)} correctly rejected')
 
+    print(f'\n=== BOUNDARY (grammar accepts + checker rejects — permissive-parse contract) ===')
+    bnd = check_boundary()
+    bnd_ok = 0
+    for name, ok, detail in bnd:
+        bnd_ok += ok
+        print(f'  [{"ok " if ok else "FAIL"}] {name}: {detail}')
+
     if verbose and accepted:
         print(f'\n=== re-emit sample: {accepted[0]} ===')
         print(check_positive(accepted[0])[1])
@@ -102,8 +148,9 @@ def main():
     cov = len(accepted) / max(1, len(files) - len(skipped)) * 100
     print(f'\n=== COVERAGE: {len(accepted)}/{len(files) - len(skipped)} '
           f'parseable files accept ({cov:.1f}%);  '
-          f'{neg_ok}/{len(NEGATIVES)} negatives reject ===')
-    return 0 if not rejected and neg_ok == len(NEGATIVES) else 1
+          f'{neg_ok}/{len(NEGATIVES)} negatives reject;  '
+          f'{bnd_ok}/{len(bnd)} boundary ===')
+    return 0 if not rejected and neg_ok == len(NEGATIVES) and bnd_ok == len(bnd) else 1
 
 
 if __name__ == '__main__':

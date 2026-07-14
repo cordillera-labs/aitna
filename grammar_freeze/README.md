@@ -130,7 +130,39 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   grammar — semantically the same thing, so `canon` now collapses a paramless
   closure to its block body (symmetric, both oracles stay green).
 
+- **`fuzz_equiv.py`** — the randomized agreement fuzzer. The corpus oracles cover
+  the 212 real files; this generates RANDOM structurally-valid ASTs (the AST is
+  the independent ground truth — no parser produced it), emits each to
+  post-freeze source, parses with the frozen grammar, and asserts per-statement
+  canon equality. Any disagreement is a real emitter or grammar bug on a
+  construct/precedence-nesting the corpus never contained. Seeded, so every
+  failure prints a replayable seed. Carries a `_regressions()` list of
+  hand-built ASTs pinning bugs it already found (RNG-independent).
+
+      python3 -m scripts.grammar_freeze.fuzz_equiv            # 5000 iters
+      python3 -m scripts.grammar_freeze.fuzz_equiv 20000
+      python3 -m scripts.grammar_freeze.fuzz_equiv --seed 24530   # replay one seed, verbose
+
+  **Current result: 20000 programs, 0 disagreement.** Building it caught a real
+  emitter bug the corpus never exercised: the `@`-coordinate ladder greedily
+  absorbs a trailing `+ - * / ..` into the coordinate (`a @ b + c` = `a @ (b+c)`,
+  §3.6), so an AST `(a @ 0) .. c` was emitting as the ambiguous `a @ 0..c` and
+  re-parsing as `a @ (0..c)`. Fix (emit_postfreeze.py `_ends_open_at` /
+  `_emit_coord_left`): parenthesize an operand whose RIGHT SPINE ends in an open
+  @-coord when it sits left of a coord-absorbing operator. The corpus oracles
+  stayed green through the fix — precisely why a fuzzer was needed.
+
+The oracle's **BOUNDARY** section (oracle.py) locks the permissive-parse
+contract: tier-2 strings that must PARSE (grammar accepts) yet be REJECTED by the
+checker — `finish` with no `with:` (E-FINISH-NOWITH), `emboss`/`engrave` with no
+`depth:` (E-RELIEF-NODEPTH), and two PENDING cases (B1 bare `1..2..3` range chain,
+F17 reserved cond-3-word bind) whose *semantic* reject the lagging reference
+checker does not yet implement (no E-RANGE-CHAIN; F17-as-E-BIND unwired). PENDING
+asserts the grammar-accept half now and flags the checker-side gap; flip to the
+code when the freeze batch wires the rule.
+
 Not yet done (the follow-ons): the codemod's comment-preservation half (for a
 source-faithful migration), the **semantic** oracle (build migrated source ->
-vertex-hash-diff geometry vs original, needs Blender), and richer negatives.
-Then transcribe `grammar_peg.py` layer 3 into the Rust `peg` grammar.
+vertex-hash-diff geometry vs original, needs Blender), wiring the PENDING checker
+rules (E-RANGE-CHAIN, F17 E-BIND). Then transcribe `grammar_peg.py` layer 3 into
+the Rust `peg` grammar.

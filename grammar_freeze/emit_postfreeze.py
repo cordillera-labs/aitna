@@ -38,6 +38,7 @@ _BIN_PREC = {
     '*': P_MUL, '/': P_MUL,
 }
 _LEFT_ASSOC = {P_UNION, P_INTER, P_ADD, P_MUL}   # range & compare are non-associative
+_COORD_ABSORB = {'+', '-', '*', '/'}             # add/mul live in the @-coord ladder
 
 
 def _num(n: A.Num) -> str:
@@ -72,6 +73,33 @@ def emit(n: A.Node, min_prec: int = 0) -> str:
     return f'({s})' if _prec(n) < min_prec else s
 
 
+# The `@`-coordinate ladder (§3.6) greedily absorbs a trailing '+ - * / ..' into
+# the coordinate: `a @ b + c` parses as `a @ (b + c)`, not `(a @ b) + c`. So an
+# expression whose RIGHT SPINE ends in an open @-coord, sitting to the LEFT of a
+# coord-absorbing operator, would have that operator swallowed — it must be
+# parenthesized. (Absorbing ops = Range's '..' and the add/mul Bins; cmp / set /
+# pipe / |> are looser than @ and never absorbed.)
+def _ends_open_at(n: A.Node) -> bool:
+    if isinstance(n, A.At):
+        return True
+    if isinstance(n, A.Range):
+        return _ends_open_at(n.hi)
+    if isinstance(n, A.Bin):
+        return _ends_open_at(n.right)
+    if isinstance(n, A.Unary):
+        return _ends_open_at(n.operand)
+    if isinstance(n, A.Pipe):
+        return _ends_open_at(n.right)
+    return False   # Call / Subscript / FieldAcc / Vec / List / Closure / atoms self-close
+
+
+def _emit_coord_left(n: A.Node, min_prec: int) -> str:
+    """emit an operand sitting to the LEFT of a coord-absorbing operator; add
+    parens if its right spine ends in an @-coord that would swallow the op."""
+    s = _emit(n)
+    return f'({s})' if (_prec(n) < min_prec or _ends_open_at(n)) else s
+
+
 def _emit(n: A.Node) -> str:
     if isinstance(n, A.Num):
         return _num(n)
@@ -86,14 +114,18 @@ def _emit(n: A.Node) -> str:
     if isinstance(n, A.ChoiceSet):
         return '<' + ', '.join(emit(x) for x in n.items) + '>'
     if isinstance(n, A.Range):
-        # non-associative: both endpoints must be tighter than range
-        return f'{emit(n.lo, P_RANGE + 1)}..{emit(n.hi, P_RANGE + 1)}'
+        # non-associative: both endpoints tighter than range; lo also guarded
+        # against @-coord absorption of the '..'
+        return f'{_emit_coord_left(n.lo, P_RANGE + 1)}..{emit(n.hi, P_RANGE + 1)}'
     if isinstance(n, A.Bin):
         p = _BIN_PREC.get(n.op, P_ADD)
         op = n.op if n.op not in ('union', 'difference', 'intersect') else n.op
         rp = p + 1 if p in _LEFT_ASSOC else p + 1
         lp = p if p in _LEFT_ASSOC else p + 1
-        return f'{emit(n.left, lp)} {op} {emit(n.right, rp)}'
+        # add/mul are coord-absorbing; guard their left operand against a
+        # trailing open @-coord (the op would otherwise fold into the coord).
+        left = _emit_coord_left(n.left, lp) if n.op in _COORD_ABSORB else emit(n.left, lp)
+        return f'{left} {op} {emit(n.right, rp)}'
     if isinstance(n, A.Pipe):
         return f'{emit(n.left, P_PIPE)} |> {emit(n.right, P_PIPE + 1)}'
     if isinstance(n, A.At):
