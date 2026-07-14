@@ -37,7 +37,7 @@
 > @-coordinate are parse errors. Findings log: `GRAMMAR_SPEC_REDTEAM.md`.
 > This describes the language **after** the mandatory freeze batch
 > (`DEFERRED.md` "Aitna Rust core", memory `aitna-rust-core-plan`):
-> parenthesized expression calls · `rest:` DOF clause · newline rule A ·
+> parenthesized expression calls · `rest:` DOF clause · the logical-line rule ·
 > namespace law · `.axis`/`frame(<axis>)` · `√` as a prefix operator ·
 > `#` comments · UAX-31 identifiers.
 > It does NOT describe the current Python parser; §7 lists the delta.
@@ -84,7 +84,7 @@ line-termination are implementation-independent):
   — a stray one is a lexical error. (This keeps the glued-`(`/`[`/`%`/LABEL-colon
   adjacency rules of §3.6 exact: only a `U+0020`/`U+0009` gap un-glues.)
 - A **physical newline** is `LF` (`U+000A`) or `CRLF` (`U+000D U+000A`), each one
-  physical newline for rule A (§1.6). A bare `CR` not followed by `LF` is a
+  physical newline for the logical-line rule (§1.6). A bare `CR` not followed by `LF` is a
   lexical error (no silent classic-Mac line ending).
 - A single **BOM** (`U+FEFF`) at the start of the file is permitted and skipped;
   a `U+FEFF` anywhere else is a lexical error (never zero-width whitespace).
@@ -249,7 +249,7 @@ shape  part  let  fn  param  anchor  surface  joint  attach  finish
 animate  emboss  engrave  emit  import  where  result
 ```
 
-2. The **line-initial continuation words** — rule A's cond-3 set (§1.6): the
+2. The **line-initial continuation words** — the logical-line rule's cond-3 set (§1.6): the
    clause words `on of along from over in as reversed flip with` and the
    word-operator aliases `union intersect difference` (13 total). Forbidden as
    binding names because a line-initial occurrence has a FIXED grammatical
@@ -296,7 +296,7 @@ argument), they are read as enum constants of that argument, not as
 references. *(Decided: the global special-case retires; the enum reading is
 scoped to the consuming argument position.)*
 
-### 1.6 Logical lines — newline rule A (decided 2026-07-12; completed at red-team r1)
+### 1.6 Logical lines — the logical-line rule (formerly "rule A"; decided 2026-07-12; completed at red-team r1)
 
 The lexer keeps a **stack of all three** bracket families, but only an
 innermost `(` or `[` **suppresses** newlines; `{ }` is
@@ -337,10 +337,10 @@ Policies (all decided at red-team r1):
   cond 1 does not hold** (inside an unclosed `(`/`[` the innermost-bracket
   rule still suppresses the newline — a blank line does not break out of an
   open paren group; r5/F16). There are no retroactive joins across gaps.
-- **Comments are invisible to rule A.** The "last token on the line" is
+- **Comments are invisible to the logical-line rule.** The "last token on the line" is
   computed on the post-comment token stream (a trailing `# …` does not
   hide or become the line's last token).
-- **Rule A is lexical and shadow-proof.** The token lists above are fixed;
+- **The logical-line rule is lexical and shadow-proof.** The token lists above are fixed;
   no binding changes them (see §1.4). The bare cond-3 continuation words are
   additionally **unbindable** (E-BIND, §1.4/F17), so no binding can even
   collide with them. "Any LABEL" is safe because no statement production
@@ -969,7 +969,7 @@ Invariant worth stating: there is **no symbol-table feedback into the
 parser** — the parse of a token stream is independent of declared names
 (no C-typedef-style lexer hack), before and after the freeze. The places
 this bites are resolved in the **lexer** as fixed symbol-blind rules that
-emit ordinary or contextual terminals — rule A's continuation words (§1.6),
+emit ordinary or contextual terminals — the logical-line rule's continuation words (§1.6),
 the `boundary` prefix-word rule (now the `BOUNDARY_PREFIX` terminal, §3.6),
 the `empty` literal (the `EMPTY_LIT` terminal, §1.4), and the animate
 mode/start-set rule (now the `bare_dom_*` factoring, §3.2) — all
@@ -1007,10 +1007,10 @@ today. `designs/robot_penny.aitna` uses the retired `spin of tire` form —
    3,305 comment lines across 195 files; purely lexical (the old lexer
    knows every comment span).
 4. **Newlines**: the codemod **re-serializes each statement and re-verifies
-   rule A on its own output** — not on the source layout. (399 in-statement
+   the logical-line rule on its own output** — not on the source layout. (399 in-statement
    depth-0 newlines in the corpus are legal only because item-1's inserted
    parens enclose them; 5 statements wrap at word operators, legal only via
-   rule A's word-alias entries.) Statement-boundary direction verified:
+   the logical-line rule's word-alias entries.) Statement-boundary direction verified:
    0 absorption sites in 5,177 boundaries — no silent meaning changes.
    Re-verified at r2 with a full rule-A simulation over the tokenized
    corpus: all 16 join sites are closure-internal and parse identically
@@ -1146,7 +1146,7 @@ parser generator with no side conditions:
 PEG) proves the `@`/range greediness law falls out of PEG greed for free and
 that the B1 disposition is a one-line tree predicate shared by parser and
 checker; `token_peg_spike.py` implements the three-layer architecture this
-spec assumes — `lex_raw` (adjacency bit) → `apply_ruleA` (the stateful
+spec assumes — `lex_raw` (adjacency bit) → `resolve_logical_lines` (the stateful
 NEWLINE/bracket layer, §1.6) → a pure token-PEG `p_program` — and passes the
 @/range greed, glued-call (`cyl(..)` = call, `cyl (..)` = reject),
 `empty(Solid)` (`f(empty, Solid)` = 2 args vs `f(empty(Solid))` = 1), animate
@@ -1156,7 +1156,7 @@ blind-greedy, and rule-A multi-statement cases.
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in
 the rule-A lexer layer, so the port is mechanical: reuse the token stream,
 transcribe the productions of §§2–3 as `peg` rules. `pest` is scannerless
-(would force rule A into a source pre-pass); a tree-sitter grammar remains
+(would force the logical-line rule into a source pre-pass); a tree-sitter grammar remains
 valuable for the web-IDE's incremental reparse and is conformance-diffed
 against the token-PEG. The auto-generated PEG both **validates the grammar**
 (the codemod→PEG oracle: the migrated corpus must parse, negatives must

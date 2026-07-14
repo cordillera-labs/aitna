@@ -8,8 +8,9 @@ Three layers, cleanly split:
   1. lex_raw(src)  -> [Token]    scannerless lexer; each token carries a `glued` bit
                                  (no whitespace before it) — the adjacency flag the
                                  spec calls Tok.ws / tree-sitter's token.immediate.
-  2. apply_ruleA(raw) -> [Token] the STATEFUL part: inserts significant NEWLINE tokens
-                                 per rule A (§1.6) — bracket-depth suppression, cond-2
+  2. resolve_logical_lines(raw) -> [Token] the STATEFUL part: inserts significant
+                                 NEWLINE tokens per the logical-line rule (§1.6,
+                                 formerly "rule A") — bracket-depth suppression, cond-2
                                  trailing-operator / cond-3 leading-continuation, blank-
                                  line termination. After this the parser sees a clean
                                  stream and is itself STATELESS.
@@ -90,7 +91,7 @@ def lex_raw(src):
         raise LexError(f'unexpected {c!r} at line {line}')
     return toks
 
-# ---- rule A (the stateful layer): insert significant NEWLINE tokens ----
+# ---- the logical-line rule (stateful layer): insert significant NEWLINE tokens ----
 TRAIL_OPS = {'+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', '|>', '=', '->', ',', ':'}
 LEAD_OPS  = {'|>', '->', '.', '=', '+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', ',', ':'}
 CLAUSE_WORDS = {'on', 'of', 'along', 'from', 'over', 'in', 'as', 'reversed', 'flip', 'with'}
@@ -103,7 +104,7 @@ def _is_lead(t):    # cond 3: first token of next line continues the previous
             or (t.kind == 'OP' and t.val in LEAD_OPS)
             or (t.kind == 'NAME' and t.val in CLAUSE_WORDS))
 
-def apply_ruleA(raw):
+def resolve_logical_lines(raw):
     out, stack = [], []
     for idx, t in enumerate(raw):
         if idx > 0:
@@ -130,7 +131,7 @@ def apply_ruleA(raw):
     return out
 
 def lex(src):
-    return apply_ruleA(lex_raw(src))
+    return resolve_logical_lines(lex_raw(src))
 
 # ================================ 3. TOKEN-PEG ================================
 def is_op(t, *vals):

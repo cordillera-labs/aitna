@@ -28,12 +28,12 @@ misparse `rotz deg(-35)`, named-arg value extent).
 ## BLOCKERS
 
 **B1 — §1.6 rule 1 counts `{}`; §2/§3 separate statements by NEWLINE inside `{}`.**
-Found by 4/4. Rule A suppresses newlines at bracket depth > 0 including `{…}`,
+Found by 4/4. The logical-line rule suppresses newlines at bracket depth > 0 including `{…}`,
 but `shape_body ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)?` lives entirely
 inside `shape { … }` — jointly unsatisfiable; no shape with two statements parses.
 Measured: 4,927/5,177 corpus statement boundaries depend on `{}` being
 newline-transparent. Worse, as written `part a = x` ⏎ `- y` inside a body glues
-**silently** — the exact class rule A exists to kill.
+**silently** — the exact class the logical-line rule exists to kill.
 *Fix:* track depth for `( )` `[ ]` only; `{` is newline-transparent. Knock-on
 (mandatory, 140 real corpus sites): `block_body` and `closure` currently contain
 no NEWLINE terminals — amend to
@@ -86,7 +86,7 @@ false against the EBNF.
 statement operand positions (joint subject, attach subject, finish region);
 parenthesize to nest. Reconcile §3.7 prose with the EBNF. Q5 → resolved by this.
 
-**M2 — rule A completeness package.** Found by 4/4 in pieces. The cond-3 list is
+**M2 — the logical-line rule completeness package.** Found by 4/4 in pieces. The cond-3 list is
 closed and already incomplete, and several edge policies are unstated:
 - Missing continuation tokens: `rest:` `period:` `rate:` `ease:` (and named-arg
   labels generally), bare `with` (connect-clause), the word operators
@@ -97,10 +97,10 @@ closed and already incomplete, and several edge policies are unstated:
   in both cond 2 and cond 3; sync obligation with §3's clause inventory.
 - "Next line" undefined across blank/comment-only lines — unbounded lookahead,
   retroactive joins. *Fix:* cond 3 applies to the immediately next physical
-  line; blank line = hard terminator; rule A reads the post-comment token stream.
+  line; blank line = hard terminator; the logical-line rule reads the post-comment token stream.
 - Clause-words-as-bindings: `flip = b` / `on = 3` are legal value_defs (§1.4
   namespace law) but line-initially ALWAYS join (cond 3 is symbol-blind).
-  *Fix:* state rule A is lexical and shadow-proof; extend W-SHADOW to lint
+  *Fix:* state the logical-line rule is lexical and shadow-proof; extend W-SHADOW to lint
   binding a cond-3 word.
 - Choice-set-final `>` (defaultless `param n: count in <3,4,6>`) triggers cond 2's
   trailing-comparison continuation. Zero corpus sites (all have defaults) but
@@ -110,7 +110,7 @@ closed and already incomplete, and several edge policies are unstated:
   the tree-sitter-python pattern (NEWLINE external; conds 1–2 via valid_symbols;
   cond 3 via raw-char lookahead re-implementing IDENT/LABEL scanning + the word
   list + comment/blank skipping). Implementable, serialized state ~empty, but a
-  DIFFERENT algorithm. *Fix:* restate rule A in parse-state terms or add an
+  DIFFERENT algorithm. *Fix:* restate the logical-line rule in parse-state terms or add an
   explicit equivalence obligation to the conformance plan; "bounded arrow scan"
   → "bounded by the matching `}`" (unterminated `{` scans to EOF).
 
@@ -152,8 +152,8 @@ parses as `(0.1 < r) < 0.5` — silent until the checker.
 comparisons — split into two `where` statements".
 
 **M8 — codemod contract (§7.3) must own layout.** 399 in-statement depth-0
-newlines fail rule A on the ORIGINAL layout and become safe only via §7.1's
-inserted parens — so the codemod re-serializes statements and re-verifies rule A
+newlines fail the logical-line rule on the ORIGINAL layout and become safe only via §7.1's
+inserted parens — so the codemod re-serializes statements and re-verifies the logical-line rule
 on its OUTPUT, not the source. Also: `designs/robot_penny.aitna` doesn't parse
 today (retired `spin of tire` form) — exclude/hand-port before the sweep.
 
@@ -218,7 +218,7 @@ zero E-CONSTR-biting sites. **§7.5 `@ axis`:** 12 live sites (not 13; the 13th 
 stale robot_penny), ALL parenthesized joint anchors `to:(X @ axis)` — the
 "semantic knowledge" reduces to a syntactic rewrite for this corpus.
 
-## Rule A: the teachable model (post-fix)
+## The logical-line rule (formerly "rule A"): the teachable model (post-fix)
 
 1. A newline ends the statement unless it is visibly unfinished: inside an open
    `(…)`/`[…]`, or the line ends with something demanding a right-hand side
@@ -229,7 +229,7 @@ stale robot_penny), ALL parenthesized joint anchors `to:(X @ axis)` — the
    its `(`, never start a line with a bare `(`.
 
 Honest only after B1 + M2 land. Under attack, no silently-gluing split was
-constructible outside B1/M3 — rule A's failure profile is loud-on-the-wrong-line,
+constructible outside B1/M3 — the logical-line rule's failure profile is loud-on-the-wrong-line,
 not silent.
 
 ## Disposition
@@ -309,7 +309,7 @@ adjacency-flags interface note (Tok.ws / token.immediate). NOT applied
 cross-contamination, `body..top` did-you-mean, colon-vs-bare clause words.
 
 ## Empirics (recovered harness, runnable at
-`/tmp/claude-1000/…/scratchpad/{harness,task1_ruleA,task1b_detail}.py`)
+`/tmp/claude-1000/…/scratchpad/{harness,task1_logical_lines,task1b_detail}.py`)
 
 6,357 inter-codeline boundaries / 1,025 in-statement joins measured; residue
 after r2 rules = 16 benign joins + 55 re-serialized splits + 0 policy-sensitive
@@ -488,7 +488,7 @@ four APPLIED to GRAMMAR_SPEC.md the same day.**
   binding or no binding" (§3.6) and the parallel `boundary(x)` = `∂(x)`. So the fix
   is the reviewer's *alternative* (keep `[` and `(` parallel), not its primary
   (make `[` a subscript, which would contradict §3.6). *Applied:* priority prose
-  now covers "BOTH the glued-`(` call rule AND the glued-`[` subscript rule";
+  now covers "BOTH the glued-`(` call the logical-line ruleND the glued-`[` subscript rule";
   `boundary[0]` ≡ `boundary [0]` ≡ `∂[0]`. No reference change (already conformant).
 - **F3 (MAJOR — silent string mutation + tree-sitter gap) NFC scope.** §1.1 said
   "**Sources** are NFC-normalized at lex time" — the whole buffer, which recomposes

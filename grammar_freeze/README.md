@@ -1,9 +1,10 @@
 # Grammar-freeze analysis harness
 
-Rule-A (GRAMMAR_SPEC.md §1.6) corpus simulator, recovered from red-team
-round 2 (2026-07-13). `harness.py` tokenizes every corpus .aitna file and
-models the bracket-kind stack + statement units against the current parser;
-`task1_ruleA.py` reports where rule A's decision differs from today's
+Logical-line-rule (GRAMMAR_SPEC.md §1.6, formerly "rule A") corpus simulator,
+recovered from red-team round 2 (2026-07-13). `harness.py` tokenizes every
+corpus .aitna file and models the bracket-kind stack + statement units against
+the current parser; `task1_logical_lines.py` reports where the logical-line
+rule's decision differs from today's
 statement boundaries (absorb/split/gap classes); `task1b_detail.py` drills
 into individual sites. Baseline result recorded in GRAMMAR_SPEC_REDTEAM.md
 round 2 ("Empirics"): residue = 16 benign closure-internal joins + 55
@@ -11,7 +12,7 @@ juxtaposed-args splits (re-serialized by the §7 codemod) + 0 gap sites.
 
 Re-run before/after the migration codemod (run from this directory):
 
-    python3 task1_ruleA.py
+    python3 task1_logical_lines.py
 
 ## PEG formalization spike (r6, 2026-07-13)
 
@@ -37,8 +38,8 @@ matches the lexer/parser split; pest is scannerless and would fight it).
 
   1. `lex_raw` — scannerless lexer; every token carries a `glued` bit (the adjacency flag
      the spec calls `Tok.ws` / tree-sitter's `token.immediate`).
-  2. `apply_ruleA` — the STATEFUL layer: inserts significant NEWLINE tokens per rule A
-     (§1.6) — bracket-depth suppression (cond 1), trailing-operator (cond 2) /
+  2. `resolve_logical_lines` — the STATEFUL layer: inserts significant NEWLINE tokens per
+     the logical-line rule (§1.6) — bracket-depth suppression (cond 1), trailing-operator (cond 2) /
      leading-continuation (cond 3), blank-line termination. After it the parser is stateless.
   3. `p_program` — a pure token-PEG covering: the @/range greed corner; parenthesized calls
      with GLUED `(` (juxtaposition gone — `cyl(0.3,0.2)` is a call, `cyl (0.3,0.2)` is a

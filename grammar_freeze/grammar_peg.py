@@ -7,7 +7,8 @@ run over the migrated corpus (the codemod->PEG oracle).
 Three layers, as the spec assumes (§6 item 1 / §9):
   1. lex_raw(src)    scannerless lexer; each token carries a `glued` bit
                      (IMMEDIATE_LPAREN/LBRACK & the LABEL colon come from it).
-  2. apply_ruleA()   the STATEFUL layer: significant NEWLINE insertion (§1.6) —
+  2. resolve_logical_lines()  the STATEFUL layer: the logical-line rule (§1.6,
+                     formerly "rule A") — significant NEWLINE insertion via
                      bracket suppression, cond-2/cond-3, blank-line termination.
   3. p_program()     a pure token-PEG (ordered choice, greedy *, no backtrack-
                      to-fit) implementing §§2-3.
@@ -100,7 +101,7 @@ def lex_raw(src):
     return toks
 
 
-# ---- rule A (the stateful layer): insert significant NEWLINE tokens ----
+# ---- the logical-line rule (stateful layer): insert significant NEWLINE tokens ----
 TRAIL_OPS = {'+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', '|>', '=',
              '->', ',', ':', '∪', '∩', '∖', '•'}
 LEAD_OPS = {'|>', '->', '.', '=', '+', '-', '*', '/', '..', '@', '<=', '>=',
@@ -119,7 +120,7 @@ def _is_lead(t):     # cond 3
             or (t.kind == 'NAME' and (t.val in CLAUSE_WORDS or t.val in WORD_OPS)))
 
 
-def apply_ruleA(raw):
+def resolve_logical_lines(raw):
     out, stack = [], []
     for idx, t in enumerate(raw):
         if idx > 0:
@@ -147,7 +148,7 @@ def apply_ruleA(raw):
 
 
 def lex(src):
-    return apply_ruleA(lex_raw(src))
+    return resolve_logical_lines(lex_raw(src))
 
 
 # ================================ 3. TOKEN-PEG ================================
