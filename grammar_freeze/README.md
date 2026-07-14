@@ -70,10 +70,17 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   pre-freeze `aitna.parser` already destructures juxtaposed calls into
   `Call(head, pos, named, …)`, so a precedence-aware AST printer emits
   post-freeze source (`cyl 0.05 0.2` -> `cyl(0.05, 0.2)`, named args inside
-  parens, clauses bare after, `∂`/`empty(Solid)`) essentially for free. It
-  drops comments (fine for grammar coverage; a source-faithful codemod is the
-  separate semantic/vertex-hash oracle's concern). `python3 -m
-  scripts.grammar_freeze.emit_postfreeze <file>` prints the migrated source.
+  parens, clauses bare after, `∂`/`empty(Solid)`) essentially for free.
+  `emit_program`/`emit`/`emit_stmt` drop comments and are byte-stable (the
+  oracles depend on that); `emit_program_with_comments(stmts, src)` is the
+  SOURCE-FAITHFUL entry point — it re-scans the source for `--` comments,
+  converts them to the frozen `#`, and weaves them back by line (header/leading
+  above their statement, trailing after it, dangling before a `}`). Comments live
+  in exactly three statement sequences (program / shape body / block body;
+  measured: 0 inside expression-level constructs), so a module-global weaver
+  active only for that entry point threads them through and leaves the default
+  path untouched. `python3 -m scripts.grammar_freeze.emit_postfreeze <file>`
+  prints the comment-preserving migration (`--no-comments` for the bare form).
 - **`oracle.py`** — for every corpus `.aitna`: pre-parse -> re-emit -> the
   token-PEG MUST accept; plus a NEGATIVES list the grammar must reject (spaced
   call paren, chained compare, blind-greedy leftover `..`, `rate:` spaced
@@ -174,6 +181,27 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   **Current result: 89 AST fields classified (85 canon, 4 eval-ignored), 8/8
   sensitivity cases pass.**
 
+- **`comment_preserve.py`** — the source-faithful-migration oracle for
+  `emit_program_with_comments`. Per corpus file, three guarantees: (1) ACCEPT —
+  the frozen grammar parses the commented output; (2) TREE-IDENTICAL — the
+  commented output parses to the EXACT same statement tree as the comment-free
+  `emit_program` (comments must be inert, so the structural/stmt equivalence
+  already proven carries over); (3) NO LOSS — the multiset of `#` comments in the
+  output equals the multiset of `--` comments scanned from the source (every
+  comment converted, none dropped or duplicated).
+
+      python3 -m scripts.grammar_freeze.comment_preserve
+
+  **Current result: 212/212 files, 3346 comments preserved (tree-identical, zero
+  loss).** Building it caught the smear bug: a multi-line statement the emitter
+  reflows to one line (e.g. a per-vertex-commented `polyline [...]`) has several
+  trailing comments on its continuation lines; taking only one per statement
+  smeared them onto later statements and starved the standalone comments behind
+  them (dropped). Fixed by having each statement claim EVERY comment on its own
+  line span (`within`); a reflowed statement's interior comments follow it as a
+  block (preserved, if relocated to just after the statement — the honest outcome
+  when the line they annotated no longer exists).
+
 The oracle's **BOUNDARY** section (oracle.py) locks the permissive-parse
 contract: tier-2 strings that must PARSE (grammar accepts) yet be REJECTED by the
 checker — `finish` with no `with:` (E-FINISH-NOWITH), `emboss`/`engrave` with no
@@ -182,9 +210,9 @@ F17 reserved cond-3-word bind (E-BIND). All four are now full asserts (grammar
 accepts + exact checker code); the two once-PENDING semantic rejects
 (E-RANGE-CHAIN, F17 E-BIND) are wired into the reference checker.
 
-Not yet done (the follow-ons): the codemod's comment-preservation half (for a
-source-faithful migration); then transcribe `grammar_peg.py` layer 3 into the
-Rust `peg` grammar. Note on a **semantic/vertex** oracle: a same-parser build
+Not yet done (the follow-ons): transcribe `grammar_peg.py` layer 3 into the Rust
+`peg` grammar (the codemod's re-emit + comment-preservation halves are done).
+Note on a **semantic/vertex** oracle: a same-parser build
 diff (build original vs build migrated, both through `pre_parse`) validates
 almost nothing — geometry is a deterministic function of the AST, so it reduces
 to the AST round-trip `pre_parse(emit(x)) == x`, which `structural_equiv` /

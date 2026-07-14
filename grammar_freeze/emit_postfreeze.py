@@ -12,10 +12,19 @@ and prints POST-FREEZE source:
                                    `planar normal:(0,0,1) on base`
                                 ->  `planar(normal: (0,0,1)) on base`
   - argless heads stay bare:      `faces from peg`   (no parens)
-  - `∂`/`boundary` canonicalize to `∂`; comments are dropped (the AST doesn't
-    carry them — fine for the GRAMMAR-COVERAGE oracle, which only checks that
-    the frozen grammar accepts the structure; a faithful source-preserving
-    codemod is a separate concern for the semantic/vertex-hash oracle).
+  - `∂`/`boundary` canonicalize to `∂`.
+
+Comments: `emit_program`/`emit`/`emit_stmt` DROP them (the AST doesn't carry
+them) — that path is byte-stable, which the grammar-coverage and equivalence
+oracles depend on. `emit_program_with_comments(stmts, src)` is the SOURCE-
+FAITHFUL entry point: it re-scans the original source for `--` comments, converts
+them to the frozen `#` syntax, and weaves them back onto the re-emitted tree by
+line (header/leading standalone → above their statement; trailing → after it;
+dangling → before the closing brace). Comments live in exactly three statement
+sequences — program top-level, shape bodies, and block bodies (fn/closure locals,
+measured: 0 comments inside expression-level constructs) — so a module-global
+weaver, active only for this entry point, threads them through those three
+contexts and leaves the default path untouched.
 
 Precedence-aware: emits MINIMAL parentheses (matching §4), so the token-PEG's
 precedence handling is actually exercised rather than bypassed by full paren.
@@ -24,6 +33,7 @@ This is a spike/oracle tool, not the shipped Rust migration — but it is the
 same AST-level transform ("first act of the Rust port", memory aitna-rust-core-plan).
 """
 from __future__ import annotations
+from collections import namedtuple
 from aitna import ast as A
 
 # precedence, loose -> tight (mirrors GRAMMAR_SPEC §4)
@@ -39,6 +49,129 @@ _BIN_PREC = {
 }
 _LEFT_ASSOC = {P_UNION, P_INTER, P_ADD, P_MUL}   # range & compare are non-associative
 _COORD_ABSORB = {'+', '-', '*', '/'}             # add/mul live in the @-coord ladder
+
+
+# ----------------------------------------------------- comment preservation
+# A source comment, its physical line, and whether the line is comment-only.
+_Cmt = namedtuple('_Cmt', 'line standalone text')
+
+# The active weaver (None on the default, comment-dropping path — keeps
+# emit_program byte-stable for the oracles). Set only inside
+# emit_program_with_comments.
+_WEAVER = None
+
+
+def _scan_comments(src: str):
+    """Every `--` comment (string-aware so `--` inside a "…" literal is not a
+    comment), converted to the frozen `#` syntax. At most one per physical line
+    (a comment runs to EOL), so line order is a total order."""
+    out = []
+    for ln, raw in enumerate(src.splitlines(), 1):
+        instr = None
+        i, n = 0, len(raw)
+        while i < n:
+            c = raw[i]
+            if instr:
+                if c == instr:
+                    instr = None
+                i += 1
+            elif c in '"\'':
+                instr = c; i += 1
+            elif c == '-' and i + 1 < n and raw[i + 1] == '-':
+                standalone = raw[:i].strip() == ''
+                # `-- foo` -> `# foo`; keep whatever followed the first `--` verbatim
+                out.append(_Cmt(ln, standalone, '#' + raw[i + 2:].rstrip()))
+                break
+            else:
+                i += 1
+    return out
+
+
+class _Weaver:
+    """Dispenses scanned comments in line order as the emitter walks statements.
+    `before`/`dangling` yield leading/dangling comment lines; `within` yields the
+    comments a statement OWNS (anything on its own line span — a same-line trailing
+    comment, plus any comment on a continuation line of a multi-line statement the
+    emitter reflows to one line)."""
+    def __init__(self, comments):
+        self.c = comments          # sorted by line (scan order already is)
+        self.i = 0
+
+    def _peek(self):
+        return self.c[self.i] if self.i < len(self.c) else None
+
+    def before(self, line):
+        """standalone comments strictly above `line` (leading / file header)."""
+        out = []
+        p = self._peek()
+        while p is not None and p.standalone and p.line < line:
+            out.append(p); self.i += 1; p = self._peek()
+        return out
+
+    def within(self, start, end):
+        """every remaining comment on lines [start, end] — a statement's own
+        trailing/interior comments. Claiming the WHOLE span (not just one) keeps a
+        multi-line statement's interior comments from smearing onto later
+        statements and starving the standalone comments behind them."""
+        out = []
+        p = self._peek()
+        while p is not None and start <= p.line <= end:
+            out.append(p); self.i += 1; p = self._peek()
+        return out
+
+    def dangling(self, upto_line):
+        """standalone comments up to and including `upto_line` (before a `}` or
+        the end of the program)."""
+        out = []
+        p = self._peek()
+        while p is not None and p.standalone and p.line <= upto_line:
+            out.append(p); self.i += 1; p = self._peek()
+        return out
+
+
+def _emit_one(start, end, body, ind):
+    """Weave one item's comments around its emitted `body` string. Leading
+    comments (consumed by the caller BEFORE emit, so a container's recursion does
+    not slurp them) are the caller's job; here we attach the item's OWN comments:
+    a same-line trailing comment rides `body`'s last line inline; anything else on
+    the item's span (interior comments of a reflowed multi-line statement) follows
+    on its own lines — preserved, if relocated to just after the statement."""
+    own = _WEAVER.within(start, end)
+    inline = None
+    rest = []
+    for c in own:
+        if inline is None and not c.standalone and c.line == end:
+            inline = c.text
+        else:
+            rest.append(c.text)
+    if inline is not None:
+        body = body + '  ' + inline
+    out = [ind + body]
+    out.extend(ind + t for t in rest)
+    return out
+
+
+def _weave(stmts, result, ind, container_end):
+    """Emit a statement SEQUENCE (program / shape body / block body) with the
+    active weaver's comments interleaved. `result` is an optional block result
+    expr emitted last; `ind` prefixes every produced line; `container_end` is the
+    last line owned by this sequence (its `}` line, or a sentinel for the program).
+    Returns the list of produced lines (each already `ind`-prefixed)."""
+    w = _WEAVER
+    lines = []
+    for s in stmts:
+        for c in w.before(s.line):                # leading — BEFORE emit_stmt recurses
+            lines.append(ind + c.text)
+        body = emit_stmt(s)                        # recurses; nested blocks weave via _WEAVER
+        lines.extend(_emit_one(s.line, s.end_line, body, ind))
+    if result is not None:
+        for c in w.before(result.line):
+            lines.append(ind + c.text)
+        lines.extend(_emit_one(result.line, result.end_line,
+                               'result ' + emit(result), ind))
+    for c in w.dangling(container_end):
+        lines.append(ind + c.text)
+    return lines
 
 
 def _num(n: A.Num) -> str:
@@ -211,13 +344,19 @@ def _emit_braced(head: str, body: A.Node) -> str:
     stays inline. `result` is always emitted for a block value (block-initial
     `result` = the marker arm, unambiguous — §3.8)."""
     if isinstance(body, A.Block):
-        lines = [emit_stmt(s) for s in body.stmts]
+        if body.stmts:                                   # multi-line
+            if _WEAVER is not None:
+                indented = '\n'.join(_weave(body.stmts, body.result, '  ', body.end_line))
+            else:
+                lines = [emit_stmt(s) for s in body.stmts]
+                if body.result is not None:
+                    lines.append(f'result {emit(body.result)}')
+                indented = '\n'.join('  ' + ln for ln in lines)
+            return '{ ' + head + '\n' + indented + '\n}'
+        lines = []                                       # zero-local: `{ result expr }`
         if body.result is not None:
             lines.append(f'result {emit(body.result)}')
-        if body.stmts:                                   # multi-line
-            indented = '\n'.join('  ' + ln for ln in lines)
-            return '{ ' + head + '\n' + indented + '\n}'
-        return '{ ' + head + '; '.join(lines) + ' }'     # zero-local: `{ result expr }`
+        return '{ ' + head + '; '.join(lines) + ' }'
     return '{ ' + head + emit(body) + ' }'
 
 
@@ -274,7 +413,10 @@ def emit_stmt(s: A.Node) -> str:
             return f'emit {emit(s.expr)}'
         return 'emit [' + ', '.join(emit(x) for x in s.items) + ']'
     if isinstance(s, A.ShapeDef):
-        body = '\n'.join('  ' + emit_stmt(x) for x in s.body)
+        if _WEAVER is not None:
+            body = '\n'.join(_weave(s.body, None, '  ', s.end_line))
+        else:
+            body = '\n'.join('  ' + emit_stmt(x) for x in s.body)
         return f'{s.name} = shape {{\n{body}\n}}'
     if isinstance(s, A.ExprStmt):
         return emit(s.expr)      # retired at top level post-freeze; kept for completeness
@@ -325,9 +467,35 @@ def emit_program(stmts) -> str:
     return '\n\n'.join(emit_stmt(s) for s in stmts)
 
 
+def emit_program_with_comments(stmts, src: str) -> str:
+    """Source-faithful re-emit: same tree as emit_program, with the original
+    source's `--` comments preserved (converted to `#`) and re-attached by line.
+    Comments are whitespace to the grammar, so the frozen PEG parses this to the
+    same statement tree emit_program produces."""
+    global _WEAVER
+    _WEAVER = _Weaver(_scan_comments(src))
+    try:
+        units = []
+        for s in stmts:
+            lines = [c.text for c in _WEAVER.before(s.line)]   # header / leading comments
+            body = emit_stmt(s)
+            lines.extend(_emit_one(s.line, s.end_line, body, ''))
+            units.append('\n'.join(lines))
+        tail = _WEAVER.dangling(10 ** 9)                       # footer comments after the last stmt
+        if tail:
+            units.append('\n'.join(c.text for c in tail))
+        return '\n\n'.join(units)
+    finally:
+        _WEAVER = None
+
+
 if __name__ == '__main__':
     import sys
     from aitna.parser import parse
-    src = open(sys.argv[1]).read()
+    args = [a for a in sys.argv[1:] if not a.startswith('-')]
+    src = open(args[0]).read()
     prog = parse(src)
-    print(emit_program(prog))
+    if '--no-comments' in sys.argv:
+        print(emit_program(prog))
+    else:
+        print(emit_program_with_comments(prog, src))
