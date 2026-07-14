@@ -95,11 +95,15 @@ Lexical laws:
   `U+0387 ·` are excluded from XID_Continue (they are XID-legal by
   default, which would let `a·b` lex as ONE identifier; here a bare `·`
   outside comments/strings is a lexical error — `•` is the reserved
-  dot-product symbol). Sources are **NFC-normalized at lex time**, and
-  SORT/IDENT classification applies to the normalized form (so a
-  combining-sequence capital classifies the same as its composed
-  spelling); LABEL identity and the rule-A cond-3 scan use the same
-  normalized names. Deliberate divergence from Python: Python normalizes
+  dot-product symbol). **IDENT / SORT / LABEL lexemes are NFC-normalized
+  at lex time** (red-team r5/F3 — NOT the whole source: STR contents and
+  comment text are preserved byte-for-byte, or an import path / embedded
+  datum whose name is in decomposed form would be silently recomposed into
+  a *different* string, a silent mutation the freeze forbids). NFC applies
+  for BOTH identity and classification: SORT/IDENT classification runs on
+  the normalized form (so a combining-sequence capital classifies the same
+  as its composed spelling); LABEL identity and the rule-A cond-3 scan use
+  the same normalized names. Deliberate divergence from Python: Python normalizes
   identifiers with NFKC, which folds `ℯ` (U+212F) to `e` — that would
   destroy the ℯ/`euler`-vs-bare-`e` distinction. Aitna uses NFC; do not
   "align" this with Python later. The operator codepoints (`∂ √ ∪ ∩ ∖ ∅
@@ -554,9 +558,17 @@ keep their infix reading so the word and symbol twins agree); followed by
 anything else — in particular `-` — it reads as an ordinary IDENT. So
 `boundary - x` is subtraction on a binding named `boundary`; the
 boundary-of-a-negation reading is written `∂(-x)` (and is geometrically
-meaningless anyway). The prefix-word rule takes **priority over the
-glued-`(` call rule**: `boundary(x)` is `∂(x)`, never a call to a user
-binding named `boundary` (W-SHADOW at the binding site is the guard).
+meaningless anyway). The prefix-word rule takes **priority over BOTH the
+glued-`(` call rule and the glued-`[` subscript rule** (red-team r5/F2):
+`boundary(x)` is `∂(x)` and `boundary[0]` is `∂[0]` (the boundary of the list
+`[0]`), never a call/subscript on a user binding named `boundary` — a `boundary`
+binding can be neither called nor subscripted, consistent with §3.6's
+"`boundary` reads as the operator, binding or no binding" (W-SHADOW at the
+binding site is the guard). Both spellings agree: glued `boundary[0]` and spaced
+`boundary [0]` are the same `∂[0]`, because `[` starts an operand and the prefix
+rule fires either way. (Without this the glued-`[` case had two derivations — the
+start-set admits `[` as a prefix operand while the glued-`[` postfix law claims
+it as a subscript, and the priority was stated only for `(`.)
 The symbol `∂` is never ambiguous. The `empty` atom rule (§1.4) is the
 same fixed-lexical pattern.
 
@@ -606,14 +618,34 @@ arity/sort rule knows.
 ### 3.8 Closures and blocks
 
 ```
-closure        ::= '{' NEWLINE* (closure_params '->')? block_body '}'
+closure        ::= '{' (closure_params '->')? block_body '}'
+                   (* no leading NEWLINE* here — block_body's own leading
+                      NEWLINE* owns newlines after `{`, r5/F4 *)
 closure_params ::= closure_param (',' closure_param)* ','?
 closure_param  ::= labeled_name sort_ann | binding_name
 
 block_body     ::= NEWLINE* ( (local NEWLINE+)* 'result' expr
-                            | expr ) NEWLINE*
+                            | expr_no_initial_result ) NEWLINE*
 local          ::= let_def | fn_def
 ```
+
+**Block-initial `result` is always the marker** (symbol-blind fixed rule, like
+§1.4's `boundary`/`empty` rules — red-team r5/F1). A `block_body` whose first
+significant token is `result` ALWAYS takes the return-marker arm; the bare arm
+(`expr_no_initial_result`) is `expr` forbidden from *beginning* with the token
+`result`. Without this the zero-local form is ambiguous at the one operator that
+is both prefix and infix, `-`: `{ result -x }` derives BOTH `'result' (-x)` (return
+`-x`) and `expr` = `result - x` (subtraction, since a reserved word is a legal
+`atom ::= IDENT` in expression position, §1.4). This is the exact unary/binary `-`
+seam the M4 repair closed for the *locals* case (mandatory `result`); the same
+seam reopened at the zero-local `result` the same repair permitted. Resolving it
+toward the marker loses nothing — `result` is reserved and unbindable (§1.4), so
+`result - x` ("subtract from a variable `result`") is never a meaningful reading.
+(`-` is the only operator affected: `+ * / .. |> ∪ …` are infix-only, so the bare
+arm can't start with them after `result`; `∂ √` are prefix-only, so only the
+marker arm applies.) A tree-sitter/RD twin encodes it as the named
+`expr_no_initial_result` alternative (RD: peek — a leading `result` commits to the
+marker arm before entering `expr`).
 
 Closure params are comma-separated (the pre-freeze optional comma was the
 last surviving juxtaposition; zero corpus sites omit it), with a trailing
@@ -686,8 +718,12 @@ precise inventory, by kind:
    parser cannot accept a NEWLINE mid-bracket or after a trailing-glue
    token); cond 3 is a raw-character lookahead in the scanner
    (re-implementing IDENT/LABEL scanning, the fixed word list, and
-   comment/blank skipping — the scanner embeds the UAX-31 XID tables for
-   this, and re-implements first-token maximal munch: line-initial `.5`
+   comment/blank skipping — the scanner embeds the UAX-31 XID tables AND
+   the NFC normalization tables (§1.1/F3: IDENT/SORT/LABEL are normalized
+   for identity and classification *before* SORT-vs-IDENT is decided, so
+   the twin cannot classify from raw codepoints — it needs an NFC-aware
+   external identifier scanner; STR/comment bytes are never normalized),
+   and re-implements first-token maximal munch: line-initial `.5`
    is a NUM ⇒ terminator, `..` ⇒ continuation, `.x` ⇒ continuation). The
    serialized scanner state is empty (position-independent — resumable
    anywhere). **Equivalence obligation** (part of the conformance plan,
@@ -699,6 +735,17 @@ precise inventory, by kind:
    reference rejects loudly) — which is the standard tree-sitter posture;
    equivalence is not claimed there, and the §1.6 error-recovery cases
    are conformance-tested against the reference only.
+1b. **NEWLINE ownership in `NEWLINE* … NEWLINE*` frames** (r5/F4): where a
+   production brackets an optional body between two NEWLINE repetitions —
+   `program` and `shape_body` — a run of NEWLINEs on an empty/comment-only
+   input could be claimed by either repetition (two CST derivations of the
+   same trivia). Normative tie-break: **the leftmost `NEWLINE*` is greedy**
+   — it owns every NEWLINE up to the next significant token (or EOF/`}`),
+   and a trailing `NEWLINE*` matches only what remains after the body. RD
+   gets this free (the leading loop runs first); a tree-sitter twin models
+   NEWLINE as `extras`/trivia so ownership never enters the CST. (Adjacent
+   `NEWLINE*` at a `{`…block seam was removed structurally — `closure` drops
+   its leading `NEWLINE*` so `block_body` owns post-`{` newlines, §3.1.)
 2. **Whitespace-significant token rules** (regular, adjacency-only):
    glued `%` (ratio literal) and the glued LABEL colon (`name:` vs
    `name :`). These two carry MEANING. The glued `(`/`[` postfix rule

@@ -456,3 +456,61 @@ reference-parser divergence, now fixed.** One MAJOR, everything else held.
   the well-formed cases; newline/rule-A (single-line, no `{}`/paren-depth trap).
   No novel grammar-level defect surfaced — the round validated the freeze and
   repaired the reference to match it.
+
+# Round 5 (2026-07-13) — cold external reviewer (gpt-5.6-sol, high effort) vs the frozen spec
+
+Brief: an independent, non-Claude adversarial reviewer (OpenAI gpt-5.6-sol, cold —
+no prior session context) attacked the WHOLE frozen GRAMMAR_SPEC.md for novel
+defects only (rounds 1–4 disposition given as off-limits). It correctly left the
+already-hardened surface alone (animate segmentation, `@`-coords, NUM boundaries,
+operand-capture, word/symbol booleans — all in its "attacked but held" list) and
+surfaced FOUR novel, spec-level issues (the freeze isn't cast into tree-sitter/Rust
+yet, so these are pre-implementation spec fixes). All claims re-verified by the
+orchestrator against the spec text + reference parser/lexer before applying. **All
+four APPLIED to GRAMMAR_SPEC.md the same day.**
+
+- **F1 (BLOCKER — parse ambiguity) `{ result -x }` has two derivations.**
+  `block_body`'s zero-local arm is `'result' expr`, and a reserved word is a legal
+  `atom ::= IDENT` in expression position (§1.4 line 178), so the bare arm derives
+  `result - x` too. Orchestrator sharpened it: `-` is the ONLY operator that is
+  both prefix and infix, so the seam is *specifically* `result -x` — the exact
+  unary/binary `-` seam the M4 repair closed for the locals case, reopened at the
+  zero-local `result` the same repair permitted. The reference doesn't even
+  implement the frozen marker yet (it reads `result -x` as the pre-freeze
+  juxtaposition call `result(-x)`), so this is purely a frozen-spec fix. *Applied:*
+  bare arm is now `expr_no_initial_result` + a symbol-blind fixed rule ("block-initial
+  `result` ALWAYS takes the marker arm"); lossless because `result` is unbindable.
+- **F2 (MAJOR — spec-internal contradiction) `boundary[0]`.** The prefix-word
+  start-set (§3.6) admits `[` (a list literal is a valid operand) while the glued-`[`
+  postfix law claims the same `[` as a subscript, and the priority override was
+  stated ONLY for `(`. Reference check: it already reads BOTH `boundary[0]` and
+  `boundary [0]` as `∂([0])` — matching the spec's "`boundary` is the operator,
+  binding or no binding" (§3.6) and the parallel `boundary(x)` = `∂(x)`. So the fix
+  is the reviewer's *alternative* (keep `[` and `(` parallel), not its primary
+  (make `[` a subscript, which would contradict §3.6). *Applied:* priority prose
+  now covers "BOTH the glued-`(` call rule AND the glued-`[` subscript rule";
+  `boundary[0]` ≡ `boundary [0]` ≡ `∂[0]`. No reference change (already conformant).
+- **F3 (MAJOR — silent string mutation + tree-sitter gap) NFC scope.** §1.1 said
+  "**Sources** are NFC-normalized at lex time" — the whole buffer, which recomposes
+  STR contents: a decomposed `import "Å.aitna"` becomes a *different* filesystem
+  name. The surrounding prose was clearly identifier-only. Verified facts:
+  NFC(`A`+U+030A)=`Å`(U+00C5), and NFC leaves `ℯ`(U+212F) alone where NFKC folds it
+  to `e` (why NFC not NFKC — preserves ℯ/euler vs bare `e`). Reference does NO
+  normalization at all (raw `str.isalpha()`/`isupper()`), so NFC is freeze-execution
+  work regardless. *Applied:* scoped to "IDENT/SORT/LABEL lexemes are NFC-normalized
+  … STR contents and comment text preserved byte-for-byte"; §6 item 1 now states the
+  twin needs an NFC-aware external identifier scanner (classification runs post-NFC).
+- **F4 (MINOR — trivia ambiguity / tree-sitter conflicts) overlapping `NEWLINE*`.**
+  `NEWLINE* body? NEWLINE*` (`program`, `shape_body`) and the abutting `closure`
+  `NEWLINE*`/`block_body` `NEWLINE*` let a lone NEWLINE be owned by either
+  repetition — harmless semantically, but avoidable tree-sitter conflicts + unstable
+  CST. *Applied:* `closure` drops its leading `NEWLINE*` (block_body owns post-`{`);
+  new §6 item 1b makes the leftmost `NEWLINE*` greedy in any such frame (RD-free;
+  twin models NEWLINE as `extras`).
+
+Conformance corpus to add at freeze (tree-sitter/Rust twin, not the pre-freeze
+reference): `{ result -x }` ⇒ return `-x`; `boundary[0]` ⇒ `∂[0]`; decomposed
+`import "Å.aitna"` ⇒ path bytes unchanged; `Å = 1` (composed) ⇒ IDENT not SORT;
+empty/comment-only file ⇒ single derivation. **Spec edits only — no reference-parser
+change (F2 already conformant; F1/F3/F4 are frozen-grammar features the pre-freeze
+reference does not yet implement).**
