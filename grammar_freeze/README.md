@@ -107,8 +107,30 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   not bare `blade` (which is a Name *reference*) — the `()` keeps the call/
   reference distinction the frozen grammar draws.
 
+- **`stmt_equiv.py`** — the STATEMENT-level lift of the equivalence guard. The
+  expression oracle proves every expression re-emits into the same structure;
+  this proves every STATEMENT does. It compares the WHOLE program tree
+  (`pre_parse -> emit_program -> grammar_peg.parse`, then `canon_ast_stmt` vs
+  `canon_peg_stmt` per top-level statement, recursing into shape bodies). Catches
+  clause-binding / greed bugs that live at statement scope (which expression a
+  `with:` / `to:` / `by:` / `on` / `over` lands in). To make this possible the
+  frozen PEG's statement rules were enriched to RETAIN their payloads (import
+  path/alias, param domain+default, choice-set items, animate domain/mode/
+  period/rate/ease, finish material+uv, relief depth+material, attach to/by/at/
+  roll/flip, joint of/on/to/by/reversed + the DOF `-> n = expr` derived vs
+  `-> n: k in d rest: v` param form) — accept/reject behaviour is unchanged,
+  only the returned tree is richer.
+
+      python3 -m scripts.grammar_freeze.stmt_equiv
+      python3 -m scripts.grammar_freeze.stmt_equiv -v   # first-divergence path per site
+
+  **Current result: 463 statements, 0 mismatch, 0 error.** Building it surfaced
+  one normalization: a paramless braced value (`fn f(x) = { … }`, a joint body)
+  is a bare `Block` in the pre-freeze AST but a paramless `Closure` in the frozen
+  grammar — semantically the same thing, so `canon` now collapses a paramless
+  closure to its block body (symmetric, both oracles stay green).
+
 Not yet done (the follow-ons): the codemod's comment-preservation half (for a
 source-faithful migration), the **semantic** oracle (build migrated source ->
-vertex-hash-diff geometry vs original, needs Blender), statement-level (not just
-expression-level) structural equivalence, and richer negatives. Then transcribe
-`grammar_peg.py` layer 3 into the Rust `peg` grammar.
+vertex-hash-diff geometry vs original, needs Blender), and richer negatives.
+Then transcribe `grammar_peg.py` layer 3 into the Rust `peg` grammar.

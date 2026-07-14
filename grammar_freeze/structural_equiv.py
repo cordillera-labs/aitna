@@ -69,7 +69,13 @@ def canon_ast(n):
     if T == 'FieldAcc': return ('field', canon_ast(n.base), n.name)
     if T == 'Subscript':return ('sub', canon_ast(n.base), canon_ast(n.index))
     if T == 'EmptyLit': return ('empty', n.sort)
-    if T == 'Closure':  return ('closure', tuple(p for p, _ in n.params), canon_ast(n.body))
+    if T == 'Closure':
+        # a paramless closure IS its block body (the pre-freeze parser stores a
+        # braced value with no `->` as a bare Block; the frozen grammar parses
+        # every `{…}` as a closure). Collapse both to the block for comparison.
+        if not n.params:
+            return canon_ast(n.body)
+        return ('closure', tuple(p for p, _ in n.params), canon_ast(n.body))
     if T == 'Block':
         # a zero-local block IS its result expr (the pre-freeze parser stores a
         # single-expr closure body bare; the PEG's block_body always wraps it).
@@ -116,7 +122,10 @@ def canon_peg(t):
     if tag == 'field':  return ('field', canon_peg(t[1]), t[2])
     if tag == 'subscript': return ('sub', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'empty':  return ('empty', t[1])
-    if tag == 'closure':return ('closure', tuple(t[1]), canon_peg(t[2]))
+    if tag == 'closure':
+        if not t[1]:                                   # paramless closure == its block body
+            return canon_peg(t[2])
+        return ('closure', tuple(t[1]), canon_peg(t[2]))
     if tag == 'block':
         if not t[1]:                                   # zero-local block == its result
             return canon_peg(t[2]) if t[2] is not None else ('block', (), None)

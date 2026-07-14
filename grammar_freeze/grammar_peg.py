@@ -602,17 +602,19 @@ def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' exp
     if not r:
         return None
     name, j = r
+    domain = None
     if is_word(toks[j], 'in'):
         rd = p_domain(toks, j + 1)
         if not rd:
             return None
-        j = rd[1]
+        domain = rd[0]; j = rd[1]
+    default = None
     if is_op(toks[j], '='):
         rv = p_expr(toks, j + 1)
         if not rv:
             return None
-        j = rv[1]
-    return (('param', name), j)
+        default = rv[0]; j = rv[1]
+    return (('param', name, domain, default), j)
 
 
 def p_domain(toks, i):       # range | '<' add (',' add)* '>'
@@ -620,15 +622,15 @@ def p_domain(toks, i):       # range | '<' add (',' add)* '>'
         r = p_add(toks, i + 1)
         if not r:
             return None
-        j = r[1]
+        items = [r[0]]; j = r[1]
         while is_op(toks[j], ','):
             r2 = p_add(toks, j + 1)
             if not r2:
                 return None
-            j = r2[1]
+            items.append(r2[0]); j = r2[1]
         if not is_op(toks[j], '>'):
             return None
-        return (('choice',), j + 1)
+        return (('choice', items), j + 1)
     return p_range(toks, i)
 
 
@@ -661,18 +663,19 @@ def p_finish(toks, i):           # 'finish' operand ('with:' operand | 'uv:' NAM
     if not r:
         return None
     node, j = r
+    material = None; uv = None
     while True:
         t = toks[j]
         if is_label(t, 'with'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
-            j = rr[1]
+            material = rr[0]; j = rr[1]
         elif is_label(t, 'uv') and toks[j + 1].kind == 'NAME':
-            j += 2
+            uv = toks[j + 1].val; j += 2
         else:
             break
-    return (('finish', node), j)
+    return (('finish', node, material, uv), j)
 
 
 def p_relief(toks, i):           # (emboss|engrave) operand ('depth:'|'with:' operand)*
@@ -680,16 +683,22 @@ def p_relief(toks, i):           # (emboss|engrave) operand ('depth:'|'with:' op
     if not r:
         return None
     node, j = r
+    depth = None; material = None
     while True:
         t = toks[j]
-        if is_label(t, 'depth', 'with'):
+        if is_label(t, 'depth'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
-            j = rr[1]
+            depth = rr[0]; j = rr[1]
+        elif is_label(t, 'with'):
+            rr = p_operand(toks, j + 1)
+            if not rr:
+                return None
+            material = rr[0]; j = rr[1]
         else:
             break
-    return (('relief', toks[i].val, node), j)
+    return (('relief', toks[i].val, node, depth, material), j)
 
 
 def p_attach(toks, i):           # 'attach' operand (to:|by:|at:|roll: operand | flip)*
@@ -697,18 +706,20 @@ def p_attach(toks, i):           # 'attach' operand (to:|by:|at:|roll: operand |
     if not r:
         return None
     node, j = r
+    slots = {'to': None, 'by': None, 'at': None, 'roll': None}
+    flip = False
     while True:
         t = toks[j]
         if is_label(t, 'to', 'by', 'at', 'roll'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
-            j = rr[1]
+            slots[t.val] = rr[0]; j = rr[1]
         elif is_word(t, 'flip'):
-            j += 1
+            flip = True; j += 1
         else:
             break
-    return (('attach', node), j)
+    return (('attach', node, slots['to'], slots['by'], slots['at'], slots['roll'], flip), j)
 
 
 def p_joint(toks, i):            # 'joint' NAME '=' kind operand ('on' op)? clause* dof?
@@ -722,87 +733,109 @@ def p_joint(toks, i):            # 'joint' NAME '=' kind operand ('on' op)? clau
     r = p_operand(toks, j)
     if not r:
         return None
-    j = r[1]                                             # subject operand
+    of = r[0]; j = r[1]                                  # subject operand
+    on = None
     if is_word(toks[j], 'on'):
         rr = p_operand(toks, j + 1)
         if not rr:
             return None
-        j = rr[1]
+        on = rr[0]; j = rr[1]
+    to = by = None; reversed_ = False
     while True:
         t = toks[j]
         if is_label(t, 'to', 'by'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
+            if t.val == 'to':
+                to = rr[0]
+            else:
+                by = rr[0]
             j = rr[1]
         elif is_word(t, 'reversed'):
-            j += 1
+            reversed_ = True; j += 1
         else:
             break
+    dof = None
     if is_op(toks[j], '->'):                             # dof_clause
         rd = _dof(toks, j + 1)
         if not rd:
             return None
-        j = rd
-    return (('joint', name, kind), j)
+        dof, j = rd
+    return (('joint', name, kind, of, on, to, by, reversed_, dof), j)
 
 
 def _dof(toks, i):
-    # labeled_name dof_dom  |  NAME '=' expr
+    # derived (coupled): NAME '=' expr   ->   ('dof-expr', name, expr)
     if toks[i].kind == 'NAME' and is_op(toks[i + 1], '='):
         r = p_expr(toks, i + 2)
-        return r[1] if r else None
+        if not r:
+            return None
+        return (('dof-expr', toks[i].val, r[0]), r[1])
+    # param DOF: labeled_name kind? ('in' domain)? ('rest:' expr)?
     r = _binding_ann(toks, i)                            # name (: kind handled below)
     if not r:
         return None
-    j = r[1]
-    # if _binding_ann didn't consume the kind (LABEL form has kind as next token)
+    name, j = r
+    # if _binding_ann didn't consume the kind (NAME form has kind as next token)
     if toks[j].kind in ('NAME', 'SORT') and not is_word(toks[j], 'in'):
         j += 1
+    domain = None
     if is_word(toks[j], 'in'):
         rd = p_domain(toks, j + 1)
         if not rd:
             return None
-        j = rd[1]
+        domain = rd[0]; j = rd[1]
+    default = None
     if is_label(toks[j], 'rest'):
         rr = p_expr(toks, j + 1)
         if not rr:
             return None
-        j = rr[1]
-    return j
+        default = rr[0]; j = rr[1]
+    return (('dof', name, domain, default), j)
 
 
 def p_animate(toks, i):
     if toks[i + 1].kind != 'NAME':
         return None
+    name = toks[i + 1].val
     j = i + 2
+    domain = None
     if is_word(toks[j], 'over'):
         r = p_range(toks, j + 1)
         if not r:
             return None
-        j = r[1]
+        domain = r[0]; j = r[1]
     elif _starts_bare_domain(toks[j]):
         r = _bare_range(toks, j)
         if not r:
             return None
-        j = r[1]
+        _, lo, hi = r[0]                                  # ('range', lo, hi) -> a '..' bin
+        domain = ('bin', '..', lo, hi); j = r[1]
+    mode = period = rate = ease = None
     while True:
         t = toks[j]
         if is_word(t, *ANIM_MODES):
-            j += 1
+            mode = t.val; j += 1
         elif is_label(t, 'period', 'rate', 'ease'):
             r = p_operand(toks, j + 1)
             if not r:
                 return None
+            if t.val == 'period':
+                period = r[0]
+            elif t.val == 'rate':
+                rate = r[0]
+            else:
+                ease = r[0]
             j = r[1]
         elif is_word(t, 'over'):
             r = p_range(toks, j + 1)
             if not r:
                 return None
-            j = r[1]
+            domain = r[0]; j = r[1]
         else:
             break
-    return (('animate', toks[i + 1].val), j)
+    return (('animate', name, domain, mode, period, rate, ease), j)
 
 
 def _starts_bare_domain(t):
@@ -824,10 +857,12 @@ def _bare_range(toks, i):
 def p_import(toks, i):
     if toks[i + 1].kind != 'STR':
         return None
+    path = toks[i + 1].val
     j = i + 2
+    alias = None
     if is_word(toks[j], 'as') and toks[j + 1].kind == 'NAME':
-        j += 2
-    return (('import',), j)
+        alias = toks[j + 1].val; j += 2
+    return (('import', path, alias), j)
 
 
 # ---- statement & program dispatch ----
