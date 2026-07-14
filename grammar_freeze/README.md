@@ -29,3 +29,26 @@ grammar being a clean CFG). Conclusion feeding the Category-C decision: formaliz
 permissive PEG + push semantic rejection into the shared checker.
 
     python3 peg_spike.py
+
+`token_peg_spike.py` — the next ring: the **three-layer architecture the spec assumes**
+(§6 item 1, "stateful lexer -> clean token stream -> parser"), in the shape that ports to
+the Rust `peg` crate (a PEG over `&[Token]`). Targeting `peg` for now (token-based,
+matches the lexer/parser split; pest is scannerless and would fight it).
+
+  1. `lex_raw` — scannerless lexer; every token carries a `glued` bit (the adjacency flag
+     the spec calls `Tok.ws` / tree-sitter's `token.immediate`).
+  2. `apply_ruleA` — the STATEFUL layer: inserts significant NEWLINE tokens per rule A
+     (§1.6) — bracket-depth suppression (cond 1), trailing-operator (cond 2) /
+     leading-continuation (cond 3), blank-line termination. After it the parser is stateless.
+  3. `p_program` — a pure token-PEG covering: the @/range greed corner; parenthesized calls
+     with GLUED `(` (juxtaposition gone — `cyl(0.3,0.2)` is a call, `cyl (0.3,0.2)` is a
+     loud reject); `empty(Solid)` (F12 fix — `f(empty, Solid)` = 2 args vs
+     `f(empty(Solid))` = 1); and the animate corner (blind-greedy `over 0..1 - 2..3`
+     rejects on the residual `..`; `rate: base - trim` rejects — parenthesize).
+
+  The rule-A layer is exercised on multi-statement programs (newline suppressed inside
+  `()`, trailing `+` and leading `|>` continue, blank line breaks continuation into a loud
+  dangling-operator error). Everything a stateless PEG can't do lives in layer 2, so the
+  Rust port is: reuse this lexer's token stream, transcribe layer 3 into a `peg` grammar.
+
+    python3 token_peg_spike.py
