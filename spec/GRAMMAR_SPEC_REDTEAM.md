@@ -526,6 +526,22 @@ disposition. Notably it independently caught **two defects introduced in the r5 
 hours earlier** (B3, B4 below) and re-confirmed the r1–5 hardened surface holds
 (clause-free operands, non-assoc ranges/compares, LABEL fusion, `...`/`--` kills).
 
+> **Framing (Alex, 2026-07-13) — the Python parser is a LAGGING BASELINE, not the
+> authority.** The `aitna/` Python impl is pre-freeze and trails the frozen spec by
+> the whole planned migration: parenthesized-only calls (juxtaposition removed — a
+> change made *specifically* to make the incremental/tree-sitter parser clean), the
+> `rest:` DOF clause, the `result` block marker, NFC, and more. It is the conformance
+> baseline for the freeze diff ONLY over surface the freeze does not intentionally
+> change, and ONLY over programs it accepts. Where the spec deliberately LEADS it,
+> "the reference accepts/rejects X" is **not** evidence of spec-correctness — the twin
+> and the migrated Python parser must both meet the SPEC, not the current parser.
+> So findings below are judged on **spec-internal** grounds (EBNF-vs-prose, from-scratch
+> twin behavior); the "reference does X" lines are context on the migration gap, never
+> the disposition. In particular B1 stands as an EBNF-vs-prose contradiction regardless
+> of what today's Python parser does, and Category C (F5/F8/F9) is the same track as the
+> already-decided parenthesized-calls prerequisite — finish formalizing the
+> adjacency/greedy laws into grammar notation — not a fresh, separate decision.
+
 **APPLIED (straightforward, this round):**
 - **B3 (BLOCKER, r5 self-defect):** `expr_no_initial_result` was used in `block_body`
   but never defined — prose "peek" isn't a production. → Added a formal production
@@ -561,22 +577,30 @@ hours earlier** (B3, B4 below) and re-confirmed the r1–5 hardened surface hold
   path, needs a reference check) — see below.
 
 **OPEN — deferred to Alex (design decisions, NOT folded):**
-- **B1 (BLOCKER, verified real):** the spec says `a @ 1..2..3` "does not parse," but
-  the reference PARSES it as `(edge @ (1..2))..3` (at_coord's `..` + the outer
-  `range`'s `..` are different productions — the "same as bare `1..2..3`
-  non-associativity" analogy is false). Decision needed: enforce the parse-error
-  (formal "no outer `..` after a ranged `@`-coord") vs accept + checker-reject
-  (`Range..scalar`). Reference currently silently accepts.
-- **Category C = B2 + F5/F7/F8/F9 (the deep one):** the EBNF is a formally-ambiguous
-  CFG whose disambiguation lives in prose laws (blind-greedy, glued-adjacency,
-  contextual words, priority). For the **error-forcing** greedy cases (`a@1..2..3`,
-  `animate over 0..1 - 2..3` — reference DOES reject the latter, confirmed) a GLR
-  twin can't "prefer the error"; it prefers the complete parse → latent RD-vs-twin
-  divergence. Reviewer's remedy = formalize into the grammar: `IMMEDIATE_LPAREN`/
-  `IMMEDIATE_LBRACK` terminals (F5), restricted `bare_range` left-endpoint (F9),
-  contextual `BOUNDARY_PREFIX`/`EMPTY_LIT` tokens (F8), reduce `postfix_or_block`→
-  `operand` / committed-brace `fn_body` (F7). Real architectural choice for the
-  freeze: formalize vs keep prose + conformance-corpus.
+- **B1 (BLOCKER, verified real — SPEC-INTERNAL):** the spec's own EBNF derives
+  `a @ 1..2..3` as `(edge @ (1..2))..3` (at_coord's `..` + the outer `range`'s `..`
+  are different productions, so the "same as bare `1..2..3` non-associativity" analogy
+  in §3.6 is false), while the prose says it "does not parse." That is an
+  EBNF-vs-prose contradiction that a from-scratch twin would resolve toward *accept*.
+  It stands **independent of the Python parser** (which also happens to accept it, as
+  `(edge@(1..2))..3` — but that's migration-gap context, not the reason it's a
+  finding). Decision needed: enforce the parse-error (formal "no outer `..` after a
+  ranged `@`-coord") vs accept + checker-reject (`Range..scalar`).
+- **Category C = B2 + F5/F7/F8/F9 (the deep one) — largely ALREADY-DECIDED track:**
+  the EBNF is a formally-ambiguous CFG whose disambiguation lives in prose laws
+  (blind-greedy, glued-adjacency, contextual words, priority); the spec is written for
+  the post-juxtaposition world (`call_args` = glued `(…)`, "two adjacent primaries are
+  invalid outright"), so these are about **finishing the formalization of the
+  adjacency/greedy laws into grammar notation** — the same track as the already-decided
+  parenthesized-calls prerequisite, NOT a fresh separate decision. The sharp new point
+  is the **error-forcing** greedy cases (`a@1..2..3`; `animate over 0..1 - 2..3`): a
+  GLR twin prefers the complete parse and can't "prefer the error," so it would accept
+  strings a committed RD parser rejects — a latent twin-vs-twin divergence to design
+  out. Remedy = formalize into the grammar: `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK`
+  terminals (F5), restricted `bare_range` left-endpoint (F9), contextual
+  `BOUNDARY_PREFIX`/`EMPTY_LIT` tokens (F8), reduce `postfix_or_block`→`operand` /
+  committed-brace `fn_body` (F7). Architectural choice: formalize (fold into the
+  parenthesized-calls freeze batch) vs keep prose + conformance-corpus.
 - **F12 (MAJOR, verified real):** `empty SORT?` consumes a **spaced** SORT, so
   `f(empty Solid)` = ONE typed-empty arg vs `f(empty, Solid)` = TWO — a forgotten
   comma silently changes arity (the freeze's own silent-reparse class). Fix touches
