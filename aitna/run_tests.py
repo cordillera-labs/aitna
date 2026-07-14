@@ -1273,6 +1273,41 @@ thing = shape {
 }
 """)
 
+# B1: `a..b..c` parses left-assoc as Range(Range(a,b),c) — permissive parse, then
+# the checker rejects the chained `..` (a range's low end can't be a range).
+NEG["E-RANGE-CHAIN chained range"] = ("E-RANGE-CHAIN", """
+thing = shape {
+  let r = 1..2..3
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+}
+""")
+
+# F17: a cond-3 continuation word (clause word / word-operator alias) bound as a
+# name is reserved → E-BIND. Fires at any binding site, top-level or nested.
+NEG["E-BIND clause word as binding name"] = ("E-BIND", """
+thing = shape {
+  let on = 0.5
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+}
+""")
+
+NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
+union = 3
+thing = shape {
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+}
+""")
+
+# `boundary` and `empty` are NOT cond-3 words — they stay bindable (with a
+# W-SHADOW lint, not a hard error), so this must remain VALID.
+POS["boundary_and_empty_are_bindable"] = """
+thing = shape {
+  let boundary = 0.5
+  let empty = 0.3
+  part slab = box (-1,-1,-0.1) (1,1,0.1)
+}
+"""
+
 # an absolute TRANSLATION unit on a rotation keyword is a PROVEN conflict → E-DOF
 # (§13.F): use `angle`/`ratio` for a hinge, or `slide` for a linear stroke.
 NEG["E-DOF distance unit on a hinge"] = ("E-DOF", """

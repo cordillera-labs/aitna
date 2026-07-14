@@ -47,15 +47,14 @@ NEGATIVES = [
 # the reference checker must REJECT. This locks the permissive-parse contract —
 # were the grammar ever tightened to reject one of these, the RD and GLR twins
 # would diverge (a generator can't "prefer the error"). `code` = the expected
-# HARD checker code; `None` = PENDING — the spec calls for a *semantic* reject
-# the lagging reference does not yet implement (B1 E-RANGE-CHAIN; F17 reserved
-# cond-3-word E-BIND). PENDING still asserts the grammar-accept half now; when
-# the freeze batch wires the checker rule, flip None -> the code.
+# HARD checker code (`None` would be a PENDING case whose semantic reject the
+# reference doesn't yet implement — none remain: B1 E-RANGE-CHAIN and F17
+# cond-3-word E-BIND are now wired).
 BOUNDARY = [
     ('finish needs with:',   'foo = shape {\n  part g = cyl(1)\n  finish g\n}', 'E-FINISH-NOWITH'),
     ('emboss needs depth:',  'foo = shape {\n  part g = cyl(1)\n  emboss g\n}', 'E-RELIEF-NODEPTH'),
-    ('B1 bare range chain',  'd = 1..2..3',   None),   # PENDING: reference parse-rejects, spec = E-RANGE-CHAIN
-    ('F17 clause-word bind', 'foo = shape {\n  let on = 5\n  part g = cyl(1)\n}', None),  # PENDING: spec = E-BIND
+    ('B1 bare range chain',  'd = 1..2..3', 'E-RANGE-CHAIN'),
+    ('F17 clause-word bind', 'foo = shape {\n  let on = 5\n  part g = cyl(1)\n}', 'E-BIND'),
 ]
 
 

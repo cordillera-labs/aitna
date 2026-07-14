@@ -595,12 +595,17 @@ class Parser:
         return self.parse_range()
 
     def parse_range(self) -> A.Node:
-        lo = self.parse_or()
-        if self.at_sym(".."):
+        # `..` is left-associative and PERMISSIVE (B1): `a..b..c` parses as
+        # `(a..b)..c` = Range(Range…). A chained range is nonsense but the parser
+        # builds it so the shared checker can reject it (E-RANGE-CHAIN) — the
+        # grammar stays a clean left-assoc production (`or ('..' or)*`), matching
+        # the frozen grammar's RD/GLR twins (no error-forcing greed in the parser).
+        node = self.parse_or()
+        while self.at_sym(".."):
             t = self.next()
             hi = self.parse_or()
-            return self._finish(A.Range(t.line, t.col, lo=lo, hi=hi))
-        return lo
+            node = self._finish(A.Range(t.line, t.col, lo=node, hi=hi))
+        return node
 
     def parse_or(self) -> A.Node:
         left = self.parse_and()

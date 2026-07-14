@@ -35,7 +35,14 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH"}
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN"}
+
+# F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
+# continue a statement across a newline (clause words) or are word-operator
+# aliases, so binding one as a name is ambiguous for the parser. `boundary` /
+# `empty` are NOT here (they're bindable, with a W-SHADOW lint).
+_RESERVED_BIND = {"on", "of", "along", "from", "over", "in", "as", "reversed",
+                  "flip", "with", "union", "intersect", "difference"}
 
 # combinators that lay down frames and stamp a closure body per copy — the shared
 # lexicon (vocab.py), so the checker and evaluator can't disagree on what's a stamp
@@ -580,8 +587,31 @@ class Checker:
         return None
 
     # ===================== top level =====================
+    def _walk_range_chains(self, n):
+        # E-RANGE-CHAIN (B1): `a..b..c` parses left-assoc as Range(Range(a,b),c);
+        # a range's low end can't itself be a range. Walk every expression.
+        if isinstance(n, A.Range) and isinstance(n.lo, A.Range):
+            self.err("E-RANGE-CHAIN",
+                     "chained range `a..b..c` — `..` takes exactly two endpoints, so "
+                     "a range's low end can't itself be a range. Parenthesize the "
+                     "endpoint you meant, or split it into two ranges.", n)
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                self._walk_range_chains(v)
+            elif isinstance(v, list):
+                for x in v:
+                    if isinstance(x, A.Node):
+                        self._walk_range_chains(x)
+            elif isinstance(v, dict):
+                for x in v.values():
+                    if isinstance(x, A.Node):
+                        self._walk_range_chains(x)
+
     def run(self, stmts: List[A.Node]) -> CheckResult:
         res = CheckResult(self.name, parsed=True)
+        for st in stmts:
+            self._walk_range_chains(st)
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
             if isinstance(st, A.ImportStmt):
@@ -590,11 +620,14 @@ class Checker:
                 self.bind(alias, "import", ANY)
                 self.modules[alias] = self._resolve_import(st)
             elif isinstance(st, A.FnStmt):
+                self._reserved_bind(st.name, st, "fn")
                 self.bind(st.name, "fn", self.ann_type(st.ret))
             elif isinstance(st, A.LetStmt):
+                self._reserved_bind(st.name, st, "let")
                 self.bind(st.name, "let", ANY)
                 self._top_lets[st.name] = st.expr
             elif isinstance(st, A.ShapeDef):
+                self._reserved_bind(st.name, st, "shape")
                 # bind the shape name (so it is instanceable cross-shape) and record
                 # its drivable signature: params + independent joint DOF names (§10)
                 rel = relation_resolution.analyze_shape_relations(st)
@@ -760,12 +793,26 @@ class Checker:
                      f"using it as a binding name reads as that label even where it's "
                      f"legal; rename it (e.g. `{name}_value`, or name what it is).", node)
 
+    def _reserved_bind(self, name, node, kind):
+        # E-BIND (F17): a cond-3 continuation word bound as a name. HARD, and it
+        # fires even in libraries — a reserved word is unbindable everywhere, not
+        # a stylistic shadow.
+        if name in _RESERVED_BIND:
+            self.err("E-BIND",
+                     f"{kind} '{name}' is a reserved clause word — it continues a "
+                     f"statement (e.g. `… {name} …`), so binding it as a name is "
+                     f"ambiguous. Rename it (name what it is).", node)
+
     def _flag_binding_shadows(self, name, node, kind):
         """Every binding-name shadow lint for one declared `name` (`kind` labels it in
-        the message). SKIPPED for imported modules (`self.library`): a library's names
-        aren't the author's to rename, and a warning on code you didn't write is just
-        confusing — so the lint stops at the import boundary."""
-        if not name or self.library:
+        the message). The HARD reserved-word check fires always; the SHADOW lints are
+        SKIPPED for imported modules (`self.library`): a library's names aren't the
+        author's to rename, and a warning on code you didn't write is just confusing —
+        so those stop at the import boundary."""
+        if not name:
+            return
+        self._reserved_bind(name, node, kind)
+        if self.library:
             return
         self._shadow_head(name, node, kind)
         self._shadow_const(name, node, kind)
