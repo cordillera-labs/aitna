@@ -2168,17 +2168,26 @@ def _local_diag(o):
 
 def _probe_depth(pts, bvh, rel):
     """How deep `pts` (one part's surface probes, its local space) sink into
-    another solid under `rel` (that part's local → the other's local): map each
-    probe, take the nearest-surface offset — inside when it opposes the face
-    normal. Cheap, and exact enough for thresholds (realized parts are closed
-    solids with outward normals). Shared by B-CLASH (swept poses) and B-OVERLAP
-    (the rest pose): both mean PENETRATION, never mere contact."""
+    another solid under `rel` (that part's local → the other's local): map
+    each probe and take the nearest-surface offset's component ALONG the face
+    normal — NOT the raw nearest distance. A probe exactly coplanar with a
+    face (two parts sharing a side plane, a flush seat) has a large TANGENTIAL
+    nearest-distance to the face's edge, and the raw measure turned float
+    sign-noise into phantom deep penetrations; the normal component is ~0
+    there, while for a true interior point (nearest face directly above it)
+    the two measures agree. Cheap, and exact enough for thresholds (realized
+    parts are closed solids with outward normals). Shared by B-CLASH (swept
+    poses) and B-OVERLAP (the rest pose): both mean PENETRATION, never mere
+    contact."""
     worst = 0.0
     for v in pts:
         p = rel @ v
-        loc, nrm, _idx, dist = bvh.find_nearest(p)
-        if loc is not None and nrm.dot(p - loc) < 0 and dist > worst:
-            worst = dist
+        loc, nrm, _idx, _dist = bvh.find_nearest(p)
+        if loc is None:
+            continue
+        pen = nrm.dot(loc - p)          # +ve = p is under the face (inside)
+        if pen > worst:
+            worst = pen
     return worst
 
 
