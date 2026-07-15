@@ -2105,19 +2105,6 @@ def empty_advisories(objs):
     return out
 
 
-def overlap_metric(objs):
-    """Intensive-tier informational metric (not a per-pair warning): how many
-    emitted part-pairs interpenetrate. High counts hint at trim/anchor cleanup."""
-    trees = {o.name: _bvh_world(o) for o in objs}
-    pairs = 0
-    names = list(trees)
-    for i in range(len(names)):
-        for k in range(i + 1, len(names)):
-            if trees[names[i]].overlap(trees[names[k]]):
-                pairs += 1
-    return pairs
-
-
 def _bbox_gap(a, b):
     """Axis-aligned gap between two parts' world bboxes (0 if they overlap)."""
     amn, amx = _world_bbox(a)

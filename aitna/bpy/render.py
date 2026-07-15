@@ -2071,11 +2071,14 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                              analysis=analysis))
     if mode == "intensive":
         keep(R.hidden_advisories(objs))
-        n = R.overlap_metric(objs)
-        if n:
-            out.append({"code": "B-OVERLAP", "parts": [], "msg":
-                        (f"{n} interpenetrating part-pair(s) — high counts hint "
-                         f"at anchors/booleans that could trim redundant volume.")})
+        op = overlap_pairs(objs)
+        if op:
+            named = ", ".join(f"'{a}'+'{b}'" for a, b in op[:4]) \
+                + (", …" if len(op) > 4 else "")
+            out.append({"code": "B-OVERLAP", "parts": sorted({p for pr in op for p in pr}),
+                        "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
+                                f"volumes overlap (flush contact doesn't count); trim "
+                                f"with a boolean, bore a real clearance, or re-anchor.")})
         # B-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; B-CARRY/B-DETACH cover them) and already-attached pairs.
@@ -2145,6 +2148,61 @@ def detach_advisories(nodes, pname, meta, rest_objs, r, samples=8):
                     f"moving part slides off its mount. If they're meant to stay "
                     f"joined, pivot the limb about its hip/joint (rotate) rather "
                     f"than translating it.")})
+    return out
+
+
+def _local_diag(o):
+    """Diagonal of a mesh's LOCAL bounding box."""
+    mn = Vector(tuple(map(min, zip(*o.bound_box))))
+    mx = Vector(tuple(map(max, zip(*o.bound_box))))
+    return (mx - mn).length
+
+
+def _probe_depth(pts, bvh, rel):
+    """How deep `pts` (one part's surface probes, its local space) sink into
+    another solid under `rel` (that part's local → the other's local): map each
+    probe, take the nearest-surface offset — inside when it opposes the face
+    normal. Cheap, and exact enough for thresholds (realized parts are closed
+    solids with outward normals). Shared by B-CLASH (swept poses) and B-OVERLAP
+    (the rest pose): both mean PENETRATION, never mere contact."""
+    worst = 0.0
+    for v in pts:
+        p = rel @ v
+        loc, nrm, _idx, dist = bvh.find_nearest(p)
+        if loc is not None and nrm.dot(p - loc) < 0 and dist > worst:
+            worst = dist
+    return worst
+
+
+def overlap_pairs(objs, sub=220):
+    """Part-pairs whose VOLUMES interpenetrate at the (posed) rest — BVH surface
+    overlap as the candidate filter, confirmed by probe depth. Flush contact is
+    depth 0 and does NOT count: an attach seat / a sliding running fit is the
+    correct authored relation, and counting contact would make `attach` (the
+    composition primitive) lint-dirty by construction."""
+    meshes = [o for o in objs if getattr(o, "data", None) is not None
+              and hasattr(o.data, "vertices") and len(o.data.vertices)]
+    world = {o.name: R._bvh_world(o) for o in meshes}
+    local, probes = {}, {}
+
+    def prep(o):
+        if o.name not in local:
+            local[o.name] = R._bvh(o)
+            probes[o.name] = _surface_probes(o, sub)
+
+    out = []
+    for i in range(len(meshes)):
+        for k in range(i + 1, len(meshes)):
+            a, b = meshes[i], meshes[k]
+            if not world[a.name].overlap(world[b.name]):
+                continue
+            prep(a)
+            prep(b)
+            eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
+            rel = b.matrix_world.inverted() @ a.matrix_world
+            if max(_probe_depth(probes[a.name], local[b.name], rel),
+                   _probe_depth(probes[b.name], local[a.name], rel.inverted())) > eps:
+                out.append((a.name, b.name))
     return out
 
 
@@ -2271,17 +2329,7 @@ def clash_advisories(sd, objs, samples=12, sub=220):
         return t
 
     def depth(a, b, rel):
-        """How deep a's probe verts sink into b under rel (a-local → b-local).
-        Nearest-surface normal test: inside when the offset opposes the face
-        normal — cheap, and exact enough for a threshold (meshes are closed
-        realized solids with outward normals)."""
-        worst, bvh = 0.0, bvh_of(b)
-        for v in probes[a]:
-            p = rel @ v
-            loc, nrm, _idx, dist = bvh.find_nearest(p)
-            if loc is not None and nrm.dot(p - loc) < 0 and dist > worst:
-                worst = dist
-        return worst
+        return _probe_depth(probes[a], bvh_of(b), rel)
 
     def box_clear(a, b, rel, margin):   # a's box under rel vs b's box, fast reject
         amn, amx = boxes[a]

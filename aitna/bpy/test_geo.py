@@ -742,6 +742,25 @@ CLASH_PIN = """t = shape {
 }"""
 
 
+# --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
+# geometry) must stay silent; a block half-buried in the floor must be named.
+OV_FLUSH = """t = shape {
+  part floor = cube (1, 1, 0.1)
+  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.15)
+}"""
+OV_BURIED = """t = shape {
+  part floor = cube (1, 1, 0.1)
+  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.05)
+}"""
+
+
+def test_overlap_semantics():
+    check("overlap: flush stacked contact is not penetration",
+          OV_FLUSH, "intensive", absent=("B-OVERLAP",))
+    check("overlap: a half-buried block is penetration",
+          OV_BURIED, "intensive", present=("B-OVERLAP",))
+
+
 def test_motion_clash():
     check("motion clash: arm sweeps through the post mid-range",
           CLASH_SWING.format(hi="pi"), "intensive", present=("B-CLASH",))
@@ -4516,6 +4535,7 @@ def main():
     test_imported_rig_renders()
     test_rest_pose_dof_baked()
     test_rest_pose_analysis()
+    test_overlap_semantics()
     test_motion_clash()
     test_polygon_realizes()
     test_smoothmin_bulges()
