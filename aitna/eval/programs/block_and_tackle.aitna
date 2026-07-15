@@ -88,13 +88,18 @@ block_and_tackle = shape {
 
   part upper_block = upper_shell ∪ (mount_lug |> move (0.0, 0.0, ub_height * 0.5))
 
-  -- Upper sheave wheel (flat annular disc = annulus profile extruded)
-  let upper_sheave_profile: Surface = annulus (sheave_radius - 0.045) sheave_radius
-  part upper_sheave = upper_sheave_profile |> extrude sheave_thickness
+  -- Sheave wheel: annulus extruded (face normal +Z), centred, then stood
+  -- UPRIGHT (rotx: normal → +Y, matching the Y axle and the chain plane).
+  -- One wheel serves both blocks — the chain loop's falls sit at x ±0.18 =
+  -- sheave_radius, so the chain wraps this rim exactly, top and bottom.
+  let sheave_profile: Surface = annulus (sheave_radius - 0.045) sheave_radius
+  let sheave_wheel: Solid = sheave_profile |> extrude sheave_thickness
       |> move (0.0, 0.0, -(sheave_thickness * 0.5))
+      |> rotx (pi / 2)
+  part upper_sheave = sheave_wheel
 
-  -- Upper sheave axle (lies along Y)
-  part upper_axle = cyl radius:0.022 height:(ub_depth + 0.02) |> roty (pi / 2)
+  -- Upper sheave axle (lies along Y: rotx maps the cyl's +Z onto the Y axis)
+  part upper_axle = cyl radius:0.022 height:(ub_depth + 0.02) |> rotx (pi / 2)
 
   -- Spin joint: upper sheave rotates about its Y axis, driven by `drive`
   anchor upper_sheave_pivot = axis (segment
@@ -112,13 +117,11 @@ block_and_tackle = shape {
       max: ( (lb_width * 0.5),  (lb_depth * 0.5),  (lb_height * 0.5))
   let lower_shell: Solid = lb_outer |> shell 0.016
 
-  -- Lower sheave (slightly smaller)
-  let lower_sheave_radius: distance = sheave_radius * 0.75
-  let lower_sheave_profile: Surface = annulus (lower_sheave_radius - 0.036) lower_sheave_radius
-  part lower_sheave = lower_sheave_profile |> extrude sheave_thickness
-      |> move (0.0, 0.0, lb_z - (sheave_thickness * 0.5))
+  -- Lower sheave: the same upright wheel, dropped to the hook block (the
+  -- chain's bottom wrap is the same radius as the top, so rims must match)
+  part lower_sheave = sheave_wheel |> move (lower_centre)
 
-  part lower_axle = cyl radius:0.018 height:(lb_depth + 0.02) |> roty (pi / 2)
+  part lower_axle = cyl radius:0.018 height:(lb_depth + 0.02) |> rotx (pi / 2)
       |> move (lower_centre)
 
   -- Hook: sweep a filled disc along a partial arc → a SOLID hook, then stand
