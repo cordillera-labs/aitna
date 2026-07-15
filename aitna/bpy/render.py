@@ -17,7 +17,7 @@ from fractions import Fraction
 
 import bpy
 import bmesh
-from mathutils import Vector, Quaternion
+from mathutils import Matrix, Vector, Quaternion
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -2039,7 +2039,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    (enclosed/wasted parts, an optimization concern) + the
                    interpenetration metric + B-SEAM (a static part hand-aligned a
                    tiny gap off another's face with no relation — "attach, don't
-                   raw-move"). Opt-in (noisier + O(parts²))."""
+                   raw-move") + B-CLASH (parts sweeping THROUGH each other across
+                   the declared animation range). Opt-in (noisier + O(parts²))."""
     out = []
     if mode == "off":
         return out
@@ -2089,6 +2090,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         except Exception:
             pass
         keep(R.seam_advisories(static_objs, related))
+        keep(clash_advisories(sd, objs))              # motion-swept pass-through
     return out
 
 
@@ -2143,6 +2145,185 @@ def detach_advisories(nodes, pname, meta, rest_objs, r, samples=8):
                     f"moving part slides off its mount. If they're meant to stay "
                     f"joined, pivot the limb about its hip/joint (rotate) rather "
                     f"than translating it.")})
+    return out
+
+
+def _surface_probes(o, cap):
+    """~`cap` deterministic sample points ON a mesh's surface (local space):
+    every vertex, topped up with area-weighted low-discrepancy points inside the
+    faces. Vertices alone under-sample low-poly solids — a long cube arm has 8
+    corners, all of which can lie OUTSIDE a post its faces pass through — so
+    penetration probing needs points on the face interiors too."""
+    vs = o.data.vertices
+    pts = [v.co.copy() for v in vs]
+    if len(pts) >= cap:
+        step = max(1, len(pts) // cap)
+        return pts[::step]
+    polys = o.data.polygons
+    total = sum(p.area for p in polys)
+    if total <= 0:
+        return pts
+    extra, phi = cap - len(pts), 0.6180339887498949
+    for p in polys:
+        n = int(round(extra * p.area / total))
+        ids = p.vertices
+        a = vs[ids[0]].co
+        for t in range(n):
+            # fan-pick one of the polygon's triangles, then a low-discrepancy
+            # barycentric point inside it (deterministic — no RNG)
+            k = 1 + (t % (len(ids) - 2))
+            b, c = vs[ids[k]].co, vs[ids[k + 1]].co
+            u, v = (t + 0.5) / n, ((t + 1) * phi) % 1.0
+            if u + v > 1.0:
+                u, v = 1.0 - u, 1.0 - v
+            pts.append(a + (b - a) * u + (c - a) * v)
+    return pts
+
+
+def clash_advisories(sd, objs, samples=12, sub=220):
+    """B-CLASH (intensive, RIG channels) — parts that pass THROUGH each other
+    somewhere in the DECLARED animation range. A real mechanism never sweeps one
+    part through another: a hinge arm that clears its post at rest but slices it
+    mid-swing is a mechanically implausible model, and the still/GIF may never
+    show the offending pose.
+
+    Pure-pose sweep, nothing keyframed or rebuilt: the same channels the GIF
+    drives (resolve_channels: direct joint sweeps + coupled drivers re-evaluated
+    per sample) are sampled along the shared loop timebase, each sample posed
+    with rigmath.part_worlds, and penetration measured in each PAIR's frame —
+    A's rest verts mapped by rel = W_b⁻¹·W_a and probed against B's rest-mesh
+    BVH (a rigid pair's interpenetration is frame-invariant, so the rest BVHs
+    serve every pose).
+
+    Deliberately NOT flagged:
+      * pairs with no RELATIVE motion (co-moving or both static — the static
+        B-* rules own those);
+      * pairs already interpenetrating at REST (a pin living inside its knuckle
+        spins there by design; rest interpenetration is the static overlap
+        metric's concern) — only motion that CREATES penetration fires;
+      * flush sliding contact (a carriage on its rail): penetration depth ≈ 0.
+    GEOM (rebuild-per-frame) channels are B-DETACH's domain, not swept here."""
+    anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
+    if not anims:
+        return []
+    try:
+        _, joints, part_owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
+    except Exception:
+        return []
+    if not joints:
+        return []
+    to_joint = {}                       # channel name (joint OR dof) → joint name
+    for j in joints:
+        to_joint[j["name"]] = j["name"]
+        if j.get("dof"):
+            to_joint[j["dof"]] = j["name"]
+    joint_keyed, coupled, _material, _geom = resolve_channels(
+        sd, to_joint, None, PROGRAM, BASE_DIR)
+    if not (joint_keyed or coupled):
+        return []
+    metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
+    T = _loop_timebase([m.get("period") for m in metas])
+    cyc = (lambda m: max(1, round(T / m["period"])) if (T and m.get("period")) else 1)
+    chan_tracks = {nm: sweep_values(meta, samples, cyc(meta))
+                   for nm, meta in joint_keyed}
+    drv_tracks = {nm: sweep_values(meta, samples, cyc(meta))
+                  for nm, meta, _ in coupled}
+    chan_tracks.update(drv_tracks)
+
+    try:
+        rest = E.dof_values(sd, {}, PROGRAM, BASE_DIR)
+        poses = []
+        for i in range(samples):
+            dofs = (E.dof_values(sd, {d: t[i] for d, t in drv_tracks.items()},
+                                 PROGRAM, BASE_DIR)
+                    if drv_tracks else dict(rest))
+            for nm, t in ((nm, t) for nm, t in chan_tracks.items()
+                          if nm not in drv_tracks):
+                dofs[to_joint[nm]] = t[i]
+            poses.append(dofs)
+        world_tracks, rest_world = {}, {}
+        meshes = [o for o in objs
+                  if getattr(o, "data", None) is not None
+                  and hasattr(o.data, "vertices") and len(o.data.vertices)]
+        for o in meshes:
+            ws = []
+            for dofs in poses:
+                w = _rigmath.part_worlds(joints, part_owner, dofs).get(o.name)
+                ws.append(Matrix(w.rows()) if w else Matrix.Identity(4))
+            world_tracks[o.name] = ws
+            w = _rigmath.part_worlds(joints, part_owner, rest).get(o.name)
+            rest_world[o.name] = Matrix(w.rows()) if w else Matrix.Identity(4)
+    except Exception:
+        return []                       # a channel eval failure is E-*'s job, not a lint crash
+
+    bvhs, probes, diags, boxes = {}, {}, {}, {}
+    for o in meshes:
+        probes[o.name] = _surface_probes(o, sub)
+        mn, mx = (Vector(map(min, zip(*o.bound_box))),
+                  Vector(map(max, zip(*o.bound_box))))
+        boxes[o.name] = (mn, mx)
+        diags[o.name] = (mx - mn).length
+
+    def bvh_of(name):                   # rest-mesh BVH, built lazily per part
+        t = bvhs.get(name)
+        if t is None:
+            t = bvhs[name] = R._bvh(next(o for o in meshes if o.name == name))
+        return t
+
+    def depth(a, b, rel):
+        """How deep a's probe verts sink into b under rel (a-local → b-local).
+        Nearest-surface normal test: inside when the offset opposes the face
+        normal — cheap, and exact enough for a threshold (meshes are closed
+        realized solids with outward normals)."""
+        worst, bvh = 0.0, bvh_of(b)
+        for v in probes[a]:
+            p = rel @ v
+            loc, nrm, _idx, dist = bvh.find_nearest(p)
+            if loc is not None and nrm.dot(p - loc) < 0 and dist > worst:
+                worst = dist
+        return worst
+
+    def box_clear(a, b, rel, margin):   # a's box under rel vs b's box, fast reject
+        amn, amx = boxes[a]
+        cs = [rel @ Vector((x, y, z)) for x in (amn.x, amx.x)
+              for y in (amn.y, amx.y) for z in (amn.z, amx.z)]
+        bmn, bmx = boxes[b]
+        return any(max(c[k] for c in cs) < bmn[k] - margin
+                   or min(c[k] for c in cs) > bmx[k] + margin for k in range(3))
+
+    out = []
+    names = sorted(world_tracks)
+    for i in range(len(names)):
+        for k in range(i + 1, len(names)):
+            a, b = names[i], names[k]
+            rels = [world_tracks[b][s].inverted() @ world_tracks[a][s]
+                    for s in range(samples)]
+            if all(max(abs(r[ri][ci] - rels[0][ri][ci])
+                       for ri in range(4) for ci in range(4)) < 1e-9
+                   for r in rels[1:]):
+                continue                # no relative motion — static rules own it
+            eps = max(2e-4, 0.02 * min(diags[a], diags[b]))
+            rel0 = rest_world[b].inverted() @ rest_world[a]
+            if not box_clear(a, b, rel0, eps) and \
+                    max(depth(a, b, rel0), depth(b, a, rel0.inverted())) > eps:
+                continue                # interpenetrates at rest — static concern
+            worst, at = 0.0, 0
+            for s, rel in enumerate(rels):
+                if box_clear(a, b, rel, eps):
+                    continue
+                d = max(depth(a, b, rel), depth(b, a, rel.inverted()))
+                if d > worst:
+                    worst, at = d, s
+            if worst > eps:
+                where = ", ".join(f"{nm}≈{chan_tracks[nm][at]:.2f}"
+                                  for nm in sorted(chan_tracks))
+                out.append({
+                    "code": "B-CLASH", "parts": [a, b],
+                    "msg": (f"parts '{a}' and '{b}' pass through each other during "
+                            f"the declared animation (at {where}, penetrating "
+                            f"~{worst:.3f}) — a real mechanism never sweeps one part "
+                            f"through another. Bound the DOF domain to the clear "
+                            f"range, move the pivot, or reshape the parts to clear.")})
     return out
 
 

@@ -1911,6 +1911,24 @@ def _bvh(o):
     return BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get())
 
 
+def _bvh_world(o):
+    """World-space BVH of the evaluated mesh (parenting/rest pose applied).
+    CROSS-part pair tests must compare world positions — the local-space _bvh
+    is only valid for same-object queries (whose callers transform the query
+    point into local space); overlapping two different parts' local BVHs is
+    only correct when both matrices are identity, which posed rigged parts
+    (travel/slide/hinge rest DOFs) are not."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    mw = ev.matrix_world
+    verts = [mw @ v.co for v in me.vertices]
+    polys = [tuple(p.vertices) for p in me.polygons]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(verts, polys)
+
+
 def _inside(o, wpt, cache):
     bvh = cache.get(o.name)
     if bvh is None:
@@ -2090,7 +2108,7 @@ def empty_advisories(objs):
 def overlap_metric(objs):
     """Intensive-tier informational metric (not a per-pair warning): how many
     emitted part-pairs interpenetrate. High counts hint at trim/anchor cleanup."""
-    trees = {o.name: _bvh(o) for o in objs}
+    trees = {o.name: _bvh_world(o) for o in objs}
     pairs = 0
     names = list(trees)
     for i in range(len(names)):
@@ -2115,7 +2133,7 @@ def attached_pairs(objs, min_overlap=2):
     mechanically joined. The detach check uses this as the baseline: a pair that
     starts joined should stay joined through the motion. `min_overlap` triangle
     -pairs filters a bare tangential graze from a real seated interface."""
-    trees = {o.name: _bvh(o) for o in objs}
+    trees = {o.name: _bvh_world(o) for o in objs}
     names = list(trees)
     pairs = []
     for i in range(len(names)):
@@ -2134,8 +2152,8 @@ def pair_contact(objs, pairs):
     for a, b in pairs:
         if a not in by or b not in by:
             continue
-        ta = trees.setdefault(a, _bvh(by[a]))
-        tb = trees.setdefault(b, _bvh(by[b]))
+        ta = trees.setdefault(a, _bvh_world(by[a]))
+        tb = trees.setdefault(b, _bvh_world(by[b]))
         res[(a, b)] = (bool(ta.overlap(tb)), _bbox_gap(by[a], by[b]))
     return res
 

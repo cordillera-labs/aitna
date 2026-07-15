@@ -707,6 +707,52 @@ def test_rest_pose_analysis():
           TRAVEL_PHASED.format(phase=0.0), "intensive", present=("B-ZFIGHT",))
 
 
+# --- B-CLASH: motion-swept pass-through across the DECLARED animation range.
+# An arm swinging about +Z from rest (+X, clear of the post at +Y) sweeps
+# through the post mid-range when the domain reaches it — mechanically
+# implausible even though the rest pose is clean. Bounding the domain to the
+# clear range is exactly the advisory's steer, so the bounded variant of the
+# SAME geometry must stay silent. A carriage sliding flush along its rail
+# (continuous depth≈0 contact) must also stay silent.
+CLASH_SWING = """t = shape {{
+  param swing: angle in 0..{hi} = 0
+  let hip: Frame = pivot (0, 0, 0.3) about:(0, 0, 1)
+  part post = cube (0.1, 0.1, 0.6) |> move (0, 0.4, 0.3)
+  part arm  = cube (0.7, 0.06, 0.06) |> move (0.35, 0, 0.3)
+  joint sweep = hinge arm to:hip.normal -> a = swing
+  animate swing loop
+}}"""
+CLASH_SLIDER = """t = shape {
+  param run: ratio in 0..1 = 0
+  part rail = cube (1.2, 0.14, 0.1)  |> move (0, 0, 0.05)
+  part car  = cube (0.16, 0.14, 0.08) |> move (-0.5, 0, 0.14)
+  joint ride = slide car to:(segment (-0.5, 0, 0.14) (0.5, 0, 0.14)) -> s = run
+  animate run loop
+}"""
+# a pin that LIVES inside its knuckle and spins there: rest interpenetration is
+# by design (the static overlap metric's concern) — motion that merely keeps it
+# must not fire
+CLASH_PIN = """t = shape {
+  param turn: angle in 0..tau = 0
+  let axle: Frame = pivot (0, 0, 0.1) about:(0, 0, 1)
+  part knuckle = cube (0.2, 0.2, 0.2) |> move (0, 0, 0.1)
+  part pin = cyl 0.05 0.3 |> move (0, 0, 0.05)
+  joint spin = hinge pin to:axle.normal -> a = turn
+  animate turn loop
+}"""
+
+
+def test_motion_clash():
+    check("motion clash: arm sweeps through the post mid-range",
+          CLASH_SWING.format(hi="pi"), "intensive", present=("B-CLASH",))
+    check("motion clash: domain bounded to the clear range is silent",
+          CLASH_SWING.format(hi="0.7"), "intensive", absent=("B-CLASH",))
+    check("motion clash: flush slider on its rail is silent",
+          CLASH_SLIDER, "intensive", absent=("B-CLASH",))
+    check("motion clash: pin spinning inside its knuckle is silent",
+          CLASH_PIN, "intensive", absent=("B-CLASH",))
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -4470,6 +4516,7 @@ def main():
     test_imported_rig_renders()
     test_rest_pose_dof_baked()
     test_rest_pose_analysis()
+    test_motion_clash()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
