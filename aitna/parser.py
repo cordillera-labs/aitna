@@ -598,14 +598,30 @@ class Parser:
         # `..` is left-associative and PERMISSIVE (B1): `a..b..c` parses as
         # `(a..b)..c` = Range(Range…). A chained range is nonsense but the parser
         # builds it so the shared checker can reject it (E-RANGE-CHAIN) — the
-        # grammar stays a clean left-assoc production (`or ('..' or)*`), matching
-        # the frozen grammar's RD/GLR twins (no error-forcing greed in the parser).
-        node = self.parse_or()
+        # grammar stays a clean left-assoc production (`pipe ('..' pipe)*`),
+        # matching the frozen grammar's RD/GLR twins (no error-forcing greed).
+        node = self.parse_pipe()
         while self.at_sym(".."):
             t = self.next()
-            hi = self.parse_or()
+            hi = self.parse_pipe()
             node = self._finish(A.Range(t.line, t.col, lo=node, hi=hi))
         return node
+
+    def parse_pipe(self) -> A.Node:
+        # `|>` is the LOOSEST binary operator below `..` (spec r7): every infix
+        # chain on either side binds first, so `a ∪ b |> f` pipes the WHOLE
+        # union — the natural reading ("union these, then f"). The flip's
+        # failure mode is deliberate: piping one operand of a chain now needs
+        # parens (`a ∪ (b |> f)`), and forgetting them puts the chain INSIDE
+        # the pipe's RHS where the checker rejects it loudly (E-ARG/E-SORT) —
+        # whereas the old tight binding silently transformed only the last
+        # operand (three shipped corpus files carried exactly that bug).
+        left = self.parse_or()
+        while self.at_sym("|>"):
+            self.next()
+            right = self.parse_or()
+            left = self._finish(A.Pipe(left.line, left.col, left=left, right=right))
+        return left
 
     def parse_or(self) -> A.Node:
         left = self.parse_and()
@@ -652,19 +668,11 @@ class Parser:
         return left
 
     def parse_mul(self) -> A.Node:
-        left = self.parse_pipe()
+        left = self.parse_app()
         while self.peek().kind == "SYM" and self.peek().val in ("*", "/"):
             op = self.next().val
-            right = self.parse_pipe()
-            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
-        return left
-
-    def parse_pipe(self) -> A.Node:
-        left = self.parse_app()
-        while self.at_sym("|>"):
-            self.next()
             right = self.parse_app()
-            left = self._finish(A.Pipe(left.line, left.col, left=left, right=right))
+            left = self._finish(A.Bin(left.line, left.col, op=op, left=left, right=right))
         return left
 
     def starts_arg(self) -> bool:

@@ -154,36 +154,36 @@ def _binl(toks, i, sub, ops):
 def p_expr(toks, i):      # Expr <- Range
     return p_range(toks, i)
 
-def p_range(toks, i):     # Range <- Or ('..' Or)?
-    r = p_add(toks, i)
+def p_range(toks, i):     # Range <- Pipe ('..' Pipe)?
+    r = p_pipe(toks, i)
     if not r:
         return None
     lo, j = r
     if is_op(toks[j], '..'):
-        r2 = p_add(toks, j + 1)
+        r2 = p_pipe(toks, j + 1)
         if r2:
             hi, k = r2
             return (('range', lo, hi), k)
     return (lo, j)
 
-def p_add(toks, i):
-    return _binl(toks, i, p_mul, ('+', '-'))
-
-def p_mul(toks, i):
-    return _binl(toks, i, p_pipe, ('*', '/'))
-
-def p_pipe(toks, i):      # Pipe <- At ('|>' At)*
-    r = p_at(toks, i)
+def p_pipe(toks, i):      # Pipe <- Add ('|>' Add)*   [r7: loosest binary above '..']
+    r = p_add(toks, i)
     if not r:
         return None
     node, i = r
     while is_op(toks[i], '|>'):
-        r2 = p_at(toks, i + 1)
+        r2 = p_add(toks, i + 1)
         if not r2:
             return None
         rhs, i = r2
         node = ('pipe', node, rhs)
     return (node, i)
+
+def p_add(toks, i):
+    return _binl(toks, i, p_mul, ('+', '-'))
+
+def p_mul(toks, i):
+    return _binl(toks, i, p_at, ('*', '/'))
 
 def p_at(toks, i):        # At <- Unary ('@' AtCoord)*
     r = p_unary(toks, i)

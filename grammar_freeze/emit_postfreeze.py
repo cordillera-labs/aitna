@@ -36,8 +36,9 @@ from __future__ import annotations
 from collections import namedtuple
 from aitna import ast as A
 
-# precedence, loose -> tight (mirrors GRAMMAR_SPEC §4)
-P_RANGE, P_UNION, P_INTER, P_CMP, P_ADD, P_MUL, P_PIPE, P_AT, P_UNARY, P_POSTFIX, P_ATOM = range(1, 12)
+# precedence, loose -> tight (mirrors GRAMMAR_SPEC §4; r7 moved |> below ∪ —
+# the loosest binary above `..`, so every infix chain binds before the pipe)
+P_RANGE, P_PIPE, P_UNION, P_INTER, P_CMP, P_ADD, P_MUL, P_AT, P_UNARY, P_POSTFIX, P_ATOM = range(1, 12)
 
 _BIN_PREC = {
     '..': P_RANGE,

@@ -70,6 +70,19 @@ def test_parser():
     ok("parse: intersect binds tighter than union",
        isinstance(pe, A.Bin) and pe.op == "∪" and isinstance(pe.right, A.Bin) and pe.right.op == "∩")
 
+    # precedence (spec r7): |> is the LOOSEST binary above `..` — a trailing
+    # pipe transforms the WHOLE infix chain, not its last operand. This is the
+    # flip's core theorem; the Rust port must reproduce it.
+    lp = _part("t = shape { part p = cube 2 ∪ sphere 1 |> move (0, 0, 1) }").expr
+    ok("parse: trailing |> pipes the whole union (r7)",
+       isinstance(lp, A.Pipe) and isinstance(lp.left, A.Bin) and lp.left.op == "∪"
+       and isinstance(lp.right, A.Call) and lp.right.head == "move",
+       type(lp).__name__)
+    lb = _part("t = shape { part p = (cube 2 |> move (0,0,1)) ∪ sphere 1 }").expr
+    ok("parse: parenthesized pipe stays an operand (r7)",
+       isinstance(lb, A.Bin) and lb.op == "∪" and isinstance(lb.left, A.Pipe),
+       type(lb).__name__)
+
     # animate forms
     sd = _shape("t = shape {\n param spin: angle = 0\n animate spin loop\n"
                 " animate spin over 0..1 pingpong\n part p = cube 1 |> rotz spin }")

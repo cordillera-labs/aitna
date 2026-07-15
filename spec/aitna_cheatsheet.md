@@ -158,6 +158,8 @@ local swing plane, rotated to its compass position.
 ∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
         ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
 ▷       disc 0.5 ▷ extrude 0.2           pure value→value pipe. Spellings: `▷` (canonical) ≡ `|>` (ASCII twin) ≡ `⧐`
+        the pipe is the LOOSEST operator: `bed ∪ kerb ∪ rail |> bevel 0.004` bevels the WHOLE union
+        ("build everything, then transform"); pipe ONE operand with parens: `plate ∪ (boss |> move (0.05,0,0))`
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
 @       circle 1 @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path

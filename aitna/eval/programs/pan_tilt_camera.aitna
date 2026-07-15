@@ -36,9 +36,9 @@ pan_tilt_camera = shape {
     box (-0.015, -0.02, 0.0) (0.015, 0.02, 0.10) |> move (0, 0, 0.10)
 
   part tilt_knuckle =
-    knuckle_flange |> move (-0.055, 0, 0)
+    (knuckle_flange |> move (-0.055, 0, 0))
     ∪
-    knuckle_flange |> move ( 0.055, 0, 0)
+    (knuckle_flange |> move ( 0.055, 0, 0))
 
   -- Camera body: rounded rectangular box, oriented nose-forward (-X in rest pose).
   -- Its pivot axis goes through the flanges at its centre of mass.

@@ -1,6 +1,17 @@
-# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r6)
+# Aitna Grammar Specification — POST-FREEZE TARGET (DRAFT r7)
 
-> **STATUS: DRAFT r6 (2026-07-13) — red-team rounds 1–6 applied; B1 + F12
+> **STATUS: DRAFT r7 (2026-07-14) — `|>` re-seated as the loosest binary
+> operator above `..` (Alex): every infix chain on either side binds before
+> the pipe, so `a ∪ b |> f` pipes the WHOLE union. Rationale: corpus
+> evidence showed the old tight binding mis-parsed whole-chain intent
+> SILENTLY (three shipped files carried the bug undetected — the natural
+> "union these, then transform" reading split off the last operand), while
+> the loose binding's failure mode — an unparenthesized piped operand puts
+> the trailing chain inside the pipe's RHS — is rejected LOUDLY by the
+> checker (E-ARG/E-SORT). All six freeze validators re-run green; 213/218
+> corpus files parse identically, 2 re-parenthesized (semantics preserved),
+> 3 now mean what their authors intended. Ladder change in §4.**
+> **STATUS (prior): DRAFT r6 (2026-07-13) — red-team rounds 1–6 applied; B1 + F12
 > ratified and the adjacency/greedy laws FORMALIZED for parser generation
 > (Alex, 2026-07-13).** The grammar is now specified as a **PEG over a token
 > stream that carries the adjacency and contextual-word distinctions as
@@ -462,7 +473,7 @@ bare_range     ::= bare_dom_add '..' add_expr        (* '..' MANDATORY; the
                                                         bare_range only on a
                                                         NUM/-/√ lead *)
 bare_dom_add   ::= bare_dom_mul (('+' | '-') mul_expr)*
-bare_dom_mul   ::= bare_dom_un  (('*' | '/') pipe_expr)*
+bare_dom_mul   ::= bare_dom_un  (('*' | '/') at_expr)*
 bare_dom_un    ::= '-' unary | '√' unary | NUM postfix_op*
                                             (* the leading atom of a BARE
                                                animate domain is exactly
@@ -569,20 +580,23 @@ Precedence, loosest → tightest (each rule left-associative unless noted):
 
 ```
 expr           ::= range
-range          ::= or_expr ('..' or_expr)*                 (* left-associative;
+range          ::= pipe_expr ('..' pipe_expr)*             (* left-associative;
                                                               chained '..' PARSES
                                                               as (a..b)..c — the
                                                               checker rejects a
                                                               Range-left '..'
                                                               (E-RANGE-CHAIN), B1 *)
+pipe_expr      ::= or_expr ('|>' or_expr)*                 (* r7: loosest binary
+                                                              above '..' — every
+                                                              infix chain binds
+                                                              before the pipe *)
 or_expr        ::= and_expr (('∪' | '∖' | 'union' | 'difference') and_expr)*
 and_expr       ::= cmp_expr (('∩' | 'intersect') cmp_expr)*
 cmp_expr       ::= add_expr (('<'|'>'|'<='|'>='|'=='|'!=') add_expr)?
                                                             (* non-associative:
                                                                no chained comparisons *)
 add_expr       ::= mul_expr (('+' | '-') mul_expr)*
-mul_expr       ::= pipe_expr (('*' | '/') pipe_expr)*
-pipe_expr      ::= at_expr ('|>' at_expr)*
+mul_expr       ::= at_expr (('*' | '/') at_expr)*
 at_expr        ::= unary ('@' at_coord)*
 at_coord       ::= coord_add ('..' coord_add)*              (* a number, (u,v),
                                                                lo..hi, center;
@@ -849,21 +863,28 @@ implementation resolves it structurally. *(Q4 resolved: accept the scan.)*
 | level (loose → tight) | operators | assoc |
 |---|---|---|
 | range | `..` | left (syntactic); chained `Range..X` rejected by checker — B1 |
+| pipe | `\|>` | left *(r7: loosest binary above `..`)* |
 | union | `∪` `∖` (`union`, `difference`) | left |
 | intersect | `∩` (`intersect`) | left |
 | compare | `<` `>` `<=` `>=` `==` `!=` | none (no chains) |
 | additive | `+` `-` | left |
 | multiplicative | `*` `/` | left |
-| pipe | `\|>` | left |
 | at | `@` (coordinate side restricted & greedy, §3.6) | left |
 | unary | `-` `∂`/`boundary` `√` (prefix) | right |
 | postfix | `f(…)` `x[i]` `.field` clauses | left |
 
-Notable: **`|>` binds tighter than `*`/`+`** — `a |> f() * 2` is
-`(a |> f()) * 2` — and `@` binds tighter than `|>` — `s @ (u,v) |> f()`
-pipes the sampled frame. Both match the current parser and the corpus's
-parenthesization habits, and both are now theorems of the restricted
-`at_coord` (§3.6) rather than claims.
+Notable (r7): **`|>` binds looser than every other infix operator** —
+`a ∪ b |> f` pipes the whole union and `a + b |> f` pipes the whole sum:
+the pipe reads as "take everything built so far, then transform it". A
+piped OPERAND inside a chain needs parens (`a ∪ (b |> f)`), and forgetting
+them is a LOUD failure — the trailing chain lands inside the pipe's RHS,
+where the checker rejects a non-transform target (E-ARG/E-SORT). This is
+the deliberate asymmetry that motivated the r7 flip: under the old
+tighter-than-`*` binding the natural whole-chain reading mis-parsed
+SILENTLY (only the last operand transformed — three shipped corpus files
+carried exactly that bug undetected). `@` still binds tighter than `|>` —
+`s @ (u,v) |> f()` pipes the sampled frame — a theorem of the restricted
+`at_coord` (§3.6).
 
 ---
 

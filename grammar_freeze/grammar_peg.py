@@ -192,8 +192,22 @@ def _binl(toks, i, sub, op_test):
         node = ('bin', op, node, rhs)
 
 
-def p_range(toks, i):        # Range <- Or ('..' Or)*   [B1: permissive, checker rejects chains]
-    return _binl(toks, i, p_or, lambda t: '..' if is_op(t, '..') else None)
+def p_range(toks, i):        # Range <- Pipe ('..' Pipe)*   [B1: permissive, checker rejects chains]
+    return _binl(toks, i, p_pipe, lambda t: '..' if is_op(t, '..') else None)
+
+
+def p_pipe(toks, i):         # Pipe <- Or ('|>' Or)*   [r7: loosest binary below '..' —
+    r = p_or(toks, i)        #  every infix chain binds first, so `a ∪ b |> f` pipes
+    if not r:                #  the whole union; a piped OPERAND needs parens]
+        return None
+    node, i = r
+    while is_op(toks[i], '|>'):
+        r2 = p_or(toks, i + 1)
+        if not r2:
+            return None
+        rhs, i = r2
+        node = ('pipe', node, rhs)
+    return (node, i)
 
 
 def p_or(toks, i):
@@ -236,21 +250,7 @@ def p_add(toks, i):
 
 
 def p_mul(toks, i):
-    return _binl(toks, i, p_pipe, lambda t: t.val if is_op(t, '*', '/') else None)
-
-
-def p_pipe(toks, i):
-    r = p_at(toks, i)
-    if not r:
-        return None
-    node, i = r
-    while is_op(toks[i], '|>'):
-        r2 = p_at(toks, i + 1)
-        if not r2:
-            return None
-        rhs, i = r2
-        node = ('pipe', node, rhs)
-    return (node, i)
+    return _binl(toks, i, p_at, lambda t: t.val if is_op(t, '*', '/') else None)
 
 
 def p_at(toks, i):

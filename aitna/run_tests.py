@@ -894,6 +894,15 @@ asset = shape {
 }
 """)
 
+NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-SORT", """
+asset = shape {
+  part p = cube 0.3 |> move (0, 0, 1) ∪ sphere 0.2
+}
+""")
+# `|>` is the loosest binary (spec r7): the trailing `∪ sphere` lands INSIDE the
+# pipe's RHS, which is not a transform — rejected here, instead of the old tight
+# binding's SILENT last-operand split. Intended form: (cube |> move …) ∪ sphere.
+
 NEG["spaced % is not modulo (E-PARSE)"] = ("E-PARSE", """
 asset = shape {
   part p = cube (20 % 3, 1, 1)
