@@ -11,6 +11,7 @@
 
 chain_link = shape {
   param link_phase: angle in 0..tau = 0
+  param weave: angle = 0     -- 0 / pi/2: successive links alternate about the chain axis
 
   -- geometry
   let link_outer_radius: distance = 0.045
@@ -34,9 +35,13 @@ chain_link = shape {
     ( 0.0,            0.0,  loop_half_span)
   ]
 
+  -- The washer extrudes with its face normal on +Z, but travel maps +Z to the
+  -- chain tangent — a real link's ring PLANE contains the chain, so stand the
+  -- ring up (rotx) and let `weave` alternate successive links about the tangent.
   let link_profile: Surface = annulus link_inner_radius link_outer_radius
   part link_body = link_profile |> extrude link_thickness
       |> move (0.0, 0.0, -(link_thickness * 0.5))
+      |> rotx (pi / 2) |> rotz weave
 
   -- Travel joint: link_body rides loop_path.
   -- CLOSED catmull path => arc-fraction wraps (the link circulates).
@@ -70,14 +75,11 @@ block_and_tackle = shape {
   let lb_depth: distance  = 0.22
 
   -- ── upper block ────────────────────────────────────────────────────────
-  -- Outer shell minus a slightly smaller inner box = open housing
+  -- Hollow housing: a true even-thickness shell of the outer box
   let ub_outer: Solid = box
       min: (-(ub_width * 0.5), -(ub_depth * 0.5), -(ub_height * 0.5))
       max: ( (ub_width * 0.5),  (ub_depth * 0.5),  (ub_height * 0.5))
-  let ub_inner: Solid = box
-      min: (-(ub_width * 0.5 - 0.018), -(ub_depth * 0.5 - 0.018), -(ub_height * 0.5 - 0.018))
-      max: ( (ub_width * 0.5 - 0.018),  (ub_depth * 0.5 - 0.018),  (ub_height * 0.5 - 0.018))
-  let upper_shell: Solid = ub_outer ∖ ub_inner
+  let upper_shell: Solid = ub_outer |> shell 0.018
 
   -- Mounting lug on top (bolts to overhead beam)
   let lug_body: Solid = box min: (-0.035, -0.035, 0.0) max: (0.035, 0.035, 0.10)
@@ -103,14 +105,12 @@ block_and_tackle = shape {
   -- ── lower hook block ───────────────────────────────────────────────────
   -- Positioned hoist_drop below upper block centre
   let lb_z: distance = -hoist_drop
+  let lower_centre: Vec3 = (0.0, 0.0, lb_z)
 
   let lb_outer: Solid = box
       min: (-(lb_width * 0.5), -(lb_depth * 0.5), -(lb_height * 0.5))
       max: ( (lb_width * 0.5),  (lb_depth * 0.5),  (lb_height * 0.5))
-  let lb_inner: Solid = box
-      min: (-(lb_width * 0.5 - 0.016), -(lb_depth * 0.5 - 0.016), -(lb_height * 0.5 - 0.016))
-      max: ( (lb_width * 0.5 - 0.016),  (lb_depth * 0.5 - 0.016),  (lb_height * 0.5 - 0.016))
-  let lower_shell: Solid = lb_outer ∖ lb_inner
+  let lower_shell: Solid = lb_outer |> shell 0.016
 
   -- Lower sheave (slightly smaller)
   let lower_sheave_radius: distance = sheave_radius * 0.75
@@ -119,19 +119,21 @@ block_and_tackle = shape {
       |> move (0.0, 0.0, lb_z - (sheave_thickness * 0.5))
 
   part lower_axle = cyl radius:0.018 height:(lb_depth + 0.02) |> roty (pi / 2)
-      |> move (0.0, 0.0, lb_z)
+      |> move (lower_centre)
 
-  -- Hook: sweep a filled disc along a partial arc → a SOLID hook. (Sweeping a
-  -- `circle` outline would give a hollow shell; the filled `disc` gives the solid.)
+  -- Hook: sweep a filled disc along a partial arc → a SOLID hook, then stand
+  -- the C up in the vertical XZ plane and hang it under the shank (its top
+  -- point tucks into the shank's lower end; the 35% gap faces down-right).
   let hook_arc: Path = arc (0.0, 0.0, 0.0) radius:0.09 a0:0.0 a1:(tau * 0.65)
   let hook_section: Surface = disc 0.017
-  let hook_curve: Solid = sweep hook_section along hook_arc
-  -- Shank: short cylinder connecting hook curve to lower block
+  let hook_curve: Solid = (sweep hook_section along hook_arc)
+      |> rotx (pi / 2) |> move (0.0, 0.0, -0.16)
+  -- Shank: short cylinder from the block's underside down to the hook curve
   let hook_shank: Solid = cyl radius:0.019 height:0.14
   part hook = hook_curve ∪ hook_shank
-      |> move (0.0, 0.0, lb_z - lb_height * 0.5 - 0.14)
+      |> move (0.0, 0.0, lb_z - lb_height * 0.5 - 0.07)
 
-  part lower_block = lower_shell |> move (0.0, 0.0, lb_z)
+  part lower_block = lower_shell |> move (lower_centre)
 
   -- Lower sheave spin (coupled to same drive, same period — same surface speed)
   anchor lower_sheave_pivot = axis (segment
@@ -141,9 +143,13 @@ block_and_tackle = shape {
 
   -- ── chain: chain_link_count links evenly spaced around the loop ────────
   -- Each instance gets a phase offset of drive + i*(tau/chain_link_count),
-  -- so all links travel together locked to the same driver.
-  part chain = place (ring count:chain_link_count radius:0) of { idx: index ->
-    chain_link(link_phase: drive + (idx * tau / chain_link_count))
+  -- so all links travel together locked to the same driver. `map` instances
+  -- with NO layout transform: every link rides the SAME flat loop, phased.
+  -- (A ring layout — even radius:0 — is a rotational array: it would rotate
+  -- each copy's loop path about Z and corkscrew the chain into a helix.)
+  part chain_falls = map count:chain_link_count of { idx: index ->
+    chain_link(link_phase: drive + (idx * tau / chain_link_count),
+               weave: mod(idx, 2) * (pi / 2))
   }
 
   -- ── anchors ────────────────────────────────────────────────────────────
