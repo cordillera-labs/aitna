@@ -1625,6 +1625,14 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     params = E.shape_params(sd, nodes, base_dir)
     chans = [(a["name"], {**params.get(a["name"], {}), **a, "declared": True})
              for a in anims]
+    # instanced sub-shape channels: a copy's OWN `animate` (incl. a bare spin's
+    # desugared auto-loop) rides in stamped on its assembly joint row — an
+    # instanced clock hand keeps sweeping when its host shape is the build
+    # target. Coupled joints never carry a stamp (the parent driver owns them).
+    seen = {n for n, _ in chans}
+    chans += [(a["name"], {**a, "declared": True})
+              for a in E.assembly_animations(sd, {}, nodes, base_dir)
+              if a["name"] not in seen]
     if requested:
         chans = [c for c in chans if c[0] == requested]
         if not chans:

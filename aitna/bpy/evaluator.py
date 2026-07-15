@@ -2561,6 +2561,18 @@ class Env:
             for k in j.get("drivers", ()):
                 pd |= parent_refs.get(k, set())
             j["drivers"] = pd
+        # A sub-shape's OWN `animate` channels (incl. a bare `spin`'s desugared
+        # auto-loop) ride the instance: stamp each targeted JOINT row so the
+        # parent build surfaces the channel per copy (assembly_animations →
+        # resolve_channels). Namespacing/posing copy rows via dict(j), so the
+        # stamp travels with the joint; the meta is name-free (the assembly
+        # joint name keys it). A DRIVEN joint is skipped — its parent coupling
+        # owns the motion, not the sub-shape's idle.
+        for a in shape_animations(sub, program=prog, base_dir=bdir):
+            for j in joints:
+                if (a["name"] == j["name"] or a["name"] == j.get("dof")) \
+                        and not j.get("drivers"):
+                    j["animate"] = {k: v for k, v in a.items() if k != "name"}
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
         # expanded to per-part so it namespaces with the copy prefix.
@@ -5220,6 +5232,29 @@ def assembly_drivers(sd: A.ShapeDef, params: Dict[str, float],
     for j in joints:
         for d in j.get("drivers", ()):
             out.setdefault(d, []).append(j["name"])
+    return out
+
+
+def assembly_animations(sd: A.ShapeDef, params: Dict[str, float],
+                        program=None, base_dir=None) -> List[dict]:
+    """Instance-STAMPED animate channels across the whole assembly:
+    [{name: <assembly joint name>, mode, domain?, period?, ease?}] — a
+    sub-shape's own `animate` on one of its joints (including a bare `spin`'s
+    desugared auto-loop) surfaces once per copy, keyed by the copy's namespaced
+    joint name, so an instanced self-animating part (a clock hand, an idling
+    beacon head) keeps running when its host shape is the build target. The
+    stamp is applied at instance harvest (driven joints excluded there — the
+    parent coupling owns those); a joint's declared DOF domain backfills."""
+    _, joints, _ = eval_assembly(sd, params, program, base_dir)
+    out = []
+    for j in joints:
+        a = j.get("animate")
+        if not a:
+            continue
+        entry = {"name": j["name"], **a}
+        if "domain" not in entry and j.get("domain") is not None:
+            entry["domain"] = j["domain"]
+        out.append(entry)
     return out
 
 

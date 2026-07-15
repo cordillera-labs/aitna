@@ -1,0 +1,70 @@
+-- A heavy coat hook: a rectangular back plate mounted flush against a
+-- vertical wall (its back face at y=0), a stout rod projecting straight out
+-- toward the room, curling at its tip into an open hook whose mouth faces
+-- upward to catch a dropped coat loop. No articulation: this is a rigid
+-- fixture, not a mechanism.
+
+wall_hook = shape {
+  param plate_width:      distance in 0.05..0.09  = 0.07
+  param plate_height:     distance in 0.08..0.14  = 0.10
+  param stem_length:      distance in 0.03..0.07  = 0.05
+  param hook_curl_radius: distance in 0.02..0.045 = 0.032
+  param rod_radius:       distance in 0.008..0.016 = 0.012
+
+  let plate_thickness: Distance = 0.012
+  let screw_hole_radius: Distance = 0.0025
+  let screw_hole_length: Distance = plate_thickness * 3
+  let screw_hole_margin: Distance = 0.014
+
+  -- where the straight run of rod ends and the curl begins
+  let stem_end_y: Distance = plate_thickness + stem_length
+
+  -- back plate: flush-seated against the wall (back face at y=0), per the
+  -- box (…,0)(…,t) idiom for a mount host
+  let plate_blank: Solid = box (-plate_width/2, 0, -plate_height/2)
+                                (plate_width/2, plate_thickness, plate_height/2)
+
+  let screw_hole_top: Solid = cyl screw_hole_radius screw_hole_length
+    |> rotx (pi/2)
+    |> move (0, plate_thickness/2, plate_height/2 - screw_hole_margin)
+  let screw_hole_bottom: Solid = cyl screw_hole_radius screw_hole_length
+    |> rotx (pi/2)
+    |> move (0, plate_thickness/2, -(plate_height/2 - screw_hole_margin))
+
+  let plate: Solid =
+    (plate_blank ∖ screw_hole_top ∖ screw_hole_bottom) |> round 0.003
+
+  -- the rod's rail: starts embedded in the wall side of the plate (true
+  -- solid overlap for the union below), runs straight out through the
+  -- plate and past its front face, then curls through 270° of a circle
+  -- whose center sits hook_curl_radius BELOW the end of the straight run.
+  -- That curl dips down first, swings under, and rises back up on the
+  -- wall side with its tip tangent pointing straight up (+Z) — the missing
+  -- 90° arc (between the tip and the stem) is the open mouth, and it sits
+  -- at the top of the curl, facing upward, ready to catch a dropped loop.
+  let hook_rail: Path = catmull [
+    (0, 0, 0),
+    (0, plate_thickness, 0),
+    (0, stem_end_y, 0),
+    (0, stem_end_y + hook_curl_radius*cos(pi/4),
+        hook_curl_radius*sin(pi/4) - hook_curl_radius),
+    (0, stem_end_y + hook_curl_radius,
+        -hook_curl_radius),
+    (0, stem_end_y + hook_curl_radius*cos(-pi/4),
+        hook_curl_radius*sin(-pi/4) - hook_curl_radius),
+    (0, stem_end_y,
+        -2*hook_curl_radius),
+    (0, stem_end_y + hook_curl_radius*cos(-3*pi/4),
+        hook_curl_radius*sin(-3*pi/4) - hook_curl_radius),
+    (0, stem_end_y - hook_curl_radius,
+        -hook_curl_radius)
+  ]
+
+  let hook_rod: Solid = sweep (disc rod_radius) along hook_rail
+
+  part body = plate ∪ hook_rod
+
+  let cast_iron: Material = material base_color:(0.16,0.17,0.19)
+    metallic:0.85 roughness:0.35
+  finish body with:cast_iron
+}

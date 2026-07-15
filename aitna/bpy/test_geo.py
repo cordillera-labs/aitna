@@ -772,6 +772,56 @@ def test_motion_clash():
           CLASH_PIN, "intensive", absent=("B-CLASH",))
 
 
+# --- instanced idle: a sub-shape's OWN animate channel (here a bare spin's
+# desugared auto-loop) must surface per copy when the PARENT is the build
+# target — an instanced clock hand keeps sweeping. (r42: station_clock fell
+# back to animating a geometry param because the stamp didn't exist.)
+IDLE_INST = """
+rotor_head = shape {
+  part face_plate = disc 0.1 |> thicken 0.01 |> move (0, 0, 0.2)
+  part needle = box (0, -0.005, 0.19) (0.08, 0.005, 0.21)
+  anchor spin_ax = axis (segment (0, 0, 0.15) (0, 0, 0.25))
+  joint whirl = spin needle to:spin_ax
+}
+gauge_post = shape {
+  part post = cyl 0.02 0.3 |> move (0, 0, 0.15)
+  part head = rotor_head() |> move (0, 0, 0.2)
+}
+"""
+
+
+def test_instanced_idle_channel():
+    import bpy
+    from aitna.parser import parse as _parse
+    try:
+        Rnd.clear_scene()
+        nodes = _parse(IDLE_INST)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef"
+                  and n.name == "gauge_post")
+        objs, rig = Rnd.build(nodes, {})
+        jk, cp, _mt, gm = Rnd.resolve_channels(sd, rig, None, nodes, ".")
+        names = [n for n, _ in jk]
+        if names != ["head__whirl"]:
+            FAIL.append(f"instanced idle: expected joint channel ['head__whirl'], "
+                        f"got keyed={names} geom={[g[0] for g in gm]}")
+            return
+        Rnd.drive_rig(sd, rig, jk, cp, 8, nodes, ".")
+        needle = next(o for o in objs if o.name == "head__needle")
+        mats = []
+        for f in (1, 3):
+            bpy.context.scene.frame_set(f)
+            bpy.context.view_layer.update()
+            mats.append(needle.matrix_world.copy())
+        moved = max(abs(mats[0][i][j] - mats[1][i][j])
+                    for i in range(4) for j in range(4)) > 1e-3
+        (PASS if moved else FAIL).append(
+            "instanced idle: sub-shape spin channel surfaces + drives per copy"
+            if moved else "instanced idle: channel resolved but the needle never moved")
+    except Exception as exc:
+        FAIL.append(f"instanced idle: raised {type(exc).__name__}: {exc}")
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -4537,6 +4587,7 @@ def main():
     test_rest_pose_analysis()
     test_overlap_semantics()
     test_motion_clash()
+    test_instanced_idle_channel()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()
