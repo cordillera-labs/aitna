@@ -83,6 +83,13 @@ corners). So a part's local origin is its geometric centre; to seat a face flush
 mount, model it with `box (…,0)(…,t)` so its back sits at the origin instead. The round
 analogue of a centred `cyl` is `disc r |> extrude h` — a cylinder grown up from a base at
 the origin (see the flush-seat note under Seating for using it as a mount host).
+**The world is Z-up: XY is the GROUND plane.** Everything flat — `disc`, `annulus`,
+`circle`, `rect`, an `arc`, an `extrude` base — is born LYING on the ground with its
+face/normal up `+Z`. An upright feature (a wheel, a dial face, a hanging hook's C, a
+chain link's ring) lives in a VERTICAL plane: author it flat in XY, then stand it up
+with `|> rotx (pi/2)` (face → `+Y`; a wheel on a Y axle) or `|> roty (pi/2)` (face →
+`+X`). `travel` maps a part's `+Z` onto the path tangent, so a ring whose plane should
+CONTAIN the chain/rail gets the same `rotx (pi/2)` first.
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
 `+Z`; to lay one along `+X` use `|> roty (pi/2)` (NOT `rotz`, which spins it about
 its own axis and leaves it vertical), along `+Y` use `|> rotx (pi/2)`. (A joint
