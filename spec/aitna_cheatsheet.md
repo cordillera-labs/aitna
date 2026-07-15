@@ -58,6 +58,8 @@ Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon
               sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
 Path(1)       circle radius · rect w h · polyline [(x,y,z),…] · catmull [p,q,r] · elbow from:a via:c to:b
               arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
+              an open HOOK / J-curl is a swept partial arc stood upright — the gap is the mouth:
+              `(sweep (disc 0.017) along (arc (0,0,0) 0.09 0 (tau*0.65))) |> rotx (pi/2)`
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
               Path prims lie in the local XY plane (like the Surface prims) — `circle`/`rect`/`arc`
               are flat in XY, so `sweep (disc r) along (circle R)` gives a torus already lying flat.
@@ -114,6 +116,8 @@ move (x,y,z)                cube 1 |> move (0,0,1)          translate
 rotx a · roty a · rotz a    cyl 0.3 1 |> rotz (pi/4)        rotate about ONE axis (a in radians)
 rotate a (x,y,z)            part |> rotate (pi/2) (0,0,1)   rotate angle a about axis VECTOR (x,y,z)
 scale (x,y,z)               part |> scale (1,1,2)           uniform keeps Field; non-uniform drops it
+                            transforms act on ANY geometry value — a Path too:
+                            circle 0.021 |> scale (1, 1.9, 1) is an ellipse rail (an oval link's sweep path)
 align (<frame>)          arm |> align (dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
 ```
 
@@ -258,6 +262,9 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   identity, so bind it first (an inline `faces from (halfspace …)`
                                   selects nothing → E-BIND). `finish (faces from cutter)` on a
                                   region that matches no face warns `B-FINISH-EMPTY` at build.
+                                  Provenance survives `weld`/∪ folds: after `part chain_run =
+                                  weld(links) ∪ end_ring`, `finish (faces from end_ring)` still
+                                  paints just the ring.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
                                   `finish slant …` OR `grid … on slant of {…}` (the slanted cut
@@ -1003,7 +1010,8 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (indepen
           off the expression the checker warns W-DOF-UNITS and the historic default applies — type the
           driver instead of guessing.)
         joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
-          DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — a bare `spin` spins on its own.
+          DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — that one line is a COMPLETE
+          spinning wheel: no `->` DOF clause, no `animate` statement needed (only hinge/slide require the `->`).
           Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.
           A sub-shape's own channels ride its INSTANCES: a helper shape's bare `spin` (or its own `animate`
           on a joint) keeps running in every copy — an instanced clock hand sweeps, an idling beacon head
