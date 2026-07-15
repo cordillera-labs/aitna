@@ -1511,7 +1511,9 @@ def setup_camera_lights(center, r):
     half_v = math.atan((sensor * min(1.0, ry / rx) / 2) / lens)
     half_fov = min(half_h, half_v)
     # distance so a bounding sphere of radius r fits inside the FOV, + 12% margin.
-    d = max(1.2, (r / math.sin(half_fov)) * 1.12)
+    # The floor is only a degenerate-bounds guard — a 1.2 m floor rendered every
+    # small mechanism (~0.2 m) at half size with the margin as empty backdrop.
+    d = max(0.3, (r / math.sin(half_fov)) * 1.12)
     # view direction (unit) — a 3/4 down-angle from +X/+Y/+Z. +Y is the prefab
     # FORWARD in this project (Blender forward = +Y = three −Z), so keying off the
     # +Y side frames the FRONT of an asymmetric model; symmetric models read the
@@ -1527,6 +1529,9 @@ def setup_camera_lights(center, r):
     cam = bpy.context.active_object
     cam.data.lens = lens
     cam.data.sensor_width = sensor
+    # near clip proportional to the shot (the default 0.1 m clips close-ups of
+    # small assets now that the distance floor is gone)
+    cam.data.clip_start = min(0.1, max(0.002, 0.05 * d))
     cam.constraints.new("TRACK_TO").target = target
     bpy.context.scene.camera = cam
 
@@ -1554,7 +1559,7 @@ def setup_camera_lights(center, r):
             location=(cx + adir.x * ad, cy + adir.y * ad, cz + adir.z * ad))
         area = bpy.context.active_object
         area.data.size = 2.0 * max(r, 0.05)
-        area.data.energy = 160.0 * max(r, 0.05) ** 2
+        area.data.energy = 320.0 * max(r, 0.05) ** 2
         area.constraints.new("TRACK_TO").target = target
     return cam, target
 
@@ -1607,16 +1612,19 @@ def _world_gradient(world):
     nt.links.new(coord.outputs["Generated"], sep.inputs["Vector"])
     mr = nt.nodes.new("ShaderNodeMapRange")
     mr.interpolation_type = "SMOOTHSTEP"
-    mr.inputs["From Min"].default_value = -0.15
-    mr.inputs["From Max"].default_value = 0.65
+    # a wide ramp reaching well below the horizon: VERTICAL surfaces reflect
+    # the lower hemisphere, so a pitch-dark ground renders standing machinery
+    # as a void (the flat-coupon case never sees it)
+    mr.inputs["From Min"].default_value = -0.75
+    mr.inputs["From Max"].default_value = 0.55
     nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
     mix = nt.nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"
     a = next(s for s in mix.inputs if s.name == "A" and s.type == "RGBA")
     b = next(s for s in mix.inputs if s.name == "B" and s.type == "RGBA")
     out = next(s for s in mix.outputs if s.name == "Result" and s.type == "RGBA")
-    a.default_value = (0.09, 0.10, 0.12, 1.0)     # ground / backdrop
-    b.default_value = (0.55, 0.58, 0.64, 1.0)     # sky
+    a.default_value = (0.10, 0.11, 0.13, 1.0)     # nadir / backdrop floor
+    b.default_value = (0.60, 0.63, 0.70, 1.0)     # sky
     nt.links.new(mr.outputs["Result"], mix.inputs["Factor"])
     nt.links.new(out, bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 1.0
