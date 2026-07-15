@@ -683,6 +683,30 @@ def test_rest_pose_dof_baked():
         FAIL.append(f"rest-pose dof: raised {type(exc).__name__}: {exc}")
 
 
+# --- rest-pose analysis: geo_review must read the POSED world (build() syncs the
+# depsgraph so parenting + rest DOFs land in matrix_world), not the authored
+# positions. Two identical crates travel-phased half a path apart share no
+# world-space geometry at rest — a z-fight between them would report geometry
+# the render never shows. The unphased control (same rest fraction) really IS
+# coincident at rest and must still fire.
+TRAVEL_PHASED = """t = shape {{
+  param drive: ratio in 0..1 = 0
+  let rail: Path = arc (0, 0, 0.09) 0.4 pi (pi/2)
+  part bed = sweep (disc 0.03) along (arc (0, 0, 0.05) 0.4 pi (pi/2))
+  part crate_a = cube (0.06, 0.06, 0.06) |> move (0, 0, 0.09)
+  part crate_b = cube (0.06, 0.06, 0.06) |> move (0, 0, 0.09)
+  joint ride_a = travel crate_a to:rail -> t = drive
+  joint ride_b = travel crate_b to:rail -> t = drive + {phase}
+}}"""
+
+
+def test_rest_pose_analysis():
+    check("rest-pose analysis: phased travel crates don't z-fight",
+          TRAVEL_PHASED.format(phase=0.5), "intensive", absent=("B-ZFIGHT",))
+    check("rest-pose analysis: coincident travel crates still z-fight",
+          TRAVEL_PHASED.format(phase=0.0), "intensive", present=("B-ZFIGHT",))
+
+
 # --- chain: the sequential accumulating fold. Segments stack tip-to-tail (the
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
@@ -4445,6 +4469,7 @@ def main():
     test_instanced_rig_animates()
     test_imported_rig_renders()
     test_rest_pose_dof_baked()
+    test_rest_pose_analysis()
     test_polygon_realizes()
     test_smoothmin_bulges()
     test_weld_coplanarity()

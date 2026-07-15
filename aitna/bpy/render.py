@@ -1338,6 +1338,14 @@ def build(nodes, params):
     global _ANIM_MAT_PLAN, _ANIM_SUB_FIN
     _ANIM_MAT_PLAN, _ANIM_SUB_FIN = plan, sub_finishes
     rig = R.build_rig({o.name: o for o in objs}, joints, part_owner)
+    # Realize the REST POSE in matrix_world before returning: build_rig's parenting
+    # + posed empties only land in each mesh's matrix_world after a depsgraph pass,
+    # and every downstream analysis (geo_review contact/z-fight, connected_pieces,
+    # seat_advisories) reads world matrices directly. Without this, rigged parts are
+    # analyzed at their AUTHORED positions (travel followers piled at the path
+    # origin) while the render — which forces depsgraph evaluation — shows the posed
+    # rest: the lint reports geometry the render never shows.
+    bpy.context.view_layer.update()
     return objs, rig
 
 
