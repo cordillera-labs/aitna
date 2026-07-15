@@ -772,6 +772,26 @@ def test_motion_clash():
           CLASH_PIN, "intensive", absent=("B-CLASH",))
 
 
+# --- the tier ladder's distinguishing case: the DOMAIN reaches the post but
+# the DECLARED animation only sweeps a safe subrange. A game asset is judged
+# by what it ships (animation tier: silent); a physical object is judged by
+# every pose a hand can reach (mechanism tier: fires).
+CLASH_LADDER = """t = shape {
+  let hip: Frame = pivot (0, 0, 0.3) about:(0, 0, 1)
+  part post = cube (0.1, 0.1, 0.6) |> move (0, 0.4, 0.3)
+  part arm  = cube (0.7, 0.06, 0.06) |> move (0.35, 0, 0.3)
+  joint sweep = hinge arm to:hip.normal -> a: angle in 0..pi = 0
+  animate a over 0..0.6 pingpong
+}"""
+
+
+def test_mechanism_tier():
+    check("mechanism ladder: declared subrange is clear — animation tier silent",
+          CLASH_LADDER, "animation", absent=("B-CLASH",))
+    check("mechanism ladder: the DOMAIN reaches the post — mechanism tier fires",
+          CLASH_LADDER, "mechanism", present=("B-CLASH",))
+
+
 # --- instanced idle: a sub-shape's OWN animate channel (here a bare spin's
 # desugared auto-loop) must surface per copy when the PARENT is the build
 # target — an instanced clock hand keeps sweeping. (r42: station_clock fell
@@ -4587,6 +4607,7 @@ def main():
     test_rest_pose_analysis()
     test_overlap_semantics()
     test_motion_clash()
+    test_mechanism_tier()
     test_instanced_idle_channel()
     test_polygon_realizes()
     test_smoothmin_bulges()

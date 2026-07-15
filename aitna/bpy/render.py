@@ -2037,20 +2037,37 @@ def _part_lines(src):
     return out
 
 
+# The lint ladder: each tier asserts a stronger physical claim than the last.
+#   off       — skip
+#   standard  — a plausible STATIC model (game prop)
+#   animation — a plausible ANIMATED model ("intensive" is the legacy alias)
+#   mechanism — a possible PHYSICAL OBJECT (design-for-real intent)
+GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
+             "mechanism": 3}
+
+
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
-    """Build-time geometry review (B-* rules). Three tiers:
+    """Build-time geometry review (B-* rules) — a LADDER of physical claims:
        off       — skip.
-       standard  — DEFAULT, cheap quality checks: B-EMPTY (a part built nothing) +
-                   B-CARRY on animated joints (where a miss changes the moving output)
-                   + B-ZFIGHT (coincident coplanar faces — a visible defect, motion or not).
-       intensive — full audit: B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN
-                   (enclosed/wasted parts, an optimization concern) + the
-                   interpenetration metric + B-SEAM (a static part hand-aligned a
-                   tiny gap off another's face with no relation — "attach, don't
-                   raw-move") + B-CLASH (parts sweeping THROUGH each other across
-                   the declared animation range). Opt-in (noisier + O(parts²))."""
+       standard  — DEFAULT, "a plausible static model": B-EMPTY (a part built
+                   nothing) + B-CARRY on animated joints + B-ZFIGHT (coincident
+                   coplanar faces — a visible defect, motion or not).
+       animation — "a plausible animated model" (legacy alias: intensive):
+                   B-CARRY on EVERY joint + B-ZFIGHT + B-HIDDEN + B-OVERLAP
+                   (volume interpenetration at rest, pairs named) + B-SEAM
+                   ("attach, don't raw-move") + B-CLASH swept along the
+                   DECLARED animation path. Game allowances stay: what the
+                   shipped animation never reaches is legal.
+       mechanism — "a possible physical object": everything above, but B-CLASH
+                   sweeps the whole reachable DOF domain BOX (extremes + a
+                   low-discrepancy box sampling — a user's hand, not the GIF,
+                   decides where the DOFs go) at surface tolerance instead of
+                   the game allowance. Contact stays legal at every tier
+                   (wheels roll ON ground; dovetails slide ON contact) — only
+                   interpenetration is unphysical."""
+    tier = GEO_TIERS.get(mode, 1)
     out = []
-    if mode == "off":
+    if tier == 0:
         return out
     sup = scan_suppressions(src)
     plines = _part_lines(src)
@@ -2064,20 +2081,20 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
 
     all_joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
     joints = all_joints
-    if mode != "intensive":                           # standard: animated joints
+    if tier < 2:                                      # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
         joints = [j for j in joints
                   if j["name"] in chan or j.get("dof") in chan]
-    keep(R.empty_advisories(objs))                    # both tiers — a part built nothing
-    keep(list(FINISH_MISS))                           # both tiers — a finish that painted nothing
+    keep(R.empty_advisories(objs))                    # all tiers — a part built nothing
+    keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints))
     keep(R.seat_advisories(objs, joints))
-    keep(R.zfight_advisories(objs))                   # both tiers
-    keep(relation_advisories(sd, objs, intensive=(mode == "intensive"),  # B-FLOAT (+B-LOOSE)
+    keep(R.zfight_advisories(objs))                   # all tiers
+    keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)
                              analysis=analysis))
-    if mode == "intensive":
+    if tier >= 2:
         keep(R.hidden_advisories(objs))
         op = overlap_pairs(objs)
         if op:
@@ -2101,7 +2118,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         except Exception:
             pass
         keep(R.seam_advisories(static_objs, related))
-        keep(clash_advisories(sd, objs))              # motion-swept pass-through
+        keep(clash_advisories(sd, objs,               # motion-swept pass-through:
+                              reachable=(tier >= 3)))  # mech = the whole DOF box
     return out
 
 
@@ -2255,12 +2273,12 @@ def _surface_probes(o, cap):
     return pts
 
 
-def clash_advisories(sd, objs, samples=12, sub=220):
-    """B-CLASH (intensive, RIG channels) — parts that pass THROUGH each other
-    somewhere in the DECLARED animation range. A real mechanism never sweeps one
-    part through another: a hinge arm that clears its post at rest but slices it
-    mid-swing is a mechanically implausible model, and the still/GIF may never
-    show the offending pose.
+def clash_advisories(sd, objs, samples=12, sub=220, reachable=False):
+    """B-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
+    other somewhere in the DECLARED animation range. A real mechanism never
+    sweeps one part through another: a hinge arm that clears its post at rest
+    but slices it mid-swing is a mechanically implausible model, and the
+    still/GIF may never show the offending pose.
 
     Pure-pose sweep, nothing keyframed or rebuilt: the same channels the GIF
     drives (resolve_channels: direct joint sweeps + coupled drivers re-evaluated
@@ -2270,16 +2288,26 @@ def clash_advisories(sd, objs, samples=12, sub=220):
     BVH (a rigid pair's interpenetration is frame-invariant, so the rest BVHs
     serve every pose).
 
+    `reachable` (the MECHANISM tier): a physical object must be interference-
+    free in EVERY reachable configuration, not just along the shipped
+    animation — a user's hand, not the GIF, decides where the DOFs go. The
+    sweep widens from the declared 1-D path to the DOF domain BOX: every
+    domained driver param and every domained undriven joint DOF becomes a
+    channel; each channel's EXTREMES are posed (others at rest) plus a
+    deterministic low-discrepancy sampling of the joint box; and the
+    penetration threshold tightens from the game-asset allowance to surface
+    tolerance. Contact remains legal at every tier — wheels roll ON ground,
+    dovetails slide ON contact; only interpenetration is unphysical.
+
     Deliberately NOT flagged:
       * pairs with no RELATIVE motion (co-moving or both static — the static
         B-* rules own those);
-      * pairs already interpenetrating at REST (a pin living inside its knuckle
-        spins there by design; rest interpenetration is the static overlap
-        metric's concern) — only motion that CREATES penetration fires;
+      * pairs already interpenetrating at REST — B-OVERLAP names those; only
+        motion that CREATES penetration fires here;
       * flush sliding contact (a carriage on its rail): penetration depth ≈ 0.
     GEOM (rebuild-per-frame) channels are B-DETACH's domain, not swept here."""
     anims = E.shape_animations(sd, PROGRAM, BASE_DIR)
-    if not anims:
+    if not anims and not reachable:
         return []
     try:
         _, joints, part_owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
@@ -2292,9 +2320,11 @@ def clash_advisories(sd, objs, samples=12, sub=220):
         to_joint[j["name"]] = j["name"]
         if j.get("dof"):
             to_joint[j["dof"]] = j["name"]
-    joint_keyed, coupled, _material, _geom = resolve_channels(
-        sd, to_joint, None, PROGRAM, BASE_DIR)
-    if not (joint_keyed or coupled):
+    joint_keyed, coupled = [], []
+    if anims:
+        joint_keyed, coupled, _material, _geom = resolve_channels(
+            sd, to_joint, None, PROGRAM, BASE_DIR)
+    if not (joint_keyed or coupled or reachable):
         return []
     metas = [m for _, m in joint_keyed] + [m for _, m, _ in coupled]
     T = _loop_timebase([m.get("period") for m in metas])
@@ -2307,22 +2337,63 @@ def clash_advisories(sd, objs, samples=12, sub=220):
 
     try:
         rest = E.dof_values(sd, {}, PROGRAM, BASE_DIR)
-        poses = []
-        for i in range(samples):
+        pose_list = []                  # (dofs, "where" label)
+        # 1. the declared-animation path (both tiers)
+        for i in range(samples if chan_tracks else 0):
             dofs = (E.dof_values(sd, {d: t[i] for d, t in drv_tracks.items()},
                                  PROGRAM, BASE_DIR)
                     if drv_tracks else dict(rest))
             for nm, t in ((nm, t) for nm, t in chan_tracks.items()
                           if nm not in drv_tracks):
                 dofs[to_joint[nm]] = t[i]
-            poses.append(dofs)
+            pose_list.append((dofs, ", ".join(
+                f"{nm}≈{chan_tracks[nm][i]:.2f}" for nm in sorted(chan_tracks))))
+        if reachable:
+            # 2. the DOF domain box: domained driver params + domained undriven
+            #    joint DOFs (couplings map the param box through their exprs, so
+            #    the reachable set is exactly what a user can dial in)
+            doms = {}                   # channel → (lo, hi, "driver" | joint name)
+            params = E.shape_params(sd, PROGRAM, BASE_DIR)
+            for pname in E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR):
+                d = (params.get(pname) or {}).get("domain")
+                if isinstance(d, tuple):
+                    doms[pname] = (float(d[0]), float(d[1]), "driver")
+            for j in joints:
+                if j.get("domain") is not None and not j.get("drivers"):
+                    doms[j["name"]] = (float(j["domain"][0]),
+                                       float(j["domain"][1]), j["name"])
+            box = sorted(doms)
+
+            def mk(vals):
+                dv = {n: v for n, v in vals.items() if doms[n][2] == "driver"}
+                dofs = (E.dof_values(sd, dv, PROGRAM, BASE_DIR)
+                        if dv else dict(rest))
+                for n, v in vals.items():
+                    if doms[n][2] != "driver":
+                        dofs[doms[n][2]] = v
+                return dofs
+
+            for n in box:               # per-channel extremes, others at rest
+                lo, hi, _ = doms[n]
+                for v in (lo, hi):
+                    pose_list.append((mk({n: v}), f"{n}={v:.2f}"))
+            g = 0.6180339887498949      # low-discrepancy joint-box samples
+            for i in range(16):
+                vals = {n: doms[n][0] + (doms[n][1] - doms[n][0])
+                        * (((i + 1) * ((k + 1) * g)) % 1.0)
+                        for k, n in enumerate(box)}
+                if vals:
+                    pose_list.append((mk(vals), ", ".join(
+                        f"{n}≈{v:.2f}" for n, v in sorted(vals.items()))))
+        if not pose_list:
+            return []
         world_tracks, rest_world = {}, {}
         meshes = [o for o in objs
                   if getattr(o, "data", None) is not None
                   and hasattr(o.data, "vertices") and len(o.data.vertices)]
         for o in meshes:
             ws = []
-            for dofs in poses:
+            for dofs, _lbl in pose_list:
                 w = _rigmath.part_worlds(joints, part_owner, dofs).get(o.name)
                 ws.append(Matrix(w.rows()) if w else Matrix.Identity(4))
             world_tracks[o.name] = ws
@@ -2358,20 +2429,24 @@ def clash_advisories(sd, objs, samples=12, sub=220):
 
     out = []
     names = sorted(world_tracks)
+    npose = len(pose_list)
     for i in range(len(names)):
         for k in range(i + 1, len(names)):
             a, b = names[i], names[k]
             rels = [world_tracks[b][s].inverted() @ world_tracks[a][s]
-                    for s in range(samples)]
+                    for s in range(npose)]
             if all(max(abs(r[ri][ci] - rels[0][ri][ci])
                        for ri in range(4) for ci in range(4)) < 1e-9
                    for r in rels[1:]):
                 continue                # no relative motion — static rules own it
-            eps = max(2e-4, 0.02 * min(diags[a], diags[b]))
+            # penetration threshold: the game-asset allowance, or surface
+            # tolerance at the mechanism tier (any real penetration is a fail)
+            eps = (max(1e-5, 5e-4 * min(diags[a], diags[b])) if reachable
+                   else max(2e-4, 0.02 * min(diags[a], diags[b])))
             rel0 = rest_world[b].inverted() @ rest_world[a]
             if not box_clear(a, b, rel0, eps) and \
                     max(depth(a, b, rel0), depth(b, a, rel0.inverted())) > eps:
-                continue                # interpenetrates at rest — static concern
+                continue                # interpenetrates at rest — B-OVERLAP's job
             worst, at = 0.0, 0
             for s, rel in enumerate(rels):
                 if box_clear(a, b, rel, eps):
@@ -2380,12 +2455,13 @@ def clash_advisories(sd, objs, samples=12, sub=220):
                 if d > worst:
                     worst, at = d, s
             if worst > eps:
-                where = ", ".join(f"{nm}≈{chan_tracks[nm][at]:.2f}"
-                                  for nm in sorted(chan_tracks))
+                where = pose_list[at][1]
+                span = ("somewhere in their DOF range" if reachable
+                        else "during the declared animation")
                 out.append({
                     "code": "B-CLASH", "parts": [a, b],
-                    "msg": (f"parts '{a}' and '{b}' pass through each other during "
-                            f"the declared animation (at {where}, penetrating "
+                    "msg": (f"parts '{a}' and '{b}' pass through each other {span} "
+                            f"(at {where}, penetrating "
                             f"~{worst:.3f}) — a real mechanism never sweeps one part "
                             f"through another. Bound the DOF domain to the clear "
                             f"range, move the pivot, or reshape the parts to clear.")})

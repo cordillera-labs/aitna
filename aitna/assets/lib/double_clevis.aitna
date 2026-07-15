@@ -44,10 +44,12 @@ yoke = shape {
   part swing_arm = knuckle_y ∪ arm ∪ ear_l ∪ ear_r ∪ cross_pin
 
   -- stage 2 tongue: a knuckle sleeve on the cross-pin between the ears,
-  -- carrying the limb stub (narrower than the ear gap so it pitches clear)
+  -- carrying the limb stub — narrower than the ear gap so it pitches clear,
+  -- and its underside raised so the rear corner swings OVER the arm's tail
+  -- at full pitch-down (the mechanism-tier sweep found the 2mm bind)
   let knuckle_p: Solid = annulus 0.012 0.018 |> extrude 0.024
       |> move (0, 0, -0.012) |> roty (pi/2) |> move (cross_c)
-  let stub:      Solid = box (-0.012, 0.145, 0.09) (0.012, 0.24, 0.126)
+  let stub:      Solid = box (-0.012, 0.145, 0.096) (0.012, 0.24, 0.126)
   part tongue = knuckle_p ∪ stub
 
   anchor king_ax  = axis (segment (0, 0.02, 0.02) (0, 0.02, 0.112))
