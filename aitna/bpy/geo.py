@@ -468,6 +468,10 @@ class TextureDef:
     # channel-agnostic — a worn roughness in 0.35..0.6 instead of the full swing, OR a
     # colour speckle banded to a grey range. Applied once at the texture output.
     range: Optional[Tuple[float, float]] = None
+    # METRIC repeat: one band/cell/dot every `pitch` meters, world-space — the material-
+    # GRAIN knob (same physical grain on every part sharing the material, any part
+    # size). Mutually exclusive with `scale` (per-region: repeats across the region).
+    pitch: Optional[float] = None
 
 
 @dataclass

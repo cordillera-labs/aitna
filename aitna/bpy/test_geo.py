@@ -1629,6 +1629,38 @@ def test_pattern_nodes():
                 fails.append("p_dots: no MapRange threshold (dots need one)")
             if pname == "p_voro" and has_mr:
                 fails.append("p_voro: unexpected MapRange (raw cell field)")
+
+        # pitch: = METRIC grain — one shared material on two very differently
+        # sized parts reads OBJECT (world) coords with node scale 1/pitch, so
+        # the physical grain is identical on both (Generated would normalize
+        # each part's bbox and give the big part coarser grain).
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "grain"
+        src2 = """grain = shape {
+          let mach: Material = material base_color:(0.6,0.6,0.62) metallic:1.0
+            roughness:(texture pattern:noise pitch:0.01 range:(0.3,0.5))
+          part big = box (0,0,0) (2,2,0.2)
+          part small = box (3,0,0) (3.2,0.2,0.2)
+          finish big with:mach
+          finish small with:mach
+        }"""
+        objs2, _ = Rnd.build(_parse(src2), {})
+        mats = {m.name: m for o in objs2 for m in o.data.materials
+                if m.use_nodes and m.name != "aitna_clay"}
+        if not mats:
+            fails.append("pitch: no material built")
+        for m in mats.values():
+            nodes = m.node_tree.nodes
+            tex = next((n for n in nodes if n.type == "TEX_NOISE"), None)
+            coord_links = [l for l in m.node_tree.links
+                           if l.from_node.type == "TEX_COORD"]
+            obj_coord = any(l.from_socket.name == "Object" for l in coord_links)
+            if tex is None or not obj_coord:
+                fails.append(f"pitch: {m.name} missing noise/Object coord")
+            elif abs(tex.inputs["Scale"].default_value - 100.0) > 1e-3:
+                fails.append(f"pitch: {m.name} node scale "
+                             f"{tex.inputs['Scale'].default_value} (want 1/0.01=100)")
     except Exception as exc:
         fails.append(f"raised {type(exc).__name__}: {exc}")
     if fails:

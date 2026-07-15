@@ -5,8 +5,8 @@ tread_plate = shape {
   param size: distance in 0.8..1.4 = 1.1
 
   let steel: Material = material base_color:(0.52,0.55,0.58) metallic:0.95
-    roughness:(texture pattern:noise scale:144 range:(0.24,0.6))
-    normal:(texture pattern:noise scale:900)
+    roughness:(texture pattern:noise scale:60 range:(0.24,0.6))
+    normal:(texture pattern:noise scale:150)
   let bright: Material = material base_color:(0.7,0.72,0.75) metallic:1.0 roughness:0.18
   let dark:   Material = material base_color:(0.05,0.05,0.06) metallic:0.6 roughness:0.7
 

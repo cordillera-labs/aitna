@@ -13,10 +13,10 @@
 --         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
 
 let steel: Material = material name:"CardanSteel" base_color:(0.60, 0.63, 0.68) metallic:1.0
-  roughness:(texture pattern:noise scale:16 range:(0.28, 0.45))   -- machined: patchy polish
-  normal:(texture pattern:noise scale:16 range:(0, 0.25))         -- + a fine surface grain
+  roughness:(texture pattern:noise pitch:0.03 range:(0.28, 0.45))   -- machined: patchy polish
+  normal:(texture pattern:noise pitch:0.03 range:(0, 0.25))         -- + a fine surface grain
 let amber: Material = material name:"SpiderAmber" base_color:(0.90, 0.55, 0.15) roughness:0.5
-  normal:(texture pattern:voronoi scale:10 range:(0, 1.2))        -- forged: hammered cells
+  normal:(texture pattern:voronoi pitch:0.008 range:(0, 1.2))        -- forged: hammered cells
 let slate: Material = material name:"BenchSlate" base_color:(0.28, 0.30, 0.34) roughness:0.65
 
 cardan = shape {

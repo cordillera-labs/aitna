@@ -277,7 +277,7 @@ MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range"}
+TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch"}
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
 # axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
@@ -4516,6 +4516,17 @@ class Checker:
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
         if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
             self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
+        if "pitch" in e.named:
+            pv = e.named["pitch"]
+            if self.infer(pv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", "texture pitch: must be a length in meters "
+                         "(one band/cell/dot every `pitch` meters)", pv)
+            elif isinstance(pv, A.Num) and pv.val <= 0:
+                self.err("E-ARG", "texture pitch: must be positive — it is the metric "
+                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
+            if "scale" in e.named:
+                self.err("E-ARG", "texture: give scale: (repeats across the region) OR "
+                         "pitch: (metric repeat in meters — material grain), not both", e)
         if "range" in e.named:
             rv = e.named["range"]
             if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):

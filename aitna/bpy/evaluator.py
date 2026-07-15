@@ -764,6 +764,7 @@ class Env:
         pattern = pat.id if isinstance(pat, A.Name) else None
         image = self.eval(n.named["image"]) if "image" in n.named else None
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
+        pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
         colors = []
         if "colors" in n.named:
             cv = self.eval(n.named["colors"])
@@ -774,7 +775,7 @@ class Env:
             if isinstance(rv, (list, tuple)) and len(rv) >= 2:
                 rng = (float(rv[0]), float(rv[1]))
         return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colors=colors, range=rng)
+                            colors=colors, range=rng, pitch=pitch)
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})

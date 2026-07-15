@@ -182,13 +182,23 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     per-mark footprint layer `uv_name` (a flush decal, one layer per mark so stacked
     decals don't clobber each other)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
-    s = max(tex.scale, 1e-4)
-    # `scale:` = repeats across the region, applied ONCE: pattern nodes carry it
-    # on their own Scale input; the mapping node scales only sources without one
-    # (images, gradient). Applying it in both places squared the repeat count.
+    pitch = getattr(tex, "pitch", None)
+    # `pitch:` = METRIC repeat (one band/cell/dot every pitch meters): reads
+    # Object coordinates (== world, realize bakes transforms) so grain size is
+    # physical and identical on every part sharing the material, whatever the
+    # part's bbox — the material-grain knob. Overrides uv_mode: metric grain is
+    # inherently world-space. `scale:` = repeats across the region (per-object
+    # Generated / chart / decal space) — the banding/decal knob.
+    # Either way the factor is applied ONCE: pattern nodes carry it on their own
+    # Scale input; the mapping node scales only sources without one (images,
+    # gradient). Applying it in both places squared the repeat count.
+    s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
-    if uv_mode in ("chart", "decal"):
+    if pitch:
+        coord = nt.nodes.new("ShaderNodeTexCoord")
+        nt.links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+    elif uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
         uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
         nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
@@ -282,6 +292,10 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
             nt, _mix_two_tone(nt, node.outputs["Fac"], base, accent), tex)
     node = nt.nodes.new("ShaderNodeTexNoise" if pat == "noise"
                         else "ShaderNodeTexGradient")
+    if pat == "noise":
+        # noise has its own Scale input (gradient does not — it rides the
+        # mapping); leaving it unset silently kept Blender's default 5.0
+        node.inputs["Scale"].default_value = s
     nt.links.new(vec, node.inputs["Vector"])
     fac = node.outputs.get("Fac") or node.outputs[0]
     if len(tex.colors) >= 2:

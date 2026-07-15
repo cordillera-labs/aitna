@@ -7,7 +7,7 @@ hazard_bollard = shape {
 
   let hazard: Texture  = texture pattern:checker scale:100 colors:[(0.95,0.75,0.05),(0.05,0.05,0.06)]
   let scuffed: Material = material base_color:(0.28,0.30,0.33) metallic:0.9
-    roughness:(texture pattern:noise scale:196 range:(0.3,0.62))
+    roughness:(texture pattern:noise scale:70 range:(0.3,0.62))
   let warn: Material   = material base_color:(0.95,0.55,0.1) emission:(1.0,0.45,0.08) emission_strength:5
 
   -- squat body; a shallow collar band sits proud of the wall as a hazard stripe zone
