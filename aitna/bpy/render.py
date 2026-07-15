@@ -183,7 +183,11 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     decals don't clobber each other)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     s = max(tex.scale, 1e-4)
-    mapping.inputs["Scale"].default_value = (s, s, s)
+    # `scale:` = repeats across the region, applied ONCE: pattern nodes carry it
+    # on their own Scale input; the mapping node scales only sources without one
+    # (images, gradient). Applying it in both places squared the repeat count.
+    scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
+    mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
     if uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
         uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
@@ -205,18 +209,99 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
         return _apply_tex_range(nt, node.outputs["Color"], tex)
     pat = tex.pattern or "checker"
-    if pat in ("checker", "grid", "dots"):
+    vec = mapping.outputs["Vector"]
+    # colors:[base, accent] — base tone first, accent (line/dot/cell-edge/crest)
+    # second; checker's two squares are the symmetric case. Grayscale defaults
+    # keep every pattern usable as a roughness/normal driver with no colors:.
+    base, accent = ((tex.colors[0], tex.colors[1]) if len(tex.colors) >= 2
+                    else ((0.75, 0.75, 0.75), (0.18, 0.18, 0.18)))
+    if pat == "checker":
         node = nt.nodes.new("ShaderNodeTexChecker")
         node.inputs["Scale"].default_value = s
-        if len(tex.colors) >= 2:
-            node.inputs["Color1"].default_value = (*tex.colors[0], 1.0)
-            node.inputs["Color2"].default_value = (*tex.colors[1], 1.0)
-        nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+        node.inputs["Color1"].default_value = (*base, 1.0)
+        node.inputs["Color2"].default_value = (*accent, 1.0)
+        nt.links.new(vec, node.inputs["Vector"])
         return _apply_tex_range(nt, node.outputs["Color"], tex)
+    if pat == "grid":
+        # square tiles + thin accent lines: the brick node with zero row offset
+        # and square cells IS a grid (tiles = both brick colours, lines = mortar)
+        node = nt.nodes.new("ShaderNodeTexBrick")
+        node.offset = 0.0
+        node.squash = 1.0
+        node.inputs["Scale"].default_value = s
+        node.inputs["Color1"].default_value = (*base, 1.0)
+        node.inputs["Color2"].default_value = (*base, 1.0)
+        node.inputs["Mortar"].default_value = (*accent, 1.0)
+        _set_input(node, ("Mortar Size",), 0.04)
+        _set_input(node, ("Brick Width",), 1.0)
+        _set_input(node, ("Row Height",), 1.0)
+        nt.links.new(vec, node.inputs["Vector"])
+        return _apply_tex_range(nt, node.outputs["Color"], tex)
+    if pat == "dots":
+        # round accent dots on a base field: voronoi F1 distance thresholded by
+        # a smoothstep (soft-edged, no aliasing). Mild randomness keeps a 3-D cut
+        # plane from missing the lattice entirely (box projection samples an
+        # arbitrary slice of the cell field).
+        node = nt.nodes.new("ShaderNodeTexVoronoi")
+        node.feature = "F1"
+        node.inputs["Scale"].default_value = s
+        _set_input(node, ("Randomness",), 0.35)
+        nt.links.new(vec, node.inputs["Vector"])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.interpolation_type = "SMOOTHSTEP"
+        mr.inputs["From Min"].default_value = 0.26
+        mr.inputs["From Max"].default_value = 0.34
+        mr.inputs["To Min"].default_value = 1.0         # inside dot → 1 (accent)
+        mr.inputs["To Max"].default_value = 0.0
+        nt.links.new(node.outputs["Distance"], mr.inputs["Value"])
+        return _apply_tex_range(
+            nt, _mix_two_tone(nt, mr.outputs["Result"], base, accent), tex)
+    if pat == "voronoi":
+        # cellular field (cast / hammered metal): F1 distance sweeps base at the
+        # cell centre → accent at the cell wall
+        node = nt.nodes.new("ShaderNodeTexVoronoi")
+        node.feature = "F1"
+        if hasattr(node, "normalize"):
+            node.normalize = True
+        node.inputs["Scale"].default_value = s
+        nt.links.new(vec, node.inputs["Vector"])
+        return _apply_tex_range(
+            nt, _mix_two_tone(nt, node.outputs["Distance"], base, accent), tex)
+    if pat == "wave":
+        # parallel bands (brushed / banded metal): sine profile along X of the
+        # projection space, base at the trough → accent at the crest
+        node = nt.nodes.new("ShaderNodeTexWave")
+        node.wave_type = "BANDS"
+        node.bands_direction = "X"
+        # the wave node's internal band frequency is π per unit — divide it out
+        # so `scale:` means bands-across-the-region, like every other pattern
+        node.inputs["Scale"].default_value = s / math.pi
+        _set_input(node, ("Distortion",), 0.0)
+        nt.links.new(vec, node.inputs["Vector"])
+        return _apply_tex_range(
+            nt, _mix_two_tone(nt, node.outputs["Fac"], base, accent), tex)
     node = nt.nodes.new("ShaderNodeTexNoise" if pat == "noise"
                         else "ShaderNodeTexGradient")
-    nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+    nt.links.new(vec, node.inputs["Vector"])
+    fac = node.outputs.get("Fac") or node.outputs[0]
+    if len(tex.colors) >= 2:
+        return _apply_tex_range(nt, _mix_two_tone(nt, fac, base, accent), tex)
     return _apply_tex_range(nt, node.outputs.get("Color") or node.outputs[0], tex)
+
+
+def _mix_two_tone(nt, fac, base, accent):
+    """A colour socket sweeping base (fac 0) → accent (fac 1). Uses the typed Mix
+    node (RGBA sockets are name-ambiguous across float/vector/colour triples, so
+    A/B are found by socket type, not name)."""
+    node = nt.nodes.new("ShaderNodeMix")
+    node.data_type = "RGBA"
+    a = next(s for s in node.inputs if s.name == "A" and s.type == "RGBA")
+    b = next(s for s in node.inputs if s.name == "B" and s.type == "RGBA")
+    out = next(s for s in node.outputs if s.name == "Result" and s.type == "RGBA")
+    a.default_value = (*base, 1.0)
+    b.default_value = (*accent, 1.0)
+    nt.links.new(fac, node.inputs["Factor"])
+    return out
 
 
 def _apply_tex_range(nt, col, tex):
@@ -260,7 +345,9 @@ def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
     nt.links.new(col, bw.inputs["Color"])
     bump = nt.nodes.new("ShaderNodeBump")
     try:
-        bump.inputs["Strength"].default_value = 0.4
+        # full strength: the texture's `range:(lo,hi)` is the author's amplitude
+        # knob (it remaps the height field), so don't also dampen it here
+        bump.inputs["Strength"].default_value = 1.0
     except Exception:
         pass
     nt.links.new(bw.outputs["Val"], bump.inputs["Height"])
@@ -1454,6 +1541,21 @@ def setup_camera_lights(center, r):
     sun = bpy.context.active_object
     sun.data.energy = 3.0
     sun.rotation_euler = kdir.to_track_quat('Z', 'Y').to_euler()
+
+    if SHADED:
+        # a big soft panel high on the camera-left, aimed at the subject: metals
+        # need a bright SHAPE to reflect — the sun is a delta light and the dome
+        # is smooth, so without this a brushed/peened metal reads dead flat.
+        adir = Vector((-0.5, 0.4, 0.75))
+        adir.normalize()
+        ad = 2.4 * max(r, 0.05)
+        bpy.ops.object.light_add(
+            type="AREA",
+            location=(cx + adir.x * ad, cy + adir.y * ad, cz + adir.z * ad))
+        area = bpy.context.active_object
+        area.data.size = 2.0 * max(r, 0.05)
+        area.data.energy = 160.0 * max(r, 0.05) ** 2
+        area.constraints.new("TRACK_TO").target = target
     return cam, target
 
 
@@ -1466,7 +1568,14 @@ def setup_render(res):
     scene.world.color = (0.05, 0.06, 0.08)
     if SHADED:
         # true PBR preview — metallic / emission / glass actually shade (slow on
-        # software GL; opt-in via AITNA_SHADED=1).
+        # software GL; opt-in via AITNA_SHADED=1). The world doubles as the
+        # environment light, and it must have STRUCTURE: under a featureless
+        # dome a metal reflects the same grey in every direction, so roughness/
+        # normal textures on metallic surfaces are invisible. A vertical
+        # gradient (dark ground → bright sky) is the cheapest reflectable
+        # shape. EEVEE reads the world's NODE tree (the legacy flat
+        # `world.color` is ignored), so build it there.
+        _world_gradient(scene.world)
         for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
             try:
                 scene.render.engine = eng
@@ -1482,6 +1591,35 @@ def setup_render(res):
     scene.display.shading.single_color = (0.72, 0.45, 0.22)
     scene.display.shading.show_cavity = True
     scene.display.shading.cavity_type = "WORLD"
+
+
+def _world_gradient(world):
+    """A studio-dome world for shaded renders: dark below the horizon (the
+    backdrop the camera sees), a bright sky above (what upward-facing metal
+    reflects). The Z of the ray direction sweeps the mix."""
+    world.use_nodes = True
+    nt = world.node_tree
+    bg = next((n for n in nt.nodes if n.type == "BACKGROUND"), None)
+    if bg is None:
+        return
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(coord.outputs["Generated"], sep.inputs["Vector"])
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.interpolation_type = "SMOOTHSTEP"
+    mr.inputs["From Min"].default_value = -0.15
+    mr.inputs["From Max"].default_value = 0.65
+    nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    a = next(s for s in mix.inputs if s.name == "A" and s.type == "RGBA")
+    b = next(s for s in mix.inputs if s.name == "B" and s.type == "RGBA")
+    out = next(s for s in mix.outputs if s.name == "Result" and s.type == "RGBA")
+    a.default_value = (0.09, 0.10, 0.12, 1.0)     # ground / backdrop
+    b.default_value = (0.55, 0.58, 0.64, 1.0)     # sky
+    nt.links.new(mr.outputs["Result"], mix.inputs["Factor"])
+    nt.links.new(out, bg.inputs["Color"])
+    bg.inputs["Strength"].default_value = 1.0
 
 
 def render_to(path):

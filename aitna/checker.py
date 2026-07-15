@@ -276,7 +276,7 @@ MATERIAL_TEX_CHANS = {"normal"}           # texture-only channels (normal map)
 MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
-TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots"}
+TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
 TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range"}
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
@@ -4469,7 +4469,7 @@ class Checker:
         img, pat = e.named.get("image"), e.named.get("pattern")
         if img is None and pat is None:
             self.err("E-ARG", "texture needs a source: `image:\"path\"` or "
-                     "`pattern:checker` (one of checker/grid/noise/gradient/dots)", e)
+                     f"`pattern:checker` (one of {'/'.join(sorted(TEXTURE_PATTERNS))})", e)
         if img is not None and pat is not None:
             self.err("E-ARG", "texture: give image: OR pattern:, not both", e)
         if img is not None and self.infer(img).sort not in (STRING, "Any"):

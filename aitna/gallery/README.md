@@ -47,3 +47,9 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   zero geometry. A solid danger disc, a dark box patch, a checker hazard band, and a
   **ring made by STACKING** (a steel disc painted back over a hazard disc) — decals compose
   over the base and each other. Needs `AITNA_SHADED=1` (Workbench shows flat base only).
+- **pattern_coupons** — the procedural-texture sampler board: back row shows every
+  pattern word as a two-tone base_color coupon (checker / grid / dots / noise / gradient /
+  voronoi / wave, `colors:[base, accent]`); front row drives ONLY roughness + normal with
+  the same machinery — brushed (wave), cast (voronoi), shot-peened (dots), machined
+  (noise) metal. The `range:` upper bound on `normal:` is the bump amplitude; smooth
+  patterns need a larger swing than stepped ones. Needs `AITNA_SHADED=1`.

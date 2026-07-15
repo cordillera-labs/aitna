@@ -445,6 +445,27 @@ asset = shape {
 }
 """
 
+POS["pattern_vocabulary"] = """
+asset = shape {
+  part plate = box (-1,-1,-0.1) (1,1,0.1)
+  -- every procedural pattern word; colors:[base, accent] two-tones any of them
+  let a: Texture = texture pattern:checker scale:6 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
+  let b: Texture = texture pattern:grid scale:6 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
+  let c: Texture = texture pattern:dots scale:8 colors:[(0.85,0.82,0.74),(0.92,0.45,0.12)]
+  let d: Texture = texture pattern:voronoi scale:7 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
+  let e2: Texture = texture pattern:wave scale:9 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
+  -- surface texture on metal: the pattern drives roughness + normal; on normal:
+  -- the range remap is the bump amplitude
+  let brushed: Material = material base_color:(0.62,0.64,0.68) metallic:1.0
+    roughness:(texture pattern:wave scale:16 range:(0.22,0.4))
+    normal:(texture pattern:wave scale:16 range:(0,1.0))
+  let cast: Material = material base_color:(0.42,0.43,0.46) metallic:0.85 roughness:0.55
+    normal:(texture pattern:voronoi scale:12 range:(0,2.2))
+  finish plate with:cast
+  finish (planar on plate normal:(0,0,1)) with:brushed
+}
+"""
+
 POS["material_name"] = """
 asset = shape {
   part hull = cube 1
@@ -1192,6 +1213,13 @@ asset = shape {
   part h = cube 1
   let m: Material = material base_color:0.5
   finish h with:m
+}
+""")
+
+NEG["E-ARG unknown texture pattern"] = ("E-ARG", """
+asset = shape {
+  part plate = cube 1
+  finish plate with:(texture pattern:swirl scale:4)
 }
 """)
 

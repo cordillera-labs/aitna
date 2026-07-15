@@ -15,7 +15,7 @@ decal_placard = shape {
 
   -- a hazard band across the top: a wide box decal carrying a checker pattern
   surface band = quad 1.7 0.22 on face @ (50%,82%)
-  finish band with:(texture pattern:checker scale:6 colors:[(0.95,0.72,0.06),(0.12,0.12,0.14)])
+  finish band with:(texture pattern:checker scale:36 colors:[(0.95,0.72,0.06),(0.12,0.12,0.14)])
 
   -- central danger disc
   surface hot = disc 0.26 on face @ (50%,44%)

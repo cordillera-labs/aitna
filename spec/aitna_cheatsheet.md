@@ -1161,11 +1161,20 @@ and a `finish` block reads as the paint list.
 -- transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
 -- roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
 -- PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
--- texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing):
+-- texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
+-- on `normal:` that range IS the bump amplitude:
 let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
 let scuffed: Material = material base_color:(0.6,0.62,0.65) metallic:0.9
-  roughness:(texture pattern:noise scale:9 range:(0.35,0.6))   -- grayscale drives roughness
-  normal:(texture pattern:noise scale:22)                       -- and a bump on the normal
+  roughness:(texture pattern:noise scale:16 range:(0.35,0.6))  -- grayscale drives roughness
+  normal:(texture pattern:noise scale:16 range:(0,0.25))       -- and a bump on the normal
+-- surface texture on metal (validated recipes): wave = brushed/banded, voronoi = cast/
+-- hammered, dots = shot-peened. Smooth patterns (wave/voronoi/noise) need a LARGER
+-- normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
+let brushed: Material = material base_color:(0.62,0.64,0.68) metallic:1.0
+  roughness:(texture pattern:wave scale:16 range:(0.22,0.4))
+  normal:(texture pattern:wave scale:16 range:(0,1.0))
+let cast: Material = material base_color:(0.42,0.43,0.46) metallic:0.85 roughness:0.55
+  normal:(texture pattern:voronoi scale:12 range:(0,2.2))
 let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
 let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
 -- A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
@@ -1174,9 +1183,12 @@ let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emi
 -- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
 -- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
 -- Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
--- Channels: image: | pattern: (one of); scale:; colors:[c1,c2] (the two tones of a
--- checker/grid/dots); range:(lo,hi) remaps the pattern's [0,1] output (ANY channel — a
--- grey-banded speckle on base_color, a narrowed roughness swing). `text` is not a texture.
+-- Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
+-- gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+-- Channels: image: | pattern: (one of); scale:; colors:[base, accent] two-tones ANY
+-- pattern (base tone first; accent = the line/dot/cell-edge/crest); range:(lo,hi) remaps
+-- the pattern's [0,1] output (ANY channel — a grey-banded speckle on base_color, a
+-- narrowed roughness swing, the bump amplitude on normal:). `text` is not a texture.
 let rust: Texture = texture image:"textures/rust.png"
 -- `image:` is EITHER an external path (above — best for a shared texture reused across
 -- assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so

@@ -1572,6 +1572,72 @@ def test_channel_texture():
         FAIL.append(f"channel textures: raised {type(exc).__name__}: {exc}")
 
 
+def test_pattern_nodes():
+    # Every pattern word maps to its OWN node graph (grid/dots once silently
+    # aliased to checker): grid→Brick, dots→Voronoi+MapRange threshold,
+    # voronoi→Voronoi, wave→Wave, checker→Checker. And `scale:` applies ONCE —
+    # on the pattern node's Scale input with the mapping node at identity
+    # (image textures carry it on the mapping instead), so `scale:` means
+    # repeats-across-the-region everywhere. Wave's node Scale is s/π (the node
+    # has an internal π band frequency).
+    import math
+    from aitna.parser import parse as _parse
+    src = """pats = shape {
+      part p_checker = box (0,0,0) (1,1,0.1)
+      part p_grid = box (2,0,0) (3,1,0.1)
+      part p_dots = box (4,0,0) (5,1,0.1)
+      part p_voro = box (6,0,0) (7,1,0.1)
+      part p_wave = box (8,0,0) (9,1,0.1)
+      finish p_checker with:(texture pattern:checker scale:8)
+      finish p_grid with:(texture pattern:grid scale:8)
+      finish p_dots with:(texture pattern:dots scale:8)
+      finish p_voro with:(texture pattern:voronoi scale:8)
+      finish p_wave with:(texture pattern:wave scale:8)
+    }"""
+    want = {"p_checker": "TEX_CHECKER", "p_grid": "TEX_BRICK",
+            "p_dots": "TEX_VORONOI", "p_voro": "TEX_VORONOI",
+            "p_wave": "TEX_WAVE"}
+    fails = []
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "pats"
+        objs, _ = Rnd.build(_parse(src), {})
+        by_name = {o.name: o for o in objs}
+        for pname, ntype in want.items():
+            mat = next((m for m in by_name[pname].data.materials
+                        if m.use_nodes and m.name != "aitna_clay"), None)
+            if mat is None:
+                fails.append(f"{pname}: no material")
+                continue
+            nodes = mat.node_tree.nodes
+            tex = next((n for n in nodes if n.type == ntype), None)
+            if tex is None:
+                fails.append(f"{pname}: no {ntype} node "
+                             f"(has {sorted({n.type for n in nodes})})")
+                continue
+            mapping = next((n for n in nodes if n.type == "MAPPING"), None)
+            map_scale = tuple(round(c, 4) for c in mapping.inputs["Scale"].default_value)
+            if map_scale != (1.0, 1.0, 1.0):
+                fails.append(f"{pname}: mapping scale {map_scale} (want identity)")
+            sc = tex.inputs.get("Scale")
+            expect = 8.0 / math.pi if ntype == "TEX_WAVE" else 8.0
+            if sc is not None and abs(sc.default_value - expect) > 1e-3:
+                fails.append(f"{pname}: node scale {sc.default_value:.4f} (want {expect:.4f})")
+            has_mr = any(n.type == "MAP_RANGE" for n in nodes)
+            if pname == "p_dots" and not has_mr:
+                fails.append("p_dots: no MapRange threshold (dots need one)")
+            if pname == "p_voro" and has_mr:
+                fails.append("p_voro: unexpected MapRange (raw cell field)")
+    except Exception as exc:
+        fails.append(f"raised {type(exc).__name__}: {exc}")
+    if fails:
+        FAIL.append("pattern nodes: " + "; ".join(fails))
+    else:
+        PASS.append("pattern nodes: each pattern word has its own node graph; "
+                    "scale applied once (mapping identity, wave s/π)")
+
+
 def test_flush_decal():
     # A `finish` on an UN-raised charted mark = a flush painted decal (§3.9, plan
     # step 4b/A): the mark's analytic footprint alpha-masked onto the host face over
@@ -4571,6 +4637,7 @@ def main():
     test_surface_offset()
     test_uv_chart()
     test_channel_texture()
+    test_pattern_nodes()
     test_flush_decal()
     test_inline_image_decal()
     test_missing_texture_marker()
