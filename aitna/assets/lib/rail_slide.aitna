@@ -1,0 +1,56 @@
+-- rail_slide — a reusable linear guide: rail + wrapping carriage.
+-- The carriage saddles a raised guide rib with real running clearance (0.002
+-- everywhere: groove walls, rib top, and a 0.002 ride height off the bed), and
+-- end stops retain it — the stroke is bounded so it never strikes them. Mount
+-- the rail by its `foot` port, put payloads on the carriage's `saddle` port
+-- (they ride the slide — the moving-parent law), and drive `travel`:
+--
+--     import "rail_slide" as rs
+--     attach rs.guide(travel: 0.5 + sin(run) * 0.5)
+--         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+
+let steel: Material = material name:"RailSteel" base_color:(0.60, 0.63, 0.68) metallic:1.0 roughness:0.35
+let amber: Material = material name:"CarriageAmber" base_color:(0.90, 0.55, 0.15) roughness:0.5
+let slate: Material = material name:"BenchSlate" base_color:(0.28, 0.30, 0.34) roughness:0.65
+
+guide = shape {
+  param travel: ratio in 0..1 = 0.15
+
+  -- rail: bed + guide rib + two retaining end stops, one rigid body
+  let bed:    Solid = box (-0.30, -0.05, 0) (0.30, 0.05, 0.03)
+  let rib:    Solid = box (-0.30, -0.014, 0.03) (0.30, 0.014, 0.062)
+  let stop_a: Solid = box (-0.30, -0.05, 0) (-0.27, 0.05, 0.085)
+  let stop_b: Solid = box (0.27, -0.05, 0) (0.30, 0.05, 0.085)
+  part rail = bed ∪ rib ∪ stop_a ∪ stop_b
+
+  -- carriage: a saddle wrapping the rib — top plate over two skirts, leaving a
+  -- 0.002 running clearance to the rib and a 0.002 ride height off the bed;
+  -- authored at the stroke START (the slide segment IS the stroke)
+  let plate:   Solid = box (-0.055, -0.045, 0.064) (0.055, 0.045, 0.095)
+  let skirt_l: Solid = box (-0.055, -0.045, 0.032) (0.055, -0.016, 0.095)
+  let skirt_r: Solid = box (-0.055, 0.016, 0.032) (0.055, 0.045, 0.095)
+  part carriage = (plate ∪ skirt_l ∪ skirt_r) |> move (-0.21, 0, 0)
+
+  anchor stroke = segment (-0.21, 0, 0.062) (0.21, 0, 0.062)
+  anchor foot   = planar on rail normal:(0,0,-1) @ center
+  anchor saddle = planar on carriage normal:(0,0,1) @ center
+
+  joint glide = slide carriage to:stroke -> s = travel
+
+  finish rail with:steel
+  finish carriage with:amber
+}
+
+-- showcase demo: the guide seated on a bench, carriage shuttling end to end
+rail_slide = shape {
+  param run: angle in 0..tau = 0
+
+  part bench = box (-0.36, -0.10, -0.02) (0.36, 0.10, 0)
+
+  attach guide(travel: 0.5 + sin(run) * 0.5)
+      to:(planar on bench normal:(0,0,1) @ center) by:foot
+
+  finish bench with:slate
+
+  animate run loop period: 4.0
+}
