@@ -14,8 +14,8 @@ This is the CHEAP grammar-coverage oracle. It does NOT check semantics — that
 is the separate vertex-hash oracle (build migrated source, diff geometry), a
 follow-on that needs Blender.
 
-Run:  python3 -m scripts.grammar_freeze.oracle
-      python3 -m scripts.grammar_freeze.oracle -v      # show a re-emit sample
+Run:  python3 -m grammar_freeze.oracle
+      python3 -m grammar_freeze.oracle -v      # show a re-emit sample
 """
 from __future__ import annotations
 import glob
@@ -23,8 +23,8 @@ import sys
 
 from aitna.parser import parse as pre_parse
 from aitna.checker import check_text
-from scripts.grammar_freeze import emit_postfreeze as E
-from scripts.grammar_freeze import grammar_peg as G
+from grammar_freeze import emit_postfreeze as E
+from grammar_freeze import grammar_peg as G
 
 # pre-freeze files the corpus baseline already excludes (memory: robot_penny uses
 # the retired `spin of tire` form; it does not parse pre-freeze either).

@@ -1,8 +1,8 @@
 # Aitna reference checker
 
 A static validity checker for the Aitna geometry DSL. It implements
-`../references/aitna_operational_semantics.md` (the checkable contract) against
-the design in `../references/aitna_language_brief_v2_3.md`.
+`../spec/aitna_operational_semantics.md` (the checkable contract) against
+the design in `../spec/aitna_language_brief_v2_3.md`.
 
 ```bash
 # check one or more files

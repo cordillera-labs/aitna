@@ -22,8 +22,8 @@ common tuple: keyword clauses -> named fields, domains (`<a,b>` choice vs range)
 -> a tagged form, DOF (`-> n = expr` derived vs `-> n: k in d rest: v` param) ->
 a tagged form. Only genuine STRUCTURAL disagreement shows up.
 
-Run:  python3 -m scripts.grammar_freeze.stmt_equiv
-      python3 -m scripts.grammar_freeze.stmt_equiv -v    # first divergence path per site
+Run:  python3 -m grammar_freeze.stmt_equiv
+      python3 -m grammar_freeze.stmt_equiv -v    # first divergence path per site
 """
 from __future__ import annotations
 import glob
@@ -31,9 +31,9 @@ import sys
 
 from aitna.parser import parse as pre_parse
 from aitna import ast as A
-from scripts.grammar_freeze import emit_postfreeze as E
-from scripts.grammar_freeze import grammar_peg as G
-from scripts.grammar_freeze.structural_equiv import canon_ast, canon_peg, SKIP
+from grammar_freeze import emit_postfreeze as E
+from grammar_freeze import grammar_peg as G
+from grammar_freeze.structural_equiv import canon_ast, canon_peg, SKIP
 
 
 # ------------------------------------------------------------ canon(AST stmt)

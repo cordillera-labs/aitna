@@ -2,7 +2,7 @@
 
 This module is the public boundary between the compiler (parse → check → eval)
 and every backend (Blender realizer, GLB export, a browser/three.js viewer).
-See `references/aitna_asset_ir.md` for the contract; the short version:
+See `spec/aitna_asset_ir.md` for the contract; the short version:
 
 - `compile_ir(sd, …) → AssetIR` produces the canonical, fully-resolved asset:
   parts (with their Geo payloads), the expanded joint tree, instance

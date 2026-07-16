@@ -1,4 +1,4 @@
-"""Aitna validity checker — implements references/aitna_operational_semantics.md.
+"""Aitna validity checker — implements spec/aitna_operational_semantics.md.
 
 A program is VALID iff it raises zero hard-error diagnostics.
 """

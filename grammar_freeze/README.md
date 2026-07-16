@@ -3,16 +3,14 @@
 Logical-line-rule (GRAMMAR_SPEC.md §1.6, formerly "rule A") corpus simulator,
 recovered from red-team round 2 (2026-07-13). `harness.py` tokenizes every
 corpus .aitna file and models the bracket-kind stack + statement units against
-the current parser; `task1_logical_lines.py` reports where the logical-line
-rule's decision differs from today's
-statement boundaries (absorb/split/gap classes); `task1b_detail.py` drills
-into individual sites. Baseline result recorded in GRAMMAR_SPEC_REDTEAM.md
+the current parser. Baseline result recorded in GRAMMAR_SPEC_REDTEAM.md
 round 2 ("Empirics"): residue = 16 benign closure-internal joins + 55
 juxtaposed-args splits (re-serialized by the §7 codemod) + 0 gap sites.
 
-Re-run before/after the migration codemod (run from this directory):
+Every module here imports `aitna`, so run them from the REPO ROOT with the root
+on the path:
 
-    python3 task1_logical_lines.py
+    PYTHONPATH=. python3 grammar_freeze/oracle.py
 
 ## PEG formalization spike (r6, 2026-07-13)
 
@@ -57,7 +55,7 @@ matches the lexer/parser split; pest is scannerless and would fight it).
 ## The codemod->PEG oracle (2026-07-13)
 
 Grown from the spike into a real corpus-coverage oracle for the frozen grammar
-(GRAMMAR_SPEC.md r6). Three modules, run from the asset-forge dir:
+(GRAMMAR_SPEC.md r6). Three modules, run from the repo root:
 
 - **`grammar_peg.py`** — the frozen grammar as a full token-PEG (the spike's
   three layers grown to cover §§2-3: all statements — shape/part/let/fn/param/
@@ -79,15 +77,15 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   in exactly three statement sequences (program / shape body / block body;
   measured: 0 inside expression-level constructs), so a module-global weaver
   active only for that entry point threads them through and leaves the default
-  path untouched. `python3 -m scripts.grammar_freeze.emit_postfreeze <file>`
+  path untouched. `python3 -m grammar_freeze.emit_postfreeze <file>`
   prints the comment-preserving migration (`--no-comments` for the bare form).
 - **`oracle.py`** — for every corpus `.aitna`: pre-parse -> re-emit -> the
   token-PEG MUST accept; plus a NEGATIVES list the grammar must reject (spaced
   call paren, chained compare, blind-greedy leftover `..`, `rate:` spaced
   reparse, `empty Solid`, juxtaposition, `= `-default DOF, …).
 
-      python3 -m scripts.grammar_freeze.oracle        # coverage + negatives
-      python3 -m scripts.grammar_freeze.oracle -v      # + a re-emit sample
+      python3 -m grammar_freeze.oracle        # coverage + negatives
+      python3 -m grammar_freeze.oracle -v      # + a re-emit sample
 
   **Current result: 212/212 parseable corpus files accept, 8/8 negatives
   reject** (`designs/robot_penny.aitna` is the pre-freeze `spin of tire`
@@ -105,8 +103,8 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   disagreement (a precedence/associativity/greed mismatch the two might jointly
   hold) surfaces.
 
-      python3 -m scripts.grammar_freeze.structural_equiv
-      python3 -m scripts.grammar_freeze.structural_equiv -v   # mismatches in full
+      python3 -m grammar_freeze.structural_equiv
+      python3 -m grammar_freeze.structural_equiv -v   # mismatches in full
 
   **Current result: 30592 expressions, 0 mismatch, 0 error** — the frozen
   grammar parses every corpus expression into the SAME structure the
@@ -129,8 +127,8 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   `-> n: k in d rest: v` param form) — accept/reject behaviour is unchanged,
   only the returned tree is richer.
 
-      python3 -m scripts.grammar_freeze.stmt_equiv
-      python3 -m scripts.grammar_freeze.stmt_equiv -v   # first-divergence path per site
+      python3 -m grammar_freeze.stmt_equiv
+      python3 -m grammar_freeze.stmt_equiv -v   # first-divergence path per site
 
   **Current result: 463 statements, 0 mismatch, 0 error.** Building it surfaced
   one normalization: a paramless braced value (`fn f(x) = { … }`, a joint body)
@@ -147,9 +145,9 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   failure prints a replayable seed. Carries a `_regressions()` list of
   hand-built ASTs pinning bugs it already found (RNG-independent).
 
-      python3 -m scripts.grammar_freeze.fuzz_equiv            # 5000 iters
-      python3 -m scripts.grammar_freeze.fuzz_equiv 20000
-      python3 -m scripts.grammar_freeze.fuzz_equiv --seed 24530   # replay one seed, verbose
+      python3 -m grammar_freeze.fuzz_equiv            # 5000 iters
+      python3 -m grammar_freeze.fuzz_equiv 20000
+      python3 -m grammar_freeze.fuzz_equiv --seed 24530   # replay one seed, verbose
 
   **Current result: 20000 programs, 0 disagreement.** Building it caught a real
   emitter bug the corpus never exercised: the `@`-coordinate ladder greedily
@@ -176,7 +174,7 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   returns the sort), and both canons compare it. `emit` already preserved the kind,
   so the fix stayed green — the oracle simply couldn't *prove* it before.
 
-      python3 -m scripts.grammar_freeze.canon_completeness
+      python3 -m grammar_freeze.canon_completeness
 
   **Current result: 89 AST fields classified (85 canon, 4 eval-ignored), 8/8
   sensitivity cases pass.**
@@ -190,7 +188,7 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   output equals the multiset of `--` comments scanned from the source (every
   comment converted, none dropped or duplicated).
 
-      python3 -m scripts.grammar_freeze.comment_preserve
+      python3 -m grammar_freeze.comment_preserve
 
   **Current result: 212/212 files, 3346 comments preserved (tree-identical, zero
   loss).** Building it caught the smear bug: a multi-line statement the emitter

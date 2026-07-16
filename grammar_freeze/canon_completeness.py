@@ -27,15 +27,15 @@ evaluator never reads this, so dropping it from canon is safe." The reason cites
 where in aitna/bpy/evaluator.py that was verified. If one of those ever becomes
 geometry-affecting, move it to `canon` (and wire it through grammar_peg + canon).
 
-Run:  python3 -m scripts.grammar_freeze.canon_completeness
+Run:  python3 -m grammar_freeze.canon_completeness
 """
 from __future__ import annotations
 import dataclasses as dc
 import sys
 
 from aitna import ast as A
-from scripts.grammar_freeze.structural_equiv import canon_ast
-from scripts.grammar_freeze.stmt_equiv import canon_ast_stmt
+from grammar_freeze.structural_equiv import canon_ast
+from grammar_freeze.stmt_equiv import canon_ast_stmt
 
 # ---- provenance fields every Node carries; never geometry, always dropped ----
 PROVENANCE = {'line', 'col', 'end_line', 'end_col'}

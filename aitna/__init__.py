@@ -1,5 +1,5 @@
 """Aitna reference checker — parses and validates Aitna programs against the
-operational semantics (references/aitna_operational_semantics.md).
+operational semantics (spec/aitna_operational_semantics.md).
 
 Public API:
     check_text(src, name="<src>", library=False) -> CheckResult

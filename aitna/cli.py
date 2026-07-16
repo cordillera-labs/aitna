@@ -6,7 +6,7 @@
   a consuming engine's view of the rig, not a validity check.
 - --ir emits the full canonical asset IR per shape as versioned JSON (parts with
   Geo payloads, joints, instances, edges, finishes, channels — the backend-neutral
-  wire format; see references/aitna_asset_ir.md).
+  wire format; see spec/aitna_asset_ir.md).
 
 Severity tiers: error > warn > improve > style.
 - errors block; a file with zero errors is VALID.

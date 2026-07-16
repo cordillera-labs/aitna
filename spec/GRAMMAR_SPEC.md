@@ -21,7 +21,7 @@
 > the blind-greedy coord/animate laws) are now grammar/lexer facts a
 > generator can consume directly, not side conditions. This is the
 > **Category-C resolution (§9)**: the spec is the input to an auto-generated
-> parser (validated by the PEG spikes in `scripts/grammar_freeze/`), which may
+> parser (validated by the PEG spikes in `grammar_freeze/`), which may
 > itself be the shipped parser subject to performance.
 > **B1** (`a @ 1..2..3` and bare `1..2..3`): ratified **permissive parse +
 > checker reject** — `..` is syntactically left-associative and the checker
@@ -1163,7 +1163,7 @@ parser generator with no side conditions:
   the GLR/tree-sitter twin accept the same trees. Same architecture as the Q1
   coercion and the Range sort rules (§6 item 4).
 
-**Executable evidence** (`scripts/grammar_freeze/`): `peg_spike.py` (a char
+**Executable evidence** (`grammar_freeze/`): `peg_spike.py` (a char
 PEG) proves the `@`/range greediness law falls out of PEG greed for free and
 that the B1 disposition is a one-line tree predicate shared by parser and
 checker; `token_peg_spike.py` implements the three-layer architecture this
@@ -1189,6 +1189,6 @@ may be the **shipped** parser.
 *Cross-references: `GRAMMAR_SPEC_REDTEAM.md` (round-1 findings + corpus
 counts), `DEFERRED.md` "Aitna Rust core" (the freeze batch), memory
 `aitna-rust-core-plan` (decisions + rationale),
-`references/aitna_operational_semantics.md` §1 (current lexer),
+`spec/aitna_operational_semantics.md` §1 (current lexer),
 `aitna/parser.py` (the reference implementation this replaces at the
 freeze).*

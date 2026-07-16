@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.venv/
+
+# aitna IDE (ide/): dependencies + build output are reproducible from package.json
+ide/node_modules/
+ide/dist/
+
+# transient per-request compile scratch written next to workspace files
+# (wherever the service's --root points)
+**/.ide_scratch*.aitna
+
+# local IDE workspace root (service --root): user's working copies, not shipped
+designs/
+
+# renders regenerate from the .aitna sources (see the renders/README.md files)
+aitna/assets/lib/renders/*.png
+aitna/assets/lib/renders/*.gif
+aitna/eval/programs/renders/*.png
+aitna/eval/programs/renders/*.gif
+
+# Rust workspace (rust/ is reserved for the cargo port)
+rust/target/

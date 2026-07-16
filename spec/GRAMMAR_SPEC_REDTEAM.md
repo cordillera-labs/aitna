@@ -644,7 +644,7 @@ folded into GRAMMAR_SPEC.md §9 (new) + §§1.3/3.2/3.6/3.7/4/6/7:
   (F9), contextual `BOUNDARY_PREFIX`/`EMPTY_LIT` tokens (F8). The blind-greedy
   laws are now the greedy `*`/`?` of PEG semantics (no `prec.dynamic` prose);
   the error-forcing cases are eliminated (B1 → checker; bare-domain start-set →
-  grammar). Executable evidence: `scripts/grammar_freeze/` (char-PEG +
+  grammar). Executable evidence: `grammar_freeze/` (char-PEG +
   token-PEG). Generator target = Rust `peg` (token-based); tree-sitter twin for
   the web-IDE, conformance-diffed. Written up in GRAMMAR_SPEC §9.
 

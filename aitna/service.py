@@ -91,7 +91,7 @@ CFG = {
     "ui": None,
     "job_timeout": 300.0,
 }
-DOCS = {                          # /api/docs?name=... -> references/*.md (whitelist, no path traversal)
+DOCS = {                          # /api/docs?name=... -> spec/*.md (whitelist, no path traversal)
     "cheatsheet": "aitna_cheatsheet.md",
     "opsem": "aitna_operational_semantics.md",
 }
@@ -571,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                 fname = DOCS.get(name)
                 if not fname:
                     return self._json(400, {"error": f"unknown doc {name!r}"})
-                md = open(os.path.join(SKILL, "references", fname)).read()
+                md = open(os.path.join(SKILL, "spec", fname)).read()
                 return self._json(200, {"name": name, "markdown": md})
             return self._static(path)
         except FileNotFoundError:

@@ -18,8 +18,8 @@ aliases -> symbols, Range == `..`-Bin, ratio numbers -> floats, call-clause
 spine -> a flat CALL record) so only genuine STRUCTURAL disagreement — a
 precedence/associativity/greed mismatch the two might jointly hold — shows up.
 
-Run:  python3 -m scripts.grammar_freeze.structural_equiv
-      python3 -m scripts.grammar_freeze.structural_equiv -v   # list mismatches in full
+Run:  python3 -m grammar_freeze.structural_equiv
+      python3 -m grammar_freeze.structural_equiv -v   # list mismatches in full
 """
 from __future__ import annotations
 import glob
@@ -27,8 +27,8 @@ import sys
 
 from aitna.parser import parse as pre_parse
 from aitna import ast as A
-from scripts.grammar_freeze import emit_postfreeze as E
-from scripts.grammar_freeze import grammar_peg as G
+from grammar_freeze import emit_postfreeze as E
+from grammar_freeze import grammar_peg as G
 
 SKIP = {'designs/robot_penny.aitna'}
 

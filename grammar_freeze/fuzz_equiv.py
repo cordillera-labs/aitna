@@ -21,18 +21,18 @@ non-reserved pools, vectors arity >= 2, clause values operand-level, etc.); if a
 generated form legitimately can't round-trip it's either a generator constraint
 to add or — the payoff — a real bug to fix.
 
-Run:  python3 -m scripts.grammar_freeze.fuzz_equiv           # 5000 iters
-      python3 -m scripts.grammar_freeze.fuzz_equiv 20000     # N iters
-      python3 -m scripts.grammar_freeze.fuzz_equiv --seed 123 # replay one seed (verbose)
+Run:  python3 -m grammar_freeze.fuzz_equiv           # 5000 iters
+      python3 -m grammar_freeze.fuzz_equiv 20000     # N iters
+      python3 -m grammar_freeze.fuzz_equiv --seed 123 # replay one seed (verbose)
 """
 from __future__ import annotations
 import sys
 import random
 
 from aitna import ast as A
-from scripts.grammar_freeze import emit_postfreeze as E
-from scripts.grammar_freeze import grammar_peg as G
-from scripts.grammar_freeze.stmt_equiv import canon_ast_stmt, canon_peg_stmt, _first_diff
+from grammar_freeze import emit_postfreeze as E
+from grammar_freeze import grammar_peg as G
+from grammar_freeze.stmt_equiv import canon_ast_stmt, canon_peg_stmt, _first_diff
 
 # ---- non-reserved token pools (synthetic prefixes never collide with keywords) ----
 NAMES = ['v0', 'v1', 'v2', 'v3', 'v4', 'aa', 'bb', 'cc', 'hull', 'ring']
@@ -368,7 +368,7 @@ def main():
         for _, r in fails:
             by[r[0]] = by.get(r[0], 0) + 1
         print('  by stage:', dict(sorted(by.items(), key=lambda x: -x[1])))
-        print(f'  replay:  python3 -m scripts.grammar_freeze.fuzz_equiv --seed {fails[0][0]}')
+        print(f'  replay:  python3 -m grammar_freeze.fuzz_equiv --seed {fails[0][0]}')
     return 0 if not fails and not reg else 1
 
 

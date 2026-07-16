@@ -17,16 +17,16 @@ For every corpus `.aitna`, three guarantees:
                   comments scanned from the source (every `--` becomes exactly
                   one `#`, none dropped, none duplicated).
 
-Run:  python3 -m scripts.grammar_freeze.comment_preserve
-      python3 -m scripts.grammar_freeze.comment_preserve -v   # per-file failures
+Run:  python3 -m grammar_freeze.comment_preserve
+      python3 -m grammar_freeze.comment_preserve -v   # per-file failures
 """
 from __future__ import annotations
 import glob
 import sys
 
 from aitna.parser import parse as pre_parse
-from scripts.grammar_freeze import emit_postfreeze as E
-from scripts.grammar_freeze import grammar_peg as G
+from grammar_freeze import emit_postfreeze as E
+from grammar_freeze import grammar_peg as G
 
 SKIP = {'designs/robot_penny.aitna'}
 
