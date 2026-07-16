@@ -50,10 +50,17 @@ The **IR wire model** (`serde` feature):
   `"$"`-tag codec). The tree the evaluator builds and the realizer bakes;
   `tests/ir_wire.rs` proves it round-trips every geo payload in the goldens
   losslessly. This is the data-model half of `compile_ir`.
+- `src/eval.rs` — the **Geo expression evaluator** (the value/geometry half of
+  `bpy/evaluator.py`): an `Env` with `let`/`part` resolution, the primitive
+  builtins, the pipe transforms (move/bevel/extrude/…), boolean set ops, and
+  scalar/vector arithmetic — evaluating an expression to a typed `Geo` tree.
+  `tests/eval_geo.rs` proves it reproduces every one of `beacon_tower`'s eight
+  part geo trees byte-for-byte (geo trees carry no provenance, so this is exact,
+  not modulo-anything). This is the static-geometry slice of the evaluator.
 
-Still to come (the trust/proof boundary): the evaluator half of the IR —
-`compile_ir` (produce the IR *from source*, building the Geo trees + assembly
-graph), and the checker.
+Still to come (the trust/proof boundary): the rest of `compile_ir` — the
+assembly-graph harvest (part ordering / ownership / mounts → the `AssetIR`
+envelope), joints, instancing, and charts; then the checker.
 
 Note on IR conformance: the committed `ir_wire` goldens were compiled from
 *pre-freeze* source, so their `source_ref` line/col and `source` path encode

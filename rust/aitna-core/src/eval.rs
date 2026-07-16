@@ -1,0 +1,370 @@
+//! The Geo expression evaluator — the semantic core of `compile_ir`, a port of
+//! the value/geometry half of `aitna/bpy/evaluator.py`. It evaluates an Aitna
+//! expression (against a shape's `let`/`part` bindings) to a value; the
+//! geometry-valued results are typed [`geo::Geo`] trees identical to the ones
+//! the reference evaluator builds (and `ir.py` serializes into the wire).
+//!
+//! Scope (this pass): the STATIC geometry subset — the primitive builtins, the
+//! pipe transforms (move / bevel / extrude / …), boolean set ops, and scalar/
+//! vector arithmetic, with `let`/`part` name resolution. This is the part that
+//! turns `cube((1.2,1.2,0.4)) |> bevel(0.06)` into the right `Geo` tree; it is
+//! validated against the goldens' part geo in `tests/ir_wire.rs`. The assembly-
+//! graph harvest (part ordering / ownership / mounts → the `AssetIR` envelope),
+//! joints, instancing, and charts are the remaining `compile_ir` layers.
+//!
+//! Geo trees carry NO source provenance on the wire (the reference `_prov` is a
+//! plain attribute, never serialized), so this evaluator reproduces them
+//! byte-for-byte — no modulo. Only available with the `serde` feature.
+
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+
+use crate::ast::{Expr, Stmt};
+use crate::geo::Geo;
+use crate::mat4::Mat4;
+
+/// An evaluated value.
+#[derive(Clone, Debug)]
+pub enum Val {
+    Num(f64),
+    /// A tuple/vector of scalars (`(a, b, c)`).
+    Vec(Vec<f64>),
+    Str(String),
+    Geo(Box<Geo>),
+}
+
+impl Val {
+    /// Coerce to a scalar (reference `float(val)`; a 1-vector is not a scalar).
+    fn as_f64(&self) -> Result<f64, String> {
+        match self {
+            Val::Num(n) => Ok(*n),
+            _ => Err(format!("expected a number, got {self:?}")),
+        }
+    }
+    /// `_v3`: a tuple → padded/truncated to 3; a scalar → broadcast to 3.
+    fn v3(&self) -> Result<[f64; 3], String> {
+        match self {
+            Val::Num(n) => Ok([*n, *n, *n]),
+            Val::Vec(t) => {
+                let g = |i: usize| t.get(i).copied().unwrap_or(0.0);
+                Ok([g(0), g(1), g(2)])
+            }
+            _ => Err(format!("expected a vector, got {self:?}")),
+        }
+    }
+    /// Coerce to a geometry tree (errors on a non-geo value).
+    pub fn geo(self) -> Result<Geo, String> {
+        match self {
+            Val::Geo(g) => Ok(*g),
+            other => Err(format!("expected geometry, got {other:?}")),
+        }
+    }
+}
+
+fn vec_json(v: [f64; 3]) -> Value {
+    json!([v[0], v[1], v[2]])
+}
+
+/// A shape's evaluation environment: `let`/`part`/`fn` bindings + a stack of
+/// local scopes, with on-demand resolution and memoization (mirrors `Env`).
+pub struct Env<'a> {
+    defs: HashMap<&'a str, &'a Expr>,
+    cache: HashMap<String, Val>,
+    resolving: Vec<String>,
+    locals: Vec<HashMap<String, Val>>,
+}
+
+impl<'a> Env<'a> {
+    /// Build an environment from a shape body's `let`/`part` bindings (the
+    /// `VALUE_DEFS` the reference `Env` indexes).
+    pub fn from_body(body: &'a [Stmt]) -> Env<'a> {
+        let mut defs = HashMap::new();
+        for st in body {
+            match st {
+                Stmt::Let { name, value } => {
+                    defs.insert(name.as_str(), value);
+                }
+                Stmt::Named { name, value, .. } => {
+                    defs.insert(name.as_str(), value);
+                }
+                _ => {}
+            }
+        }
+        Env {
+            defs,
+            cache: HashMap::new(),
+            resolving: Vec::new(),
+            locals: Vec::new(),
+        }
+    }
+
+    fn lookup(&mut self, name: &str) -> Result<Val, String> {
+        for sc in self.locals.iter().rev() {
+            if let Some(v) = sc.get(name) {
+                return Ok(v.clone());
+            }
+        }
+        if let Some(v) = self.cache.get(name) {
+            return Ok(v.clone());
+        }
+        if self.defs.contains_key(name) {
+            return self.resolve_def(name);
+        }
+        Err(format!("unbound name '{name}'"))
+    }
+
+    fn resolve_def(&mut self, name: &str) -> Result<Val, String> {
+        if self.resolving.iter().any(|n| n == name) {
+            return Err(format!("cyclic definition '{name}'"));
+        }
+        let expr = *self.defs.get(name).unwrap();
+        self.resolving.push(name.to_string());
+        let out = self.eval(expr);
+        self.resolving.pop();
+        let v = out?;
+        self.cache.insert(name.to_string(), v.clone());
+        Ok(v)
+    }
+
+    /// Evaluate an expression.
+    pub fn eval(&mut self, e: &Expr) -> Result<Val, String> {
+        match e {
+            Expr::Num(s) => Ok(Val::Num(parse_num(s)?)),
+            Expr::Str(s) => Ok(Val::Str(s.clone())),
+            Expr::Name(id) => self.lookup(id),
+            Expr::Vec(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    out.push(self.eval(it)?.as_f64()?);
+                }
+                Ok(Val::Vec(out))
+            }
+            Expr::Unary(op, x) => {
+                let v = self.eval(x)?;
+                match op.as_str() {
+                    "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
+                    // ∂/√/boundary are not part of the static geo subset yet.
+                    _ => Err(format!("unsupported unary '{op}'")),
+                }
+            }
+            Expr::Bin(op, l, r) => self.eval_bin(op, l, r),
+            Expr::Pipe(l, r) => {
+                let subj = self.eval(l)?;
+                self.apply_transform(subj, r)
+            }
+            Expr::Call { head, pos, named } => {
+                let name = head_name(head)?;
+                self.eval_call(name, pos, named)
+            }
+            other => Err(format!("cannot evaluate {other:?}")),
+        }
+    }
+
+    fn eval_bin(&mut self, op: &str, l: &Expr, r: &Expr) -> Result<Val, String> {
+        // set ops → boolean geo
+        let boolean = match op {
+            "∪" | "union" => Some("union"),
+            "∩" | "intersect" => Some("intersect"),
+            "∖" | "difference" => Some("diff"),
+            _ => None,
+        };
+        if let Some(name) = boolean {
+            let a = self.eval(l)?.geo()?;
+            let b = self.eval(r)?.geo()?;
+            return Ok(Val::Geo(Box::new(Geo::Op {
+                op: name.to_string(),
+                a: Some(Box::new(a)),
+                b: Some(Box::new(b)),
+            })));
+        }
+        // scalar/vector arithmetic (num_or_vec)
+        let a = self.eval(l)?;
+        let b = self.eval(r)?;
+        let f: fn(f64, f64) -> f64 = match op {
+            "+" => |x, y| x + y,
+            "-" => |x, y| x - y,
+            "*" => |x, y| x * y,
+            "/" => |x, y| x / y,
+            _ => return Err(format!("unsupported binary op '{op}'")),
+        };
+        Ok(num_or_vec(&a, &b, f))
+    }
+
+    fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
+        let (head, pos): (&str, &[Expr]) = match right {
+            Expr::Name(id) => (id.as_str(), &[]),
+            Expr::Call { head, pos, .. } => (head_name(head)?, pos),
+            _ => return Err("pipe rhs must be a transform call".into()),
+        };
+        match head {
+            "move" => {
+                let v = self.eval(&pos[0])?.v3()?;
+                Ok(apply_mat(subj, Mat4::translate(v)))
+            }
+            "rotx" | "roty" | "rotz" => {
+                let a = self.eval(&pos[0])?.as_f64()?;
+                let axis = head.chars().last().unwrap();
+                Ok(apply_mat(subj, Mat4::rot(axis, a)))
+            }
+            "rotate" => {
+                let a = self.eval(&pos[0])?.as_f64()?;
+                let axis = self.eval(&pos[1])?.v3()?;
+                Ok(apply_mat(subj, Mat4::axis_angle(axis, a)))
+            }
+            "scale" => {
+                let v = self.eval(&pos[0])?;
+                let m = match v {
+                    Val::Vec(_) => Mat4::scale(v.v3()?),
+                    _ => Mat4::scale_uniform(v.as_f64()?),
+                };
+                Ok(apply_mat(subj, m))
+            }
+            "bevel" | "round" => {
+                // GLOBAL `bevel r` only (selective edge bevel is a later pass).
+                let w = if pos.is_empty() {
+                    0.02
+                } else {
+                    self.eval(&pos[0])?.as_f64()?
+                };
+                Ok(Val::Geo(Box::new(Geo::Bevel {
+                    width: w,
+                    child: Some(Box::new(subj.geo()?)),
+                    sel: None,
+                })))
+            }
+            "extrude" | "thicken" => {
+                let h = self.eval(&pos[0])?.as_f64()?;
+                Ok(Val::Geo(Box::new(Geo::Extrude {
+                    profile: Some(Box::new(subj.geo()?)),
+                    height: h,
+                })))
+            }
+            other => Err(format!("unsupported transform '{other}'")),
+        }
+    }
+
+    /// A primitive/builtin argument by position or colon-name (`_parg`).
+    fn parg(&mut self, pos: &[Expr], named: &[(String, Expr)], i: usize, name: &str) -> Result<Val, String> {
+        if i < pos.len() {
+            return self.eval(&pos[i]);
+        }
+        if let Some((_, e)) = named.iter().find(|(k, _)| k == name) {
+            return self.eval(e);
+        }
+        Err(format!("missing argument '{name}'"))
+    }
+
+    fn eval_call(
+        &mut self,
+        head: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Result<Val, String> {
+        let prim = |kind: &str, params: Value| {
+            Ok(Val::Geo(Box::new(Geo::Prim {
+                kind: kind.to_string(),
+                params,
+            })))
+        };
+        match head {
+            "cube" => {
+                let a = self.parg(pos, named, 0, "size")?;
+                let [dx, dy, dz] = a.v3().or_else(|_| {
+                    let s = a.as_f64()?;
+                    Ok::<_, String>([s, s, s])
+                })?;
+                prim(
+                    "box",
+                    json!({
+                        "min": vec_json([-dx / 2.0, -dy / 2.0, -dz / 2.0]),
+                        "max": vec_json([dx / 2.0, dy / 2.0, dz / 2.0]),
+                    }),
+                )
+            }
+            "box" => {
+                let min = self.parg(pos, named, 0, "min")?.v3()?;
+                let max = self.parg(pos, named, 1, "max")?.v3()?;
+                prim("box", json!({"min": vec_json(min), "max": vec_json(max)}))
+            }
+            "cyl" => {
+                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                let h = self.parg(pos, named, 1, "height")?.as_f64()?;
+                prim("cyl", json!({"r": r, "h": h}))
+            }
+            "cone" => {
+                let r0 = self.parg(pos, named, 0, "r_base")?.as_f64()?;
+                let h = self.parg(pos, named, 1, "height")?.as_f64()?;
+                let r1 = match self.parg(pos, named, 2, "r_top") {
+                    Ok(v) => v.as_f64()?,
+                    Err(_) => 0.0,
+                };
+                prim("cone", json!({"r0": r0, "r1": r1, "h": h}))
+            }
+            "sphere" => {
+                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                prim("sphere", json!({"r": r}))
+            }
+            "disc" => {
+                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                prim("disc", json!({"r": r}))
+            }
+            "prism" => {
+                let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;
+                let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
+                let h = self.parg(pos, named, 2, "height")?.as_f64()?;
+                prim(
+                    "prism",
+                    json!({"sides": sides.round() as i64, "r": r, "h": h}),
+                )
+            }
+            other => Err(format!("unsupported builtin '{other}'")),
+        }
+    }
+}
+
+/// The builtin/transform name of a call head (the static subset only calls bare
+/// `Name` heads; a field-access or computed head is out of scope here).
+fn head_name(head: &Expr) -> Result<&str, String> {
+    match head {
+        Expr::Name(id) => Ok(id.as_str()),
+        other => Err(format!("unsupported call head {other:?}")),
+    }
+}
+
+fn parse_num(s: &str) -> Result<f64, String> {
+    // A `%` literal (`25%`) is 0.25 (ratio); otherwise a plain float.
+    if let Some(stripped) = s.strip_suffix('%') {
+        return stripped
+            .parse::<f64>()
+            .map(|n| n / 100.0)
+            .map_err(|e| format!("bad number {s:?}: {e}"));
+    }
+    s.parse::<f64>().map_err(|e| format!("bad number {s:?}: {e}"))
+}
+
+/// `_num_or_vec`: broadcast `f` over scalar/vector operands.
+fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
+    match (a, b) {
+        (Val::Vec(x), Val::Vec(y)) => {
+            Val::Vec(x.iter().zip(y).map(|(u, v)| f(*u, *v)).collect())
+        }
+        (Val::Vec(x), Val::Num(y)) => Val::Vec(x.iter().map(|u| f(*u, *y)).collect()),
+        (Val::Num(x), Val::Vec(y)) => Val::Vec(y.iter().map(|v| f(*x, *v)).collect()),
+        (Val::Num(x), Val::Num(y)) => Val::Num(f(*x, *y)),
+        _ => Val::Num(f64::NAN), // non-numeric arithmetic: unreachable in the static subset
+    }
+}
+
+/// `_apply_mat` for the static subset: wrap a geometry value in an `Xf`. (Rigged
+/// groups / frame / anchor transport are later passes.)
+fn apply_mat(subj: Val, mat: Mat4) -> Val {
+    match subj {
+        Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+            child: Some(g),
+        })),
+        // a bare vector/scalar under a transform is not meaningful geometry here
+        other => other,
+    }
+}
