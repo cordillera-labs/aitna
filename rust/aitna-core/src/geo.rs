@@ -1,0 +1,112 @@
+//! The symbolic Geo IR — the value tree the evaluator builds and the realizer
+//! bakes, a typed port of `aitna/bpy/geo.py`'s geo nodes + the `geo_to_json`
+//! codec (`aitna/ir.py`). Only available with the `serde` feature.
+//!
+//! Each node is tagged with `"$": <TypeName>` on the wire (serde internal
+//! tagging), matching `geo_to_json`. This is the data-model half of the IR
+//! evaluator (D2): the evaluator produces these trees, and `tests/ir_wire.rs`
+//! proves the model round-trips the geo payloads of the committed goldens
+//! byte-for-byte.
+//!
+//! Scope: the node kinds that occur in the `aitna_ir` goldens are modeled with
+//! precise fields; child slots are `Box<Geo>`, and open scalar/dict fields (a
+//! Prim's `params`, a MaterialDef channel that may hold a colour or a texture)
+//! ride as `serde_json::Value`. A node kind not yet modeled surfaces as a loud
+//! deserialization error rather than silent loss — the model grows with the
+//! evaluator.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// A node in the symbolic geometry tree. The `$` tag is the reference geo type
+/// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "$")]
+pub enum Geo {
+    /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially).
+    Mat4 { m: Vec<f64> },
+
+    /// A parametric primitive (box/cyl/cone/sphere/prism/disc/…). `params` is an
+    /// open scalar/vector dict.
+    Prim { kind: String, params: Value },
+
+    /// An affine transform applied to a child subtree.
+    Xf {
+        mat: Box<Geo>,
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+    },
+
+    /// A bevel/round. `sel` (an edge selector) is `None` for a global bevel.
+    Bevel {
+        width: f64,
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        #[serde(default)]
+        sel: Option<Box<Geo>>,
+    },
+
+    /// A boolean (`union` / `diff` / `intersect`).
+    Op {
+        op: String,
+        #[serde(default)]
+        a: Option<Box<Geo>>,
+        #[serde(default)]
+        b: Option<Box<Geo>>,
+    },
+
+    /// A linear extrude of a planar profile.
+    Extrude {
+        #[serde(default)]
+        profile: Option<Box<Geo>>,
+        height: f64,
+    },
+
+    /// A sampled polyline (a sweep rail / map target).
+    Path { pts: Value },
+
+    /// A profile swept along a rail path.
+    Sweep {
+        #[serde(default)]
+        profile: Option<Box<Geo>>,
+        #[serde(default)]
+        rail: Option<Box<Geo>>,
+    },
+
+    /// An explicit watertight mesh (a charted-mark relief conformed to a host).
+    MeshData {
+        verts: Value,
+        faces: Value,
+        #[serde(default)]
+        spans: Value,
+    },
+
+    /// A backend-agnostic PBR material. Channels that may hold either a colour
+    /// or a texture ride as `Value`.
+    MaterialDef {
+        base_color: Value,
+        metallic: Value,
+        roughness: Value,
+        emission: Value,
+        emission_strength: f64,
+        transmission: f64,
+        ior: f64,
+        alpha: f64,
+        normal: Value,
+        flow: Value,
+        flow_width: f64,
+        name: Value,
+    },
+
+    /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
+    /// (`("part", name)` / `("side", part, side)` / `("region", geo)`).
+    Finish {
+        target: Value,
+        #[serde(default)]
+        material: Option<Box<Geo>>,
+        uv: String,
+        specificity: i64,
+        #[serde(default)]
+        cycle: Vec<Value>,
+    },
+}

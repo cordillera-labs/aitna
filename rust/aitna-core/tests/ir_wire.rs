@@ -103,3 +103,57 @@ fn ir_wire_typed_roundtrip_is_byte_exact() {
         diffs.join("\n")
     );
 }
+
+/// The typed Geo IR model round-trips every symbolic geo payload (each part's
+/// `geo` subtree and each top-level `finish`) losslessly: deserialize the wire
+/// value into `geo::Geo`, re-serialize, and assert Value-equality against the
+/// original. This proves the typed geometry model (the tree the evaluator will
+/// build) matches the wire — the data-model half of the compile_ir port (D2).
+#[cfg(feature = "serde")]
+#[test]
+fn geo_typed_roundtrip_matches_wire() {
+    use aitna_core::geo::Geo;
+    use serde_json::Value;
+
+    let mut checked = 0usize;
+    let mut diffs = Vec::new();
+    let mut check = |label: String, original: &Value| {
+        // null geo (e.g. an anchor-only part) has nothing to model.
+        if original.is_null() {
+            return;
+        }
+        match serde_json::from_value::<Geo>(original.clone()) {
+            Ok(g) => {
+                let back = serde_json::to_value(&g).expect("geo serializes");
+                if &back != original {
+                    diffs.push(format!("{label}: geo round-trip differs"));
+                }
+            }
+            Err(e) => diffs.push(format!("{label}: geo deserialize failed: {e}")),
+        }
+    };
+
+    for (name, text) in goldens() {
+        let root: Value = serde_json::from_str(&text).unwrap();
+        if let Some(parts) = root["parts"].as_array() {
+            for p in parts {
+                let id = p["id"].as_str().unwrap_or("?");
+                check(format!("{name}:{id}.geo"), &p["geo"]);
+                checked += 1;
+            }
+        }
+        if let Some(fins) = root["finishes"].as_array() {
+            for (i, fnode) in fins.iter().enumerate() {
+                check(format!("{name}:finish[{i}]"), fnode);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "no geo payloads exercised");
+    assert!(
+        diffs.is_empty(),
+        "typed Geo model diverged for {} payload(s):\n{}",
+        diffs.len(),
+        diffs.join("\n")
+    );
+}

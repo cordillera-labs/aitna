@@ -12,6 +12,8 @@
 
 pub mod ast;
 #[cfg(feature = "serde")]
+pub mod geo;
+#[cfg(feature = "serde")]
 pub mod ir;
 pub mod lexer;
 pub mod mat4;

@@ -46,9 +46,21 @@ The **IR wire model** (`serde` feature):
   (`float_roundtrip` gives a correctly-rounded float parser; ryu + sorted maps +
   2-space indent match Python's `json.dumps`). Structural fields are typed; the
   provenance/placement long tail and the symbolic `geo` payloads ride as JSON.
+- `src/geo.rs` — the typed symbolic Geo IR (`geo.py` nodes + the `geo_to_json`
+  `"$"`-tag codec). The tree the evaluator builds and the realizer bakes;
+  `tests/ir_wire.rs` proves it round-trips every geo payload in the goldens
+  losslessly. This is the data-model half of `compile_ir`.
 
-Still to come (the trust/proof boundary): the checker and the evaluator half of
-the IR — `compile_ir` (produce the IR *from source*, not just read it back).
+Still to come (the trust/proof boundary): the evaluator half of the IR —
+`compile_ir` (produce the IR *from source*, building the Geo trees + assembly
+graph), and the checker.
+
+Note on IR conformance: the committed `ir_wire` goldens were compiled from
+*pre-freeze* source, so their `source_ref` line/col and `source` path encode
+pre-freeze text positions the post-freeze parser can't reproduce. The evaluator
+port's conformance target is therefore the IR *modulo* `*_source_ref`/`source`
+(provenance differs legitimately; the semantic IR — geo trees, joints, edges,
+finishes, channels — must match).
 
 ## Conformance
 
