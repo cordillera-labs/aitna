@@ -26,6 +26,9 @@ dependencies = []
 # `pip install bpy` is a separate, much heavier thing than the backend needs.
 # See CONTRIBUTING.md for running the Blender suites.
 
+[project.urls]
+Repository = "https://github.com/cordillera-labs/aitna"
+
 [project.scripts]
 aitna = "aitna.cli:main"
 
