@@ -1,0 +1,52 @@
+# Armored hatch plate: a thick square frame with a square hole punched clean through.
+# Two glowing rim traces follow the outer boundary and inner hole boundary of the top face.
+# A travelling pulse (flow) scrolls around both rims simultaneously, never crossing the flat top.
+vented_hatch_frame = shape {
+  # Proportions: 1.8 m square plate, 0.65 m square opening, 0.15 m thick
+  let plate_size: distance = 1.8
+  let hole_size: distance = 0.65
+  let slab_height: distance = 0.15
+  let bevel_rad: distance = 0.025
+  # Travel pulse animation param (0..1 arc-length position of the bright bead)
+  param phase: ratio in 0..1 = 0
+  # Plate geometry: holed square profile → extruded armored slab with beveled edges.
+  # Subtracting two coplanar Surfaces produces a Planar Surface with an inner void.
+  # Extruding that profile raises it to a Solid with a clean through-hole.
+  let frame_profile: Surface = quad(plate_size, plate_size) ∖ quad(hole_size, hole_size)
+  part hatch = frame_profile |> extrude(slab_height) |> bevel(bevel_rad)
+  # Rim traces: sweep small disc tubes along the boundary of the top face.
+  # The top face of the extruded holed profile has two boundary loops:
+  #   the outer square rim and the inner hole rim.
+  # ∂ of a planar face with a hole returns BOTH loops (M1 assembly, true region boundary).
+  # sweep … along a multi-path group maps → two solid tubes, one per loop (M2 map rule).
+  # These tubes trace both rims exactly and never cross the flat face.
+  let top_face: Surface = planar(normal: (0, 0, 1)) on hatch
+  let rim_loops: Path = ∂ top_face
+  part glow_rim = sweep(disc(0.018)) along rim_loops
+  # Bolt accents: small bolt heads at the corners of the outer plate for armored detail
+  let bolt_head: Solid = cyl(0.045, 0.04) |> move((0, 0, slab_height))
+  let bolt_inset: distance = 0.12
+  let bolt_positions: FrameSet = ring(count: 4, radius: plate_size * 0.5 - bolt_inset, at: (0, 0, 0), start: deg(45))
+  part corner_bolts = place(bolt_positions) of { bolt_head }
+  # Materials
+  let plate_mat: Material = material(base_color: (0.16, 0.18, 0.21), metallic: 0.9, roughness: 0.42)
+  let shaft_mat: Material = material(base_color: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
+  let bolt_mat: Material = material(base_color: (0.22, 0.24, 0.28), metallic: 0.95, roughness: 0.3)
+  # Rim trace: bright cyan emissive bead travelling around both rims via flow.
+  # flow: phase scrolls the band by arc-length U; the rest of the tube keeps a faint ambient glow.
+  # emission_strength is the bead's PEAK; flow_width is the bead's arc fraction.
+  let rim_mat: Material = material(emission: (0.2, 0.88, 1), emission_strength: 9, flow: phase, flow_width: 0.11)
+  # Apply materials
+  finish hatch with:plate_mat
+  # Inner shaft walls (vertical faces surrounding the hole) get a darker recessed look.
+  # The hole's vertical walls share normals with the outer walls (+/-X, +/-Y).
+  # Finishing by those normals paints all four sets of vertical faces the same shade.
+  finish faces(hatch, normal: (1, 0, 0)) with:shaft_mat
+  finish faces(hatch, normal: (-1, 0, 0)) with:shaft_mat
+  finish faces(hatch, normal: (0, 1, 0)) with:shaft_mat
+  finish faces(hatch, normal: (0, -1, 0)) with:shaft_mat
+  finish corner_bolts with:bolt_mat
+  finish glow_rim with:rim_mat
+  # Animate the travelling pulse looping steadily around both rim traces
+  animate phase loop period: 3 ease: linear
+}

@@ -1,0 +1,20 @@
+tuned_silo = shape {
+  # A parametric storage silo: a cylindrical drum body topped by a domed cap,
+  # sized for later automatic tuning of the drum's radius and height.
+  param body_radius: distance in 0.2..0.8 = 0.35
+  param body_height: distance in 1..6 = 1.6
+  # Hard proportion rule, captured IN the model (not left to authoring
+  # discipline): the body must stand at least twice as tall as it is wide.
+  # "Wide" = the body's diameter (2 * body_radius), so the rule reads
+  # body_height >= 2 * (2 * body_radius). This is checked against the
+  # param DEFAULTS above, which satisfy it with margin (1.6 >= 1.4).
+  where body_height >= 2 * (2 * body_radius)
+  let dome_center_z: distance = body_height
+  part body = cyl(body_radius, body_height) |> move((0, 0, body_height / 2))
+  # Domed cap: an upper hemisphere sharing the body's radius, seated so its
+  # equator meets the drum's top face flush (same radius, same center height)
+  # for a continuous silo silhouette.
+  part cap = (sphere(body_radius) |> move((0, 0, dome_center_z))) ∩ halfspace(plane(normal: (0, 0, 1), at: (0, 0, dome_center_z)))
+  let hull_steel: Material = material(base_color: (0.62, 0.64, 0.67), metallic: 0.85, roughness: 0.35)
+  finish all with:hull_steel
+}

@@ -1,0 +1,18 @@
+bullseye_target = shape {
+  param plate_radius: distance in 0.12..0.25 = 0.18
+  param plate_thickness: distance in 0.006..0.02 = 0.01
+  let ring_outer_radius: distance = plate_radius * 0.85
+  let centre_dot_radius: distance = plate_radius * 0.3
+  let plate_steel: Material = material(base_color: (0.58, 0.6, 0.62), metallic: 0.85, roughness: 0.35)
+  let bullseye_red: Material = material(base_color: (0.82, 0.08, 0.06), roughness: 0.5)
+  let bullseye_cream: Material = material(base_color: (0.94, 0.92, 0.85), roughness: 0.5)
+  # a shallow disc grown from its own base, then laid along +Y so the painted
+  # face reads outward as if hung flat on a wall (back toward the wall)
+  part plate = disc(plate_radius) |> extrude(plate_thickness) |> rotx(pi / 2)
+  surface face = planar(normal: (0, 0, 1)) on plate
+  surface outer_ring_mark = (disc(ring_outer_radius) on face) @ center
+  surface centre_dot_mark = (disc(centre_dot_radius) on face) @ center
+  finish plate with:plate_steel  # bare metal disc, edges + back
+  finish outer_ring_mark with:bullseye_red  # flat painted ring (flush decal, no relief)
+  finish centre_dot_mark with:bullseye_cream  # painted after: overrides the ring's centre
+}

@@ -1,0 +1,16 @@
+# foundry_flagstones: a square industrial floor tile whose top surface is
+# broken into irregular cellular flagstones fitted edge-to-edge, with
+# narrow recessed grooves between them. No rows or grid — organic Voronoi cells.
+foundry_flagstones = shape {
+  # Base slab: 1 m square, 0.08 m thick
+  part slab = cube((1, 1, 0.08))
+  # Voronoi flagstone panels on the top face, recessed below flush
+  # `panel dist:voronoi` places irregular same-area cells across the face;
+  # gap: is the groove width; depth: is how far each stone sits below the slab top
+  part stones = slab |> (panel(dist: voronoi, count: 18, gap: 0.012, depth: 0.006, seed: 7) on (planar(normal: (0, 0, 1)) on slab))
+  # Materials
+  let slab_concrete: Material = material(base_color: (0.22, 0.21, 0.2), roughness: 0.85, metallic: 0)
+  let stone_surface: Material = material(base_color: (0.3, 0.28, 0.25), roughness: 0.8, metallic: 0)
+  finish slab with:slab_concrete
+  finish stones with:stone_surface
+}

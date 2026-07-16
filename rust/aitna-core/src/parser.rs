@@ -1,0 +1,549 @@
+//! The token-PEG parser: layer 3 of the frozen grammar.
+//!
+//! A faithful transcription of `grammar_freeze/grammar_peg.py` (`p_*`
+//! functions) into the `peg` crate over a `[Tok]` slice. The Python reference
+//! is a hand-written ordered-choice token-PEG; each `p_rule` maps to one `rule`
+//! here, with the same ordering and the same greedy `*`/`?` (no backtrack-to-fit
+//! beyond PEG's ordered choice). Precedence is encoded as an explicit rule
+//! ladder (range → pipe → or → and → cmp → add → mul → at → unary → postfix →
+//! atom), matching the reference exactly rather than using `precedence!`.
+//!
+//! The grammar consumes the resolved token stream from [`crate::lexer`], where
+//! significant newlines are already `Tok::Newline` tokens and a glued `(`/`[`
+//! carries `glued: true` (call/subscript vs group/list). End-of-input is
+//! detected with `![_]`; there is no sentinel token.
+
+use crate::ast::{Block, Dof, Domain, Expr, NamedTag, Stmt};
+use crate::lexer::{lex, LexError};
+use crate::token::{Op, Tok};
+
+/// A parse failure: either a lexing error or a grammar reject.
+#[derive(Clone, Debug)]
+pub enum ParseError {
+    Lex(LexError),
+    Parse(peg::error::ParseError<usize>),
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ParseError::Lex(e) => write!(f, "lex error: {e}"),
+            ParseError::Parse(e) => write!(f, "parse error: {e}"),
+        }
+    }
+}
+
+// ---- intermediate values used by the grammar actions ----
+
+/// A postfix operation applied left-to-right after an atom.
+enum PostOp {
+    Call {
+        pos: Vec<Expr>,
+        named: Vec<(String, Expr)>,
+    },
+    Subscript(Expr),
+    Field(String),
+    Clause { word: String, arg: Expr },
+}
+
+/// A call argument, positional or named.
+enum Arg {
+    Positional(Expr),
+    Named(String, Expr),
+}
+
+fn split_args(args: Vec<Arg>) -> (Vec<Expr>, Vec<(String, Expr)>) {
+    let mut pos = Vec::new();
+    let mut named = Vec::new();
+    for a in args {
+        match a {
+            Arg::Positional(e) => pos.push(e),
+            Arg::Named(k, e) => named.push((k, e)),
+        }
+    }
+    (pos, named)
+}
+
+fn apply_post(head: Expr, op: PostOp) -> Expr {
+    match op {
+        PostOp::Call { pos, named } => Expr::Call {
+            head: Box::new(head),
+            pos,
+            named,
+        },
+        PostOp::Subscript(e) => Expr::Subscript(Box::new(head), Box::new(e)),
+        PostOp::Field(n) => Expr::Field(Box::new(head), n),
+        PostOp::Clause { word, arg } => Expr::Clause {
+            word,
+            head: Box::new(head),
+            arg: Box::new(arg),
+        },
+    }
+}
+
+fn fold_bin_same(op: &str, first: Expr, rest: Vec<Expr>) -> Expr {
+    rest.into_iter().fold(first, |acc, r| {
+        Expr::Bin(op.to_string(), Box::new(acc), Box::new(r))
+    })
+}
+
+fn fold_bin_ops(first: Expr, rest: Vec<(String, Expr)>) -> Expr {
+    rest.into_iter().fold(first, |acc, (op, r)| {
+        Expr::Bin(op, Box::new(acc), Box::new(r))
+    })
+}
+
+fn fold_pipe(first: Expr, rest: Vec<Expr>) -> Expr {
+    rest.into_iter()
+        .fold(first, |acc, r| Expr::Pipe(Box::new(acc), Box::new(r)))
+}
+
+fn fold_at(first: Expr, rest: Vec<Expr>) -> Expr {
+    rest.into_iter()
+        .fold(first, |acc, r| Expr::At(Box::new(acc), Box::new(r)))
+}
+
+peg::parser! {
+    /// The frozen Aitna grammar over a resolved token slice.
+    pub grammar aitna<'a>() for [Tok<'a>] {
+
+        // ---- token matchers ----
+        rule num_t()   -> &'a str = [Tok::Num(n)] { n }
+        rule str_t()   -> &'a str = [Tok::Str(n)] { n }
+        rule name_t()  -> &'a str = [Tok::Name(n)] { n }
+        rule sort_t()  -> &'a str = [Tok::Sort(n)] { n }
+        rule label_any() -> &'a str = [Tok::Label(l)] { l }
+        rule sort_or_name() -> &'a str = [Tok::Sort(n)] { n } / [Tok::Name(n)] { n }
+        rule op(o: Op)  = [Tok::Op { op, .. } if op == o]
+        rule gop(o: Op) = [Tok::Op { op, glued: true } if op == o]
+        rule kw(w: &'static str)  = [Tok::Name(n) if n == w]
+        rule lbl(w: &'static str) = [Tok::Label(l) if l == w]
+        rule nl1() = [Tok::Newline]+
+        rule nls() = [Tok::Newline]*
+
+        // ================= expression ladder (§3.6) =================
+        pub rule expr() -> Expr = range()
+
+        rule range() -> Expr =
+            first:pipe() rest:(op(Op::Range) p:pipe() { p })* { fold_bin_same("..", first, rest) }
+
+        // r7: '|>' is the loosest binary below '..' — every infix chain binds
+        // first, so `a ∪ b |> f` pipes the whole union.
+        rule pipe() -> Expr =
+            first:or() rest:(op(Op::Pipe) r:or() { r })* { fold_pipe(first, rest) }
+
+        rule or() -> Expr =
+            first:and() rest:(o:or_op() r:and() { (o, r) })* { fold_bin_ops(first, rest) }
+        rule or_op() -> String =
+            op(Op::Cup) { "∪".into() } / op(Op::Setminus) { "∖".into() }
+            / kw("union") { "union".into() } / kw("difference") { "difference".into() }
+
+        rule and() -> Expr =
+            first:cmp() rest:(o:and_op() r:cmp() { (o, r) })* { fold_bin_ops(first, rest) }
+        rule and_op() -> String =
+            op(Op::Cap) { "∩".into() } / kw("intersect") { "intersect".into() }
+
+        // non-associative: at most one comparison
+        rule cmp() -> Expr =
+            l:add() r:(o:cmp_op() rr:add() { (o, rr) })? {
+                match r {
+                    Some((o, rr)) => Expr::Bin(o, Box::new(l), Box::new(rr)),
+                    None => l,
+                }
+            }
+        rule cmp_op() -> String =
+            op(Op::Le) { "<=".into() } / op(Op::Ge) { ">=".into() }
+            / op(Op::EqEq) { "==".into() } / op(Op::Ne) { "!=".into() }
+            / op(Op::Lt) { "<".into() } / op(Op::Gt) { ">".into() }
+
+        rule add() -> Expr =
+            first:mul() rest:(o:addop() r:mul() { (o, r) })* { fold_bin_ops(first, rest) }
+        rule addop() -> String = op(Op::Plus) { "+".into() } / op(Op::Minus) { "-".into() }
+
+        rule mul() -> Expr =
+            first:at() rest:(o:mulop() r:at() { (o, r) })* { fold_bin_ops(first, rest) }
+        rule mulop() -> String = op(Op::Star) { "*".into() } / op(Op::Slash) { "/".into() }
+
+        rule at() -> Expr =
+            first:unary() rest:(op(Op::At) c:atcoord() { c })* { fold_at(first, rest) }
+
+        // AtCoord: greedy left-assoc `..` chain; the coord owns the range.
+        rule atcoord() -> Expr =
+            first:coordadd() rest:(op(Op::Range) r:coordadd() { r })* { fold_bin_same("..", first, rest) }
+        rule coordadd() -> Expr =
+            first:coordmul() rest:(o:addop() r:coordmul() { (o, r) })* { fold_bin_ops(first, rest) }
+        // operands are clause-free, no nested '@' (must parenthesize)
+        rule coordmul() -> Expr =
+            first:operand() rest:(o:mulop() r:operand() { (o, r) })* { fold_bin_ops(first, rest) }
+
+        // ---- unary / operand (prefix ops) ----
+        rule unary() -> Expr =
+            o:prefix_op() e:unary() { Expr::Unary(o, Box::new(e)) }
+            / postfix()
+        rule operand() -> Expr =
+            o:prefix_op() e:operand() { Expr::Unary(o, Box::new(e)) }
+            / postfix_nc()
+        rule prefix_op() -> String =
+            op(Op::Minus) { "-".into() } / op(Op::Sqrt) { "√".into() }
+            / op(Op::PartialD) { "∂".into() }
+            / kw("boundary") &operand_start() { "boundary".into() }
+
+        rule operand_start() =
+            [Tok::Num(_)] / [Tok::Str(_)] / [Tok::Name(_)] / [Tok::Sort(_)]
+            / op(Op::LParen) / op(Op::LBrack) / op(Op::LBrace)
+            / op(Op::Empty) / op(Op::PartialD) / op(Op::Sqrt)
+
+        // ---- postfix (with / without trailing relation clauses) ----
+        rule postfix() -> Expr =
+            a:atom() ops:post_op()* { ops.into_iter().fold(a, apply_post) }
+        rule postfix_nc() -> Expr =
+            a:atom() ops:post_op_nc()* { ops.into_iter().fold(a, apply_post) }
+        rule post_op() -> PostOp = call_op() / subscript_op() / field_op() / clause_op()
+        rule post_op_nc() -> PostOp = call_op() / subscript_op() / field_op()
+
+        rule call_op() -> PostOp =
+            gop(Op::LParen) a:call_args() op(Op::RParen) {
+                let (pos, named) = a;
+                PostOp::Call { pos, named }
+            }
+        rule subscript_op() -> PostOp =
+            gop(Op::LBrack) e:expr() op(Op::RBrack) { PostOp::Subscript(e) }
+        rule field_op() -> PostOp =
+            op(Op::Dot) n:sort_or_name() { PostOp::Field(n.to_string()) }
+
+        rule call_args() -> (Vec<Expr>, Vec<(String, Expr)>) =
+            first:call_arg() rest:(op(Op::Comma) a:call_arg() { a })* op(Op::Comma)? {
+                let mut v = vec![first]; v.extend(rest); split_args(v)
+            }
+            / { (vec![], vec![]) }
+        rule call_arg() -> Arg =
+            l:label_any() e:expr() { Arg::Named(l.to_string(), e) }
+            / e:expr() { Arg::Positional(e) }
+
+        rule clause_op() -> PostOp =
+            kw("of") arg:of_arg() { PostOp::Clause { word: "of".into(), arg } }
+            / w:clause_word() arg:operand() { PostOp::Clause { word: w, arg } }
+        rule clause_word() -> String =
+            kw("on") { "on".into() } / kw("along") { "along".into() }
+            / kw("from") { "from".into() } / kw("with") { "with".into() }
+        // `of` takes a closure (peek `{`), a bracketed list (peek `[`), or an operand
+        rule of_arg() -> Expr =
+            c:closure() { c }
+            / &op(Op::LBrack) l:atom() { l }
+            / operand()
+
+        // ---- atoms ----
+        rule atom() -> Expr =
+            n:num_t() { Expr::Num(n.to_string()) }
+            / s:str_t() { Expr::Str(s.to_string()) }
+            / s:sort_t() { Expr::Sort(s.to_string()) }
+            / op(Op::Empty) { Expr::Empty(None) }
+            / name_or_empty()
+            / paren()
+            / list()
+            / closure()
+
+        // NAME 'empty' becomes the empty literal, optionally typed `empty(Sort)`.
+        rule name_or_empty() -> Expr =
+            kw("empty") t:(gop(Op::LParen) s:sort_t() op(Op::RParen) { s })? {
+                Expr::Empty(t.map(|s| s.to_string()))
+            }
+            / n:name_t() { Expr::Name(n.to_string()) }
+
+        // paren: grouping (1 item) or a vector tuple (2+); no trailing comma
+        rule paren() -> Expr =
+            op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen) {
+                if rest.is_empty() {
+                    first
+                } else {
+                    let mut v = vec![first]; v.extend(rest); Expr::Vec(v)
+                }
+            }
+        rule list() -> Expr =
+            op(Op::LBrack) items:list_items() op(Op::RBrack) { Expr::List(items) }
+        rule list_items() -> Vec<Expr> =
+            first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::Comma)? {
+                let mut v = vec![first]; v.extend(rest); v
+            }
+            / { vec![] }
+
+        // ---- closures & blocks (§3.8) ----
+        rule closure() -> Expr =
+            op(Op::LBrace) nls()
+            params:(p:closure_params() op(Op::Arrow) { p })?
+            body:block_body() nls() op(Op::RBrace) {
+                Expr::Closure { params: params.unwrap_or_default(), body: Box::new(body) }
+            }
+        rule closure_params() -> Vec<String> =
+            first:closure_param() rest:(op(Op::Comma) p:closure_param() { p })* op(Op::Comma)? {
+                let mut v = vec![first]; v.extend(rest); v
+            }
+        rule closure_param() -> String =
+            l:label_any() sort_or_name()? { l.to_string() }
+            / n:name_t() (op(Op::Colon) sort_or_name())? { n.to_string() }
+
+        rule block_body() -> Block =
+            nls()
+            head:(l:local() nl1() { l })*
+            tail:block_tail() {?
+                let (extra, had_result, result) = tail;
+                let mut locals = head;
+                if let Some(x) = extra { locals.push(x); }
+                if had_result || locals.is_empty() {
+                    Ok(Block { locals, result: Box::new(result) })
+                } else {
+                    Err("block locals require a `result`")
+                }
+            }
+        // (extra_local, had_result, result_expr)
+        rule block_tail() -> (Option<Stmt>, bool, Expr) =
+            l:local() kw("result") e:expr() nls() { (Some(l), true, e) }
+            / kw("result") e:expr() nls() { (None, true, e) }
+            / e:expr() nls() { (None, false, e) }
+        rule local() -> Stmt = let_stmt() / fn_stmt()
+
+        // ---- annotated binding: name with an optional sort/kind slot ----
+        // (name, sort_or_kind). The kind is retained because a param/DOF kind is
+        // geometry-affecting (drives the DOF unit/cyclicity decision).
+        rule binding_ann() -> (String, Option<String>) =
+            l:label_any() s:sort_or_name()? { (l.to_string(), s.map(|x| x.to_string())) }
+            / n:name_t() s:(op(Op::Colon) t:sort_or_name() { t })? {
+                (n.to_string(), s.map(|x| x.to_string()))
+            }
+
+        // ================= statements =================
+        rule let_stmt() -> Stmt =
+            kw("let") b:binding_ann() op(Op::Eq) e:expr() { Stmt::Let { name: b.0, value: e } }
+
+        rule fn_stmt() -> Stmt =
+            kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
+            (op(Op::Colon) sort_or_name())?
+            op(Op::Eq) body:expr() {
+                Stmt::Fn { name: name.to_string(), params, body }
+            }
+        rule fn_params() -> Vec<String> =
+            first:binding_ann() rest:(op(Op::Comma) b:binding_ann() { b })* {
+                let mut v = vec![first.0]; for b in rest { v.push(b.0); } v
+            }
+            / { vec![] }
+
+        rule param_stmt() -> Stmt =
+            kw("param") b:binding_ann()
+            domain:(kw("in") d:domain() { d })?
+            default:(op(Op::Eq) e:expr() { e })? {
+                Stmt::Param { name: b.0, kind: b.1, domain, default }
+            }
+
+        rule domain() -> Domain =
+            op(Op::Lt) first:add() rest:(op(Op::Comma) a:add() { a })* op(Op::Gt) {
+                let mut v = vec![first]; v.extend(rest); Domain::Choice(v)
+            }
+            / e:range() { Domain::Range(e) }
+
+        rule where_stmt() -> Stmt = kw("where") e:expr() { Stmt::Where(e) }
+
+        rule part_stmt() -> Stmt =
+            kw("part") n:name_t() op(Op::Eq) e:expr() {
+                Stmt::Named { tag: NamedTag::Part, name: n.to_string(), value: e }
+            }
+        rule anchor_stmt() -> Stmt =
+            kw("anchor") n:name_t() op(Op::Eq) e:expr() {
+                Stmt::Named { tag: NamedTag::Anchor, name: n.to_string(), value: e }
+            }
+        rule surface_stmt() -> Stmt =
+            kw("surface") n:name_t() op(Op::Eq) e:expr() {
+                Stmt::Named { tag: NamedTag::Surface, name: n.to_string(), value: e }
+            }
+
+        rule value_def() -> Stmt =
+            !kw("import") !kw("fn") !kw("let") n:name_t() op(Op::Eq) e:expr() {
+                Stmt::Def { name: n.to_string(), value: e }
+            }
+
+        rule emit_stmt() -> Stmt = kw("emit") e:expr() { Stmt::Emit(e) }
+
+        rule finish_stmt() -> Stmt =
+            kw("finish") subj:operand() opts:finish_opt()* {
+                let mut material = None; let mut uv = None;
+                for o in opts { match o {
+                    FinishOpt::With(e) => material = Some(e),
+                    FinishOpt::Uv(s) => uv = Some(s),
+                }}
+                Stmt::Finish { subject: subj, material, uv }
+            }
+        rule finish_opt() -> FinishOpt =
+            lbl("with") e:operand() { FinishOpt::With(e) }
+            / lbl("uv") n:name_t() { FinishOpt::Uv(n.to_string()) }
+
+        rule relief_stmt() -> Stmt =
+            k:relief_kw() subj:operand() opts:relief_opt()* {
+                let mut depth = None; let mut material = None;
+                for o in opts { match o {
+                    ReliefOpt::Depth(e) => depth = Some(e),
+                    ReliefOpt::With(e) => material = Some(e),
+                }}
+                Stmt::Relief { kind: k, subject: subj, depth, material }
+            }
+        rule relief_kw() -> String =
+            kw("emboss") { "emboss".into() } / kw("engrave") { "engrave".into() }
+        rule relief_opt() -> ReliefOpt =
+            lbl("depth") e:operand() { ReliefOpt::Depth(e) }
+            / lbl("with") e:operand() { ReliefOpt::With(e) }
+
+        rule attach_stmt() -> Stmt =
+            kw("attach") subj:operand() opts:attach_opt()* {
+                let mut to = None; let mut by = None; let mut at = None;
+                let mut roll = None; let mut flip = false;
+                for o in opts { match o {
+                    AttachOpt::To(e) => to = Some(e),
+                    AttachOpt::By(e) => by = Some(e),
+                    AttachOpt::At(e) => at = Some(e),
+                    AttachOpt::Roll(e) => roll = Some(e),
+                    AttachOpt::Flip => flip = true,
+                }}
+                Stmt::Attach { subject: subj, to, by, at, roll, flip }
+            }
+        rule attach_opt() -> AttachOpt =
+            lbl("to") e:operand() { AttachOpt::To(e) }
+            / lbl("by") e:operand() { AttachOpt::By(e) }
+            / lbl("at") e:operand() { AttachOpt::At(e) }
+            / lbl("roll") e:operand() { AttachOpt::Roll(e) }
+            / kw("flip") { AttachOpt::Flip }
+
+        rule joint_stmt() -> Stmt =
+            kw("joint") name:name_t() op(Op::Eq) kind:joint_kind() of:operand()
+            on:(kw("on") o:operand() { o })?
+            opts:joint_opt()*
+            dof:(op(Op::Arrow) d:dof() { d })? {
+                let mut to = None; let mut by = None; let mut reversed = false;
+                for o in opts { match o {
+                    JointOpt::To(e) => to = Some(e),
+                    JointOpt::By(e) => by = Some(e),
+                    JointOpt::Reversed => reversed = true,
+                }}
+                Stmt::Joint { name: name.to_string(), kind, of, on, to, by, reversed, dof }
+            }
+        rule joint_kind() -> String =
+            kw("hinge") { "hinge".into() } / kw("spin") { "spin".into() }
+            / kw("slide") { "slide".into() } / kw("travel") { "travel".into() }
+        rule joint_opt() -> JointOpt =
+            lbl("to") e:operand() { JointOpt::To(e) }
+            / lbl("by") e:operand() { JointOpt::By(e) }
+            / kw("reversed") { JointOpt::Reversed }
+
+        rule dof() -> Dof =
+            n:name_t() op(Op::Eq) e:expr() { Dof::Coupled { name: n.to_string(), expr: e } }
+            / dof_param()
+        rule dof_param() -> Dof =
+            b:binding_ann() k:dof_extra(b.1.is_none())
+            domain:(kw("in") d:domain() { d })?
+            rest:(lbl("rest") e:expr() { e })? {
+                Dof::Param { name: b.0, kind: b.1.or(k), domain, rest }
+            }
+        // an extra bare kind token (NAME/SORT, not `in`), only when the binding
+        // carried no annotation slot yet
+        rule dof_extra(allowed: bool) -> Option<String> =
+            k:(t:dof_bare_kind() {? if allowed { Ok(t.to_string()) } else { Err("kind already set") } })? { k }
+        rule dof_bare_kind() -> &'a str = !kw("in") t:sort_or_name() { t }
+
+        rule animate_stmt() -> Stmt =
+            kw("animate") name:name_t()
+            domain0:animate_domain()?
+            opts:animate_opt()* {
+                let mut domain = domain0;
+                let mut mode = None; let mut period = None; let mut rate = None; let mut ease = None;
+                for o in opts { match o {
+                    AnimOpt::Mode(m) => mode = Some(m),
+                    AnimOpt::Period(e) => period = Some(e),
+                    AnimOpt::Rate(e) => rate = Some(e),
+                    AnimOpt::Ease(e) => ease = Some(e),
+                    AnimOpt::Over(e) => domain = Some(e),
+                }}
+                Stmt::Animate { name: name.to_string(), domain, mode, period, rate, ease }
+            }
+        rule animate_domain() -> Expr =
+            kw("over") r:range() { r }
+            / bare_range()
+        rule bare_range() -> Expr =
+            &bare_start() lo:add() op(Op::Range) hi:add() {
+                Expr::Bin("..".into(), Box::new(lo), Box::new(hi))
+            }
+        rule bare_start() = [Tok::Num(_)] / op(Op::Sqrt) / op(Op::Minus)
+        rule animate_opt() -> AnimOpt =
+            m:anim_mode() { AnimOpt::Mode(m) }
+            / lbl("period") e:operand() { AnimOpt::Period(e) }
+            / lbl("rate") e:operand() { AnimOpt::Rate(e) }
+            / lbl("ease") e:operand() { AnimOpt::Ease(e) }
+            / kw("over") r:range() { AnimOpt::Over(r) }
+        rule anim_mode() -> String =
+            kw("loop") { "loop".into() } / kw("pingpong") { "pingpong".into() }
+            / kw("once") { "once".into() }
+
+        rule import_stmt() -> Stmt =
+            kw("import") path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? {
+                Stmt::Import { path: path.to_string(), alias }
+            }
+
+        // ================= dispatch =================
+        rule shape_stmt() -> Stmt =
+            param_stmt() / where_stmt() / animate_stmt() / let_stmt() / fn_stmt()
+            / part_stmt() / anchor_stmt() / surface_stmt()
+            / joint_stmt() / attach_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
+
+        rule shape_def() -> Stmt =
+            name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
+            body:(shape_stmt() ** nl1()) nls() op(Op::RBrace) {
+                Stmt::Shape { name: name.to_string(), body }
+            }
+
+        rule toplevel() -> Stmt =
+            import_stmt() / fn_stmt() / let_stmt() / shape_def() / value_def()
+
+        pub rule program() -> Vec<Stmt> =
+            nls() stmts:(toplevel() ** nl1()) nls() ![_] { stmts }
+
+        // single-expression entry (used by the structural-equivalence oracle)
+        pub rule single_expr() -> Expr = nls() e:expr() nls() ![_] { e }
+    }
+}
+
+// option carriers for the statement clause loops
+enum FinishOpt {
+    With(Expr),
+    Uv(String),
+}
+enum ReliefOpt {
+    Depth(Expr),
+    With(Expr),
+}
+enum AttachOpt {
+    To(Expr),
+    By(Expr),
+    At(Expr),
+    Roll(Expr),
+    Flip,
+}
+enum JointOpt {
+    To(Expr),
+    By(Expr),
+    Reversed,
+}
+enum AnimOpt {
+    Mode(String),
+    Period(Expr),
+    Rate(Expr),
+    Ease(Expr),
+    Over(Expr),
+}
+
+/// Parse a complete post-freeze program into its statement list.
+pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
+    let toks = lex(src).map_err(ParseError::Lex)?;
+    aitna::program(&toks).map_err(ParseError::Parse)
+}
+
+/// Parse a single post-freeze expression.
+pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
+    let toks = lex(src).map_err(ParseError::Lex)?;
+    aitna::single_expr(&toks).map_err(ParseError::Parse)
+}

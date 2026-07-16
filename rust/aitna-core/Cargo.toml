@@ -1,0 +1,10 @@
+[package]
+name = "aitna-core"
+version = "0.1.0"
+description = "Rust reference core for the Aitna language: lexer + frozen-grammar PEG parser."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+peg = "0.8"

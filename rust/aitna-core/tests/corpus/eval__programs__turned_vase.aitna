@@ -1,0 +1,32 @@
+# A tall lathed metal vase: small round foot, wide belly, waisted neck,
+# flared lip. One closed profile silhouette, revolved a full turn about
+# world +Z. Background prop — static, no articulation.
+turned_vase = shape {
+  param vase_height: distance in 0.8..1.4 = 1.05
+  param foot_radius: distance in 0.08..0.16 = 0.11
+  param belly_radius: distance in 0.22..0.4 = 0.3
+  param waist_radius: distance in 0.1..0.2 = 0.145
+  param lip_radius: distance in 0.16..0.28 = 0.21
+  param wall_thickness: distance in 0.008..0.02 = 0.012
+  # The profile lives in the revolve's XZ plane: x = radius from the lathe
+  # axis, z = height. ONE closed loop, traced: across the floor, up the
+  # OUTER wall (foot -> belly -> waist -> flared lip), across the rim, back
+  # down the INNER wall (offset inward by wall_thickness), closing near the
+  # axis. catmull threads a single smooth curve through the whole loop, so
+  # the outer silhouette reads as one continuous sweep rather than a stack
+  # of cylinders, and the rim/floor corners round softly instead of biting
+  # a hard edge.
+  let vase_profile: Path = catmull([(foot_radius * 0.15, 0, 0), (foot_radius, 0, 0), (foot_radius * 0.86, 0, vase_height * 0.055), (belly_radius * 0.62, 0, vase_height * 0.2), (belly_radius, 0, vase_height * 0.4), (belly_radius * 0.78, 0, vase_height * 0.58), (waist_radius, 0, vase_height * 0.74), (waist_radius * 1.18, 0, vase_height * 0.87), (lip_radius * 0.85, 0, vase_height * 0.955), (lip_radius, 0, vase_height), (lip_radius - wall_thickness, 0, vase_height), (lip_radius * 0.85 - wall_thickness, 0, vase_height * 0.955), (waist_radius * 1.18 - wall_thickness, 0, vase_height * 0.87), (waist_radius - wall_thickness, 0, vase_height * 0.74), (belly_radius * 0.78 - wall_thickness, 0, vase_height * 0.58), (belly_radius - wall_thickness, 0, vase_height * 0.4), (belly_radius * 0.62 - wall_thickness, 0, vase_height * 0.2), (foot_radius * 0.86 - wall_thickness, 0, vase_height * 0.055), (foot_radius * 0.15, 0, wall_thickness)])
+  # floor, near axis
+  # floor outer edge / foot base
+  # outer wall: foot -> belly -> waist -> flare -> lip
+  # belly, widest point
+  # waisted neck, narrowest point
+  # outer lip, top of the flare
+  # across the rim to the inner lip
+  # inner wall: mirrors the outer silhouette, offset in by wall_thickness
+  # close near the axis, at floor thickness
+  part vase_body = vase_profile |> revolve(tau)
+  let vase_metal: Material = material(base_color: (0.5, 0.4, 0.24), metallic: 1, roughness: 0.35)
+  finish vase_body with:vase_metal
+}

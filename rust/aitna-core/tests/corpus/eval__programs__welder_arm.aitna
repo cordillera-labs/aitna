@@ -1,0 +1,79 @@
+# welder_arm — articulated two-segment robotic welding arm.
+# Kinematic chain: base → shoulder (swings the upper arm) →
+# elbow (bends the forearm) → welding tip.
+#
+# Carrying (the point of the asset): the chain is wired so each joint moves
+# everything above it.
+#   * The elbow joint moves `fore`. `fore` is the forearm beam welded to
+#     the welding tip (nozzle + glowing electrode) — ONE solid — so the tip
+#     can never be left behind when the elbow bends.
+#   * The shoulder joint moves `upper`. The elbow's axis is positioned at
+#     the TOP of the upper arm, and `fore` is attached onto that elbow axis;
+#     because `fore` rides the elbow which rides the upper arm, swinging the
+#     shoulder carries the upper arm, the elbow, the forearm and the tip.
+#   The two joints share the upper-arm length as a positional dependency
+#   (elbow axis = shoulder pivot + upper_len), so they move as one chain.
+#
+# Future-industrial: chunky chamfered segments, gunmetal housings; the one
+# emissive accent is the live welding electrode (glow = gameplay meaning).
+welder_arm = shape {
+  # Articulation knobs. A joint is a runtime channel by default; each joint
+  # clause below binds one of these as its freed DOF, and `animate` drives
+  # it. Ranges are limited swings (not free spin).
+  param shoulder_swing: angle in -0.9..0.9 = 0.2
+  param elbow_bend: angle in 0.1..2.2 = 0.9
+  # Build-time geometry (NOT animated — these set baked mesh dimensions).
+  let upper_len: length = 0.62
+  let fore_len: length = 0.5
+  let pivot_lift: length = 0.22  # shoulder pivot height above the base top
+  let elbow_z: length = pivot_lift + upper_len  # world height of the elbow
+  # ---- reusable leaf geometry, each modelled around its own (0,0,0) ----
+  # Mounting base bolted to the floor.
+  let base: Solid = cube((0.5, 0.5, 0.18)) |> bevel(0.03)
+  # A hinge housing (knuckle): a short chamfered barrel lying along +Y so it
+  # reads as the swing pin across the articulation axis.
+  fn knuckle(barrel: distance): Solid = cyl(barrel, 0.14) |> rotx(pi / 2) |> bevel(0.02)
+  # Welding tip welded to the forearm tip: nozzle + the one emissive
+  # electrode. Lives at the far end of the forearm beam.
+  fn welding_tip(): Solid = { 
+  let nozzle: Solid = cone(0.045, 0.12, 0.018)
+  let electrode: Solid = cyl(0.012, 0.05) |> move((0, 0, 0.12))
+  result nozzle ∪ electrode
+}
+  # Forearm subtree = beam + tip, ONE welded solid rooted at its elbow
+  # pivot (its own origin), grown along +Z. Welding the tip in means the
+  # elbow joint carries it for free.
+  fn forearm(): Solid = { 
+  let pin: Solid = knuckle(0.06)  # elbow knuckle on the pivot
+  let beam: Solid = box((-0.04, -0.04, 0), (0.04, 0.04, fore_len)) |> bevel(0.015)
+  let tip: Solid = welding_tip() |> move((0, 0, fore_len))
+  result pin ∪ beam ∪ tip
+}
+  # ---- emitted parts (rest pose — the joints articulate them) ---------
+  part mount = base
+  # Shoulder knuckle, fixed to the base at the pivot height.
+  part shoulder_pin = knuckle(0.09) |> move((0, 0, pivot_lift))
+  # Upper arm: the shoulder joint's moving target. Rooted at the shoulder
+  # pivot, grown up to the elbow.
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, upper_len)) |> bevel(0.015) |> move((0, 0, pivot_lift))
+  # Forearm + tip: the elbow joint's moving target, lifted so its own
+  # origin sits on the elbow axis (top of the upper arm).
+  part fore = forearm() |> move((0, 0, elbow_z))
+  # ---- joints: 1-D swing axes (along +Y), each pinning its freed DOF ---
+  # shoulder axis at the base pivot; elbow axis at the top of the upper arm
+  # (= shoulder pivot + upper_len) — this shared positional dependency is
+  # what threads the elbow onto the upper arm so the chain moves together.
+  anchor shoulder_axis = axis(segment((0, -0.09, pivot_lift), (0, 0.09, pivot_lift)))
+  anchor elbow_axis = axis(segment((0, -0.06, elbow_z), (0, 0.06, elbow_z)))
+  # Shoulder swings the upper arm; the elbow rides it (`on shoulder_joint`) so
+  # bending the forearm composes on top of the shoulder swing — the tip is
+  # carried by the whole chain. Each binds a coupled DOF off a driver param.
+  joint shoulder_joint = hinge upper to:shoulder_axis -> angle = shoulder_swing
+  joint elbow_joint = hinge fore on shoulder_joint to:elbow_axis -> angle = elbow_bend
+  # Drive both joints as runtime animation channels. pingpong = a
+  # back-and-forth swing inside the limited range (not a continuous spin).
+  animate shoulder_swing pingpong
+  animate elbow_bend pingpong
+  # Handle for the live tool point (where sparks would emit), at full reach.
+  anchor tip_point = point((0, 0, elbow_z + fore_len + 0.12))
+}

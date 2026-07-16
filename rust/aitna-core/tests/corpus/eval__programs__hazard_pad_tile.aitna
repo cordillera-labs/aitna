@@ -1,0 +1,36 @@
+hazard_pad_tile = shape {
+  # Chamfered square floor tile (one cell = 1 unit square, 0.1 thick)
+  let plate_size: Distance = 0.96
+  let plate_thick: Distance = 0.1
+  let bevel_size: Distance = 0.04
+  # Raised circular inspection pad sitting on top of the plate
+  let pad_radius: Distance = 0.26
+  let pad_height: Distance = 0.06
+  let pad_bevel: Distance = 0.015
+  # Thin emissive ring around the pad base (its own part for material binding)
+  # Flat ring = thin cyl minus thin cyl (booleans require Solid operands; never disc minus disc)
+  let ring_outer_r: Distance = pad_radius + 0.04
+  let ring_inner_r: Distance = pad_radius
+  let ring_thick: Distance = 0.012
+  # Hazard chevron stripe geometry: four angled stripe bars around the pad
+  let stripe_len: Distance = 0.18
+  let stripe_w: Distance = 0.06
+  let stripe_h: Distance = 0.008
+  # Stripe placement radius and elevation
+  let stripe_offset: Distance = pad_radius + 0.14
+  let stripe_z: Distance = plate_thick + stripe_h * 0.5
+  # The main floor plate: chamfered square cell slab
+  part floor_plate = cube((plate_size, plate_size, plate_thick)) |> bevel(bevel_size) |> move((0, 0, plate_thick * 0.5))
+  # Raised circular inspection pad on top of the plate
+  part inspection_pad = cyl(pad_radius, pad_height) |> bevel(pad_bevel) |> move((0, 0, plate_thick + pad_height * 0.5))
+  # Emissive ring: thin annular solid (outer cyl minus inner cyl) — own part for material binding
+  part emissive_ring = (cyl(ring_outer_r, ring_thick) |> move((0, 0, plate_thick + ring_thick * 0.5))) ∖ (cyl(ring_inner_r, ring_thick + 0.002) |> move((0, 0, plate_thick + ring_thick * 0.5)))
+  # Hazard chevron stripes: four angled bars, using rotz (one-axis positional rotation)
+  let chevron_bar: Solid = cube((stripe_len, stripe_w, stripe_h)) |> bevel(0.005)
+  part stripe_north = chevron_bar |> rotz(0.785) |> move((0, stripe_offset, stripe_z))
+  part stripe_south = chevron_bar |> rotz(0.785) |> move((0, -stripe_offset, stripe_z))
+  part stripe_east = chevron_bar |> rotz(-0.785) |> move((stripe_offset, 0, stripe_z))
+  part stripe_west = chevron_bar |> rotz(-0.785) |> move((-stripe_offset, 0, stripe_z))
+  surface top = planar(normal: (0, 0, 1)) on floor_plate
+  anchor center = point((0, 0, plate_thick + pad_height))
+}

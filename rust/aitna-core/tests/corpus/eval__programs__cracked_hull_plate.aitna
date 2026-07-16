@@ -1,0 +1,21 @@
+# Large flat armor hull plate with irregular voronoi-plated surface.
+# Base plate: 3.0 × 2.0 units, 0.12 units thick.
+# Raised segments: voronoi irregular cells, ~0.06 units proud, thin recessed seams.
+cracked_hull_plate = shape {
+  let plate_width: distance = 3
+  let plate_depth: distance = 2
+  let plate_thick: distance = 0.12
+  let segment_rise: distance = 0.06
+  let seam_gap: distance = 0.025
+  # Base slab: wide, thin, slightly beveled on outer edges
+  part base = cube((plate_width, plate_depth, plate_thick)) |> bevel(0.015)
+  # Raised armor segments on the top face: voronoi distribution gives
+  # organically-shaped irregular polygonal cells packed edge-to-edge,
+  # with thin recessed seams between them.
+  part segments = base |> (panel(dist: voronoi, count: 28, gap: seam_gap, depth: segment_rise, seed: 7) on (planar(normal: (0, 0, 1)) on base))
+  # Materials
+  let hull_steel: Material = material(base_color: (0.28, 0.3, 0.32), metallic: 0.85, roughness: 0.45)
+  let segment_steel: Material = material(base_color: (0.35, 0.37, 0.4), metallic: 0.9, roughness: 0.35)
+  finish base with:hull_steel
+  finish segments with:segment_steel
+}

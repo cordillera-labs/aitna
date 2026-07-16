@@ -1,0 +1,15 @@
+signal_stalk = shape {
+  let plate_size: distance = 0.6
+  let plate_height: distance = 0.08
+  let post_radius: distance = 0.05
+  let post_height: distance = 0.9
+  part plate = cube((plate_size, plate_size, plate_height))
+  part post = disc(post_radius) |> extrude(post_height)
+  attach post to:(planar(normal: (0, 0, 1)) on plate) at:(0.5, 0.5)
+  let plate_material: Material = material(base_color: (0.25, 0.27, 0.3), metallic: 0.4, roughness: 0.5)
+  let post_material: Material = material(base_color: (0.04, 0.04, 0.05), metallic: 0.2, roughness: 0.75)
+  let lamp_material: Material = material(base_color: (1, 0.15, 0.05), emission: (1, 0.15, 0.05), emission_strength: 6)
+  finish plate with:plate_material
+  finish post with:post_material
+  finish (cap(at: end) on post) with:lamp_material
+}

@@ -1,0 +1,20 @@
+# A blocky control console: desk-height cabinet with a single rounded lip
+# on the top-front edge only. All other edges stay crisp and square.
+# Proportions: 1.2 wide × 0.5 deep × 0.9 tall (a modest operator desk cabinet).
+softened_console = shape {
+  # The cabinet body: a plain box, axis-aligned, sitting on the XY plane
+  part cabinet = cube((1.2, 0.5, 0.9))
+  # Select the top face and the front face, then intersect their rims
+  # to isolate exactly the one shared edge (the top-front lip)
+  let top_face: Surface = planar(normal: (0, 0, 1)) on cabinet
+  let front_face: Surface = planar(normal: (0, -1, 0)) on cabinet
+  let top_rim: Path = ∂ top_face
+  let front_rim: Path = ∂ front_face
+  let lip_edge: Path = top_rim ∩ front_rim
+  # Apply a generous bevel to only the top-front lip; everything else stays square
+  part console = cabinet |> bevel(lip_edge, radius: 0.06)
+  # Finish: dark industrial casing
+  let casing: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.2, roughness: 0.7)
+  finish console with:casing
+  emit [console]
+}

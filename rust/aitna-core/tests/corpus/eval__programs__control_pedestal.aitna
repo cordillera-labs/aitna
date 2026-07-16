@@ -1,0 +1,34 @@
+control_pedestal = shape {
+  param column_radius: distance in 0.3..0.5 = 0.4
+  param column_height: distance in 0.2..0.35 = 0.26
+  let dark_paint: Material = material(base_color: (0.08, 0.08, 0.09), roughness: 0.6)
+  let bright_indicator: Material = material(base_color: (0.9, 0.85, 0.2), emission: (0.9, 0.85, 0.2), emission_strength: 3)
+  let signal_yellow: Material = material(base_color: (0.95, 0.75, 0.05), roughness: 0.5)
+  let housing_body: Material = material(base_color: (0.1, 0.1, 0.12), roughness: 0.5)
+  let column_steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  # squat cylindrical column, base seated flush on the ground (base-at-origin form)
+  part column = disc(column_radius) |> extrude(column_height)
+  # flat top: a wide shallow pressed ring (engrave, painted dark) with a raised
+  # boss nested inside it (emboss deeper than the engrave, so the boss nets
+  # proud of the original top plane) -- heights compose additively, one fused piece
+  surface column_top = planar(normal: (0, 0, 1)) on column
+  surface pressed_ring = (disc(column_radius * 78%) on column_top) @ center
+  surface raised_boss = (disc(column_radius * 40%) on column_top) @ center
+  engrave pressed_ring depth:0.015 with:dark_paint
+  emboss raised_boss depth:0.05
+  # rectangular label panel on the curved wall, embossed slightly proud,
+  # conforming to the cylinder as it goes -- one fused piece with the column
+  surface column_wall = cylindrical(axis: (0, 0, 1)) on column
+  surface label_panel = (quad(column_radius * 120%, column_height * 55%) on column_wall) @ (50%, 50%)
+  emboss label_panel depth:0.008 with:signal_yellow
+  # short lever housing, seated flush and centred on the raised boss (rides the
+  # composed relief, not the bare top) and carried by the column
+  let housing_radius: Distance = column_radius * 32%
+  let housing_height: Distance = column_height * 60%
+  part housing = disc(housing_radius) |> extrude(housing_height)
+  attach housing to:(column_top @ center)
+  finish column with:column_steel
+  finish raised_boss with:column_steel
+  finish housing with:housing_body
+  finish (cap(at: end) on housing) with:bright_indicator
+}

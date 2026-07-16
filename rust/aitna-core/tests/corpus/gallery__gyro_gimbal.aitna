@@ -1,0 +1,15 @@
+# gyro_gimbal — three orthogonal torus rings (a gimbal) with a charge racing around
+# each ring. Pushes: sweep along a closed circle rail (torus) carrying arc-length U,
+# a Group of rings sharing one flowing trace material, seamless loop wrap.
+gyro_gimbal = shape {
+  param spin: ratio in 0..1 = 0
+  let ring: Solid = sweep(disc(0.05)) along circle(0.75)
+  part rings = group([ring, ring |> rotx(pi / 2), ring |> roty(pi / 2)])
+  let core: Solid = sphere(0.28)
+  part hub = core
+  let energy: Material = material(base_color: (0.4, 0.1, 0.02), emission: (1, 0.5, 0.1), emission_strength: 14, flow: spin, flow_width: 0.1)
+  let hub_mat: Material = material(base_color: (0.9, 0.75, 0.4), emission: (1, 0.8, 0.4), emission_strength: 3)
+  finish rings with:energy
+  finish hub with:hub_mat
+  animate spin loop period: 2.2
+}

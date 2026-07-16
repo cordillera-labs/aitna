@@ -1,0 +1,1 @@
+joint k = hinge a -> t: angle in 0..1 = 0.2

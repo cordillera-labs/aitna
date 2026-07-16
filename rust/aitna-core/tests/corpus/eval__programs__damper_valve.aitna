@@ -1,0 +1,25 @@
+damper_valve = shape {
+  param duct_width: distance in 0.3..1 = 0.6
+  param duct_height: distance in 0.2..0.7 = 0.4
+  param duct_depth: distance in 0.12..0.35 = 0.18
+  param wall_thickness: distance in 0.015..0.04 = 0.02
+  param gate_thickness: distance in 0.006..0.02 = 0.01
+  let duct_metal: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
+  let gate_metal: Material = material(base_color: (0.18, 0.19, 0.21), metallic: 0.9, roughness: 0.25)
+  # flat rectangular frame (picture-frame CSG, like the annulus/plate idiom) raised
+  # into a hollow duct housing, open at both ends along its own extrude axis
+  let housing_profile: Surface = quad(duct_width, duct_height) ∖ quad(duct_width - 2 * wall_thickness, duct_height - 2 * wall_thickness)
+  # the sliding gate: a flat plate exactly the size of the duct opening
+  let gate_plate: Solid = cube((duct_width, duct_height, gate_thickness))
+  let gate_z: distance = duct_depth * 0.5
+  part housing = housing_profile |> extrude(duct_depth)
+  part gate = gate_plate |> move((-duct_width, 0, gate_z))
+  # rest pose (close = 0) sits the gate one full duct_width to the side of the
+  # opening (clear of it); the track below is exactly duct_width long, so the
+  # full 0..1 stroke slides the gate across exactly the opening's width — the
+  # closed travel always fills the opening whatever size the duct is built.
+  anchor gate_track = segment((-duct_width, 0, gate_z), (0, 0, gate_z))
+  joint gate_drive = slide gate to:gate_track -> close: ratio in 0..1 rest: 25%
+  finish housing with:duct_metal
+  finish gate with:gate_metal
+}

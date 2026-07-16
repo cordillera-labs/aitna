@@ -1,0 +1,53 @@
+# Bent coolant pipe run with hand-wheel shutoff valve at the pipe midpoint.
+# Pipe follows a U-shaped path (two risers connected by an elbow at the bottom).
+# The hand-wheel spins continuously about the pipe axis at spine @ 0.5.
+coolant_loop = shape {
+  # Geometry constants
+  let pipe_radius: distance = 0.06
+  let pipe_wall: distance = 0.012
+  let riser_spread: distance = 0.8  # horizontal gap between the two risers
+  let riser_height: distance = 0.6  # height of each riser above the elbow nadir
+  # U-shaped centreline: two raised endpoints connected through a low control point.
+  # spine @ 0.5 lands at the bottom of the arc (the tightest bend point).
+  let spine: Path = elbow(from: (-(riser_spread / 2), 0, riser_height), via: (0, 0, 0), to: (riser_spread / 2, 0, riser_height))
+  # Hollow pipe tube: sweep an annular cross-section along the spine.
+  let pipe_profile: Surface = annulus(pipe_wall, pipe_radius)
+  part pipe_run = sweep(pipe_profile) along spine
+  # ── Valve housing clamped at the exact pipe midpoint ─────────────────────────
+  # The midpoint frame: origin on the spine, normal = spine tangent there.
+  # Build the housing centred at the local origin; attach rigidly onto mid_frame.
+  let housing_radius: distance = pipe_radius * 2.2
+  let housing_half: distance = pipe_radius * 1.3
+  part valve_housing = cyl(radius: housing_radius, height: housing_half * 2) |> move((0, 0, -housing_half))
+  attach valve_housing to:(spine @ 0.5)
+  # ── Wheel-and-stem assembly (spins about the pipe axis) ─────────────────────
+  # The stem rises along the local +Z of mid_frame (perpendicular to the pipe tangent
+  # because we build everything in local space and the joint poses the whole assembly).
+  let stem_length: distance = 0.18
+  let stem_radius: distance = 0.018
+  let wheel_outer: distance = 0.16
+  let wheel_inner: distance = 0.13
+  let wheel_thickness: distance = 0.018
+  # Valve stem: a thin rod from origin (housing surface) up to the wheel
+  let valve_stem: Solid = cyl(radius: stem_radius, height: stem_length)
+  # Hub cap at the top of the stem
+  let hub_cap: Solid = cyl(radius: stem_radius * 1.4, height: wheel_thickness * 0.8) |> move((0, 0, stem_length))
+  # Wheel rim: extruded annulus at top of stem, centred in Z on the stem top
+  let wheel_rim: Solid = extrude(annulus(wheel_inner, wheel_outer), wheel_thickness) |> move((0, 0, stem_length - wheel_thickness / 2))
+  # Spokes: 4 thin bars each running radially from hub to rim.
+  # Build one spoke along +X from stem edge to rim inner face, then fan 4 copies.
+  let spoke_width: distance = stem_radius * 1.8
+  let spoke_height: distance = wheel_thickness * 0.6
+  let spoke_reach: distance = wheel_inner - stem_radius
+  let single_spoke: Solid = box(min: (stem_radius, -(spoke_width / 2), stem_length - spoke_height / 2), max: (stem_radius + spoke_reach, spoke_width / 2, stem_length + spoke_height / 2))
+  # ring count:4 radius:0 at origin = pure rotation fan (4 × 90° copies at the same point)
+  let spoke_frames: FrameSet = ring(count: 4, radius: 0, at: (0, 0, 0))
+  let spokes: Group = place(spoke_frames) of { single_spoke }
+  # Weld all wheel sub-parts into one solid assembly
+  part valve_wheel = valve_stem ∪ hub_cap ∪ wheel_rim ∪ weld(spokes)
+  # ── Spin joint: wheel rotates about the pipe axis at the midpoint ─────────────
+  # spine @ 0.5 is a Frame whose normal is the pipe tangent — that is the spin axis.
+  # `spin` is cyclic 0..tau and auto-loops; animate overrides period.
+  joint valve_spin = hinge valve_wheel to:(spine @ 0.5) -> valve_spin: angle in 0..tau
+  animate valve_spin loop period: 3 ease: linear
+}

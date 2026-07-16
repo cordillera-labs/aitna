@@ -1,0 +1,47 @@
+# inner_track_ring: a large hollow ring (torus) with guide pads
+# spaced evenly around the inward-facing wall of the tube.
+#
+# Proportions:
+#   ring_radius  = 2.4  (centreline radius of the whole hoop)
+#   tube_radius  = 0.22 (cross-section radius of the pipe)
+#   pad_count    = 24   (guide pads, evenly spaced around the inner wall)
+#   pad half-size ≈ 0.06 × 0.04 × 0.015 (small rectangular nub)
+inner_track_ring = shape {
+  # ── geometry constants ──────────────────────────────────────────────────
+  let ring_radius: distance = 2.4
+  let tube_radius: distance = 0.22
+  let pad_count: count = 24
+  # ── main torus body ─────────────────────────────────────────────────────
+  # sweep a filled disc along a circular rail → solid torus
+  # (disc = Surface; circle = closed Path; solid swept tube → tubular on … mounts its skin)
+  part torus_body = sweep(disc(tube_radius)) along circle(ring_radius)
+  # ── guide pad template ──────────────────────────────────────────────────
+  # A small rectangular nub, base at z=0 so `attach` seats it flush on the wall.
+  # Local +Z will be oriented outward from the mounting surface by `attach`/`place`.
+  let guide_pad: Solid = cube((0.06, 0.04, 0.015)) |> bevel(0.004)
+  # ── mount surface — the inward-facing wall of the torus ─────────────────
+  # `tubular on <solid swept tube>` charts the tube skin:
+  #   u = position along the rail (0..1, periodic — wraps all the way around the ring)
+  #   v = position around the tube cross-section (0..1, periodic)
+  #
+  # For a torus swept along a circle lying in the XY plane, the tube cross-section's
+  # v=0 is taken at the OUTER equator (farthest from the ring centre axis) by the
+  # sweep seam convention. Travelling half a turn around the section — v=0.5 — reaches
+  # the INNER equator: the surface facing toward the ring's own centre.
+  #
+  # Target a narrow band at v ≈ 0.5 (inner equator ± 10% of the section circumference)
+  # to place pads exclusively on the inward-facing wall, not the outer face.
+  let inner_wall: Surface = (tubular on torus_body) @ (0..1, 0.45..0.55)
+  # ── pad placement ───────────────────────────────────────────────────────
+  # `linear count:N on <surface>` lays N frames across the u-axis of the chart.
+  # u is periodic on a closed torus rail, so the row wraps evenly all the way around.
+  # v is centred on the sub-patch (the inner wall strip), so each pad sits at the
+  # inward equator. `spread:(0..1, 0.5..0.5)` fills the full u range and pins v
+  # to the centre of the strip.
+  part guide_pads = linear(count: pad_count, spread: (0..1, 0.5..0.5)) on inner_wall of { guide_pad }
+  # ── materials ────────────────────────────────────────────────────────────
+  let ring_metal: Material = material(base_color: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
+  let pad_accent: Material = material(base_color: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)
+  finish torus_body with:ring_metal
+  finish guide_pads with:pad_accent
+}

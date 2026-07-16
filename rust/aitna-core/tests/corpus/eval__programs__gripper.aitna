@@ -1,0 +1,27 @@
+# gripper — a two-finger parallel gripper driven by ONE knob. The point of a
+# COUPLED DOF: both finger joints derive their slide from the same `grip`
+# driver param (`-> s = grip`), so animating `grip` moves both claws in
+# lockstep (a real gripper opens/closes symmetrically — never one finger at a
+# time). This exercises the param → coupled-DOF → joint-keyframe animation path.
+#
+# Future-industrial: a chunky chamfered palm, two gunmetal fingers.
+gripper = shape {
+  # the single driver: how far each finger has travelled toward the centre.
+  param grip: length in 0..0.12 = 0.03
+  # palm the fingers ride on.
+  let palm: Solid = box((-0.18, -0.1, 0), (0.18, 0.1, 0.08)) |> bevel(0.02)
+  part base = palm
+  # one finger blank, modelled at its own origin and placed left/right.
+  let finger: Solid = box((-0.03, -0.03, 0), (0.03, 0.03, 0.22)) |> bevel(0.012)
+  part claw_l = finger |> move((-0.12, 0, 0.08))
+  part claw_r = finger |> move((0.12, 0, 0.08))
+  # slide rails point INWARD (toward the centreline) so a positive `grip`
+  # closes the jaw. Each rail's direction = (b − a) of its segment.
+  anchor rail_l = segment((-0.12, 0, 0.12), (0.12, 0, 0.12))
+  anchor rail_r = segment((0.12, 0, 0.12), (-0.12, 0, 0.12))
+  # both joints DERIVE their freed DOF from the one driver — coupled motion.
+  joint slide_l = slide claw_l to:rail_l -> s = grip
+  joint slide_r = slide claw_r to:rail_r -> s = grip
+  # one channel drives the whole jaw; pingpong = open/close cycle.
+  animate grip over 0..0.1 pingpong
+}

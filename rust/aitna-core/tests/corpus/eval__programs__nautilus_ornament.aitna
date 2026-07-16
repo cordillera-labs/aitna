@@ -1,0 +1,67 @@
+# nautilus_ornament.aitna
+# A decorative, flat-coiled spiral shell — a background prop, not articulated.
+# Each chamber is one wedge of a logarithmic spiral; the radius grows by the
+# GOLDEN RATIO itself (named constant `phi`) once per full 360° turn — the
+# true mathematical definition of a nautilus's whorl growth, not a decimal
+# approximation of it.
+nautilus_ornament = shape {
+  param spiral_base_radius: distance in 0.06..0.15 = 0.09  # innermost chamber's outer radius
+  param shell_thickness: distance in 0.01..0.035 = 0.02  # flat coil's extrusion depth (+Z)
+  param chamber_gap: distance in 0.001..0.005 = 0.002  # septum groove between chambers
+  param chamber_fillet: distance in 0.0005..0.003 = 0.0015  # soft edge polish on each wedge
+  # The growth law: `phi` is the EXACT per-turn ratio (stated, not eyeballed).
+  # Four chambers per 360° turn, so the per-chamber step is phi^(1/4) —
+  # expressed exactly as two nested square roots (4 = 2^2), never a decimal.
+  let golden_whorl_ratio: scale = phi
+  let per_chamber_growth: scale = sqrt(sqrt(golden_whorl_ratio))
+  let chamber_angle_step: angle = tau / 4
+  # Whorl boundary radii — each one multiplication of the previous by the
+  # exact golden step, so after 4 chambers the radius has grown by EXACTLY
+  # phi, and after 8 (two full turns) by EXACTLY phi^2.
+  let spiral_radius_0: distance = spiral_base_radius
+  let spiral_radius_1: distance = spiral_radius_0 * per_chamber_growth
+  let spiral_radius_2: distance = spiral_radius_1 * per_chamber_growth
+  let spiral_radius_3: distance = spiral_radius_2 * per_chamber_growth
+  let spiral_radius_4: distance = spiral_radius_3 * per_chamber_growth  # = spiral_radius_0 * phi, exactly
+  let spiral_radius_5: distance = spiral_radius_4 * per_chamber_growth
+  let spiral_radius_6: distance = spiral_radius_5 * per_chamber_growth
+  let spiral_radius_7: distance = spiral_radius_6 * per_chamber_growth
+  let spiral_radius_8: distance = spiral_radius_7 * per_chamber_growth  # = spiral_radius_0 * phi^2, exactly
+  # Whorl boundary angles — one full 360° turn every 4 chambers, two turns total.
+  let chamber_angle_0: angle = 0
+  let chamber_angle_1: angle = 1 * chamber_angle_step
+  let chamber_angle_2: angle = 2 * chamber_angle_step
+  let chamber_angle_3: angle = 3 * chamber_angle_step
+  let chamber_angle_4: angle = 4 * chamber_angle_step
+  let chamber_angle_5: angle = 5 * chamber_angle_step
+  let chamber_angle_6: angle = 6 * chamber_angle_step
+  let chamber_angle_7: angle = 7 * chamber_angle_step
+  let chamber_angle_8: angle = 8 * chamber_angle_step  # = 2*tau, two full turns
+  # One chamber = an annular-sector wedge (a flat pie-slice with its inner
+  # radius punched out), inset by a small gap so neighbouring chambers read
+  # as separate segments (a septum groove), then given body thickness.
+  fn chamber(inner_radius: distance, outer_radius: distance, angle0: angle, angle1: angle, gap: distance, thickness: distance): Solid = { 
+  let wedge: Surface = sector(radius: outer_radius, a0: angle0, a1: angle1) ∖ disc(inner_radius)
+  let inset_wedge: Surface = wedge |> offset(-gap)
+  result inset_wedge |> extrude(thickness)
+}
+  part chamber_0 = chamber(spiral_radius_0, spiral_radius_1, chamber_angle_0, chamber_angle_1, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_1 = chamber(spiral_radius_1, spiral_radius_2, chamber_angle_1, chamber_angle_2, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_2 = chamber(spiral_radius_2, spiral_radius_3, chamber_angle_2, chamber_angle_3, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_3 = chamber(spiral_radius_3, spiral_radius_4, chamber_angle_3, chamber_angle_4, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_4 = chamber(spiral_radius_4, spiral_radius_5, chamber_angle_4, chamber_angle_5, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_5 = chamber(spiral_radius_5, spiral_radius_6, chamber_angle_5, chamber_angle_6, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_6 = chamber(spiral_radius_6, spiral_radius_7, chamber_angle_6, chamber_angle_7, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  part chamber_7 = chamber(spiral_radius_7, spiral_radius_8, chamber_angle_7, chamber_angle_8, chamber_gap, shell_thickness) |> round(chamber_fillet)
+  # The shell's origin point: a tiny core disc at the spiral's centre.
+  part core = cyl(spiral_base_radius * 0.2, shell_thickness)
+  # A small hanging loop tangent to the outermost whorl, for mounting the prop.
+  let hang_loop_bore: distance = 0.01
+  let hang_loop_radius: distance = 0.025
+  part hang_loop = (sweep(disc(hang_loop_bore)) along circle(hang_loop_radius)) |> move((spiral_radius_8 + hang_loop_radius + 0.01, 0, shell_thickness / 2))
+  let nacre: Material = material(base_color: (0.94, 0.91, 0.86), metallic: 0.15, roughness: 0.35)
+  let gold_trim: Material = material(base_color: (0.83, 0.68, 0.21), metallic: 1, roughness: 0.25)
+  finish all with:nacre
+  finish core with:gold_trim
+  finish hang_loop with:gold_trim
+}

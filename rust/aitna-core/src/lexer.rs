@@ -1,0 +1,301 @@
+//! The lexer: layers 1 and 2 of the frozen grammar.
+//!
+//! Faithful port of `grammar_freeze/grammar_peg.py`:
+//!   1. [`lex_raw`] — a scannerless lexer. Each token carries a `glued` bit
+//!      (no whitespace before it), the adjacency flag the grammar reads for
+//!      `(` / `[` (call/subscript vs group/list).
+//!   2. [`resolve_logical_lines`] — the *stateful* layer: it inserts
+//!      significant [`Tok::Newline`] tokens per the logical-line rule (§1.6):
+//!      bracket-depth suppression, cond-2 trailing-operator / cond-3
+//!      leading-continuation, blank-line termination.
+//!
+//! After layer 2 the parser sees a clean stream and is itself stateless. No
+//! sentinel `EOF` token is appended — the `peg` parser detects end-of-input
+//! with `![_]`.
+
+use crate::token::{Op, Tok};
+
+/// A raw token plus the 1-based source line it started on (needed only by the
+/// logical-line layer; the line is dropped from the resolved stream).
+#[derive(Clone, Copy, Debug)]
+pub struct RawTok<'a> {
+    pub tok: Tok<'a>,
+    pub line: u32,
+}
+
+/// A lexing failure — an unexpected character.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LexError {
+    pub ch: char,
+    pub line: u32,
+}
+
+impl std::fmt::Display for LexError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unexpected {:?} at line {}", self.ch, self.line)
+    }
+}
+
+fn op1(c: char) -> Option<Op> {
+    Some(match c {
+        '(' => Op::LParen,
+        ')' => Op::RParen,
+        '[' => Op::LBrack,
+        ']' => Op::RBrack,
+        '{' => Op::LBrace,
+        '}' => Op::RBrace,
+        ',' => Op::Comma,
+        ':' => Op::Colon,
+        '.' => Op::Dot,
+        '*' => Op::Star,
+        '/' => Op::Slash,
+        '+' => Op::Plus,
+        '-' => Op::Minus,
+        '%' => Op::Percent,
+        '<' => Op::Lt,
+        '>' => Op::Gt,
+        '=' => Op::Eq,
+        '@' => Op::At,
+        '∂' => Op::PartialD,
+        '√' => Op::Sqrt,
+        '∪' => Op::Cup,
+        '∩' => Op::Cap,
+        '∖' => Op::Setminus,
+        '∅' => Op::Empty,
+        '•' => Op::Bullet,
+        _ => return None,
+    })
+}
+
+fn op2(a: char, b: char) -> Option<Op> {
+    Some(match (a, b) {
+        ('|', '>') => Op::Pipe,
+        ('.', '.') => Op::Range,
+        ('-', '>') => Op::Arrow,
+        ('<', '=') => Op::Le,
+        ('>', '=') => Op::Ge,
+        ('=', '=') => Op::EqEq,
+        ('!', '=') => Op::Ne,
+        _ => return None,
+    })
+}
+
+/// Layer 1: turn source into a flat token stream with adjacency bits.
+pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
+    let cs: Vec<(usize, char)> = src.char_indices().collect();
+    let n = cs.len();
+    // Byte offset at char index `ci` (== src.len() at or past the end).
+    let byte = |ci: usize| -> usize {
+        if ci < n {
+            cs[ci].0
+        } else {
+            src.len()
+        }
+    };
+
+    let mut toks: Vec<RawTok> = Vec::new();
+    let mut i = 0usize;
+    let mut line = 1u32;
+    // usize::MAX stands in for the Python -1 sentinel: never a real start byte.
+    let mut last_end: usize = usize::MAX;
+
+    // Emit a token spanning char indices [start, end); `tok`'s glued bit is
+    // (re)computed from adjacency to the previous token.
+    macro_rules! emit {
+        ($start:expr, $end:expr, $tok:expr) => {{
+            let glued = byte($start) == last_end;
+            let tok = match $tok {
+                Tok::Op { op, .. } => Tok::Op { op, glued },
+                other => other,
+            };
+            toks.push(RawTok { tok, line });
+            last_end = byte($end);
+        }};
+    }
+
+    while i < n {
+        let c = cs[i].1;
+        if c == ' ' || c == '\t' {
+            i += 1;
+            continue;
+        }
+        if c == '\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if c == '#' {
+            while i < n && cs[i].1 != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        let start = i;
+        // ---- number: digit, or '.' immediately followed by a digit ----
+        if c.is_ascii_digit() || (c == '.' && i + 1 < n && cs[i + 1].1.is_ascii_digit()) {
+            let mut j = i + 1;
+            while j < n && cs[j].1.is_ascii_digit() {
+                j += 1;
+            }
+            // a single fractional '.' — but not the '..' range operator
+            if j < n && cs[j].1 == '.' && !(j + 1 < n && cs[j + 1].1 == '.') {
+                let mut k = j + 1;
+                while k < n && cs[k].1.is_ascii_digit() {
+                    k += 1;
+                }
+                if k > j + 1 {
+                    j = k;
+                }
+            }
+            if j < n && cs[j].1 == '%' {
+                j += 1;
+            }
+            emit!(start, j, Tok::Num(&src[byte(start)..byte(j)]));
+            i = j;
+            continue;
+        }
+        // ---- identifier / label / sort ----
+        if c.is_alphabetic() || c == '_' {
+            let mut j = i + 1;
+            while j < n && (cs[j].1.is_alphanumeric() || cs[j].1 == '_') {
+                j += 1;
+            }
+            let word = &src[byte(start)..byte(j)];
+            // `word:` (a single colon, not `::`) is a LABEL
+            if j < n && cs[j].1 == ':' && !(j + 1 < n && cs[j + 1].1 == ':') {
+                emit!(start, j + 1, Tok::Label(word));
+                i = j + 1;
+                continue;
+            }
+            let upper = word.chars().next().is_some_and(char::is_uppercase);
+            emit!(start, j, if upper { Tok::Sort(word) } else { Tok::Name(word) });
+            i = j;
+            continue;
+        }
+        // ---- string literal ----
+        if c == '"' || c == '\'' {
+            let mut j = i + 1;
+            while j < n && cs[j].1 != c && cs[j].1 != '\n' {
+                j += 1;
+            }
+            // contents between the quotes; closing quote (if any) is consumed
+            emit!(start, j + 1, Tok::Str(&src[byte(i + 1)..byte(j)]));
+            i = j + 1;
+            continue;
+        }
+        // ---- unicode pipe twins ----
+        if c == '▷' || c == '⧐' {
+            emit!(start, i + 1, Tok::Op { op: Op::Pipe, glued: false });
+            i += 1;
+            continue;
+        }
+        // ---- two-char operators ----
+        if i + 1 < n {
+            if let Some(op) = op2(c, cs[i + 1].1) {
+                emit!(start, i + 2, Tok::Op { op, glued: false });
+                i += 2;
+                continue;
+            }
+        }
+        // ---- one-char operators ----
+        if let Some(op) = op1(c) {
+            emit!(start, i + 1, Tok::Op { op, glued: false });
+            i += 1;
+            continue;
+        }
+        return Err(LexError { ch: c, line });
+    }
+    Ok(toks)
+}
+
+// ---- the logical-line rule (stateful layer) ----
+
+fn is_clause_word(w: &str) -> bool {
+    matches!(
+        w,
+        "on" | "of" | "along" | "from" | "over" | "in" | "as" | "reversed" | "flip" | "with"
+    )
+}
+
+fn is_word_op(w: &str) -> bool {
+    matches!(w, "union" | "intersect" | "difference")
+}
+
+fn is_trail_op(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Plus | Minus | Star | Slash | Range | At | Le | Ge | EqEq | Ne | Pipe | Eq | Arrow
+            | Comma | Colon | Cup | Cap | Setminus | Bullet
+    )
+}
+
+fn is_lead_op(op: Op) -> bool {
+    use Op::*;
+    matches!(
+        op,
+        Pipe | Arrow | Dot | Eq | Plus | Minus | Star | Slash | Range | At | Le | Ge | EqEq | Ne
+            | Comma | Colon | Cup | Cap | Setminus | Bullet
+    )
+}
+
+fn is_trail(t: &Tok) -> bool {
+    match t {
+        Tok::Label(_) => true,
+        Tok::Op { op, .. } => is_trail_op(*op),
+        _ => false,
+    }
+}
+
+fn is_lead(t: &Tok) -> bool {
+    match t {
+        Tok::Label(_) => true,
+        Tok::Op { op, .. } => is_lead_op(*op),
+        Tok::Name(w) => is_clause_word(w) || is_word_op(w),
+        _ => false,
+    }
+}
+
+/// Layer 2: insert significant [`Tok::Newline`] tokens per the logical-line
+/// rule and drop line numbers.
+pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Vec<Tok<'a>> {
+    let mut out: Vec<Tok<'a>> = Vec::with_capacity(raw.len());
+    let mut stack: Vec<Op> = Vec::new();
+    for idx in 0..raw.len() {
+        let cur = raw[idx];
+        if idx > 0 {
+            let prev = raw[idx - 1];
+            let gap = cur.line as i64 - prev.line as i64;
+            let innermost = stack.last().copied();
+            let suppress = if gap == 0
+                || matches!(innermost, Some(Op::LParen) | Some(Op::LBrack))
+            {
+                // same physical line, or inside a newline-suppressing bracket (cond 1)
+                true
+            } else if gap >= 2 {
+                false // blank/comment line terminates
+            } else {
+                is_trail(&prev.tok) || is_lead(&cur.tok) // cond 2 / cond 3
+            };
+            if !suppress {
+                out.push(Tok::Newline);
+            }
+        }
+        if let Tok::Op { op, .. } = cur.tok {
+            match op {
+                Op::LParen | Op::LBrack | Op::LBrace => stack.push(op),
+                Op::RParen | Op::RBrack | Op::RBrace => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+        }
+        out.push(cur.tok);
+    }
+    out
+}
+
+/// Run both lexer layers.
+pub fn lex(src: &str) -> Result<Vec<Tok<'_>>, LexError> {
+    Ok(resolve_logical_lines(&lex_raw(src)?))
+}

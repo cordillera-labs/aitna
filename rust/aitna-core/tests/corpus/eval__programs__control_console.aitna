@@ -1,0 +1,24 @@
+control_console = shape {
+  param desk_width: distance in 0.6..1.4 = 1
+  param desk_depth: distance in 0.4..0.8 = 0.6
+  param front_height: distance in 0.08..0.2 = 0.12
+  param back_height: distance in 0.24..0.4 = 0.32
+  let desk_rise: distance = back_height - front_height  # how much the top climbs, front to back
+  # The slanted top is a halfspace CUT off a full-height block: the cutter's own
+  # normal/at define the ramp plane (perpendicular to the front-low/back-high slope),
+  # and its "faces from" face IS that slanted top — chartable for a flush mount.
+  let slope_cutter: Solid = halfspace(normal: (0, desk_rise, -desk_depth), at: (0, 0, front_height))
+  part desk = box((-desk_width / 2, 0, 0), (desk_width / 2, desk_depth, back_height)) ∩ slope_cutter
+  surface console_top = faces from slope_cutter  # the analytic slanted face — mounts flush on the slope
+  let button_span: distance = 0.03
+  let button_height: distance = 0.015
+  # base at the origin so a seat lands the button flush, not half-embedded
+  let button_unit: Solid = box((-button_span / 2, -button_span / 2, 0), (button_span / 2, button_span / 2, button_height))
+  # Confine the block to the near-left third of the slanted top: a sub-patch fills
+  # that chart fraction edge-to-edge regardless of which way u/v run on this face.
+  part button_bank = grid(rows: 4, cols: 6) on (console_top @ (0..0.33, 0..0.33)) of { button_unit }
+  let deck_steel: Material = material(base_color: (0.42, 0.45, 0.5), metallic: 0.8, roughness: 0.4)
+  let button_plastic: Material = material(base_color: (0.15, 0.55, 0.65), metallic: 0.1, roughness: 0.35)
+  finish desk with:deck_steel
+  finish button_bank with:button_plastic
+}

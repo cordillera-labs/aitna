@@ -1,0 +1,33 @@
+# A satellite side-panel: a flat rectangular hull plate carrying a block of
+# identical photovoltaic cells confined to the UPPER-RIGHT quadrant (a clean
+# rectangular array offset into that corner); the rest of the plate stays a
+# bare L-shaped hull area. Static geometry — the brief describes only the
+# panel's own layout (no deployment/hinge behaviour named), so this models a
+# rigid plate with a plain mount port left for a composing kit to attach and,
+# if it chooses, articulate.
+solar_wing = shape {
+  param panel_width: distance in 0.8..2.4 = 1.6
+  param panel_length: distance in 1.2..3.6 = 2.4
+  param panel_thickness: distance in 0.02..0.06 = 0.03
+  param cell_rows: count in <3, 4, 5, 6> = 5
+  param cell_cols: count in <3, 4, 5, 6> = 4
+  let cell_zone_span: ratio = 0.4  # fraction of each axis the cell block occupies
+  let cell_zone_u: ratio = 1 - cell_zone_span
+  let cell_zone_v: ratio = 1 - cell_zone_span
+  let cell_fill_ratio: ratio = 0.86  # fraction of each pitch a cell body fills (leaves a seam)
+  let cell_height: distance = 0.008
+  let cell_pitch_u: distance = panel_width * cell_zone_span / cell_cols
+  let cell_pitch_v: distance = panel_length * cell_zone_span / cell_rows
+  let cell_width: distance = cell_pitch_u * cell_fill_ratio
+  let cell_depth: distance = cell_pitch_v * cell_fill_ratio
+  let hull_finish: Material = material(base_color: (0.72, 0.74, 0.78), metallic: 0.6, roughness: 0.45)
+  let cell_finish: Material = material(base_color: (0.05, 0.08, 0.18), metallic: 0.2, roughness: 0.25)
+  part hull_plate = cube((panel_width, panel_length, panel_thickness)) |> round(0.006)
+  let cell: Solid = box((-cell_width / 2, -cell_depth / 2, 0), (cell_width / 2, cell_depth / 2, cell_height))
+  surface top_face = planar(normal: (0, 0, 1)) on hull_plate
+  surface cell_zone = top_face @ (cell_zone_u..1, cell_zone_v..1)  # upper-right quadrant sub-patch
+  part cell_bank = grid(rows: cell_rows, cols: cell_cols) on cell_zone of { cell }  # fills the quadrant, edge to edge
+  anchor mount_edge = planar(normal: (-1, 0, 0)) on hull_plate  # the panel's own mounting face, for a composing kit
+  finish hull_plate with:hull_finish
+  finish cell_bank with:cell_finish
+}

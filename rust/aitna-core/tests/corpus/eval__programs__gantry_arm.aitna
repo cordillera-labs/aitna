@@ -1,0 +1,53 @@
+# gantry_arm — a factory robot that exercises CHAINED, COMPOSED animation:
+# a carriage rides a linear rail (slide), an arm is mounted on the carriage
+# (shoulder hinge), and a forearm bends off the upper arm (elbow hinge). The
+# three channels run at once and accumulate down the kinematic chain:
+#
+#     rail (slide)  ──carries──▶  shoulder (hinge)  ──carries──▶  elbow (hinge)
+#       carriage                    upper arm                       forearm
+#
+# The nesting is declared with `on <joint>`: the shoulder rides the rail, the
+# elbow rides the shoulder. So sliding the rail translates the whole arm,
+# swinging the shoulder carries the elbow + forearm, and the elbow bends the
+# forearm on top of both — exactly a gantry pick-and-place motion.
+#
+# Future-industrial: chunky chamfered segments, gunmetal housings.
+gantry_arm = shape {
+  # Build-time geometry (baked mesh dimensions; NOT animated).
+  let rail_len: length = 1.3
+  let post_top: length = 0.25  # carriage deck height
+  let shoulder_z: length = post_top + 0.08  # shoulder pivot height
+  let upper_len: length = 0.6
+  let elbow_z: length = shoulder_z + upper_len  # elbow pivot height (rest)
+  # ---- fixed track ----
+  part rail_track = box((-rail_len, -0.16, 0), (rail_len, 0.16, 0.1)) |> bevel(0.02)
+  # ---- carriage: the slide joint's moving target, rooted near x=0 ----
+  let carriage_body: Solid = box((-0.22, -0.22, 0.1), (0.22, 0.22, post_top)) |> bevel(0.025)
+  part carriage = carriage_body
+  # ---- upper arm: the shoulder joint's moving target, grown up from the
+  # shoulder pivot on the carriage deck ----
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, upper_len)) |> bevel(0.015) |> move((0, 0, shoulder_z))
+  # ---- forearm: the elbow joint's moving target, rooted at the elbow pivot
+  # (top of the upper arm) and grown along +Z to the tool point ----
+  let forearm_body: Solid = box((-0.04, -0.04, 0), (0.04, 0.04, 0.5)) |> bevel(0.012)
+  part fore = forearm_body |> move((0, 0, elbow_z))
+  # ---- joint axes (all 1-D swing/slide pins) ----
+  # rail slides along +X; shoulder & elbow swing about +Y.
+  anchor rail_axis = segment((-rail_len, 0, 0.05), (rail_len, 0, 0.05))
+  anchor shoulder_axis = axis(segment((0, -0.09, shoulder_z), (0, 0.09, shoulder_z)))
+  anchor elbow_axis = axis(segment((0, -0.06, elbow_z), (0, 0.06, elbow_z)))
+  # ---- the kinematic chain, threaded with `on` ----
+  # The carriage rides the rail; the shoulder rides the carriage (on rail);
+  # the elbow rides the upper arm (on shoulder). Each binds an independent
+  # animated DOF.
+  joint rail = slide carriage to:rail_axis -> shift: length in 0..1.4 rest: 0
+  joint shoulder = hinge upper on rail to:shoulder_axis -> swing: angle in -0.8..0.8 rest: 0
+  joint elbow = hinge fore on shoulder to:elbow_axis -> bend: angle in 0..2 rest: 0.4
+  # Drive all three as runtime channels. pingpong = back-and-forth within the
+  # limited range (the rail shuttles, the joints swing).
+  animate rail over 0..1.2 pingpong
+  animate shoulder over -0.7..0.7 pingpong
+  animate elbow over 0.3..1.6 pingpong
+  # Tool point at full reach (where a gripper/welder would mount).
+  anchor tool_point = point((0, 0, elbow_z + 0.5 + 0.08))
+}

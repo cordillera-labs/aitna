@@ -1,0 +1,43 @@
+# A scanning radar on a 2-axis gimbal — a reusable, ANIMATED background asset.
+# The head AZIMUTHS around the mast (`az`) and the dish ELEVATES within the yoke
+# (`el`).  Both are COUPLED DOFs, so a mounting asset drives them by passing its
+# own (animated) params and the motion is preserved across the import boundary:
+#
+#     import "lib/radar" as radar
+#     part dish = radar.scanner(az: sweep, el: 0.4) |> move (0, 0, 1.0)
+#
+# Modelled base-up from z = 0.  cyl/cone/prism are CENTRED on the origin, so each
+# is placed by its centre (base_z + height/2); boxes take explicit corners.
+import "idles" as fx  # shared easing presets (same dir)
+
+scanner = shape {
+  param az: angle in 0..tau = 0  # azimuth sweep around the mast
+  param el: angle in 0..0.8 = 0.35  # dish elevation (tilt up from +Y)
+  # SELF-ANIMATING idle: the head rotates continuously while the dish nods
+  # through a restricted altitude band, dwelling at the top and bottom of the
+  # nod (the `fx.scan` dwell-sweep-dwell shaper).  The periods are coprime over
+  # the loop (az 4s, el 3s → 12s loop: 3 rotations against 4 nods), so the dwell
+  # lands at a different azimuth each rotation instead of repeating.  A host that
+  # mounts this can override by driving `az`/`el` through the binding instead.
+  animate az loop period: 4
+  animate el over 0.18..0.52 pingpong period: 3 ease: fx.scan
+  # fixed pedestal: a base plate (z 0..0.05) + a mast (z 0.05..0.39), no motion.
+  let plate: Solid = cyl(0.18, 0.05) |> move((0, 0, 0.025))
+  let mast: Solid = cyl(0.05, 0.34) |> move((0, 0, 0.22))
+  part pedestal = plate ∪ mast |> bevel(0.01)
+  # the rotating head: a U-yoke (z 0.36..0.50) at the mast top, azimuths about Z.
+  let arm_l: Solid = box((-0.12, -0.03, 0.36), (-0.08, 0.03, 0.5))
+  let arm_r: Solid = box((0.08, -0.03, 0.36), (0.12, 0.03, 0.5))
+  let cross: Solid = box((-0.12, -0.03, 0.36), (0.12, 0.03, 0.39))
+  part head = arm_l ∪ arm_r ∪ cross |> bevel(0.006)
+  # the dish + feed horn: a shallow bowl opening +Y, elevating between the arms.
+  let bowl: Solid = cone(0.04, 0.07, 0.2) |> rotx(-pi / 2) |> move((0, 0, 0.45))
+  let feed: Solid = cyl(0.012, 0.12) |> rotx(-pi / 2) |> move((0, 0.07, 0.45))
+  part dish = bowl ∪ feed |> bevel(0.004)
+  # azimuth axis = vertical through the mast top; elevation axis = horizontal
+  # across the yoke.  elevate rides azimuth (`on`) so the dish sweeps WITH the head.
+  anchor az_ax = axis(segment((0, 0, 0.36), (0, 0, 0.52)))
+  anchor el_ax = axis(segment((-0.12, 0, 0.45), (0.12, 0, 0.45)))
+  joint azimuth = hinge head to:az_ax -> a = az
+  joint elevate = hinge dish on azimuth to:el_ax -> elev = el
+}

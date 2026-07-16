@@ -1,0 +1,19 @@
+# Hexagonal nut / fastener head as a background prop.
+# A six-sided prism with a 45° machined bevel on the top rim only —
+# the six edges around the top hexagonal face are chamfered while
+# the six vertical side edges and the bottom stay sharp.
+chamfered_hex_nut = shape {
+  let nut_radius: distance = 0.55  # flat-to-flat ≈ 0.95 (M30-ish proportions)
+  let nut_height: distance = 0.4  # roughly 0.7× the width (standard nut ratio)
+  let chamfer_width: distance = 0.06  # 45° bevel depth along the top rim
+  # Build the hex prism, then selectively bevel ONLY the top rim loop.
+  # ∂ of the top face gives exactly the 6 edges that form the hexagonal rim.
+  let hex_body: Solid = prism(sides: 6, radius: nut_radius, height: nut_height)
+  let top_face_rim: Path = ∂ (planar(normal: (0, 0, 1)) on hex_body)
+  part body = hex_body |> bevel(top_face_rim, radius: chamfer_width, corner: mitre)
+  # Machined steel appearance
+  let machined_steel: Material = material(base_color: (0.5, 0.52, 0.55), metallic: 1, roughness: 0.25)
+  let chamfer_face: Material = material(base_color: (0.6, 0.62, 0.65), metallic: 1, roughness: 0.18)
+  finish body with:machined_steel
+  finish (planar(normal: (0, 0, 1)) on body) with:chamfer_face  # top hex face (flat centre)
+}

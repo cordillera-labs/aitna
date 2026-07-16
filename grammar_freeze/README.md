@@ -208,9 +208,21 @@ F17 reserved cond-3-word bind (E-BIND). All four are now full asserts (grammar
 accepts + exact checker code); the two once-PENDING semantic rejects
 (E-RANGE-CHAIN, F17 E-BIND) are wired into the reference checker.
 
-Not yet done (the follow-ons): transcribe `grammar_peg.py` layer 3 into the Rust
-`peg` grammar (the codemod's re-emit + comment-preservation halves are done).
-Note on a **semantic/vertex** oracle: a same-parser build
+- **`gen_conformance.py`** — freezes the reference verdict as committed Rust
+  fixtures. Per corpus file: pre-parse -> `emit_program_with_comments` ->
+  `grammar_peg` accept/reject, written (with the oracle's negatives + boundary
+  cases) to `rust/aitna-core/tests/corpus/` + a `MANIFEST`. The Rust parser's
+  `tests/conformance.rs` asserts identical accept/reject, so the port is pinned
+  to this reference without needing Python at test time.
+
+      PYTHONPATH=. python3 grammar_freeze/gen_conformance.py
+
+  Regenerate whenever the corpus or the reference grammar changes.
+
+The Rust transcription of `grammar_peg.py` layer 3 now lives in
+`rust/aitna-core/` (lexer + `peg` grammar), conformance-tested against this
+harness (see `gen_conformance.py` above). Note on a **semantic/vertex** oracle:
+a same-parser build
 diff (build original vs build migrated, both through `pre_parse`) validates
 almost nothing — geometry is a deterministic function of the AST, so it reduces
 to the AST round-trip `pre_parse(emit(x)) == x`, which `structural_equiv` /

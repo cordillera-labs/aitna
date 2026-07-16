@@ -1,0 +1,17 @@
+# Demonstrates `import`: this asset reuses hardware from a shared parts library
+# instead of redefining it. `lib/fasteners` is resolved relative to THIS file;
+# `hw.bolt` / `hw.flange` are the library's top-level fns, called like locals.
+import "lib/fasteners" as hw
+
+mounted_bracket = shape {
+  # a flanged base plate from the library, four bolts standing on its bolt circle
+  let base: Solid = hw.flange(0.4, 4)
+  let studs: Group = place(ring(count: 4, radius: 0.28)) of { hw.bolt(0.06, 0.12) |> move((0, 0, 0.09)) }
+  # a simple post rising from the centre, capped with one more bolt
+  let post: Solid = cyl(0.08, 0.5) |> move((0, 0, 0.25))
+  let cap: Solid = hw.bolt(0.1, 0.05) |> move((0, 0, 0.5))
+  part plate = base
+  part bolts = weld(studs)
+  part column = post ∪ cap
+  anchor top = point((0, 0, 0.55))
+}

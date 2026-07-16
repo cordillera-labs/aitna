@@ -1,0 +1,25 @@
+# Shared EASING PRESETS for idle / ambient animation. A "preset" is just a
+# named Ease value, imported instead of pasted inline (there is no preset
+# feature — it's the module system + the Ease sort, §9). Tune feel here once;
+# every importer follows. Mood names map to the curve that reads as that mood:
+# calm = soft both ends, alert = quick settle, heavy = slow weighty in/out,
+# curious = lingering custom Bézier, playful = springy overshoot, mech = crisp
+# servo steps, settle = damped spring landing.
+let calm: Ease = sine.inOut
+
+let breathe: Ease = sine.inOut
+
+let alert: Ease = quad.out
+
+let heavy: Ease = cubic.inOut
+
+let curious: Ease = bezier(0.22, 0, 0.18, 1)
+
+let playful: Ease = back.out
+
+let mech: Ease = steps(6)
+
+let settle: Ease = spring.out
+
+# a dwell-move-dwell shaper for mechanical idles (hold, sweep, hold)
+let scan: Ease = stops([0, 0, 1, 1])

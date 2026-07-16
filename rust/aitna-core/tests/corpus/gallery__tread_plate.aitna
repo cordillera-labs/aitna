@@ -1,0 +1,23 @@
+# A worn industrial tread plate: a chamfered steel floor tile whose polish varies
+# patch-to-patch (channel-valued roughness), with a raised grip diamond grid and a
+# recessed drain slot embossed/engraved into the surface (§3.9 marks).
+tread_plate = shape {
+  param size: distance in 0.8..1.4 = 1.1
+  let steel: Material = material(base_color: (0.52, 0.55, 0.58), metallic: 0.95, roughness: texture(pattern: noise, scale: 60, range: (0.24, 0.6)), normal: texture(pattern: noise, scale: 150))
+  let bright: Material = material(base_color: (0.7, 0.72, 0.75), metallic: 1, roughness: 0.18)
+  let dark: Material = material(base_color: (0.05, 0.05, 0.06), metallic: 0.6, roughness: 0.7)
+  part plate = box((-size / 2, -size / 2, 0), (size / 2, size / 2, 0.1)) |> bevel(0.02)
+  surface top = planar(normal: (0, 0, 1)) on plate
+  # a grid of small raised grip pips + a single recessed drain channel
+  surface pip = (quad(0.05, 0.05) on top) @ (30%, 30%)
+  surface pip2 = (quad(0.05, 0.05) on top) @ (70%, 70%)
+  surface pip3 = (quad(0.05, 0.05) on top) @ (30%, 70%)
+  surface pip4 = (quad(0.05, 0.05) on top) @ (70%, 30%)
+  surface drain = (quad(0.6, 0.06) on top) @ (50%, 50%)
+  emboss pip depth:0.02 with:bright
+  emboss pip2 depth:0.02 with:bright
+  emboss pip3 depth:0.02 with:bright
+  emboss pip4 depth:0.02 with:bright
+  engrave drain depth:0.03 with:dark
+  finish plate with:steel
+}

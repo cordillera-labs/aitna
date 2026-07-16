@@ -1,0 +1,11 @@
+checker_pad = shape {
+  param pad_size: distance in 1.2..2.4 = 1.6
+  param pad_height: distance in 0.08..0.2 = 0.12
+  param tile_count: count in <4, 6, 8> = 8
+  part slab = box((-pad_size / 2, -pad_size / 2, 0), (pad_size / 2, pad_size / 2, pad_height)) |> bevel(0.01)
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let dark_metal: Material = material(base_color: (0.08, 0.08, 0.09), metallic: 0.85, roughness: 0.4)
+  let checker_paint: Texture = texture(pattern: checker, scale: tile_count)
+  finish all with:dark_metal
+  finish top with:checker_paint uv:chart
+}

@@ -1,0 +1,42 @@
+# Carnival marquee tower: three continuously-moving features at visibly
+# different rates (fast topper spin, slower vane-ring spin, slow lamp pulse)
+# that all return to their start pose together on one clean finite loop.
+# Periods form a divisor chain (1.2 / 2.4 / 4.8) so the combined loop is
+# exactly the slowest period, not an unrelated lcm.
+carnival_marquee = shape {
+  param vane_count: count in <6, 8, 10> = 8
+  param lamp_pulse: ratio in 0..1 = 0  # runtime channel: drives the base lamp's glow
+  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  let brass: Material = material(base_color: (0.72, 0.58, 0.25), metallic: 0.9, roughness: 0.25)
+  let sparkle: Material = material(base_color: (0.9, 0.75, 0.2), metallic: 0.6, roughness: 0.2, emission: (1, 0.85, 0.3), emission_strength: 1.5)
+  let glow_lamp: Material = material(base_color: (0.95, 0.35, 0.1), emission: (1, 0.35, 0.08), emission_strength: 0.6 + 6 * lamp_pulse)
+  # static structure: plinth, base glow lamp, and the pole they all mount to
+  part base_plinth = cyl(0.55, 0.18) |> move((0, 0, 0.09))
+  part lamp_globe = sphere(0.22) |> move((0, 0, 0.4))
+  part pole = cyl(0.07, 2.7) |> move((0, 0, 1.45))
+  # the vane-ring rotor: a hub plus a radiating fan of blades, built at the
+  # origin (the pure-rotational-fan idiom) then lifted to its mount height
+  let rotor_hub: Solid = cyl(0.1, 0.12)
+  let vane: Solid = box((-0.02, -0.34, -0.09), (0.02, -0.12, 0.09))
+  let vane_fan: Group = place(ring(count: vane_count, radius: 0, at: (0, 0, 0))) of { vane }
+  part rotor = rotor_hub ∪ weld(vane_fan) |> move((0, 0, 1.6))
+  # the topper ornament: a stem plus a faceted cap, spinning fast at the tip
+  let topper_stem: Solid = cyl(0.03, 0.2) |> move((0, 0, 2.85))
+  let topper_ornament: Solid = prism(6, 0.16, 0.12) |> move((0, 0, 3.02))
+  part topper = topper_stem ∪ topper_ornament
+  anchor vane_axle = axis(segment((0, 0, 1.5), (0, 0, 1.7)))
+  anchor topper_axle = axis(segment((0, 0, 2.85), (0, 0, 3.05)))
+  joint vane_spin = hinge rotor to:vane_axle -> vane_spin: angle in 0..tau
+  joint topper_spin = hinge topper to:topper_axle -> topper_spin: angle in 0..tau
+  finish base_plinth with:steel
+  finish pole with:steel
+  finish rotor with:brass
+  finish topper with:brass
+  finish (faces from topper_ornament) with:sparkle
+  finish lamp_globe with:glow_lamp
+  # clean divisor chain (1.2 / 2.4 / 4.8) keeps the combined loop at 4.8s
+  # flat: all three channels seam back to their start pose simultaneously
+  animate topper_spin loop period: 1.2
+  animate vane_spin loop period: 2.4
+  animate lamp_pulse loop period: 4.8 ease: sine.inOut
+}

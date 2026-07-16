@@ -1,0 +1,17 @@
+weather_station = shape {
+  param housing_size: length = 0.4
+  param vane_length: length = 0.25
+  param vane_thickness: length = 0.02
+  param vane_height: length = 0.18
+  part housing = cube((housing_size, housing_size, housing_size))
+  # One vane, modeled resting against the +X face: base flush with the housing
+  # wall (x = housing_size/2), extending straight out along +X to the vane's
+  # tip. Flat plate: thin along Y (tangential to the wall), tall along Z.
+  let vane = cube((vane_length, vane_thickness, vane_height)) |> move((housing_size / 2 + vane_length / 2, 0, 0))
+  # Rotational-fan idiom: `place (ring count:4 radius:0)` stamps 4 copies at
+  # the origin, each rotated by k*tau/4 about Z. Since `vane` already sits
+  # off-origin (out along +X), the four rotated copies land squarely on the
+  # +X/+Y/-X/-Y faces — identical, evenly spaced, each still pointing
+  # straight out of its own face.
+  part vanes = place(ring(count: 4, radius: 0, at: (0, 0, 0))) of { vane }
+}

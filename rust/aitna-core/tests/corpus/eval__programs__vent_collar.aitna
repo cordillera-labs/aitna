@@ -1,0 +1,46 @@
+# vent_collar: engine vent collar / flange ring
+# A short wide cylinder band with a ring of hex bolt-heads on the outer wall
+# and a ring of short cooling fins above the bolts.
+# Proportions: outer radius 0.5, inner radius 0.38, band height 0.18
+# Bolts ring at z ~0.05 (lower half); fins ring at z ~0.13 (upper half)
+vent_collar = shape {
+  param bolt_count: count in <8, 10, 12> = 10
+  param fin_count: count in <8, 10, 12> = 12
+  # collar band geometry: wide flat ring extruded into a short cylinder
+  let collar_outer_r: distance = 0.5
+  let collar_inner_r: distance = 0.38
+  let collar_height: distance = 0.18
+  # bolt head: a short hexagonal prism, modeled with base at z=0 protruding along +Z
+  # (ring placement turns +Z to point radially outward from the cylinder axis)
+  let bolt_head_r: distance = 0.028
+  let bolt_head_h: distance = 0.022
+  let bolt_inset: distance = 0.004  # how much the base sits proud of the wall face
+  # cooling fin: thin upright blade protruding radially outward
+  let fin_width: distance = 0.045
+  let fin_height: distance = 0.042
+  let fin_thickness: distance = 0.008
+  let fin_protrusion: distance = 0.03
+  # the band profile: an annular disc extruded upward
+  part band = annulus(collar_inner_r, collar_outer_r) |> extrude(collar_height)
+  # bolt heads: placed on a ring whose radius equals the outer wall surface
+  # each element's +Z (protrusion direction) points radially outward via ring frame
+  let bolt_shape: Solid = prism(6, bolt_head_r, bolt_head_h)
+  let bolt_ring: FrameSet = ring(count: bolt_count, radius: collar_outer_r, at: (0, 0, 0.055))
+  part bolts = place(bolt_ring) of { bolt_shape }
+  # cooling fins: thin slabs, modeled with base at z=0 along local +Z (radial outward)
+  # fin is wider in the tangential direction (fin_width) and tall in Z (fin_height)
+  # modeled as a thin box: x=fin_width, y=fin_thickness (depth of protrusion), z=fin_height
+  # but since ring frames reorient so +Z points outward, we want the protrusion along +Z
+  # so: local x = tangential width, local y = vertical height, local z = radial depth
+  # => cube (fin_width, fin_height, fin_protrusion) with origin at inner face
+  let fin_shape: Solid = cube((fin_width, fin_height, fin_protrusion))
+  let fin_ring: FrameSet = ring(count: fin_count, radius: collar_outer_r, at: (0, 0, 0.12))
+  part fins = place(fin_ring) of { fin_shape }
+  # materials
+  let cast_iron: Material = material(base_color: (0.22, 0.22, 0.24), metallic: 0.7, roughness: 0.55)
+  let bolt_steel: Material = material(base_color: (0.45, 0.46, 0.5), metallic: 1, roughness: 0.25)
+  let fin_metal: Material = material(base_color: (0.3, 0.3, 0.32), metallic: 0.8, roughness: 0.45)
+  finish band with:cast_iron
+  finish bolts with:bolt_steel
+  finish fins with:fin_metal
+}

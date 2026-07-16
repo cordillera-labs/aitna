@@ -1,0 +1,121 @@
+# instrument_console.aitna
+# A wedge-shaped control console: tilted operator panel with a key grid,
+# a round gauge, and one articulated hero key (slide joint).
+instrument_console = shape {
+  # ── proportions ──────────────────────────────────────────────────────────
+  let cabinet_w: distance = 1
+  let cabinet_d: distance = 0.7  # depth front-to-back
+  let cabinet_h: distance = 0.9  # rear wall height
+  let wedge_h_front: distance = 0.35  # front wall is shorter → wedge profile
+  let panel_w: distance = 0.82
+  let panel_h: distance = 0.52
+  let panel_thick: distance = 0.04
+  let tilt_angle: angle = deg(28)  # panel faces operator at 28° upward tilt
+  let key_size: distance = 0.06
+  let key_depth: distance = 0.02
+  let gauge_r: distance = 0.05
+  let gauge_thick: distance = 0.025
+  # ── materials ─────────────────────────────────────────────────────────────
+  let mat_cabinet: Material = material(base_color: (0.12, 0.14, 0.18), metallic: 0.4, roughness: 0.6)
+  let mat_panel: Material = material(base_color: (0.08, 0.1, 0.14), metallic: 0.5, roughness: 0.5)
+  let mat_key: Material = material(base_color: (0.22, 0.24, 0.28), metallic: 0.3, roughness: 0.7)
+  let mat_hero_key: Material = material(base_color: (0.85, 0.2, 0.1), metallic: 0.2, roughness: 0.5)
+  let mat_gauge: Material = material(base_color: (0.7, 0.7, 0.1), metallic: 0.6, roughness: 0.3)
+  let mat_gauge_face: Material = material(base_color: (0.04, 0.06, 0.08), roughness: 0.9, emission: (0.3, 0.8, 0.1), emission_strength: 1.2)
+  # ── cabinet body — wedge profile ─────────────────────────────────────────
+  # The cabinet solid: loft a taller rear profile to a shorter front profile,
+  # producing the wedge whose top surface slopes down toward the operator.
+  # Both profiles are filled quads (Surface) → loft gives a capped Solid.
+  part cabinet = loft(quad(cabinet_w, cabinet_h) |> move((0, -(cabinet_d / 2), 0)), quad(cabinet_w, wedge_h_front) |> move((0, cabinet_d / 2, 0))) |> bevel(0.02)
+  # ── tilted panel slab ─────────────────────────────────────────────────────
+  # The panel sits on top of the cabinet, tilted toward the operator.
+  # It lives in local XY (normal +Z), then we rotate it by tilt_angle about X.
+  # The panel's face centre is placed just above the cabinet's sloped top centre.
+  let panel_rise: distance = 0.62  # height of panel centre above cabinet base
+  let panel_setback: distance = 0.08  # panel shifted slightly toward operator (−Y)
+  # Flat panel surface: the mounting domain for keys and gauge.
+  # Normal is +Z before tilt; after rotx(-tilt_angle) the normal becomes
+  # (0, -sin(tilt_angle), cos(tilt_angle)) — facing up and toward the operator.
+  let panel_face: Surface = quad(panel_w, panel_h)
+  # Panel slab (thickened, then tilted)
+  part panel_body = panel_face |> thicken(panel_thick) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  # ── grid of identical square keys on the panel ────────────────────────────
+  # Keys are cubes sitting flush on panel_face (base at z=0 faces outward).
+  # grid … on panel_face seats them in the panel's local frame (+Z = panel normal).
+  # We place a 5×4 grid, leaving room for the hero key and gauge in the upper-left.
+  # Upper-left region reserved: cols 1..2 rows 1..2 (0-indexed). The hero key and
+  # gauge go there; the remaining cells are populated by the standard grid with
+  # a masked-out corner — we use two sub-grids to approximate this layout simply.
+  # Standard key element: a small cube sitting on the surface.
+  # `cube` is centred, so shift by key_depth/2 so the base lands at z=0
+  # (flush with the mounting surface) and the face at z=+key_depth.
+  let small_key: Solid = cube((key_size, key_size, key_depth)) |> move((0, 0, key_depth / 2)) |> bevel(0.004)
+  # Right-side block: 5 cols × 4 rows of standard keys, leaving top-left 2×2 free.
+  # We approximate by mounting three separate sub-grids:
+  #   - bottom two rows: 5 cols × 2 rows (full width)
+  #   - top two rows, right side: 3 cols × 2 rows (cols 2..4)
+  # Bottom 2 rows × 5 cols
+  part key_grid_bottom = (grid(rows: 2, cols: 5, gap: (0.09, 0.09)) on (panel_face @ (0.1..0.9, 0.05..0.45)) of { small_key }) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  # Top 2 rows, right 3 cols (leaving upper-left 2×2 for gauge + hero key)
+  part key_grid_top_right = (grid(rows: 2, cols: 3, gap: (0.09, 0.09)) on (panel_face @ (0.42..0.9, 0.55..0.95)) of { small_key }) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  # ── round gauge — upper left on the panel ────────────────────────────────
+  # A disc gauge face recessed into a short cylinder housing, placed at roughly
+  # (u=0.15, v=0.80) on the panel.
+  let gauge_housing: Solid = cyl(gauge_r, gauge_thick * 2) |> bevel(0.004)
+  let gauge_face_disc: Solid = cyl(gauge_r * 0.85, gauge_thick * 0.5) |> move((0, 0, gauge_thick * 1.2))
+  let gauge_assembly: Solid = gauge_housing ∪ gauge_face_disc
+  # Mount the gauge: use the panel_face chart at (u=0.15, v=0.82).
+  # The frame at (u,v) on the panel has +Z = panel normal, so the gauge cylinder
+  # (axis along +Z) rises out of the panel correctly after the same tilt.
+  part gauge = gauge_assembly |> move(panel_face @ (0.15, 0.82)) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  # ── hero key — articulated, slides into the panel ────────────────────────
+  # Larger key body: a squarish cap that slides along the panel's outward normal.
+  # The panel normal after tilt_angle rotation about X is (0, -sin(tilt), cos(tilt)).
+  # We model the key in local space (slides along +Z in the panel frame), then
+  # apply the same tilt and placement.
+  # Key cap geometry (sits above panel surface, base at z=0)
+  # The hero key is modelled in the panel's local pre-tilt frame (panel normal = +Z),
+  # then positioned on the panel face surface and given the same tilt transform.
+  let hero_key_size: distance = 0.1
+  let hero_key_height: distance = 0.04
+  let stroke: distance = hero_key_height * 1.5  # full press depth
+  # Hero key panel position: upper-left zone, in panel local coords
+  let hero_key_panel_u: distance = 0.25  # normalised u on panel_face
+  let hero_key_panel_v: distance = 0.82  # normalised v on panel_face
+  # World-space position of the hero key centre (after tilt):
+  # panel_face is quad panel_w panel_h centred at origin before tilt.
+  let sin_tilt: distance = sin(tilt_angle)
+  let cos_tilt: distance = cos(tilt_angle)
+  let hero_local_x: distance = panel_w * (hero_key_panel_u - 0.5)
+  let hero_local_y: distance = panel_h * (hero_key_panel_v - 0.5)
+  # After rotx(-tilt_angle): local (x, y, 0) → world (x, -y*sin_tilt, y*cos_tilt)
+  let hero_world_x: distance = hero_local_x
+  let hero_world_y: distance = -panel_setback + -(hero_local_y * sin_tilt)
+  let hero_world_z: distance = panel_rise + hero_local_y * cos_tilt
+  # The hero key part is pre-positioned at its rest location on the tilted panel.
+  # Base of cube at panel surface; key face points outward along panel normal.
+  # Panel normal after rotx(-tilt_angle): (0, -sin_tilt, cos_tilt).
+  # Shift cube so base is at z=0 (sits on panel surface) before tilt is applied.
+  part hero_key = cube((hero_key_size, hero_key_size, hero_key_height)) |> move((0, 0, hero_key_height / 2)) |> bevel(0.006) |> rotx(-tilt_angle) |> move((hero_world_x, hero_world_y, hero_world_z))
+  # Slide anchor: the key presses INTO the panel (inward = negative panel normal).
+  # Panel outward normal: (0, -sin_tilt, cos_tilt).
+  # Inward stroke direction: (0, +sin_tilt, -cos_tilt).
+  # Segment end = rest position displaced inward by full stroke length.
+  anchor hero_slide_axis = segment((hero_world_x, hero_world_y, hero_world_z), (hero_world_x, hero_world_y + stroke * sin_tilt, hero_world_z - stroke * cos_tilt))
+  # The DOF: pressing inward = sliding from 0 (rest) to 1 (fully pressed in).
+  param key_press: ratio in 0..1 = 0
+  joint hero_key_joint = slide hero_key to:hero_slide_axis -> key_press_dof = key_press
+  # ── finishes ──────────────────────────────────────────────────────────────
+  finish cabinet with:mat_cabinet
+  finish panel_body with:mat_panel
+  finish key_grid_bottom with:mat_key
+  finish key_grid_top_right with:mat_key
+  finish hero_key with:mat_hero_key
+  finish gauge with:mat_gauge
+  # `planar` names the gauge's LOCAL top face; the selector charts it through the
+  # part's tilt, so no hand-computed world normal is needed (and mount/finish agree).
+  finish (planar(normal: (0, 0, 1)) on gauge) with:mat_gauge_face
+  # Animate: the hero key presses in and springs back
+  animate key_press over 0..1 pingpong period: 1.8 ease: then(quad.in, quad.out)
+  emit [cabinet, panel_body, key_grid_bottom, key_grid_top_right, gauge, hero_key]
+}

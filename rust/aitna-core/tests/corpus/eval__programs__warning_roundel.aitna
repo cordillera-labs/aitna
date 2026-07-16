@@ -1,0 +1,13 @@
+warning_roundel = shape {
+  param plate_size: distance in 0.2..0.6 = 0.36
+  param plate_thickness: distance in 0.01..0.04 = 0.02
+  param roundel_radius: distance in 0.08..0.16 = 0.12
+  where roundel_radius < plate_size / 2
+  let steel: Material = material(base_color: (0.16, 0.17, 0.19), metallic: 0.85, roughness: 0.4)
+  let warning_paint: Material = material(base_color: (0.85, 0.12, 0.08), roughness: 0.45)
+  part plate = box((-plate_size / 2, -plate_size / 2, 0), (plate_size / 2, plate_size / 2, plate_thickness))
+  surface plate_front = planar(normal: (0, 0, 1)) on plate
+  surface roundel_mark = (disc(roundel_radius) on plate_front) @ center
+  finish plate with:steel
+  finish roundel_mark with:warning_paint
+}

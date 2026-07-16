@@ -1,0 +1,37 @@
+# vent_collar_v3: engine vent collar / flange background prop
+# A short wide cylindrical band with a ring of bolt heads on the outer wall
+# and a ring of short radial cooling fins above the bolts.
+vent_collar_v3 = shape {
+  # Proportions: wide (radius 0.5), shorter than wide (height 0.12), thick wall
+  let collar_outer_r: Distance = 0.5
+  let collar_inner_r: Distance = 0.44
+  let collar_height: Distance = 0.12
+  # Bolt head proportions: a hex prism sitting flush on the wall, pointing outward
+  let bolt_head_r: Distance = 0.028
+  let bolt_head_depth: Distance = 0.022
+  let bolt_count: count = 12
+  # Fin proportions: thin upright blades, taller than wide, evenly spaced
+  let fin_width: Distance = 0.018
+  let fin_height: Distance = 0.05
+  let fin_depth: Distance = 0.038
+  let fin_count: count = 18
+  # Materials
+  let collar_steel: Material = material(base_color: (0.52, 0.55, 0.6), metallic: 1, roughness: 0.35)
+  let bolt_steel: Material = material(base_color: (0.4, 0.42, 0.46), metallic: 1, roughness: 0.25)
+  let fin_steel: Material = material(base_color: (0.48, 0.52, 0.56), metallic: 1, roughness: 0.4)
+  # The collar band: extruded annulus (flat ring → solid band)
+  part collar_band = annulus(collar_inner_r, collar_outer_r) |> extrude(collar_height)
+  # Bolt heads: hex prisms mounted on the cylindrical outer wall.
+  # The cylindrical chart u = angle (periodic → wraps evenly), v = axial height.
+  # v = 0.3 places bolts in the lower third of the wall height.
+  # Each frame's +Z is the outward wall normal, so the prism already points radially out.
+  part bolt_ring = linear(count: bolt_count, spread: (0..1, 0.3..0.3)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { prism(6, bolt_head_r, bolt_head_depth) }
+  # Cooling fins: thin quads thickened into flat blades, mounted on the outer wall
+  # above the bolt ring. v = 0.72 places fins in the upper zone.
+  # The fin is a quad in the frame's local XZ plane (tangential width × axial height),
+  # thickened outward (+Z = outward normal).
+  part fin_ring = linear(count: fin_count, spread: (0..1, 0.72..0.72)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { quad(fin_width, fin_height) |> thicken(fin_depth) }
+  finish collar_band with:collar_steel
+  finish bolt_ring with:bolt_steel
+  finish fin_ring with:fin_steel
+}

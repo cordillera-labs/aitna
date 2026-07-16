@@ -1,0 +1,67 @@
+# pattern_coupons — the procedural-texture sampler board. Back row: every
+# pattern word as a two-tone base_color coupon — checker, grid, dots, noise,
+# gradient, voronoi, wave (colors:[base, accent]: base tone first, accent —
+# line / dot / cell-edge / crest — second). Front row: the same machinery
+# driving ONLY roughness + normal on bare metal — the surface-texture story:
+# brushed (wave), cast (voronoi), shot-peened (dots), machined (noise).
+# `range:(lo,hi)` remaps a pattern's [0,1] output; on `normal:` that IS the
+# bump amplitude. Shaded (EEVEE) preview shows the bumps; Workbench is flat.
+let ink: Vec3 = (0.1, 0.11, 0.14)
+
+let bone: Vec3 = (0.85, 0.82, 0.74)
+
+let sig: Vec3 = (0.92, 0.45, 0.12)
+
+let m_checker: Material = material(base_color: texture(pattern: checker, scale: 6, colors: [bone, ink]))
+
+let m_grid: Material = material(base_color: texture(pattern: grid, scale: 6, colors: [bone, ink]))
+
+let m_dots: Material = material(base_color: texture(pattern: dots, scale: 8, colors: [bone, sig]))
+
+let m_noise: Material = material(base_color: texture(pattern: noise, scale: 7, colors: [ink, sig]))
+
+let m_grad: Material = material(base_color: texture(pattern: gradient, scale: 1, colors: [ink, sig]))
+
+let m_voro: Material = material(base_color: texture(pattern: voronoi, scale: 7, colors: [bone, ink]))
+
+let m_wave: Material = material(base_color: texture(pattern: wave, scale: 9, colors: [bone, ink]))
+
+let brushed: Material = material(name: "Brushed", base_color: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
+
+let cast: Material = material(name: "Cast", base_color: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
+
+let peened: Material = material(name: "Peened", base_color: (0.58, 0.59, 0.63), metallic: 1, roughness: 0.42, normal: texture(pattern: dots, pitch: 0.006, range: (0, 0.55)))
+
+let machined: Material = material(name: "Machined", base_color: (0.55, 0.57, 0.6), metallic: 1, roughness: texture(pattern: noise, pitch: 0.03, range: (0.28, 0.45)), normal: texture(pattern: noise, pitch: 0.03, range: (0, 0.25)))
+
+let slate: Material = material(name: "BoardSlate", base_color: (0.24, 0.26, 0.3), roughness: 0.7)
+
+pattern_coupons = shape {
+  fn coupon(cx: distance, cy: distance): Solid = box((cx - 0.045, cy - 0.045, 0), (cx + 0.045, cy + 0.045, 0.012))
+  part board = box((-0.39, -0.12, -0.01), (0.39, 0.12, 0))
+  # back row: base_color patterns
+  part c_checker = coupon(-0.315, 0.06)
+  part c_grid = coupon(-0.21, 0.06)
+  part c_dots = coupon(-0.105, 0.06)
+  part c_noise = coupon(0, 0.06)
+  part c_grad = coupon(0.105, 0.06)
+  part c_voro = coupon(0.21, 0.06)
+  part c_wave = coupon(0.315, 0.06)
+  # front row: metal surface texture (roughness + normal only)
+  part c_brushed = coupon(-0.1575, -0.06)
+  part c_cast = coupon(-0.0525, -0.06)
+  part c_peened = coupon(0.0525, -0.06)
+  part c_machined = coupon(0.1575, -0.06)
+  finish board with:slate
+  finish c_checker with:m_checker
+  finish c_grid with:m_grid
+  finish c_dots with:m_dots
+  finish c_noise with:m_noise
+  finish c_grad with:m_grad
+  finish c_voro with:m_voro
+  finish c_wave with:m_wave
+  finish c_brushed with:brushed
+  finish c_cast with:cast
+  finish c_peened with:peened
+  finish c_machined with:machined
+}

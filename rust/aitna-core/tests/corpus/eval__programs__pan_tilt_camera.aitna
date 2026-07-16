@@ -1,0 +1,49 @@
+# Pan/tilt surveillance camera on a wall bracket.
+# Geometry is centred so that the mount point (bracket top / yaw pivot) sits
+# at the local origin (0,0,0).  The wall bracket extends in -Z below that.
+# The yaw base sits at the origin and pans about +Z (vertical).
+# The camera body hangs off the yaw base and tilts about +Y (horizontal).
+# Both joints share a single mount Frame via the two-hinge idiom (§joint).
+pan_tilt_camera = shape {
+  # ── drivable params ──────────────────────────────────────────────────────
+  # alert: sweeps pan left-right AND tilts the camera down when high
+  param alert: ratio in 0..1 = 0
+  # independent pan/tilt DOF (override for manual positioning)
+  # driven off `alert` so the whole assembly is steerable from one knob
+  # (coupled DOF pattern; animate `alert` to move both axes)
+  # ── geometry ─────────────────────────────────────────────────────────────
+  # Wall bracket: a rectangular arm that mounts to the wall (behind, -X)
+  # and lifts the pan head to (0,0,0).
+  part wall_bracket = box((-0.08, -0.04, -0.3), (0.08, 0.04, 0)) ∪ box((-0.04, -0.04, -0.08), (0.2, 0.04, 0))  # horizontal arm reaching toward wall
+  # vertical post
+  # Yaw base: a short drum that sits on top of the bracket at the origin
+  # and rotates about Z.  Centred at origin so its pivot needs no offset.
+  part yaw_base = cyl(radius: 0.09, height: 0.1) |> move((0, 0, 0.05))
+  # Tilt knuckle: two small flanges that straddle the camera body.
+  # They ride with the yaw base (placed along +Y relative to yaw centre).
+  let knuckle_flange: Solid = box((-0.015, -0.02, 0), (0.015, 0.02, 0.1)) |> move((0, 0, 0.1))
+  part tilt_knuckle = (knuckle_flange |> move((-0.055, 0, 0))) ∪ (knuckle_flange |> move((0.055, 0, 0)))
+  # Camera body: rounded rectangular box, oriented nose-forward (-X in rest pose).
+  # Its pivot axis goes through the flanges at its centre of mass.
+  let camera_body_solid: Solid = box((-0.14, -0.045, -0.04), (0.06, 0.045, 0.04)) |> round(0.012)
+  # Lens housing: small cylinder on the front face
+  let lens_housing: Solid = cyl(radius: 0.025, height: 0.025) |> rotz(pi / 2) |> move((-0.165, 0, 0))
+  part camera_body = camera_body_solid ∪ lens_housing
+  # ── shared mount Frame (yaw pivot = tilt pivot origin) ───────────────────
+  # Both joints use this Frame; pan uses its normal (+Z, vertical yaw axis),
+  # tilt uses its `up` (+Y, horizontal tilt axis).
+  let mount_pivot: Frame = pivot((0, 0, 0), about: (0, 0, 1))
+  # ── joints ───────────────────────────────────────────────────────────────
+  # Pan joint: yaw_base rotates about the vertical axis (+Z = mount_pivot.normal).
+  # DOF coupled to `alert`: sweeps ±0.9 rad as alert goes 0→1.
+  joint pan = hinge yaw_base to:mount_pivot -> pan_angle = (alert - 0.5) * 1.8  # −0.9..+0.9 rad
+  # Tilt joint: camera_body tilts about the horizontal axis (+Y = mount_pivot.up),
+  # nested inside pan so it rides the yaw rotation.
+  # DOF coupled to `alert`: tilts nose down as alert rises.
+  joint tilt = hinge camera_body on pan to:mount_pivot.up -> tilt_angle = alert * 0.8  # 0..+0.8 rad nose-down
+  # Tilt knuckle also rides pan (it is the structural link between yaw and camera).
+  joint knuckle_ride = hinge tilt_knuckle on pan to:mount_pivot -> knuckle_angle = (alert - 0.5) * 1.8  # coupled: same as pan
+  # ── animation ────────────────────────────────────────────────────────────
+  # Animate the single alert driver: slow pingpong scan as an idle loop.
+  animate alert pingpong period: 6 ease: sine.inOut
+}

@@ -1,0 +1,185 @@
+# Tower crane (v3). A hammerhead tower crane after the Morrow reference:
+# ballasted base → tall SQUARE LATTICE mast → slew unit + angled-front operator
+# cab → cat-head apex + pendant tie-bars + a blinking red air-safety beacon →
+# long lattice jib (travelling trolley + a proper hook/pulley block) balanced by
+# a short counter-jib with a concrete counterweight.
+#
+# Rig (also the game's finish-line extraction motion): 3 joint DOFs + 1 material
+# channel —
+#   1. slew    : whole superstructure rotates about the mast axis (+Z)
+#   2. trolley : trolley travels along the jib (slide, +X)
+#   3. hoist   : hook block raises/lowers beneath the trolley
+#   4. blink   : the red beacon's EMISSION pulses (material-channel animation)
+# ── GAME EXPORT NOTE · material names ──────────────────────────────────────
+# These finishes currently export as ANONYMOUS GLB slots (aitna_finish.NNN), so
+# the game can't re-bind them. Before the final export + wiring, give each a
+# STABLE name so it survives to a same-named GLB material slot and the runtime
+# palette (src/lib/board3d/assets.ts MAT_DEFS, keyed by Blender material name)
+# can restyle it by name:  `material name:"crane_yellow" base_color:… `
+# Suggested names: crane_yellow / crane_steel_dark / crane_steel_mid /
+# crane_concrete / crane_cable / crane_glass / cab_white / beacon_red.
+let paint_yellow: Material = material(base_color: (0.92, 0.72, 0.05), metallic: 0.2, roughness: 0.55)
+
+let steel_dark: Material = material(base_color: (0.19, 0.21, 0.24), metallic: 1, roughness: 0.45)
+
+let steel_mid: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.4)
+
+let concrete: Material = material(base_color: (0.6, 0.6, 0.58), metallic: 0, roughness: 0.9)
+
+let cable_mat: Material = material(base_color: (0.14, 0.14, 0.16), metallic: 1, roughness: 0.5)
+
+let glass_mat: Material = material(base_color: (0.26, 0.5, 0.6), metallic: 0.4, roughness: 0.15)
+
+let cab_white: Material = material(base_color: (0.9, 0.91, 0.92), metallic: 0.1, roughness: 0.5)
+
+tower_crane = shape {
+  # ── Proportions ────────────────────────────────────────────────────────────
+  let mast_half: distance = 0.34
+  let mast_h: distance = 11
+  let seg: distance = 1.375
+  let chord_r: distance = 0.075
+  let jib_len: distance = 11
+  let cjib_len: distance = 3.6
+  let base_top: distance = 1
+  let mast_top: distance = base_top + mast_h
+  let apex_h: distance = 3.6
+  let apex_z: distance = mast_top + apex_h
+  let jib_up: distance = 0.55
+  let jib_y: distance = 0.3
+  # ── Ballasted base (static) ────────────────────────────────────────────────
+  let slab: Solid = box((-1.5, -1.5, 0), (1.5, 1.5, 0.22))
+  let base_slabs: Solid = weld(linear(count: 4, offset: (0, 0, 0.22)) of { slab }) |> move((0, 0, 0.06))
+  let foot_pad: Solid = box((-0.45, -0.28, 0), (0.45, 0.28, 0.14))
+  let base_solid: Solid = base_slabs ∪ (foot_pad |> move((0, 2.1, 0))) ∪ (foot_pad |> move((0, -2.1, 0))) ∪ (foot_pad |> roty(pi / 2) |> move((2.1, 0, 0))) ∪ (foot_pad |> roty(pi / 2) |> move((-2.1, 0, 0)))
+  # ── Lattice mast (chords + belts + X-bracing) ──────────────────────────────
+  let chord: Solid = cyl(radius: chord_r, height: mast_h) |> move((0, 0, base_top + mast_h * 0.5))
+  let chords: Solid = (chord |> move((mast_half, mast_half, 0))) ∪ (chord |> move((-mast_half, mast_half, 0))) ∪ (chord |> move((mast_half, -mast_half, 0))) ∪ (chord |> move((-mast_half, -mast_half, 0)))
+  let bar_x: Solid = box((-mast_half, -0.045, -0.045), (mast_half, 0.045, 0.045))
+  let bar_y: Solid = box((-0.045, -mast_half, -0.045), (0.045, mast_half, 0.045))
+  let belt: Solid = (bar_x |> move((0, mast_half, 0))) ∪ (bar_x |> move((0, -mast_half, 0))) ∪ (bar_y |> move((mast_half, 0, 0))) ∪ (bar_y |> move((-mast_half, 0, 0)))
+  let belts: Solid = weld(linear(count: 9, offset: (0, 0, seg)) of { belt }) |> move((0, 0, base_top))
+  let brace_w: distance = 2 * mast_half
+  let brace_len: distance = sqrt(brace_w * brace_w + seg * seg)
+  let brace_unit: Solid = box((-0.035, -0.035, -0.5), (0.035, 0.035, 0.5))
+  let brace_a: Solid = brace_unit |> scale((1, 1, brace_len)) |> roty(atan2(brace_w, seg))
+  let brace_b: Solid = brace_unit |> scale((1, 1, brace_len)) |> roty(-atan2(brace_w, seg))
+  let face_x: Solid = brace_a ∪ brace_b |> move((0, mast_half, seg * 0.5))
+  let braces_one: Solid = weld(radial(count: 4, radius: 0) of { face_x })
+  let mast_braces: Solid = weld(linear(count: 8, offset: (0, 0, seg)) of { braces_one }) |> move((0, 0, base_top))
+  # ── Cat-head apex ──────────────────────────────────────────────────────────
+  let apex_unit: Solid = box((-0.07, -0.07, -0.5), (0.07, 0.07, 0.5))
+  let apex_strut: Solid = apex_unit |> scale((1, 1, sqrt(mast_half * mast_half + apex_h * apex_h))) |> roty(atan2(mast_half, apex_h)) |> move((mast_half * 0.5, 0, mast_top + apex_h * 0.5))
+  let apex_frame: Solid = weld(radial(count: 4, radius: 0) of { apex_strut }) ∪ (box((-0.12, -0.12, -0.12), (0.12, 0.12, 0.12)) |> move((0, 0, apex_z)))
+  # ── Jib (triangular lattice) + counter-jib ─────────────────────────────────
+  let jib_body: Solid = box((0, -jib_y - 0.05, -0.05), (jib_len, -jib_y + 0.05, 0.05)) ∪ box((0, jib_y - 0.05, -0.05), (jib_len, jib_y + 0.05, 0.05)) ∪ box((0.2, -0.05, jib_up - 0.05), (jib_len * 0.94, 0.05, jib_up + 0.05))
+  let jpost: Solid = box((-0.035, -jib_y, 0), (0.035, jib_y, jib_up))
+  let jib_posts: Solid = weld(linear(count: 9, offset: (1.2, 0, 0)) of { jpost }) |> move((0.6, 0, 0))
+  let jdiag: Solid = brace_unit |> scale((1, 1, sqrt(1.2 * 1.2 + jib_up * jib_up))) |> roty(atan2(1.2, jib_up)) |> move((0.6, 0, jib_up * 0.5))
+  let jib_diags: Solid = weld(linear(count: 8, offset: (1.2, 0, 0)) of { jdiag }) |> move((0.6, 0, 0))
+  let jib_truss: Solid = jib_body ∪ jib_posts ∪ jib_diags |> move((0, 0, mast_top))
+  let cjib_truss: Solid = box((-cjib_len, -jib_y - 0.05, -0.05), (0, -jib_y + 0.05, 0.05)) ∪ box((-cjib_len, jib_y - 0.05, -0.05), (0, jib_y + 0.05, 0.05)) ∪ box((-cjib_len * 0.9, -0.05, jib_up - 0.05), (-0.2, 0.05, jib_up + 0.05)) |> move((0, 0, mast_top))
+  let yellow_solid: Solid = chords ∪ belts ∪ mast_braces ∪ apex_frame ∪ jib_truss ∪ cjib_truss
+  # ── Operator cab: white shell, boolean-carved angled front, glazed ─────────
+  let cab_cx: distance = 0.86  # cab centre X (on the jib side)
+  let cab_z0: distance = mast_top - 1.85  # cab floor
+  let cab_d: distance = 0.55  # half depth (X, toward the load)
+  let cab_w: distance = 0.48  # half width (Y)
+  let cab_h: distance = 1.75  # height
+  let cab_raw: Solid = box((-cab_d, -cab_w, 0), (cab_d, cab_w, cab_h))
+  # Rake the lower FRONT (+X): subtract a wedge tilted about Y so the bottom-front
+  # becomes a downward-looking angled window face (classic tower-crane cab).
+  let cab_wedge: Solid = box((-1.1, -cab_w - 0.1, -1.1), (1.1, cab_w + 0.1, 0)) |> roty(0.62) |> move((cab_d + 0.46, 0, 0.34))
+  part cab_shell = cab_raw ∖ cab_wedge |> move((cab_cx, 0, cab_z0))
+  # Glazing: big upper front window + a lower angled pane + side windows.
+  let g_front: Solid = box((cab_d - 0.05, -cab_w + 0.09, 0.62), (cab_d + 0.02, cab_w - 0.09, cab_h - 0.14))
+  let g_rake: Solid = box((0.1, -cab_w + 0.09, -0.02), (cab_d + 0.02, cab_w - 0.09, 0.6)) |> roty(0.62) |> move((0.16, 0, 0.06))
+  let g_side_l: Solid = box((-cab_d + 0.16, cab_w - 0.05, 0.5), (cab_d - 0.12, cab_w + 0.02, cab_h - 0.18))
+  let g_side_r: Solid = box((-cab_d + 0.16, -cab_w - 0.02, 0.5), (cab_d - 0.12, -cab_w + 0.05, cab_h - 0.18))
+  part cab_glass = g_front ∪ g_rake ∪ g_side_l ∪ g_side_r |> move((cab_cx, 0, cab_z0))
+  # ── Dark-steel superstructure (slew ring + machinery house) ────────────────
+  let dark_solid: Solid = (cyl(radius: 0.55, height: 0.4) |> move((0, 0, mast_top - 0.2))) ∪ (box((-2.3, -0.55, -0.1), (-1, 0.55, 0.75)) |> move((0, 0, mast_top)))
+  part counterweight = box((-cjib_len - 0.1, -0.7, mast_top - 0.9), (-cjib_len + 0.9, 0.7, mast_top + 0.25))
+  # Pendant tie-bars: apex peak → jib (2 points) and → counter-jib.
+  let pend_unit: Solid = box((-0.045, -0.045, -0.5), (0.045, 0.045, 0.5))
+  let f1_tx: distance = jib_len * 0.5
+  let f2_tx: distance = jib_len * 0.92
+  let b1_tx: distance = -cjib_len * 0.9
+  let pmz: distance = (apex_z + mast_top) * 0.5
+  part pendants = (pend_unit |> scale((1, 1, sqrt(f1_tx * f1_tx + apex_h * apex_h))) |> roty(atan2(f1_tx, -apex_h)) |> move((f1_tx * 0.5, 0, pmz))) ∪ (pend_unit |> scale((1, 1, sqrt(f2_tx * f2_tx + apex_h * apex_h))) |> roty(atan2(f2_tx, -apex_h)) |> move((f2_tx * 0.5, 0, pmz))) ∪ (pend_unit |> scale((1, 1, sqrt(b1_tx * b1_tx + apex_h * apex_h))) |> roty(atan2(b1_tx, -apex_h)) |> move((b1_tx * 0.5, 0, pmz)))
+  # ── Trolley + hook/pulley block ────────────────────────────────────────────
+  let trolley_x: distance = jib_len * 0.55
+  let rail_x0: distance = 1.1
+  let rail_x1: distance = jib_len - 0.6
+  let troll_back: distance = trolley_x - rail_x0
+  let troll_fwd: distance = rail_x1 - trolley_x
+  part trolley = box((-0.32, -0.3, -0.18), (0.32, 0.3, 0.06)) ∪ (cyl(radius: 0.1, height: 0.7) |> roty(pi / 2) |> move((0, 0, -0.08))) |> move((trolley_x, 0, mast_top))
+  let hook_drop: distance = 3.4
+  let hoist_lift: distance = mast_top - 1.4
+  let hook_z: distance = mast_top - hook_drop
+  # pulley block: housing + two sheave discs on a Y axle + a swept-arc hook
+  let sheave: Surface = annulus(0.1, 0.17)
+  let hook_arc: Path = arc((0, 0, 0), radius: 0.13, a0: 0, a1: tau * 0.62)
+  let hook_curve: Solid = (sweep(disc(0.028)) along hook_arc) |> rotx(pi / 2) |> move((0, 0, -0.34))
+  let hook_block: Solid = box((-0.2, -0.16, -0.05), (0.2, 0.16, 0.24)) ∪ (cyl(radius: 0.03, height: 0.42) |> roty(pi / 2)) ∪ (sheave |> extrude(0.05) |> roty(pi / 2) |> move((0.19, 0, 0.03))) ∪ (sheave |> extrude(0.05) |> roty(pi / 2) |> move((-0.19, 0, 0.03))) ∪ (cyl(radius: 0.04, height: 0.2) |> move((0, 0, -0.14))) ∪ hook_curve
+  part hook = hook_block |> move((trolley_x, 0, hook_z))
+  part hook_cables = (cyl(radius: 0.03, height: hook_drop) |> move((trolley_x - 0.17, 0, mast_top - hook_drop * 0.5))) ∪ (cyl(radius: 0.03, height: hook_drop) |> move((trolley_x + 0.17, 0, mast_top - hook_drop * 0.5)))
+  # ── Blinking red beacon at the apex peak (material-channel emission blink) ──
+  # A small dark housing + a static red lens whose EMISSION pulses — no moving
+  # part; the renderer keyframes the shading input each frame (blink² → sharp
+  # flash, mostly dark). On-axis, so it needn't slew.
+  #
+  # GAME EXPORT NOTE · wiring the blink: this is a MATERIAL-CHANNEL animation.
+  # glTF has no core material animation, so export.py does NOT bake it into the
+  # GLB (it's listed in the export summary, not shipped). The game must drive it
+  # at RUNTIME, exactly like the station warning beacons: see themes.ts
+  # `lib.fx.beacon.emissiveIntensity = sin(clock*2.3) > 0.86 ? 3.4 : 0.04`.
+  # So: name the lens material (see the material-names note — e.g. beacon_red),
+  # grab that shared material at load, and pulse its emissiveIntensity per frame.
+  # The joint DOFs (slew / trolley / hoist) DO ship as a baked GLB clip.
+  param beacon_blink: ratio in 0..1 = 0
+  let beacon_lamp: Material = material(base_color: (0.55, 0.03, 0.03), emission: (1, 0.06, 0.05), emission_strength: 0.3 + 13 * beacon_blink * beacon_blink)
+  let beacon_z: distance = apex_z + 0.14
+  part beacon_housing = cyl(radius: 0.09, height: 0.14) |> move((0, 0, apex_z + 0.03))
+  part beacon_lens = sphere(0.085) |> move((0, 0, beacon_z))
+  # ── Colour-parts for the welded solids ─────────────────────────────────────
+  part yellow_super = yellow_solid
+  part dark_super = dark_solid
+  part base_static = base_solid
+  # ── Slew (DOF 1) ───────────────────────────────────────────────────────────
+  anchor slew_axis = axis(segment((0, 0, base_top), (0, 0, base_top + 0.01)))
+  joint slew_joint = hinge yellow_super to:slew_axis -> slew: angle in 0..tau rest: 0
+  joint slew_dark = hinge dark_super on slew_joint to:slew_axis -> s_dark = slew
+  joint slew_cabs = hinge cab_shell on slew_joint to:slew_axis -> s_cab = slew
+  joint slew_cabg = hinge cab_glass on slew_joint to:slew_axis -> s_cabg = slew
+  joint slew_cw = hinge counterweight on slew_joint to:slew_axis -> s_cw = slew
+  joint slew_pend = hinge pendants on slew_joint to:slew_axis -> s_pd = slew
+  joint slew_troll = hinge trolley on slew_joint to:slew_axis -> s_tr = slew
+  joint slew_hook = hinge hook on slew_joint to:slew_axis -> s_hk = slew
+  joint slew_hcab = hinge hook_cables on slew_joint to:slew_axis -> s_hc = slew
+  # ── Trolley travel (DOF 2) ─────────────────────────────────────────────────
+  anchor trolley_rail = segment((rail_x0, 0, mast_top), (rail_x1, 0, mast_top))
+  joint trolley_travel = slide trolley on slew_troll to:trolley_rail -> trolley_pos: distance in -troll_back..troll_fwd rest: 0
+  joint hook_x = slide hook on slew_hook to:trolley_rail -> hx = trolley_pos
+  joint cable_x = slide hook_cables on slew_hcab to:trolley_rail -> cx = trolley_pos
+  # ── Hoist (DOF 3) — the hook block climbs on its falls ─────────────────────
+  anchor hoist_axis = segment((trolley_x, 0, hook_z), (trolley_x, 0, hook_z + hoist_lift))
+  joint hoist_joint = slide hook on hook_x to:hoist_axis -> hoist: distance in 0..hoist_lift rest: 0
+  # ── Idle animation (3 joints + the beacon's emission channel) ─────────────
+  animate slew_joint loop period: 22 ease: sine.inOut
+  animate trolley_travel pingpong period: 11 ease: sine.inOut
+  animate hoist_joint pingpong period: 5.5 ease: quad.inOut
+  animate beacon_blink loop period: 1.375 ease: sine.inOut
+  # ── Materials ───────────────────────────────────────────────────────────────
+  finish yellow_super with:paint_yellow
+  finish dark_super with:steel_dark
+  finish base_static with:concrete
+  finish counterweight with:concrete
+  finish cab_shell with:cab_white
+  finish cab_glass with:glass_mat
+  finish pendants with:cable_mat
+  finish trolley with:steel_mid
+  finish hook with:steel_mid
+  finish hook_cables with:cable_mat
+  finish beacon_housing with:steel_dark
+  finish beacon_lens with:beacon_lamp
+}

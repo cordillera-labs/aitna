@@ -1,0 +1,66 @@
+# millipede_drone — segmented maintenance crawler.
+# ONE gait phase drives EVERY leg through a single function: each leg pair reads
+# the same lift/swing curve of (gait + its own offset along the body), so a
+# travelling wave ripples down the rows. No per-leg motion is hand-authored.
+millipede_drone = shape {
+  # ---- build DOF (baked at build; set per instance) ----
+  param segments: count in <8, 10, 12> = 10  # number of body segments / leg pairs
+  param body_r: distance in 0.05..0.09 = 0.07  # body tube radius
+  param leg_len: length in 0.1..0.18 = 0.14  # leg reach
+  param wave_turns: scale in 1..2.5 = 1.6  # how many full wave crests fit along the body
+  # ---- derived layout constants (acyclic lets, not params) ----
+  let body_length: length = 1.4
+  let segment_gap: length = body_length / segments  # spacing between leg pairs along +Y
+  let half_span: distance = body_r + leg_len  # how far a foot reaches from centre
+  let phase_step: angle = wave_turns * tau / segments  # per-segment phase offset (the wave)
+  # ---- ONE runtime animation channel: the gait phase ----
+  # A bare param is a build DOF; `animate` promotes it to a runtime channel the
+  # exporter sweeps over time. This single value drives the whole creature.
+  param gait: angle in 0..tau = 0
+  animate gait loop  # one continuous turn per gait cycle
+  # ---- the leg as a FUNCTION of (gait phase) for ONE side ----
+  # side = +1 (right) or -1 (left). The leg is modelled around its own origin so a
+  # pose frame can place it; the gait drives only RIGID transforms (rotx/rotz),
+  # never a geometry dimension (that would be E-ANIM).
+  fn leg(local_phase: angle, side: scale): Solid = { 
+  # travelling-wave gait: lift (vertical power/recovery stroke) and swing
+  # (fore/aft reach) are the SAME trig of one phase, 90° apart.
+  let lift: angle = 0.5 * sin(local_phase)  # knee raise this frame
+  let swing: angle = 0.4 * cos(local_phase)  # fore/aft sweep this frame
+  # a simple two-bone limb: thigh out to the side, shin angling down to a foot.
+  let thigh: Solid = cyl(0.012, leg_len) |> roty(side * pi / 2)  # lies along ±X
+  let shin: Solid = cyl(0.01, leg_len * 0.8) |> roty(side * pi / 2) |> move((side * leg_len, 0, -leg_len * 0.6))
+  let foot: Solid = sphere(0.014) |> move((side * (leg_len + 0.01), 0, -leg_len * 0.6))
+  let limb: Solid = thigh ∪ shin ∪ foot
+  # animated pose: swing rotates the whole limb fore/aft about the body axis (Z),
+  # lift rotates it up about the travel axis (Y). Both are pure rotations driven
+  # by the gait-derived angles → legal runtime channel feed.
+  result limb |> rotz(swing) |> roty(side * lift)
+}
+  # one leg PAIR (left + right) as a function of phase, kept as a Group.
+  fn leg_pair(local_phase: angle): Group = { 
+  let right: Solid = leg(local_phase, 1)
+  let left: Solid = leg(local_phase, -1)
+  result group([right, left])
+}
+  # ---- the body: a chain of beveled segments along +Y ----
+  let segment_body: Solid = cyl(body_r, segment_gap * 0.9) |> rotx(pi / 2) |> bevel(0.01)
+  #                         ^ rotx so the cylinder axis lies along +Y (the body run)
+  part spine = (linear(count: segments, offset: (0, segment_gap, 0)) of { segment_body }) |> move((0, -body_length / 2, 0))  # centre the chain on origin
+  # ---- the legs: MANY pairs, ONE driver, phase OFFSET per segment ----
+  # `map count:… of { i -> … }` is the per-instance derivation pattern: every
+  # pair gets gait + i*phase_step, so a wave passes down the body. The single
+  # `gait` channel animates all of them; no pair has its own DOF.
+  part legs = map(count: segments) of { i: index -> 
+  let segment_phase: angle = gait + i * phase_step
+  let pair: Group = leg_pair(segment_phase)
+  # place this pair at its segment's position along the centred body
+  result pair |> move((0, -body_length / 2 + i * segment_gap, 0))
+}
+  # ---- head: blunt sensor cap + two forward antennae (insectoid menace) ----
+  let antenna: Solid = cyl(0.006, 0.12) |> rotx(pi / 2) |> roty(deg(20))
+  part head = (sphere(body_r * 1.3) |> move((0, body_length / 2 + 0.04, 0))) ∪ (antenna |> move((0.03, body_length / 2 + 0.06, 0.02))) ∪ (antenna |> rotz(deg(-40)) |> move((-0.03, body_length / 2 + 0.06, 0.02)))
+  # ---- handles ----
+  anchor nose = point((0, body_length / 2 + 0.16, 0))
+  anchor tail = point((0, -body_length / 2, 0))
+}

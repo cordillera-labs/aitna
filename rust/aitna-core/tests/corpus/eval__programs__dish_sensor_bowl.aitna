@@ -1,0 +1,37 @@
+# dish_sensor_bowl: a shallow wok/satellite-dish bowl with a ring of sensor bumps
+# on its concave inner surface, facing inward toward the hollow.
+#
+# Proportions: outer rim radius ~0.55, inner bowl radius ~0.46, wall thickness ~0.04,
+# total depth ~0.22. Bump ring seated at roughly mid-height on the inner curve.
+dish_sensor_bowl = shape {
+  # Bowl profile: a closed polyline loop in the XZ plane (x = radius from axis, z = height).
+  # Trace: outer rim lip → outer wall down → base underside → inner wall up → inner rim.
+  # Revolving this closed Path loop around +Z lathes a solid-walled bowl.
+  let bowl_profile: Path = polyline([(0.55, 0, 0.22), (0.55, 0, 0), (0.51, 0, -0.02), (0.08, 0, -0.02), (0.04, 0, 0), (0.04, 0, 0.04), (0.08, 0, 0.05), (0.51, 0, 0.18), (0.51, 0, 0.22), (0.55, 0, 0.22)])
+  # outer rim, top
+  # outer wall base
+  # underside outer edge (slight chamfer)
+  # underside floor, outer
+  # underside floor, centre (slight depression)
+  # inner floor bottom
+  # inner floor, off-centre
+  # inner wall, rising to rim (concave curve approximated with a vertex)
+  # inner rim top
+  # close loop back to outer rim
+  part bowl = bowl_profile |> revolve(tau) |> round(0.008)
+  # Sensor bump element: a small flattened dome — a short cylinder with a heavy round
+  # so it reads as a rounded sensor nub. Modelled base at z=0, tip pointing +Z.
+  # When placed in a radial ring, each copy's +Z faces outward from the ring axis.
+  # We flip each copy by pi about Y (|> roty pi) so the tip points INWARD toward the
+  # bowl hollow, and the base rests against the inner wall.
+  let bump: Solid = cyl(0.03, 0.05) |> round(0.022)
+  # Sensor ring: 8 bumps evenly spaced around the bowl's inner wall.
+  # Inner wall radius at mid-height is approximately 0.34 (the concave surface at z~0.12).
+  # Bumps are seated at z=0.12 inside the bowl, flipped to face the axis.
+  part sensors = place(ring(count: 8, radius: 0.34, at: (0, 0, 0.12))) of { f: Frame -> bump |> roty(pi) }
+  # Materials
+  let bowl_mat: Material = material(base_color: (0.28, 0.3, 0.34), metallic: 0.85, roughness: 0.35)
+  let bump_mat: Material = material(base_color: (0.18, 0.55, 0.42), metallic: 0.3, roughness: 0.55, emission: (0.12, 0.7, 0.5), emission_strength: 1.2)
+  finish bowl with:bowl_mat
+  finish sensors with:bump_mat
+}

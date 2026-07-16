@@ -1,0 +1,44 @@
+# piston_ram — a reusable telescopic actuator: blind-bored sleeve + rod + eye.
+# The sleeve is REALLY hollow (a 0.027 blind bore in a 0.032 barrel — never a
+# solid the rod would sweep through), the rod runs a 0.003 radial clearance,
+# and the stroke is bounded both ways: the rod never bottoms in the bore and
+# never leaves it (min 0.03 engagement at full reach). Mount it by `foot`,
+# pin loads through the rod-end `eye`, and drive `reach`:
+#
+#     import "piston_ram" as pr
+#     attach pr.strut(reach: 0.5 + sin(pump) * 0.5)
+#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+let steel: Material = material(name: "RamSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+
+let amber: Material = material(name: "RodAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+
+strut = shape {
+  param reach: ratio in 0..1 = 0.25
+  # sleeve: barrel + base flange, blind-bored from the top (floor at z 0.03)
+  let barrel: Solid = cyl(0.032, 0.16) |> move((0, 0, 0.08))
+  let flange: Solid = cyl(0.045, 0.02) |> move((0, 0, 0.01))
+  let bore: Solid = cyl(0.027, 0.16) |> move((0, 0, 0.11))
+  part sleeve = barrel ∪ flange ∖ bore
+  # piston: rod (authored retracted, z 0.05..0.21) + rod-end eye — a washer
+  # (extruded annulus) turned onto the X pin axis
+  let rod: Solid = cyl(0.024, 0.16) |> move((0, 0, 0.13))
+  let eye: Solid = annulus(0.017, 0.03) |> extrude(0.02) |> move((0, 0, -0.01)) |> roty(pi / 2) |> move((0, 0, 0.24))
+  part piston = rod ∪ eye
+  anchor stroke = segment((0, 0, 0.05), (0, 0, 0.13))
+  anchor foot = (planar(normal: (0, 0, -1)) on sleeve) @ center
+  anchor eye_ax = axis(segment((-0.02, 0, 0.24), (0.02, 0, 0.24)))
+  joint extend = slide piston to:stroke -> e = reach
+  finish sleeve with:steel
+  finish piston with:amber
+}
+
+# showcase demo: the strut standing on a bench, pumping through its stroke
+piston_ram = shape {
+  param pump: angle in 0..tau = 0
+  part bench = box((-0.11, -0.11, -0.02), (0.11, 0.11, 0))
+  attach strut(reach: 0.5 + sin(pump) * 0.5) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
+  finish bench with:slate
+  animate pump loop period: 2.5
+}

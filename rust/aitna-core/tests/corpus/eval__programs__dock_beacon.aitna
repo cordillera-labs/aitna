@@ -1,0 +1,30 @@
+dock_beacon = shape {
+  param slab_width: distance in 0.4..1.2 = 0.6
+  param slab_depth: distance in 0.3..0.9 = 0.4
+  param slab_thickness: distance in 0.03..0.08 = 0.05
+  param pedestal_radius: distance in 0.1..0.25 = 0.16
+  param pedestal_height: distance in 0.02..0.08 = 0.04
+  param post_radius: distance in 0.02..0.05 = 0.03
+  param post_height: distance in 0.2..0.5 = 0.32
+  where pedestal_radius < slab_depth / 2
+  where post_radius < pedestal_radius
+  # flat rectangular base slab, bottom flush on the ground (z = 0)
+  part base = box((-slab_width / 2, -slab_depth / 2, 0), (slab_width / 2, slab_depth / 2, slab_thickness))
+  surface base_top = planar(normal: (0, 0, 1)) on base
+  # wide, low circular pedestal raised out of the slab's top face — a mark
+  # fuses into the host, so the pedestal stays ONE piece with the slab
+  surface pedestal_mark = (disc(pedestal_radius) on base_top) @ center
+  emboss pedestal_mark depth:pedestal_height
+  # slender lamp post, base-at-origin so it seats flush; attach CARRIES it on
+  # the slab (rides base_top's composed surface, i.e. the raised pedestal top)
+  part lamp_post = disc(post_radius) |> extrude(post_height)
+  attach lamp_post to:(base_top @ center)
+  let slab_material: Material = material(base_color: (0.35, 0.36, 0.38), metallic: 0.05, roughness: 0.8)
+  let amber_material: Material = material(base_color: (0.85, 0.5, 0.05), metallic: 0.1, roughness: 0.4)
+  let post_body_material: Material = material(base_color: (0.05, 0.05, 0.06), metallic: 0.3, roughness: 0.5)
+  let lens_material: Material = material(base_color: (0.6, 0.95, 1), emission: (0.6, 0.95, 1), emission_strength: 6)
+  finish base with:slab_material
+  finish pedestal_mark with:amber_material
+  finish lamp_post with:post_body_material
+  finish (cap(at: end) on lamp_post) with:lens_material
+}

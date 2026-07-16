@@ -1,0 +1,51 @@
+# station_clock: a round-faced platform clock atop a slender floor pillar.
+# The dial assembly is authored lying flat (native disc/annulus orientation,
+# facing +Z), then stood upright with rotx (pi/2) so the face reads sideways
+# (the "upright feature ... dial face ... face -> +Y" idiom) -- a person
+# standing in front of the pillar sees the dial edge-on to the ground, not
+# looking down at it.
+fn clock_housing_radius(dial_radius: distance, rim_width: distance): distance = dial_radius + rim_width
+
+let housing_material: Material = material(base_color: (0.16, 0.17, 0.19), metallic: 0.4, roughness: 0.45)
+
+let dial_material: Material = material(base_color: (0.92, 0.9, 0.85), metallic: 0, roughness: 0.55)
+
+let hand_material: Material = material(base_color: (0.08, 0.08, 0.09), metallic: 0.3, roughness: 0.4)
+
+clock_face = shape {
+  param dial_radius: distance in 0.08..0.18 = 0.12
+  param rim_width: distance in 0.006..0.02 = 0.012
+  param drum_depth: distance in 0.02..0.05 = 0.035
+  param hand_length: distance in 0.05..0.16 = 0.1
+  let housing_radius: distance = clock_housing_radius(dial_radius, rim_width)
+  let dial_face_z: distance = drum_depth / 2 + 0.002
+  let rim_top_z: distance = drum_depth / 2 + 0.006
+  let hand_mount_z: distance = rim_top_z + 0.002
+  part drum = cyl(housing_radius, drum_depth) |> bevel(0.004)
+  part dial = disc(dial_radius) |> thicken(0.002) |> move((0, 0, dial_face_z))
+  part rim = annulus(dial_radius, housing_radius) |> extrude(0.006) |> move((0, 0, drum_depth / 2))
+  part hub = disc(0.01) |> extrude(0.008) |> move((0, 0, hand_mount_z))
+  part hand = box((0, -0.005, hand_mount_z), (hand_length, 0.005, hand_mount_z + 0.006)) |> bevel(0.0015)
+  anchor hand_pivot_axis = axis(segment((0, 0, hand_mount_z - 0.01), (0, 0, hand_mount_z + 0.01)))
+  joint hand_spin = hinge hand to:hand_pivot_axis -> hand_spin: angle in 0..tau
+  finish drum with:housing_material
+  finish rim with:housing_material
+  finish dial with:dial_material
+  finish hub with:hand_material
+  finish hand with:hand_material
+  animate hand_spin loop
+}
+
+station_clock = shape {
+  param pillar_height: distance in 0.7..1.5 = 1.05
+  param pillar_radius: distance in 0.03..0.07 = 0.045
+  param dial_radius: distance in 0.08..0.18 = 0.12
+  param rim_width: distance in 0.006..0.02 = 0.012
+  param drum_depth: distance in 0.02..0.05 = 0.035
+  param hand_length: distance in 0.05..0.16 = 0.1
+  let housing_radius: distance = clock_housing_radius(dial_radius, rim_width)
+  let housing_center_z: distance = pillar_height + 0.5 * housing_radius
+  part pillar_post = disc(pillar_radius) |> extrude(pillar_height) |> bevel(0.006)
+  part clock_head = clock_face(dial_radius: dial_radius, rim_width: rim_width, drum_depth: drum_depth, hand_length: hand_length) |> rotx(pi / 2) |> move((0, 0, housing_center_z))
+  finish pillar_post with:housing_material
+}
