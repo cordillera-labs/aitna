@@ -5,6 +5,17 @@ IR → rig math), targeting wasm so the editor can compile and realize designs
 client-side. The Python package in `aitna/` stays the reference implementation
 until the port passes the same conformance suites.
 
+## Workspace
+
+- `aitna-core` — the language core (below). Dependency-free by default; the
+  optional `serde` feature derives `Serialize`/`Deserialize` on the AST, `Mat4`,
+  and pose types. Compiles to `wasm32-unknown-unknown` unchanged.
+- `aitna-cli` — the native binary (`aitna parse [--json] <file>`). The CLI half
+  of the "drops into both" target.
+- `aitna-wasm` — the `wasm-bindgen` module (`parse` + `joint_worlds` /
+  `part_worlds`), the wasm half. Data crosses as JSON strings. Build with
+  `cargo build -p aitna-wasm --target wasm32-unknown-unknown --release`.
+
 ## What's here
 
 `aitna-core` — the **front stage**: lexer and the frozen-grammar PEG parser.

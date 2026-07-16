@@ -1,0 +1,15 @@
+[package]
+name = "aitna-cli"
+version = "0.1.0"
+description = "Command-line front-end for the Aitna language core (parse / pose)."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "aitna"
+path = "src/main.rs"
+
+[dependencies]
+aitna-core = { path = "../aitna-core", features = ["serde"] }
+serde_json = "1"

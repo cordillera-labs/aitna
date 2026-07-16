@@ -7,6 +7,7 @@
 
 /// An expression node.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Expr {
     /// Numeric literal (verbatim text, e.g. `"0.36"`, `"25%"`).
     Num(String),
@@ -54,6 +55,7 @@ pub enum Expr {
 
 /// A block body: zero or more locals then a result expression.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Block {
     pub locals: Vec<Stmt>,
     pub result: Box<Expr>,
@@ -61,6 +63,7 @@ pub struct Block {
 
 /// A parameter/DOF domain.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Domain {
     /// A range domain (a `..` expression).
     Range(Expr),
@@ -70,6 +73,7 @@ pub enum Domain {
 
 /// The kind tag distinguishing the three `KW NAME '=' expr` statements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum NamedTag {
     Part,
     Anchor,
@@ -78,6 +82,7 @@ pub enum NamedTag {
 
 /// A joint degree-of-freedom clause.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Dof {
     /// Derived (coupled): `name = expr`.
     Coupled { name: String, expr: Expr },
@@ -92,6 +97,7 @@ pub enum Dof {
 
 /// A statement (top-level, shape body, or block local).
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Stmt {
     Let {
         name: String,
