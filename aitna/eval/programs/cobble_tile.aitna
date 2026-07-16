@@ -17,7 +17,7 @@ cobble_tile = shape {
   -- dist:poisson gives blue-noise min-spacing → no rows, no clumps, even coverage.
   -- scale:(0.8, 1.15) allows slight size variation that reads as natural stone.
   -- yaw:free lets each cobble rotate randomly so no two look identical.
-  -- seed:7 is a discrete search knob the forge can vary for the best arrangement.
+  -- seed:7 is a discrete build knob; vary it for a different arrangement.
   part cobbles = scatter on (planar on base normal:(0,0,1))
                    of { cobble }
                    count:110

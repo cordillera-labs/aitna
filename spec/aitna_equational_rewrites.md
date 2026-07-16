@@ -1,15 +1,15 @@
-# Aitna — Equational Rewrites (Compiler / Optimizer Layer)
+# Aitna — Equational Rewrites (Canonicalization & Linting Layer)
 
 Companion to `aitna_language_brief_v2_3.md`.
 
 > **Scope note — this is NOT language semantics.** An Aitna program *denotes* a
 > geometric form; that denotation is the language. Everything in this document is
-> a set of **denotation-preserving rewrites** the compiler and the synthesis
-> search *may* apply to go faster or emit cleaner code. A conformant Aitna
-> implementation can ignore every law here and still be correct — it will just be
-> slower and its search space larger. Laws change *how we compile and search*,
-> never *what a program means*. This mirrors the brief's own separation of the
-> program from the search procedure.
+> a set of **denotation-preserving rewrites** a compiler or canonicalizer *may*
+> apply to go faster or emit cleaner code. A conformant Aitna implementation can
+> ignore every law here and still be correct — it will just be slower and its
+> canonical form coarser. Laws change *how we compile and canonicalize*, never
+> *what a program means*. This mirrors the brief's own separation of the program
+> from any procedure that builds or tunes it.
 
 ---
 
@@ -33,7 +33,7 @@ Rewrites are sound only against a shared algebraic model:
 
 | Scope | Preserves | Use |
 |---|---|---|
-| `solid` | the denoted point-set only (part identity / named surfaces may be lost) | search, equivalence, dedup, fitness caching |
+| `solid` | the denoted point-set only (part identity / named surfaces may be lost) | equivalence, dedup, canonicalization |
 | `struct` | parts, surfaces, anchors, instancing identity | rewriting code we will actually **emit** |
 
 ### Two exactness tiers (tag every law)
@@ -41,9 +41,9 @@ Rewrites are sound only against a shared algebraic model:
 | Tier | Meaning |
 |---|---|
 | `exact` | denotation identical |
-| `approx` | identical within a tolerance (coercion round-trips, k-relaxations); the optimizer may treat as equal but must not emit as exact |
+| `approx` | identical within a tolerance (coercion round-trips, k-relaxations); a canonicalizer may treat as equal but must not emit as exact |
 
-The search-space wins come almost entirely from the `solid` + `exact` set.
+The canonicalization wins come almost entirely from the `solid` + `exact` set.
 Emit-time rewriting is restricted to the `struct` subset.
 
 ---
@@ -55,9 +55,11 @@ Emit-time rewriting is restricted to the `struct` subset.
 `a∖a=∅`, `a∪∅=a`, `a∩∅=∅`, unit/zero.
 - **Order-invariance of assemblies** — a union/group of N parts has N!
   semantically identical orderings; A/C collapse them to one. (Primary discrete
-  win: our assets are big additive unions of ~25 parts; never explore orderings.)
+  win: additive assemblies are big unions of many parts; never distinguish
+  orderings.)
 - **Dead-geometry elimination** — `a∖a`, `a∩∅`, `a∪∅` prune no-op subtrees.
-- Hold **distributivity** in reserve — exponential DNF blowup; e-graph-gated only.
+- Hold **distributivity** in reserve — exponential DNF blowup; gate it behind an
+  explicit cost model only.
 
 ### Family 2 — Transform group (affine / SE(3))
 `solid`+`struct`, `exact`. Composition assoc + identity + inverse;
@@ -70,7 +72,7 @@ Emit-time rewriting is restricted to the `struct` subset.
 `T(a∪b)=Ta∪Tb`, `T(place(F,f))=place(T·F,f)`, `mirror(union)=union(mirror·)`.
 - **Instance detection** — hoist transforms outward; identical sub-forms under
   different placement become *one template + N transforms* → `InstancedMesh` /
-  linked-dup, and **shared DOF in search** (fit the template once, not per copy).
+  linked-dup, and **shared DOF** (one template, not one per copy).
 - **Side condition:** holds for isometry / uniform scale. Non-uniform scale
   distorts `smooth` radius and several others — do **not** apply across one.
 
@@ -80,8 +82,8 @@ a rotation (dihedral group).
 - **The continuous-DOF win (dimensionality reduction, not just dedup):** the
   symmetry forces per-instance parameters *equal* (N copies × params → 1 template
   + `{count, radius}`) and restricts global phase to the fundamental domain
-  `[0, 2π/n)`. This is "symmetry by construction" expressed as a law the
-  optimizer exploits rather than a convention it hopes holds.
+  `[0, 2π/n)`. This is "symmetry by construction" expressed as a law a
+  canonicalizer exploits rather than a convention it hopes holds.
 
 ### Family 5 — Combinator fusion / definitional
 `solid`+`struct`, `exact`. `radial = place(ring)`;
@@ -89,23 +91,23 @@ a rotation (dihedral group).
 `grid∘grid = grid` (aligned).
 - **Sugar ↔ core freedom** (author in whichever form; compiler unifies, no
   semantic cost) and **nesting-depth reduction** → fewer distinct spellings of
-  the same structure → smaller space.
+  the same structure → smaller canonical form.
 
 ### Family 6 — No-op + relaxation / bridge
 `solid`, mixed. `scale 1 = id`, `offset 0 = id`, `round 0 = id`, `bevel 0 = id` (`exact`);
 **`smooth(a,b,0) = union(a,b)`** (`exact` bridge); `mesh(field(x)) ≈ x`,
 `field(mesh(x)) ≈ x` (`approx`, resolution-bounded).
 - No-op elimination; the **smooth↔union bridge** unifies the field-leaning op
-  with the neutral core (one fewer distinct primitive to search) and gives a
+  with the neutral core (one fewer distinct primitive) and gives a
   **continuous relaxation** from hard to soft — an expressiveness gain (slide `k`
   instead of choosing a discrete operator).
 
 ### Family 7 — Bounds-conditional (sound approximations)
 `solid`, `exact` *given the side condition*.
 `AABB(a) ⊥ AABB(b) ⇒ a∩b=∅, a∖b=a, a∪b=group`; containment ⇒ absorption.
-- **Cheap, sound pruning** of dominated / no-op subtrees *before the expensive
-  render-fitness eval*. Disjointness-by-bounds is one-directional-sound and
-  trivial. Containment needs an oracle — defer.
+- **Cheap, sound pruning** of dominated / no-op subtrees *before any geometry is
+  built*. Disjointness-by-bounds is one-directional-sound and trivial.
+  Containment needs an oracle — defer.
 
 ### Family 8 — Topology identities (`∂` / `fill`)
 `solid`, `exact`. The boundary operator obeys the standard manifold laws:
@@ -114,7 +116,7 @@ a rotation (dihedral group).
 `fill (∂ s) = s` for watertight `s` (`fill` is the partial inverse of `∂`).
 - **Dead-geometry elimination at the dimension boundary** — `∂∂`, `∂∅`, and a
   `fill∘∂` round-trip collapse to no-ops, pruning whole extract→re-raise chains
-  the proposer may emit. Cheap, and they shrink the canonical form.
+  an author may write. Cheap, and they shrink the canonical form.
 
 ---
 
@@ -133,29 +135,31 @@ Encoding these is as important as the laws — they look plausible and are unsou
 
 ---
 
-## 4. What the laws unlock (search-space reduction)
+## 4. What the laws unlock
 
-| Mechanism | Driven by | Payoff |
-|---|---|---|
-| Quotient by equivalence (canonical form, or e-graph + equality saturation) | 1–5 | search equivalence *classes*, not raw programs |
-| Continuous-DOF collapse | 4 | fewer real parameters to optimize |
-| Pre-eval pruning | 1, 6, 7 | fewer fitness evaluations |
-| **Canonical hash → fitness memoization** | 1–6 | **reuse expensive Blender renders across cosmetically-different candidates** |
-| Proposer dedup | 1–6 | don't re-score LLM variants equal-up-to-laws |
+The laws quotient programs by denotational equivalence. That buys two things a
+compiler or canonicalizer can use without touching semantics:
 
-For our pipeline the memoization row dominates: fitness is a Blender render, so
-collapsing "same form, different spelling" to one cache key is a direct
-multiplier on optimizer throughput.
+- **A canonical form.** Equivalent spellings — reordered unions, fused
+  transforms, sugar vs core, symmetric copies — collapse to one representative.
+  Fewer distinct forms of the same structure.
+- **Sound pruning.** Dead-geometry elimination (Family 1), no-op elimination
+  (Family 6), and disjointness-by-bounds (Family 7) drop subtrees that provably
+  contribute nothing, before any geometry is realized.
 
-Expressiveness (vs optimization) gains are narrower: the `smooth↔union` bridge
-(continuous hard→soft family) and the sugar↔core equalities (author freely).
+The one expressiveness (rather than canonicalization) gain is the `smooth↔union`
+bridge — a continuous hard→soft relaxation — plus the sugar↔core equalities that
+let you author in whichever form reads best.
+
+The **shipped** use of all this is the linter in §5: the same canonicalizer that
+would fold an internal term, run on *source the author wrote*, is a diagnostic.
 
 ---
 
 ## 5. Diagnostics / linting (the laws wearing a different hat)
 
 The rewrite system is also a **linter** — for free, on the same canonicalizer.
-A rewrite firing on optimizer-generated intermediates is *optimization*; the
+A rewrite firing on a canonicalizer-internal term is *canonicalization*; the
 **same rewrite firing on source the author wrote directly** is a *diagnostic*.
 Three severity tiers fall out:
 
@@ -163,7 +167,7 @@ Three severity tiers fall out:
 |---|---|---|
 | **error** | ill-typed (intrinsic) or unrealizable on target | must fix (compiler) |
 | **lint / warn** | well-typed *and* well-defined, but a nontrivial source expression collapses (under the `exact` laws) to `∅`, an identity, or one of its own subterms | warn; suppressible |
-| **silent** | the same collapse on an optimizer-internal term | canonicalize quietly |
+| **silent** | the same collapse on a canonicalizer-internal term | canonicalize quietly |
 
 **Lint catalog** (read straight off the law families):
 
@@ -188,10 +192,10 @@ tags): hard-lint when the collapse holds for *all* parameter values (e.g. `x` is
 provably `Closed` regardless of params → `∂x` is always `∅`); soft-or-none when it
 only holds over part of the parameter space.
 
-**ROI in the forge loop.** The proposer is precisely the author who writes `∂ ball`
-meaning "the sphere surface" and gets `∅`. A static lint catches that intent bug
-for free, **before** a wasted Blender render — the expensive step. Diagnostics are
-tooling (this side of the program/search line), not language semantics.
+**Why it pays.** The author who writes `∂ ball` meaning "the sphere surface" and
+gets `∅` has an intent bug. A static lint catches it for free, **before** a wasted
+render — the expensive step. Diagnostics are tooling (this side of the
+program/build line), not language semantics.
 
 ### 5.1 Improvement & style suggestions (structure-improving rewrites)
 
@@ -200,9 +204,9 @@ machinery flags *missed structure* — a valid expression that an equivalent,
 more-structured form would express better. These are the **improve** and **style**
 tiers (full severity model in `aitna_operational_semantics.md` §8: error > warn >
 improve > style). Each is a structure-improving rewrite tagged with a **tier** and
-a **phase** (static = reads the source AST; post-opt = needs optimizer geometry),
-and crucially it carries the **exact replacement code**, so the suggestion tells
-the agent what to write:
+a **phase** (static = reads the source AST; post-realize = needs realized
+geometry), and crucially it carries the **exact replacement code**, so the
+suggestion tells the author what to write:
 
 | code | author wrote (LHS) | suggest (RHS) | tier | phase |
 |---|---|---|---|---|
@@ -214,8 +218,8 @@ the agent what to write:
 | `I-UNIFORM` | `map count:n of {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
 | `I-DOUBLE-SIDED` | standalone `Surface{OneSided}` part | `… |> double_sided front:_ back:_` | improve | static |
 | `I-PLANAR-CSG` | `cyl o h ∖ cyl i h` (a flat ring as a thin solid) | `extrude (annulus i o) h` | improve | static |
-| `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-opt |
-| `I-HULL` | a group only ever used as one outer blob | `hull (group […])` | improve | post-opt |
+| `I-SWEEP` | a chain of segments/cyls forming a path | `sweep (circle r) along (path)` | improve | post-realize |
+| `I-HULL` | a group only ever used as one outer blob | `hull (group […])` | improve | post-realize |
 | `S-BEVEL` | a hard-cornered `cube`/`box`/`prism` part | `… |> bevel <r>` (DESIGN.md chamfer) | style | static |
 | `S-SMOOTH` | `smooth`/`•`/`blend` (field blend) | a hard boolean / low-DOF primitive (flat-shaded look) | style | static |
 | `S-NAMEDARGS` | a call with ≥3 positional args | name them (`from:`/`via:`/…) — §16.2, the #1 gen bug | style | static |
@@ -227,7 +231,7 @@ the agent what to write:
 
 **Style profiles** bundle the opt-in rules: **`art`** = `bevel`,`smooth` (DESIGN.md
 art direction); **`house`** = `namedargs`,`consts`,`annotate`,`naming`,`magic`
-(§16 authoring conventions); plus `all`. A forge run generating training data might
+(§16 authoring conventions); plus `all`. A batch generating training data might
 keep `house` always-on (or promote it to `W-*`); a human sketching leaves style off.
 
 The discriminators that keep these suggestions (not warnings): they fire only on a
@@ -238,42 +242,23 @@ named parts, an asymmetric pair, a deliberately hard edge — which is exactly w
 they sit below *warn*. `I-PLANAR-CSG` is a **static** idiom detector (it matches the
 thin-solid ring `cyl o h ∖ cyl i h` directly in the source AST) and ships in the
 checker now that planar surface CSG is implemented. `I-SWEEP`/`I-HULL` are
-**post-opt**: they need realized geometry, so they emit after the optimizer, while
-everything else emits in the fast static phase first (so the agent can fix-and-bail early).
+**post-realize**: they need realized geometry, so they emit after the geometry is
+built, while everything else emits in the fast static phase first (so the author
+can fix-and-bail early).
 
 ---
 
 ## 6. Engineering the rewriter
 
 - **Confluence / termination.** A/C is not orientable as a rewrite. v1: canonical
-  ordering of commutative operands (sort by a total key). Later: AC-matching in an
-  **e-graph**, which also resolves the **directionality** problem — fuse-transforms
-  vs hoist-for-instancing pull opposite ways, so keep both and extract per cost
-  model via equality saturation.
+  ordering of commutative operands (sort by a total key). A later engine could
+  resolve the **directionality** problem — fuse-transforms vs hoist-for-instancing
+  pull opposite ways — by keeping both forms and extracting per a cost model.
 - **Bounds oracle.** AABB (and optionally convex-hull) per node enables Family 7
   cheaply and soundly (disjointness only; containment is harder, deferred).
 - **Sound-by-construction.** Every rewrite carries its `scope` and `exactness`
-  tags; the search path may use the full `solid` set, the emit path only `struct`.
-
----
-
-## 7. v1 plan (minimal, ROI-ordered)
-
-Do **not** build full equality saturation first. Commit to **signature + a small
-`solid`/`exact` search-only kit**: boolean A/C/units/dead-elim (1), transform
-fusion (2), equivariance-hoist (3), symmetry fundamental-domain (4), no-op
-elimination (6), disjointness-by-bounds (7).
-
-Wire it to exactly three uses, in this order:
-
-1. **Canonical hashing → fitness cache** (biggest multiplier; render reuse).
-2. **Symmetry-driven parameter collapse** (continuous-DOF reduction).
-3. **Bounds pruning** (drop no-op subtrees before render).
-4. **Linting** (§5) — free off the same canonicalizer: warn when author source
-   collapses to `∅`/identity. Pure win, no extra machinery.
-
-Defer: distributivity, containment oracle, the e-graph. Keep emit-time rewriting
-on the `struct` subset only.
+  tags; a canonicalization path may use the full `solid` set, the emit path only
+  `struct`.
 
 ---
 

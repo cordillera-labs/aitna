@@ -1,7 +1,7 @@
 -- tank_bridge: two coolant drums linked by a zero-DOF bridge crossover (ROADMAP E2).
 -- The crossover wall is auto-skinned between the drums' nearest usable faces — no
--- profile or face args — so the ONLY tunable DOF is the drum separation. A forge-style
--- low-DOF composition: the connector adds nothing to optimise, only the poses do.
+-- profile or face args — so the ONLY free DOF is the drum separation. A deliberately
+-- low-DOF composition: the connector adds no parameters of its own, only the poses do.
 
 tank_bridge = shape {
   -- how far apart the two drums sit (the only DOF; the link is derived from the poses)

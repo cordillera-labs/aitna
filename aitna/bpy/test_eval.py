@@ -1412,8 +1412,8 @@ def test_frame_joint():
 
 def test_derived_anchor():
     # `solid @ axis` / `@ center` MEASURE the geometry → a pivot/axis that TRACKS
-    # build params (the optimizer can move a param and the rig follows, instead of
-    # drifting off a literal coordinate). This is the prereq for forging rigs.
+    # build params (a build param can move and the rig follows, instead of
+    # drifting off a literal coordinate). This is the prereq for parametric rigs.
     src = """t = shape {
       param lift: distance in 0.0..1.5 = 0.5
       part rotor = cyl 0.3 0.2 |> rotx 1.5708 |> move (0,0,lift)
@@ -4289,7 +4289,7 @@ def test_material_name():
 def test_hash_rand():
     # deterministic pseudo-random scalar fns — pure (same args → same value), uniform
     # [0,1), decorrelated streams. The foundation for seeded scatter/variation; `seed`
-    # is a discrete optimization knob, not an animatable channel.
+    # is a discrete build knob, not an animatable channel.
     from ..vocab import _hash01, _rand
     ok("hash is deterministic", _hash01(3) == _hash01(3))
     ok("hash streams decorrelate", _hash01(3, 1) != _hash01(3, 2))

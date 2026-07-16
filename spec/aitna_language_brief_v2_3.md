@@ -46,10 +46,10 @@ early.
   sub-expression → bind a `let`), `I-DOUBLE-SIDED` (standalone one-sided flat). New
   warning `W-CONST` (a single-value `param` → use a `let`). Suggestions derive from
   the rewrite catalog (each carries the exact replacement code) and emit in two
-  phases: cheap **static** checks first (so the agent can fix-and-bail before the
-  optimizer), heavier **post-optimizer** ones (`I-SWEEP`, `I-HULL`) after.
-  Implemented + tested (`aitna/`); the post-opt ones are defined but not run in the
-  static checker (no optimizer there). `I-PLANAR-CSG` is a **static** idiom detector
+  phases: cheap **static** checks first (so the author can fix-and-bail before
+  geometry is realized), heavier **post-realize** ones (`I-SWEEP`, `I-HULL`) after.
+  Implemented + tested (`aitna/`); the post-realize ones are defined but not run in
+  the static checker (no realized geometry there). `I-PLANAR-CSG` is a **static** idiom detector
   (`cyl o h ∖ cyl i h` → `extrude (annulus i o) h`) and ships in the checker.
 
 - **Joints in a group — three tiers** (§10) — instancing a jointed sub-shape:
@@ -91,7 +91,7 @@ early.
   the existing independent `-> name: kind in domain = default`. No new machinery —
   it is the §11 param-vs-`let` rule applied to joints. Lets one driver knob move
   many joints (grippers, mirrored legs, scissor lifts, geared pairs), guarantees
-  linked parts move together, and *reduces* optimizer DOF. Structural coupling
+  linked parts move together, and *reduces* independent DOF. Structural coupling
   only (open chains / algebraic relations), never a kinematic-loop solve (no
   solver, per §11). Implemented + tested (`aitna/`).
 
@@ -142,8 +142,8 @@ early.
   replace the canonical primitives) (§7).
 - **Anchors gain a dimension** — `Frame` (0-D) / `Path` (1-D) / `Surface` (2-D);
   the dimension sets which DOF a mate leaves free. 1-D anchors add **joints**
-  (`hinge` / `slide`) whose freed DOF is a typed `param` — riggable (conveyors,
-  articulated robots) and searchable by the proposer/optimizer (§10).
+  (`hinge` / `slide`) whose freed DOF is a typed `param` — riggable and animatable
+  (conveyors, articulated robots), and exposed as part of the asset's interface (§10).
 - **General-modeling completeness pass** — added the `Closed` facet (`Path` /
   `Surface`), `Planar` extended to `Path`, the `Uniform` (instanceable) `Group`
   facet, the polymorphic **`empty` / `∅`**, the **`halfspace`** cutting primitive,
@@ -165,7 +165,7 @@ early.
 - Added **coercions**, **target-polymorphism / portability**, and **backend
   conformance invariants** (§3.6, §3.7, §13).
 - **Equational laws are explicitly out of the language** — they are a compiler /
-  search optimization, specified separately in
+  canonicalization layer, specified separately in
   `aitna_equational_rewrites.md`.
 - **Agent-authoring pass (local-reasoning goal, §1/§16)** — three binding forms
   `let` / `fn` / `part` with a stated contract; **parts emit by default** (`emit`
@@ -222,9 +222,9 @@ early.
 Six constraints carry over from v2.2: one symbol, one meaning; agent-friendly
 surface syntax; human-readable and token-efficient notation; explicit closure
 syntax; composability preserved rather than flattened to mesh too early; and a
-clean split between the **program** (the candidate family: typed parameters,
-geometry, structure) and the **search procedure** (objectives, optimizer,
-budgets, seeds — all outside the language).
+clean split between the **program** (typed parameters, geometry, structure) and
+**how those parameters get their values** (set when a reusable asset is imported,
+or swept by an animation timeline — all outside the language).
 
 v2.3 adds a seventh: **define geometry, not implementation.** No construct names
 how it is realized; each names the *form* it denotes. Where a form is only
@@ -474,7 +474,7 @@ diverge from what it was derived from.
   selector coordinate.
 - If you want something that merely *resembles* a feature of `X` but varies
   **independently**, **author it with its own `param`s** — now it's a separate
-  object the optimizer moves on its own (and which can diverge from `X`). A
+  object with its own DOF that moves independently (and can diverge from `X`). A
   deliberate choice, never the default.
 - The failure mode to avoid: re-authoring a copy of a sub-feature as an
   independent parameterised object when you meant a glued reference — it will
@@ -503,7 +503,7 @@ outer ∖ inner
 ```aitna
 chair = shape {
   let  cutout = box (0.2, 0.2, 0) (1.8, 1.8, 0.2)   -- local value (template / operand), not emitted
-  part seat   = box (0, 0, 0) (2, 2, 0.2) ∖ cutout  -- graph node (identity, optimizable, emitted)
+  part seat   = box (0, 0, 0) (2, 2, 0.2) ∖ cutout  -- graph node (identity, emitted)
   part back   = box (0, 1.8, 0.2) (2, 2, 2.2)
   anchor seat_center = point (1, 1, 0.2)
   surface cushion    = planar on seat normal:(0, 0, 1)
@@ -514,11 +514,11 @@ chair = shape {
 
 **Value bindings** name geometry:
 
-| Form | Is | Emitted? | Optimizer sees it? | Use for |
+| Form | Is | Emitted? | In the asset graph? | Use for |
 |---|---|---|---|---|
 | `let x = …` | a local **value / template** | no | no (it's pure substitution) | the element of a `place`, a boolean operand, a shared sub-expression |
 | `fn f(a: T, …): R = …` | a reusable **typed function** | no | no | logic reused across parts/assets (§16) |
-| `part x = …` | a **graph node** | **yes, by default** | yes — identity, tuning, caching, lowering | anything that is a piece of the output, or a reuse handle |
+| `part x = …` | a **graph node** | **yes, by default** | yes — identity, caching, lowering | anything that is a piece of the output, or a reuse handle |
 
 **Role bindings** name a *derived* handle, tagged by its role — they are not a
 separate declaration system, just `let`-like names whose value is a specific sort:
@@ -666,9 +666,10 @@ geometry; `a ∪ b` welds them into a single solid. So `let x: Solid = group [..
 is a **type error** — write `let x: Group = group [a, b]` for a bundle, or
 `let x: Solid = a ∪ b` for one welded solid.
 
-Parameter types (typed unknowns that define the candidate family): `count`,
+Parameter types (typed unknowns that define the asset's interface): `count`,
 `index`, `angle`, `distance`, `length`, `scale`, `ratio`, `bool`, `choice`. These
-constrain the search space; they are program definition, not optimizer settings.
+define the asset's authored interface and its valid ranges; they are program
+definition, not settings for any external tool.
 
 **Param kinds are DISTINCT types, not scalar sugar** — the kind is written at the
 binding, so a reader knows a value's meaning, units, and domain *locally* without
@@ -975,7 +976,7 @@ surf @ (0..1, 0..0.5)        -- a sub-Surface (the u∈[0,1], v∈[0,0.5] patch)
 #### Choosing when the lowering isn't unique
 
 `∂` is total, but most "get a lower thing out" cases have a choice, resolved by a
-**typed parameter** (so the optimizer can own it, or you can fix it):
+**typed parameter** (exposed in the asset's interface, or fixed to a constant):
 
 | Non-uniqueness | Resolved by | Param type | Syntax |
 |---|---|---|---|
@@ -1057,7 +1058,7 @@ auto-named faces; use `surface`/`faces` to name one, §9.5/§10.)
 
 `*` coplanarity is a **checked side-condition** (two `Planar` surfaces can lie in
 different planes — the facet can't express that), reported at build with its own
-diagnostic, same pattern as the optimizer's disjointness check.
+diagnostic, same pattern as the bounds disjointness check.
 
 #### Planar surface CSG — `∪` / `∩` / `∖` on coplanar surfaces
 
@@ -1101,13 +1102,13 @@ op, not folded into the boolean overload.
 > `Surface{Planar}` → `Surface{Planar,OneSided,Edges}` (here); mixing a Surface and
 > a Solid is an `E-SORT`, and a non-`Planar` (curved) surface operand is an `E-CAP`.
 > Coplanarity itself is a build-time side-condition (the facet can't carry the
-> concrete plane), checked where the optimizer realizes geometry. `annulus` is a
+> concrete plane), checked where geometry is realized. `annulus` is a
 > primitive (sugar). Curved surface trimming remains out of scope (see below).
 >
 > Ships with the **`I-PLANAR-CSG`** improvement (rewrites companion §5.1): the
 > thin-solid ring idiom `cyl o h ∖ cyl i h` (a flat ring modelled as a solid, which
 > can't be re-profiled) suggests the profile form `extrude (annulus i o) h`. It is a
-> **static** idiom detector (reads the source AST), not the post-optimizer geometric
+> **static** idiom detector (reads the source AST), not the post-realize geometric
 > form, so it runs in the static checker.
 
 Orientation-dependent ops require a `OneSided` operand, so on a `TwoSided` surface
@@ -1335,8 +1336,10 @@ joint elbow = hinge fore  to:elbow_axis  -> angle: angle in 0.0..2.4 = 0.6   -- 
 joint slot  = slide box   to:belt.track  -> s:     ratio in 0.0..1.0 = 0     -- independent param
 ```
 
-An independent DOF is an ordinary `param`, so it is **riggable** (runtime drives
-`angle`/`s` over time) **and searchable** (the optimizer tunes its rest / range).
+An independent DOF is an ordinary `param`, so it is **riggable** (an animation
+channel sweeps `angle`/`s` over its range) **and part of the asset's interface**
+(its rest value and range are what an importer sets). Sweeping a param over its
+range to move or reshape geometry is exactly what animation is.
 A surface mate that should keep an in-plane DOF free declares it the same way
 (`at:(param u: …, …)`); one that's fully placed pins all three (`at:(u, v) roll:θ`).
 
@@ -1461,8 +1464,8 @@ relationships (`-> angle = -shoulder` for a mirror, `-> angle = base * 0.5` for 
 reduction, `-> s = deploy` for a shared deploy) — never a kinematic-loop solve
 (consistent with §11's *no solver*; for a four-bar, give the closed form). Two
 payoffs: the rig drives **one** value and the linked parts move together
-guaranteed; and the optimizer sees **fewer** independent DOF — coupling *reduces*
-the search space, the same way `radial`'s shared `{n, r}` does (§3.8). Mechanisms
+guaranteed; and there are **fewer** independent DOF — coupling *reduces* the free
+parameters, the same way `radial`'s shared `{n, r}` does (§3.8). Mechanisms
 this covers: grippers, mirrored/paired legs, scissor lifts, folding gear, geared
 pairs, retractable masts.
 
@@ -1475,7 +1478,7 @@ tiers, picked by which construct you use:
 
 1. **Uniform → one shared DOF (automatic).** `place` / `radial` / `ring` produce a
    `Group{Uniform}` — *the same form* at each frame — so all instances **share the
-   sub-shape's one DOF param**. One rig knob, the optimizer sees one DOF, instanced
+   sub-shape's one DOF param**. One rig knob, one DOF, instanced
    (`InstancedMesh`). For a radially-symmetric octopod that clamps/breathes in
    sync:
    ```aitna
@@ -1513,7 +1516,7 @@ place (along weld_seam count:12) of { rivet }
 
 Boundary: the joint and its DOF `param` are **in the language** (structure +
 typed unknown); the *time-driving* of that param — animation curves, playback — is
-runtime/tooling, the same side of the line as the search procedure (§14).
+runtime/tooling (§14), outside the language's denotation.
 
 ---
 
@@ -1528,8 +1531,8 @@ where arm_length > 0.4                            -- a validity PREDICATE
 where panel_count * gap <= width
 ```
 
-Typed unknowns define the candidate program; `where` predicates limit admissible
-combinations. Program definition, not optimizer definition.
+Typed parameters define the asset's interface; `where` predicates limit admissible
+combinations. Program definition, not settings for any external tool.
 
 **The three kinds of "constraint" go to three different places** — keep them
 straight:
@@ -1553,10 +1556,9 @@ straight:
 
 **No solver, by design.** `where` is checked, not *solved*: the language never
 back-solves params to satisfy a constraint (that would make a param's value
-non-local — against §1/§3.8). Making the *search* efficient under tight `where`s
-— narrowing a domain so the optimizer samples mostly-valid candidates instead of
-rejecting — is **denotation-preserving and lives in the search layer** (tooling),
-exactly like the equational rewrites; it is not a language guarantee.
+non-local — against §1/§3.8). How valid param values are chosen — set on import,
+keyframed on an animation timeline, or found by external tooling — is
+denotation-preserving and lives outside the language; it is not a language guarantee.
 
 ---
 
@@ -1606,9 +1608,9 @@ left implicit (both are transpiler concerns, **not** language semantics):
 
 ## 14. What is **not** in the language
 
-- **Optimizer / search**: objective, budget, seed, optimizer choice,
-  reference-fitting config — all tooling.
-- **Equational laws / rewrites**: a compiler & search optimization, specified in
+- **How param values are chosen**: whatever configures an imported asset's knobs,
+  or drives them on an animation timeline — all tooling, outside the language.
+- **Equational laws / rewrites**: a compiler & canonicalization layer, specified in
   `aitna_equational_rewrites.md`. A conformant implementation may apply none of
   them and still be correct.
 - **Tessellation / resolution**: a target setting (faceting, raymarch step,
@@ -1617,7 +1619,7 @@ left implicit (both are transpiler concerns, **not** language semantics):
   names *surfaces*.
 - **Animation / time**: a joint's freed DOF is a typed `param` *in* the language
   (§10), but *driving* that param over time — animation curves, playback — is
-  runtime/tooling, the same side of the line as the search procedure.
+  runtime/tooling, outside the language's denotation.
 
 ---
 
@@ -1852,7 +1854,7 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         `of { f: Frame -> let s = stud(f)  result s }`. Single-expression form needs no braces.
         (`result` is reserved only inside a `{}` body — a free identifier everywhere else.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
-param   param n: count in <3,4,6> = 4             independent searchable unknown
+param   param n: count in <3,4,6> = 4             interface param (animatable unknown)
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time)
                               mate / alignment → `attach`/anchors (§10), not a constraint
@@ -1940,6 +1942,6 @@ value exposes plus field-ness, so the language can be maximally expressive —
 keeping field primitives (`superfrustum`, `smoothmin`) **and** boundary structure
 (faces, edges, planar surfaces) both — while the compiler rejects incoherent or
 unrealizable combinations and reports portability. Structure (parts, frames,
-anchors, surfaces, instancing) survives lowering. Search procedure and equational
-optimization live outside the language, the latter in
+anchors, surfaces, instancing) survives lowering. Parameter-value selection and
+equational canonicalization live outside the language, the latter in
 `aitna_equational_rewrites.md`.

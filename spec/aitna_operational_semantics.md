@@ -313,7 +313,7 @@ s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguati
   Realized at eval by MEASURING the Geo IR: `@ center` = bbox centroid, `@ axis` =
   the generating axis (local +Z of a cyl/cone/prism/disc) pushed through the
   transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
-  `rotor @ axis` keeps hinging through the rotor after the optimizer resizes/moves it,
+  `rotor @ axis` keeps hinging through the rotor after a build param resizes/moves it,
   where a literal pivot would drift off. A revolve's `@ axis` is the screw axis (Z
   through origin) and its bounds are the profile's radial extent. (Booleans: union/smin
   = both operands' bounds, diff = the minuend.)
@@ -1247,8 +1247,8 @@ I-CARRY      a part depends on a moving host by coordinates/references but is ou
              `attach`/`joint` so the rig carries it
 I-UNIFORM    a `map` whose closure ignores its index — use a Uniform combinator
 I-DOUBLE-SIDED  a standalone one-sided flat — maybe `double_sided` (back-cull)
-I-SWEEP      a chain of segments that is a `sweep` along a path   [post-optimizer]
-I-HULL       a group only used as one blob that is a `hull`        [post-optimizer]
+I-SWEEP      a chain of segments that is a `sweep` along a path   [post-realize]
+I-HULL       a group only used as one blob that is a `hull`        [post-realize]
 N-MATERIAL-COUNT  a `finish` material list longer than its array — trailing entries unused
 N-FINISH-OVERRIDE two `finish` statements on the identical target — the later silently wins
 N-SINGLETON-ARRAY a replication combinator with a literal `count:1` — an array of one
@@ -1297,21 +1297,21 @@ strong, specific signal, carry the *exact* rewrite, and disappear once applied
 (`I-COUPLE` only while joints are independent; `I-UNIFORM` only while the index is
 unused; never when a deliberate asymmetry like shoulder-vs-elbow differs in domain).
 
-### 8.1 Two-phase emission (fast static checks before the heavy optimizer)
+### 8.1 Two-phase emission (fast static checks before heavy geometry realization)
 
-Diagnostics are emitted in two phases so the agent gets a fast feedback loop and
+Diagnostics are emitted in two phases so the author gets a fast feedback loop and
 can abort a compile early to fix cheap problems:
 
-- **Phase A — static** (this checker, no geometry/optimizer): parse, type/cap, DOF,
+- **Phase A — static** (this checker, no realized geometry): parse, type/cap, DOF,
   constraint, kind-domain, and the *cheap structural* suggestions that read only the
   source AST (`I-ARRAY`/`I-MIRROR`/`I-LET`/`I-COUPLE`/`I-UNIFORM`/`I-DOUBLE-SIDED`/
   `I-PLANAR-CSG`, `W-*`, `S-BEVEL`). Emit these **first**. (`I-PLANAR-CSG` matches
   the thin-solid ring idiom `cyl o h ∖ cyl i h` syntactically — no geometry needed.)
-- **Phase B — post-optimizer** (tooling; optimizer output available): suggestions
+- **Phase B — post-realize** (tooling; realized geometry available): suggestions
   that need realized geometry — `I-SWEEP` (a chain of segments is really a sweep)
   and `I-HULL` (a group is really a convex hull). The reference checker **defines**
-  these codes but does not implement Phase B (it has no optimizer); they run where
-  the optimizer does.
+  these codes but does not implement Phase B (it realizes no geometry); they run
+  where geometry is realized.
 
 Improvement detectors derive from the rewrite catalog
 (`aitna_equational_rewrites.md` §5.1): each is a structure-improving rewrite

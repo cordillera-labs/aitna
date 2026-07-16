@@ -2169,7 +2169,7 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
     them: the signature of a hand-typed `move` that didn't quite land flush. The
     author almost certainly meant a relation — `attach` would seat it exactly onto
     the host's face AND track it if the host moves/resizes (a raw move leaves the
-    gap and drifts under the optimizer).
+    gap and drifts when a build param moves the host).
 
     The geometric signature is deliberately narrow, to bound false positives:
     - exactly ONE axis separates the two bounding boxes by a gap in a band that is
@@ -2246,7 +2246,7 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
                 f"that didn't quite land flush. Seat it with a relation instead: `attach "
                 f"{detail} to:(planar on {host} normal:… @ (u,v))` closes the gap exactly "
                 f"and tracks '{host}' if it moves or resizes; a raw `move` leaves this gap "
-                f"and drifts under the optimizer. (geo-review intensive heuristic; suppress "
+                f"and drifts when a build param moves it. (geo-review intensive heuristic; suppress "
                 f"with `-- aitna-ignore B-SEAM`.)")})
     return out
 

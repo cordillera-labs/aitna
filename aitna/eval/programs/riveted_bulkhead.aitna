@@ -26,7 +26,7 @@ riveted_bulkhead = shape {
   -- Scatter rivets across the front face using Poisson-disc distribution:
   -- "dart-throwing min-spacing — the most even organic blue-noise"
   -- count and density tuned for dense but non-overlapping coverage.
-  -- seed:7 is an optimization knob; the forge can vary it for best packing.
+  -- seed:7 is a build knob; vary it for a different rivet packing.
   part rivets = scatter on (planar on panel normal:(0, 0, 1))
     count:210
     dist:poisson

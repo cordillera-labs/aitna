@@ -10,7 +10,7 @@ chatter also lands on stdout, so results are prefix-framed):
     → @@RESULT {"ok": false, "error": "..."}
 
 Each job resets the scene (read_factory_settings keeps RSS flat — verified in
-the forge optimizer's warm server), rebuilds the asset at rest, and exports a
+a warm build server), rebuilds the asset at rest, and exports a
 STATIC GLB (no animation): the IDE client drives part matrices itself from the
 canonical IR via the rigmath pose engine, so meshes only need dof-0 vertex data
 and part-named nodes. Never exits on a job error — the service owns lifecycle.

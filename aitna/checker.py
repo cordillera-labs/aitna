@@ -1192,7 +1192,7 @@ class Checker:
                     and not any(abs(val - v) < 5e-3 for v, _ in NAMED_VALUES):
                 self.err("S-MAGIC",
                          f"the literal {val} appears {len(nodes)}× — extract a named "
-                         f"`let`/`param` (readable, and the optimizer can tune it).", nodes[0])
+                         f"`let`/`param` (readable, and a `param` becomes an interface knob).", nodes[0])
 
     def _nonobvious(self, n) -> bool:
         if isinstance(n, A.At) or (isinstance(n, A.Unary) and n.op == "∂"):
@@ -1241,7 +1241,7 @@ class Checker:
                         self._style_walk(y, lit_nodes)
 
     def suggest_structure(self, sd: A.ShapeDef):
-        """Static (pre-optimizer) structure-improving suggestions, derived from the
+        """Static (pre-realize) structure-improving suggestions, derived from the
         rewrite catalog: repeated parts -> a combinator (I-ARRAY), a mirror pair ->
         `mirror` (I-MIRROR), a duplicated sub-expression -> a `let` (I-LET), a
         standalone one-sided flat -> maybe `double_sided` (I-DOUBLE-SIDED), and the
@@ -1301,8 +1301,8 @@ class Checker:
                 reported.append(sig)
                 self.err("I-LET",
                          f"the same sub-expression is authored {len(nodes)}× — bind it once "
-                         f"(`let x = …`) and reuse it: shared definition, anti-drift, and the "
-                         f"optimizer tunes it as one (§3.8). (--no-improve to silence.)", nodes[1])
+                         f"(`let x = …`) and reuse it: shared definition, anti-drift, and one "
+                         f"value drives every use (§3.8). (--no-improve to silence.)", nodes[1])
 
     def suggest_planar_csg(self, sd: A.ShapeDef):
         """I-PLANAR-CSG: the thin-solid ring idiom `cyl o h ∖ cyl i h` (two coaxial
@@ -2271,7 +2271,7 @@ class Checker:
                      f"animation channel may drive only rigid transforms "
                      f"(rotx/roty/rotz/rotate/move/scale), never a geometry "
                      f"argument. Drive a transform with it, or leave it an "
-                     f"un-animated build `param` (open to the optimizer only).", st)
+                     f"un-animated build `param` (set at build only).", st)
             return
         # Past E-ANIM the channel only drives rigid transforms — but it's a PARAM,
         # so NO joint carries it: it's HAND-ROLLED articulation, animated by
@@ -2630,7 +2630,7 @@ class Checker:
 
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
-        rest values.  `where` is the optimizer's design-space declaration
+        rest values.  `where` is the asset's design-space declaration
         (checked, not solved — §11), but until now "checked" meant TYPE-checked
         only: nothing anywhere evaluated the predicate, so a program whose own
         param DEFAULTS violate its constraint built silently outside its
@@ -2649,8 +2649,8 @@ class Checker:
                          f"this `where` constraint is FALSE at the declared rest "
                          f"values (the param defaults) — the shape you build by "
                          f"default sits OUTSIDE its own design space. Fix the "
-                         f"defaults or the constraint. (`where` is a declaration "
-                         f"the optimizer searches under; nothing enforces it at "
+                         f"defaults or the constraint. (`where` is a declared "
+                         f"admissible range for the params; nothing enforces it at "
                          f"build, so this is the only diagnostic you get.)", st)
 
     def check_anim_timebase(self, sd: A.ShapeDef):
@@ -2844,7 +2844,7 @@ class Checker:
         (authored as a connected/stacked assembly) yet live in separate `of`
         subtrees. Purely symbolic (shared coordinate lineage, no geometry), so it
         runs in the checker without a render — which is what catches a numeric
-        OPTIMIZER (or an agent) mutating a `move` to a literal and silently
+        a build param (or an agent) changing a `move` to a literal and silently
         disconnecting parts meant to move together. Naming the shared dependency
         also points at the fix. The geometric `--check-rig` is the complementary
         build-time rule for actual spatial seating."""
@@ -3507,7 +3507,7 @@ class Checker:
             # legal only when 0 is IN the domain. A domain excluding 0 declares
             # the mechanism can never sit where it was authored, so the author
             # must say where it rests (the still pose, the GLB bind pose, and
-            # the optimizer's start all read this number).
+            # the build's starting pose all read this number).
             _dofrb = self._range_bounds(st.dof_domain) if st.dof_default is None else None
             if _dofrb is not None and _dofrb[0] is not None and _dofrb[1] is not None:
                 lo, hi = _dofrb
@@ -4643,7 +4643,7 @@ class Checker:
                      f"{'`engrave`' if v == 'emboss' else '`emboss`'} for the "
                      f"other direction)", st.depth)
         # relief is a TOPOLOGY change — its depth is not an animation channel
-        # (the animation export contract: topology params are optimization
+        # (the animation export contract: topology params are build-time
         # knobs, not animatable).
         animated = sorted(n for n in refgraph.refd_names(st.depth)
                           if self._is_animated(n))

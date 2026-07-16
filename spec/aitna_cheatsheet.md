@@ -347,7 +347,7 @@ scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]  
             `poisson` (dart-throwing min-spacing — the most even organic blue-noise), or `voronoi` (Lloyd-relaxed
             — very even, faintly hexagonal). flush to the face normal, yaw snapped (`yaw:quarter`, or `yaw:free`),
             `scale:(lo,hi)` size band. Deterministic per `seed` (a
-            discrete optimization knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
+            discrete build knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
             the operator for "greebling" — greeble the verb is an INTENT; `scatter` is the geometry op.
             Order-free: the `on <face>` and `of {…}`/`of […]` clauses and all count:/density:/seed:/yaw:/scale:
             args may appear in ANY order (like every combinator). `of { e }` = one element; `of [a,b,…]` = a kit
@@ -779,7 +779,7 @@ Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully 
 
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
 `move (x,y,z)` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
-the host. Resize the host (or let the optimizer nudge a build param) and the moved part
+the host. Resize the host (or change a build param) and the moved part
 silently drifts off the surface — it floats or sinks in. `attach part to:(planar on host
 normal:… @ (u,v))` re-samples the host's ACTUAL geometry every build, so the seat co-varies
 for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for a raw `move`
@@ -953,11 +953,11 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         `of { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
-param   param n: count in <3,4,6> = 4             independent searchable unknown (BUILD DOF)
+param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
         Lint only (W-RANGE, still valid): angle beyond ±tau, ratio outside [0,1], scale ≤0, zero size.
-        A bare `param` is a BUILD/search DOF (optimizer varies it; baked at build) — NOT animated.
+        A bare `param` is a BUILD DOF (set when the asset is built/imported; baked at build) — NOT animated.
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
@@ -965,7 +965,7 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         Hard E-ANIM: a param channel may feed ONLY rigid transforms (rot*/move/scale) OR a
         `material` channel — never a geometry arg (you can't drive a baked mesh dimension at
         runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
-        pointless to optimize, a geometry param can't be a channel.
+        naturally an animation channel, a geometry param bakes at build so it can't be one.
         MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
         base_color / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
@@ -1035,7 +1035,7 @@ anchor `to:` a joint by SORT — hinge: an Axis (`axis (segment a b)`, pivot=mid
         joint pitch = hinge barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
-          prefer these for forged/optimized assets (`hinge rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
+          prefer these for parametric/animated assets (`hinge rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
         tube @ 0.5  ·  rail @ 0.5            point ALONG a spine (a sweep, or a Framed Path) at arc-fraction
           t, with the rail tangent — `@ 0.5` = halfway. (`hinge tube to:(tube @ 0.5) -> a: angle …`)
         2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
@@ -1052,7 +1052,7 @@ chains  `on <joint>` nests one joint INSIDE another's motion (the child rides th
         a part is positioned relative to another (forearm `|> move (upper @ center)` → forearm
         rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
         lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
-        the linkage explicit with `on` (robust to an optimizer mutating a `move`).
+        the linkage explicit with `on` (robust to a build param changing a `move`).
 reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside a stamp body:
           pod = shape { part shell = cube 0.2 }
           tower = shape {
@@ -1630,5 +1630,5 @@ DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelat
 x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
 so it's reproducible — no stateful RNG. Pair with `map count:n of { i: index -> … }` for
 per-copy variation: `cube (rand 0.1 0.25 (hash i 2)) |> move (rand -0.5 0.5 (hash i 0), …)`.
-The `seed` you feed is a DISCRETE optimization knob (the forge can search arrangements),
+The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel.

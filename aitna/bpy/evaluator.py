@@ -1286,7 +1286,7 @@ class Env:
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
     # (analytic, no bmesh — a pivot read from the geometry co-varies when the
-    # optimizer moves a build param, instead of drifting off a literal coordinate.)
+    # a build param moves, instead of drifting off a literal coordinate.)
     @staticmethod
     def _pts_aabb(pts):
         xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
@@ -1785,7 +1785,7 @@ class Env:
         return v
 
     # ---- detail ops as SUGAR (desugar to base solid ∪ boxes on the selected face) ----
-    # panelize/inset are the forge's surface_panelize / inset_detail: additive composites
+    # panelize/inset are additive composites
     # on a planar face, NOT booleans. We resolve the face rect from the analytic AABB
     # (like @center — no realize) and emit box parts, so they reuse the base geometry.
     def _selector_normal(self, call):

@@ -19,7 +19,7 @@ sensor_freckles = shape {
   -- Raised sensor bumps: poisson gives the most even organic spacing
   -- (dart-throwing min-distance), no grid, no crowding, no bare patches.
   -- count:42 over a 2.0×1.4 face gives a natural sparse freckle density.
-  -- seed:7 is an optimization knob (forge can vary it for best arrangement).
+  -- seed:7 is a build knob (vary it for a different arrangement).
   -- yaw:free lets each bump rotate randomly so they read as individual sensors.
   part bumps = scatter on front_face
                count:42

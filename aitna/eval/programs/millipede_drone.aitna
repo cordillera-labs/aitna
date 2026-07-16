@@ -4,7 +4,7 @@
 -- travelling wave ripples down the rows. No per-leg motion is hand-authored.
 millipede_drone = shape {
 
-  -- ---- build DOF (baked at build; the optimizer may vary these) ----
+  -- ---- build DOF (baked at build; set per instance) ----
   param segments: count    in <8, 10, 12>  = 10     -- number of body segments / leg pairs
   param body_r:   distance in 0.05..0.09   = 0.07   -- body tube radius
   param leg_len:  length   in 0.10..0.18   = 0.14   -- leg reach

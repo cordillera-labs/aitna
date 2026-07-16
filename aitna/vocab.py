@@ -64,7 +64,7 @@ MATH2 = {"atan2": math.atan2, "min": min, "max": max, "mod": lambda a, b: a % b}
 def _hash01(*args):
     """A DETERMINISTIC pseudo-random float in [0,1) from its args (FNV-1a mix + an
     avalanche finalizer). Pure — same args → same value — so it fits Aitna's functional
-    model and the forge's reproducibility need (no stateful RNG). Args quantized to
+    model and its reproducibility need (no stateful RNG). Args quantized to
     milli-units so integer indices/seeds AND fractional inputs both decorrelate."""
     h = 2166136261
     for a in args:
