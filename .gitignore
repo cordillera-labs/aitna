@@ -24,3 +24,6 @@ aitna/eval/programs/renders/*.gif
 
 # Rust workspace (rust/ is reserved for the cargo port)
 rust/target/
+
+# materialized post-freeze corpus (regenerate: grammar_freeze/apply_codemod.py)
+corpus_postfreeze/

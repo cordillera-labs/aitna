@@ -1173,6 +1173,47 @@ NEWLINE/bracket layer, §1.6) → a pure token-PEG `p_program` — and passes th
 `empty(Solid)` (`f(empty, Solid)` = 2 args vs `f(empty(Solid))` = 1), animate
 blind-greedy, and rule-A multi-statement cases.
 
+### 9.1 Pass classification — which rejection lives in which pass
+
+Every rejectable rule belongs to exactly one pass, and the choice is not free —
+it follows from three properties. This is the contract the Python reference and
+the generated Rust/tree-sitter parser both align to; the machine-readable table
+is `grammar_freeze/classify.py` and it is enforced across `grammar_peg`, the
+Python `parser_postfreeze`, and the shared checker by
+`grammar_freeze/align_audit.py`.
+
+- **GRAMMAR layer** — rejected at *parse* by **both** front-ends. Admissible
+  **only** when the rule is (1) locally decidable from the token stream, (2)
+  **non-error-forcing** — there is no competing *valid* parse a generator would
+  prefer (so the RD parser and the GLR/tree-sitter twin fail on the same input),
+  and (3) safe to reject mid-edit. Examples: retired juxtaposition (`cyl 0.3
+  0.2`), spaced call paren, non-associative comparison, `empty Solid` (vs
+  `empty(Solid)`), the `=` DOF default, the animate bare-domain start-set, and
+  the one-statement-per-line rule (§1.6).
+
+- **CHECKER layer** — the grammar parses **permissively** and the *shared*
+  checker rejects with a named code. Required when the rule is any of:
+  - **error-forcing** — a generator prefers the complete parse over the error,
+    so pushing it into the grammar breaks RD≡GLR (chained `..` → E-RANGE-CHAIN;
+    a reserved cond-3 word as a binding name → E-BIND);
+  - **semantic** — undecidable at parse (needs name resolution, sorts, or
+    evaluated coordinates): planar-weld coplanarity, DOF-unit consistency,
+    name resolution, dimension-by-sort. No parser, generated or hand-written,
+    can express these — they are inherently a later pass;
+  - **recovery-sensitive** — grammar-*expressible*, but the editor should keep a
+    live node mid-edit so it can still offer completion. A missing required
+    clause is the case: `finish g` parses to a `FinishStmt` with `material=None`
+    (E-FINISH-NOWITH), `emboss m` to a `ReliefStmt` with `depth=None`
+    (E-RELIEF-NODEPTH). The checker owns the rejection on the `None` field — a
+    real typed rule, not a classification of the parse-error string.
+
+The recovery case is where a hand-RD parser is *tempted* to reject early (it can
+express the rule) but should not: early rejection destroys the subtree on the
+incomplete input every keystroke produces, which is hostile to the incremental
+web-IDE front-end. Keeping the node and letting the checker refine it is the
+"parse into the typed IR, don't validate the loose one" discipline applied to
+the editor's real workload.
+
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in
 the rule-A lexer layer, so the port is mechanical: reuse the token stream,

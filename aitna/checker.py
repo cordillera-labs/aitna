@@ -4540,6 +4540,14 @@ class Checker:
         Material onto a part/region by name (§ materials). Geometry IR is untouched —
         this is the rig-style by-name application that keeps geometry defs compact.
         `finish all with:<m>` sets a shape-wide base coat (lowest specificity)."""
+        # `with:` is a REQUIRED clause (§3.5). Post-freeze the grammar parses
+        # `finish g` permissively (material=None) so an editor keeps the node;
+        # the shared checker owns the rejection (classify table → checker layer).
+        if st.material is None:
+            self.err("E-FINISH-NOWITH",
+                     "finish needs a material — add `with:<material>`: "
+                     "`finish <region> with:<material>` (§3.5)", st)
+            return
         if not (isinstance(st.target, A.Name) and st.target.id == "all"):
             tt = self.infer(st.target)
             if tt.sort not in (SOLID, SURFACE, GROUP, "Any", EMPTY):
@@ -4606,6 +4614,13 @@ class Checker:
         embed → offset along the host normal → boolean ∪/∖). The relief's faces
         are then a finish target (`finish <mark> with:…`)."""
         v = st.kind
+        # `depth:` is a REQUIRED clause (§3.9); post-freeze the grammar parses
+        # `emboss m` permissively (depth=None) and the shared checker rejects it
+        # (classify table → checker layer). Guard before inferring st.depth.
+        if st.depth is None:
+            self.err("E-RELIEF-NODEPTH",
+                     f"{v} needs a depth — add `depth:<d>`: `{v} <mark> depth:<d>` (§3.9)", st)
+            return
         if not isinstance(st.target, A.Name):
             self.err("E-SORT", f"{v} takes a NAMED charted mark — bind it first: "
                      f"`surface m = disc r on <face> @ (u%,v%)`, then "

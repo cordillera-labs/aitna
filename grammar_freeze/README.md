@@ -221,12 +221,120 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 
 The Rust transcription of `grammar_peg.py` layer 3 now lives in
 `rust/aitna-core/` (lexer + `peg` grammar), conformance-tested against this
-harness (see `gen_conformance.py` above). Note on a **semantic/vertex** oracle:
-a same-parser build
-diff (build original vs build migrated, both through `pre_parse`) validates
-almost nothing — geometry is a deterministic function of the AST, so it reduces
-to the AST round-trip `pre_parse(emit(x)) == x`, which `structural_equiv` /
-`stmt_equiv` already prove structurally (and `canon_completeness` proves that
-structure is geometry-complete). A vertex oracle only earns its Blender cost when
-the two builds cross DIFFERENT front-ends — i.e. build via the frozen/Rust parser
-vs `pre_parse` — which belongs to the Rust-port cutover, not here.
+harness (see `gen_conformance.py` above).
+
+## The Python post-freeze migration (2026-07-16)
+
+The pre-freeze front-end (`aitna.parser` / `aitna.lexer`) stays live and
+untouched — the main suite + all the oracles above keep running on it. The
+route-A hand-migration of that RD parser to the frozen grammar lives in the
+sibling modules `aitna.parser_postfreeze` / `aitna.lexer_postfreeze`, driven +
+gated by two new modules here, and sealed by a third. At the atomic cutover the
+`*_postfreeze` modules become `aitna.parser` / `aitna.lexer`, the corpus is
+migrated in place, and the pre-freeze parser is kept as `aitna.parser_prefreeze`
+for the vertex oracle.
+
+- **`apply_codemod.py`** — materializes the codemod (`emit_program_with_comments`)
+  for every corpus file into a parallel `corpus_postfreeze/` tree (gitignored;
+  regenerate any time), then re-reads each from disk and re-verifies it
+  (grammar accepts + tree-identical to the source AST). This is the post-freeze
+  corpus the migrated front-end consumes.
+
+      PYTHONPATH=. python3 grammar_freeze/apply_codemod.py         # write + verify
+      PYTHONPATH=. python3 grammar_freeze/apply_codemod.py --check # verify only
+
+  **Result: 213/213 files migrated faithfully.**
+
+- **`migrate_check.py`** — the parser-migration GATE (AST level). Per corpus
+  file: `parse_old(original)` (pre-freeze `aitna.parser`) vs
+  `parse_new(corpus_postfreeze/…)` (`aitna.parser_postfreeze`), asserted
+  canon-equal per top-level statement. Starts red mid-migration and turns green
+  construct-by-construct — it IS the worklist.
+
+      PYTHONPATH=. python3 grammar_freeze/migrate_check.py
+
+  **Result: 213/213 files parse AST-identical through both front-ends.**
+
+- **`vertex_oracle.py`** — the cross-front-end SEMANTIC seal. Now that a Python
+  post-freeze front-end exists, a build diff finally crosses two DIFFERENT
+  parsers, so it earns its keep (the closing caveat of the previous README
+  revision — "belongs to the Rust cutover" — is now satisfied here). Per file:
+  `compile_ir(parse_old(original))` vs `compile_ir(parse_new(migrated))`,
+  asserted identical modulo provenance (`source`, line/col, and MeshData
+  `spans` — per-element `[line,col,line,col]` source spans; the geometry is
+  verts + faces). Imported files under `corpus_postfreeze/` are post-freeze too,
+  so `modules.parse` is swapped to the post-freeze parser for the NEW compile
+  (what happens naturally at cutover).
+
+      PYTHONPATH=. python3 grammar_freeze/vertex_oracle.py
+
+  **Result: 209/209 buildable assets compile to byte-identical IR through both
+  front-ends** (4 files are `fn`/`param` libraries with no shape to build
+  standalone — verified by `import_check` below). A same-parser build diff would
+  validate nothing (geometry is a deterministic function of the AST → it reduces
+  to the round-trip `structural_equiv` / `stmt_equiv` / `canon_completeness`
+  already prove); this one is real because the two builds cross the pre-freeze
+  and post-freeze parsers.
+
+- **`import_check.py`** — verifies the post-freeze front-end handles IMPORTS
+  directly. The vertex oracle only exercises libs some program consumes (e.g.
+  `lib/materials` is imported by nobody), so this drives the evaluator's import
+  machinery (`modules.load`, which resolves + recursively parses the whole import
+  graph) over EVERY corpus file through both front-ends and asserts the resolved
+  module graphs are identical — same exported symbols (each canon-equal) and the
+  same recursively-resolved imports. So a lib's parse AND its
+  consumption-through-import are both covered, importer or not. `modules.parse`
+  is swapped per side (as at cutover).
+
+      PYTHONPATH=. python3 grammar_freeze/import_check.py
+
+  **Result: 213/213 files load an identical module graph; 5 files exercise
+  import edges reaching 5 distinct libs (fasteners/idles/radar/sensor/turret);
+  the transitive `sensor_tower → radar → sensor` chain is included.**
+
+- **`negatives_check.py`** — the REJECTION gate (the mirror of `migrate_check`'s
+  acceptance gate). The frozen grammar KILLS a family of pre-freeze spellings;
+  this asserts `aitna.parser_postfreeze` PARSE-rejects each. Reuses `oracle.py`'s
+  own NEGATIVES + BOUNDARY lists so the references can't drift. NEGATIVES must be
+  rejected; BOUNDARY strings must PARSE (the shared checker rejects them) and are
+  reported separately.
+
+      PYTHONPATH=. python3 grammar_freeze/negatives_check.py
+
+  **Result: 8/8 pre-freeze spellings rejected** (juxtaposition `cyl 0.3 0.2`,
+  spaced-call-paren `cyl (…)`, chained compare `a < b < c`, `empty Solid`, `=`
+  DOF default, the two animate greedy-`..` cases, and cross-line absorption).
+  The migrating parser adds, on top of `migrate_check`'s acceptance work:
+  parenthesised-only calls (juxtaposition retired → a bare NUM/SORT or spaced
+  `(`/`[` after an operand is a loud error), non-associative comparison,
+  `empty(Solid)`, significant NEWLINE (the logical-line rule — a statement ends
+  at its line unless a bracket/trailing-op/leading-continuation carries it), and
+  a whitespace-insensitive `√` prefix + NFC / ASCII-only-SORT identifiers.
+  BOUNDARY is 4/4: after reconciliation `finish`-no-`with:` / `emboss`-no-`depth:`
+  parse permissively and the shared checker rejects them (E-FINISH-NOWITH /
+  E-RELIEF-NODEPTH) — see `align_audit` below.
+
+- **`classify.py`** — the authoritative RULE-CLASSIFICATION TABLE
+  (GRAMMAR_SPEC §9.1): every rejectable rule assigned to the GRAMMAR layer (both
+  front-ends parse-reject) or the CHECKER layer (permissive parse + a named
+  checker code), with the rationale (local/non-error-forcing/recovery-tolerant →
+  grammar; error-forcing/semantic/recovery-sensitive → checker). This is the
+  single target the Python and Rust parsers align to, and the data
+  `align_audit.py` enforces. Not run directly.
+
+- **`align_audit.py`** — enforces `classify.py` across the three artifacts that
+  must agree: `grammar_peg` (the authority the Rust parser is GENERATED from, so
+  its grammar-layer verdict stands in for Rust), the Python `parser_postfreeze`,
+  and the shared checker (driven through `parser_postfreeze`). GRAMMAR rows →
+  both must parse-reject; CHECKER rows → both must permissive-parse AND the
+  checker must emit the row's code.
+
+      PYTHONPATH=. python3 grammar_freeze/align_audit.py
+
+  **Result: aligned — grammar_peg ≡ parser_postfreeze at the grammar layer (7
+  rules reject/reject); the shared checker owns every checker-layer rule (4 rows
+  parse/parse/code); 4 semantic rows documented (parse-undecidable).** The
+  reconciliation that made this green: `finish`/`emboss` missing-clause moved
+  from parse-reject to permissive-parse + real checker rules on the `None` field
+  (replacing the old parse-error-string classification — the exact "parse, don't
+  validate" refactor the classification prescribes).
