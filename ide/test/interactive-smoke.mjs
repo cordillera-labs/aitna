@@ -65,6 +65,10 @@ const service = spawn("python3", [
   "-m", "aitna.service",
   "--port", String(PORT),
   "--ui", "ide/dist",
+  // committed fixtures, NOT the default `designs/` workspace — that one is
+  // gitignored local scratch, so rooting there made this test pass or fail on
+  // whatever the developer happened to have lying around.
+  "--root", "ide/test/designs",
 ], {
   cwd: ROOT,
   stdio: ["ignore", "pipe", "pipe"],

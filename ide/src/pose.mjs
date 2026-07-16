@@ -145,8 +145,16 @@ export function jointWorlds(joints, dofs = {}) {
     let w = loc;
     if (j.parent && by.has(j.parent) && !stack.has(id)) {
       stack.add(id);
-      const pp = by.get(j.parent).pivot || [0, 0, 0];
-      w = matmul(matmul(world(j.parent, stack), translate([-pp[0], -pp[1], -pp[2]])), loc);
+      const pj = by.get(j.parent);
+      if (pj.kind === "travel") {
+        // a travel parent has no T(pivot)-shaped rest — its followers (meshes
+        // AND stacked child joints alike) seat ABSOLUTELY on the curve frame:
+        // identity parent-inverse, so the whole jointed subtree rides rigidly.
+        w = matmul(world(j.parent, stack), loc);
+      } else {
+        const pp = pj.pivot || [0, 0, 0];
+        w = matmul(matmul(world(j.parent, stack), translate([-pp[0], -pp[1], -pp[2]])), loc);
+      }
     }
     out.set(id, w);
     return w;

@@ -36,7 +36,7 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   brighter as they peak (`emission_strength:(…rise)`). `animate drive loop`. Real per-copy
   transform animation. Render `--anim` for the GIF. (Text labels await plan step 6 — the
   motion + glow carry it without them.)
-- **hazard_bollard** — a reroute board marker: a two-tone hazard **checker band wraps the
+- **hazard_bollard** — a course marker: a two-tone hazard **checker band wraps the
   cylinder wall** (`finish (cylindrical …) with:(checker colors:[…]) uv:chart`, seam-correct),
   a **channel-valued scuffed body** (`roughness:(noise range:…)`), an emissive dome cap.
 - **tread_plate** — a worn steel floor tile: **channel-valued roughness + normal bump** vary

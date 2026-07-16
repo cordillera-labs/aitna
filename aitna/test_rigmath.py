@@ -11,6 +11,13 @@ Layers:
      Regenerate deliberately with REGOLD=1 (a diff of the golden file is a
      semantic change to the animation contract and should be reviewed as one).
 
+     REGOLD also rewrites the JS port's IR fixtures (`ide/test/fixtures/`) from
+     FIXTURES, because the golden stores only matrices — the port needs the joint
+     METADATA from the IR to replay them, and it has no compiler in node. The two
+     MUST regenerate together: repointing FIXTURES while leaving stale fixtures
+     behind silently un-tests the port (every asset entry misses its fixture and
+     the conformance run degrades to "file missing").
+
     python -m aitna.test_rigmath
 """
 import json
@@ -23,8 +30,10 @@ from .parser import parse
 from .bpy.geo import Mat4
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)                     # the dir holding aitna/ and ide/
 ASSETS = os.path.join(HERE, "assets", "lib")
 GOLDEN = os.path.join(HERE, "golden", "rigmath_golden.json")
+PORT_FIXTURES = os.path.join(ROOT, "ide", "test", "fixtures")
 
 FIXTURES = [("hinge_walker.aitna", "hinge_walker"),   # nested hinge chain + mirror instance
             ("belt_curve.aitna", "belt_curve"),       # travel DOF on a curved path
@@ -160,8 +169,10 @@ def test_moving_parent_law():
 #  2. golden vectors                                                           #
 # --------------------------------------------------------------------------- #
 def _golden_payload():
+    """-> (golden payload, {shape: IR wire json}) — the port needs both, from one list."""
     payload = {"format": 1, "tolerance": 1e-9, "assets": [], "track_z_y": [],
                "sample_polyline": []}
+    irs = {}
 
     dirs = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1), (-1, 0, 0),
             (0.3, -0.7, 0.2), (-0.5, 0.4, -0.8), (1, 1, 1), (0.71, -0.71, 0.05),
@@ -182,7 +193,9 @@ def _golden_payload():
         path = os.path.join(ASSETS, fname)
         nodes = parse(open(path).read())
         sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape)
-        asset = ir.compile_ir(sd, {}, program=nodes, base_dir=os.path.dirname(path))
+        asset = ir.compile_ir(sd, {}, program=nodes, base_dir=os.path.dirname(path),
+                              source=os.path.relpath(path, ROOT), source_root=ROOT)
+        irs[shape] = ir.asset_to_json(asset)
         owner = {p.id: p.owner for p in asset.parts if p.owner}
         entry = {"asset": shape, "bindings": []}
         for k in range(3):     # three deterministic DOF bindings
@@ -203,19 +216,38 @@ def _golden_payload():
                 "parts": {n: [round(x, 9) for x in m.m] for n, m in sorted(pw.items())},
             })
         payload["assets"].append(entry)
-    return payload
+    return payload, irs
+
+
+def _write_port_fixtures(irs):
+    """Rewrite the JS port's IR fixtures from FIXTURES, pruning any that FIXTURES
+    no longer names — a stale leftover would sit next to a golden that never
+    references it while the shape it IS named for goes untested."""
+    os.makedirs(PORT_FIXTURES, exist_ok=True)
+    keep = {f"{shape}.ir.json" for shape in irs}
+    for shape, obj in irs.items():
+        with open(os.path.join(PORT_FIXTURES, f"{shape}.ir.json"), "w") as fh:
+            json.dump(obj, fh, sort_keys=True, indent=1, ensure_ascii=False)
+            fh.write("\n")
+    stale = [f for f in os.listdir(PORT_FIXTURES)
+             if f.endswith(".ir.json") and f not in keep]
+    for f in stale:
+        os.remove(os.path.join(PORT_FIXTURES, f))
+    print(f"  --    port IR fixtures written: {PORT_FIXTURES} "
+          f"({len(keep)} kept{', ' + str(len(stale)) + ' pruned' if stale else ''})")
 
 
 def test_golden():
-    payload = _golden_payload()
+    payload, irs = _golden_payload()
     if not os.path.exists(GOLDEN) or os.environ.get("REGOLD"):
         os.makedirs(os.path.dirname(GOLDEN), exist_ok=True)
         with open(GOLDEN, "w") as fh:
             json.dump(payload, fh, indent=1, sort_keys=True)
         print(f"  --    golden vectors written: {GOLDEN}")
+        _write_port_fixtures(irs)
         _check("golden vectors regenerate deterministically",
                json.dumps(payload, sort_keys=True)
-               == json.dumps(_golden_payload(), sort_keys=True))
+               == json.dumps(_golden_payload()[0], sort_keys=True))
         return
     want = json.load(open(GOLDEN))
     got = json.loads(json.dumps(payload))    # normalize number types
@@ -223,6 +255,21 @@ def test_golden():
            "rigmath output drifted from aitna/golden/rigmath_golden.json — if "
            "intentional, regenerate with REGOLD=1 and review the diff as an "
            "animation-contract change")
+    # The port's fixtures are the golden's other half; assert them HERE, in the
+    # suite that actually runs. (`ide/` tests are a separate `pnpm test` — when
+    # only they guarded this, a FIXTURES repoint left them stale and unnoticed.)
+    missing = [s for s in irs if not os.path.exists(
+        os.path.join(PORT_FIXTURES, f"{s}.ir.json"))]
+    _check("port IR fixtures present for every golden asset", not missing,
+           f"ide/test/fixtures/ missing {missing} — regenerate with REGOLD=1")
+    drifted = []
+    for shape, obj in irs.items():
+        p = os.path.join(PORT_FIXTURES, f"{shape}.ir.json")
+        if os.path.exists(p) and json.load(open(p)) != json.loads(json.dumps(obj)):
+            drifted.append(shape)
+    _check("port IR fixtures match compiled IR", not drifted,
+           f"ide/test/fixtures/ stale for {drifted} — the JS port would replay "
+           "the golden against out-of-date joint metadata; REGOLD=1 to sync")
 
 
 def main():

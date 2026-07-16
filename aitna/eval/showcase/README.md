@@ -1,6 +1,6 @@
 # Showcase — Neon Hover-Race Skyway
 
-A set of background props for Reroute (Wipeout-neon aesthetic), built to show off
+A set of neon-lit hover-race background props, built to show off
 the sweep work landed 2026-06-24. Each one leans on a specific fix; together they
 exercise the whole cluster.
 

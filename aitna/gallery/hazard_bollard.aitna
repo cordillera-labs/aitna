@@ -1,4 +1,4 @@
--- A reroute board marker: a squat armoured bollard with a hazard-checker band
+-- A course marker: a squat armoured bollard with a hazard-checker band
 -- wrapping its curved wall (uv:chart, seam-correct), a dark scuffed-metal body,
 -- and a bright emissive dome dome.
 hazard_bollard = shape {
