@@ -93,3 +93,58 @@ fn beacon_tower_part_geo_matches_golden() {
     assert_eq!(checked, want.len(), "checked {checked} parts, golden has {}", want.len());
     assert!(diffs.is_empty(), "{} part(s) diverged:\n{}", diffs.len(), diffs.join("\n"));
 }
+
+/// Strip provenance for a modulo-source_ref comparison: recursively drop object
+/// keys equal to `"source"` or ending in `"source_ref"` (they encode source-text
+/// positions the post-freeze parser can't reproduce; no other IR field is named
+/// this way).
+fn strip_prov(v: &Value) -> Value {
+    match v {
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .filter(|(k, _)| k.as_str() != "source" && !k.ends_with("source_ref"))
+                .map(|(k, v)| (k.clone(), strip_prov(v)))
+                .collect(),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(strip_prov).collect()),
+        other => other.clone(),
+    }
+}
+
+/// The full static IR: compile `beacon_tower` from source and match the whole
+/// `AssetIR` against the golden MODULO provenance — parts (geo + ownership),
+/// the anchor, and the empty joint/instance/edge/channel sections all included.
+#[test]
+fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
+    use aitna_core::ast::Stmt;
+    use aitna_core::compile::compile_static;
+
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(root().join("aitna/golden/ir_wire/beacon_tower.ir.json")).unwrap(),
+    )
+    .unwrap();
+
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/corpus/eval__programs__beacon_tower.aitna"),
+    )
+    .unwrap();
+    let prog = aitna_core::parse(&src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match s {
+            Stmt::Shape { name, body } if name == "beacon_tower" => Some(body),
+            _ => None,
+        })
+        .unwrap();
+
+    let ir = compile_static("beacon_tower", body).expect("compile");
+    let got = serde_json::to_value(&ir).unwrap();
+
+    let want_stripped = strip_prov(&golden);
+    let got_stripped = strip_prov(&got);
+    assert_eq!(
+        got_stripped, want_stripped,
+        "static IR diverged from golden (modulo provenance)"
+    );
+}

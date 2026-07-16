@@ -56,11 +56,17 @@ The **IR wire model** (`serde` feature):
   scalar/vector arithmetic — evaluating an expression to a typed `Geo` tree.
   `tests/eval_geo.rs` proves it reproduces every one of `beacon_tower`'s eight
   part geo trees byte-for-byte (geo trees carry no provenance, so this is exact,
-  not modulo-anything). This is the static-geometry slice of the evaluator.
+  not modulo-anything).
+- `src/compile.rs` — `compile_static`, the assembly slice of `compile_ir` for
+  the static subset (only `let`/`part`/`anchor`): parts in declaration order
+  with evaluated geo + literal-`move` placement classification, plus `point`
+  anchors, into a full `AssetIR`. `tests/eval_geo.rs` reproduces `beacon_tower`'s
+  *entire* IR — every part, the anchor, and all sections — matching the golden
+  MODULO provenance.
 
 Still to come (the trust/proof boundary): the rest of `compile_ir` — the
-assembly-graph harvest (part ordering / ownership / mounts → the `AssetIR`
-envelope), joints, instancing, and charts; then the checker.
+assembly-graph harvest for joints / instancing / attach / charts (the reference
+`_assembly_graph_with_instances`), then params; then the checker.
 
 Note on IR conformance: the committed `ir_wire` goldens were compiled from
 *pre-freeze* source, so their `source_ref` line/col and `source` path encode

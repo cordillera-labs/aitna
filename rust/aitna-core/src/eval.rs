@@ -309,6 +309,11 @@ impl<'a> Env<'a> {
                 let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
                 prim("disc", json!({"r": r}))
             }
+            "point" => {
+                // an anchor point value — a bare 3-vector (`_call_point` = `_v3`).
+                let v = self.eval(&pos[0])?.v3()?;
+                Ok(Val::Vec(v.to_vec()))
+            }
             "prism" => {
                 let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;
                 let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
