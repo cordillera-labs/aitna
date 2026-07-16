@@ -64,3 +64,12 @@ pub fn part_worlds(
         rigmath::part_worlds(j, &owner, d)
     })
 }
+
+/// Read an `aitna_ir` wire string and re-emit it in canonical form (validates
+/// the version + normalizes formatting). Round-trips byte-for-byte on
+/// well-formed wire; a wrong major or malformed JSON throws.
+#[wasm_bindgen]
+pub fn ir_normalize(wire: &str) -> Result<String, JsError> {
+    let ir = aitna_core::ir::AssetIR::from_wire(wire).map_err(|e| JsError::new(&e))?;
+    Ok(ir.to_wire())
+}

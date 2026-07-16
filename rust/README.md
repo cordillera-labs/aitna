@@ -39,8 +39,16 @@ The **rig pose core** — the runtime animation contract:
   `part_worlds` / `track_z_y` / `sweep_value` / `loop_timebase`), a port of
   `aitna/rigmath.py`. Conformance-tested against `rigmath_golden.json`.
 
-Still to come (the trust/proof boundary): the checker and the typed IR
-(`aitna/golden/ir_wire/*.json`, reproduce the wire byte-for-byte).
+The **IR wire model** (`serde` feature):
+
+- `src/ir.rs` — `AssetIR` and its node records, a port of the `aitna_ir` wire
+  model + codec (`aitna/ir.py`). Reads and re-emits the wire byte-for-byte
+  (`float_roundtrip` gives a correctly-rounded float parser; ryu + sorted maps +
+  2-space indent match Python's `json.dumps`). Structural fields are typed; the
+  provenance/placement long tail and the symbolic `geo` payloads ride as JSON.
+
+Still to come (the trust/proof boundary): the checker and the evaluator half of
+the IR — `compile_ir` (produce the IR *from source*, not just read it back).
 
 ## Conformance
 
@@ -81,9 +89,12 @@ PYTHONPATH=. python3 grammar_freeze/gen_ast.py
 ## Build & test
 
 ```sh
-cargo test              # smoke + corpus conformance
-cargo clippy --all-targets
+cargo test --features aitna-core/serde   # full suite (incl. IR wire round-trip)
+cargo clippy --workspace --all-targets --features aitna-core/serde
 ```
+
+Plain `cargo test` runs the parser/pose suites; the IR-wire round-trip needs the
+`serde` feature (the `ir` module is feature-gated).
 
 ## The contracts the port must meet
 

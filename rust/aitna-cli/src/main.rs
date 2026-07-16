@@ -14,7 +14,8 @@ use std::process::ExitCode;
 fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
-         aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n"
+         aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
+         aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n"
     );
     ExitCode::from(2)
 }
@@ -28,6 +29,7 @@ fn main() -> ExitCode {
     let rest = &args[1..];
     match cmd {
         "parse" => cmd_parse(rest),
+        "ir" => cmd_ir(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -36,6 +38,51 @@ fn main() -> ExitCode {
             eprintln!("aitna: unknown command {other:?}");
             usage()
         }
+    }
+}
+
+/// `aitna ir <wire.json>...` — read an `aitna_ir` wire file and re-emit it in
+/// canonical form (validates the version + confirms a lossless round-trip).
+fn cmd_ir(args: &[String]) -> ExitCode {
+    let check = args.iter().any(|a| a == "--check");
+    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if files.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in files {
+        let text = match std::fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+        };
+        match aitna_core::ir::AssetIR::from_wire(&text) {
+            Ok(ir) => {
+                let wire = ir.to_wire();
+                if check {
+                    if wire == text {
+                        println!("{path}: OK — round-trips byte-for-byte");
+                    } else {
+                        eprintln!("{path}: DRIFT — re-emitted wire differs");
+                        had_error = true;
+                    }
+                } else {
+                    print!("{wire}");
+                }
+            }
+            Err(e) => {
+                eprintln!("{path}: {e}");
+                had_error = true;
+            }
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

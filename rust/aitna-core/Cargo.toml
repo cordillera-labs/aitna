@@ -9,11 +9,16 @@ repository.workspace = true
 [dependencies]
 peg = "0.8"
 serde = { version = "1", optional = true, default-features = false, features = ["derive", "alloc"] }
+# float_roundtrip: a correctly-rounded float parser, required to read the IR
+# wire back to the exact f64 bits Python wrote (the default fast parser is off
+# by up to 1 ULP — see tests/ir_wire.rs).
+serde_json = { version = "1.0.150", optional = true, features = ["float_roundtrip"] }
 
 [features]
-# Derive serde Serialize/Deserialize on the public AST, Mat4, and pose types.
-# Enabled by the CLI and wasm front-ends (and, later, the IR wire codec).
-serde = ["dep:serde"]
+# Derive serde Serialize/Deserialize on the public AST, Mat4, and pose types,
+# and enable the IR wire model (src/ir.rs). Enabled by the CLI and wasm
+# front-ends. The `cargo test` suite should run with this on.
+serde = ["dep:serde", "dep:serde_json"]
 
 [dev-dependencies]
-serde_json = "1.0.150"
+serde_json = { version = "1.0.150", features = ["float_roundtrip"] }

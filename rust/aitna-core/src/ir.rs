@@ -1,0 +1,219 @@
+//! The canonical asset IR wire model — the backend-neutral compiled form of one
+//! Aitna shape, a port of the data model + wire codec in `aitna/ir.py`.
+//!
+//! This is the READ/WRITE model the wasm IDE and the CLI share: `AssetIR`
+//! deserializes and re-serializes the `aitna_ir` JSON wire byte-for-byte (see
+//! `tests/ir_wire.rs`, which round-trips the committed goldens). It is only
+//! available with the `serde` feature.
+//!
+//! Scope: this module models the wire *structure* faithfully and losslessly.
+//! The structural fields every backend reads (ids, kinds, parentage, pivots,
+//! axes, paths, domains, drivers, channels) are typed; the long tail of
+//! per-axis `*_source_ref` provenance and placement/mount detail is carried
+//! verbatim as JSON via a flattened catch-all, so nothing is dropped. The `geo`
+//! payloads and `finishes` stay as generic JSON values here — the symbolic Geo
+//! tree is interpreted by the evaluator/realizer, not by the wire model.
+//!
+//! `IR_MAJOR.IR_MINOR` is the wire version (glTF-style): a reader rejects a
+//! different major; a higher minor is forward-compatible (additive optional
+//! fields, ignored if unknown).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Wire major — a breaking change (renamed/removed/re-typed field) bumps this.
+pub const IR_MAJOR: u32 = 1;
+/// Wire minor — an additive optional field bumps this.
+pub const IR_MINOR: u32 = 0;
+
+/// Source-level provenance for one authored declaration.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceRef {
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub line: i64,
+    #[serde(default)]
+    pub col: i64,
+    #[serde(default)]
+    pub end_line: i64,
+    #[serde(default)]
+    pub end_col: i64,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// A part — a leaf mesh with its symbolic Geo payload and placement.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PartNode {
+    pub id: String,
+    #[serde(default)]
+    pub geo: Value,
+    #[serde(default)]
+    pub owner: Option<String>,
+    #[serde(default)]
+    pub attach_parent: Option<String>,
+    #[serde(default)]
+    pub instance: Option<String>,
+    /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
+    /// `source_ref`, …) carried verbatim.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// A joint — one articulated degree of freedom.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct JointNode {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub part: Option<String>,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub mount: Option<String>,
+    #[serde(default)]
+    pub pivot: Vec<f64>,
+    #[serde(default)]
+    pub axis: Vec<f64>,
+    #[serde(default)]
+    pub rest: f64,
+    #[serde(default)]
+    pub dof: Option<String>,
+    #[serde(default)]
+    pub dof_kind: Option<String>,
+    #[serde(default)]
+    pub domain: Option<Vec<f64>>,
+    #[serde(default)]
+    pub cyclic: bool,
+    #[serde(default)]
+    pub drivers: Vec<String>,
+    #[serde(default)]
+    pub path: Option<Vec<Vec<f64>>>,
+    /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// An anchor — a named point/axis/frame.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnchorNode {
+    pub id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub origin: Vec<f64>,
+    #[serde(default)]
+    pub axis: Option<Vec<f64>>,
+    #[serde(default)]
+    pub up: Option<Vec<f64>>,
+    #[serde(default)]
+    pub right: Option<Vec<f64>>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// An instance boundary — an instancing part and what carries it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InstanceNode {
+    pub id: String,
+    #[serde(default)]
+    pub parent_part: Option<String>,
+    #[serde(default)]
+    pub parent_joint: Option<String>,
+    #[serde(default)]
+    pub source_ref: Option<SourceRef>,
+}
+
+/// One typed relationship edge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EdgeRec {
+    pub kind: String,
+    pub child: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub part: Option<String>,
+    #[serde(default)]
+    pub host_part: Option<String>,
+}
+
+/// One `animate` channel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelRec {
+    pub name: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub domain: Option<Vec<f64>>,
+    #[serde(default)]
+    pub period: Option<f64>,
+    #[serde(default)]
+    pub ease: Option<String>,
+}
+
+/// The canonical asset IR — the exact `asset_to_json` wire envelope.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssetIR {
+    pub aitna_ir: u32,
+    pub aitna_ir_minor: u32,
+    pub shape: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub param_values: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub params: Value,
+    #[serde(default)]
+    pub channels: Vec<ChannelRec>,
+    #[serde(default)]
+    pub drivers: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub parts: Vec<PartNode>,
+    #[serde(default)]
+    pub anchors: Vec<AnchorNode>,
+    #[serde(default)]
+    pub joints: Vec<JointNode>,
+    #[serde(default)]
+    pub instances: Vec<InstanceNode>,
+    #[serde(default)]
+    pub edges: Vec<EdgeRec>,
+    #[serde(default)]
+    pub finishes: Vec<Value>,
+    #[serde(default)]
+    pub skips: Vec<String>,
+}
+
+impl AssetIR {
+    /// Read the wire, rejecting a wrong major (mirrors `asset_from_json`).
+    pub fn from_wire(text: &str) -> Result<AssetIR, String> {
+        let ir: AssetIR = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if ir.aitna_ir != IR_MAJOR {
+            return Err(format!(
+                "from_wire: wire major {}, this reader speaks aitna_ir {IR_MAJOR}.x",
+                ir.aitna_ir
+            ));
+        }
+        Ok(ir)
+    }
+
+    /// The canonical wire string: `json.dumps(sort_keys=True, indent=2,
+    /// ensure_ascii=False) + "\n"` parity (serde_json sorts Value maps and
+    /// pretty-prints at 2 spaces; ryu shortest floats match Python's repr).
+    pub fn to_wire(&self) -> String {
+        let v = serde_json::to_value(self).expect("AssetIR is serializable");
+        serde_json::to_string_pretty(&v).expect("Value serializes") + "\n"
+    }
+
+    /// Look up a part by id.
+    pub fn part(&self, id: &str) -> Option<&PartNode> {
+        self.parts.iter().find(|p| p.id == id)
+    }
+    /// Look up a joint by id.
+    pub fn joint(&self, id: &str) -> Option<&JointNode> {
+        self.joints.iter().find(|j| j.id == id)
+    }
+}
