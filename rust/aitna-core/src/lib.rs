@@ -29,6 +29,7 @@ pub mod parser;
 pub mod pathmath;
 pub mod rigmath;
 pub mod token;
+pub mod types;
 
 pub use checker::{check, Code, Diagnostic};
 pub use mat4::Mat4;
