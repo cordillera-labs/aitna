@@ -19,8 +19,17 @@ until the port passes the same conformance suites.
   statements, closures/blocks, shape defs, and the program rule.
 - `src/ast.rs` — the parse tree (`Expr` / `Stmt`), mirroring the reference tags.
 
-Still to come (the trust/proof boundary): the checker, the typed IR, and the rig
-math (`aitna/golden/rigmath_golden.json`, reproduce to 1e-9).
+The **rig pose core** — the runtime animation contract:
+
+- `src/mat4.rs` — `Mat4`, a faithful port of `aitna/bpy/geo.py`'s row-major 4×4
+  (same op order, so poses match to floating precision).
+- `src/pathmath.rs` — `sample_polyline`, the shared curve parameterization.
+- `src/rigmath.rs` — the pose math (`joint_local` / `joint_worlds` /
+  `part_worlds` / `track_z_y` / `sweep_value` / `loop_timebase`), a port of
+  `aitna/rigmath.py`. Conformance-tested against `rigmath_golden.json`.
+
+Still to come (the trust/proof boundary): the checker and the typed IR
+(`aitna/golden/ir_wire/*.json`, reproduce the wire byte-for-byte).
 
 ## Conformance
 
@@ -38,6 +47,13 @@ Regenerate them whenever the corpus or the reference grammar changes.
 `tests/smoke.rs` additionally locks the load-bearing corners (parenthesized
 calls, `@`/range greed, `empty(Solid)`, pipe twins, the animate domain, the
 logical-line rule).
+
+`tests/rig_golden.rs` reproduces `aitna/golden/rigmath_golden.json` — the
+`track_z_y` quats, `sample_polyline` probes, and full per-binding joint/part
+world matrices for the fixture assets (joint metadata replayed from the
+committed IR fixtures `ide/test/fixtures/*.ir.json`, exactly as the JS port's
+`pose-conformance.mjs` does). The port matches the reference to the golden's own
+9-decimal rounding floor (~5e-10), i.e. to full floating precision.
 
 `tests/ast_parity.rs` goes further than accept/reject: for every ACCEPT fixture
 it compares the Rust parse *tree* against a golden canonicalization of

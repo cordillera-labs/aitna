@@ -12,7 +12,11 @@
 
 pub mod ast;
 pub mod lexer;
+pub mod mat4;
 pub mod parser;
+pub mod pathmath;
+pub mod rigmath;
 pub mod token;
 
+pub use mat4::Mat4;
 pub use parser::{parse, parse_expr, ParseError};
