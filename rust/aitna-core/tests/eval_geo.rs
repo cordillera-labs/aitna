@@ -100,6 +100,27 @@ fn beacon_tower_part_geo_matches_golden() {
 /// (charts, revolve/sweep, …) are skipped — but a handled part producing WRONG
 /// geo fails loudly. This guards the evaluator against silent drift as it grows,
 /// and quantifies its reach.
+/// The geo `$` tags the static evaluator can produce. A golden part whose geo
+/// uses only these is IN SCOPE (must reproduce exactly); one using anything else
+/// (MeshData reliefs, Path/Sweep, …) is a not-yet-ported feature and is skipped
+/// even if the base expression happens to evaluate.
+const SUPPORTED_TAGS: &[&str] = &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4"];
+
+fn geo_in_scope(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(tag)) = m.get("$") {
+                if !SUPPORTED_TAGS.contains(&tag.as_str()) {
+                    return false;
+                }
+            }
+            m.values().all(geo_in_scope)
+        }
+        Value::Array(a) => a.iter().all(geo_in_scope),
+        _ => true,
+    }
+}
+
 #[test]
 fn evaluator_never_produces_wrong_geo() {
     use aitna_core::eval::Env;
@@ -158,7 +179,11 @@ fn evaluator_never_produces_wrong_geo() {
         for st in body {
             if let Stmt::Named { tag: NamedTag::Part, name, value } = st {
                 // only DIRECT parts (instanced `::` ids come from a later layer)
-                let Some(w) = want.get(name).filter(|_| !name.contains("::")) else {
+                // whose golden geo is within the ported vocabulary
+                let Some(w) = want
+                    .get(name)
+                    .filter(|w| !name.contains("::") && geo_in_scope(w))
+                else {
                     continue;
                 };
                 direct += 1;

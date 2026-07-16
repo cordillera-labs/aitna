@@ -66,20 +66,31 @@ fn vec_json(v: [f64; 3]) -> Value {
     json!([v[0], v[1], v[2]])
 }
 
-/// A shape's evaluation environment: `let`/`part`/`fn` bindings + a stack of
-/// local scopes, with on-demand resolution and memoization (mirrors `Env`).
+/// A shape's evaluation environment: `let`/`part` bindings, `param` declarations
+/// (resolved to their compile-time binding or default), and a stack of local
+/// scopes, with on-demand resolution and memoization (mirrors `Env`).
 pub struct Env<'a> {
     defs: HashMap<&'a str, &'a Expr>,
+    /// param name → its declared default expression (None = no default → 0).
+    params: HashMap<&'a str, Option<&'a Expr>>,
+    /// compile-time param binding (empty = every param takes its default).
+    binding: HashMap<String, f64>,
     cache: HashMap<String, Val>,
     resolving: Vec<String>,
     locals: Vec<HashMap<String, Val>>,
 }
 
 impl<'a> Env<'a> {
-    /// Build an environment from a shape body's `let`/`part` bindings (the
-    /// `VALUE_DEFS` the reference `Env` indexes).
+    /// Build an environment from a shape body at its default param binding.
     pub fn from_body(body: &'a [Stmt]) -> Env<'a> {
+        Env::from_body_with_params(body, HashMap::new())
+    }
+
+    /// Build an environment from a shape body with an explicit compile-time param
+    /// binding (params absent from `binding` take their declared default).
+    pub fn from_body_with_params(body: &'a [Stmt], binding: HashMap<String, f64>) -> Env<'a> {
         let mut defs = HashMap::new();
+        let mut params = HashMap::new();
         for st in body {
             match st {
                 Stmt::Let { name, value } => {
@@ -88,11 +99,16 @@ impl<'a> Env<'a> {
                 Stmt::Named { name, value, .. } => {
                     defs.insert(name.as_str(), value);
                 }
+                Stmt::Param { name, default, .. } => {
+                    params.insert(name.as_str(), default.as_ref());
+                }
                 _ => {}
             }
         }
         Env {
             defs,
+            params,
+            binding,
             cache: HashMap::new(),
             resolving: Vec::new(),
             locals: Vec::new(),
@@ -105,13 +121,34 @@ impl<'a> Env<'a> {
                 return Ok(v.clone());
             }
         }
+        if let Some(n) = self.binding.get(name) {
+            return Ok(Val::Num(*n));
+        }
         if let Some(v) = self.cache.get(name) {
             return Ok(v.clone());
+        }
+        if self.params.contains_key(name) {
+            return self.resolve_param(name);
         }
         if self.defs.contains_key(name) {
             return self.resolve_def(name);
         }
+        if let Some(c) = const_val(name) {
+            return Ok(Val::Num(c));
+        }
         Err(format!("unbound name '{name}'"))
+    }
+
+    /// Resolve a `param` to its default value (the reference `_resolve_def` for a
+    /// `ParamStmt`: the binding wins, else the default, else 0).
+    fn resolve_param(&mut self, name: &str) -> Result<Val, String> {
+        let default = *self.params.get(name).unwrap();
+        let v = match default {
+            Some(e) => self.eval(e)?,
+            None => Val::Num(0.0),
+        };
+        self.cache.insert(name.to_string(), v.clone());
+        Ok(v)
     }
 
     fn resolve_def(&mut self, name: &str) -> Result<Val, String> {
@@ -335,6 +372,24 @@ fn head_name(head: &Expr) -> Result<&str, String> {
         Expr::Name(id) => Ok(id.as_str()),
         other => Err(format!("unsupported call head {other:?}")),
     }
+}
+
+/// Built-in math constants (`vocab.CONSTS` + `BOOLS`), resolved last — a
+/// declared name at any scope shadows them.
+fn const_val(name: &str) -> Option<f64> {
+    use std::f64::consts::PI;
+    Some(match name {
+        "pi" | "π" => PI,
+        "tau" | "τ" => 2.0 * PI,
+        "phi" | "φ" => 1.618_033_988_749_895,
+        "euler" | "ℯ" => std::f64::consts::E,
+        "plastic" => 1.324_717_957_244_746,
+        "supergolden" => 1.465_571_231_876_768,
+        "varpi" | "ϖ" => 2.622_057_554_292_119_8,
+        "true" => 1.0,
+        "false" => 0.0,
+        _ => return None,
+    })
 }
 
 fn parse_num(s: &str) -> Result<f64, String> {
