@@ -94,6 +94,99 @@ fn beacon_tower_part_geo_matches_golden() {
     assert!(diffs.is_empty(), "{} part(s) diverged:\n{}", diffs.len(), diffs.join("\n"));
 }
 
+/// Regression corpus: across ALL ir_wire goldens, every DIRECT part (an id with
+/// no `::` instance boundary) whose expression the evaluator handles must
+/// reproduce the golden geo EXACTLY. Parts using not-yet-ported constructs
+/// (charts, revolve/sweep, …) are skipped — but a handled part producing WRONG
+/// geo fails loudly. This guards the evaluator against silent drift as it grows,
+/// and quantifies its reach.
+#[test]
+fn evaluator_never_produces_wrong_geo() {
+    use aitna_core::eval::Env;
+    use std::collections::HashMap;
+
+    // golden shape name -> post-freeze corpus fixture (compiled-from source)
+    let cases = [
+        ("beacon_tower", "eval__programs__beacon_tower.aitna"),
+        ("hinge_walker", "assets__lib__hinge_walker.aitna"),
+        ("rail_carrier", "assets__lib__rail_carrier.aitna"),
+        ("corkscrew", "eval__showcase__corkscrew.aitna"),
+        ("spectrum_ring", "gallery__spectrum_ring.aitna"),
+        ("hazard_bollard", "gallery__hazard_bollard.aitna"),
+        ("tread_plate", "gallery__tread_plate.aitna"),
+    ];
+    let wire = root().join("aitna/golden/ir_wire");
+
+    let (mut handled, mut skipped, mut direct) = (0usize, 0usize, 0usize);
+    let mut wrong = Vec::new();
+    for (shape, fixture) in cases {
+        // golden part id -> geo
+        let files: Vec<_> = fs::read_dir(&wire)
+            .unwrap()
+            .filter_map(|e| {
+                let p = e.unwrap().path();
+                let g: Value = serde_json::from_str(&fs::read_to_string(&p).ok()?).ok()?;
+                (g["shape"] == shape).then_some(g)
+            })
+            .collect();
+        let golden = match files.into_iter().next() {
+            Some(g) => g,
+            None => continue,
+        };
+        let want: HashMap<String, Value> = golden["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["id"].as_str().unwrap().to_string(), p["geo"].clone()))
+            .collect();
+
+        let src = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus").join(fixture),
+        )
+        .unwrap();
+        let prog = match aitna_core::parse(&src) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let body = prog.iter().find_map(|s| match s {
+            Stmt::Shape { name, body } if name == shape => Some(body),
+            _ => None,
+        });
+        let Some(body) = body else { continue };
+        let mut env = Env::from_body(body);
+
+        for st in body {
+            if let Stmt::Named { tag: NamedTag::Part, name, value } = st {
+                // only DIRECT parts (instanced `::` ids come from a later layer)
+                let Some(w) = want.get(name).filter(|_| !name.contains("::")) else {
+                    continue;
+                };
+                direct += 1;
+                match env.eval(value).and_then(|v| v.geo()) {
+                    Ok(g) => {
+                        handled += 1;
+                        let got = serde_json::to_value(&g).unwrap();
+                        if &got != w {
+                            wrong.push(format!("{shape}:{name}"));
+                        }
+                    }
+                    Err(_) => skipped += 1,
+                }
+            }
+        }
+    }
+    println!(
+        "evaluator reach: {handled}/{direct} direct golden parts reproduced ({skipped} use un-ported constructs)"
+    );
+    assert!(handled > 0, "expected some coverage");
+    assert!(
+        wrong.is_empty(),
+        "{} handled part(s) produced WRONG geo:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 /// Strip provenance for a modulo-source_ref comparison: recursively drop object
 /// keys equal to `"source"` or ending in `"source_ref"` (they encode source-text
 /// positions the post-freeze parser can't reproduce; no other IR field is named
