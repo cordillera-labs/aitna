@@ -40,7 +40,7 @@ import sys
 import bpy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILL = os.path.dirname(os.path.dirname(HERE))   # .../asset-forge
+SKILL = os.path.dirname(os.path.dirname(HERE))   # repo root (holds aitna/, spec/, ide/)
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 

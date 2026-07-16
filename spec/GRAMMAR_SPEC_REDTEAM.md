@@ -309,7 +309,7 @@ adjacency-flags interface note (Tok.ws / token.immediate). NOT applied
 cross-contamination, `body..top` did-you-mean, colon-vs-bare clause words.
 
 ## Empirics (recovered harness, runnable at
-`/tmp/claude-1000/…/scratchpad/{harness,task1_logical_lines,task1b_detail}.py`)
+`grammar_freeze/harness.py`; the task1 spikes it drove were not retained)
 
 6,357 inter-codeline boundaries / 1,025 in-statement joins measured; residue
 after r2 rules = 16 benign joins + 55 re-serialized splits + 0 policy-sensitive
