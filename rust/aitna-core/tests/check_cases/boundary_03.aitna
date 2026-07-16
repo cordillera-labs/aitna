@@ -1,0 +1,4 @@
+foo = shape {
+  let on = 5
+  part g = cyl(1)
+}

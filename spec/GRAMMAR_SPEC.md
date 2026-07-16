@@ -1214,6 +1214,17 @@ web-IDE front-end. Keeping the node and letting the checker refine it is the
 "parse into the typed IR, don't validate the loose one" discipline applied to
 the editor's real workload.
 
+The first slice of the Rust checker (`rust/aitna-core/src/checker.rs`) owns
+exactly the four **AST-shape** CHECKER rows — the error-forcing pair
+(E-RANGE-CHAIN, E-BIND) and the recovery-sensitive pair (E-FINISH-NOWITH,
+E-RELIEF-NODEPTH) — decidable from the parse tree with no symbol table. It is a
+faithful transcription of the reference's `_walk_range_chains` / `_reserved_bind`
+/ `check_finish` / `check_relief`, and its verdict is pinned to `check_text` over
+the corpus + BOUNDARY cases by `grammar_freeze/gen_check.py` →
+`tests/check_parity.rs`. The four **semantic** rows above are the deeper slice:
+they need the typed IR (name resolution, sorts, evaluated coordinates) the Rust
+core does not have yet.
+
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in
 the rule-A lexer layer, so the port is mechanical: reuse the token stream,

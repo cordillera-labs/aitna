@@ -219,9 +219,28 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 
   Regenerate whenever the corpus or the reference grammar changes.
 
+- **`gen_check.py`** — freezes the reference CHECKER's verdict on the four
+  CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first
+  slice. Two contracts: (a) a GUARD that every corpus asset is checker-CLEAN on
+  those four codes (they are valid, buildable assets), verified against
+  `check_text`; (b) the oracle's BOUNDARY positives written to
+  `rust/aitna-core/tests/check_cases/` + a `MANIFEST` of `<slug> <CODE>`, the
+  CODE recorded from `check_text` (cross-checked against the oracle). The Rust
+  `tests/check_parity.rs` asserts `checker::check` agrees — clean over the corpus
+  ACCEPT fixtures, exact code over each boundary case.
+
+      PYTHONPATH=. python3 grammar_freeze/gen_check.py
+
+  Regenerate whenever the corpus or the reference checker changes.
+
 The Rust transcription of `grammar_peg.py` layer 3 now lives in
 `rust/aitna-core/` (lexer + `peg` grammar), conformance-tested against this
-harness (see `gen_conformance.py` above).
+harness (see `gen_conformance.py` above). The first slice of the CHECKER —
+`rust/aitna-core/src/checker.rs`, owning exactly the four AST-shape CHECKER-layer
+rules — is a faithful transcription of the reference's `_walk_range_chains` /
+`_reserved_bind` / `check_finish` / `check_relief`, pinned by `gen_check.py`
+above. The four SEMANTIC rows of `classify.py` (coplanarity, dof-units,
+name-resolution, dimension-by-sort) need the typed IR and are a later slice.
 
 ## The Python post-freeze migration (2026-07-16)
 
