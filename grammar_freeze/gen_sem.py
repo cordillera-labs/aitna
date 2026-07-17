@@ -41,10 +41,12 @@ from aitna.checker import check_text
 OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 
-# The SEMANTIC codes this parity suite pins (the `classify.py` SEMANTIC rows,
-# minus planar-weld coplanarity, which needs symbolic coordinate evaluation and
-# stays deferred). E-NAME is guarded corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF")
+# The sort/facet-inference codes this parity suite pins per corpus asset:
+# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), and E-CAP (the
+# capability-facet companion to dimension-by-sort — a wrong FACET on the right
+# sort). Planar-weld coplanarity stays deferred (symbolic coordinate eval).
+# E-NAME is guarded corpus-clean separately.
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP")
 
 # Boundary positives: (slug, source, code). Each must parse under the reference
 # and emit exactly the named SEMANTIC code. Kept minimal + syntactically
@@ -71,6 +73,12 @@ BOUNDARY = [
     ("attach_1d_anchor",
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}\n", "E-DOF"),
+    # E-CAP (capability-facet: right sort, wrong facet)
+    ("extrude_nonplanar_surface", "d = extrude(cylindrical on cyl(1,2))\n", "E-CAP"),
+    ("fill_open_path", "d = fill(arc(1, 0, 1))\n", "E-CAP"),
+    ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
+    ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
+    ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
 ]
 
 

@@ -1,11 +1,16 @@
 arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
 bare_builtin_head_as_value.aitna E-NAME
+bevel_smoothed_solid.aitna E-CAP
 boolean_surface_solid.aitna E-SORT
+extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
+faces_smoothed_solid.aitna E-CAP
+fill_open_path.aitna E-CAP
 hinge_distance_dof.aitna E-DOF
 prim_arg_vec_radius.aitna E-SORT
 range_bound_nonnum.aitna E-SORT
+round_curved_surface.aitna E-CAP
 shell_surface.aitna E-SORT
 stmt_keyword_as_expr.aitna E-NAME
 thicken_solid.aitna E-SORT

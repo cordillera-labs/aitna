@@ -1227,23 +1227,27 @@ The four **semantic** rows above are the deeper slice — they need the typed IR
 (name resolution, sorts, evaluated coordinates). That slice lives in
 `rust/aitna-core/src/sem.rs`, built on the `types.rs` sort/facet foundation: a
 symbol table + sort-inference `infer` engine (a port of the reference's `run` /
-`check_shape` / `check_member` / `infer` / `_inf_Call`). Three of the four rows
-are landed:
+`check_shape` / `check_member` / `infer` / `_inf_Call`). Three of the four
+SEMANTIC rows are landed, plus the capability-facet companion:
 
 - **E-NAME** (name resolution),
 - **E-SORT** (dimension-by-sort + arg-sort — each build op infers an exact result
-  sort and every guarded arg slot rejects a wrong sort), and
+  sort and every guarded arg slot rejects a wrong sort),
 - **E-DOF** (dof-unit consistency `check_dof_units` + the joint-kind ↔ anchor-sort
-  law and attach DOF-by-dimension accounting).
+  law and attach DOF-by-dimension accounting), and
+- **E-CAP** (the facet companion to E-SORT — right sort, wrong capability facet:
+  `extrude`/`round` of a non-`Planar` Surface, `bevel`/`faces` of a smoothed
+  solid, `fill` of an open Path, `smoothmin`/rounded-`weld` without `Field`, …).
 
 **Planar-weld coplanarity** is *not* a static row: the reference treats
 coplanarity as a build-time side-condition the checker cannot see (it needs
 symbolic coordinate evaluation), so neither engine emits a static code for it.
 
-All three landed rows are pinned to `check_text` by `grammar_freeze/gen_sem.py` →
-`tests/sem_parity.rs`: corpus E-NAME-clean, the reference's per-asset E-SORT/E-DOF
-verdict (`tests/corpus/SEM_EXPECT`) reproduced file for file across the
-pre/post-freeze parser split, and each BOUNDARY fixture emitting its target code.
+The landed rows are pinned to `check_text` by `grammar_freeze/gen_sem.py` →
+`tests/sem_parity.rs`: corpus E-NAME-clean, the reference's per-asset
+E-SORT/E-DOF/E-CAP verdict (`tests/corpus/SEM_EXPECT`) reproduced file for file
+across the pre/post-freeze parser split, and each BOUNDARY fixture emitting its
+target code.
 
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in

@@ -9,7 +9,7 @@
 //!
 //! 1. E-NAME CLEAN over the corpus — every committed, buildable asset resolves
 //!    every name. The synthetic `_boundary_*`/`_neg_*` fixtures are excluded.
-//! 2. E-SORT/E-DOF EXPECT reproduced — the Python reference's per-asset E-SORT/
+//! 2. E-SORT/E-DOF/E-CAP EXPECT reproduced — the Python reference's per-asset
 //!    E-DOF verdict (`tests/corpus/SEM_EXPECT`) is reproduced by `sem::check`
 //!    over the frozen post-freeze corpus twin, file for file. Valid assets are
 //!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
@@ -61,14 +61,14 @@ fn corpus_accepts() -> Vec<(String, String)> {
     out
 }
 
-/// The E-SORT/E-DOF codes `sem::check` emits for `src`, sorted (compared as a
-/// multiset against the reference's).
+/// The E-SORT/E-DOF/E-CAP codes `sem::check` emits for `src`, sorted (compared as
+/// a multiset against the reference's).
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| d.code == "E-SORT" || d.code == "E-DOF")
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -173,7 +173,7 @@ fn boundary_positives() {
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
         assert!(
-            matches!(code, "E-NAME" | "E-SORT" | "E-DOF"),
+            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP"),
             "unexpected boundary code {code:?}"
         );
         let src = fs::read_to_string(dir.join(name))
@@ -187,7 +187,7 @@ fn boundary_positives() {
         }
     }
 
-    assert!(total >= 13, "expected the boundary cases, found {total}");
+    assert!(total >= 18, "expected the boundary cases, found {total}");
     if !misses.is_empty() {
         panic!(
             "{}/{} boundary misses vs the reference:\n{}",

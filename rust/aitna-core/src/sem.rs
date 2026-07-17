@@ -13,6 +13,11 @@
 //!   an absolute-translation DOF kind (distance/length) is a proven conflict;
 //!   plus the joint-kind ↔ anchor-sort law (`check_joint`) and the attach
 //!   DOF-by-dimension accounting (`check_attach`).
+//! - **E-CAP** (capability-facet) — the companion to E-SORT: the operand has the
+//!   right *sort* but the wrong *facet* for the op — `extrude`/`round` of a
+//!   curved (non-`Planar`) Surface, `bevel`/`faces` of a smoothed solid with no
+//!   `Edges`/`Faces`, `fill` of an open Path, `smoothmin`/rounded-`weld` without
+//!   `Field`, a charted mark used as a free operand, and the 2-D-CSG plane guard.
 //!
 //! The fourth SEMANTIC row, **planar-weld coplanarity**, is deferred *by design*:
 //! the reference itself treats coplanarity as a build-time side-condition the
@@ -31,11 +36,11 @@
 //!
 //! ## Diagnostic scope
 //!
-//! This module emits only the four SEMANTIC-row codes (E-NAME, E-SORT, E-DOF —
-//! coplanarity deferred). The many co-located E-CAP / E-ARG / E-BIND / E-REL-* /
-//! W-* / N-* / I-* diagnostics in the reference's shared branches belong to other
-//! CHECKER rows; their control flow is preserved (so E-SORT never fires where the
-//! reference would emit one of those) but they are not raised here.
+//! This module emits E-NAME, E-SORT, E-DOF, and E-CAP (coplanarity deferred). The
+//! co-located E-ARG / E-BIND / E-REL-* / E-CONSTR / W-* / N-* / I-* diagnostics in
+//! the reference's shared branches belong to other CHECKER rows; their control
+//! flow is preserved (so E-SORT/E-CAP never fire where the reference would emit
+//! one of those) but they are not raised here.
 //!
 //! ## Tree-shape bridge (Rust AST vs Python AST)
 //!
@@ -51,14 +56,14 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF over **import-free programs** (the module system —
-//! disk-loading `use` + `mod.member` typing — is a later slice). Files that
-//! import are handled conservatively: the alias binds to `Any` so member accesses
-//! degrade rather than false-positive. The conformance harness
+//! E-NAME / E-SORT / E-DOF / E-CAP over **import-free programs** (the module
+//! system — disk-loading `use` + `mod.member` typing — is a later slice). Files
+//! that import are handled conservatively: the alias binds to `Any` so member
+//! accesses degrade rather than false-positive. The conformance harness
 //! (`grammar_freeze/gen_sem.py` → `tests/sem_parity.rs`) pins the port against the
 //! Python reference three ways: E-NAME clean over the corpus, the reference's
-//! per-asset E-SORT/E-DOF verdict (`tests/corpus/SEM_EXPECT`) reproduced file for
-//! file, and each boundary fixture emitting its target code.
+//! per-asset E-SORT/E-DOF/E-CAP verdict (`tests/corpus/SEM_EXPECT`) reproduced
+//! file for file, and each boundary fixture emitting its target code.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -433,7 +438,14 @@ impl Sem {
                             );
                         }
                     }
-                    NamedTag::Part => {}
+                    NamedTag::Part => {
+                        if ty.has(crate::types::CHARTED) {
+                            self.err(
+                                "E-CAP",
+                                format!("part '{name}' is a charted mark — it lives in its host face's chart; name it with `surface {name} = …` and raise it with `emboss {name} depth:…`"),
+                            );
+                        }
+                    }
                 }
                 self.bind(name, named_form(*tag), ty);
             }
@@ -540,7 +552,13 @@ impl Sem {
                 // E-SORT; 1-D path → E-DOF (needs articulation); 2-D surface → E-DOF
                 // unless `at:`/`roll:` pin its 3 DOF. `by:` is a port name (not
                 // resolved locally); `at:`/`roll:` are chart coords/angles.
-                self.infer(subject);
+                let sh = self.infer(subject);
+                if sh.has(crate::types::CHARTED) {
+                    self.err(
+                        "E-CAP",
+                        "a charted mark is already ON its host face — `emboss`/`engrave` it; attach seats an independent part".into(),
+                    );
+                }
                 if let Some(e) = to {
                     self.infer(e);
                 }
@@ -1000,6 +1018,14 @@ impl Sem {
         }
         let lt = self.infer(left);
         let rt = self.infer(right);
+        // a charted mark is not a free operand — it lives in its host's chart.
+        if lt.has(crate::types::CHARTED) || rt.has(crate::types::CHARTED) {
+            self.err(
+                "E-CAP",
+                "a charted mark is not a free operand — it lives in its host's chart; `emboss`/`engrave` it into the host instead".into(),
+            );
+            return if lt.has(crate::types::CHARTED) { lt } else { rt };
+        }
         // a boolean set op (symbol or word form).
         if let Some(sym) = boolean_op(op) {
             return self.infer_boolean(sym, &lt, &rt);
@@ -1135,8 +1161,8 @@ impl Sem {
         }
     }
 
-    /// `require_planar` (4383): a surface-boolean operand must be a Surface (the
-    /// non-Planar case is E-CAP, owned by a different row — not emitted here).
+    /// `require_planar` (4383): a surface-boolean operand must be a Planar
+    /// Surface — a non-Surface is E-SORT, a curved (non-Planar) Surface is E-CAP.
     fn require_planar(&mut self, ty: &Type, op: &str) {
         if ty.sort == ANY || ty.sort == crate::types::EMPTY {
             return;
@@ -1145,6 +1171,11 @@ impl Sem {
             self.err(
                 "E-SORT",
                 format!("'{op}' on surfaces needs Planar Surface operands, got {}", ty.sort),
+            );
+        } else if !ty.has(PLANAR) {
+            self.err(
+                "E-CAP",
+                format!("'{op}' needs a Planar Surface — a curved patch has no shared plane for 2-D CSG"),
             );
         }
     }
@@ -1699,18 +1730,24 @@ impl Sem {
             }
             // ---- bevel ----
             "bevel" => {
-                let _t = self.parg(pos, 0);
+                let subj = self.parg(pos, 0);
                 let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
+                let selective = sel.as_ref().is_some_and(|s| s.sort == PATH || s.sort == GROUP);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
                         && !is_numeric(&sel.sort)
                     {
                         self.err("E-SORT", "bevel's edge selector must be a Path or Group of Paths, or a radius number".into());
+                    } else if selective && !solid_edge_ok(sel) {
+                        self.err("E-CAP", "bevel's edge selector must be a solid edge (from `edges`/`∂`/`∩` of a Solid) — a free Path or a bare Surface's rim isn't on the solid".into());
                     }
+                }
+                if subj.sort == SOLID && !subj.has(EDGES) && !selective {
+                    self.err("E-CAP", "bevel needs Edges (a smoothed/field solid has none) — or pass an explicit edge selector".into());
                 }
                 t(SOLID, &[FACES])
             }
@@ -1721,12 +1758,13 @@ impl Sem {
                     self.infer(p);
                 }
                 if subj.has(crate::types::CHARTED) {
+                    self.err("E-CAP", "a charted mark raises into relief with `emboss <mark> depth:…` (or `engrave`), not `extrude`".into());
                     t(SOLID, &[FIELD, FACES, EDGES])
                 } else if subj.sort == PATH {
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else {
                     if subj.sort == SURFACE && !subj.has(PLANAR) {
-                        // E-CAP (other row) — not emitted.
+                        self.err("E-CAP", "extrude needs a Planar Surface".into());
                     } else if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
                     {
                         self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
@@ -1770,10 +1808,12 @@ impl Sem {
                         && !is_numeric(&sel.sort)
                     {
                         self.err("E-SORT", format!("{h}'s edge selector must be a Path or Group of Paths, or a radius number"));
+                    } else if (sel.sort == PATH || sel.sort == GROUP) && !solid_edge_ok(sel) {
+                        self.err("E-CAP", format!("{h}'s edge selector must be a solid edge (from `edges`/`∂`/`∩` of a Solid) — a free Path or a bare Surface's rim isn't on the solid"));
                     }
                 }
                 if h == "round" && subj.sort == SURFACE && !subj.has(PLANAR) {
-                    // E-CAP (other row).
+                    self.err("E-CAP", "round of a Surface needs it Planar — a curved sheet has no in-plane edges to fillet; to thicken use `thicken`/`shell`".into());
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
                     self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
@@ -1827,7 +1867,10 @@ impl Sem {
                     .or_else(|| pos.first());
                 let pt = prof.map(|p| self.infer(p)).unwrap_or_else(|| Type::new(ANY));
                 if let Some(rail) = Self::clause(clauses, "along") {
-                    self.infer(rail);
+                    let rt = self.infer(rail);
+                    if rt.sort == PATH && !rt.has(FRAMED) {
+                        self.err("E-CAP", "sweep rail (along …) must be a Framed Path".into());
+                    }
                 } else {
                     self.err("E-SORT", "sweep needs `along <path>`".into());
                 }
@@ -1840,8 +1883,14 @@ impl Sem {
             "fill" => {
                 let subj = self.parg(pos, 0);
                 if subj.sort == PATH {
+                    if !(subj.has(CLOSED) && subj.has(PLANAR)) {
+                        self.err("E-CAP", "fill of a Path needs Closed+Planar".into());
+                    }
                     t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                 } else if subj.sort == SURFACE {
+                    if !subj.has(CLOSED) {
+                        self.err("E-CAP", "fill of a Surface needs it Closed".into());
+                    }
                     t(SOLID, &[FIELD, FACES, EDGES])
                 } else {
                     Type::new(ANY)
@@ -1858,14 +1907,20 @@ impl Sem {
                     self.infer_named_and_clauses(named, &[], &[]);
                     group_of(t(SURFACE, &[ONESIDED, EDGES, INCIDENT]), &[])
                 } else {
-                    self.parg(pos, 0);
+                    let subj = self.parg(pos, 0);
                     self.infer_named_and_clauses(named, clauses, &[]);
+                    if subj.sort == SOLID && !subj.has(FACES) {
+                        self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none)".into());
+                    }
                     group_of(t(SURFACE, &[ONESIDED, EDGES, INCIDENT]), &[])
                 }
             }
             "edges" => {
                 let subj = self.parg(pos, 0);
                 self.infer_named_and_clauses(named, clauses, &[]);
+                if matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE) && !subj.has(EDGES) {
+                    self.err("E-CAP", "edges needs Edges".into());
+                }
                 let incident = subj.sort == SOLID || subj.has(INCIDENT);
                 let elem = if incident {
                     t(PATH, &[FRAMED, INCIDENT])
@@ -1912,11 +1967,12 @@ impl Sem {
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
-                let ops = self.weld_operand_sorts(pos, clauses);
+                let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
+                let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
                     .iter()
+                    .map(|o| o.sort.clone())
                     .filter(|s| *s != ANY && *s != crate::types::EMPTY)
-                    .cloned()
                     .collect();
                 if sorts.is_empty() {
                     t(SOLID, &[FIELD, FACES, EDGES])
@@ -1929,12 +1985,25 @@ impl Sem {
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
+                        if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
+                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface can't ∪-fold".into());
+                        }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
                         self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FIELD, FACES, EDGES])
+                    } else if rounded {
+                        if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
+                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
+                        }
+                        t(SOLID, &[FIELD])
                     } else {
-                        t(SOLID, &[FIELD, FACES, EDGES])
+                        let field = ops.iter().all(|o| o.has(FIELD));
+                        if field {
+                            t(SOLID, &[FACES, EDGES, FIELD])
+                        } else {
+                            t(SOLID, &[FACES, EDGES])
+                        }
                     }
                 }
             }
@@ -1943,9 +2012,12 @@ impl Sem {
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "smoothmin" => {
-                self.parg(pos, 0);
+                let a = self.parg(pos, 0);
                 self.parg(pos, 1);
                 self.infer_named_and_clauses(named, clauses, &[]);
+                if a.sort == SOLID && !a.has(FIELD) {
+                    self.err("E-CAP", "smoothmin needs Field operands".into());
+                }
                 t(SOLID, &[FIELD])
             }
             "fuse" => {
@@ -1983,7 +2055,10 @@ impl Sem {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, &[]);
                 if let Some(host) = host {
-                    self.infer(&host);
+                    let ht = self.infer(&host);
+                    if ht.sort == SOLID && !ht.has(FACES) {
+                        self.err("E-CAP", "planar on … needs a Solid with Faces".into());
+                    }
                 }
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
             }
@@ -2049,10 +2124,12 @@ impl Sem {
                 for p in pos {
                     self.infer(p);
                 }
-                for (_, a) in clauses {
-                    self.infer(a);
+                if let Some(host) = host {
+                    let ht = self.infer(&host);
+                    if ht.sort == SURFACE && !ht.has(PLANAR) {
+                        self.err("E-CAP", format!("{h} needs a Planar Surface host"));
+                    }
                 }
-                let _ = host;
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "strut" => {
@@ -2159,23 +2236,23 @@ impl Sem {
         }
     }
 
-    /// The operand sorts of a `weld` (`_weld_operands` 5250, simplified): the
+    /// The operand types of a `weld` (`_weld_operands` 5250, simplified): the
     /// positional operands, unwrapping a single list literal or group element.
-    fn weld_operand_sorts(&mut self, pos: &[Expr], _clauses: &[(String, Expr)]) -> Vec<String> {
+    fn weld_operand_types(&mut self, pos: &[Expr]) -> Vec<Type> {
         if let (1, Some(Expr::List(items))) = (pos.len(), pos.first()) {
-            return items.iter().map(|x| self.infer(x).sort).collect();
+            return items.iter().map(|x| self.infer(x)).collect();
         }
         if pos.len() == 1 {
             let t0 = self.infer(&pos[0]);
             if t0.sort == GROUP {
-                if let Some(elem) = &t0.elem {
-                    return vec![elem.sort.clone()];
-                }
-                return vec![];
+                return match &t0.elem {
+                    Some(elem) => vec![(**elem).clone()],
+                    None => vec![],
+                };
             }
-            return vec![t0.sort];
+            return vec![t0];
         }
-        pos.iter().map(|p| self.infer(p).sort).collect()
+        pos.iter().map(|p| self.infer(p)).collect()
     }
 
     /// `_inf_material` (4411): material channels are colon-named; a colour channel
@@ -2343,6 +2420,22 @@ fn peel_clauses(e: &Expr) -> PeeledCall<'_> {
             }
         }
     }
+}
+
+/// `_solid_edge_ok` (5611): a bevel/round edge selector must be a solid edge
+/// (`Incident`) — or unresolved. A free Path or a bare Surface's rim isn't on
+/// the solid, so there's no edge to bevel.
+fn solid_edge_ok(sel: &Type) -> bool {
+    if sel.sort == PATH {
+        return sel.has(INCIDENT);
+    }
+    if sel.sort == GROUP {
+        return match &sel.elem {
+            None => true,
+            Some(e) => e.sort == ANY || e.sort == crate::types::EMPTY || e.has(INCIDENT),
+        };
+    }
+    true
 }
 
 /// `_anchor_decl_sort` (3265): the best-effort syntactic sort of an anchor
@@ -2706,6 +2799,36 @@ mod tests {
         let src = "s = shape {\n  part b = cyl(1, 2)\n  \
                    anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}";
         assert_eq!(codes(src), vec!["E-DOF"]);
+    }
+
+    // ---- E-CAP (capability facets on the inferred sort) ----
+
+    #[test]
+    fn extrude_nonplanar_surface_is_ecap() {
+        // a curved (non-Planar) Surface has the right SORT but wrong FACET.
+        assert_eq!(codes("d = extrude(cylindrical on cyl(1,2))"), vec!["E-CAP"]);
+        // a planar surface extrudes cleanly.
+        assert!(codes("d = extrude(disc(1))").is_empty());
+    }
+
+    #[test]
+    fn round_of_curved_surface_is_ecap() {
+        assert_eq!(codes("d = round(cylindrical on cyl(1,2))"), vec!["E-CAP"]);
+    }
+
+    #[test]
+    fn fill_open_path_is_ecap() {
+        assert_eq!(codes("d = fill(arc(1, 0, 1))"), vec!["E-CAP"]);
+    }
+
+    #[test]
+    fn bevel_and_faces_need_facets() {
+        // a sphere is a Field solid with no Faces/Edges.
+        assert_eq!(codes("d = bevel(sphere(1), 0.1)"), vec!["E-CAP"]);
+        assert_eq!(codes("d = faces(sphere(1))"), vec!["E-CAP"]);
+        // a cube has Faces + Edges — clean.
+        assert!(codes("d = bevel(cube(1), 0.1)").is_empty());
+        assert!(codes("d = faces(cube(1))").is_empty());
     }
 
     #[test]
