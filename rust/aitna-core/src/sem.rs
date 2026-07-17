@@ -64,18 +64,28 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG over **import-free programs** (the
-//! module system — disk-loading `use` + `mod.member` typing — is a later slice). Files
-//! that import are handled conservatively: the alias binds to `Any` so member
-//! accesses degrade rather than false-positive. The conformance harness
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG, plus the **module system**: with a
+//! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
+//! checks the imported file ([`crate::modules`]), qualified member accesses
+//! (`p.tank`) type against its export surface, and a missing file / parse error
+//! / cycle / broken module is an `E-IMPORT`. The static-only [`check`] has no
+//! root, so — matching the reference with `base_dir=None` on a program that
+//! never touches its imports — an alias binds to `Any` and member accesses
+//! degrade rather than false-positive. The conformance harness
 //! (`grammar_freeze/gen_sem.py` → `tests/sem_parity.rs`) pins the port against the
-//! Python reference three ways: E-NAME clean over the corpus, the reference's
-//! per-asset E-SORT/E-DOF/E-CAP verdict (`tests/corpus/SEM_EXPECT`) reproduced
-//! file for file, and each boundary fixture emitting its target code.
+//! Python reference four ways: E-NAME clean over the corpus, the reference's
+//! per-asset E-SORT/E-DOF/E-CAP/E-ARG verdict (`tests/corpus/SEM_EXPECT`)
+//! reproduced file for file, each boundary fixture emitting its target code, and
+//! each `tests/sem_modules/` entry program reproducing the reference's module
+//! verdict via `check_in`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, NamedTag, Stmt};
+use crate::modules;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
                    FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
                    PATH, PLANAR, POINT, RANGE, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE,
@@ -99,12 +109,62 @@ pub struct SemDiag {
 type Form = &'static str;
 
 /// Run the semantic checker over a parsed program, returning every diagnostic
-/// in source order. This slice emits only `E-NAME`.
+/// in source order.
+///
+/// This is the **static-only** entry point: it has no filesystem context, so an
+/// `import` binds its alias to `Any` and member accesses off it degrade rather
+/// than false-positive (matching how the reference behaves with `base_dir=None`
+/// on a program that never touches the imported members). To actually resolve,
+/// type, and check imported modules from disk, use [`check_in`].
 pub fn check(program: &[Stmt]) -> Vec<SemDiag> {
     let mut s = Sem::new();
     s.run(program);
     s.diags
 }
+
+/// Run the semantic checker with `base_dir` as the import root, so `import`
+/// statements resolve, load, and recursively check real files on disk
+/// (`checker.py` `run` + `_resolve_import`, `modules.py`). Emits `E-IMPORT` for
+/// a missing file / parse failure / import cycle / a module that itself has
+/// hard errors, and types qualified member accesses (`p.tank`) against the
+/// imported file's export surface (unknown member → `E-NAME`).
+pub fn check_in(program: &[Stmt], base_dir: &Path) -> Vec<SemDiag> {
+    let ctx = Rc::new(RefCell::new(ModuleCtx::default()));
+    let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
+    s.run(program);
+    s.diags
+}
+
+/// The `{member-name → export Type}` surface an imported module presents to its
+/// importer (the reference's `Checker.export_types` / `self.modules[alias]`).
+type Export = HashMap<String, Type>;
+
+/// Shared import-resolution state threaded down the recursive module check
+/// (`checker.py`'s `_imp_cache` / `_imp_stack` / `_modtypes`). One instance is
+/// shared by the root checker and every sub-checker it spawns, so a diamond
+/// import loads + checks once and a cycle is caught.
+#[derive(Default)]
+struct ModuleCtx {
+    /// The file-tree loader's memo (`_imp_cache`): absolute path → parsed module.
+    load_cache: HashMap<PathBuf, Rc<modules::Module>>,
+    /// The active resolution chain for cycle detection (`_imp_stack`).
+    load_stack: Vec<PathBuf>,
+    /// Absolute path → its captured export types (`_modtypes`); a `{}` sentinel
+    /// is inserted before sub-checking to break diamonds / re-entry.
+    type_cache: HashMap<PathBuf, Export>,
+}
+
+/// The reference's `HARD` diagnostic set (`checker.py` 32): a module carrying any
+/// of these is reported to its importer as a single `E-IMPORT`. `sem::check`
+/// only emits a subset today, but the full set keeps the gate faithful as rows
+/// land.
+const HARD: &[&str] = &[
+    "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+    "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
+    "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
+    "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
+    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH",
+];
 
 struct Sem {
     /// The scope stack: innermost last. Each frame maps a name to its
@@ -129,6 +189,21 @@ struct Sem {
     /// the element type so the op re-types on the element. Keyed by expression
     /// address (stable while the AST is borrowed).
     elem_override: HashMap<usize, Type>,
+    /// The directory imports resolve relative to. `None` = the static-only
+    /// entry point ([`check`]): imports degrade to `Any` instead of loading.
+    base_dir: Option<PathBuf>,
+    /// Shared import-resolution state (loader cache, cycle stack, type cache),
+    /// threaded through every sub-checker. `None` in static-only mode.
+    mod_ctx: Option<Rc<RefCell<ModuleCtx>>>,
+    /// Resolved import alias → its `{member → Type}` export surface
+    /// (`self.modules`). Populated only under [`check_in`]; a failed import maps
+    /// to an empty surface so member accesses degrade to one unknown-member
+    /// error rather than cascading.
+    modules: HashMap<String, Export>,
+    /// This file's own export surface (top-level `let`/`def`/`fn`/`shape` types),
+    /// captured at the end of [`Self::run`] so an importer can type its
+    /// qualified member accesses (`checker.py` `export_types`).
+    export_types: Export,
     diags: Vec<SemDiag>,
 }
 
@@ -148,8 +223,22 @@ impl Sem {
             shape_defs: HashMap::new(),
             shape_body: None,
             elem_override: HashMap::new(),
+            base_dir: None,
+            mod_ctx: None,
+            modules: HashMap::new(),
+            export_types: HashMap::new(),
             diags: Vec::new(),
         }
+    }
+
+    /// A checker rooted at `base_dir` and sharing `ctx` with its parent — the
+    /// constructor a `_resolve_import` sub-check uses so the loader cache, cycle
+    /// stack, and type cache carry down the recursion.
+    fn with_modules(base_dir: Option<PathBuf>, ctx: Rc<RefCell<ModuleCtx>>) -> Sem {
+        let mut s = Sem::new();
+        s.base_dir = base_dir;
+        s.mod_ctx = Some(ctx);
+        s
     }
 
     fn err(&mut self, code: &'static str, msg: String) {
@@ -190,6 +279,14 @@ impl Sem {
                     let a = import_alias(alias.as_deref(), path);
                     self.imports.insert(a.clone());
                     self.bind(&a, "import", Type::new(ANY));
+                    // With a filesystem root, resolve + check the module now so
+                    // `alias.member` accesses can be typed (and a bad import
+                    // reported). Static-only mode leaves `modules` empty and the
+                    // alias degrades to `Any`.
+                    if self.base_dir.is_some() {
+                        let exp = self.resolve_import(path);
+                        self.modules.insert(a, exp);
+                    }
                 }
                 Stmt::Fn { name, .. } => self.bind(name, "fn", Type::new(ANY)),
                 Stmt::Let { name, .. } | Stmt::Def { name, .. } => {
@@ -221,6 +318,94 @@ impl Sem {
                 other => self.walk_member(other),
             }
         }
+        // Record this file's export surface — the inferred types of its
+        // top-level `let`/`def`/`fn`/`shape` — so an importer can type its
+        // qualified member accesses (`checker.py` `run` 663-668). Only needed
+        // when this checker is itself an imported sub-module.
+        if self.mod_ctx.is_some() {
+            for st in stmts {
+                let nm = match st {
+                    Stmt::Let { name, .. }
+                    | Stmt::Def { name, .. }
+                    | Stmt::Fn { name, .. }
+                    | Stmt::Shape { name, .. } => Some(name),
+                    _ => None,
+                };
+                if let Some(n) = nm {
+                    if let Some((_, ty)) = self.scopes[0].get(n) {
+                        self.export_types.insert(n.clone(), ty.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// `_resolve_import` (`checker.py` 672): load the imported file (and its
+    /// transitive imports — catching a missing file, parse error, or cycle),
+    /// recursively check it, and return its `{member → Type}` export surface.
+    /// Any failure — or the module carrying a hard error of its own — surfaces as
+    /// one `E-IMPORT`; an empty surface is returned so downstream member accesses
+    /// degrade to a single unknown-member error rather than cascading.
+    fn resolve_import(&mut self, spec: &str) -> Export {
+        let base = self
+            .base_dir
+            .clone()
+            .expect("resolve_import called without a base_dir");
+        let ctx = self
+            .mod_ctx
+            .clone()
+            .expect("resolve_import called without a module context");
+        let path = modules::resolve_path(spec, &base);
+
+        // 1. Load the file tree (memoised, cycle-detected). A failure here is a
+        //    missing file / parse error / import cycle.
+        let loaded = {
+            let mut c = ctx.borrow_mut();
+            let ModuleCtx { load_cache, load_stack, .. } = &mut *c;
+            modules::load(&path, load_cache, load_stack)
+        };
+        let module = match loaded {
+            Ok(m) => m,
+            Err(f) => {
+                self.err("E-IMPORT", f.msg);
+                return Export::new();
+            }
+        };
+
+        // 2. Reuse an already-captured export surface (diamond / re-entry);
+        //    otherwise stamp a `{}` sentinel, then sub-check to fill it.
+        if let Some(exp) = ctx.borrow().type_cache.get(&module.path) {
+            return exp.clone();
+        }
+        ctx.borrow_mut()
+            .type_cache
+            .insert(module.path.clone(), Export::new());
+        let mut sub = Sem::with_modules(
+            module.path.parent().map(Path::to_path_buf),
+            ctx.clone(),
+        );
+        sub.run(&module.nodes);
+        let exports = sub.export_types.clone();
+        ctx.borrow_mut()
+            .type_cache
+            .insert(module.path.clone(), exports.clone());
+
+        // 3. A module with a hard error of its own is reported to the importer.
+        if let Some(first) = sub.diags.iter().find(|d| HARD.contains(&d.code)) {
+            let name = module
+                .path
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| module.path.display().to_string());
+            self.err(
+                "E-IMPORT",
+                format!(
+                    "imported module '{name}' has errors (first: {}: {})",
+                    first.code, first.msg
+                ),
+            );
+        }
+        exports
     }
 
     /// Check a shape body (`check_shape`, 823): a fresh scope in which **all**
@@ -1395,13 +1580,32 @@ impl Sem {
         }
     }
 
-    /// `_inf_FieldAcc` (4064): `p.tank` where `p` is an import alias is a module
-    /// member (Any, import-free slice); otherwise the base is inferred and `.name`
-    /// is a field, never a value reference.
+    /// `_inf_FieldAcc` (4064): `p.tank` where `p` is an import alias resolves to
+    /// the imported file's export of that name — an unknown member is a hard
+    /// `E-NAME` (with the export list). When the module wasn't resolved from disk
+    /// (static-only [`check`]), the alias degrades to `Any`. Otherwise the base
+    /// is inferred and `.name` is a field, never a value reference.
     fn infer_field(&mut self, base: &Expr, name: &str) -> Type {
         if let Expr::Name(bid) = base {
+            if let Some(members) = self.modules.get(bid) {
+                if let Some(ty) = members.get(name) {
+                    return ty.clone();
+                }
+                let mut keys: Vec<String> = members.keys().cloned().collect();
+                keys.sort();
+                let avail = if keys.is_empty() {
+                    "(none)".to_string()
+                } else {
+                    keys.join(", ")
+                };
+                self.err(
+                    "E-NAME",
+                    format!("module '{bid}' has no member '{name}' (exports: {avail})"),
+                );
+                return Type::new(ANY);
+            }
             if self.imports.contains(bid) {
-                return Type::new(ANY); // module member — resolved in the imports slice
+                return Type::new(ANY); // degraded import (static-only mode)
             }
         }
         self.infer(base);
@@ -3446,5 +3650,38 @@ mod tests {
         assert_eq!(codes("d = texture(image:\"data:image/png;base64,@@@@\")"), vec!["E-ARG"]);
         // well-formed base64 but not PNG bytes (wrong magic).
         assert_eq!(codes("d = texture(image:\"data:image/png;base64,AAAA\")"), vec!["E-ARG"]);
+    }
+
+    // ---- module system (`check_in`) --------------------------------------
+
+    /// Without a filesystem root, an import binds its alias to `Any` and member
+    /// accesses off it stay clean — the static-only [`check`] never touches disk.
+    #[test]
+    fn import_degrades_without_base_dir() {
+        assert!(codes("import \"lib/parts\" as p\nd = p.tank\ne = p.anything\n").is_empty());
+    }
+
+    /// The committed `tests/sem_modules/` tree, checked with [`check_in`], gives
+    /// the reference's verdict: a clean import types both members, an unknown
+    /// member is `E-NAME`, and a cycle / broken / missing import is `E-IMPORT`.
+    /// (The full per-entry oracle lives in `tests/sem_parity.rs::module_positives`;
+    /// these pin the behaviour at the unit level too.)
+    #[test]
+    fn check_in_resolves_and_types_modules() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sem_modules");
+        let codes_in = |name: &str| -> Vec<&'static str> {
+            let src = std::fs::read_to_string(base.join(name)).expect("fixture readable");
+            let prog = parse(&src).expect("fixture parses");
+            check_in(&prog, &base).into_iter().map(|d| d.code).collect()
+        };
+        assert!(codes_in("prog_clean.aitna").is_empty());
+        assert!(codes_in("prog_diamond.aitna").is_empty());
+        assert_eq!(codes_in("prog_unknown_member.aitna"), vec!["E-NAME"]);
+        let mut broken = codes_in("prog_broken.aitna");
+        broken.sort();
+        assert_eq!(broken, vec!["E-IMPORT"]);
+        let mut cycle = codes_in("prog_cycle.aitna");
+        cycle.sort();
+        assert_eq!(cycle, vec!["E-IMPORT", "E-NAME"]);
     }
 }

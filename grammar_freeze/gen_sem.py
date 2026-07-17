@@ -40,6 +40,16 @@ from aitna.checker import check_text
 
 OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
+# A committed multi-file tree (`prog_*.aitna` entries + a `lib/` of imported
+# modules) exercising the MODULE SYSTEM: clean import + member typing, unknown
+# member (E-NAME), missing file / cycle / broken module (E-IMPORT). Its fixtures
+# use only common-subset syntax (no `#`/`--` comments) so BOTH front ends parse
+# them identically — a genuine cross-parser oracle. gen_sem records the
+# reference's per-entry verdict; `sem_parity.rs` reproduces it via `check_in`.
+MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
+# The rows `sem::check` implements, so the module manifest compares like for like
+# (the reference emits nothing else for these entries, but filter to be safe).
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -188,6 +198,27 @@ def main() -> int:
     print(f"wrote {len(manifest)} boundary fixtures to {OUT_DIR}")
     for name, code in manifest:
         print(f"  {name} -> {code}")
+
+    # 4. MODULE SYSTEM verdict — the reference's diagnostics for each committed
+    #    entry program, checked with the entry's own directory as the import
+    #    root (the entry's `name` supplies `base_dir`). The fixtures are
+    #    hand-authored (a real directory tree can't be inlined); this only
+    #    records + verifies the verdict the Rust `check_in` must reproduce.
+    mod_manifest: list[tuple[str, str]] = []
+    for path in sorted(glob.glob(os.path.join(MODULES_DIR, "prog_*.aitna"))):
+        res = check_text(open(path).read(), name=os.path.abspath(path))
+        if not res.parsed:
+            print(f"MODULE [{os.path.basename(path)}] does not parse under the reference")
+            return 1
+        cs = sorted(e.code for e in res.diagnostics if e.code in MODULE_CODES)
+        mod_manifest.append((os.path.basename(path), ",".join(cs) or "-"))
+    mod_manifest.sort()
+    with open(os.path.join(MODULES_DIR, "MANIFEST"), "w") as fh:
+        for name, cs in mod_manifest:
+            fh.write(f"{name} {cs}\n")
+    print(f"wrote module verdict for {len(mod_manifest)} entry program(s) to {MODULES_DIR}")
+    for name, cs in mod_manifest:
+        print(f"  {name} -> {cs}")
     return 0
 
 

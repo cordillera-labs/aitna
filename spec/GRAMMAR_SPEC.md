@@ -1245,6 +1245,15 @@ SEMANTIC rows are landed, plus the capability-facet and argument-shape companion
   shape + base64 magic, `facing`/`at`/pattern enum words, `chain`'s single-body
   fold, the charted-mark point-anchor rule, `polyline`/`catmull` single-list).
 
+Plus the **module system** (`sem::check_in` + `src/modules.rs`, a port of
+`modules.py` + `_resolve_import`): with a filesystem root an `import` resolves
+relative to the importing file, loads + recursively checks the imported module,
+and types qualified member accesses (`p.tank`) against its export surface —
+`E-IMPORT` for a missing file / parse error / import cycle / a module carrying a
+hard error, an unknown member is `E-NAME`. The static-only `sem::check` has no
+root, so an alias binds to `Any` and member accesses degrade (matching the
+reference with `base_dir=None`).
+
 **Planar-weld coplanarity** is *not* a static row: the reference treats
 coplanarity as a build-time side-condition the checker cannot see (it needs
 symbolic coordinate evaluation), so neither engine emits a static code for it.
@@ -1252,8 +1261,10 @@ symbolic coordinate evaluation), so neither engine emits a static code for it.
 The landed rows are pinned to `check_text` by `grammar_freeze/gen_sem.py` →
 `tests/sem_parity.rs`: corpus E-NAME-clean, the reference's per-asset
 E-SORT/E-DOF/E-CAP/E-ARG verdict (`tests/corpus/SEM_EXPECT`) reproduced file for
-file across the pre/post-freeze parser split, and each BOUNDARY fixture emitting
-its target code.
+file across the pre/post-freeze parser split, each BOUNDARY fixture emitting its
+target code, and each `tests/sem_modules/` entry program reproducing the
+reference's module verdict via `check_in` (a real multi-file tree whose
+common-subset syntax parses under both front ends).
 
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in

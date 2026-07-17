@@ -7,7 +7,7 @@
 //! slots). Planar-weld coplanarity stays deferred (it needs symbolic coordinate
 //! evaluation).
 //!
-//! Three contracts, all pinned by `grammar_freeze/gen_sem.py`:
+//! Four contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
 //! 1. E-NAME CLEAN over the corpus — every committed, buildable asset resolves
 //!    every name. The synthetic `_boundary_*`/`_neg_*` fixtures are excluded.
@@ -17,7 +17,13 @@
 //!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
 //!    `cap` reaching into a sub-shape instance) are listed and must match.
 //! 3. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
-//!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF).
+//!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG).
+//! 4. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
+//!    that tree as the import root (`sem::check_in`), reproduces the reference's
+//!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
+//!    typing, unknown-member E-NAME, and E-IMPORT for a missing file / cycle /
+//!    broken module. Its fixtures parse under BOTH front ends (common-subset
+//!    syntax, no comments), so the source itself is shared, not re-emitted.
 //!
 //! Regenerate the fixtures with
 //!
@@ -199,4 +205,64 @@ fn boundary_positives() {
         );
     }
     eprintln!("boundary positives OK: {total} cases");
+}
+
+/// The module system (`sem::check_in`): each committed entry program under
+/// `tests/sem_modules/` is checked with that tree as the import root, and the
+/// module-relevant codes it emits must match the reference's per-entry verdict
+/// (`sem_modules/MANIFEST`, written by `grammar_freeze/gen_sem.py`). The
+/// fixtures use only common-subset syntax, so both front ends parse the SAME
+/// source — a genuine cross-parser oracle for `E-IMPORT` (missing file / cycle /
+/// broken module) and module-member `E-NAME`.
+#[test]
+fn module_positives() {
+    // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
+    const MODULE_CODES: &[&str] = &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG"];
+    let dir = manifest_dir().join("tests/sem_modules");
+    let manifest = fs::read_to_string(dir.join("MANIFEST"))
+        .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");
+
+    let mut total = 0usize;
+    let mut misses: Vec<String> = Vec::new();
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, cs) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("bad module manifest line: {line:?}"));
+        let want: Vec<String> = if cs == "-" {
+            Vec::new()
+        } else {
+            let mut v: Vec<String> = cs.split(',').map(|s| s.to_string()).collect();
+            v.sort();
+            v
+        };
+        let src = fs::read_to_string(dir.join(name))
+            .unwrap_or_else(|e| panic!("cannot read module fixture {name}: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("module fixture {name} failed to parse: {e}"));
+        total += 1;
+        let mut got: Vec<String> = sem::check_in(&prog, &dir)
+            .into_iter()
+            .filter(|d| MODULE_CODES.contains(&d.code))
+            .map(|d| d.code.to_string())
+            .collect();
+        got.sort();
+        if got != want {
+            misses.push(format!("  [{name}] got {got:?}, reference {want:?}"));
+        }
+    }
+
+    assert!(total >= 6, "expected the module entry programs, found {total}");
+    if !misses.is_empty() {
+        panic!(
+            "{}/{} module entries diverge from the reference verdict:\n{}",
+            misses.len(),
+            total,
+            misses.join("\n")
+        );
+    }
+    eprintln!("module positives OK: {total} entry programs");
 }

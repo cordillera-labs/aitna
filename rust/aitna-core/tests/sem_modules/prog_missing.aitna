@@ -1,0 +1,2 @@
+import "lib/nope" as p
+d = p.tank
