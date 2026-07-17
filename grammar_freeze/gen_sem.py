@@ -168,6 +168,20 @@ BOUNDARY = [
     # list form parses under both front ends (the bare `polygon [...]` glued-
     # space form is PRE-freeze-only for the frozen grammar's call syntax).
     ("polygon_dropped_z", "d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n", "W-POLYGON-FLAT"),
+    # W-FRAMESET-PART (a part whose sort is a FrameSet — a bare `ring`/`grid`/
+    # `radial`/`linear` makes POSES, no geometry, so it renders nothing).
+    ("frameset_part_ring",
+     "s = shape {\n  part b = ring(count:6)\n}\n", "W-FRAMESET-PART"),
+    # W-PATH-PART (a part whose sort is a Path — an outline renders to zero
+    # geometry). Two message variants pinned as separate boundary fixtures: the
+    # outline→Surface sibling steer (`circle`→`disc`, `rect`→`quad`) and the
+    # generic no-sibling nudge (`polyline`).
+    ("path_part_circle_sibling",
+     "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
+    ("path_part_rect_sibling",
+     "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    ("path_part_polyline_generic",
+     "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
 ]
 
 

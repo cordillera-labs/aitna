@@ -281,6 +281,8 @@ fn boundary_positives() {
                     | "W-CONST"
                     | "W-EASE"
                     | "W-POLYGON-FLAT"
+                    | "W-FRAMESET-PART"
+                    | "W-PATH-PART"
             ),
             "unexpected boundary code {code:?}"
         );

@@ -49,9 +49,14 @@
 //! shadows), W-RANGE (a param/DOF domain endpoint outside its kind's natural
 //! band, or a material unit channel outside [0,1]), W-CONST (a param pinned to
 //! a single value — steer to `let`; param statements only, not joint DOFs),
-//! W-EASE (a literal `bezier` control-point time outside [0,1]), and
+//! W-EASE (a literal `bezier` control-point time outside [0,1]),
 //! W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z, silently
-//! dropped) — coplanarity deferred. The remaining co-located E-BIND / E-REL-*
+//! dropped), W-FRAMESET-PART (a part whose sort is a FrameSet — a bare
+//! `ring`/`grid`/`radial`/`linear` makes poses, no geometry, and renders
+//! nothing), and W-PATH-PART (a part whose sort is a Path — an outline
+//! renders to zero geometry; steered to the filled Surface sibling when the
+//! base call has one, else to giving it a body via `sweep`) — coplanarity
+//! deferred. The remaining co-located E-BIND / E-REL-*
 //! / E-CONSTR / other W-* / N-* / I-* diagnostics in the reference's shared
 //! branches belong to other CHECKER rows; their control flow is preserved (so
 //! the emitted codes never fire where the reference would emit one of those)
@@ -762,6 +767,52 @@ impl Sem {
                                 "E-CAP",
                                 format!("part '{name}' is a charted mark — it lives in its host face's chart; name it with `surface {name} = …` and raise it with `emboss {name} depth:…`"),
                             );
+                        }
+                        // `check_member` (2062): a part whose sort is a FrameSet
+                        // (a bare `ring`/`grid`/`radial`/`linear`) makes POSES, not
+                        // geometry — it renders nothing. Steer to stamping geometry
+                        // onto it via `place (…) of { <part> }`.
+                        if ty.sort == FRAMESET {
+                            self.err(
+                                "W-FRAMESET-PART",
+                                format!("part '{name}' is a FrameSet — `ring`/`grid`/`radial`/`linear` make POSES (no geometry), so it renders nothing. Stamp geometry onto it: `place (…) of {{ <part> }}`"),
+                            );
+                        } else if ty.sort == PATH {
+                            // `check_member` (2069): a part whose sort is a Path (an
+                            // outline) isn't a renderable surface. Peel any `|>`
+                            // pipes down to the base call (mirrors `_peel_pipe`) and
+                            // read its head to steer to the filled Surface sibling
+                            // (`circle`→`disc`, `rect`→`quad`) when one exists, else
+                            // the generic "give it a body" nudge.
+                            let mut e = value;
+                            while let Expr::Pipe(l, _) = e {
+                                e = l;
+                            }
+                            let head = match e {
+                                Expr::Name(h) => Some(h.as_str()),
+                                Expr::Call { head, .. } => match head.as_ref() {
+                                    Expr::Name(h) => Some(h.as_str()),
+                                    _ => None,
+                                },
+                                _ => None,
+                            };
+                            let sib = match head {
+                                Some("circle") => Some("disc"),
+                                Some("rect") => Some("quad"),
+                                _ => None,
+                            };
+                            if let Some(sib) = sib {
+                                let head = head.unwrap();
+                                self.err(
+                                    "W-PATH-PART",
+                                    format!("part '{name}': `{head}` is an outline Path, not a renderable surface — use `{sib} …` for the filled face you likely mean (then `extrude`/`thicken` for a slab), or `sweep <profile> along` it for a tube"),
+                                );
+                            } else {
+                                self.err(
+                                    "W-PATH-PART",
+                                    format!("part '{name}' is a Path (an outline) — a bare Path renders to nothing (zero geometry). Give it a body: `sweep <profile> along` it for a tube/ribbon"),
+                                );
+                            }
                         }
                     }
                 }
@@ -4300,6 +4351,85 @@ mod tests {
         assert!(wpolyflat("d = polygon([(0,0,0),(1,0,0),(0,1,0)])\n").is_empty());
         // 2-component (no z at all) points are also clean.
         assert!(wpolyflat("d = polygon([(0,0),(1,0),(0,1)])\n").is_empty());
+    }
+
+    // ---- W-FRAMESET-PART (a part whose sort is a FrameSet renders nothing) ----
+
+    fn wframesetpart(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-FRAMESET-PART").collect()
+    }
+
+    #[test]
+    fn bare_ring_part_is_wframesetpart() {
+        assert_eq!(
+            wframesetpart("s = shape {\n  part b = ring(count:6)\n}\n"),
+            vec!["W-FRAMESET-PART"]
+        );
+    }
+
+    #[test]
+    fn stamped_ring_part_is_not_wframesetpart() {
+        // `ring … of { … }` STAMPS geometry per pose — a Group, not a bare
+        // FrameSet — so it does NOT get the nudge (mirrors the reference's
+        // `"of" in e.blocks or e.clause_expr.get("of")` guard).
+        assert!(wframesetpart(
+            "s = shape {\n  part b = ring(count:6) of { cube(1) }\n}\n"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn ordinary_solid_part_is_not_wframesetpart_or_wpathpart() {
+        let src = "s = shape {\n  part b = cube(1)\n}\n";
+        assert!(codes(src)
+            .into_iter()
+            .all(|c| c != "W-FRAMESET-PART" && c != "W-PATH-PART"));
+    }
+
+    // ---- W-PATH-PART (a part whose sort is a Path renders to zero geometry) ----
+
+    fn wpathpart(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-PATH-PART").collect()
+    }
+
+    #[test]
+    fn circle_part_steers_to_disc_sibling() {
+        let src = "s = shape {\n  part b = circle(1)\n}\n";
+        assert_eq!(wpathpart(src), vec!["W-PATH-PART"]);
+        let prog = parse(src).expect("fixture parses");
+        let hit = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "W-PATH-PART")
+            .expect("W-PATH-PART emitted");
+        assert!(hit.msg.contains("disc"), "expected the disc steer, got: {}", hit.msg);
+    }
+
+    #[test]
+    fn rect_part_steers_to_quad_sibling() {
+        let src = "s = shape {\n  part b = rect(1, 2)\n}\n";
+        assert_eq!(wpathpart(src), vec!["W-PATH-PART"]);
+        let prog = parse(src).expect("fixture parses");
+        let hit = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "W-PATH-PART")
+            .expect("W-PATH-PART emitted");
+        assert!(hit.msg.contains("quad"), "expected the quad steer, got: {}", hit.msg);
+    }
+
+    #[test]
+    fn polyline_part_has_no_sibling_generic_message() {
+        let src = "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n";
+        assert_eq!(wpathpart(src), vec!["W-PATH-PART"]);
+        let prog = parse(src).expect("fixture parses");
+        let hit = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "W-PATH-PART")
+            .expect("W-PATH-PART emitted");
+        assert!(
+            hit.msg.contains("sweep"),
+            "expected the generic sweep-a-body steer, got: {}",
+            hit.msg
+        );
     }
 
     // ---- E-SORT (dimension-by-sort + arg-sort) ----

@@ -1,0 +1,3 @@
+s = shape {
+  part b = ring(count:6)
+}

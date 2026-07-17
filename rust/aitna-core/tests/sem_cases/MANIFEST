@@ -13,6 +13,7 @@ extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
 faces_smoothed_solid.aitna E-CAP
 fill_open_path.aitna E-CAP
+frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
 material_bare.aitna E-ARG
 material_positional.aitna E-ARG
@@ -20,6 +21,9 @@ material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
 noncallable_applied.aitna E-CALL
+path_part_circle_sibling.aitna W-PATH-PART
+path_part_polyline_generic.aitna W-PATH-PART
+path_part_rect_sibling.aitna W-PATH-PART
 pipe_op_positional.aitna E-ARG
 polygon_dropped_z.aitna W-POLYGON-FLAT
 polyline_not_list.aitna E-ARG
