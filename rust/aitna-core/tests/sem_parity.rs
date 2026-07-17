@@ -1,9 +1,11 @@
 //! Semantic-checker conformance: the Rust `sem::check` must agree with the
 //! Python reference (`aitna/checker.py`) on the SEMANTIC rows of
 //! `grammar_freeze/classify.py` that need the symbol table + sort inference —
-//! **E-NAME** (name resolution), **E-SORT** (dimension-by-sort + arg-sort), and
-//! **E-DOF** (dof-unit consistency). Planar-weld coplanarity stays deferred (it
-//! needs symbolic coordinate evaluation).
+//! **E-NAME** (name resolution), **E-SORT** (dimension-by-sort + arg-sort),
+//! **E-DOF** (dof-unit consistency), **E-CAP** (capability facets), and **E-ARG**
+//! (argument shape: arity / unknown channel / positional-where-named / enum-word
+//! slots). Planar-weld coplanarity stays deferred (it needs symbolic coordinate
+//! evaluation).
 //!
 //! Three contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
@@ -61,14 +63,14 @@ fn corpus_accepts() -> Vec<(String, String)> {
     out
 }
 
-/// The E-SORT/E-DOF/E-CAP codes `sem::check` emits for `src`, sorted (compared as
-/// a multiset against the reference's).
+/// The E-SORT/E-DOF/E-CAP/E-ARG codes `sem::check` emits for `src`, sorted
+/// (compared as a multiset against the reference's).
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
     let prog =
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP"))
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -173,7 +175,7 @@ fn boundary_positives() {
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
         assert!(
-            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP"),
+            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG"),
             "unexpected boundary code {code:?}"
         );
         let src = fs::read_to_string(dir.join(name))
@@ -187,7 +189,7 @@ fn boundary_positives() {
         }
     }
 
-    assert!(total >= 18, "expected the boundary cases, found {total}");
+    assert!(total >= 40, "expected the boundary cases, found {total}");
     if !misses.is_empty() {
         panic!(
             "{}/{} boundary misses vs the reference:\n{}",

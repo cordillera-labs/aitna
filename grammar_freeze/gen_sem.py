@@ -42,11 +42,12 @@ OUT_DIR = os.path.join("rust", "aitna-core", "tests", "sem_cases")
 CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
-# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), and E-CAP (the
+# E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
 # capability-facet companion to dimension-by-sort — a wrong FACET on the right
-# sort). Planar-weld coplanarity stays deferred (symbolic coordinate eval).
-# E-NAME is guarded corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP")
+# sort), and E-ARG (arity / unknown named channel / positional-where-named /
+# enum-word slot). Planar-weld coplanarity stays deferred (symbolic coordinate
+# eval). E-NAME is guarded corpus-clean separately.
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG")
 
 # Boundary positives: (slug, source, code). Each must parse under the reference
 # and emit exactly the named SEMANTIC code. Kept minimal + syntactically
@@ -79,6 +80,38 @@ BOUNDARY = [
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
     ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
+    # E-ARG (arity / unknown channel / positional-where-named / enum-word slot)
+    # material/texture channels use the GLUED-call form here so the fixture parses
+    # under BOTH front ends (the post-freeze parser attaches named args only via a
+    # glued paren; the bare `material key:val` form is pre-freeze-only).
+    ("material_bare", "d = material\n", "E-ARG"),
+    ("texture_bare", "d = texture\n", "E-ARG"),
+    ("material_positional", "d = material((1,1,1))\n", "E-ARG"),
+    ("material_unknown_chan", "d = material(shininess:0.5)\n", "E-ARG"),
+    ("texture_unknown_chan", "d = texture(image:\"x.png\", bogus:1)\n", "E-ARG"),
+    ("texture_no_source", "d = texture(scale:2)\n", "E-ARG"),
+    ("texture_both_source", "d = texture(image:\"x.png\", pattern:checker)\n", "E-ARG"),
+    ("texture_unknown_pattern", "d = texture(pattern:zigzag)\n", "E-ARG"),
+    ("texture_pitch_nonpositive", "d = texture(pattern:checker, pitch:0)\n", "E-ARG"),
+    ("texture_scale_and_pitch", "d = texture(pattern:checker, scale:2, pitch:0.5)\n", "E-ARG"),
+    ("texture_range_not_pair", "d = texture(pattern:noise, range:(0.1,0.2,0.3))\n", "E-ARG"),
+    ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
+    ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
+    ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
+    ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
+    ("pipe_op_positional", "d = panel(cube(1), 0.2)\n", "E-ARG"),
+    ("transform_arity", "d = cube(1) |> rotate(0.5)\n", "E-ARG"),
+    ("math1_arity", "d = cos(1, 2)\n", "E-ARG"),
+    ("math2_arity", "d = min(1)\n", "E-ARG"),
+    ("bezier_arity", "e = bezier(0, 0, 1)\n", "E-ARG"),
+    # NB: the `facing:` / `at:` enum-word E-ARG is verified by a sem.rs unit test,
+    # not a boundary fixture — the only spelling that parses under BOTH front ends
+    # (`SEL(facing:…) on X`) detaches the `on` host in the PRE-freeze parser, adding
+    # a spurious E-SORT that breaks the single-code boundary contract. The `cap`
+    # glued form (`cap(host, at:…)`) stays clean, so it remains a boundary.
+    ("cap_at_enum", "d = cap(cyl(1,2), at:middle)\n", "E-ARG"),
+    ("polyline_one_point", "d = polyline[(0,0,0)]\n", "E-ARG"),
+    ("polyline_not_list", "d = polyline((0,0,0), (1,1,1))\n", "E-ARG"),
 ]
 
 

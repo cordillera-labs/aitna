@@ -18,6 +18,14 @@
 //!   curved (non-`Planar`) Surface, `bevel`/`faces` of a smoothed solid with no
 //!   `Edges`/`Faces`, `fill` of an open Path, `smoothmin`/rounded-`weld` without
 //!   `Field`, a charted mark used as a free operand, and the 2-D-CSG plane guard.
+//! - **E-ARG** (argument shape) — arity, unknown named channel, positional value
+//!   where a named one is expected, and enum-word slots. Covers the primitive
+//!   arg contract (`_check_prim_args`: clause/unknown/dup/count), the frame-
+//!   combinator + named-only pipe-op key sets, transform + scalar-math + bezier/
+//!   steps arities, the `material`/`texture` channel vocabularies (including the
+//!   inline `data:` image-URI shape + base64 magic), the `facing`/`at`/pattern
+//!   enum words, `chain`'s single-body fold, the charted-mark point-anchor rule,
+//!   and the `polyline`/`catmull` single-list contract.
 //!
 //! The fourth SEMANTIC row, **planar-weld coplanarity**, is deferred *by design*:
 //! the reference itself treats coplanarity as a build-time side-condition the
@@ -36,11 +44,11 @@
 //!
 //! ## Diagnostic scope
 //!
-//! This module emits E-NAME, E-SORT, E-DOF, and E-CAP (coplanarity deferred). The
-//! co-located E-ARG / E-BIND / E-REL-* / E-CONSTR / W-* / N-* / I-* diagnostics in
-//! the reference's shared branches belong to other CHECKER rows; their control
-//! flow is preserved (so E-SORT/E-CAP never fire where the reference would emit
-//! one of those) but they are not raised here.
+//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, and E-ARG (coplanarity
+//! deferred). The co-located E-BIND / E-REL-* / E-CONSTR / E-CALL / W-* / N-* /
+//! I-* diagnostics in the reference's shared branches belong to other CHECKER
+//! rows; their control flow is preserved (so the emitted codes never fire where
+//! the reference would emit one of those) but they are not raised here.
 //!
 //! ## Tree-shape bridge (Rust AST vs Python AST)
 //!
@@ -56,8 +64,8 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP over **import-free programs** (the module
-//! system — disk-loading `use` + `mod.member` typing — is a later slice). Files
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG over **import-free programs** (the
+//! module system — disk-loading `use` + `mod.member` typing — is a later slice). Files
 //! that import are handled conservatively: the alias binds to `Any` so member
 //! accesses degrade rather than false-positive. The conformance harness
 //! (`grammar_freeze/gen_sem.py` → `tests/sem_parity.rs`) pins the port against the
@@ -895,6 +903,19 @@ impl Sem {
             Expr::Pipe(l, r) => self.infer_pipe(l, r),
             Expr::Field(base, name) => self.infer_field(base, name),
             Expr::Subscript(base, index) => {
+                // `polyline [(x,y,z)]` — a single bracketed point right after a path
+                // head parses as INDEXING, not a 1-element list arg. Catch it with a
+                // real fix instead of the confusing "unresolved name 'polyline'".
+                if let Expr::Name(bid) = base.as_ref() {
+                    if bid == "polyline" || bid == "catmull" {
+                        self.err(
+                            "E-ARG",
+                            format!("`{bid} [(x,y,z)]` with ONE point reads as an index — a path needs ≥2 points in a comma list: `{bid} [(x,y,z), (x,y,z)]`"),
+                        );
+                        self.infer(index);
+                        return t(PATH, &[FRAMED]);
+                    }
+                }
                 let bt = self.infer(base);
                 self.infer(index);
                 if bt.sort == GROUP {
@@ -958,9 +979,18 @@ impl Sem {
             return Type::new(EASE);
         }
         if id == "material" {
-            return Type::new(MATERIAL); // reserved constructor — E-ARG in the reference
+            // an argless `material` is a reserved constructor, not a value — guide.
+            self.err(
+                "E-ARG",
+                "material needs at least one channel, e.g. `material base_color:(0.6,0.6,0.65) roughness:0.4`".into(),
+            );
+            return Type::new(MATERIAL);
         }
         if id == "texture" {
+            self.err(
+                "E-ARG",
+                "texture needs a source, e.g. `texture image:\"path.png\"` or `texture pattern:checker`".into(),
+            );
             return Type::new(TEXTURE);
         }
         self.err("E-NAME", format!("unresolved name '{id}'"));
@@ -1249,11 +1279,25 @@ impl Sem {
         if bt.has(crate::types::CHARTED) {
             // anchoring the mark in its host chart — resolve non-center coords for
             // E-NAME, but `@ center`/`@ (u%,v%)` are chart coords, not references.
-            match coord {
-                Expr::Name(c) if c == "center" || c == "centre" => {}
-                _ => {
-                    self.infer(coord);
-                }
+            let is_combinator = matches!(coord,
+                Expr::Call { head, .. } if matches!(head.as_ref(),
+                    Expr::Name(h) if matches!(h.as_str(), "grid" | "linear" | "ring" | "radial")));
+            let is_range_coord = matches!(coord, Expr::Bin(op, _, _) if op == "..")
+                || matches!(coord, Expr::Vec(items)
+                    if items.iter().any(|i| matches!(i, Expr::Bin(op, _, _) if op == "..")));
+            if is_combinator {
+                // the retired profile-first `<profile> on <face> @ (<layout>)` form.
+                self.err(
+                    "E-CAP",
+                    "the profile-first `<profile> on <face> @ (<layout>)` form is retired — write the distribution LAYOUT-first: `<layout> … on <face> of { <profile> }`".into(),
+                );
+            } else if is_range_coord {
+                self.err(
+                    "E-ARG",
+                    "a charted mark anchors at a POINT — `@ (u%,v%)` (or `@ center`), not a range".into(),
+                );
+            } else if !matches!(coord, Expr::Name(c) if c == "center" || c == "centre") {
+                self.infer(coord);
             }
             return bt;
         }
@@ -1273,6 +1317,14 @@ impl Sem {
         let is_range = match coord {
             Expr::Vec(items) => {
                 let rc: Vec<bool> = items.iter().map(|i| self.is_range_component(i)).collect();
+                // a surface sub-rect needs BOTH axes to be bands; a MIX of a band
+                // and a point is a loud error (parity with the evaluator).
+                if rc.iter().any(|b| *b) && !rc.iter().all(|b| *b) {
+                    self.err(
+                        "E-ARG",
+                        "a surface coord is a POINT `(u,v)` or a sub-rect `(a..b, c..d)` — not a mix of a band and a point".into(),
+                    );
+                }
                 !rc.is_empty() && rc.iter().all(|b| *b)
             }
             _ => matches!(coord, Expr::Bin(op, _, _) if op == "..") || ctype.sort == RANGE,
@@ -1431,6 +1483,36 @@ impl Sem {
             }
         };
 
+        // Combinator / named-only pipe-op arg validation (`_inf_Call` preamble,
+        // 4716) — runs before per-head dispatch and the user-fn/shape tails, so it
+        // guards every call. A frame combinator / pipe op has a CLOSED named-arg
+        // set (`vocab.combinator_params`); a typo'd `key:` is otherwise silently
+        // dropped by the evaluator → E-ARG. And a POSITIONAL value past the piped
+        // subject of a named-only pipe op (`panel 0.2` — looks like it sets depth
+        // but doesn't) is dropped silently → E-ARG.
+        if let Some(cparams) = combinator_params(h) {
+            for (k, _) in named {
+                if !cparams.contains(&k.as_str()) {
+                    if matches!(h, "ring" | "radial") && matches!(k.as_str(), "gap" | "spread") {
+                        self.err("E-ARG", format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"));
+                    } else {
+                        let allowed = if cparams.is_empty() {
+                            "none (positional only)".to_string()
+                        } else {
+                            cparams.join(", ")
+                        };
+                        self.err("E-ARG", format!("`{h}` has no argument `{k}:` (takes: {allowed})"));
+                    }
+                }
+            }
+        }
+        if pipe_op_params(h).is_some() && pos.len() > 1 {
+            self.err(
+                "E-ARG",
+                format!("`{h}` takes its settings by NAME (e.g. `depth:0.04`) — the positional value after the subject is dropped silently"),
+            );
+        }
+
         // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
         // args exactly once each. `None` → not a builtin, fall through to the
@@ -1550,6 +1632,9 @@ impl Sem {
         let ty = match h {
             // ---- ease constructors + curve algebra ----
             "bezier" => {
+                if pos.len() != 4 {
+                    self.err("E-ARG", "bezier(x1, y1, x2, y2) takes 4 numbers".into());
+                }
                 for p in pos {
                     let pt = self.infer(p);
                     if pt.sort != ANY && !is_numeric(&pt.sort) {
@@ -1559,6 +1644,9 @@ impl Sem {
                 Type::new(EASE)
             }
             "steps" | "stops" => {
+                if h == "steps" && pos.len() != 1 {
+                    self.err("E-ARG", "steps(n) takes one count".into());
+                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -1579,17 +1667,21 @@ impl Sem {
             "texture" => self.infer_texture(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
+                self.check_prim_args(h, pos, named, clauses);
                 self.check_prim_arg_sorts(h, pos, named);
                 for p in pos {
                     self.infer(p);
                 }
-                self.infer_named_and_clauses(named, clauses, skip_named);
+                // named args only (matching the reference's `_infer_named`) — a prim
+                // rejects clauses (E-ARG above), so its clause arg is not resolved.
+                self.infer_named_and_clauses(named, &[], skip_named);
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
             "sphere" | "superfrustum" => {
                 if h == "sphere" {
+                    self.check_prim_args(h, pos, named, clauses);
                     self.check_prim_arg_sorts(h, pos, named);
-                    self.infer_named_and_clauses(named, clauses, skip_named);
+                    self.infer_named_and_clauses(named, &[], skip_named);
                 }
                 for p in pos {
                     self.infer(p);
@@ -1633,17 +1725,33 @@ impl Sem {
                 t(PATH, &[CLOSED, PLANAR, FRAMED])
             }
             "polyline" | "catmull" | "arc" | "elbow" => {
+                // polyline/catmull take ONE list of points (arc/elbow have their own
+                // shapes): the wrong shape is E-ARG, then the points are sort-checked.
                 if matches!(h, "polyline" | "catmull") {
-                    if let Some(Expr::List(items)) = pos.first() {
-                        for it in items {
-                            let st = self.infer(it);
-                            if !matches!(st.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
-                            {
+                    match pos {
+                        [Expr::List(items)] => {
+                            if items.len() < 2 {
                                 self.err(
-                                    "E-SORT",
-                                    format!("{h} points must be (x,y,z) vectors, got {}", st.sort),
+                                    "E-ARG",
+                                    format!("{h} needs at least 2 points, got {} (`{h} [(x,y,z), (x,y,z)]`)", items.len()),
                                 );
                             }
+                            for it in items {
+                                let st = self.infer(it);
+                                if !matches!(st.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
+                                {
+                                    self.err(
+                                        "E-SORT",
+                                        format!("{h} points must be (x,y,z) vectors, got {}", st.sort),
+                                    );
+                                }
+                            }
+                        }
+                        _ => {
+                            self.err(
+                                "E-ARG",
+                                format!("{h} takes a single LIST of points: `{h} [(x,y,z), (x,y,z), …]` — got {} positional arg(s) (wrap them in `[ … ]`)", pos.len()),
+                            );
                         }
                     }
                 }
@@ -1706,6 +1814,23 @@ impl Sem {
                         );
                     }
                 }
+                // arity from `vocab.transform_arities` (the SAME source the evaluator
+                // reads) — pos[0] is the piped subject, so the arg count is len-1.
+                // Catches `rotate a x y` (incomplete axis) / `move 1 2 3` (3 scalars
+                // where a vector is wanted). world/local are unconstrained.
+                if let Some(ar) = transform_arity(h) {
+                    let n = pos.len() as isize - 1;
+                    if n != ar as isize {
+                        let hint = if h == "rotate" {
+                            "an angle and an axis VECTOR: `rotate a (x,y,z)` (use rotx/roty/rotz for an axis-aligned turn)".to_string()
+                        } else if h == "move" {
+                            format!("{ar} arg(s): `{h} (x,y,z)`")
+                        } else {
+                            format!("{ar} arg(s): `{h} angle`")
+                        };
+                        self.err("E-ARG", format!("`{h}` takes {hint} (got {n})"));
+                    }
+                }
                 subj
             }
             "scale" => {
@@ -1720,6 +1845,23 @@ impl Sem {
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
             | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
+                // arity from the SAME source the evaluator dispatches from
+                // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
+                let n = pos.len();
+                if MATH1.contains(&h) && n != 1 {
+                    self.err("E-ARG", format!("`{h}` takes 1 scalar arg, got {n}"));
+                } else if MATH2.contains(&h) && n < 2 {
+                    let hint = if n == 1 {
+                        format!(" — a space makes `(a,b)` ONE vector arg; write it glued: `{h}(a,b)`")
+                    } else {
+                        String::new()
+                    };
+                    self.err("E-ARG", format!("`{h}` takes 2+ scalar args, got {n}{hint}"));
+                } else if let Some((lo, hi)) = mathv_arity(h) {
+                    if !(lo <= n && n <= hi) {
+                        self.err("E-ARG", format!("`{h}` takes {lo}–{hi} scalar args, got {n}"));
+                    }
+                }
                 for pt in &argts {
                     if pt.sort != ANY && pt.sort != crate::types::EMPTY && !is_numeric(&pt.sort) {
                         self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
@@ -1932,6 +2074,15 @@ impl Sem {
             "cylindrical" | "conical" | "spherical" | "tubular" => {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, skip_named);
+                // `facing:` is an enum word (inward | outward), read literally.
+                if let Some((_, Expr::Name(id))) = named.iter().find(|(k, _)| k == "facing") {
+                    if id != "inward" && id != "outward" {
+                        self.err(
+                            "E-ARG",
+                            format!("`{h} … facing:{id}` — facing is `inward` or `outward` (the inner bore wall vs the outer wall of a hollow host)"),
+                        );
+                    }
+                }
                 for p in pos {
                     self.infer(p);
                 }
@@ -2029,8 +2180,17 @@ impl Sem {
             "cap" | "caps" => {
                 let host = Self::clause(clauses, "on").cloned().or_else(|| pos.first().cloned());
                 for (k, v) in named {
-                    if k == "at" && matches!(v, Expr::Name(_)) {
-                        continue;
+                    if k == "at" {
+                        if let Expr::Name(id) = v {
+                            // `at:` picks the end by CONSTRUCTION order — an enum word.
+                            if !matches!(id.as_str(), "start" | "end" | "begin" | "finish") {
+                                self.err(
+                                    "E-ARG",
+                                    format!("`{h} … at:{id}` picks the end by construction — use `at:start` / `at:end` (or `at:0` / `at:1`)"),
+                                );
+                            }
+                            continue;
+                        }
                     }
                     self.infer(v);
                 }
@@ -2099,6 +2259,16 @@ impl Sem {
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
+                // `chain` is a sequential fold — `of { seg }` (one body), NOT a
+                // per-copy `of [ … ]` kind cycle (a fold has no cycle semantics).
+                if h == "chain" {
+                    if let Some(Expr::List(_)) = Self::clause(clauses, "of") {
+                        self.err(
+                            "E-ARG",
+                            "chain takes `of { seg }` (one segment body), not a list — a fold has no per-copy kind cycle; use `of { i -> … }` for a computed segment, or `place`/`grid`/`linear` … `of [ … ]` to cycle kinds".into(),
+                        );
+                    }
+                }
                 self.infer_call_args(pos, named, clauses, &[]);
                 group_of(Type::new(ANY), &[UNIFORM])
             }
@@ -2188,6 +2358,86 @@ impl Sem {
         }
     }
 
+    /// `_check_prim_args` (checker.py 5557): a core solid primitive takes its args
+    /// positionally OR by colon-name, but every named key must be a real param, no
+    /// slot may be double-filled, and the total count must match the `(min,max)`
+    /// signature — all E-ARG. A clause/block is rejected (a Solid SEATS on a frame,
+    /// it doesn't embed like a 2-D mark). Only cube/box/cyl/cone/prism/sphere.
+    fn check_prim_args(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+    ) {
+        let (lo, hi) = match prim_arity(h) {
+            Some(a) => a,
+            None => return,
+        };
+        let params = prim_params(h);
+        // clauses: the union of clause words (on/along/from/with + of), sorted.
+        let clause_words: BTreeSet<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
+        if let Some(&first) = clause_words.iter().next() {
+            if first == "on" {
+                // seat-sugar steering: a Solid with `on <face>` is the not-built
+                // `X on S @ (u,v)` seat sugar — steer to the canonical mount.
+                self.err(
+                    "E-ARG",
+                    format!("'{h}' is a solid — it can't embed on a face like a 2-D mark. To SEAT it, `attach <part> to:(<face> @ (u,v))` (or `<hinge/slide> <part> to:…` to also articulate)"),
+                );
+            } else {
+                self.err(
+                    "E-ARG",
+                    format!("'{h}' ({}) takes no clauses (got {first}).", prim_sig(h)),
+                );
+            }
+            return;
+        }
+        let param_set: BTreeSet<&str> = params.iter().copied().collect();
+        let mut unknown: Vec<&str> = named
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .filter(|k| !param_set.contains(k))
+            .collect();
+        unknown.sort_unstable();
+        if let Some(&first) = unknown.first() {
+            self.err(
+                "E-ARG",
+                format!(
+                    "'{h}' has no argument '{first}' ({}; named args: {}).",
+                    prim_sig(h),
+                    params.join(", ")
+                ),
+            );
+            return;
+        }
+        // a positional fills params[0..len(pos)]; a named arg for one of those
+        // double-fills that slot.
+        let named_keys: BTreeSet<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
+        let mut dup: Vec<&str> = params
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| *i < pos.len() && named_keys.contains(*n))
+            .map(|(_, n)| *n)
+            .collect();
+        dup.sort_unstable();
+        if let Some(&first) = dup.first() {
+            self.err(
+                "E-ARG",
+                format!("'{h}': '{first}' is given both positionally and by name ({}).", prim_sig(h)),
+            );
+            return;
+        }
+        let total = pos.len() + named.len();
+        if !(lo <= total && total <= hi) {
+            let want = if lo == hi { format!("{lo}") } else { format!("{lo}–{hi}") };
+            self.err(
+                "E-ARG",
+                format!("'{h}' needs {want} arg(s) ({}); got {total}.", prim_sig(h)),
+            );
+        }
+    }
+
     /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
     /// expects (a number for a radius/height/size, a point for a box corner).
     fn check_prim_arg_sorts(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) {
@@ -2259,7 +2509,12 @@ impl Sem {
     /// takes a Vec (rgb) or Texture, unit channels are numbers. E-SORT on a
     /// wrong-sort channel value (E-ARG on an unknown channel is a different row).
     fn infer_material(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        let _ = pos;
+        if !pos.is_empty() {
+            self.err(
+                "E-ARG",
+                "material takes only named channels (e.g. `material base_color:(r,g,b) roughness:0.4`), not positional values".into(),
+            );
+        }
         for (k, v) in named {
             if k == "name" {
                 if !matches!(self.infer(v).sort.as_str(), s if s == STRING || s == ANY) {
@@ -2268,8 +2523,13 @@ impl Sem {
                 continue;
             }
             if !MATERIAL_CHANS.contains(&k.as_str()) {
-                self.infer(v);
-                continue; // unknown channel is E-ARG (other row)
+                // an unknown channel — the value is NOT resolved (matching the
+                // reference: it errors and `continue`s without inferring `v`).
+                self.err(
+                    "E-ARG",
+                    format!("material has no channel '{k}' (channels: {MATERIAL_CHANS_SORTED})"),
+                );
+                continue;
             }
             let vt = self.infer(v);
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
@@ -2298,16 +2558,90 @@ impl Sem {
     /// E-SORT on a non-string image, a non-name pattern, or a non-numeric
     /// scale/pitch (E-ARG on unknown channels / missing source is a different row).
     fn infer_texture(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
-        let _ = pos;
+        if !pos.is_empty() {
+            self.err(
+                "E-ARG",
+                "texture takes only named channels (`texture image:\"…\"` or `texture pattern:checker scale:8`)".into(),
+            );
+        }
+        for (k, _) in named {
+            if !TEXTURE_CHANS.contains(&k.as_str()) {
+                self.err(
+                    "E-ARG",
+                    format!("texture has no channel '{k}' (channels: colors, image, pattern, pitch, range, scale)"),
+                );
+            }
+        }
         let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
-        if let Some(img) = get("image") {
+        let img = get("image");
+        let pat = get("pattern");
+        if img.is_none() && pat.is_none() {
+            self.err(
+                "E-ARG",
+                "texture needs a source: `image:\"path\"` or `pattern:checker`".into(),
+            );
+        }
+        if img.is_some() && pat.is_some() {
+            self.err("E-ARG", "texture: give image: OR pattern:, not both".into());
+        }
+        if let Some(img) = img {
             if !matches!(self.infer(img).sort.as_str(), s if s == STRING || s == ANY) {
                 self.err("E-SORT", "texture image: must be a quoted string".into());
             }
         }
-        if let Some(pat) = get("pattern") {
-            if !matches!(pat, Expr::Name(_)) {
-                self.err("E-SORT", "texture pattern: must be a bare name".into());
+        // an INLINE image is a `data:` URI (base64) — validate its shape + payload
+        // so a truncated/corrupt paste fails at check time, not silently at render.
+        if let Some(Expr::Str(v)) = img {
+            if let Some(after) = v.strip_prefix("data:") {
+                if !(after.starts_with("image/") && v.contains(";base64,")) {
+                    self.err(
+                        "E-ARG",
+                        "an inline `image:` must be a base64 IMAGE data URI: `data:image/png;base64,<…>` (or `image/jpeg`)".into(),
+                    );
+                } else {
+                    let payload: String = v
+                        .split_once(',')
+                        .map(|(_, b)| b)
+                        .unwrap_or("")
+                        .chars()
+                        .filter(|c| !c.is_ascii_whitespace())
+                        .collect();
+                    let raw = b64_decode(&payload);
+                    if raw.is_none() {
+                        self.err(
+                            "E-ARG",
+                            "inline `image:` base64 data is malformed (truncated or corrupt) — re-encode the image".into(),
+                        );
+                    }
+                    // the base64 being well-formed does NOT mean the BYTES are the
+                    // declared image — check the format magic (magic only; internal
+                    // corruption still surfaces at load).
+                    let mime = after.split(';').next().unwrap_or("").to_ascii_lowercase();
+                    if let (Some(raw), Some(magics)) = (raw, image_magic(&mime)) {
+                        if !magics.iter().any(|m| raw.starts_with(m)) {
+                            self.err(
+                                "E-ARG",
+                                format!("inline `image:` bytes are not a valid {mime} (wrong signature — truncated, mislabelled, or not that format)"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(pat) = pat {
+            // the pattern name is an ENUM word, not a binding — read it literally.
+            match pat {
+                Expr::Name(id) => {
+                    if !TEXTURE_PATTERNS.contains(&id.as_str()) {
+                        self.err(
+                            "E-ARG",
+                            format!("unknown texture pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                        );
+                    }
+                }
+                _ => {
+                    self.err("E-SORT", "texture pattern: must be a bare name".into());
+                }
             }
         }
         if let Some(sc) = get("scale") {
@@ -2318,12 +2652,25 @@ impl Sem {
         if let Some(pv) = get("pitch") {
             if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
                 self.err("E-SORT", "texture pitch: must be a length in meters".into());
+            } else if matches!(pv, Expr::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err(
+                    "E-ARG",
+                    "texture pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)".into(),
+                );
+            }
+            if get("scale").is_some() {
+                self.err(
+                    "E-ARG",
+                    "texture: give scale: (repeats across the region) OR pitch: (metric repeat in meters), not both".into(),
+                );
             }
         }
-        // resolve any other channel values (name resolution) without a sort check.
-        for (k, v) in named {
-            if !matches!(k.as_str(), "image" | "pattern" | "scale" | "pitch") {
-                self.infer(v);
+        if let Some(rv) = get("range") {
+            if !matches!(rv, Expr::Vec(items) if items.len() == 2) {
+                self.err(
+                    "E-ARG",
+                    "texture range: must be a 2-tuple (lo,hi) remapping the pattern's [0,1] output".into(),
+                );
             }
         }
         Type::new(TEXTURE)
@@ -2343,6 +2690,16 @@ impl Sem {
             self.infer(p);
         }
         self.infer_named_and_clauses(named, clauses, &[]);
+        // a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call);
+        // any other clause/block is E-ARG.
+        let extra: BTreeSet<&str> =
+            clauses.iter().map(|(w, _)| w.as_str()).filter(|w| *w != "on").collect();
+        if let Some(&first) = extra.iter().next() {
+            self.err(
+                "E-ARG",
+                format!("a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call) — got `{first}`"),
+            );
+        }
         t(SURFACE, &[PLANAR, ONESIDED, EDGES, crate::types::CHARTED])
     }
 
@@ -2575,6 +2932,9 @@ const MATERIAL_COLOR_CHANS: &[&str] = &["base_color", "emission"];
 const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
 /// Scalar channels that also accept a grayscale Texture.
 const MATERIAL_SCALAR_TEX_CHANS: &[&str] = &["metallic", "roughness"];
+/// [`MATERIAL_CHANS`] sorted + comma-joined, for the unknown-channel E-ARG hint.
+const MATERIAL_CHANS_SORTED: &str =
+    "alpha, base_color, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
 
 /// A primitive's positional parameter names (`_PRIM_PARAMS`), stripped of the
 /// optional `?` marker.
@@ -2603,6 +2963,151 @@ fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
         _ => None,
     }
 }
+
+/// `vocab.prim_arity` (vocab.py 160): the `(min, max)` positional arity of a core
+/// primitive that `_check_prim_args` validates. `None` for a non-arity-checked head.
+fn prim_arity(h: &str) -> Option<(usize, usize)> {
+    match h {
+        "cube" | "sphere" => Some((1, 1)),
+        "box" | "cyl" => Some((2, 2)),
+        "cone" => Some((2, 3)),
+        "prism" => Some((3, 3)),
+        _ => None,
+    }
+}
+
+/// `_PRIM_SIG` (checker.py 107): the author-facing signature hint text for a
+/// primitive (checker-side only, no drift risk).
+fn prim_sig(h: &str) -> &'static str {
+    match h {
+        "cube" => "cube size | cube (x,y,z)",
+        "box" => "box min max",
+        "cyl" => "cyl radius height",
+        "cone" => "cone r_base height [r_top]",
+        "prism" => "prism sides radius height",
+        "sphere" => "sphere radius",
+        _ => "",
+    }
+}
+
+/// `vocab.combinator_params` (vocab.py 263): the valid named-arg keys for a frame
+/// combinator (`ring`/`radial`/`linear`/`grid`/`map`/`place`), else a named-only
+/// pipe op ([`pipe_op_params`]), else `None`. `place` legitimately returns an
+/// EMPTY slice (no named args) — distinct from `None` (not a combinator).
+fn combinator_params(h: &str) -> Option<&'static [&'static str]> {
+    match h {
+        "ring" | "radial" => Some(&["count", "radius", "at", "start", "facing"]),
+        "linear" => Some(&["count", "offset", "gap", "spread", "at", "facing"]),
+        "grid" => Some(&["rows", "cols", "gap", "spread", "at", "facing"]),
+        "map" => Some(&["count"]),
+        "place" => Some(&[]),
+        _ => pipe_op_params(h),
+    }
+}
+
+/// `vocab.PIPE_OP_PARAMS` (vocab.py 256): the named-only face/solid pipe ops and
+/// their knob keys — a POSITIONAL value after the piped subject is dropped
+/// silently, so it is E-ARG. `None` when `h` is not such an op.
+fn pipe_op_params(h: &str) -> Option<&'static [&'static str]> {
+    match h {
+        "panel" => Some(&["rows", "cols", "gap", "depth", "dist", "count", "seed"]),
+        "inset" => Some(&["size", "border", "depth"]),
+        "fracture" => Some(&["dist", "count", "nx", "ny", "nz", "gap", "seed"]),
+        _ => None,
+    }
+}
+
+/// `vocab.transform_arities` (vocab.py 126): the single valid positional arg-count
+/// (EXCLUDING the piped subject) for a transform head, or `None` (`world`/`local`
+/// are unconstrained). `scale` is validated separately (no arity gate).
+fn transform_arity(h: &str) -> Option<usize> {
+    match h {
+        "move" | "rotx" | "roty" | "rotz" | "align" => Some(1),
+        "rotate" => Some(2),
+        _ => None,
+    }
+}
+
+/// The `(min, max)` scalar arity of a variadic math head (`vocab.MATHV`).
+fn mathv_arity(h: &str) -> Option<(usize, usize)> {
+    match h {
+        "hash" => Some((1, 2)),
+        "rand" => Some((3, 4)),
+        _ => None,
+    }
+}
+
+/// The image-format magic-byte signatures for an inline `data:` image URI's MIME
+/// (`_inf_texture`, checker.py 4499) — a well-formed base64 payload whose bytes
+/// don't start with one of these is a mislabelled / truncated paste (E-ARG).
+fn image_magic(mime: &str) -> Option<&'static [&'static [u8]]> {
+    match mime {
+        "image/png" => Some(&[b"\x89PNG\r\n\x1a\n"]),
+        "image/jpeg" => Some(&[b"\xff\xd8\xff"]),
+        "image/gif" => Some(&[b"GIF87a", b"GIF89a"]),
+        "image/bmp" => Some(&[b"BM"]),
+        "image/webp" => Some(&[b"RIFF"]),
+        "image/tiff" => Some(&[b"II*\x00", b"MM\x00*"]),
+        _ => None,
+    }
+}
+
+/// Decode standard RFC-4648 base64 (whitespace already stripped) to bytes, or
+/// `None` on an invalid length / character / padding — matching Python
+/// `base64.b64decode(..., validate=True)` (checker.py 4490). Used only to verify
+/// an inline `image:` data URI's payload is well-formed.
+fn b64_decode(s: &str) -> Option<Vec<u8>> {
+    fn sextet(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes = s.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks(4) {
+        let pad = chunk.iter().rev().take_while(|&&c| c == b'=').count();
+        if pad > 2 {
+            return None;
+        }
+        let mut acc = 0u32;
+        for (i, &c) in chunk.iter().enumerate() {
+            let v = if c == b'=' {
+                if i < 4 - pad {
+                    return None; // '=' only in the trailing pad
+                }
+                0
+            } else {
+                sextet(c)?
+            };
+            acc = (acc << 6) | v;
+        }
+        out.push((acc >> 16) as u8);
+        if pad < 2 {
+            out.push((acc >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(acc as u8);
+        }
+    }
+    Some(out)
+}
+
+/// `vocab.MATH1` — the one-scalar-arg math heads.
+const MATH1: &[&str] = &["abs", "acos", "asin", "atan", "cos", "deg", "sin", "sqrt", "tan"];
+/// `vocab.MATH2` — the two-plus-scalar-arg math heads.
+const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
+/// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
+const TEXTURE_CHANS: &[&str] = &["image", "pattern", "scale", "colors", "range", "pitch"];
+/// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
+const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 
 // ===================== small helpers =====================
 
@@ -2687,7 +3192,7 @@ mod tests {
     #[test]
     fn top_level_forward_reference_ok() {
         // `a` references `b` declared later — pre-bind pass makes this clean.
-        assert!(codes("a = b\nb = cyl(1)").is_empty());
+        assert!(codes("a = b\nb = cyl(1, 2)").is_empty());
     }
 
     #[test]
@@ -2715,7 +3220,7 @@ mod tests {
     #[test]
     fn at_center_coord_not_resolved() {
         // `part @ center` — `center` is a derived anchor, not a reference.
-        let src = "s = shape {\n  part b = cyl(1)\n  anchor a = b @ center\n}";
+        let src = "s = shape {\n  part b = cyl(1, 2)\n  anchor a = b @ center\n}";
         assert!(codes(src).is_empty());
     }
 
@@ -2838,5 +3343,108 @@ mod tests {
         let src = "s = shape {\n  part base = cube(1)\n  \
                    surface m = disc(0.1) on base @ (50%, 50%)\n}";
         assert!(codes(src).is_empty());
+    }
+
+    // ---------------- E-ARG (arity / channels / enum-word slots) ----------------
+
+    #[test]
+    fn prim_arity_and_named_are_earg() {
+        assert_eq!(codes("d = cyl(1)"), vec!["E-ARG"]); // needs 2 args
+        assert_eq!(codes("d = cube(1, 2, 3)"), vec!["E-ARG"]); // needs 1
+        assert_eq!(codes("d = cyl(radius:1, height:2, bogus:3)"), vec!["E-ARG"]); // unknown named
+        assert_eq!(codes("d = cyl(1, radius:2)"), vec!["E-ARG"]); // radius given twice
+        // named + positional that DON'T collide, correct count — clean.
+        assert!(codes("d = cyl(radius:1, height:2)").is_empty());
+        assert!(codes("d = cyl(1, 2)").is_empty());
+    }
+
+    #[test]
+    fn prim_clause_is_earg_not_ename() {
+        // a Solid can't embed on a face; and the host `foo` must NOT be resolved
+        // (the reference's `_infer_named` skips clauses) — so no spurious E-NAME.
+        assert_eq!(codes("d = cube(1) on foo"), vec!["E-ARG"]);
+    }
+
+    #[test]
+    fn material_texture_channels_are_earg() {
+        assert_eq!(codes("d = material"), vec!["E-ARG"]); // bare constructor
+        assert_eq!(codes("d = texture"), vec!["E-ARG"]);
+        assert_eq!(codes("d = material((1,1,1))"), vec!["E-ARG"]); // positional
+        assert_eq!(codes("d = material(shininess:0.5)"), vec!["E-ARG"]); // unknown channel
+        assert_eq!(codes("d = texture(scale:2)"), vec!["E-ARG"]); // no source
+        assert_eq!(codes("d = texture(image:\"x.png\", pattern:checker)"), vec!["E-ARG"]); // both
+        assert_eq!(codes("d = texture(pattern:zigzag)"), vec!["E-ARG"]); // unknown pattern
+        assert_eq!(codes("d = texture(pattern:checker, pitch:0)"), vec!["E-ARG"]); // pitch <= 0
+        assert_eq!(codes("d = texture(pattern:noise, range:(0.1,0.2,0.3))"), vec!["E-ARG"]); // range not a pair
+        // valid channels — clean.
+        assert!(codes("d = material(base_color:(0.6,0.6,0.65), roughness:0.4)").is_empty());
+        assert!(codes("d = texture(pattern:checker, scale:8)").is_empty());
+    }
+
+    #[test]
+    fn combinator_and_pipe_op_args_are_earg() {
+        assert_eq!(codes("d = ring(count:6, wibble:2)"), vec!["E-ARG"]); // typo'd key
+        assert_eq!(codes("d = radial(count:6, gap:2)"), vec!["E-ARG"]); // gap/spread hint
+        assert_eq!(codes("d = panel(cube(1), 0.2)"), vec!["E-ARG"]); // positional past subject
+        // a good combinator key set — clean.
+        assert!(codes("d = ring(count:6, radius:2) of { cube(1) }").is_empty());
+    }
+
+    #[test]
+    fn transform_and_math_arity_are_earg() {
+        assert_eq!(codes("d = cube(1) |> rotate(0.5)"), vec!["E-ARG"]); // rotate takes angle+axis
+        assert_eq!(codes("d = cos(1, 2)"), vec!["E-ARG"]); // MATH1 → 1 arg
+        assert_eq!(codes("d = min(1)"), vec!["E-ARG"]); // MATH2 → 2+ args
+        assert_eq!(codes("e = bezier(0, 0, 1)"), vec!["E-ARG"]); // bezier → 4
+        assert_eq!(codes("e = steps(1, 2)"), vec!["E-ARG"]); // steps → 1
+        // correct arities — clean.
+        assert!(codes("d = cube(1) |> move((0,0,1))").is_empty());
+        assert!(codes("d = cos(1)").is_empty());
+        assert!(codes("d = min(1, 2)").is_empty());
+        assert!(codes("e = bezier(0, 0, 1, 1)").is_empty());
+    }
+
+    #[test]
+    fn selector_and_cap_enum_words_are_earg() {
+        // the `on` host attaches under the post-freeze parser, so only the enum-word
+        // E-ARG fires (no host E-SORT).
+        assert_eq!(codes("d = cylindrical(facing:sideways) on cyl(1,2)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = cap(cyl(1,2), at:middle)"), vec!["E-ARG"]);
+        // the valid enum words — clean.
+        assert!(codes("d = cylindrical(facing:inward) on cyl(1,2)").is_empty());
+        assert!(codes("d = cap(cyl(1,2), at:end)").is_empty());
+    }
+
+    #[test]
+    fn polyline_shape_and_index_are_earg() {
+        assert_eq!(codes("d = polyline[(0,0,0)]"), vec!["E-ARG"]); // 1 point reads as index
+        assert_eq!(codes("d = polyline((0,0,0), (1,1,1))"), vec!["E-ARG"]); // not a single list
+        assert_eq!(codes("d = polyline([(0,0,0)])"), vec!["E-ARG"]); // < 2 points
+        // a proper single list of ≥2 points — clean.
+        assert!(codes("d = polyline([(0,0,0), (1,1,1)])").is_empty());
+    }
+
+    #[test]
+    fn chain_of_list_is_earg() {
+        // a fold takes one segment body, not a per-copy list.
+        assert!(codes("d = chain of [ cube(1), cyl(1,2) ]").contains(&"E-ARG"));
+    }
+
+    #[test]
+    fn charted_mark_range_anchor_is_earg() {
+        // a charted mark anchors at a POINT — a range coord is E-ARG.
+        let src = "s = shape {\n  part base = cube(1)\n  \
+                   surface m = disc(0.1) on base\n  emit m @ (0..1)\n}";
+        assert!(codes(src).contains(&"E-ARG"));
+    }
+
+    #[test]
+    fn inline_image_data_uri_shape_is_earg() {
+        // a `data:` image that isn't a base64 IMAGE URI is E-ARG.
+        assert_eq!(codes("d = texture(image:\"data:text/plain,hello\")"), vec!["E-ARG"]);
+        // malformed base64 payload.
+        assert_eq!(codes("d = texture(image:\"data:image/png;base64,@@@@\")"), vec!["E-ARG"]);
+        // well-formed base64 but not PNG bytes (wrong magic).
+        assert_eq!(codes("d = texture(image:\"data:image/png;base64,AAAA\")"), vec!["E-ARG"]);
     }
 }

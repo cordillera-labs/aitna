@@ -9,9 +9,10 @@
 //! (decidable from the parse tree alone), and [`sem::check`] is the semantic
 //! layer built on [`types`] — a symbol table + sort-inference `infer` engine
 //! covering E-NAME (name resolution), E-SORT (dimension-by-sort plus arg-sort),
-//! E-DOF (dof-unit consistency), and E-CAP (capability facets on the inferred
-//! sort). Planar-weld coplanarity is a build-time side-condition the static
-//! checker cannot see, so — like the reference — it is deferred, not emitted.
+//! E-DOF (dof-unit consistency), E-CAP (capability facets on the inferred sort),
+//! and E-ARG (argument shape: arity, unknown named channel, positional-where-
+//! named, enum-word slots). Planar-weld coplanarity is a build-time side-condition
+//! the static checker cannot see, so — like the reference — it is deferred.
 //!
 //! Pipeline: [`lexer::lex`] resolves source into a significant-newline token
 //! stream, [`parser::parse`] runs the token-PEG, then [`checker::check`] +
