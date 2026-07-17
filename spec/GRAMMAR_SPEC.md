@@ -1221,9 +1221,17 @@ E-RELIEF-NODEPTH) — decidable from the parse tree with no symbol table. It is 
 faithful transcription of the reference's `_walk_range_chains` / `_reserved_bind`
 / `check_finish` / `check_relief`, and its verdict is pinned to `check_text` over
 the corpus + BOUNDARY cases by `grammar_freeze/gen_check.py` →
-`tests/check_parity.rs`. The four **semantic** rows above are the deeper slice:
-they need the typed IR (name resolution, sorts, evaluated coordinates) the Rust
-core does not have yet.
+`tests/check_parity.rs`.
+
+The four **semantic** rows above are the deeper slice — they need the typed IR
+(name resolution, sorts, evaluated coordinates). That slice is now under way in
+`rust/aitna-core/src/sem.rs`, built on the `types.rs` sort/facet foundation: a
+symbol table + sort-inference `infer` engine (a port of the reference's `run` /
+`check_shape` / `check_member` / `infer`), with **E-NAME** (name resolution) the
+first row landed — pinned to `check_text` by `grammar_freeze/gen_sem.py` →
+`tests/sem_parity.rs` (corpus E-NAME-clean + BOUNDARY positives). The remaining
+rows (dimension-by-sort, dof-units, planar-weld coplanarity) extend the same
+engine.
 
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in

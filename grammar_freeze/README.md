@@ -233,14 +233,32 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 
   Regenerate whenever the corpus or the reference checker changes.
 
+- **`gen_sem.py`** — freezes the reference CHECKER's E-NAME verdict as fixtures
+  for the Rust SEMANTIC checker (`sem.rs`). Same two-contract shape as
+  `gen_check.py`: (a) a GUARD that every corpus asset is E-NAME-CLEAN (valid
+  assets resolve every name); (b) BOUNDARY E-NAME positives written to
+  `rust/aitna-core/tests/sem_cases/` + a `MANIFEST`, each verified via
+  `check_text`. The Rust `tests/sem_parity.rs` asserts `sem::check` agrees —
+  clean over the frozen corpus ACCEPT fixtures, E-NAME over each boundary case.
+  (The corpus-clean guard runs over each side's own corpus; the pre/post-freeze
+  parser split means the file sets differ, but both satisfy the invariant.)
+
+      PYTHONPATH=. python3 grammar_freeze/gen_sem.py
+
+  Regenerate whenever the corpus or the reference checker changes.
+
 The Rust transcription of `grammar_peg.py` layer 3 now lives in
 `rust/aitna-core/` (lexer + `peg` grammar), conformance-tested against this
-harness (see `gen_conformance.py` above). The first slice of the CHECKER —
-`rust/aitna-core/src/checker.rs`, owning exactly the four AST-shape CHECKER-layer
-rules — is a faithful transcription of the reference's `_walk_range_chains` /
-`_reserved_bind` / `check_finish` / `check_relief`, pinned by `gen_check.py`
-above. The four SEMANTIC rows of `classify.py` (coplanarity, dof-units,
-name-resolution, dimension-by-sort) need the typed IR and are a later slice.
+harness (see `gen_conformance.py` above). The CHECKER is in two layers:
+`rust/aitna-core/src/checker.rs` owns the four AST-shape CHECKER-layer rules — a
+faithful transcription of `_walk_range_chains` / `_reserved_bind` /
+`check_finish` / `check_relief`, pinned by `gen_check.py`. The SEMANTIC layer,
+`rust/aitna-core/src/sem.rs`, is built on the `types.rs` sort/facet foundation:
+a symbol table + sort-inference `infer` engine (a port of the reference's
+`run` / `check_shape` / `check_member` / `infer` machinery) whose first row is
+E-NAME (name resolution), pinned by `gen_sem.py`. The remaining SEMANTIC rows of
+`classify.py` (coplanarity, dof-units, dimension-by-sort) extend the same
+engine — a later slice.
 
 ## The Python post-freeze migration (2026-07-16)
 
