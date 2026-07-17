@@ -1358,6 +1358,13 @@ def _planar_normal(o):
     return (n, d) if all(abs(n.dot(v) - d) < 1e-4 for v in vs) else None
 
 
+def _planes_coplanar(p, q):
+    """Two `(unit normal, offset)` planes (from `_planar_normal`) lie in the SAME
+    plane — parallel normals (either orientation) and coincident offset."""
+    (n0, d0), (n, d) = p, q
+    return abs(abs(n0.dot(n)) - 1.0) <= 1e-3 and min(abs(d - d0), abs(d + d0)) <= 1e-3
+
+
 def _weld_coplanar_ok(objs):
     """False only when the operands are ALL flat surfaces lying in DIFFERENT planes
     — a non-coplanar planar-surface weld, which is not a planar region (the result
@@ -1366,11 +1373,7 @@ def _weld_coplanar_ok(objs):
     planes = [_planar_normal(o) for o in objs]
     if len(planes) < 2 or any(p is None for p in planes):
         return True
-    n0, d0 = planes[0]
-    for n, d in planes[1:]:
-        if abs(abs(n0.dot(n)) - 1.0) > 1e-3 or min(abs(d - d0), abs(d + d0)) > 1e-3:
-            return False
-    return True
+    return all(_planes_coplanar(planes[0], p) for p in planes[1:])
 
 
 def _weld_leaves(g, acc, fillets):
@@ -1494,6 +1497,20 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         planar = _planar_boolean(a, b, g.op)
         if planar is not None:
             return planar
+        # build-time coplanarity (the type says Surface{Planar} but can't verify
+        # it): if BOTH operands are flat surfaces in DIFFERENT planes, a 3-D boolean
+        # produces a non-planar result the type calls Planar — error instead, the
+        # same rule `weld` enforces. Coplanar planars never reach here (they took
+        # the 2-D path above); a real solid operand is a legitimate 3-D boolean.
+        pa, pb = _planar_normal(a), _planar_normal(b)
+        if pa is not None and pb is not None and not _planes_coplanar(pa, pb):
+            for o in (a, b):
+                bpy.data.objects.remove(o, do_unlink=True)
+            raise ValueError(f"'{g.op}' of non-coplanar planar surfaces — a planar "
+                             f"2-D boolean needs both surfaces in ONE plane; the "
+                             f"result is typed Surface{{Planar}} but these lie in "
+                             f"different planes. Orient them coplanar, or make them "
+                             f"solids (extrude/thicken) for a 3-D boolean")
         return _boolean(a, b, g.op)
 
     if t == "Group":
