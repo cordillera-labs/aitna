@@ -2,10 +2,11 @@
 //! Python reference (`aitna/checker.py`) on the SEMANTIC rows of
 //! `grammar_freeze/classify.py` that need the symbol table + sort inference —
 //! **E-NAME** (name resolution), **E-SORT** (dimension-by-sort + arg-sort),
-//! **E-DOF** (dof-unit consistency), **E-CAP** (capability facets), and **E-ARG**
+//! **E-DOF** (dof-unit consistency), **E-CAP** (capability facets), **E-ARG**
 //! (argument shape: arity / unknown channel / positional-where-named / enum-word
-//! slots). Planar-weld coplanarity stays deferred (it needs symbolic coordinate
-//! evaluation).
+//! slots), and **E-CALL** (a non-callable binding applied to positional
+//! arguments). Planar-weld coplanarity stays deferred (it needs symbolic
+//! coordinate evaluation).
 //!
 //! Four contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
@@ -17,7 +18,10 @@
 //!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
 //!    `cap` reaching into a sub-shape instance) are listed and must match.
 //! 3. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
-//!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG).
+//!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
+//!    E-CALL). The lone E-CALL boundary uses the glued `a(2)` form so both front
+//!    ends parse it; the corpus's own E-CALL (`parts_drawer`) is a pre-freeze
+//!    reparse the frozen grammar removes, so it is not a corpus verdict.
 //! 4. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
@@ -184,7 +188,7 @@ fn boundary_positives() {
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
         assert!(
-            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG"),
+            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-CALL"),
             "unexpected boundary code {code:?}"
         );
         let src = fs::read_to_string(dir.join(name))

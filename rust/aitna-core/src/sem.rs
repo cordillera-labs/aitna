@@ -44,11 +44,19 @@
 //!
 //! ## Diagnostic scope
 //!
-//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, and E-ARG (coplanarity
-//! deferred). The co-located E-BIND / E-REL-* / E-CONSTR / E-CALL / W-* / N-* /
-//! I-* diagnostics in the reference's shared branches belong to other CHECKER
-//! rows; their control flow is preserved (so the emitted codes never fire where
-//! the reference would emit one of those) but they are not raised here.
+//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL
+//! (coplanarity deferred). The co-located E-BIND / E-REL-* / E-CONSTR / W-* /
+//! N-* / I-* diagnostics in the reference's shared branches belong to other
+//! CHECKER rows; their control flow is preserved (so the emitted codes never
+//! fire where the reference would emit one of those) but they are not raised
+//! here.
+//!
+//! **E-CALL** flags a non-callable binding (a `let` / `param` value) applied to
+//! POSITIONAL arguments — the evaluator has no head to apply, so the part is
+//! silently dropped. Note the corpus's one reference E-CALL (`parts_drawer`'s
+//! `height-wall`) is a PRE-freeze reparse (`height (-wall)`) that the frozen
+//! grammar this crate parses eliminates, so it is verified by a common-subset
+//! boundary fixture + unit tests, not reproduced over the corpus.
 //!
 //! ## Tree-shape bridge (Rust AST vs Python AST)
 //!
@@ -64,7 +72,7 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG, plus the **module system**: with a
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL, plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
 //! (`p.tank`) type against its export surface, an imported instance's driver
@@ -1816,8 +1824,7 @@ impl Sem {
             }
         }
 
-        // A bound name: user fn, shape instance, or a non-callable (E-CALL, not
-        // E-NAME — out of this slice).
+        // A bound name: user fn, shape instance, or a non-callable value.
         if let Some((form, ty)) = self.lookup(h) {
             if form == "shape" {
                 // per-instance DOF/param binding — a bad key is E-NAME.
@@ -1839,8 +1846,38 @@ impl Sem {
                 }
                 return group_of(Type::new(ANY), &[]);
             }
-            // fn or other binding: recurse args, return the binding's type.
+            // fn: a genuine call — recurse args, return the binding's type.
             self.infer_call_args(pos, named, clauses, &[]);
+            if form == "fn" {
+                return ty;
+            }
+            // a non-callable binding (let / param) applied to POSITIONAL
+            // arguments: the evaluator has no head for it — a guaranteed silent
+            // part drop, so it is E-CALL. The classic trigger is UNSPACED
+            // subtraction: after an identifier `-x` reads as a juxtaposed
+            // (negative) call argument, so `height-wall` parses as `height
+            // (-wall)`. (Named-only forms stay clean: a selector clause like
+            // `faces from notch axis:(0,0,1)` nests the filter arg under the
+            // name, so `pos` is empty.)
+            if !pos.is_empty() {
+                let neg = pos.len() == 1
+                    && matches!(&pos[0], Expr::Unary(op, _) if op == "-" || op == "neg");
+                let hint = if neg {
+                    format!(
+                        " Unspaced subtraction parses as a call — `{h}-x` reads as \
+                         `{h} (-x)`; space it: `{h} - x`."
+                    )
+                } else {
+                    String::new()
+                };
+                self.err(
+                    "E-CALL",
+                    format!(
+                        "'{h}' is a {form}, not a function or shape — it cannot \
+                         take arguments.{hint}"
+                    ),
+                );
+            }
             return ty;
         }
 
@@ -3523,6 +3560,50 @@ mod tests {
     #[test]
     fn fn_param_in_scope() {
         assert!(codes("fn f(r: distance): Solid = cyl(r, r)").is_empty());
+    }
+
+    // ---- E-CALL (a non-callable binding applied to positional arguments) ----
+
+    #[test]
+    fn noncallable_let_applied_is_ecall() {
+        // `a` is a let-bound Solid, not a function or shape — applying it to a
+        // positional argument is a silent part drop.
+        assert_eq!(codes("a = cube(1)\nd = a(2)"), vec!["E-CALL"]);
+    }
+
+    #[test]
+    fn noncallable_param_applied_is_ecall() {
+        let src = "t = shape {\n  param h: distance in 0.2..0.6 = 0.3\n  part p = h(2)\n}";
+        assert_eq!(codes(src), vec!["E-CALL"]);
+    }
+
+    #[test]
+    fn fn_applied_is_not_ecall() {
+        // a genuine fn call takes arguments — no E-CALL.
+        assert!(codes("fn f(r: distance): Solid = cyl(r, r)\nd = f(1)").is_empty());
+    }
+
+    #[test]
+    fn noncallable_named_only_is_not_ecall() {
+        // named-only application has no positional head to drop — the reference
+        // leaves it clean (a selector-clause shape), so we do too.
+        assert!(!codes("a = cube(1)\nd = a(k: 1)").contains(&"E-CALL"));
+    }
+
+    #[test]
+    fn ecall_unspaced_minus_carries_the_hint() {
+        // when the sole positional argument is a unary negation, the message
+        // steers the author to the `head - x` spacing fix.
+        let prog = parse("a = cube(1)\nd = a(-2)").expect("parses");
+        let hit = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "E-CALL")
+            .expect("E-CALL emitted");
+        assert!(
+            hit.msg.contains("Unspaced subtraction"),
+            "expected the spacing hint, got: {}",
+            hit.msg
+        );
     }
 
     // ---- E-SORT (dimension-by-sort + arg-sort) ----

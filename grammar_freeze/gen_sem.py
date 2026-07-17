@@ -122,6 +122,12 @@ BOUNDARY = [
     ("cap_at_enum", "d = cap(cyl(1,2), at:middle)\n", "E-ARG"),
     ("polyline_one_point", "d = polyline[(0,0,0)]\n", "E-ARG"),
     ("polyline_not_list", "d = polyline((0,0,0), (1,1,1))\n", "E-ARG"),
+    # E-CALL (a non-callable binding applied to positional arguments). The GLUED
+    # `a(2)` form parses under BOTH front ends; the corpus's own E-CALL
+    # (`parts_drawer`'s `height-wall`) is a PRE-freeze unspaced-minus reparse the
+    # frozen grammar eliminates, so it can't be a corpus-reproduced verdict — the
+    # rule is pinned here (common-subset) and by sem.rs unit tests instead.
+    ("noncallable_applied", "a = cube(1)\nd = a(2)\n", "E-CALL"),
 ]
 
 

@@ -16,6 +16,7 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+noncallable_applied.aitna E-CALL
 pipe_op_positional.aitna E-ARG
 polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG
