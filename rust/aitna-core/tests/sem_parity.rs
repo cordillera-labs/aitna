@@ -25,10 +25,13 @@
 //!    filter (`IMPLEMENTED_W`) without regenerating W_EXPECT.
 //! 4. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME / W-RANGE). The lone E-CALL
+//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME / W-RANGE / W-CONST /
+//!    W-EASE / W-POLYGON-FLAT). The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
-//!    grammar removes, so it is not a corpus verdict.
+//!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE /
+//!    W-POLYGON-FLAT are CORPUS-ABSENT (no committed asset trips them), so they
+//!    are NOT in `IMPLEMENTED_W` and are verified only here + by sem.rs units.
 //! 5. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
@@ -275,6 +278,9 @@ fn boundary_positives() {
                     | "W-NAME-CONST"
                     | "W-RESULT-NAME"
                     | "W-RANGE"
+                    | "W-CONST"
+                    | "W-EASE"
+                    | "W-POLYGON-FLAT"
             ),
             "unexpected boundary code {code:?}"
         );

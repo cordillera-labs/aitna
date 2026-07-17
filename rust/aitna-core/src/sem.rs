@@ -46,12 +46,16 @@
 //!
 //! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL, plus the
 //! WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name
-//! shadows) and W-RANGE (a param/DOF domain endpoint outside its kind's natural
-//! band, or a material unit channel outside [0,1]) — coplanarity deferred. The
-//! remaining co-located E-BIND / E-REL-* / E-CONSTR / other W-* / N-* / I-*
-//! diagnostics in the reference's shared branches belong to other CHECKER rows;
-//! their control flow is preserved (so the emitted codes never fire where the
-//! reference would emit one of those) but they are not raised here.
+//! shadows), W-RANGE (a param/DOF domain endpoint outside its kind's natural
+//! band, or a material unit channel outside [0,1]), W-CONST (a param pinned to
+//! a single value — steer to `let`; param statements only, not joint DOFs),
+//! W-EASE (a literal `bezier` control-point time outside [0,1]), and
+//! W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z, silently
+//! dropped) — coplanarity deferred. The remaining co-located E-BIND / E-REL-*
+//! / E-CONSTR / other W-* / N-* / I-* diagnostics in the reference's shared
+//! branches belong to other CHECKER rows; their control flow is preserved (so
+//! the emitted codes never fire where the reference would emit one of those)
+//! but they are not raised here.
 //!
 //! **E-CALL** flags a non-callable binding (a `let` / `param` value) applied to
 //! POSITIONAL arguments — the evaluator has no head to apply, so the part is
@@ -75,7 +79,8 @@
 //! ## Scope
 //!
 //! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL + the warning nudges
-//! (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows, W-RANGE domain bands),
+//! (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows, W-RANGE domain bands,
+//! W-CONST pinned-domain, W-EASE bezier time, W-POLYGON-FLAT dropped-z),
 //! plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
@@ -773,6 +778,11 @@ impl Sem {
                 if let Some(k) = kind {
                     self.check_param_range(name, k, domain.as_ref(), default.as_ref());
                 }
+                // W-CONST: a pinned single-value domain isn't a search variable
+                // (`check_param`, NOT `check_param_domain` — a joint DOF does not
+                // get this one, since `check_joint` calls `check_param_domain`
+                // directly and never constructs a full `ParamStmt`).
+                self.check_param_const(name, domain.as_ref());
                 self.bind(name, "param", Type::new(SCALAR));
             }
             Stmt::Fn { name, params, body } => {
@@ -1131,6 +1141,87 @@ impl Sem {
                 );
             }
             _ => {}
+        }
+    }
+
+    /// `check_param` (checker.py 3050-3064): a param pinned to a SINGLE value —
+    /// a one-element choice set, or a continuous range domain whose bounds
+    /// resolve equal (`|lo-hi| < 1e-12`, both endpoints known) — isn't a search
+    /// variable at all; steer to `let`. Param-statement only: `check_joint`
+    /// synthesizes a bare `ParamStmt` and calls `check_param_domain` directly
+    /// for a DOF's W-RANGE band lint, never `check_param` itself, so a joint
+    /// DOF domain does NOT get this nudge.
+    fn check_param_const(&mut self, name: &str, domain: Option<&Domain>) {
+        match domain {
+            Some(Domain::Choice(items)) => {
+                if items.len() == 1 {
+                    self.err(
+                        "W-CONST",
+                        format!(
+                            "param '{name}' has a one-element choice set — it cannot vary; \
+                             use a `let` (§11)"
+                        ),
+                    );
+                }
+            }
+            Some(Domain::Range(e)) => {
+                if let Some((Some(lo), Some(hi))) = self.range_bounds(e, 0) {
+                    if (lo - hi).abs() < 1e-12 {
+                        self.err(
+                            "W-CONST",
+                            format!(
+                                "param '{name}' has a single-value domain {lo}..{hi} — it \
+                                 cannot vary; use a `let` for a derived/constant value (§11)"
+                            ),
+                        );
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// `_polygon_dropped_z` (checker.py 1866-1876): true if a `polygon` call's
+    /// first positional arg is a point list where some point is a ≥3-component
+    /// vector whose z (3rd component) is NOT a literal `Num` near 0 — z is
+    /// forced to 0, so such a point silently flattens. A non-literal z (e.g. a
+    /// name) also counts as flat, per the reference's `not (isinstance(z, Num)
+    /// and abs(z.val) < 1e-12)` — this is a deliberately narrow "is it SAFE"
+    /// test, not an evaluation of z.
+    fn polygon_dropped_z(&self, pos: &[Expr]) -> bool {
+        let Some(Expr::List(items)) = pos.first() else {
+            return false;
+        };
+        for pt in items {
+            if let Expr::Vec(comps) = pt {
+                if comps.len() >= 3 {
+                    let z = &comps[2];
+                    let flat_zero =
+                        matches!(z, Expr::Num(s) if const_num(s).is_some_and(|v| v.abs() < 1e-12));
+                    if !flat_zero {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// `_lint_polygon_flat` (checker.py 1878-1889): `W-POLYGON-FLAT` — a
+    /// `polygon` point carries a non-zero (or non-literal) z, which `polygon`
+    /// silently drops (lays points in the XY plane, z≡0). Fires once per
+    /// polygon call.
+    fn lint_polygon_flat(&mut self, pos: &[Expr]) {
+        if self.polygon_dropped_z(pos) {
+            self.err(
+                "W-POLYGON-FLAT",
+                "`polygon` lays its points in the XY plane and DROPS the z \
+                 coordinate (z≡0), but a point here has a non-zero z — the profile \
+                 silently flattens. For a profile WITH height (e.g. a `revolve` \
+                 cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) \
+                 points in the XZ plane instead."
+                    .to_string(),
+            );
         }
     }
 
@@ -2228,6 +2319,24 @@ impl Sem {
                         self.err("E-SORT", "bezier control points must be numbers".into());
                     }
                 }
+                // W-EASE: a literal control-point TIME (x1 at index 0, x2 at index
+                // 2) outside [0,1] should stay monotonic (checker.py 4783-4788).
+                for ix in [0usize, 2usize] {
+                    if let Some(Expr::Num(s)) = pos.get(ix) {
+                        if let Some(v) = const_num(s) {
+                            if !(0.0..=1.0).contains(&v) {
+                                self.err(
+                                    "W-EASE",
+                                    format!(
+                                        "bezier x{}={v} is outside [0,1] — control-point time \
+                                         should be monotonic",
+                                        ix / 2 + 1
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
                 Type::new(EASE)
             }
             "steps" | "stops" => {
@@ -2298,6 +2407,9 @@ impl Sem {
                 if Self::clause(clauses, "on").is_some() {
                     // charted mark (§3.9): embeds in the host face's chart.
                     return Some(self.infer_charted_embed(pos, named, clauses));
+                }
+                if h == "polygon" {
+                    self.lint_polygon_flat(pos);
                 }
                 for p in pos {
                     self.infer(p);
@@ -4106,6 +4218,88 @@ mod tests {
     fn material_colour_out_of_range_is_wrange() {
         assert_eq!(wrange("d = material(base_color:(2, 0, 0))"), vec!["W-RANGE"]);
         assert!(wrange("d = material(base_color:(0.6, 0.6, 0.65))").is_empty());
+    }
+
+    // ---- W-CONST (a param pinned to a single value — steer to `let`) ----
+
+    /// A param's W-CONST codes only (drops the advisory I-UNUSED-PARAM etc.).
+    fn wconst(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-CONST").collect()
+    }
+
+    #[test]
+    fn one_element_choice_set_is_wconst() {
+        assert_eq!(
+            wconst("s = shape {\n  param a: angle in <0.5> = 0.5\n  part b = cube(1)\n}\n"),
+            vec!["W-CONST"]
+        );
+        // 2+ choices vary — clean.
+        assert!(wconst("s = shape {\n  param a: angle in <0.5, 1.0> = 0.5\n  part b = cube(1)\n}\n").is_empty());
+    }
+
+    #[test]
+    fn degenerate_single_value_range_is_wconst() {
+        assert_eq!(
+            wconst("s = shape {\n  param a: angle in 1..1 = 1\n  part b = cube(1)\n}\n"),
+            vec!["W-CONST"]
+        );
+        // a real range (distinct bounds) can vary — clean.
+        assert!(wconst("s = shape {\n  param a: angle in 0..1 = 0.5\n  part b = cube(1)\n}\n").is_empty());
+    }
+
+    #[test]
+    fn joint_dof_pinned_domain_is_not_wconst() {
+        // `check_joint` calls `check_param_domain` (W-RANGE) directly, never
+        // `check_param` — a joint DOF domain does NOT get the W-CONST nudge,
+        // unlike a param statement.
+        let src = "s = shape {\n  part pad = cyl(1, 2)\n  \
+                   anchor rail = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint depress = slide pad to:rail -> press: ratio in 0..0 rest: 0\n}\n";
+        assert!(wconst(src).is_empty());
+    }
+
+    // ---- W-EASE (a literal bezier control-point time outside [0,1]) ----
+
+    fn wease(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-EASE").collect()
+    }
+
+    #[test]
+    fn bezier_x1_outside_unit_band_is_wease() {
+        assert_eq!(wease("e = bezier(1.5, 0, 1, 1)\n"), vec!["W-EASE"]);
+    }
+
+    #[test]
+    fn bezier_x2_outside_unit_band_is_wease() {
+        assert_eq!(wease("e = bezier(0, 0, 1.5, 1)\n"), vec!["W-EASE"]);
+    }
+
+    #[test]
+    fn bezier_in_unit_band_is_clean() {
+        assert!(wease("e = bezier(0.25, 0, 0.75, 1)\n").is_empty());
+        // endpoints 0/1 are inclusive — clean.
+        assert!(wease("e = bezier(0, 0, 1, 1)\n").is_empty());
+    }
+
+    // ---- W-POLYGON-FLAT (a `polygon` point with a dropped non-zero z) ----
+
+    fn wpolyflat(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-POLYGON-FLAT").collect()
+    }
+
+    #[test]
+    fn polygon_nonzero_z_is_wpolyflat() {
+        assert_eq!(
+            wpolyflat("d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n"),
+            vec!["W-POLYGON-FLAT"]
+        );
+    }
+
+    #[test]
+    fn polygon_z_zero_is_clean() {
+        assert!(wpolyflat("d = polygon([(0,0,0),(1,0,0),(0,1,0)])\n").is_empty());
+        // 2-component (no z at all) points are also clean.
+        assert!(wpolyflat("d = polygon([(0,0),(1,0),(0,1)])\n").is_empty());
     }
 
     // ---- E-SORT (dimension-by-sort + arg-sort) ----

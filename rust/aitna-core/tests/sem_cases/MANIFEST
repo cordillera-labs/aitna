@@ -6,6 +6,9 @@ bezier_arity.aitna E-ARG
 boolean_surface_solid.aitna E-SORT
 cap_at_enum.aitna E-ARG
 combinator_bad_key.aitna E-ARG
+const_one_element_choice.aitna W-CONST
+const_single_value_range.aitna W-CONST
+ease_control_point_out_of_band.aitna W-EASE
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
 faces_smoothed_solid.aitna E-CAP
@@ -18,6 +21,7 @@ math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
 noncallable_applied.aitna E-CALL
 pipe_op_positional.aitna E-ARG
+polygon_dropped_z.aitna W-POLYGON-FLAT
 polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG
 prim_arg_vec_radius.aitna E-SORT

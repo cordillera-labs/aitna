@@ -150,6 +150,24 @@ BOUNDARY = [
      "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
     ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
     ("range_material_color", "d = material(base_color:(2, 0, 0))\n", "W-RANGE"),
+    # W-CONST (a param pinned to a single value isn't a search variable — steer
+    # to `let`). Both domain shapes: a one-element choice set, and a continuous
+    # range whose bounds resolve equal. Param-statement only (a joint DOF domain
+    # does not get this one — `check_joint` calls `check_param_domain` directly,
+    # bypassing `check_param`'s W-CONST branch). Also emits the advisory
+    # I-UNUSED-PARAM, allowed by the isolation filter (info row).
+    ("const_single_value_range",
+     "s = shape {\n  param a: angle in 1..1 = 1\n  part b = cube(1)\n}\n", "W-CONST"),
+    ("const_one_element_choice",
+     "s = shape {\n  param a: angle in <0.5> = 0.5\n  part b = cube(1)\n}\n", "W-CONST"),
+    # W-EASE (a literal bezier control-point TIME, x1/x2, outside [0,1] — should
+    # stay monotonic).
+    ("ease_control_point_out_of_band", "e = bezier(1.5, 0, 1, 1)\n", "W-EASE"),
+    # W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — silently
+    # dropped, since `polygon` lays points in the XY plane). The parenthesized
+    # list form parses under both front ends (the bare `polygon [...]` glued-
+    # space form is PRE-freeze-only for the frozen grammar's call syntax).
+    ("polygon_dropped_z", "d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n", "W-POLYGON-FLAT"),
 ]
 
 

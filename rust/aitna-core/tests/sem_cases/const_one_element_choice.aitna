@@ -1,0 +1,4 @@
+s = shape {
+  param a: angle in <0.5> = 0.5
+  part b = cube(1)
+}
