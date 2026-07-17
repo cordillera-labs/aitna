@@ -1,14 +1,21 @@
 //! Semantic-checker conformance: the Rust `sem::check` must agree with the
-//! Python reference (`aitna/checker.py`) on E-NAME (name resolution) — the first
-//! SEMANTIC row of `grammar_freeze/classify.py`.
+//! Python reference (`aitna/checker.py`) on the SEMANTIC rows of
+//! `grammar_freeze/classify.py` that need the symbol table + sort inference —
+//! **E-NAME** (name resolution), **E-SORT** (dimension-by-sort + arg-sort), and
+//! **E-DOF** (dof-unit consistency). Planar-weld coplanarity stays deferred (it
+//! needs symbolic coordinate evaluation).
 //!
-//! Two contracts, both pinned by `grammar_freeze/gen_sem.py`:
+//! Three contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
-//! 1. CLEAN over the corpus — every committed, buildable asset is E-NAME-clean.
-//!    Since this slice emits only E-NAME, a clean asset means zero diagnostics.
-//!    The synthetic `_boundary_*` fixtures (invalid on purpose) are excluded.
-//! 2. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
-//!    checker emits E-NAME.
+//! 1. E-NAME CLEAN over the corpus — every committed, buildable asset resolves
+//!    every name. The synthetic `_boundary_*`/`_neg_*` fixtures are excluded.
+//! 2. E-SORT/E-DOF EXPECT reproduced — the Python reference's per-asset E-SORT/
+//!    E-DOF verdict (`tests/corpus/SEM_EXPECT`) is reproduced by `sem::check`
+//!    over the frozen post-freeze corpus twin, file for file. Valid assets are
+//!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
+//!    `cap` reaching into a sub-shape instance) are listed and must match.
+//! 3. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
+//!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF).
 //!
 //! Regenerate the fixtures with
 //!
@@ -18,8 +25,9 @@
 //!
 //! whenever the corpus or the reference checker changes. (The corpus-clean guard
 //! runs over each side's own corpus — the pre/post-freeze parser split means the
-//! Python and Rust file sets differ; both satisfy "valid assets are E-NAME-clean".)
+//! Python and Rust file sets differ; the SEM_EXPECT keys bridge them by slug.)
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -29,16 +37,12 @@ fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every ACCEPTed corpus asset is E-NAME-clean.
-#[test]
-fn corpus_is_ename_clean() {
+/// The ACCEPT corpus fixtures (name, source), excluding the synthetic negatives.
+fn corpus_accepts() -> Vec<(String, String)> {
     let dir = manifest_dir().join("tests/corpus");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
-        .expect("MANIFEST missing — run grammar_freeze/gen_conformance.py");
-
-    let mut checked = 0usize;
-    let mut dirty: Vec<String> = Vec::new();
-
+        .expect("corpus/MANIFEST missing — run grammar_freeze/gen_conformance.py");
+    let mut out = Vec::new();
     for line in manifest.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -47,11 +51,36 @@ fn corpus_is_ename_clean() {
         let (name, verdict) = line
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
-        if verdict != "ACCEPT" || name.starts_with("_boundary_") {
+        if verdict != "ACCEPT" || name.starts_with('_') {
             continue;
         }
         let src = fs::read_to_string(dir.join(name))
             .unwrap_or_else(|e| panic!("cannot read fixture {name}: {e}"));
+        out.push((name.to_string(), src));
+    }
+    out
+}
+
+/// The E-SORT/E-DOF codes `sem::check` emits for `src`, sorted (compared as a
+/// multiset against the reference's).
+fn sem_codes(name: &str, src: &str) -> Vec<String> {
+    let prog =
+        parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+    let mut codes: Vec<String> = sem::check(&prog)
+        .into_iter()
+        .filter(|d| d.code == "E-SORT" || d.code == "E-DOF")
+        .map(|d| d.code.to_string())
+        .collect();
+    codes.sort();
+    codes
+}
+
+/// Every ACCEPTed corpus asset is E-NAME-clean.
+#[test]
+fn corpus_is_ename_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
@@ -65,7 +94,6 @@ fn corpus_is_ename_clean() {
             dirty.push(format!("  [{name}] {ename:?}"));
         }
     }
-
     assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
@@ -78,17 +106,64 @@ fn corpus_is_ename_clean() {
     eprintln!("E-NAME clean over {checked} corpus assets");
 }
 
-/// Each boundary case parses and the checker emits E-NAME (Python-authoritative,
-/// from `grammar_freeze/gen_sem.py`).
+/// The Rust `sem::check` reproduces the reference's per-asset E-SORT/E-DOF
+/// verdict (`SEM_EXPECT`) over the frozen corpus: clean where the reference is
+/// clean, the same codes where it is not.
 #[test]
-fn boundary_ename_positives() {
+fn corpus_matches_sem_expect() {
+    let dir = manifest_dir().join("tests/corpus");
+    // parse SEM_EXPECT: `<slug> CODE[,CODE...]` — files absent from it are clean.
+    let expect_txt = fs::read_to_string(dir.join("SEM_EXPECT"))
+        .expect("corpus/SEM_EXPECT missing — run grammar_freeze/gen_sem.py");
+    let mut expect: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in expect_txt.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, cs) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("bad SEM_EXPECT line: {line:?}"));
+        let mut codes: Vec<String> = cs.split(',').map(|s| s.to_string()).collect();
+        codes.sort();
+        expect.insert(name.to_string(), codes);
+    }
+
+    let mut checked = 0usize;
+    let mut diverged: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        checked += 1;
+        let got = sem_codes(&name, &src);
+        let want = expect.get(&name).cloned().unwrap_or_default();
+        if got != want {
+            diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !diverged.is_empty() {
+        panic!(
+            "{}/{} corpus assets diverge from the reference E-SORT/E-DOF verdict:\n{}",
+            diverged.len(),
+            checked,
+            diverged.join("\n")
+        );
+    }
+    eprintln!(
+        "E-SORT/E-DOF verdict reproduced over {checked} corpus assets ({} carry a diagnostic)",
+        expect.len()
+    );
+}
+
+/// Each boundary case parses and the checker emits the manifest's code
+/// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
+#[test]
+fn boundary_positives() {
     let dir = manifest_dir().join("tests/sem_cases");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_cases/MANIFEST missing — run grammar_freeze/gen_sem.py");
 
     let mut total = 0usize;
     let mut misses: Vec<String> = Vec::new();
-
     for line in manifest.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -97,26 +172,29 @@ fn boundary_ename_positives() {
         let (name, code) = line
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
-        assert_eq!(code, "E-NAME", "this slice pins only E-NAME");
+        assert!(
+            matches!(code, "E-NAME" | "E-SORT" | "E-DOF"),
+            "unexpected boundary code {code:?}"
+        );
         let src = fs::read_to_string(dir.join(name))
             .unwrap_or_else(|e| panic!("cannot read fixture {name}: {e}"));
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
         let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
-        if !got.contains(&"E-NAME") {
-            misses.push(format!("  [{name}] expected E-NAME, got {got:?}"));
+        if !got.contains(&code) {
+            misses.push(format!("  [{name}] expected {code}, got {got:?}"));
         }
     }
 
-    assert_eq!(total, 4, "expected the four boundary cases, found {total}");
+    assert!(total >= 13, "expected the boundary cases, found {total}");
     if !misses.is_empty() {
         panic!(
-            "{}/{} boundary E-NAME misses vs the reference:\n{}",
+            "{}/{} boundary misses vs the reference:\n{}",
             misses.len(),
             total,
             misses.join("\n")
         );
     }
-    eprintln!("boundary E-NAME OK: {total} cases");
+    eprintln!("boundary positives OK: {total} cases");
 }

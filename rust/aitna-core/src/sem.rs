@@ -1,18 +1,41 @@
 //! The semantic checker — the *typed-IR* slice of the CHECKER layer
 //! (`grammar_freeze/classify.py` SEMANTIC rows). Where `checker.rs` owns the
 //! four AST-shape rules (decidable from the parse tree alone), this module owns
-//! the rules that need the **symbol table** and **sort inference**: E-NAME
-//! (name resolution), and — as later increments extend the `infer` engine —
-//! E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), and planar-weld
-//! coplanarity.
+//! the rules that need the **symbol table** and **sort inference**:
+//!
+//! - **E-NAME** (name resolution) — an unbound / wrong-context reference.
+//! - **E-SORT** (dimension-by-sort) — the `infer` engine gives each build op an
+//!   *exact* result sort (a Path outline extrudes to a Surface, a Surface fill to
+//!   a Solid, …), and every arg-sort slot that the reference guards emits E-SORT
+//!   on a wrong sort (`extrude` of a Solid, `cyl((1,2,3), …)`, `a + b` on two
+//!   solids, a Surface∪Solid boolean, a non-numeric range bound, …).
+//! - **E-DOF** (dof-unit consistency) — `check_dof_units`: a `hinge` rotates, so
+//!   an absolute-translation DOF kind (distance/length) is a proven conflict;
+//!   plus the joint-kind ↔ anchor-sort law (`check_joint`) and the attach
+//!   DOF-by-dimension accounting (`check_attach`).
+//!
+//! The fourth SEMANTIC row, **planar-weld coplanarity**, is deferred *by design*:
+//! the reference itself treats coplanarity as a build-time side-condition the
+//! static checker cannot see (checker.py 4282 / 5271) — it needs symbolic
+//! coordinate evaluation — so neither engine emits a static code for it and this
+//! module matches by also deferring.
 //!
 //! This is a faithful port of the corresponding machinery in `aitna/checker.py`:
 //! the `Checker` scope stack (`push`/`pop`/`bind`/`lookup`), the two-pass
 //! top-level driver (`run`, lines 611-670: pre-bind top-level fn/let/shape names
 //! so order doesn't matter, then check each), the per-member scope construction
-//! (`check_member`, 2027+), and the `infer` dispatch (3984+). It produces
-//! [`Type`]s from [`crate::types`] and emits [`SemDiag`]s with the reference's
-//! string codes.
+//! (`check_member`, 2027+), the `infer` dispatch (3984+) with its exact per-head
+//! sort table (`_inf_Call`, 4711+), and the joint/attach DOF checks (3345+,
+//! 3820+). It produces [`Type`]s from [`crate::types`] and emits [`SemDiag`]s
+//! with the reference's string codes.
+//!
+//! ## Diagnostic scope
+//!
+//! This module emits only the four SEMANTIC-row codes (E-NAME, E-SORT, E-DOF —
+//! coplanarity deferred). The many co-located E-CAP / E-ARG / E-BIND / E-REL-* /
+//! W-* / N-* / I-* diagnostics in the reference's shared branches belong to other
+//! CHECKER rows; their control flow is preserved (so E-SORT never fires where the
+//! reference would emit one of those) but they are not raised here.
 //!
 //! ## Tree-shape bridge (Rust AST vs Python AST)
 //!
@@ -28,17 +51,22 @@
 //!
 //! ## Scope
 //!
-//! This increment targets **E-NAME over import-free programs** (the module
-//! system — disk-loading `use` + `mod.member` typing — is a later slice). Files
-//! that import are handled conservatively: the alias binds to `Any` so member
-//! accesses degrade rather than false-positive; the conformance harness excludes
-//! import-using corpus files explicitly (no silent cap).
+//! E-NAME / E-SORT / E-DOF over **import-free programs** (the module system —
+//! disk-loading `use` + `mod.member` typing — is a later slice). Files that
+//! import are handled conservatively: the alias binds to `Any` so member accesses
+//! degrade rather than false-positive. The conformance harness
+//! (`grammar_freeze/gen_sem.py` → `tests/sem_parity.rs`) pins the port against the
+//! Python reference three ways: E-NAME clean over the corpus, the reference's
+//! per-asset E-SORT/E-DOF verdict (`tests/corpus/SEM_EXPECT`) reproduced file for
+//! file, and each boundary fixture emitting its target code.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::ast::{Block, Dof, Domain, Expr, NamedTag, Stmt};
-use crate::types::{group_of, t, Type, ANY, AXIS, EASE, FRAME, GROUP, MATERIAL,
-                   PATH, SCALAR, SOLID, SURFACE, TEXTURE};
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
+                   FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
+                   PATH, PLANAR, POINT, RANGE, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE,
+                   TEXTURE, TWOSIDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -74,7 +102,28 @@ struct Sem {
     shape_sigs: HashMap<String, HashSet<String>>,
     /// Import aliases in scope (member access off these degrades to `Any`).
     imports: HashSet<String>,
+    /// Top-level shape name → its body (for the instance-port anchor resolution:
+    /// `gantry.track` types through the shape `gantry` instances). Populated in
+    /// the top-level pre-bind pass.
+    shape_defs: HashMap<String, Vec<Stmt>>,
+    /// The shape body currently being checked (E-DOF `check_dof_units` reads the
+    /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
+    /// `None` at top level.
+    shape_body: Option<Vec<Stmt>>,
+    /// Per-node element-type override for the group functor-map (`_elem_override`
+    /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
+    /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
+    /// the element type so the op re-types on the element. Keyed by expression
+    /// address (stable while the AST is borrowed).
+    elem_override: HashMap<usize, Type>,
     diags: Vec<SemDiag>,
+}
+
+/// The stable identity of an expression node — its address, matching the
+/// reference's `id(e)` keying of `_elem_override`. Valid only while the AST is
+/// borrowed (which it is throughout a `check` call).
+fn expr_id(e: &Expr) -> usize {
+    e as *const Expr as usize
 }
 
 impl Sem {
@@ -83,6 +132,9 @@ impl Sem {
             scopes: vec![HashMap::new()],
             shape_sigs: HashMap::new(),
             imports: HashSet::new(),
+            shape_defs: HashMap::new(),
+            shape_body: None,
+            elem_override: HashMap::new(),
             diags: Vec::new(),
         }
     }
@@ -132,6 +184,7 @@ impl Sem {
                 }
                 Stmt::Shape { name, body } => {
                     self.shape_sigs.insert(name.clone(), shape_drivable(body));
+                    self.shape_defs.insert(name.clone(), body.clone());
                     self.bind(name, "shape", group_of(Type::new(ANY), &[]));
                 }
                 _ => {}
@@ -163,6 +216,7 @@ impl Sem {
     /// forward reference to a later member therefore resolves — matching the
     /// reference, which pre-binds before `check_member`.
     fn check_shape(&mut self, body: &[Stmt]) {
+        let prev = self.shape_body.replace(body.to_vec());
         self.push();
         for st in body {
             self.prebind_member(st);
@@ -170,7 +224,137 @@ impl Sem {
         for st in body {
             self.walk_member(st);
         }
+        // E-DOF dof-unit-consistency (`check_dof_units`, checker.py 1122): a
+        // `hinge` rotates, so an ABSOLUTE-translation DOF kind (distance/length)
+        // is a proven unit conflict. Runs after members are bound so a coupled
+        // DOF's driver kind resolves.
+        self.check_dof_units(body);
         self.pop();
+        self.shape_body = prev;
+    }
+
+    /// `check_dof_units` (checker.py 1122) — the dof-unit-consistency SEMANTIC row.
+    /// A `hinge` rotates, so a DOF whose numeric kind is an ABSOLUTE translation
+    /// (`distance`/`length`) is a proven unit conflict → E-DOF. An unprovable kind
+    /// (unset, unitless, opaque expression) passes — only a proven conflict errors.
+    /// (The slide/travel W-DOF-UNITS nudge is a warning row, not ported here.)
+    fn check_dof_units(&mut self, body: &[Stmt]) {
+        for st in body {
+            let Stmt::Joint { name, kind, dof, .. } = st else {
+                continue;
+            };
+            if kind != "hinge" {
+                continue;
+            }
+            // the DOF kind: an explicit `param`-form kind, else the coupled
+            // expression's resolved kind (`dof_expr_kind`).
+            let k = match dof {
+                Some(Dof::Param { kind: Some(k), .. }) => Some(k.clone()),
+                Some(Dof::Param { kind: None, .. }) | None => None,
+                Some(Dof::Coupled { expr, .. }) => self.dof_expr_kind(body, expr, 0),
+            };
+            if let Some(k) = k {
+                if k == "distance" || k == "length" {
+                    self.err(
+                        "E-DOF",
+                        format!(
+                            "joint '{name}': a `hinge` rotates — its DOF can't be a `{k}` \
+                             (absolute translation along a rail). Use `angle` (radians) or \
+                             `ratio`; for a linear stroke use `slide`."
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    /// `units.dof_expr_kind` (units.py 23): the best-effort numeric KIND of a
+    /// coupled-DOF expression — `ratio`/`distance`/`length`/`angle`/`unitless`, or
+    /// `None` (undecidable). Mirrors the reference's small numeric-kind algebra:
+    /// unitless literals coerce, ratio×distance is a distance, distance/distance a
+    /// ratio; anything opaque (fn calls, mixed kinds) is `None`.
+    fn dof_expr_kind(&self, body: &[Stmt], node: &Expr, depth: u32) -> Option<String> {
+        if depth > 24 {
+            return None;
+        }
+        match node {
+            Expr::Num(_) => Some("unitless".into()),
+            Expr::Name(id) => {
+                for m in body {
+                    match m {
+                        Stmt::Param { name, kind, .. } if name == id => {
+                            return kind.clone();
+                        }
+                        Stmt::Let { name, value } | Stmt::Def { name, value } if name == id => {
+                            return self.dof_expr_kind(body, value, depth + 1);
+                        }
+                        Stmt::Joint { dof: Some(Dof::Param { name, kind: Some(k), .. }), .. }
+                            if name == id =>
+                        {
+                            return Some(k.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                const_kind(id)
+            }
+            Expr::Bin(op, l, r) => {
+                let a = self.dof_expr_kind(body, l, depth + 1);
+                let b = self.dof_expr_kind(body, r, depth + 1);
+                let is = |x: &Option<String>, v: &str| x.as_deref() == Some(v);
+                match op.as_str() {
+                    "+" | "-" => {
+                        let kinds: BTreeSet<&str> = [a.as_deref(), b.as_deref()]
+                            .into_iter()
+                            .flatten()
+                            .filter(|k| *k != "unitless")
+                            .collect();
+                        if kinds.len() == 1 {
+                            return Some(kinds.into_iter().next().unwrap().to_string());
+                        }
+                        if is(&a, "unitless") && is(&b, "unitless") {
+                            Some("unitless".into())
+                        } else {
+                            None
+                        }
+                    }
+                    "*" => {
+                        let (a, b) = (a?, b?);
+                        if a == "unitless" {
+                            return Some(b);
+                        }
+                        if b == "unitless" {
+                            return Some(a);
+                        }
+                        if a == "ratio" && b == "ratio" {
+                            return Some("ratio".into());
+                        }
+                        let has_ratio = a == "ratio" || b == "ratio";
+                        let has_abs = matches!(a.as_str(), "distance" | "length")
+                            || matches!(b.as_str(), "distance" | "length");
+                        if has_ratio && has_abs {
+                            Some("distance".into())
+                        } else {
+                            None
+                        }
+                    }
+                    "/" => {
+                        let (a, b) = (a?, b?);
+                        if b == "unitless" {
+                            return Some(a);
+                        }
+                        if a == b && matches!(a.as_str(), "distance" | "length" | "ratio" | "angle")
+                        {
+                            Some("ratio".into())
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// Pre-bind the name(s) a shape member introduces (`check_shape`'s first
@@ -225,6 +409,32 @@ impl Sem {
             }
             Stmt::Named { tag, name, value } => {
                 let ty = self.infer(value);
+                // `check_member` (2076/2082): an anchor/surface member must denote
+                // an anchorable / surface-region sort → else E-SORT.
+                match tag {
+                    NamedTag::Anchor => {
+                        if !matches!(ty.sort.as_str(),
+                            s if s == FRAME || s == PATH || s == AXIS || s == SURFACE
+                                || s == POINT || s == ANY || s == crate::types::EMPTY)
+                        {
+                            self.err(
+                                "E-SORT",
+                                format!("anchor '{name}' must be Frame/Axis/Path/Surface, got {}", ty.sort),
+                            );
+                        }
+                    }
+                    NamedTag::Surface => {
+                        if !matches!(ty.sort.as_str(),
+                            s if s == SURFACE || s == GROUP || s == ANY || s == crate::types::EMPTY)
+                        {
+                            self.err(
+                                "E-SORT",
+                                format!("surface '{name}' must denote a Surface region, got {}", ty.sort),
+                            );
+                        }
+                    }
+                    NamedTag::Part => {}
+                }
                 self.bind(name, named_form(*tag), ty);
             }
             Stmt::Param { name, domain, default, .. } => {
@@ -244,42 +454,109 @@ impl Sem {
                 self.infer(e);
             }
             Stmt::Finish { subject, material, .. } => {
-                // `finish all …` — `all` is a shape-wide region keyword, not a
-                // reference (`check_finish`, 4551); any other subject is a region
-                // and resolves.
+                // `check_finish` (4538): `finish all` — `all` is a shape-wide region
+                // keyword, not a reference. Else the target must be a Solid/Surface/
+                // Group region (E-SORT), and `with:` a Material/Texture (or a list).
                 if !matches!(subject, Expr::Name(n) if n == "all") {
-                    self.infer(subject);
+                    let tt = self.infer(subject);
+                    if !matches!(tt.sort.as_str(),
+                        s if s == SOLID || s == SURFACE || s == GROUP || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err(
+                            "E-SORT",
+                            format!("finish target must be a part or surface region (Solid/Surface), got {}", tt.sort),
+                        );
+                    }
                 }
+                // material is None → E-FINISH-NOWITH (other row); only sort-check
+                // a present material.
                 if let Some(m) = material {
-                    self.infer(m);
+                    match m {
+                        Expr::List(items) => {
+                            for it in items {
+                                let mt = self.infer(it);
+                                if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY)
+                                {
+                                    self.err(
+                                        "E-SORT",
+                                        format!("each entry of a `finish with:[…]` list must be a Material or Texture, got {}", mt.sort),
+                                    );
+                                }
+                            }
+                        }
+                        other => {
+                            let mt = self.infer(other);
+                            if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY)
+                            {
+                                self.err(
+                                    "E-SORT",
+                                    format!("finish `with:` must be a Material or Texture, got {}", mt.sort),
+                                );
+                            }
+                        }
+                    }
                 }
             }
-            Stmt::Relief { subject, depth, material, .. } => {
+            Stmt::Relief { kind, subject, depth, material } => {
+                // `check_relief` (4611): depth None → E-RELIEF-NODEPTH (other row).
+                // A non-NAMED target is E-SORT; the depth must be numeric; a present
+                // `with:` must be a Material/Texture. (The charted-binding target
+                // check needs the def graph and is left to a later increment.)
+                if depth.is_none() {
+                    self.infer(subject);
+                    return;
+                }
+                if !matches!(subject, Expr::Name(_)) {
+                    self.err(
+                        "E-SORT",
+                        format!("{kind} takes a NAMED charted mark — bind it first"),
+                    );
+                    self.infer(subject);
+                    return;
+                }
                 self.infer(subject);
                 if let Some(d) = depth {
-                    self.infer(d);
+                    let dt = self.infer(d);
+                    if dt.sort != ANY && !is_numeric(&dt.sort) {
+                        self.err(
+                            "E-SORT",
+                            format!("{kind} depth: must be a number (a distance along the host normal), got {}", dt.sort),
+                        );
+                    }
                 }
                 if let Some(m) = material {
-                    self.infer(m);
+                    let mt = self.infer(m);
+                    if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY) {
+                        self.err(
+                            "E-SORT",
+                            format!("{kind} `with:` must be a Material or Texture, got {}", mt.sort),
+                        );
+                    }
                 }
             }
-            Stmt::Attach { subject, to, .. } => {
-                // `check_attach` (3820) resolves only the subject and the `to:`
-                // target. `by:` is an anchor PORT name of the subject (checked
-                // against its interface, not the local scope); `at:`/`roll:` are
-                // chart coords / angles it does not name-resolve.
+            Stmt::Attach { subject, to, at, roll, .. } => {
+                // `check_attach` (3820) resolves the subject and the `to:` target,
+                // then accounts for the anchor's DOF by its DIMENSION: 3-D solid →
+                // E-SORT; 1-D path → E-DOF (needs articulation); 2-D surface → E-DOF
+                // unless `at:`/`roll:` pin its 3 DOF. `by:` is a port name (not
+                // resolved locally); `at:`/`roll:` are chart coords/angles.
                 self.infer(subject);
                 if let Some(e) = to {
                     self.infer(e);
                 }
+                self.check_attach_dof(to.as_ref(), at.as_ref(), roll.as_ref());
             }
-            Stmt::Joint { name, of, on, to, dof, .. } => {
+            Stmt::Joint { name, kind, of, on, to, by, reversed, dof } => {
                 // `check_joint` (3345) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
                 for e in [on, to].into_iter().flatten() {
                     self.infer(e);
                 }
+                // the joint-kind ↔ anchor-sort law (E-DOF / E-SORT): travel follows
+                // a Path, hinge/spin rotate about an Axis/Frame, slide moves along a
+                // Path/Frame; plus the freed-DOF accounting.
+                self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
                 // bind the joint name and its DOF name so later members resolve.
                 self.bind(name, "joint", Type::new(ANY));
                 if let Some(d) = dof {
@@ -327,6 +604,249 @@ impl Sem {
         }
     }
 
+    /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
+    /// A bound Name resolves through the symbol table; a `.port` field access
+    /// resolves through role-name heuristics (`.rail`→Path, `.axis`→Axis, …); any
+    /// other expression is inferred. `None` = unknown (the caller stays silent —
+    /// the reference's safety valve against a false E-DOF).
+    fn anchor_type(&mut self, expr: &Expr) -> Option<Type> {
+        match expr {
+            Expr::Name(id) => self.lookup(id).map(|(_, ty)| ty),
+            Expr::Field(base, name) => {
+                // a DECLARED port read off a local instance resolves to its
+                // declaration's sort — naming a Frame port `rail` must not re-sort
+                // it. (`gantry.track` → the `track` anchor of the shape `gantry`
+                // instances.) Selectors on raw solids fall to the name heuristics.
+                if let Expr::Name(bid) = base.as_ref() {
+                    if let Some(body) = self.instance_shape_def(bid) {
+                        if let Some(srt) = body.iter().find_map(|m| match m {
+                            Stmt::Named { tag: NamedTag::Anchor, name: an, value }
+                                if an == name =>
+                            {
+                                anchor_decl_sort(value)
+                            }
+                            _ => None,
+                        }) {
+                            return Some(if srt == AXIS || srt == PATH {
+                                t(srt, &[FRAMED])
+                            } else {
+                                Type::new(srt)
+                            });
+                        }
+                    }
+                }
+                Some(match name.as_str() {
+                    "front" | "back" => t(SURFACE, &[ONESIDED]),
+                    "track" | "rail" | "seam" | "edge" | "spine" => t(PATH, &[FRAMED]),
+                    "axis" | "normal" | "up" | "right" => t(AXIS, &[FRAMED]),
+                    "rim" => t(PATH, &[CLOSED]),
+                    _ => Type::new(FRAME),
+                })
+            }
+            other => Some(self.infer(other)),
+        }
+    }
+
+    /// `_instance_shape_def` (3236): the body of the shape that the local part
+    /// `part_name` instances (head resolved through pipes), or `None` when the
+    /// part is opaque / not an instance.
+    fn instance_shape_def(&self, part_name: &str) -> Option<Vec<Stmt>> {
+        let body = self.shape_body.as_ref()?;
+        let value = body.iter().find_map(|m| match m {
+            Stmt::Named { tag: NamedTag::Part, name, value } if name == part_name => Some(value),
+            _ => None,
+        })?;
+        // unwrap pipes: `X() |> move(…)` — ports ride pipes.
+        let mut e = value;
+        while let Expr::Pipe(l, _) = e {
+            e = l;
+        }
+        let head = match e {
+            Expr::Name(h) => Some(h.as_str()),
+            Expr::Call { head, .. } => match head.as_ref() {
+                Expr::Name(h) => Some(h.as_str()),
+                _ => None,
+            },
+            _ => None,
+        }?;
+        self.shape_defs.get(head).cloned()
+    }
+
+    /// `anchor_dim` (3230): the topological dimension of an anchor target's sort,
+    /// or `None` (unknown / `Any`).
+    fn anchor_dim(&mut self, expr: &Expr) -> Option<u8> {
+        let ty = self.anchor_type(expr)?;
+        if ty.sort == ANY {
+            return None;
+        }
+        crate::types::dim(&ty.sort)
+    }
+
+    /// `check_attach` (3820) — the DOF-by-dimension accounting: 3-D → E-SORT (a
+    /// solid is not an anchor); 1-D → E-DOF (needs articulation); 2-D → E-DOF
+    /// unless `at:`/`roll:` pin its 3 DOF; 0-D (Frame/Point) is rigid + complete.
+    fn check_attach_dof(&mut self, to: Option<&Expr>, at: Option<&Expr>, roll: Option<&Expr>) {
+        let to = match to {
+            Some(e) => e,
+            None => {
+                self.err("E-DOF", "attach needs a `to:` target anchor".into());
+                return;
+            }
+        };
+        let adim = match self.anchor_dim(to) {
+            Some(d) => d,
+            None => return,
+        };
+        if adim >= 3 {
+            self.err(
+                "E-SORT",
+                "attach `to:` must be an anchor — a Frame, a Path, or a Surface — NOT a Solid".into(),
+            );
+        } else if adim == 1 {
+            self.err(
+                "E-DOF",
+                "attach over a 1-D (Path) anchor must be an articulated relation (hinge/slide/travel)".into(),
+            );
+        } else if adim == 2 {
+            let mut have = 0;
+            if at.is_some() {
+                have += 2;
+            }
+            if roll.is_some() {
+                have += 1;
+            }
+            // ergonomic carve-out: a fully pinned `at:(u,v)` may omit `roll:`.
+            if at.is_some() && roll.is_none() && have == 2 {
+                return;
+            }
+            if have < 3 {
+                self.err(
+                    "E-DOF",
+                    "attach over a 2-D (Surface) anchor must account for 3 DOF: `at:(u,v) roll:θ`".into(),
+                );
+            }
+        }
+    }
+
+    /// `check_joint` (3345) — the joint-kind ↔ anchor-sort law (E-DOF / E-SORT)
+    /// plus the freed-DOF accounting. `travel` follows a Path; `slide` moves along
+    /// a Path (or mates a Frame / — as a `by:` mount — an Axis); `hinge`/`spin`
+    /// rotate about an Axis or Frame. A `by:` travel mount is E-DOF (travel has no
+    /// mate seat). The relational port-spelling and `on <joint>` checks belong to
+    /// other rows and are not emitted here.
+    fn check_joint_dof(
+        &mut self,
+        name: &str,
+        kind: &str,
+        to: Option<&Expr>,
+        by: Option<&Expr>,
+        reversed: bool,
+        dof: Option<&Dof>,
+    ) {
+        if by.is_some() && kind == "travel" {
+            self.err(
+                "E-DOF",
+                format!("joint '{name}': `by:` mounts are for rotating/sliding joints — travel follows a Path and has no mount seat"),
+            );
+            return;
+        }
+        if reversed && kind == "travel" {
+            self.err(
+                "E-DOF",
+                format!("joint '{name}': `reversed` flips a rotation/slide sense — travel has none"),
+            );
+        }
+        let asort = to.and_then(|e| self.anchor_type(e)).map(|ty| ty.sort);
+        let asort = asort.as_deref();
+        match kind {
+            "travel" => {
+                if let Some(s) = asort {
+                    if s != ANY && s != PATH {
+                        self.err(
+                            "E-DOF",
+                            format!("joint '{name}': travel follows a Path; got {s}. For a straight axis use `slide`"),
+                        );
+                    }
+                }
+                if let Some(Dof::Param { kind: Some(k), .. }) = dof {
+                    if k != "ratio" {
+                        self.err(
+                            "E-DOF",
+                            format!("joint '{name}': travel's DOF is an arc-length fraction (a `ratio`), not `{k}`"),
+                        );
+                    }
+                }
+            }
+            "slide" => {
+                if by.is_some() {
+                    // slide-as-MOUNT: mates against a LINE — an Axis port or a Frame.
+                    if let Some(s) = asort {
+                        if s == PATH {
+                            self.err(
+                                "E-SORT",
+                                format!("joint '{name}': a `by:` slide MOUNT seats against a LINE — a Path rail has nothing to mate; spell the track as an Axis port"),
+                            );
+                        } else if s != ANY && s != AXIS && s != FRAME {
+                            self.err(
+                                "E-DOF",
+                                format!("joint '{name}': a `by:` slide mount takes an Axis port or a Frame anchor, target is {s}"),
+                            );
+                        }
+                    }
+                } else if let Some(s) = asort {
+                    if s == AXIS {
+                        self.err(
+                            "E-SORT",
+                            format!("joint '{name}': a slide moves ALONG a translation Path — author the rail as a `segment …`; an `axis(…)` is a rotation line"),
+                        );
+                    } else if s != ANY && s != PATH && s != FRAME {
+                        self.err(
+                            "E-DOF",
+                            format!("joint '{name}': slide needs a Path rail (`segment …`) or a Frame anchor, target is {s}"),
+                        );
+                    }
+                }
+            }
+            _ => {
+                // hinge / spin — rotate ABOUT an Axis or Frame.
+                if let Some(s) = asort {
+                    if s == PATH {
+                        self.err(
+                            "E-SORT",
+                            format!("joint '{name}': {kind} rotates ABOUT an Axis — a Path is a translation curve, not a rotation line"),
+                        );
+                    } else if s != ANY && s != AXIS && s != FRAME {
+                        self.err(
+                            "E-DOF",
+                            format!("joint '{name}': {kind} needs an Axis (`axis(segment …)`) or a Frame anchor, target is {s}"),
+                        );
+                    }
+                }
+            }
+        }
+        // freed-DOF accounting (3463): an independent `-> name: kind in domain` or
+        // a derived (coupled) `-> name = expr` — one must account for the DOF.
+        let has_param = matches!(dof, Some(Dof::Param { domain: Some(_), .. }));
+        let has_derived = matches!(dof, Some(Dof::Coupled { .. }));
+        if !has_param && !has_derived {
+            self.err(
+                "E-DOF",
+                format!("joint '{name}': hinge/slide MUST account for its freed DOF — either an independent `-> name: kind in domain` or a derived `-> name = expr`"),
+            );
+        } else if has_param {
+            // the DOF domain must be a Range (3480).
+            if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
+                let dt = self.infer(e);
+                if dt.sort != RANGE && dt.sort != ANY && dt.sort != crate::types::EMPTY {
+                    self.err(
+                        "E-SORT",
+                        format!("joint '{name}': DOF domain must be a range (`lo..hi`), got {}", dt.sort),
+                    );
+                }
+            }
+        }
+    }
+
     // ===================== inference =====================
 
     /// Infer the [`Type`] of an expression, resolving every value reference along
@@ -334,6 +854,11 @@ impl Sem {
     /// heads and coarse (marked) for the arg-dependent builds — E-NAME does not
     /// depend on the latter, and the E-SORT slice will refine them.
     fn infer(&mut self, e: &Expr) -> Type {
+        // group functor-map: force the element type for this node (`_elem_override`,
+        // checker.py `infer` 3985).
+        if let Some(ov) = self.elem_override.get(&expr_id(e)) {
+            return ov.clone();
+        }
         match e {
             Expr::Num(_) => Type::new(SCALAR),
             Expr::Str(_) => Type::new(crate::types::STRING),
@@ -346,19 +871,8 @@ impl Sem {
                 ty
             }
             Expr::Name(id) => self.infer_name(id),
-            Expr::Unary(op, x) => {
-                self.infer(x);
-                // ∂/√/neg/boundary — coarse; refined in the E-SORT slice.
-                let _ = op;
-                Type::new(ANY)
-            }
-            Expr::Bin(op, l, r) => {
-                self.infer(l);
-                let rt = self.infer(r);
-                // set ops keep the (left) operand's shape; arithmetic → coarse.
-                let _ = op;
-                rt
-            }
+            Expr::Unary(op, x) => self.infer_unary(op, x),
+            Expr::Bin(op, l, r) => self.infer_bin(op, l, r),
             Expr::At(base, coord) => self.infer_at(base, coord),
             Expr::Pipe(l, r) => self.infer_pipe(l, r),
             Expr::Field(base, name) => self.infer_field(base, name),
@@ -435,11 +949,283 @@ impl Sem {
         Type::new(ANY)
     }
 
-    /// `_inf_At` (4139). Crucial for E-NAME: coord names like `center`/`axis` on
-    /// a solid/group/surface base are *derived anchors*, not references — they
-    /// must not be resolved (else `center` false-positives E-NAME).
+    /// `_inf_Unary` (4067): `neg` keeps the operand's numeric type; `∂`
+    /// (boundary) lowers dimension by sort — a Solid's boundary is a closed
+    /// Surface, a surface's rim a Path, a path's ends a Point. `√`/other → coarse.
+    fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
+        let t = self.infer(x);
+        match op {
+            "neg" | "-" => t,
+            "∂" | "boundary" => match t.sort.as_str() {
+                s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
+                s if s == SURFACE => {
+                    if t.has(CLOSED) {
+                        Type::new(crate::types::EMPTY)
+                    } else if t.has(INCIDENT) {
+                        Type::new(PATH).with_facets([CLOSED, INCIDENT, FRAMED])
+                    } else {
+                        Type::new(PATH).with_facets([CLOSED, FRAMED])
+                    }
+                }
+                s if s == PATH => {
+                    if t.has(CLOSED) {
+                        Type::new(crate::types::EMPTY)
+                    } else {
+                        Type::new(POINT)
+                    }
+                }
+                _ => Type::new(ANY),
+            },
+            _ => Type::new(ANY),
+        }
+    }
+
+    /// `_inf_Bin` (4224) + `_inf_Range` (4038) + `_inf_range_arith` (4329): the
+    /// set-ops (`∪`/`∩`/`∖` with their word twins), comparisons, arithmetic
+    /// (numeric vs geometry E-SORT), and range constructor / range arithmetic.
+    fn infer_bin(&mut self, op: &str, left: &Expr, right: &Expr) -> Type {
+        // the range constructor `lo..hi` (`_inf_Range`).
+        if op == ".." {
+            let lt = self.infer(left);
+            let rt = self.infer(right);
+            for (side, ty) in [("lower", &lt), ("upper", &rt)] {
+                if !is_numeric(&ty.sort) && ty.sort != ANY && ty.sort != crate::types::EMPTY {
+                    self.err(
+                        "E-SORT",
+                        format!("a range's {side} bound must be numeric — got {}", ty.sort),
+                    );
+                }
+            }
+            return range_of(Some(num_kind_join(&lt, &rt)));
+        }
+        let lt = self.infer(left);
+        let rt = self.infer(right);
+        // a boolean set op (symbol or word form).
+        if let Some(sym) = boolean_op(op) {
+            return self.infer_boolean(sym, &lt, &rt);
+        }
+        if matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=") {
+            return Type::new(crate::types::BOOL);
+        }
+        if matches!(op, "+" | "-" | "*" | "/") {
+            let (lr, rr) = (lt.sort == RANGE, rt.sort == RANGE);
+            if lr || rr {
+                return self.infer_range_arith(op, &lt, &rt, lr, rr);
+            }
+            // arithmetic over numerics → Scalar. A geometric operand is a mistake:
+            // a CSG op spelled with an arithmetic symbol, or the juxtaposed-call
+            // misparse where the infix bound outside the intended call.
+            let geo = [SOLID, SURFACE, PATH, GROUP, FRAME, AXIS];
+            let lg = geo.contains(&lt.sort.as_str());
+            let rg = geo.contains(&rt.sort.as_str());
+            if lg || rg {
+                if lg && rg {
+                    let hint = match op {
+                        "-" => " — for CSG use `∖` (or the word `difference`)",
+                        "+" => " — for CSG use `∪` (or `union`)",
+                        _ => "",
+                    };
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "'{op}' is numeric arithmetic — it isn't defined on {} × {}{hint}",
+                            lt.sort, rt.sort
+                        ),
+                    );
+                } else {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "'{op}' mixes {} and {} — arithmetic needs numeric operands.",
+                            lt.sort, rt.sort
+                        ),
+                    );
+                }
+            }
+            return Type::new(SCALAR);
+        }
+        Type::new(ANY)
+    }
+
+    /// A boolean `∪`/`∩`/`∖` over two inferred operand types (`_inf_Bin` boolean
+    /// arm). Group broadcast, Path ∩, Surface/Solid mix, and the require_solid /
+    /// require_planar operand checks — all E-SORT.
+    fn infer_boolean(&mut self, op: &str, lt: &Type, rt: &Type) -> Type {
+        // broadcast over a Group{Uniform} (subject on the LEFT).
+        if (lt.sort == GROUP) ^ (rt.sort == GROUP) {
+            if lt.sort == GROUP {
+                if !lt.has(UNIFORM) || lt.elem.is_none() {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "'{op}' broadcasts only over a Group{{Uniform}} (from \
+                             radial/grid/linear/place); a heterogeneous group can't map \
+                             element-wise"
+                        ),
+                    );
+                    return lt.clone();
+                }
+                let elem = (*lt.elem.clone().unwrap()).clone();
+                let inner = self.infer_boolean(op, &elem, rt);
+                return group_of(inner, &[UNIFORM]);
+            }
+            // group on the RIGHT — a fold, not a map.
+            self.err(
+                "E-SORT",
+                format!(
+                    "`x {op} G` over a Group is a FOLD, not a map — aggregate the group \
+                     first: `x {op} weld(G)` (the group must be the left/subject)"
+                ),
+            );
+            return lt.clone();
+        }
+        // Path ∩ Path — the shared edge where two face rims meet.
+        if lt.sort == PATH || rt.sort == PATH {
+            if op != "∩" {
+                self.err(
+                    "E-SORT",
+                    format!("'{op}' isn't defined on Paths — only ∩ (the shared edge)"),
+                );
+            } else if !matches!(lt.sort.as_str(), s if s == PATH || s == ANY || s == crate::types::EMPTY)
+                || !matches!(rt.sort.as_str(), s if s == PATH || s == ANY || s == crate::types::EMPTY)
+            {
+                self.err(
+                    "E-SORT",
+                    "∩ on a Path needs both operands Paths — the two face rims".to_string(),
+                );
+            }
+            let incident = lt.has(INCIDENT) && rt.has(INCIDENT);
+            return if incident {
+                Type::new(PATH).with_facets([FRAMED, INCIDENT])
+            } else {
+                Type::new(PATH).with_facets([FRAMED])
+            };
+        }
+        let (a_surf, b_surf) = (lt.sort == SURFACE, rt.sort == SURFACE);
+        let (a_sol, b_sol) = (lt.sort == SOLID, rt.sort == SOLID);
+        if (a_surf && b_sol) || (a_sol && b_surf) {
+            self.err(
+                "E-SORT",
+                format!(
+                    "'{op}' mixes a Surface and a Solid — a boolean needs both operands \
+                     the same sort"
+                ),
+            );
+            return Type::new(SOLID).with_facets([FACES, EDGES]);
+        }
+        if a_surf || b_surf {
+            self.require_planar(lt, op);
+            self.require_planar(rt, op);
+            return Type::new(SURFACE).with_facets([PLANAR, ONESIDED, EDGES]);
+        }
+        self.require_solid(lt, op);
+        self.require_solid(rt, op);
+        let field = lt.has(FIELD) && rt.has(FIELD);
+        let mut facets: Vec<&str> = vec![FACES, EDGES];
+        if field {
+            facets.push(FIELD);
+        }
+        Type::new(SOLID).with_facets(facets)
+    }
+
+    /// `require_solid` (4379): a boolean operand must be a Solid.
+    fn require_solid(&mut self, ty: &Type, op: &str) {
+        if !matches!(ty.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY) {
+            self.err("E-SORT", format!("'{op}' needs Solid operands, got {}", ty.sort));
+        }
+    }
+
+    /// `require_planar` (4383): a surface-boolean operand must be a Surface (the
+    /// non-Planar case is E-CAP, owned by a different row — not emitted here).
+    fn require_planar(&mut self, ty: &Type, op: &str) {
+        if ty.sort == ANY || ty.sort == crate::types::EMPTY {
+            return;
+        }
+        if ty.sort != SURFACE {
+            self.err(
+                "E-SORT",
+                format!("'{op}' on surfaces needs Planar Surface operands, got {}", ty.sort),
+            );
+        }
+    }
+
+    /// `_inf_range_arith` (4329): `+ - * /` where at least one operand is a Range.
+    fn infer_range_arith(&mut self, op: &str, lt: &Type, rt: &Type, lr: bool, rr: bool) -> Type {
+        let le = lt.elem.as_deref().cloned().unwrap_or_else(|| Type::new(SCALAR));
+        let re = rt.elem.as_deref().cloned().unwrap_or_else(|| Type::new(SCALAR));
+        match op {
+            "+" | "-" => {
+                if lr && rr {
+                    if !kind_compat(&le, &re) {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "'{op}' adds ranges endpoint-wise but their element kinds \
+                                 differ ({} vs {})",
+                                le.sort, re.sort
+                            ),
+                        );
+                        return range_of(Some(Type::new(SCALAR)));
+                    }
+                    return range_of(Some(num_kind_join(&le, &re)));
+                }
+                let other = if lr { &rt.sort } else { &lt.sort };
+                self.err(
+                    "E-SORT",
+                    format!("'{op}' isn't defined on a Range and a {other}"),
+                );
+                range_of(Some(if lr { le } else { re }))
+            }
+            "*" => {
+                if lr && rr {
+                    self.err("E-SORT", "'*' can't multiply two ranges".to_string());
+                    return range_of(Some(le));
+                }
+                let other = if lr { rt } else { lt };
+                if !is_numeric(&other.sort) && other.sort != ANY && other.sort != crate::types::EMPTY {
+                    self.err(
+                        "E-SORT",
+                        format!("'*' scales a range by a scalar — got a {}", other.sort),
+                    );
+                }
+                range_of(Some(if lr { le } else { re }))
+            }
+            _ => {
+                // op == "/"
+                if lr && !rr {
+                    if !is_numeric(&rt.sort) && rt.sort != ANY && rt.sort != crate::types::EMPTY {
+                        self.err(
+                            "E-SORT",
+                            format!("'/' divides a range by a scalar — got a {}", rt.sort),
+                        );
+                    }
+                    return range_of(Some(le));
+                }
+                self.err("E-SORT", "'/' can't divide by a range".to_string());
+                range_of(Some(re))
+            }
+        }
+    }
+
+    /// `_inf_At` (4139): `subject @ coord`. A charted mark stays a charted mark
+    /// (its `@ (u%,v%)` anchors it in the host chart); `solid @ center`/`@ axis`
+    /// and `surface @ center` are derived Frames; a coord BAND (`a..b`) keeps a
+    /// Path/Surface base (a sub-region); a single coord samples an oriented source
+    /// to a Frame (or a Point on a bare Path/Solid). Coord names like `center`/
+    /// `axis` are derived anchors, never references (they must not resolve E-NAME).
     fn infer_at(&mut self, base: &Expr, coord: &Expr) -> Type {
         let bt = self.infer(base);
+        if bt.has(crate::types::CHARTED) {
+            // anchoring the mark in its host chart — resolve non-center coords for
+            // E-NAME, but `@ center`/`@ (u%,v%)` are chart coords, not references.
+            match coord {
+                Expr::Name(c) if c == "center" || c == "centre" => {}
+                _ => {
+                    self.infer(coord);
+                }
+            }
+            return bt;
+        }
         if let Expr::Name(cid) = coord {
             if SOLID_AT_COORDS.contains(&cid.as_str())
                 && matches!(bt.sort.as_str(), s if s == SOLID || s == GROUP || s == ANY || s == crate::types::EMPTY)
@@ -450,8 +1236,43 @@ impl Sem {
                 return Type::new(FRAME);
             }
         }
-        self.infer(coord);
-        Type::new(FRAME)
+        let ctype = self.infer(coord);
+        // a coord band is a Range (spelled `a..b` or a bound range name); a surface
+        // sub-rect `(a..b, c..d)` needs BOTH axes to be bands.
+        let is_range = match coord {
+            Expr::Vec(items) => {
+                let rc: Vec<bool> = items.iter().map(|i| self.is_range_component(i)).collect();
+                !rc.is_empty() && rc.iter().all(|b| *b)
+            }
+            _ => matches!(coord, Expr::Bin(op, _, _) if op == "..") || ctype.sort == RANGE,
+        };
+        if is_range {
+            return if bt.sort == PATH || bt.sort == SURFACE {
+                bt
+            } else {
+                Type::new(ANY)
+            };
+        }
+        // single coord → Frame on an oriented source, else Point.
+        if bt.sort == PATH && bt.has(FRAMED) {
+            return Type::new(FRAME);
+        }
+        if bt.has(SPINE) {
+            return Type::new(FRAME);
+        }
+        if bt.sort == SURFACE {
+            return Type::new(FRAME);
+        }
+        if bt.sort == PATH || bt.sort == SOLID {
+            return Type::new(POINT);
+        }
+        Type::new(ANY)
+    }
+
+    /// `_range_component` (3179): is a surface/path coord component a Range band —
+    /// a literal `a..b` or a name/expr whose inferred sort is Range?
+    fn is_range_component(&mut self, it: &Expr) -> bool {
+        matches!(it, Expr::Bin(op, _, _) if op == "..") || self.infer(it).sort == RANGE
     }
 
     /// `_inf_Pipe` (4395): `a |> f(args)` == `f(a, args)` — inject the left as the
@@ -579,35 +1400,16 @@ impl Sem {
             }
         };
 
-        // `double_sided` front:/back: values INTRODUCE side names (not references).
-        let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
-
-        // A builtin head: recurse into args + clauses (each inferred exactly
-        // once), return its sort. Pose/transform heads (`move`/`rot*`/`scale`/…)
-        // carry the injected subject's type — `t = parg(0)` in the reference — so
-        // the subject determines the return sort.
-        if let Some(sort) = builtin_head_sort(h, pos, named) {
-            if RIGID_HEADS.contains(&h) || h == "scale" {
-                let subj = pos.first().map(|a| self.infer(a)).unwrap_or(Type::new(ANY));
-                for a in pos.iter().skip(1) {
-                    self.infer(a);
-                }
-                self.infer_named_and_clauses(named, clauses, skip_named);
-                return subj;
+        // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
+        // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
+        // args exactly once each. `None` → not a builtin, fall through to the
+        // symbol table / E-NAME tails. `cap`/`caps` are shadowable, so a bound
+        // `cap` is a call resolved below, not the selector.
+        let shadowed = matches!(h, "cap" | "caps") && self.lookup(h).is_some();
+        if !shadowed {
+            if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
+                return ty;
             }
-            if h == "strut" {
-                // first positional is a cross-section style word (box/cyl), not a
-                // reference — skip bare-Name positionals (`strut`, 5740).
-                for a in pos {
-                    if !matches!(a, Expr::Name(_)) {
-                        self.infer(a);
-                    }
-                }
-                self.infer_named_and_clauses(named, clauses, skip_named);
-                return sort;
-            }
-            self.infer_call_args(pos, named, clauses, skip_named);
-            return sort;
         }
 
         // A bound name: user fn, shape instance, or a non-callable (E-CALL, not
@@ -652,6 +1454,819 @@ impl Sem {
         self.err("E-NAME", format!("unknown operator or function '{h}'"));
         self.infer_call_args(pos, named, clauses, &[]);
         Type::new(ANY)
+    }
+
+    /// `parg(i)` (`_inf_Call` 4737): infer the `i`-th positional (resolving names)
+    /// and return its type, or `Any` when the slot is absent.
+    fn parg(&mut self, pos: &[Expr], i: usize) -> Type {
+        if i < pos.len() {
+            self.infer(&pos[i])
+        } else {
+            Type::new(ANY)
+        }
+    }
+
+    /// The clause arg for `word`, if present (peeled clause list).
+    fn clause<'a>(clauses: &'a [(String, Expr)], word: &str) -> Option<&'a Expr> {
+        clauses.iter().find(|(w, _)| w == word).map(|(_, a)| a)
+    }
+
+    /// The faithful per-head builtin dispatch (`_inf_Call`, checker.py 4711): the
+    /// exact return sort (dimension-by-sort) plus the E-SORT arg-sort checks.
+    /// Returns `None` when `h` is not a builtin head (→ user fn / shape / E-NAME
+    /// tail in `infer_call`). Every positional / named / clause arg is inferred
+    /// (name resolution) as the reference does. E-ARG / E-CAP / W-* / N-* / I-*
+    /// diagnostics belong to other rows and are intentionally not emitted here;
+    /// their control flow is preserved so E-SORT never fires in their place.
+    fn infer_builtin_call(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+    ) -> Option<Type> {
+        let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
+
+        // group functor-map (§3.5): a per-element unary op over a Group{Uniform}
+        // re-types on the element and re-wraps; a heterogeneous group is E-SORT.
+        if DISTRIBUTIVE_UNARY.contains(&h)
+            && !pos.is_empty()
+            && !self.elem_override.contains_key(&expr_id(&pos[0]))
+        {
+            let p0 = self.infer(&pos[0]);
+            if p0.sort == GROUP {
+                if p0.has(UNIFORM) && p0.elem.is_some() {
+                    let elem = (*p0.elem.clone().unwrap()).clone();
+                    self.elem_override.insert(expr_id(&pos[0]), elem);
+                    let inner = self.infer_builtin_call(h, pos, named, clauses);
+                    self.elem_override.remove(&expr_id(&pos[0]));
+                    let inner = inner.unwrap_or_else(|| Type::new(ANY));
+                    let keep = p0.has(RIGGED) && RIG_PRESERVING_UNARY.contains(&h);
+                    let facets: &[&str] = if keep { &[UNIFORM, RIGGED] } else { &[UNIFORM] };
+                    return Some(group_of(inner, facets));
+                }
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "'{h}' over a heterogeneous Group isn't automatic — only a \
+                         Group{{Uniform}} maps element-wise; apply '{h}' to each part first"
+                    ),
+                );
+                return Some(p0);
+            }
+        }
+
+        let ty = match h {
+            // ---- ease constructors + curve algebra ----
+            "bezier" => {
+                for p in pos {
+                    let pt = self.infer(p);
+                    if pt.sort != ANY && !is_numeric(&pt.sort) {
+                        self.err("E-SORT", "bezier control points must be numbers".into());
+                    }
+                }
+                Type::new(EASE)
+            }
+            "steps" | "stops" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                Type::new(EASE)
+            }
+            "reverse" | "remap" | "then" => {
+                for (ix, p) in pos.iter().enumerate() {
+                    let pt = self.infer(p);
+                    let ease_arg = h == "then" || ix == 0;
+                    if ease_arg && pt.sort != ANY && pt.sort != EASE {
+                        self.err("E-SORT", format!("'{h}' takes an Ease curve"));
+                    }
+                }
+                Type::new(EASE)
+            }
+            // ---- appearance constructors ----
+            "material" => self.infer_material(pos, named),
+            "texture" => self.infer_texture(pos, named),
+            // ---- solid primitives ----
+            "cube" | "box" | "cyl" | "cone" | "prism" => {
+                self.check_prim_arg_sorts(h, pos, named);
+                for p in pos {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, skip_named);
+                t(SOLID, &[FIELD, FACES, EDGES])
+            }
+            "sphere" | "superfrustum" => {
+                if h == "sphere" {
+                    self.check_prim_arg_sorts(h, pos, named);
+                    self.infer_named_and_clauses(named, clauses, skip_named);
+                }
+                for p in pos {
+                    self.infer(p);
+                }
+                t(SOLID, &[FIELD])
+            }
+            "halfspace" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                for (k, v) in named {
+                    if k == "normal" || k == "at" {
+                        let kt = self.infer(v);
+                        if !matches!(kt.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
+                        {
+                            self.err(
+                                "E-SORT",
+                                format!("halfspace {k}: expects a vector/point, got {}", kt.sort),
+                            );
+                        }
+                    }
+                }
+                t(SOLID, &[FIELD, FACES])
+            }
+            // ---- surface / path prims ----
+            "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
+                if Self::clause(clauses, "on").is_some() {
+                    // charted mark (§3.9): embeds in the host face's chart.
+                    return Some(self.infer_charted_embed(pos, named, clauses));
+                }
+                for p in pos {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, skip_named);
+                t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+            }
+            "circle" | "rect" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                t(PATH, &[CLOSED, PLANAR, FRAMED])
+            }
+            "polyline" | "catmull" | "arc" | "elbow" => {
+                if matches!(h, "polyline" | "catmull") {
+                    if let Some(Expr::List(items)) = pos.first() {
+                        for it in items {
+                            let st = self.infer(it);
+                            if !matches!(st.sort.as_str(), s if s == VEC || s == POINT || s == ANY || s == crate::types::EMPTY)
+                            {
+                                self.err(
+                                    "E-SORT",
+                                    format!("{h} points must be (x,y,z) vectors, got {}", st.sort),
+                                );
+                            }
+                        }
+                    }
+                }
+                for p in pos {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, skip_named);
+                t(PATH, &[FRAMED])
+            }
+            "point" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                Type::new(FRAME)
+            }
+            "frame" | "pivot" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, skip_named);
+                Type::new(FRAME)
+            }
+            "segment" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                t(PATH, &[FRAMED])
+            }
+            "axis" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                t(AXIS, &[FRAMED])
+            }
+            "path" => {
+                let at = self.parg(pos, 0);
+                if !matches!(at.sort.as_str(), s if s == AXIS || s == PATH || s == ANY || s == crate::types::EMPTY)
+                {
+                    self.err(
+                        "E-SORT",
+                        format!("path(…) coerces an Axis to a translation Path — got {}", at.sort),
+                    );
+                }
+                t(PATH, &[FRAMED])
+            }
+            // ---- transforms (positional only) ----
+            "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
+                let subj = self.parg(pos, 0);
+                self.no_named_esort(h, named, clauses);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if h == "align" && pos.len() > 1 {
+                    let at = self.infer(&pos[1]);
+                    if !matches!(at.sort.as_str(), s if s == FRAME || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err(
+                            "E-SORT",
+                            format!("`align` needs a Frame, got {}. For a plain translate use `move`", at.sort),
+                        );
+                    }
+                }
+                subj
+            }
+            "scale" => {
+                let subj = self.parg(pos, 0);
+                self.no_named_esort(h, named, clauses);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                subj
+            }
+            // ---- scalar math ----
+            "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
+            | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
+                let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
+                for pt in &argts {
+                    if pt.sort != ANY && pt.sort != crate::types::EMPTY && !is_numeric(&pt.sort) {
+                        self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
+                        break;
+                    }
+                }
+                Type::new(SCALAR)
+            }
+            // ---- bevel ----
+            "bevel" => {
+                let _t = self.parg(pos, 0);
+                let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, &[]);
+                if let Some(sel) = &sel {
+                    if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
+                        && !is_numeric(&sel.sort)
+                    {
+                        self.err("E-SORT", "bevel's edge selector must be a Path or Group of Paths, or a radius number".into());
+                    }
+                }
+                t(SOLID, &[FACES])
+            }
+            // ---- build up (dimension-by-sort) ----
+            "extrude" => {
+                let subj = self.parg(pos, 0);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if subj.has(crate::types::CHARTED) {
+                    t(SOLID, &[FIELD, FACES, EDGES])
+                } else if subj.sort == PATH {
+                    t(SURFACE, &[ONESIDED, EDGES])
+                } else {
+                    if subj.sort == SURFACE && !subj.has(PLANAR) {
+                        // E-CAP (other row) — not emitted.
+                    } else if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
+                    }
+                    t(SOLID, &[FIELD, FACES, EDGES])
+                }
+            }
+            "thicken" => {
+                let subj = self.parg(pos, 0);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
+                {
+                    self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
+                }
+                t(SOLID, &[FIELD, FACES, EDGES])
+            }
+            "shell" => {
+                let subj = self.parg(pos, 0);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if subj.sort == SURFACE {
+                    self.err("E-SORT", "shell hollows a Solid; a Surface has no interior — use `thicken` or `offset`".into());
+                } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
+                {
+                    self.err("E-SORT", format!("shell needs a Solid (to hollow), got {}", subj.sort));
+                }
+                subj
+            }
+            "offset" | "round" => {
+                let subj = self.parg(pos, 0);
+                let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, &[]);
+                if let Some(sel) = &sel {
+                    if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
+                        && !is_numeric(&sel.sort)
+                    {
+                        self.err("E-SORT", format!("{h}'s edge selector must be a Path or Group of Paths, or a radius number"));
+                    }
+                }
+                if h == "round" && subj.sort == SURFACE && !subj.has(PLANAR) {
+                    // E-CAP (other row).
+                } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE || s == ANY || s == crate::types::EMPTY)
+                {
+                    self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
+                }
+                subj
+            }
+            "revolve" => {
+                let subj = self.parg(pos, 0);
+                for p in pos.iter().skip(1) {
+                    self.infer(p);
+                }
+                if subj.sort == PATH {
+                    if subj.has(CLOSED) {
+                        t(SURFACE, &[EDGES])
+                    } else {
+                        t(SURFACE, &[ONESIDED, EDGES])
+                    }
+                } else {
+                    t(SOLID, &[FIELD, EDGES])
+                }
+            }
+            "loft" => {
+                let a = self.parg(pos, 0);
+                let b = self.parg(pos, 1);
+                for p in pos.iter().skip(2) {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, &[]);
+                if a.sort == SURFACE && b.sort == SURFACE {
+                    t(SOLID, &[FIELD, EDGES])
+                } else {
+                    t(SURFACE, &[ONESIDED, EDGES])
+                }
+            }
+            "bridge" => {
+                let a = self.parg(pos, 0);
+                let b = self.parg(pos, 1);
+                for (x, nm) in [(&a, "first"), (&b, "second")] {
+                    if !matches!(x.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err("E-SORT", format!("bridge needs two built solids (got {} as the {nm} arg)", x.sort));
+                    }
+                }
+                t(SOLID, &[FIELD])
+            }
+            "sweep" => {
+                let prof = named
+                    .iter()
+                    .find(|(k, _)| k == "profile")
+                    .map(|(_, v)| v)
+                    .or_else(|| pos.first());
+                let pt = prof.map(|p| self.infer(p)).unwrap_or_else(|| Type::new(ANY));
+                if let Some(rail) = Self::clause(clauses, "along") {
+                    self.infer(rail);
+                } else {
+                    self.err("E-SORT", "sweep needs `along <path>`".into());
+                }
+                if pt.sort == PATH {
+                    t(SURFACE, &[ONESIDED, EDGES, SPINE])
+                } else {
+                    t(SOLID, &[FIELD, SPINE])
+                }
+            }
+            "fill" => {
+                let subj = self.parg(pos, 0);
+                if subj.sort == PATH {
+                    t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+                } else if subj.sort == SURFACE {
+                    t(SOLID, &[FIELD, FACES, EDGES])
+                } else {
+                    Type::new(ANY)
+                }
+            }
+            // ---- extract down ----
+            "faces" => {
+                if let Some(src) = Self::clause(clauses, "from") {
+                    let st = self.infer(src);
+                    if !matches!(st.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err("E-SORT", "`faces from X` needs X a Solid".into());
+                    }
+                    self.infer_named_and_clauses(named, &[], &[]);
+                    group_of(t(SURFACE, &[ONESIDED, EDGES, INCIDENT]), &[])
+                } else {
+                    self.parg(pos, 0);
+                    self.infer_named_and_clauses(named, clauses, &[]);
+                    group_of(t(SURFACE, &[ONESIDED, EDGES, INCIDENT]), &[])
+                }
+            }
+            "edges" => {
+                let subj = self.parg(pos, 0);
+                self.infer_named_and_clauses(named, clauses, &[]);
+                let incident = subj.sort == SOLID || subj.has(INCIDENT);
+                let elem = if incident {
+                    t(PATH, &[FRAMED, INCIDENT])
+                } else {
+                    t(PATH, &[FRAMED])
+                };
+                group_of(elem, &[])
+            }
+            "cylindrical" | "conical" | "spherical" | "tubular" => {
+                let host = Self::clause(clauses, "on").cloned();
+                self.infer_named_and_clauses(named, clauses, skip_named);
+                for p in pos {
+                    self.infer(p);
+                }
+                if let Some(host) = host {
+                    let ht = self.infer(&host);
+                    if !matches!(ht.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err("E-SORT", format!("`{h} on …` selects a curved face of a Solid"));
+                    }
+                } else {
+                    self.err("E-SORT", format!("`{h}` needs `on <solid>`"));
+                }
+                t(SURFACE, &[ONESIDED, EDGES, INCIDENT])
+            }
+            "section" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                t(SURFACE, &[PLANAR, ONESIDED])
+            }
+            // ---- coercions ----
+            "mesh" => {
+                self.parg(pos, 0);
+                t(SOLID, &[FACES, EDGES])
+            }
+            "field" => {
+                self.parg(pos, 0);
+                t(SOLID, &[FIELD])
+            }
+            "hull" => {
+                self.parg(pos, 0);
+                t(SOLID, &[FIELD, FACES, EDGES])
+            }
+            "weld" => {
+                self.infer_named_and_clauses(named, clauses, &[]);
+                let ops = self.weld_operand_sorts(pos, clauses);
+                let sorts: BTreeSet<String> = ops
+                    .iter()
+                    .filter(|s| *s != ANY && *s != crate::types::EMPTY)
+                    .cloned()
+                    .collect();
+                if sorts.is_empty() {
+                    t(SOLID, &[FIELD, FACES, EDGES])
+                } else if sorts.len() > 1 {
+                    self.err(
+                        "E-SORT",
+                        format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                    );
+                    t(SOLID, &[FIELD, FACES, EDGES])
+                } else {
+                    let s = sorts.iter().next().unwrap().clone();
+                    if s == SURFACE {
+                        t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+                    } else if s != SOLID {
+                        self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
+                        t(SOLID, &[FIELD, FACES, EDGES])
+                    } else {
+                        t(SOLID, &[FIELD, FACES, EDGES])
+                    }
+                }
+            }
+            "bounds" => {
+                self.parg(pos, 0);
+                t(SOLID, &[FIELD, FACES, EDGES])
+            }
+            "smoothmin" => {
+                self.parg(pos, 0);
+                self.parg(pos, 1);
+                self.infer_named_and_clauses(named, clauses, &[]);
+                t(SOLID, &[FIELD])
+            }
+            "fuse" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                t(SURFACE, &[PLANAR, ONESIDED, EDGES])
+            }
+            "cap" | "caps" => {
+                let host = Self::clause(clauses, "on").cloned().or_else(|| pos.first().cloned());
+                for (k, v) in named {
+                    if k == "at" && matches!(v, Expr::Name(_)) {
+                        continue;
+                    }
+                    self.infer(v);
+                }
+                if let Some(host) = host {
+                    let ht = self.infer(&host);
+                    if ht.sort == GROUP {
+                        self.err(
+                            "E-SORT",
+                            format!("`{h}` cannot reach inside a sub-shape INSTANCE — an instance is mounted/measured by its PORTS"),
+                        );
+                    } else if !matches!(ht.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
+                    {
+                        self.err("E-SORT", format!("`{h}` selects an end cap of a Solid"));
+                    }
+                } else {
+                    self.err("E-SORT", format!("`{h}` needs a host solid"));
+                }
+                t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
+            }
+            // ---- surface region constructors ----
+            "planar" => {
+                let host = Self::clause(clauses, "on").cloned();
+                self.infer_named_and_clauses(named, clauses, &[]);
+                if let Some(host) = host {
+                    self.infer(&host);
+                }
+                t(SURFACE, &[PLANAR, ONESIDED, EDGES, INCIDENT])
+            }
+            "skin" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                Type::new(SURFACE)
+            }
+            "mate" => {
+                self.infer_named_and_clauses(named, clauses, &[]);
+                t(SURFACE, &[ONESIDED])
+            }
+            "group" => {
+                let mut first: Option<Type> = None;
+                if let (1, Some(Expr::List(items))) = (pos.len(), pos.first()) {
+                    let inner: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
+                    return Some(group_of(inner.into_iter().next().unwrap_or_else(|| Type::new(ANY)), &[]));
+                }
+                for p in pos {
+                    let ptt = self.infer(p);
+                    if first.is_none() {
+                        first = Some(ptt);
+                    }
+                }
+                group_of(first.unwrap_or_else(|| Type::new(ANY)), &[])
+            }
+            "on" => {
+                if let Some(p0) = pos.first() {
+                    self.infer(p0)
+                } else {
+                    Type::new(ANY)
+                }
+            }
+            // ---- arrays / pose (coarse group return sorts) ----
+            "scatter" | "fracture" => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+            }
+            "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                group_of(Type::new(ANY), &[UNIFORM])
+            }
+            "ring" => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                if Self::clause(clauses, "of").is_some() {
+                    group_of(Type::new(ANY), &[UNIFORM])
+                } else {
+                    Type::new(FRAMESET)
+                }
+            }
+            "mirror" => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                group_of(Type::new(ANY), &[])
+            }
+            "panel" | "inset" => {
+                let host = Self::clause(clauses, "on").cloned();
+                for (k, v) in named {
+                    if k != "dist" {
+                        self.infer(v);
+                    }
+                }
+                for p in pos {
+                    self.infer(p);
+                }
+                for (_, a) in clauses {
+                    self.infer(a);
+                }
+                let _ = host;
+                group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
+            }
+            "strut" => {
+                for p in pos {
+                    if !matches!(p, Expr::Name(_)) {
+                        self.infer(p);
+                    }
+                }
+                self.infer_named_and_clauses(named, clauses, &[]);
+                t(SOLID, &[FIELD, FACES, EDGES])
+            }
+            "double_sided" => {
+                let subj = self.parg(pos, 0);
+                for (k, v) in named {
+                    if k != "front" && k != "back" {
+                        self.infer(v);
+                    }
+                }
+                for (_, a) in clauses {
+                    self.infer(a);
+                }
+                if subj.sort == SURFACE {
+                    t(SURFACE, &[PLANAR, TWOSIDED, EDGES])
+                } else {
+                    subj
+                }
+            }
+            "@apply" => {
+                for p in pos {
+                    self.infer(p);
+                }
+                self.infer_named_and_clauses(named, clauses, &[]);
+                Type::new(ANY)
+            }
+            _ => return None,
+        };
+        Some(ty)
+    }
+
+    /// `_no_named` (5597): a transform takes no named/clause args — any present is
+    /// E-SORT. The values are still resolved (nested names).
+    fn no_named_esort(&mut self, head: &str, named: &[(String, Expr)], clauses: &[(String, Expr)]) {
+        let mut bad: BTreeSet<String> = named.iter().map(|(k, _)| k.clone()).collect();
+        bad.extend(clauses.iter().map(|(w, _)| w.clone()));
+        if !bad.is_empty() {
+            self.err(
+                "E-SORT",
+                format!("'{head}' takes no named args (got {}:)", bad.iter().cloned().collect::<Vec<_>>().join(", ")),
+            );
+        }
+        for (_, v) in named {
+            self.infer(v);
+        }
+        for (_, a) in clauses {
+            self.infer(a);
+        }
+    }
+
+    /// `_check_prim_arg_sorts` (1879): a primitive arg must carry the sort its slot
+    /// expects (a number for a radius/height/size, a point for a box corner).
+    fn check_prim_arg_sorts(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) {
+        let spec = match prim_arg_spec(h) {
+            Some(s) => s,
+            None => return,
+        };
+        let params = prim_params(h);
+        let mut pairs: Vec<(&str, &Expr)> = Vec::new();
+        for (i, p) in pos.iter().enumerate() {
+            if i < params.len() {
+                pairs.push((params[i], p));
+            }
+        }
+        for (n, v) in named {
+            if spec.iter().any(|(k, _)| *k == n.as_str()) {
+                pairs.push((n.as_str(), v));
+            }
+        }
+        for (name, node) in pairs {
+            let cat = match spec.iter().find(|(k, _)| *k == name) {
+                Some((_, c)) => *c,
+                None => continue,
+            };
+            let st = self.infer(node).sort;
+            if st == ANY || st == crate::types::EMPTY {
+                continue;
+            }
+            let num_ok = is_numeric(&st);
+            let vec_ok = matches!(st.as_str(), s if s == VEC || s == POINT || s == FRAME || s == FRAMESET);
+            match cat {
+                "num" if !num_ok => {
+                    self.err("E-SORT", format!("'{h}' {name} must be a number, got {st}."));
+                    return;
+                }
+                "vec" if !vec_ok => {
+                    self.err("E-SORT", format!("'{h}' {name} must be a corner point (x,y,z), got {st}."));
+                    return;
+                }
+                "num|vec" if !(num_ok || vec_ok) => {
+                    self.err("E-SORT", format!("'{h}' {name} must be a number or an (x,y,z) size, got {st}."));
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The operand sorts of a `weld` (`_weld_operands` 5250, simplified): the
+    /// positional operands, unwrapping a single list literal or group element.
+    fn weld_operand_sorts(&mut self, pos: &[Expr], _clauses: &[(String, Expr)]) -> Vec<String> {
+        if let (1, Some(Expr::List(items))) = (pos.len(), pos.first()) {
+            return items.iter().map(|x| self.infer(x).sort).collect();
+        }
+        if pos.len() == 1 {
+            let t0 = self.infer(&pos[0]);
+            if t0.sort == GROUP {
+                if let Some(elem) = &t0.elem {
+                    return vec![elem.sort.clone()];
+                }
+                return vec![];
+            }
+            return vec![t0.sort];
+        }
+        pos.iter().map(|p| self.infer(p).sort).collect()
+    }
+
+    /// `_inf_material` (4411): material channels are colon-named; a colour channel
+    /// takes a Vec (rgb) or Texture, unit channels are numbers. E-SORT on a
+    /// wrong-sort channel value (E-ARG on an unknown channel is a different row).
+    fn infer_material(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        let _ = pos;
+        for (k, v) in named {
+            if k == "name" {
+                if !matches!(self.infer(v).sort.as_str(), s if s == STRING || s == ANY) {
+                    self.err("E-SORT", "material 'name' must be a string".into());
+                }
+                continue;
+            }
+            if !MATERIAL_CHANS.contains(&k.as_str()) {
+                self.infer(v);
+                continue; // unknown channel is E-ARG (other row)
+            }
+            let vt = self.infer(v);
+            if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
+                if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
+                    self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
+                }
+            } else if MATERIAL_TEX_CHANS.contains(&k.as_str()) {
+                if !matches!(vt.sort.as_str(), s if s == TEXTURE || s == ANY) {
+                    self.err("E-SORT", format!("material '{k}' must be a Texture, got {}", vt.sort));
+                }
+            } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == TEXTURE {
+                // roughness/metallic driven by a grayscale texture — ok.
+            } else if vt.sort != ANY && !is_numeric(&vt.sort) {
+                let kind = if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) {
+                    "a number or a Texture"
+                } else {
+                    "a number"
+                };
+                self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
+            }
+        }
+        Type::new(MATERIAL)
+    }
+
+    /// `_inf_texture` (4459): `image:"path"` or `pattern:checker …` → Texture.
+    /// E-SORT on a non-string image, a non-name pattern, or a non-numeric
+    /// scale/pitch (E-ARG on unknown channels / missing source is a different row).
+    fn infer_texture(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        let _ = pos;
+        let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if let Some(img) = get("image") {
+            if !matches!(self.infer(img).sort.as_str(), s if s == STRING || s == ANY) {
+                self.err("E-SORT", "texture image: must be a quoted string".into());
+            }
+        }
+        if let Some(pat) = get("pattern") {
+            if !matches!(pat, Expr::Name(_)) {
+                self.err("E-SORT", "texture pattern: must be a bare name".into());
+            }
+        }
+        if let Some(sc) = get("scale") {
+            if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", "texture scale: must be a number".into());
+            }
+        }
+        if let Some(pv) = get("pitch") {
+            if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", "texture pitch: must be a length in meters".into());
+            }
+        }
+        // resolve any other channel values (name resolution) without a sort check.
+        for (k, v) in named {
+            if !matches!(k.as_str(), "image" | "pattern" | "scale" | "pitch") {
+                self.infer(v);
+            }
+        }
+        Type::new(TEXTURE)
+    }
+
+    /// `_inf_charted_embed` (462): a `disc/quad … on <face>` charted mark. The
+    /// value is the profile carrying the `Charted` facet (§3.9). The host + coord
+    /// resolution + E-SORT on a non-surface host is a mark-specific concern; we
+    /// resolve names and tag Charted so downstream `emboss`/`finish` type right.
+    fn infer_charted_embed(
+        &mut self,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+    ) -> Type {
+        for p in pos {
+            self.infer(p);
+        }
+        self.infer_named_and_clauses(named, clauses, &[]);
+        t(SURFACE, &[PLANAR, ONESIDED, EDGES, crate::types::CHARTED])
     }
 
     /// Recurse into a call's positional args, named-arg *values* (keys are never
@@ -730,78 +2345,90 @@ fn peel_clauses(e: &Expr) -> PeeledCall<'_> {
     }
 }
 
-// ===================== the builtin head vocabulary =====================
-
-/// The (coarse-but-faithful) return sort of a builtin head, or `None` if `head`
-/// is not a builtin (→ user fn / shape / E-NAME). Constant-return heads (prims,
-/// paths, frames, ease, material/texture) are exact; arg-dependent builds
-/// (extrude/revolve/loft/sweep/weld/…) are approximated by their dominant sort —
-/// E-NAME does not depend on the approximation, and the E-SORT slice refines it.
-fn builtin_head_sort(head: &str, _pos: &[Expr], _named: &[(String, Expr)]) -> Option<Type> {
-    let ty = match head {
-        // solid primitives
-        "cube" | "box" | "cyl" | "cone" | "prism" => {
-            t(SOLID, &["Field", "Faces", "Edges"])
+/// `_anchor_decl_sort` (3265): the best-effort syntactic sort of an anchor
+/// declaration's expr — its port's kind as its interface. `None` = opaque.
+fn anchor_decl_sort(expr: &Expr) -> Option<&'static str> {
+    let mut e = expr;
+    while let Expr::Pipe(l, _) = e {
+        e = l; // ports ride pipes; transforms keep sort
+    }
+    if let Expr::At(..) = e {
+        return Some(FRAME); // sampling a chart/path → a placement
+    }
+    if let Expr::Call { head, .. } = e {
+        if let Expr::Name(h) = head.as_ref() {
+            return match h.as_str() {
+                "axis" => Some(AXIS),
+                "segment" | "polyline" | "catmull" | "arc" | "circle" | "rect" | "elbow"
+                | "path" => Some(PATH),
+                "frame" | "pivot" => Some(FRAME),
+                "point" => Some(POINT),
+                "planar" | "cylindrical" | "spherical" | "tubular" => Some(SURFACE),
+                _ => None,
+            };
         }
-        "sphere" | "superfrustum" => t(SOLID, &["Field"]),
-        "halfspace" => t(SOLID, &["Field", "Faces"]),
-        // surface primitives + outlines
-        "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
-            t(SURFACE, &["Planar", "OneSided", "Edges"])
-        }
-        "circle" | "rect" => t(PATH, &["Closed", "Planar", "Framed"]),
-        // path / frame constructors
-        "polyline" | "catmull" | "arc" | "elbow" | "segment" | "path" => t(PATH, &["Framed"]),
-        "axis" => t(AXIS, &["Framed"]),
-        "point" | "frame" | "pivot" => Type::new(FRAME),
-        // ease constructors + curve algebra
-        "bezier" | "steps" | "stops" | "reverse" | "remap" | "then" => Type::new(EASE),
-        // appearance constructors
-        "material" => Type::new(MATERIAL),
-        "texture" => Type::new(TEXTURE),
-        // scalar math
-        "deg" => Type::new(SCALAR),
-        // unary builds (coarse: dominant sort)
-        "bevel" => t(SOLID, &["Faces"]),
-        "extrude" | "thicken" | "hull" | "bounds" | "strut" => {
-            t(SOLID, &["Field", "Faces", "Edges"])
-        }
-        "shell" | "offset" | "round" | "revolve" | "loft" | "bridge" | "sweep" | "weld"
-        | "smoothmin" | "field" | "mesh" | "fuse" => t(SOLID, &["Field"]),
-        "fill" | "section" | "planar" | "skin" | "mate" | "cap" | "caps"
-        | "cylindrical" | "conical" | "spherical" | "tubular" => {
-            t(SURFACE, &["OneSided"])
-        }
-        "double_sided" => t(SURFACE, &["Planar", "TwoSided", "Edges"]),
-        // face/edge selectors → groups of faces/edges
-        "faces" | "edges" => group_of(t(SURFACE, &["OneSided", "Edges", "Incident"]), &[]),
-        // grouping + stamping combinators → groups (coarse)
-        "group" | "scatter" | "radial" | "grid" | "linear" | "map" | "place" | "chain"
-        | "connect" => group_of(Type::new(ANY), &["Uniform"]),
-        "ring" => Type::new(crate::types::FRAMESET),
-        // pose/transform heads carry the subject's type (handled in infer_call);
-        // a placeholder sort here just marks them recognized.
-        "move" | "rotx" | "roty" | "rotz" | "rotate" | "align" | "world" | "local"
-        | "scale" | "mirror" => Type::new(ANY),
-        // named-only pipe ops (coarse solid group)
-        "panel" | "inset" | "fracture" => group_of(t(SOLID, &["Field", "Faces", "Edges"]), &[]),
-        "on" | "@apply" => Type::new(ANY),
-        _ => {
-            // scalar math fns (cos/sin/…/hash/rand) — a closed name set.
-            if SCALAR_FNS.contains(&head) {
-                Type::new(SCALAR)
-            } else {
-                return None;
-            }
-        }
-    };
-    Some(ty)
+    }
+    None
 }
 
-/// Rigid isometry heads (`vocab.RIGID_HEADS`) — pose without changing sort, so
-/// they return the (piped) subject's type.
-const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align", "mirror",
-                               "world", "local"];
+/// The numeric KIND of a built-in constant (`units.CONST_KINDS`): the circle
+/// constants are angles, the proportion/growth constants unitless.
+fn const_kind(id: &str) -> Option<String> {
+    match id {
+        "pi" | "π" | "tau" | "τ" => Some("angle".into()),
+        "euler" | "ℯ" | "phi" | "φ" | "plastic" | "supergolden" | "varpi" | "ϖ" => {
+            Some("unitless".into())
+        }
+        _ => None,
+    }
+}
+
+/// Normalize a binary-op string to its boolean-set symbol (`∪`/`∩`/`∖`), or
+/// `None` if it is not a set op. The word twins (`union`/`intersect`/
+/// `difference`) fold onto the same symbol the reference dispatches on.
+fn boolean_op(op: &str) -> Option<&'static str> {
+    match op {
+        "∪" | "union" => Some("∪"),
+        "∩" | "intersect" => Some("∩"),
+        "∖" | "difference" => Some("∖"),
+        _ => None,
+    }
+}
+
+/// `_num_kind_join` (4049): the element kind of a Range from its two endpoint
+/// types — a tagged numeric kind wins over untagged Scalar; disagreeing tags
+/// collapse to Scalar.
+fn num_kind_join(lt: &Type, rt: &Type) -> Type {
+    let a = if is_numeric(&lt.sort) { Some(lt.sort.as_str()) } else { None };
+    let b = if is_numeric(&rt.sort) { Some(rt.sort.as_str()) } else { None };
+    match (a, b) {
+        (None, None) => Type::new(SCALAR),
+        (None, Some(b)) => Type::new(b),
+        (Some(a), None) => Type::new(a),
+        (Some(a), Some(b)) if a == b => Type::new(a),
+        (Some(a), Some(b)) => {
+            if a == SCALAR {
+                Type::new(b)
+            } else if b == SCALAR {
+                Type::new(a)
+            } else {
+                Type::new(SCALAR)
+            }
+        }
+    }
+}
+
+/// `_kind_compat` (4373): two numeric element kinds match for R±R — equal, or
+/// either untagged `Scalar` (or non-numeric, which tolerates).
+fn kind_compat(a: &Type, b: &Type) -> bool {
+    a.sort == b.sort
+        || a.sort == SCALAR
+        || b.sort == SCALAR
+        || !is_numeric(&a.sort)
+        || !is_numeric(&b.sort)
+}
+
+// ===================== the builtin head vocabulary =====================
 
 /// Statement keywords that, used as an expression head, get the specific E-NAME
 /// ("… is a shape-body statement, not an expression").
@@ -835,11 +2462,54 @@ const EASING_FAMILIES: &[&str] = &[
     "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
     "bounce", "spring",
 ];
-/// Scalar math function heads (`vocab.SCALAR_FNS` = MATH1 ∪ MATH2 ∪ MATHV).
-const SCALAR_FNS: &[&str] = &[
-    "cos", "sin", "tan", "asin", "acos", "atan", "sqrt", "abs", "deg", "atan2", "min", "max",
-    "mod", "hash", "rand",
+/// Per-element unary ops that functor-map over a `Group{Uniform}`
+/// (`checker.DISTRIBUTIVE_UNARY`).
+const DISTRIBUTIVE_UNARY: &[&str] = &[
+    "thicken", "shell", "extrude", "round", "revolve", "double_sided", "offset", "bevel",
 ];
+/// The subset of [`DISTRIBUTIVE_UNARY`] that preserves the rig when mapped
+/// (`checker.RIG_PRESERVING_UNARY`).
+const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "round"];
+
+/// Material channel names (`checker.MATERIAL_CHANS`).
+const MATERIAL_CHANS: &[&str] = &[
+    "alpha", "base_color", "emission", "emission_strength", "flow", "flow_width", "ior",
+    "metallic", "normal", "roughness", "transmission",
+];
+/// Colour channels — take a Vec (rgb) or a Texture.
+const MATERIAL_COLOR_CHANS: &[&str] = &["base_color", "emission"];
+/// Texture-only channels.
+const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
+/// Scalar channels that also accept a grayscale Texture.
+const MATERIAL_SCALAR_TEX_CHANS: &[&str] = &["metallic", "roughness"];
+
+/// A primitive's positional parameter names (`_PRIM_PARAMS`), stripped of the
+/// optional `?` marker.
+fn prim_params(h: &str) -> &'static [&'static str] {
+    match h {
+        "cube" => &["size"],
+        "box" => &["min", "max"],
+        "cyl" => &["radius", "height"],
+        "cone" => &["r_base", "height", "r_top"],
+        "prism" => &["sides", "radius", "height"],
+        "sphere" => &["radius"],
+        _ => &[],
+    }
+}
+
+/// The per-param sort category of a primitive (`_PRIM_ARG_SORT`): "num", "vec",
+/// or "num|vec". `None` for a primitive with no arg-sort spec.
+fn prim_arg_spec(h: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    match h {
+        "sphere" => Some(&[("radius", "num")]),
+        "cube" => Some(&[("size", "num|vec")]),
+        "box" => Some(&[("min", "vec"), ("max", "vec")]),
+        "cyl" => Some(&[("radius", "num"), ("height", "num")]),
+        "cone" => Some(&[("r_base", "num"), ("height", "num"), ("r_top", "num")]),
+        "prism" => Some(&[("sides", "num"), ("radius", "num"), ("height", "num")]),
+        _ => None,
+    }
+}
 
 // ===================== small helpers =====================
 
@@ -964,5 +2634,86 @@ mod tests {
     #[test]
     fn fn_param_in_scope() {
         assert!(codes("fn f(r: distance): Solid = cyl(r, r)").is_empty());
+    }
+
+    // ---- E-SORT (dimension-by-sort + arg-sort) ----
+
+    #[test]
+    fn extrude_dimension_by_sort() {
+        // Path outline → Surface (no error); Surface fill → Solid (no error);
+        // a Solid operand is neither → E-SORT.
+        assert!(codes("d = extrude(circle(1))").is_empty());
+        assert!(codes("d = extrude(disc(1))").is_empty());
+        assert_eq!(codes("d = extrude(cube(1))"), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn arithmetic_on_geometry_is_esort() {
+        // `+` is numeric arithmetic — not a CSG operator.
+        assert_eq!(codes("d = cube(1) + cube(2)"), vec!["E-SORT"]);
+        // the boolean union is fine.
+        assert!(codes("d = cube(1) ∪ cube(2)").is_empty());
+    }
+
+    #[test]
+    fn boolean_mixes_surface_and_solid() {
+        assert_eq!(codes("d = disc(1) ∪ cube(1)"), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn prim_arg_sort_checked() {
+        // a radius must be a number, not an (x,y,z).
+        assert_eq!(codes("d = cyl((1,2,3), 2)"), vec!["E-SORT"]);
+        assert!(codes("d = cyl(1, 2)").is_empty());
+    }
+
+    #[test]
+    fn range_bound_must_be_numeric() {
+        assert_eq!(codes("d = cube(1)..2"), vec!["E-SORT"]);
+        assert!(codes("d = 0..1").is_empty());
+    }
+
+    #[test]
+    fn shell_of_surface_is_esort() {
+        assert_eq!(codes("d = shell(disc(1))"), vec!["E-SORT"]);
+        assert!(codes("d = shell(cube(1))").is_empty());
+    }
+
+    // ---- E-DOF ----
+
+    #[test]
+    fn hinge_distance_dof_is_edof() {
+        // dof-unit-consistency: a hinge rotates, so an absolute-translation kind
+        // (distance) is a proven conflict.
+        let src = "s = shape {\n  param len: distance in 0..1 = 0.2\n  \
+                   part b = cyl(1, 2)\n  \
+                   anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint sw = hinge b to:pin -> t = len\n}";
+        assert_eq!(codes(src), vec!["E-DOF"]);
+    }
+
+    #[test]
+    fn hinge_angle_dof_is_clean() {
+        let src = "s = shape {\n  param a: angle in 0..1 = 0.2\n  \
+                   part b = cyl(1, 2)\n  \
+                   anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint sw = hinge b to:pin -> t = a\n}";
+        assert!(codes(src).is_empty());
+    }
+
+    #[test]
+    fn attach_over_1d_anchor_needs_articulation() {
+        let src = "s = shape {\n  part b = cyl(1, 2)\n  \
+                   anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}";
+        assert_eq!(codes(src), vec!["E-DOF"]);
+    }
+
+    #[test]
+    fn charted_mark_stays_surface_not_frame() {
+        // a `disc … on <face> @ (u,v)` is a charted mark (Surface), so a
+        // `surface` member holding it is clean — not a Frame (E-SORT regression).
+        let src = "s = shape {\n  part base = cube(1)\n  \
+                   surface m = disc(0.1) on base @ (50%, 50%)\n}";
+        assert!(codes(src).is_empty());
     }
 }

@@ -8,8 +8,10 @@
 //! owns the four AST-shape CHECKER-layer rules of `grammar_freeze/classify.py`
 //! (decidable from the parse tree alone), and [`sem::check`] is the semantic
 //! layer built on [`types`] — a symbol table + sort-inference `infer` engine
-//! whose first row is E-NAME (name resolution). The remaining SEMANTIC rows
-//! (sorts, dof-units, coplanarity) extend the same engine.
+//! covering the SEMANTIC rows E-NAME (name resolution), E-SORT (dimension-by-sort
+//! plus arg-sort), and E-DOF (dof-unit consistency). The fourth row, planar-weld
+//! coplanarity, is a build-time side-condition the static checker cannot see, so
+//! — like the reference — it is deferred, not emitted here.
 //!
 //! Pipeline: [`lexer::lex`] resolves source into a significant-newline token
 //! stream, [`parser::parse`] runs the token-PEG, then [`checker::check`] +

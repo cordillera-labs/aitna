@@ -1,4 +1,13 @@
+arith_solid_plus.aitna E-SORT
+attach_1d_anchor.aitna E-DOF
 bare_builtin_head_as_value.aitna E-NAME
+boolean_surface_solid.aitna E-SORT
+extrude_solid.aitna E-SORT
+hinge_distance_dof.aitna E-DOF
+prim_arg_vec_radius.aitna E-SORT
+range_bound_nonnum.aitna E-SORT
+shell_surface.aitna E-SORT
 stmt_keyword_as_expr.aitna E-NAME
+thicken_solid.aitna E-SORT
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
