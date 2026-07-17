@@ -26,6 +26,9 @@ prim_unknown_named.aitna E-ARG
 radial_gap_hint.aitna E-ARG
 range_bound_nonnum.aitna E-SORT
 round_curved_surface.aitna E-CAP
+shadow_const_name.aitna W-NAME-CONST
+shadow_operator_head.aitna W-SHADOW-HEAD
+shadow_result_keyword.aitna W-RESULT-NAME
 shell_surface.aitna E-SORT
 stmt_keyword_as_expr.aitna E-NAME
 texture_bare.aitna E-ARG

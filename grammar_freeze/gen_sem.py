@@ -59,6 +59,12 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
 # eval). E-NAME is guarded corpus-clean separately.
 SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG")
 
+# The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
+# idiomatic assets carry nudges (e.g. a `part hull` shadows the `hull` operator) —
+# so `W_EXPECT` records each asset's FULL reference W-verdict (every W-code), and
+# `sem_parity.rs` filters both sides to the W-codes it has actually ported. New
+# W-slices grow that Rust-side set without regenerating W_EXPECT.
+
 # Boundary positives: (slug, source, code). Each must parse under the reference
 # and emit exactly the named SEMANTIC code. Kept minimal + syntactically
 # frozen-clean so both front ends accept them.
@@ -128,6 +134,13 @@ BOUNDARY = [
     # frozen grammar eliminates, so it can't be a corpus-reproduced verdict — the
     # rule is pinned here (common-subset) and by sem.rs unit tests instead.
     ("noncallable_applied", "a = cube(1)\nd = a(2)\n", "E-CALL"),
+    # W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name shadow nudges).
+    # A member named an operator head / a constant / the block-result keyword
+    # wins in scope, so the built-in stops meaning what a reader expects.
+    ("shadow_operator_head", "s = shape {\n  part hull = cube(1)\n}\n", "W-SHADOW-HEAD"),
+    ("shadow_const_name",
+     "s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}\n", "W-NAME-CONST"),
+    ("shadow_result_keyword", "s = shape {\n  part result = cube(1)\n}\n", "W-RESULT-NAME"),
 ]
 
 
@@ -142,7 +155,9 @@ def codes(src: str, name: str) -> list[str]:
     res = check_text(src, name=name)
     if not res.parsed:
         raise SystemExit(f"BOUNDARY [{name}] does not parse under the reference")
-    return [e.code for e in res.errors]
+    # ALL diagnostics (not just `res.errors`) — a W-* boundary carries the
+    # "lint" severity, which `res.errors` filters out.
+    return [d.code for d in res.diagnostics]
 
 
 def main() -> int:
@@ -152,6 +167,7 @@ def main() -> int:
     #    E-SORT/E-DOF verdict for the per-file EXPECT manifest.
     ename_dirty: list[str] = []
     sem_expect: list[tuple[str, str]] = []
+    w_expect: list[tuple[str, str]] = []
     for path in files:
         res = check_text(open(path).read(), name=path)
         if not res.parsed:
@@ -161,6 +177,11 @@ def main() -> int:
         sem = sorted(e.code for e in res.errors if e.code in SEM_CODES)
         if sem:
             sem_expect.append((slug(path), ",".join(sem)))
+        # the FULL W-verdict (every warning row) — all diagnostics, not just
+        # `res.errors`, since warnings carry the "lint" severity.
+        ws = sorted(d.code for d in res.diagnostics if d.code.startswith("W-"))
+        if ws:
+            w_expect.append((slug(path), ",".join(ws)))
     if ename_dirty:
         print(f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):")
         for d in ename_dirty:
@@ -176,6 +197,14 @@ def main() -> int:
     for name, cs in sem_expect:
         print(f"  {name} -> {cs}")
 
+    w_expect.sort()
+    with open(os.path.join(CORPUS_DIR, "W_EXPECT"), "w") as fh:
+        for name, cs in w_expect:
+            fh.write(f"{name} {cs}\n")
+    print(f"wrote W_EXPECT: {len(w_expect)} corpus asset(s) carry a warning")
+    for name, cs in w_expect:
+        print(f"  {name} -> {cs}")
+
     # 3. BOUNDARY positives.
     os.makedirs(OUT_DIR, exist_ok=True)
     for f in glob.glob(os.path.join(OUT_DIR, "*")):
@@ -188,9 +217,11 @@ def main() -> int:
         if code not in got:
             print(f"BOUNDARY [{slug_name}]: reference did not emit {code} (got {got})")
             return 1
-        # the boundary must emit ONLY the target semantic code (no other E-*),
-        # so the Rust parity assertion is unambiguous.
-        others = [c for c in got if c != code and c.startswith("E-")]
+        # the boundary must emit ONLY the target code (no other error/warning),
+        # so the Rust parity assertion is unambiguous. Info/notice rows (I-/N-)
+        # are advisory and don't affect the E-/W- parity, so they're allowed.
+        others = [c for c in got
+                  if c != code and (c.startswith("E-") or c.startswith("W-"))]
         if others:
             print(f"BOUNDARY [{slug_name}]: emits extra codes {others} besides {code}")
             return 1

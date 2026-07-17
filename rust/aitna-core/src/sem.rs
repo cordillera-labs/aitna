@@ -44,12 +44,13 @@
 //!
 //! ## Diagnostic scope
 //!
-//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL
-//! (coplanarity deferred). The co-located E-BIND / E-REL-* / E-CONSTR / W-* /
-//! N-* / I-* diagnostics in the reference's shared branches belong to other
-//! CHECKER rows; their control flow is preserved (so the emitted codes never
-//! fire where the reference would emit one of those) but they are not raised
-//! here.
+//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL, plus the
+//! binding-name WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME
+//! (coplanarity deferred). The remaining co-located E-BIND / E-REL-* / E-CONSTR
+//! / other W-* / N-* / I-* diagnostics in the reference's shared branches belong
+//! to other CHECKER rows; their control flow is preserved (so the emitted codes
+//! never fire where the reference would emit one of those) but they are not
+//! raised here.
 //!
 //! **E-CALL** flags a non-callable binding (a `let` / `param` value) applied to
 //! POSITIONAL arguments — the evaluator has no head to apply, so the part is
@@ -72,7 +73,8 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL, plus the **module system**: with a
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL + the binding-name shadow
+//! warnings (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME), plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
 //! (`p.tank`) type against its export surface, an imported instance's driver
@@ -86,11 +88,12 @@
 //! never touches its imports — an alias binds to `Any` and member accesses
 //! degrade rather than false-positive. The conformance harness
 //! (`grammar_freeze/gen_sem.py` → `tests/sem_parity.rs`) pins the port against the
-//! Python reference four ways: E-NAME clean over the corpus, the reference's
+//! Python reference five ways: E-NAME clean over the corpus, the reference's
 //! per-asset E-SORT/E-DOF/E-CAP/E-ARG verdict (`tests/corpus/SEM_EXPECT`)
-//! reproduced file for file, each boundary fixture emitting its target code, and
-//! each `tests/sem_modules/` entry program reproducing the reference's module
-//! verdict via `check_in`.
+//! reproduced file for file, its per-asset WARNING verdict
+//! (`tests/corpus/W_EXPECT`, filtered to the ported W-codes) reproduced likewise,
+//! each boundary fixture emitting its target code, and each `tests/sem_modules/`
+//! entry program reproducing the reference's module verdict via `check_in`.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -619,7 +622,59 @@ impl Sem {
 
     /// Pre-bind the name(s) a shape member introduces (`check_shape`'s first
     /// pass): the member name at a coarse type, plus a joint's DOF name.
+    /// Binding-name shadow nudges (`_flag_binding_shadows`, minus the hard
+    /// reserved-word check and the `I-LABEL-NAME` info row — other rows). Applied
+    /// at every author binding site (`kind` labels it in the message): shape
+    /// members, joint DOFs, fn/closure args, block locals. A name that shadows a
+    /// built-in operator (`W-SHADOW-HEAD`), a constant (`W-NAME-CONST`), or the
+    /// block-result keyword (`W-RESULT-NAME`) wins in scope, so the built-in no
+    /// longer means what a reader expects there. Imported modules are skipped in
+    /// the reference (a library's names aren't the author's to rename); Rust drops
+    /// sub-module warnings at the import boundary already, so no flag is needed.
+    fn flag_binding_shadows(&mut self, name: &str, kind: &str) {
+        if name.is_empty() {
+            return;
+        }
+        if OPERATOR_HEADS.contains(&name) {
+            self.err(
+                "W-SHADOW-HEAD",
+                format!(
+                    "{kind} '{name}' shadows the built-in `{name}` operator — the \
+                     declaration wins in scope, so `{name}` reads as a call to that head \
+                     here. Rename it to what it is (e.g. `body`, `chassis`)."
+                ),
+            );
+        }
+        if CONSTS.contains(&name) || BOOLS.contains(&name) {
+            self.err(
+                "W-NAME-CONST",
+                format!(
+                    "{kind} '{name}' shadows the built-in constant `{name}` — the \
+                     declaration wins everywhere in scope, so `{name}` no longer means \
+                     the constant here. Rename it (readers and pasted expressions expect \
+                     `{name}` to be the builtin)."
+                ),
+            );
+        }
+        if name == "result" {
+            self.err(
+                "W-RESULT-NAME",
+                "'result' is the block-result keyword inside `{}` bodies — inside a \
+                 fn/closure the keyword shadows a binding of this name, so `result` no \
+                 longer means it there; rename it (e.g. `out`, or name what it is)."
+                    .into(),
+            );
+        }
+    }
+
     fn prebind_member(&mut self, st: &Stmt) {
+        self.flag_binding_shadows(member_name(st), member_kind(st));
+        if let Stmt::Joint { dof: Some(d), .. } = st {
+            let dof_name = match d {
+                Dof::Coupled { name, .. } | Dof::Param { name, .. } => name,
+            };
+            self.flag_binding_shadows(dof_name, "joint DOF");
+        }
         match st {
             Stmt::Param { name, .. } => self.bind(name, "param", Type::new(SCALAR)),
             Stmt::Let { name, .. } | Stmt::Def { name, .. } => {
@@ -651,6 +706,7 @@ impl Sem {
     fn check_fn(&mut self, params: &[String], body: &Expr) {
         self.push();
         for p in params {
+            self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "param", Type::new(ANY));
         }
         self.infer(body);
@@ -1681,9 +1737,11 @@ impl Sem {
     fn infer_closure(&mut self, params: &[String], body: &Block) -> Type {
         self.push();
         for p in params {
+            self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "param", Type::new(ANY));
         }
         for st in &body.locals {
+            self.flag_binding_shadows(member_name(st), member_kind(st));
             self.walk_member(st);
         }
         let ty = self.infer(&body.result);
@@ -3249,6 +3307,22 @@ const DISTRIBUTIVE_UNARY: &[&str] = &[
 /// (`checker.RIG_PRESERVING_UNARY`).
 const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "round"];
 
+/// Every built-in operator / combinator / selector head a binding must not
+/// shadow (`checker._OPERATOR_HEADS`, the union of `_GEOM_PRIM_HEADS`,
+/// `COMBINATOR_PARAMS`, `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit
+/// boolean / solid-op / selector / combinator / transform literals). A shape
+/// member / fn arg named one of these reads as a call to that head in scope, so
+/// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
+const OPERATOR_HEADS: &[&str] = &[
+    "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone", "conical",
+    "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow", "extrude",
+    "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
+    "loft", "map", "mirror", "move", "ngon", "offset", "panel", "place", "planar", "plane",
+    "polygon", "polyline", "prism", "quad", "radial", "rect", "revolve", "ring", "rotate", "rotx",
+    "roty", "rotz", "round", "scale", "scatter", "section", "sector", "shell", "skin", "smoothmin",
+    "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular", "union", "weld",
+];
+
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
     "alpha", "base_color", "emission", "emission_strength", "flow", "flow_width", "ior",
@@ -3457,6 +3531,33 @@ fn named_form(tag: NamedTag) -> Form {
     }
 }
 
+/// The declared name a shape-body statement introduces (`""` for a statement
+/// that binds nothing, e.g. `attach`/`emit`) — the subject of a binding-name lint.
+fn member_name(st: &Stmt) -> &str {
+    match st {
+        Stmt::Param { name, .. }
+        | Stmt::Let { name, .. }
+        | Stmt::Def { name, .. }
+        | Stmt::Fn { name, .. }
+        | Stmt::Named { name, .. }
+        | Stmt::Joint { name, .. } => name,
+        _ => "",
+    }
+}
+
+/// The word for a shape-body statement's declaration in a lint message
+/// (`_STMT_KIND`): `part` / `let` / `param` / `fn` / `anchor` / `surface` / `joint`.
+fn member_kind(st: &Stmt) -> &'static str {
+    match st {
+        Stmt::Param { .. } => "param",
+        Stmt::Let { .. } | Stmt::Def { .. } => "let",
+        Stmt::Fn { .. } => "fn",
+        Stmt::Named { tag, .. } => named_form(*tag),
+        Stmt::Joint { .. } => "joint",
+        _ => "let",
+    }
+}
+
 /// A shape's drivable signature: its param names plus jointed DOF names. Used for
 /// the per-instance E-NAME on a bad `leg(hip:…)` key. (Approximates the
 /// reference's `relation_resolution` filter — it includes all jointed DOF names;
@@ -3604,6 +3705,58 @@ mod tests {
             "expected the spacing hint, got: {}",
             hit.msg
         );
+    }
+
+    // ---- W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name nudges) ----
+
+    #[test]
+    fn member_named_operator_head_is_shadow() {
+        // `hull` is a built-in solid op; a part named it wins in scope.
+        assert_eq!(codes("s = shape {\n  part hull = cube(1)\n}"), vec!["W-SHADOW-HEAD"]);
+    }
+
+    #[test]
+    fn fn_arg_named_operator_head_is_shadow() {
+        assert_eq!(
+            codes("fn f(hull: distance): Solid = cyl(hull, hull)"),
+            vec!["W-SHADOW-HEAD"]
+        );
+    }
+
+    #[test]
+    fn joint_dof_named_head_is_shadow() {
+        // the DOF handle `round` shadows the `round` operator (coupled DOF form).
+        let src = "s = shape {\n  param a: angle in 0..1 = 0\n  part b = cyl(1, 2)\n  \
+                   anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint sw = hinge b to:pin -> round = a\n}";
+        assert!(codes(src).contains(&"W-SHADOW-HEAD"));
+    }
+
+    #[test]
+    fn member_named_constant_is_name_const() {
+        assert_eq!(
+            codes("s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}"),
+            vec!["W-NAME-CONST"]
+        );
+    }
+
+    #[test]
+    fn member_named_result_is_result_name() {
+        assert_eq!(codes("s = shape {\n  part result = cube(1)\n}"), vec!["W-RESULT-NAME"]);
+    }
+
+    #[test]
+    fn toplevel_binding_is_exempt_from_shadow() {
+        // top-level names get only the hard reserved-word check (another row) —
+        // no shadow nudge, matching the reference's `run` (it never calls the
+        // shadow lints for top-level bindings).
+        assert!(codes("hull = cube(1)").is_empty());
+        assert!(codes("phi = cube(1)").is_empty());
+    }
+
+    #[test]
+    fn ordinary_member_name_is_clean() {
+        assert!(codes("s = shape {\n  part chassis = cube(1)\n}").is_empty());
     }
 
     // ---- E-SORT (dimension-by-sort + arg-sort) ----

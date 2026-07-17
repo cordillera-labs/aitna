@@ -8,7 +8,7 @@
 //! arguments). Planar-weld coplanarity stays deferred (it needs symbolic
 //! coordinate evaluation).
 //!
-//! Four contracts, all pinned by `grammar_freeze/gen_sem.py`:
+//! Five contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
 //! 1. E-NAME CLEAN over the corpus — every committed, buildable asset resolves
 //!    every name. The synthetic `_boundary_*`/`_neg_*` fixtures are excluded.
@@ -17,12 +17,19 @@
 //!    over the frozen post-freeze corpus twin, file for file. Valid assets are
 //!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
 //!    `cap` reaching into a sub-shape instance) are listed and must match.
-//! 3. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
+//! 3. WARNING EXPECT reproduced — the reference's per-asset W-verdict
+//!    (`tests/corpus/W_EXPECT`), FILTERED to the W-codes the checker has ported,
+//!    is reproduced likewise. Unlike the error rows the corpus is NOT clean of
+//!    warnings (idiomatic assets shadow operator heads, e.g. a `part hull`), so
+//!    this is a positive-bearing multiset match. A later W-slice widens the
+//!    filter (`IMPLEMENTED_W`) without regenerating W_EXPECT.
+//! 4. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL). The lone E-CALL boundary uses the glued `a(2)` form so both front
-//!    ends parse it; the corpus's own E-CALL (`parts_drawer`) is a pre-freeze
-//!    reparse the frozen grammar removes, so it is not a corpus verdict.
-//! 4. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
+//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME). The lone E-CALL
+//!    boundary uses the glued `a(2)` form so both front ends parse it; the
+//!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
+//!    grammar removes, so it is not a corpus verdict.
+//! 5. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
 //!    typing, unknown-member E-NAME, E-IMPORT for a missing file / cycle /
@@ -169,6 +176,74 @@ fn corpus_matches_sem_expect() {
     );
 }
 
+/// The WARNING rows `sem::check` has ported so far. `W_EXPECT` records each
+/// asset's FULL reference W-verdict; this parity filters BOTH sides to the codes
+/// below, so a later W-slice extends this set (and re-runs green) without
+/// touching `W_EXPECT`.
+const IMPLEMENTED_W: &[&str] = &["W-SHADOW-HEAD", "W-NAME-CONST", "W-RESULT-NAME"];
+
+/// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
+/// (`W_EXPECT`), restricted to the ported W-codes — the corpus is NOT warning-
+/// clean (idiomatic assets shadow operator heads), so this is a positive-bearing
+/// multiset match, not a clean guard.
+#[test]
+fn corpus_matches_w_expect() {
+    let dir = manifest_dir().join("tests/corpus");
+    let expect_txt = fs::read_to_string(dir.join("W_EXPECT"))
+        .expect("corpus/W_EXPECT missing — run grammar_freeze/gen_sem.py");
+    // `<slug> CODE[,CODE...]`, filtered to the implemented set; absent files clean.
+    let mut expect: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in expect_txt.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, cs) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("bad W_EXPECT line: {line:?}"));
+        let mut codes: Vec<String> = cs
+            .split(',')
+            .filter(|c| IMPLEMENTED_W.contains(c))
+            .map(|s| s.to_string())
+            .collect();
+        codes.sort();
+        if !codes.is_empty() {
+            expect.insert(name.to_string(), codes);
+        }
+    }
+
+    let mut checked = 0usize;
+    let mut diverged: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        checked += 1;
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let mut got: Vec<String> = sem::check(&prog)
+            .into_iter()
+            .filter(|d| IMPLEMENTED_W.contains(&d.code))
+            .map(|d| d.code.to_string())
+            .collect();
+        got.sort();
+        let want = expect.get(&name).cloned().unwrap_or_default();
+        if got != want {
+            diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !diverged.is_empty() {
+        panic!(
+            "{}/{} corpus assets diverge from the reference WARNING verdict:\n{}",
+            diverged.len(),
+            checked,
+            diverged.join("\n")
+        );
+    }
+    eprintln!(
+        "warning verdict reproduced over {checked} corpus assets ({} carry a ported warning)",
+        expect.len()
+    );
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -188,7 +263,18 @@ fn boundary_positives() {
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad manifest line: {line:?}"));
         assert!(
-            matches!(code, "E-NAME" | "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-CALL"),
+            matches!(
+                code,
+                "E-NAME"
+                    | "E-SORT"
+                    | "E-DOF"
+                    | "E-CAP"
+                    | "E-ARG"
+                    | "E-CALL"
+                    | "W-SHADOW-HEAD"
+                    | "W-NAME-CONST"
+                    | "W-RESULT-NAME"
+            ),
             "unexpected boundary code {code:?}"
         );
         let src = fs::read_to_string(dir.join(name))

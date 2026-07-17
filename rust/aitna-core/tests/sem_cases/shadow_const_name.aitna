@@ -1,0 +1,4 @@
+s = shape {
+  param phi: angle = 0
+  part b = cube(1)
+}
