@@ -1,6 +1,8 @@
+prog_bad_driver.aitna E-NAME
 prog_broken.aitna E-IMPORT
 prog_clean.aitna -
 prog_cycle.aitna E-IMPORT,E-NAME
 prog_diamond.aitna -
+prog_import_driver.aitna -
 prog_missing.aitna E-IMPORT,E-NAME
 prog_unknown_member.aitna E-NAME

@@ -1,0 +1,4 @@
+scanner = shape {
+  param az: ratio in 0..1 = 0
+  part dish = cyl(0.3, 0.1)
+}

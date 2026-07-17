@@ -1,0 +1,4 @@
+import "lib/rig" as r
+mast = shape {
+  part s = r.scanner(az: 0.5)
+}

@@ -67,8 +67,13 @@
 //! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG, plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
-//! (`p.tank`) type against its export surface, and a missing file / parse error
-//! / cycle / broken module is an `E-IMPORT`. The static-only [`check`] has no
+//! (`p.tank`) type against its export surface, an imported instance's driver
+//! keys (`r.scanner(az:…)`) validate against the imported shape's authoring
+//! signature (params + independent joint DOFs — a bad key is `E-NAME`, symmetric
+//! with a local instance), and a missing file / parse error / cycle / broken
+//! module is an `E-IMPORT`. [`check_in_with`] additionally takes a
+//! [`modules::Resolver`] for import-root confinement and in-memory source
+//! overlays (a hosted server / editor policy). The static-only [`check`] has no
 //! root, so — matching the reference with `base_dir=None` on a program that
 //! never touches its imports — an alias binds to `Any` and member accesses
 //! degrade rather than false-positive. The conformance harness
@@ -129,7 +134,25 @@ pub fn check(program: &[Stmt]) -> Vec<SemDiag> {
 /// hard errors, and types qualified member accesses (`p.tank`) against the
 /// imported file's export surface (unknown member → `E-NAME`).
 pub fn check_in(program: &[Stmt], base_dir: &Path) -> Vec<SemDiag> {
-    let ctx = Rc::new(RefCell::new(ModuleCtx::default()));
+    check_in_with(program, base_dir, modules::Resolver::default())
+}
+
+/// Like [`check_in`], but with an explicit import-resolution policy
+/// ([`modules::Resolver`]): confine resolution to an import root
+/// ([`modules::Resolver::confined`] — a hosted server confines each request to
+/// its workspace so no import escapes it) and/or serve in-memory source overlays
+/// ([`modules::Resolver::add_overlay`] — resolve unsaved editor buffers or a
+/// fully virtual workspace without touching disk). A confinement escape is
+/// reported as `E-IMPORT`, like any other unresolvable import.
+pub fn check_in_with(
+    program: &[Stmt],
+    base_dir: &Path,
+    resolver: modules::Resolver,
+) -> Vec<SemDiag> {
+    let ctx = Rc::new(RefCell::new(ModuleCtx {
+        resolver,
+        ..ModuleCtx::default()
+    }));
     let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
     s.run(program);
     s.diags
@@ -138,6 +161,14 @@ pub fn check_in(program: &[Stmt], base_dir: &Path) -> Vec<SemDiag> {
 /// The `{member-name → export Type}` surface an imported module presents to its
 /// importer (the reference's `Checker.export_types` / `self.modules[alias]`).
 type Export = HashMap<String, Type>;
+
+/// The `{shape-name → drivable set}` authoring signatures an imported module
+/// presents (the reference's `_modsigs` / `Checker.shape_sigs`): each shape's
+/// params + independent joint DOFs — the keys an instance call binds. So an
+/// imported instance's driver keys (`r.scanner(az:…)`) validate exactly like a
+/// local one. Distinct from the runtime rig manifest (joint DOF handles only —
+/// params are baked at build time and never cross as drivable knobs).
+type ModSig = HashMap<String, HashSet<String>>;
 
 /// Shared import-resolution state threaded down the recursive module check
 /// (`checker.py`'s `_imp_cache` / `_imp_stack` / `_modtypes`). One instance is
@@ -152,6 +183,15 @@ struct ModuleCtx {
     /// Absolute path → its captured export types (`_modtypes`); a `{}` sentinel
     /// is inserted before sub-checking to break diamonds / re-entry.
     type_cache: HashMap<PathBuf, Export>,
+    /// Absolute path → its captured shape drivable signatures (`_modsigs`),
+    /// parallel to `type_cache`. Written only after a module is fully
+    /// sub-checked (no sentinel — a mid-recursion re-entry sees no signatures
+    /// and degrades, matching the reference's `_modsigs.get(path, {})`).
+    sig_cache: HashMap<PathBuf, ModSig>,
+    /// Import-resolution policy (import-root confinement + source overlays),
+    /// shared read-only down the recursion (the reference's `import_root` /
+    /// `source_overlays` thread-locals). Default = unconfined, disk-only.
+    resolver: modules::Resolver,
 }
 
 /// The reference's `HARD` diagnostic set (`checker.py` 32): a module carrying any
@@ -204,6 +244,10 @@ struct Sem {
     /// captured at the end of [`Self::run`] so an importer can type its
     /// qualified member accesses (`checker.py` `export_types`).
     export_types: Export,
+    /// Resolved import alias → its `{shape → drivable set}` signatures, so an
+    /// imported instance's driver keys validate exactly like a local one
+    /// (`checker.py` `module_sigs`). Populated only under [`check_in`].
+    module_sigs: HashMap<String, ModSig>,
     diags: Vec<SemDiag>,
 }
 
@@ -227,6 +271,7 @@ impl Sem {
             mod_ctx: None,
             modules: HashMap::new(),
             export_types: HashMap::new(),
+            module_sigs: HashMap::new(),
             diags: Vec::new(),
         }
     }
@@ -284,8 +329,9 @@ impl Sem {
                     // reported). Static-only mode leaves `modules` empty and the
                     // alias degrades to `Any`.
                     if self.base_dir.is_some() {
-                        let exp = self.resolve_import(path);
-                        self.modules.insert(a, exp);
+                        let (exp, sigs) = self.resolve_import(path);
+                        self.modules.insert(a.clone(), exp);
+                        self.module_sigs.insert(a, sigs);
                     }
                 }
                 Stmt::Fn { name, .. } => self.bind(name, "fn", Type::new(ANY)),
@@ -346,7 +392,7 @@ impl Sem {
     /// Any failure — or the module carrying a hard error of its own — surfaces as
     /// one `E-IMPORT`; an empty surface is returned so downstream member accesses
     /// degrade to a single unknown-member error rather than cascading.
-    fn resolve_import(&mut self, spec: &str) -> Export {
+    fn resolve_import(&mut self, spec: &str) -> (Export, ModSig) {
         let base = self
             .base_dir
             .clone()
@@ -355,27 +401,32 @@ impl Sem {
             .mod_ctx
             .clone()
             .expect("resolve_import called without a module context");
-        let path = modules::resolve_path(spec, &base);
-
-        // 1. Load the file tree (memoised, cycle-detected). A failure here is a
-        //    missing file / parse error / import cycle.
+        // 1. Resolve + load the file tree (memoised, cycle-detected). A failure
+        //    here is a missing file / parse error / import cycle / an import that
+        //    escapes an active import root.
         let loaded = {
             let mut c = ctx.borrow_mut();
-            let ModuleCtx { load_cache, load_stack, .. } = &mut *c;
-            modules::load(&path, load_cache, load_stack)
+            let ModuleCtx { load_cache, load_stack, resolver, .. } = &mut *c;
+            modules::resolve_path(spec, &base, resolver.import_root.as_deref())
+                .and_then(|path| modules::load(&path, load_cache, load_stack, resolver))
         };
         let module = match loaded {
             Ok(m) => m,
             Err(f) => {
                 self.err("E-IMPORT", f.msg);
-                return Export::new();
+                return (Export::new(), ModSig::new());
             }
         };
 
         // 2. Reuse an already-captured export surface (diamond / re-entry);
-        //    otherwise stamp a `{}` sentinel, then sub-check to fill it.
-        if let Some(exp) = ctx.borrow().type_cache.get(&module.path) {
-            return exp.clone();
+        //    otherwise stamp a `{}` sentinel, then sub-check to fill it. The
+        //    drivable signatures ride alongside (absent mid-recursion → `{}`).
+        {
+            let c = ctx.borrow();
+            if let Some(exp) = c.type_cache.get(&module.path) {
+                let sigs = c.sig_cache.get(&module.path).cloned().unwrap_or_default();
+                return (exp.clone(), sigs);
+            }
         }
         ctx.borrow_mut()
             .type_cache
@@ -386,9 +437,12 @@ impl Sem {
         );
         sub.run(&module.nodes);
         let exports = sub.export_types.clone();
-        ctx.borrow_mut()
-            .type_cache
-            .insert(module.path.clone(), exports.clone());
+        let sigs = sub.shape_sigs.clone();
+        {
+            let mut c = ctx.borrow_mut();
+            c.type_cache.insert(module.path.clone(), exports.clone());
+            c.sig_cache.insert(module.path.clone(), sigs.clone());
+        }
 
         // 3. A module with a hard error of its own is reported to the importer.
         if let Some(first) = sub.diags.iter().find(|d| HARD.contains(&d.code)) {
@@ -405,7 +459,7 @@ impl Sem {
                 ),
             );
         }
-        exports
+        (exports, sigs)
     }
 
     /// Check a shape body (`check_shape`, 823): a fresh scope in which **all**
@@ -1673,6 +1727,39 @@ impl Sem {
         let h = match head {
             Expr::Name(h) => h.as_str(),
             other => {
+                // An imported shape INSTANCE — `r.scanner(az:…)`: the head is a
+                // field access off an import alias. Validate its driver keys
+                // against the imported shape's authoring signature (params +
+                // independent joint DOFs), symmetric with the local `shape`
+                // branch's `shape_sigs` check. Degrades silently when the alias /
+                // member isn't a resolved imported shape.
+                if let Expr::Field(base, mname) = other {
+                    if let Expr::Name(alias) = base.as_ref() {
+                        if let Some(sig) =
+                            self.module_sigs.get(alias).and_then(|m| m.get(mname))
+                        {
+                            let sig = sig.clone();
+                            for (k, _) in named {
+                                if !sig.contains(k) {
+                                    let mut avail: Vec<String> = sig.iter().cloned().collect();
+                                    avail.sort();
+                                    let list = if avail.is_empty() {
+                                        "none".to_string()
+                                    } else {
+                                        avail.join(", ")
+                                    };
+                                    self.err(
+                                        "E-NAME",
+                                        format!(
+                                            "'{k}' is not a param/DOF of shape \
+                                             '{alias}.{mname}' (drivable: {list})"
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
                 self.infer(other);
                 for a in pos {
                     self.infer(a);
@@ -3683,5 +3770,55 @@ mod tests {
         let mut cycle = codes_in("prog_cycle.aitna");
         cycle.sort();
         assert_eq!(cycle, vec!["E-IMPORT", "E-NAME"]);
+        // an imported instance's driver keys validate against the imported
+        // shape's authoring signature — a good key is clean, a bad one E-NAME.
+        assert!(codes_in("prog_import_driver.aitna").is_empty());
+        assert_eq!(codes_in("prog_bad_driver.aitna"), vec!["E-NAME"]);
+    }
+
+    /// The bad-driver-key `E-NAME` names the qualified shape and lists the
+    /// imported drivable set (`az`), so the message guides the fix.
+    #[test]
+    fn imported_bad_driver_key_message() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sem_modules");
+        let src = std::fs::read_to_string(base.join("prog_bad_driver.aitna")).unwrap();
+        let prog = parse(&src).unwrap();
+        let diags = check_in(&prog, &base);
+        let m = &diags.iter().find(|d| d.code == "E-NAME").expect("E-NAME").msg;
+        assert!(m.contains("r.scanner"), "message names the shape: {m}");
+        assert!(m.contains("wibble"), "message names the bad key: {m}");
+        assert!(m.contains("az"), "message lists the drivable set: {m}");
+    }
+
+    /// [`check_in_with`] under a [`modules::Resolver`]: confinement rejects an
+    /// escaping import as `E-IMPORT`, while an import staying inside the root
+    /// still resolves.
+    #[test]
+    fn confinement_rejects_escaping_import() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sem_modules");
+        let confined = crate::modules::Resolver::confined(&base);
+        // inside the root → resolves clean
+        let inside = parse("import \"lib/parts\" as p\nd = p.tank\n").unwrap();
+        assert!(check_in_with(&inside, &base, confined.clone()).is_empty());
+        // a `..` traversal escaping the root → E-IMPORT
+        let escape = parse("import \"../../../../etc/passwd\" as p\nd = p.x\n").unwrap();
+        let codes: Vec<&str> = check_in_with(&escape, &base, confined)
+            .iter()
+            .map(|d| d.code)
+            .collect();
+        assert!(codes.contains(&"E-IMPORT"), "escape must be E-IMPORT, got {codes:?}");
+    }
+
+    /// [`check_in_with`] serving in-memory overlays: an import resolves from an
+    /// overlay buffer with no file on disk, and its member types.
+    #[test]
+    fn overlay_source_resolves_without_disk() {
+        let base = std::path::Path::new("/nonexistent/virtual/ws");
+        let mut r = crate::modules::Resolver::default();
+        r.add_overlay(base, "lib/parts", "tank = cyl(0.3, 1.0)\n");
+        let prog = parse("import \"lib/parts\" as p\nd = p.tank\ne = p.nope\n").unwrap();
+        let codes: Vec<&str> = check_in_with(&prog, base, r).iter().map(|d| d.code).collect();
+        // `p.tank` resolves from the overlay; only the unknown member is flagged.
+        assert_eq!(codes, vec!["E-NAME"]);
     }
 }

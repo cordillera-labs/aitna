@@ -333,7 +333,8 @@ STYLE_PROFILES = {
 class Checker:
     def __init__(self, name: str, library: bool = False, improvements: bool = True,
                  styles=None, suppress=None, base_dir=None, notices: bool = True,
-                 _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None):
+                 _imp_cache=None, _imp_stack=None, _modtypes=None, _modrigs=None,
+                 _modsigs=None):
         self.name = name
         self.library = library
         # import resolution: base_dir locates relative paths; the caches are
@@ -344,7 +345,14 @@ class Checker:
         self._imp_stack = _imp_stack if _imp_stack is not None else []
         self._modtypes = _modtypes if _modtypes is not None else {}
         self._modrigs = _modrigs if _modrigs is not None else {}   # path -> {shape: rig iface}
+        # path -> {shape: drivable set} — the imported shape's AUTHORING signature
+        # (params + independent joint DOFs, the `shape_sigs` set), so an importer
+        # can validate an imported instance's driver keys (`radar.scanner(az:…)`)
+        # exactly as it does a local one. Distinct from `_modrigs`, the runtime rig
+        # manifest (joint DOF handles only — params are baked at build time).
+        self._modsigs = _modsigs if _modsigs is not None else {}
         self.module_rigs: Dict[str, dict] = {}    # alias -> {shape: rig iface}
+        self.module_sigs: Dict[str, dict] = {}    # alias -> {shape: drivable set}
         self.modules: Dict[str, Dict[str, Type]] = {}
         self.module_defs: Dict[str, _modules.Module] = {}
         self.export_types: Dict[str, Type] = {}
@@ -684,16 +692,20 @@ class Checker:
         self.module_defs[_modules.alias_of(st)] = mod
         if mod.path in self._modtypes:
             self.module_rigs[_modules.alias_of(st)] = self._modrigs.get(mod.path, {})
+            self.module_sigs[_modules.alias_of(st)] = self._modsigs.get(mod.path, {})
             return self._modtypes[mod.path]
         self._modtypes[mod.path] = {}        # break diamonds / re-entry
         sub = Checker(mod.path, library=True, improvements=False, styles=set(),
                       base_dir=os.path.dirname(mod.path),
                       _imp_cache=self._imp_cache, _imp_stack=self._imp_stack,
-                      _modtypes=self._modtypes, _modrigs=self._modrigs)
+                      _modtypes=self._modtypes, _modrigs=self._modrigs,
+                      _modsigs=self._modsigs)
         sub_res = sub.run(mod.nodes)
         self._modtypes[mod.path] = sub.export_types
         self._modrigs[mod.path] = sub_res.rigs
         self.module_rigs[_modules.alias_of(st)] = sub_res.rigs
+        self._modsigs[mod.path] = sub.shape_sigs
+        self.module_sigs[_modules.alias_of(st)] = sub.shape_sigs
         bad = [d for d in sub_res.diagnostics if d.code in HARD]
         if bad:
             self.err("E-IMPORT",
@@ -5497,6 +5509,21 @@ class Checker:
             return T(SURFACE, PLANAR, TWOSIDED, EDGES) if t.sort == SURFACE else t
 
         if h == "@apply":
+            # an imported shape INSTANCE — `radar.scanner(az:…)` parses as @apply
+            # with the member as pos[0]. Validate its driver keys against the
+            # imported shape's authoring signature (params + independent joint DOFs)
+            # exactly as the local `shape` branch does via `shape_sigs`.
+            if e.pos and isinstance(e.pos[0], A.FieldAcc) \
+                    and isinstance(e.pos[0].base, A.Name):
+                alias, mname = e.pos[0].base.id, e.pos[0].name
+                sig = self.module_sigs.get(alias, {}).get(mname)
+                if sig is not None:
+                    for k in e.named:
+                        if k not in sig:
+                            self.err("E-NAME",
+                                     f"'{k}' is not a param/DOF of shape "
+                                     f"'{alias}.{mname}' "
+                                     f"(drivable: {', '.join(sorted(sig)) or 'none'})", e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return ANY

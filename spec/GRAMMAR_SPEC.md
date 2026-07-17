@@ -1250,9 +1250,19 @@ Plus the **module system** (`sem::check_in` + `src/modules.rs`, a port of
 relative to the importing file, loads + recursively checks the imported module,
 and types qualified member accesses (`p.tank`) against its export surface —
 `E-IMPORT` for a missing file / parse error / import cycle / a module carrying a
-hard error, an unknown member is `E-NAME`. The static-only `sem::check` has no
-root, so an alias binds to `Any` and member accesses degrade (matching the
-reference with `base_dir=None`).
+hard error, an unknown member is `E-NAME`. Because a shape's **authoring
+signature** (params + independent joint DOFs — the `shape_sigs` set) crosses the
+module boundary alongside its export types, an imported instance's driver keys
+(`r.scanner(az:…)`) validate against it: a bad key is `E-NAME`, symmetric with a
+local instance. (This is the *authoring* interface — distinct from the runtime
+rig manifest, which carries only joint DOF handles; a param is the authored
+modification knob and so must cross, whereas a rig handle is a runtime axis.)
+`sem::check_in_with` additionally takes a `modules::Resolver` for **import-root
+confinement** (a resolved path escaping the root is `E-IMPORT` — a hosted server
+confines each request to its workspace) and **source overlays** (in-memory source
+served before disk, for an editor's unsaved buffers or a virtual workspace). The
+static-only `sem::check` has no root, so an alias binds to `Any` and member
+accesses degrade (matching the reference with `base_dir=None`).
 
 **Planar-weld coplanarity** is *not* a static row: the reference treats
 coplanarity as a build-time side-condition the checker cannot see (it needs
@@ -1263,8 +1273,10 @@ The landed rows are pinned to `check_text` by `grammar_freeze/gen_sem.py` →
 E-SORT/E-DOF/E-CAP/E-ARG verdict (`tests/corpus/SEM_EXPECT`) reproduced file for
 file across the pre/post-freeze parser split, each BOUNDARY fixture emitting its
 target code, and each `tests/sem_modules/` entry program reproducing the
-reference's module verdict via `check_in` (a real multi-file tree whose
-common-subset syntax parses under both front ends).
+reference's module verdict via `check_in` (a real multi-file tree — including a
+good/bad imported driver key — whose common-subset syntax parses under both front
+ends). Confinement and overlays are unit-pinned in both engines (Rust
+`modules::tests` + `sem::tests`; Python `test_import_guard`).
 
 **Generator target: the Rust `peg` crate** (a PEG over `&[Token]`), matching
 this spec's lexer/parser split — everything a stateless PEG cannot do lives in

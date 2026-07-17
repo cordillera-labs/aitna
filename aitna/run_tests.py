@@ -3394,6 +3394,19 @@ def _import_tests():
         r = check_file(ok_imp)
         want("imported instance ports (bare by: + part-dotted to:)", r.valid, r.report())
 
+        # imported instance driver KEY validates against the imported shape's
+        # authoring signature (params + independent DOFs), like a local instance:
+        # a good key `h` is clean (above); a typo is a hard E-NAME.
+        bad_key = os.path.join(d, "modkey.aitna")
+        with open(bad_key, "w") as f:
+            f.write('import "lib/pylon" as p\n'
+                    "station = shape {\n"
+                    "  part py = p.pylon(bogus: 2.0)\n"
+                    "}\n")
+        r = check_file(bad_key)
+        want("imported instance bad driver key -> E-NAME",
+             "E-NAME" in {x.code for x in r.errors}, r.report())
+
         bad_port = os.path.join(d, "modport.aitna")
         with open(bad_port, "w") as f:
             f.write('import "lib/pylon" as p\n'

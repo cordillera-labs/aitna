@@ -21,9 +21,12 @@
 //! 4. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
-//!    typing, unknown-member E-NAME, and E-IMPORT for a missing file / cycle /
-//!    broken module. Its fixtures parse under BOTH front ends (common-subset
-//!    syntax, no comments), so the source itself is shared, not re-emitted.
+//!    typing, unknown-member E-NAME, E-IMPORT for a missing file / cycle /
+//!    broken module, and — since the imported shape's authoring signature
+//!    (params + independent joint DOFs) crosses the boundary — an imported
+//!    instance's bad driver key (`r.scanner(wibble:…)`) is E-NAME just like a
+//!    local one. Its fixtures parse under BOTH front ends (common-subset syntax,
+//!    no comments), so the source itself is shared, not re-emitted.
 //!
 //! Regenerate the fixtures with
 //!
