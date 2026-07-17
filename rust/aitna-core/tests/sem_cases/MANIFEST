@@ -25,6 +25,10 @@ prim_arity_short.aitna E-ARG
 prim_unknown_named.aitna E-ARG
 radial_gap_hint.aitna E-ARG
 range_bound_nonnum.aitna E-SORT
+range_length_degenerate.aitna W-RANGE
+range_material_color.aitna W-RANGE
+range_material_unit_chan.aitna W-RANGE
+range_ratio_out_of_band.aitna W-RANGE
 round_curved_surface.aitna E-CAP
 shadow_const_name.aitna W-NAME-CONST
 shadow_operator_head.aitna W-SHADOW-HEAD

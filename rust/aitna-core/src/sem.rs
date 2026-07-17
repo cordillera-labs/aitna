@@ -45,12 +45,13 @@
 //! ## Diagnostic scope
 //!
 //! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL, plus the
-//! binding-name WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME
-//! (coplanarity deferred). The remaining co-located E-BIND / E-REL-* / E-CONSTR
-//! / other W-* / N-* / I-* diagnostics in the reference's shared branches belong
-//! to other CHECKER rows; their control flow is preserved (so the emitted codes
-//! never fire where the reference would emit one of those) but they are not
-//! raised here.
+//! WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name
+//! shadows) and W-RANGE (a param/DOF domain endpoint outside its kind's natural
+//! band, or a material unit channel outside [0,1]) — coplanarity deferred. The
+//! remaining co-located E-BIND / E-REL-* / E-CONSTR / other W-* / N-* / I-*
+//! diagnostics in the reference's shared branches belong to other CHECKER rows;
+//! their control flow is preserved (so the emitted codes never fire where the
+//! reference would emit one of those) but they are not raised here.
 //!
 //! **E-CALL** flags a non-callable binding (a `let` / `param` value) applied to
 //! POSITIONAL arguments — the evaluator has no head to apply, so the part is
@@ -73,8 +74,9 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL + the binding-name shadow
-//! warnings (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME), plus the **module system**: with a
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL + the warning nudges
+//! (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows, W-RANGE domain bands),
+//! plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
 //! (`p.tank`) type against its export surface, an imported instance's driver
@@ -760,12 +762,16 @@ impl Sem {
                 }
                 self.bind(name, named_form(*tag), ty);
             }
-            Stmt::Param { name, domain, default, .. } => {
+            Stmt::Param { name, kind, domain, default } => {
                 if let Some(d) = domain {
                     self.walk_domain(d);
                 }
                 if let Some(e) = default {
                     self.infer(e);
+                }
+                // W-RANGE: the declared domain's natural-band nudges per kind.
+                if let Some(k) = kind {
+                    self.check_param_range(name, k, domain.as_ref(), default.as_ref());
                 }
                 self.bind(name, "param", Type::new(SCALAR));
             }
@@ -908,12 +914,17 @@ impl Sem {
                 self.infer(expr);
                 self.bind(name, "dof", Type::new(SCALAR));
             }
-            Dof::Param { name, domain, rest, .. } => {
+            Dof::Param { name, kind, domain, rest } => {
                 if let Some(dm) = domain {
                     self.walk_domain(dm);
                 }
                 if let Some(r) = rest {
                     self.infer(r);
+                }
+                // a joint DOF is a param too — same W-RANGE natural-band lint
+                // (`check_joint` synthesizes a `ParamStmt` for `check_param_domain`).
+                if let Some(k) = kind {
+                    self.check_param_range(name, k, domain.as_ref(), rest.as_ref());
                 }
                 self.bind(name, "dof", Type::new(SCALAR));
             }
@@ -930,6 +941,196 @@ impl Sem {
                     self.infer(e);
                 }
             }
+        }
+    }
+
+    /// `_const` (checker.py 3196): best-effort constant fold of a numeric literal
+    /// expression — `Num` / a constant name / unary neg / `+`/`-`/`*`/`/`. `None`
+    /// when any leaf isn't compile-time constant.
+    fn const_fold(&self, e: &Expr) -> Option<f64> {
+        match e {
+            Expr::Num(s) => const_num(s),
+            Expr::Name(id) => const_name_val(id),
+            Expr::Unary(op, x) if op == "neg" || op == "-" => self.const_fold(x).map(|v| -v),
+            Expr::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+                let (a, b) = (self.const_fold(l)?, self.const_fold(r)?);
+                match op.as_str() {
+                    "+" => Some(a + b),
+                    "-" => Some(a - b),
+                    "*" => Some(a * b),
+                    "/" if b != 0.0 => Some(a / b),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The defining expression of a shape-body `let name = …` (honouring shadows:
+    /// a param/arg of the same name is NOT that let). Used by [`Sem::range_bounds`]
+    /// to reach a bound range's endpoints. (The reference also consults top-level
+    /// lets; no corpus param uses one, and the parity oracle would catch it.)
+    fn resolve_let_expr(&self, name: &str) -> Option<Expr> {
+        if matches!(self.lookup(name), Some((form, _)) if form != "let") {
+            return None;
+        }
+        let body = self.shape_body.as_ref()?;
+        body.iter().find_map(|st| match st {
+            Stmt::Let { name: n, value } | Stmt::Def { name: n, value } if n == name => {
+                Some(value.clone())
+            }
+            _ => None,
+        })
+    }
+
+    /// `_range_bounds` (checker.py 3154): the `(lo, hi)` endpoints of a range
+    /// value — a literal `lo..hi`, a bound range name, unary neg, or endpoint-wise
+    /// arithmetic (`R±R`, `R*k`, `k*R`, `R/k`). `None` if `e` isn't a range; an
+    /// endpoint is `None` when it isn't a compile-time constant. A reversed range
+    /// is returned as-is — the lints judge membership by the interval it spans.
+    fn range_bounds(&self, e: &Expr, depth: u32) -> Option<(Option<f64>, Option<f64>)> {
+        if depth > 32 {
+            return None;
+        }
+        match e {
+            Expr::Bin(op, lo, hi) if op == ".." => {
+                Some((self.const_fold(lo), self.const_fold(hi)))
+            }
+            Expr::Name(id) => {
+                let inner = self.resolve_let_expr(id)?;
+                self.range_bounds(&inner, depth + 1)
+            }
+            Expr::Unary(op, x) if op == "neg" || op == "-" => {
+                let (lo, hi) = self.range_bounds(x, depth + 1)?;
+                Some((lo.map(|v| -v), hi.map(|v| -v)))
+            }
+            Expr::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+                let lb = self.range_bounds(l, depth + 1);
+                let rb = self.range_bounds(r, depth + 1);
+                let pair = |a: Option<f64>, b: Option<f64>, f: &dyn Fn(f64, f64) -> Option<f64>| {
+                    match (a, b) {
+                        (Some(a), Some(b)) => f(a, b),
+                        _ => None,
+                    }
+                };
+                match (&lb, &rb) {
+                    // R ± R — endpoint-wise
+                    (Some(lb), Some(rb)) if op == "+" || op == "-" => {
+                        let f: &dyn Fn(f64, f64) -> Option<f64> = if op == "+" {
+                            &|a, b| Some(a + b)
+                        } else {
+                            &|a, b| Some(a - b)
+                        };
+                        Some((pair(lb.0, rb.0, f), pair(lb.1, rb.1, f)))
+                    }
+                    // R * k  /  R / k — scale by a scalar on the right
+                    (Some(lb), None) if op == "*" || op == "/" => {
+                        let k = self.const_fold(r);
+                        let f: &dyn Fn(f64, f64) -> Option<f64> = if op == "*" {
+                            &|a, b| Some(a * b)
+                        } else {
+                            &|a, b| if b != 0.0 { Some(a / b) } else { None }
+                        };
+                        Some((pair(lb.0, k, f), pair(lb.1, k, f)))
+                    }
+                    // k * R — scale by a scalar on the left
+                    (None, Some(rb)) if op == "*" => {
+                        let k = self.const_fold(l);
+                        let f: &dyn Fn(f64, f64) -> Option<f64> = &|a, b| Some(a * b);
+                        Some((pair(rb.0, k, f), pair(rb.1, k, f)))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// `_is_animated` (checker.py 2168): does the current shape body drive `name`
+    /// with an `animate` statement? (An animated `length` DOF is a displacement
+    /// channel — 0 is its rest, not a degenerate size — so its zero-lint is skipped.)
+    fn param_is_animated(&self, name: &str) -> bool {
+        self.shape_body.as_ref().is_some_and(|body| {
+            body.iter()
+                .any(|st| matches!(st, Stmt::Animate { name: n, .. } if n == name))
+        })
+    }
+
+    /// `check_param_domain` + `_kind_lint` (checker.py 3067/3115): the WARNING band
+    /// of a param's declared domain. Each concrete value the param can take (range
+    /// endpoints, choice items, default) is judged against its kind's natural
+    /// range — an angle beyond ±tau, a ratio outside `[0,1]`, a non-positive
+    /// scale, a degenerate `0` count/length — as a `W-RANGE` nudge. (The hard
+    /// `E-CONSTR` math checks and default-in-domain are a separate row.)
+    fn check_param_range(&mut self, name: &str, kind: &str, domain: Option<&Domain>, default: Option<&Expr>) {
+        let mut bounds: Vec<(&'static str, f64)> = Vec::new();
+        match domain {
+            Some(Domain::Range(e)) => {
+                if let Some((lo, hi)) = self.range_bounds(e, 0) {
+                    if let Some(lo) = lo {
+                        bounds.push(("lower bound", lo));
+                    }
+                    if let Some(hi) = hi {
+                        bounds.push(("upper bound", hi));
+                    }
+                }
+            }
+            Some(Domain::Choice(items)) => {
+                for it in items {
+                    if let Some(v) = self.const_fold(it) {
+                        bounds.push(("choice", v));
+                    }
+                }
+            }
+            None => {}
+        }
+        if let Some(d) = default {
+            if let Some(v) = self.const_fold(d) {
+                bounds.push(("default", v));
+            }
+        }
+        for (label, v) in bounds {
+            self.kind_lint(name, kind, label, v);
+        }
+    }
+
+    /// One `W-RANGE` band test for a single (kind, value) — `_kind_lint`.
+    fn kind_lint(&mut self, name: &str, kind: &str, label: &str, v: f64) {
+        match kind {
+            "angle" if v.abs() > TAU + 1e-9 => self.err(
+                "W-RANGE",
+                format!(
+                    "param '{name}': angle {label} {v} exceeds ±tau — beyond one full turn is \
+                     redundant (rotation is periodic); did you mean radians? (§6)"
+                ),
+            ),
+            "ratio" if !(-1e-9..=1.0 + 1e-9).contains(&v) => self.err(
+                "W-RANGE",
+                format!(
+                    "param '{name}': ratio {label} {v} is outside [0, 1] — the natural \
+                     normalized range (§6)"
+                ),
+            ),
+            "scale" if v <= 0.0 => self.err(
+                "W-RANGE",
+                format!(
+                    "param '{name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects; \
+                     intended? (§6)"
+                ),
+            ),
+            "count" | "length" if v.abs() < 1e-9 => {
+                // an ANIMATED length is a displacement channel — 0 is its rest.
+                if kind == "length" && self.param_is_animated(name) {
+                    return;
+                }
+                self.err(
+                    "W-RANGE",
+                    format!(
+                        "param '{name}': {kind} {label} 0 is degenerate (empty / zero-size) (§6)"
+                    ),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -2922,22 +3123,67 @@ impl Sem {
                 if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
                 }
+                // W-RANGE: linear-rgb components should sit in [0,1].
+                self.warn_color_range(v, k);
             } else if MATERIAL_TEX_CHANS.contains(&k.as_str()) {
                 if !matches!(vt.sort.as_str(), s if s == TEXTURE || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a Texture, got {}", vt.sort));
                 }
             } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == TEXTURE {
                 // roughness/metallic driven by a grayscale texture — ok.
-            } else if vt.sort != ANY && !is_numeric(&vt.sort) {
-                let kind = if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) {
-                    "a number or a Texture"
-                } else {
-                    "a number"
-                };
-                self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
+            } else {
+                if vt.sort != ANY && !is_numeric(&vt.sort) {
+                    let kind = if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) {
+                        "a number or a Texture"
+                    } else {
+                        "a number"
+                    };
+                    self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
+                }
+                // W-RANGE: a unit-ratio channel given a literal outside [0,1].
+                if MATERIAL_UNIT_CHANS.contains(&k.as_str()) {
+                    if let Expr::Num(s) = v {
+                        if let Some(x) = const_num(s) {
+                            if !(-1e-9..=1.0 + 1e-9).contains(&x) {
+                                self.err(
+                                    "W-RANGE",
+                                    format!(
+                                        "material '{k}'={x} is outside [0,1] (metallic/roughness/\
+                                         transmission/alpha are unit ratios)"
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
         Type::new(MATERIAL)
+    }
+
+    /// `_warn_color_range` (checker.py 4465): a literal linear-rgb colour whose
+    /// components stray outside `[0,1]` clips — `W-RANGE`.
+    fn warn_color_range(&mut self, v: &Expr, chan: &str) {
+        if let Expr::Vec(items) = v {
+            let nums: Option<Vec<f64>> = items
+                .iter()
+                .map(|it| match it {
+                    Expr::Num(s) => const_num(s),
+                    _ => None,
+                })
+                .collect();
+            if let Some(comps) = nums {
+                if comps.iter().any(|c| !(-1e-9..=1.0 + 1e-9).contains(c)) {
+                    self.err(
+                        "W-RANGE",
+                        format!(
+                            "material '{chan}' components should be in 0..1 (linear rgb) — \
+                             values outside that clip"
+                        ),
+                    );
+                }
+            }
+        }
     }
 
     /// `_inf_texture` (4459): `image:"path"` or `pattern:checker …` → Texture.
@@ -3334,6 +3580,48 @@ const MATERIAL_COLOR_CHANS: &[&str] = &["base_color", "emission"];
 const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
 /// Scalar channels that also accept a grayscale Texture.
 const MATERIAL_SCALAR_TEX_CHANS: &[&str] = &["metallic", "roughness"];
+/// Unit-ratio numeric channels — a literal value outside `[0,1]` earns a
+/// `W-RANGE` nudge (`checker.MATERIAL_UNIT_CHANS`).
+const MATERIAL_UNIT_CHANS: &[&str] = &["alpha", "flow", "metallic", "roughness", "transmission"];
+
+/// Numeric values of the built-in constants (`checker.CONSTS`), so the
+/// best-effort constant fold [`Sem::const_fold`] can resolve a param-domain
+/// endpoint written as `tau`, `pi/2`, `-phi`, … `true`/`false` fold to 1/0.
+const CONST_VALS: &[(&str, f64)] = &[
+    ("pi", std::f64::consts::PI),
+    ("π", std::f64::consts::PI),
+    ("tau", std::f64::consts::TAU),
+    ("τ", std::f64::consts::TAU),
+    ("phi", 1.618_033_988_749_895),
+    ("φ", 1.618_033_988_749_895),
+    ("euler", std::f64::consts::E),
+    ("ℯ", std::f64::consts::E),
+    ("plastic", 1.324_717_957_244_746),
+    ("supergolden", 1.465_571_231_876_768),
+    ("varpi", 2.622_057_554_292_119_6),
+    ("ϖ", 2.622_057_554_292_119_6),
+];
+
+/// `checker.TAU` — one full turn; the angle-domain lint threshold.
+const TAU: f64 = std::f64::consts::TAU;
+
+/// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
+/// (÷100), else a plain float. `None` when it isn't a finite literal.
+fn const_num(s: &str) -> Option<f64> {
+    if let Some(p) = s.strip_suffix('%') {
+        return p.parse::<f64>().ok().map(|x| x / 100.0);
+    }
+    s.parse::<f64>().ok()
+}
+
+/// The constant value of a bare name (`CONSTS` + `BOOLS`), else `None`.
+fn const_name_val(id: &str) -> Option<f64> {
+    match id {
+        "true" => Some(1.0),
+        "false" => Some(0.0),
+        _ => CONST_VALS.iter().find(|(n, _)| *n == id).map(|(_, v)| *v),
+    }
+}
 /// [`MATERIAL_CHANS`] sorted + comma-joined, for the unknown-channel E-ARG hint.
 const MATERIAL_CHANS_SORTED: &str =
     "alpha, base_color, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
@@ -3757,6 +4045,67 @@ mod tests {
     #[test]
     fn ordinary_member_name_is_clean() {
         assert!(codes("s = shape {\n  part chassis = cube(1)\n}").is_empty());
+    }
+
+    // ---- W-RANGE (param/DOF domain endpoint outside its kind's natural band) ----
+
+    /// A param's W-RANGE codes only (drops the advisory I-UNUSED-PARAM etc.).
+    fn wrange(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-RANGE").collect()
+    }
+
+    #[test]
+    fn ratio_outside_unit_band_is_wrange() {
+        assert_eq!(wrange("s = shape {\n  param r: ratio in -1..0 = 0\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        // a ratio wholly inside [0,1] is clean.
+        assert!(wrange("s = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(1)\n}").is_empty());
+    }
+
+    #[test]
+    fn angle_beyond_tau_is_wrange() {
+        assert_eq!(wrange("s = shape {\n  param a: angle in 0..10 = 0\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        // exactly ±tau is fine (`0..tau`, the constant folds).
+        assert!(wrange("s = shape {\n  param a: angle in 0..tau = 0\n  part b = cube(1)\n}").is_empty());
+    }
+
+    #[test]
+    fn nonpositive_scale_is_wrange() {
+        assert_eq!(wrange("s = shape {\n  param k: scale in -1..2 = 1\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+    }
+
+    #[test]
+    fn degenerate_length_is_wrange() {
+        // length lower bound 0 is degenerate — one nudge (upper bound 0.5 is fine).
+        assert_eq!(wrange("s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+    }
+
+    #[test]
+    fn animated_length_zero_is_not_wrange() {
+        // an animated length is a displacement channel — 0 is its rest, not degenerate.
+        let src = "s = shape {\n  param w: length in 0..0.5 = 0\n  animate w loop period:2\n  \
+                   part b = cube(1)\n}";
+        assert!(wrange(src).is_empty());
+    }
+
+    #[test]
+    fn joint_dof_domain_gets_the_band_lint() {
+        // a slide DOF with a ratio domain dipping below 0 warns just like a param.
+        let src = "s = shape {\n  part pad = cyl(1, 2)\n  \
+                   anchor rail = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint depress = slide pad to:rail -> press: ratio in -1..0 rest: 0\n}";
+        assert!(wrange(src).contains(&"W-RANGE"));
+    }
+
+    #[test]
+    fn material_unit_channel_out_of_range_is_wrange() {
+        assert_eq!(wrange("d = material(roughness:2.0)"), vec!["W-RANGE"]);
+        assert!(wrange("d = material(roughness:0.4)").is_empty());
+    }
+
+    #[test]
+    fn material_colour_out_of_range_is_wrange() {
+        assert_eq!(wrange("d = material(base_color:(2, 0, 0))"), vec!["W-RANGE"]);
+        assert!(wrange("d = material(base_color:(0.6, 0.6, 0.65))").is_empty());
     }
 
     // ---- E-SORT (dimension-by-sort + arg-sort) ----

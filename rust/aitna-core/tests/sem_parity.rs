@@ -25,7 +25,7 @@
 //!    filter (`IMPLEMENTED_W`) without regenerating W_EXPECT.
 //! 4. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME). The lone E-CALL
+//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME / W-RANGE). The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
 //!    grammar removes, so it is not a corpus verdict.
@@ -180,7 +180,7 @@ fn corpus_matches_sem_expect() {
 /// asset's FULL reference W-verdict; this parity filters BOTH sides to the codes
 /// below, so a later W-slice extends this set (and re-runs green) without
 /// touching `W_EXPECT`.
-const IMPLEMENTED_W: &[&str] = &["W-SHADOW-HEAD", "W-NAME-CONST", "W-RESULT-NAME"];
+const IMPLEMENTED_W: &[&str] = &["W-SHADOW-HEAD", "W-NAME-CONST", "W-RESULT-NAME", "W-RANGE"];
 
 /// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
 /// (`W_EXPECT`), restricted to the ported W-codes — the corpus is NOT warning-
@@ -274,6 +274,7 @@ fn boundary_positives() {
                     | "W-SHADOW-HEAD"
                     | "W-NAME-CONST"
                     | "W-RESULT-NAME"
+                    | "W-RANGE"
             ),
             "unexpected boundary code {code:?}"
         );

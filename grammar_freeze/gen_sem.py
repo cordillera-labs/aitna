@@ -141,6 +141,15 @@ BOUNDARY = [
     ("shadow_const_name",
      "s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}\n", "W-NAME-CONST"),
     ("shadow_result_keyword", "s = shape {\n  part result = cube(1)\n}\n", "W-RESULT-NAME"),
+    # W-RANGE (a param/DOF domain endpoint outside its kind's natural band, or a
+    # material unit-ratio channel outside [0,1]). Param fixtures also emit the
+    # advisory I-UNUSED-PARAM, which the isolation filter allows (info row).
+    ("range_ratio_out_of_band",
+     "s = shape {\n  param r: ratio in -1..0 = 0\n  part b = cube(1)\n}\n", "W-RANGE"),
+    ("range_length_degenerate",
+     "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
+    ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
+    ("range_material_color", "d = material(base_color:(2, 0, 0))\n", "W-RANGE"),
 ]
 
 
