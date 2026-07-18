@@ -191,6 +191,7 @@ const IMPLEMENTED_W: &[&str] = &[
     "W-DOF-UNITS",
     "W-REVOLVE-FLAT",
     "W-ANIM-LCM",
+    "W-ANIM-MULTI",
 ];
 
 /// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
@@ -294,6 +295,7 @@ fn boundary_positives() {
                     | "W-DOF-UNITS"
                     | "W-REVOLVE-FLAT"
                     | "W-ANIM-LCM"
+                    | "W-ANIM-MULTI"
             ),
             "unexpected boundary code {code:?}"
         );

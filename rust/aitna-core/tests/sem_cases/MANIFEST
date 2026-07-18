@@ -1,4 +1,5 @@
 anim_lcm_incommensurate_periods.aitna W-ANIM-LCM
+anim_multi_two_transforms.aitna W-ANIM-MULTI
 arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
 bare_builtin_head_as_value.aitna E-NAME

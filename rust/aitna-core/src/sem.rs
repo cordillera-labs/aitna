@@ -510,12 +510,81 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
+        // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
+        // the renderer composes only ONE transform channel per pass, so the extra
+        // ones silently don't animate. Runs BEFORE `check_anim_timebase` to mirror
+        // the reference's call order (887 then 888).
+        self.check_anim_composition(body);
         // W-ANIM-LCM (`check_anim_timebase`, checker.py 2668): declared animate
         // periods whose common seamless loop (lcm of the rational periods) blows
         // up to many times the slowest channel.
         self.check_anim_timebase(body);
         self.pop();
         self.shape_body = prev;
+    }
+
+    /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
+    /// animated params that each drive a rigid TRANSFORM (`move`/`rotx`/… — not a
+    /// joint DOF) are each a per-frame geometry-rebuild channel, and the renderer
+    /// composes only ONE per pass; the extra channels silently don't animate.
+    /// Joints don't have this limit (the rig drives any number at once), so a
+    /// channel that IS a joint's own name / DOF name / coupled-DOF driver is
+    /// exempt. Fires only at 2+ qualifying transform channels.
+    ///
+    /// Faithful to the reference three ways that Python↔Rust representation forces
+    /// care over (see [`param_rigid_drives`]/[`expr_children`]): a `Call`'s head is
+    /// never counted as a referenced name; a fn body descends interprocedurally
+    /// only when it has `let`/`fn` locals (Python's `A.Block`, our locals-bearing
+    /// `Expr::Closure`); and child enumeration visits every sub-expression variant.
+    fn check_anim_composition(&mut self, body: &[Stmt]) {
+        // Native (joint) channels: a joint's own name, its DOF name, and — for a
+        // coupled DOF — the whole ref-closure of its driving expression.
+        let mut joint_chan: HashSet<String> = HashSet::new();
+        let mut coupled: HashSet<String> = HashSet::new();
+        for s in body {
+            if let Stmt::Joint { name, dof, .. } = s {
+                joint_chan.insert(name.clone());
+                if let Some(d) = dof {
+                    let dof_name = match d {
+                        Dof::Coupled { name, .. } | Dof::Param { name, .. } => name,
+                    };
+                    joint_chan.insert(dof_name.clone());
+                    if let Dof::Coupled { expr, .. } = d {
+                        coupled.extend(ref_closure(body, expr));
+                    }
+                }
+            }
+        }
+        // The animate channels that hand-drive a rigid transform (and aren't a
+        // native joint channel), in source order.
+        let mut geom: Vec<&str> = Vec::new();
+        for s in body {
+            let Stmt::Animate { name, .. } = s else {
+                continue;
+            };
+            if joint_chan.contains(name) || coupled.contains(name) {
+                continue; // a native (joint) channel — fine
+            }
+            let (mv, rot) = param_rigid_drives(body, name);
+            if mv || rot {
+                geom.push(name);
+            }
+        }
+        if geom.len() >= 2 {
+            let names = geom.join(", ");
+            self.err(
+                "W-ANIM-MULTI",
+                format!(
+                    "{} animated params ({names}) each drive a rigid transform, not a \
+                     joint — only ONE animates per render (a transform channel rebuilds \
+                     the mesh per frame and they can't compose). For multi-axis motion \
+                     drive JOINTS (hinge/slide about anchors): the rig animates them all \
+                     at once.",
+                    geom.len()
+                ),
+            );
+        }
     }
 
     /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
@@ -4113,6 +4182,12 @@ const DISTRIBUTIVE_UNARY: &[&str] = &[
 /// (`checker.RIG_PRESERVING_UNARY`).
 const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "round"];
 
+/// The rigid-transform heads (`vocab.RIGID_HEADS`): a hand-driven translation
+/// (`move`) or rotation (`rotx`/`roty`/`rotz`/`rotate`/`align`). Used by the
+/// interprocedural [`param_rigid_drives`] analysis behind W-ANIM-MULTI (and, as
+/// later W-slices land, W-DETACH / I-RIG).
+const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"];
+
 /// Every built-in operator / combinator / selector head a binding must not
 /// shadow (`checker._OPERATOR_HEADS`, the union of `_GEOM_PRIM_HEADS`,
 /// `COMBINATOR_PARAMS`, `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit
@@ -4165,8 +4240,291 @@ const CONST_VALS: &[(&str, f64)] = &[
 /// `checker.TAU` — one full turn; the angle-domain lint threshold.
 const TAU: f64 = std::f64::consts::TAU;
 
-/// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
-/// (÷100), else a plain float. `None` when it isn't a finite literal.
+// ============ taint / refgraph infrastructure (checker.py + refgraph.py) ============
+//
+// A faithful port of the symbolic reference-graph + taint machinery the
+// reference shares across its rig/animation lints (`aitna/refgraph.py` +
+// `checker._taint_set`/`_refs_any`/`_param_rigid_drives`). Built as reusable
+// free functions because W-DETACH and I-RIG (later slices) reuse the same core.
+//
+// THREE Python↔Rust representation traps are handled here (see the slice notes):
+//   1. A `Call`'s HEAD is a plain string in the Python model, so it is never a
+//      referenced name. In the Rust AST the head is an `Expr` (a `Name`), so
+//      [`expr_children`] must NOT yield the head as a child, and the head string
+//      is read separately. (`rotz(spin)` taints `spin`, but never the head `rotz`.)
+//   2. A fn body is a `Block` ONLY when it has locals — Python's
+//      `parse_block_inner` returns a BARE result expr for a no-locals `{ … }`, so
+//      `isinstance(fn.body, A.Block)` descends interprocedurally only into
+//      locals-bearing fns. In Rust, BOTH `{ box(x) }` and `{ let a=x result … }`
+//      parse to `Expr::Closure`, so the faithful gate is a `Closure` whose block
+//      has NON-EMPTY locals (verified by parse test). A bare-expr / no-locals fn
+//      body is not descended.
+//   3. Child enumeration is exhaustive over every `Expr` variant (a missed
+//      variant = a missed reference = divergence).
+
+/// The immediate child EXPRESSIONS of an expression node — the Rust twin of
+/// `refgraph.child_nodes` restricted to the `Expr` sub-forest. Exhaustive over
+/// every variant (trap 3); a `Call`'s `head` is deliberately NOT a child
+/// (trap 1); a `Closure`'s children are the sub-expressions of its block —
+/// each local `let`/`fn`'s driving expression plus the result (mirroring
+/// `child_nodes(Block)` → stmts + result → `child_nodes(LetStmt/FnStmt)`).
+fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    match e {
+        Expr::Num(_)
+        | Expr::Str(_)
+        | Expr::Sort(_)
+        | Expr::Empty(_)
+        | Expr::Name(_) => {}
+        Expr::Unary(_, x) => out.push(x),
+        Expr::Bin(_, l, r) => {
+            out.push(l);
+            out.push(r);
+        }
+        Expr::At(a, b) => {
+            out.push(a);
+            out.push(b);
+        }
+        Expr::Pipe(l, r) => {
+            out.push(l);
+            out.push(r);
+        }
+        Expr::Field(s, _) => out.push(s),
+        Expr::Subscript(s, i) => {
+            out.push(s);
+            out.push(i);
+        }
+        // trap 1: iterate `pos` + `named` values, NOT the head.
+        Expr::Call { pos, named, .. } => {
+            for p in pos {
+                out.push(p);
+            }
+            for (_, v) in named {
+                out.push(v);
+            }
+        }
+        // A clause's `word` is a string, not a reference; visit head + arg.
+        Expr::Clause { head, arg, .. } => {
+            out.push(head);
+            out.push(arg);
+        }
+        Expr::Vec(items) | Expr::List(items) => {
+            for it in items {
+                out.push(it);
+            }
+        }
+        Expr::Closure { body, .. } => {
+            for local in &body.locals {
+                match local {
+                    Stmt::Let { value, .. } | Stmt::Def { value, .. } => out.push(value),
+                    Stmt::Fn { body: b, .. } => out.push(b),
+                    _ => {}
+                }
+            }
+            out.push(&body.result);
+        }
+    }
+}
+
+/// `checker._refs_any` — does `e` reference any name in `names` (anywhere in its
+/// sub-expression tree, following [`expr_children`])?
+fn refs_any(e: &Expr, names: &HashSet<String>) -> bool {
+    if let Expr::Name(id) = e {
+        return names.contains(id);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    kids.iter().any(|c| refs_any(c, names))
+}
+
+/// `refgraph.refd_names` — every name referenced anywhere in `e` (one level, not
+/// a closure). Accumulates into `out`.
+fn refd_names(e: &Expr, out: &mut HashSet<String>) {
+    if let Expr::Name(id) = e {
+        out.insert(id.clone());
+        return;
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        refd_names(c, out);
+    }
+}
+
+/// `refgraph.defmap` — `name → defining expression` for the shape-body bindings
+/// whose coordinates thread a dependency: `let` / `part` / `anchor` / `surface`
+/// (matching the reference's `LetStmt`/`PartStmt`/`AnchorStmt`/`SurfaceStmt`).
+fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    let mut m = HashMap::new();
+    for s in body {
+        match s {
+            Stmt::Let { name, value } => {
+                m.insert(name.as_str(), value);
+            }
+            Stmt::Named { name, value, .. } => {
+                m.insert(name.as_str(), value);
+            }
+            _ => {}
+        }
+    }
+    m
+}
+
+/// `refgraph.ref_closure` — all names transitively referenced by `e`, following
+/// `let`/`part`/`anchor`/`surface` definitions (the symbolic dependency closure).
+fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
+    let dm = defmap(body);
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut frontier: Vec<String> = {
+        let mut s = HashSet::new();
+        refd_names(e, &mut s);
+        s.into_iter().collect()
+    };
+    while let Some(n) = frontier.pop() {
+        if !seen.insert(n.clone()) {
+            continue;
+        }
+        if let Some(def) = dm.get(n.as_str()) {
+            let mut s = HashSet::new();
+            refd_names(def, &mut s);
+            frontier.extend(s);
+        }
+    }
+    seen
+}
+
+/// `checker._stmts_taint` — close `seed` over the `let` locals of one block/body
+/// (the fn-body-scoped twin of [`taint_set`]).
+fn stmts_taint(locals: &[Stmt], seed: HashSet<String>) -> HashSet<String> {
+    let mut t = seed;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for s in locals {
+            if let Stmt::Let { name, value } = s {
+                if !t.contains(name) && refs_any(value, &t) {
+                    t.insert(name.clone());
+                    changed = true;
+                }
+            }
+        }
+    }
+    t
+}
+
+/// `checker._taint_set` — the closure of `{seed}` over the shape body's top-level
+/// `let`s: a `let` whose value references a tainted name becomes tainted too.
+fn taint_set(body: &[Stmt], seed: &str) -> HashSet<String> {
+    let mut tainted: HashSet<String> = HashSet::new();
+    tainted.insert(seed.to_string());
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for s in body {
+            if let Stmt::Let { name, value } = s {
+                if !tainted.contains(name) && refs_any(value, &tainted) {
+                    tainted.insert(name.clone());
+                    changed = true;
+                }
+            }
+        }
+    }
+    tainted
+}
+
+/// `checker._param_rigid_drives` — INTERPROCEDURALLY, does the animated param
+/// `seed` reach a `move` (→ `.0`) or any other rigid rotation head (→ `.1`)?
+/// The gait flows `phase → leg(phase) → rotx/move` across a fn boundary, so a
+/// top-level taint isn't enough: a tainted positional arg passed into a fn taints
+/// the matching parameter, and we follow it into the body — but only when that
+/// body is a locals-bearing block (trap 2). Returns `(reaches_move, reaches_rot)`.
+fn param_rigid_drives(body: &[Stmt], seed: &str) -> (bool, bool) {
+    // name → (params, body-expr) for every top-level fn.
+    let mut fns: HashMap<&str, (&[String], &Expr)> = HashMap::new();
+    for s in body {
+        if let Stmt::Fn { name, params, body: b } = s {
+            fns.insert(name.as_str(), (params.as_slice(), b));
+        }
+    }
+    let mut found = (false, false);
+    let top = taint_set(body, seed);
+    let empty_stack: HashSet<&str> = HashSet::new();
+    for s in body {
+        match s {
+            Stmt::Let { value, .. }
+            | Stmt::Named { tag: NamedTag::Part, value, .. } => {
+                rigid_scan(value, &top, &empty_stack, &fns, &mut found);
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The recursive worker of [`param_rigid_drives`] — the reference's inner `scan`.
+/// `stack` holds the fn heads currently being descended (recursion guard).
+fn rigid_scan(
+    node: &Expr,
+    tainted: &HashSet<String>,
+    stack: &HashSet<&str>,
+    fns: &HashMap<&str, (&[String], &Expr)>,
+    found: &mut (bool, bool),
+) {
+    if let Expr::Call { head, pos, named } = node {
+        if let Expr::Name(h) = head.as_ref() {
+            let head_s = h.as_str();
+            if RIGID_HEADS.contains(&head_s) {
+                let hit = pos
+                    .iter()
+                    .chain(named.iter().map(|(_, e)| e))
+                    .any(|a| refs_any(a, tainted));
+                if hit {
+                    if head_s == "move" {
+                        found.0 = true;
+                    } else {
+                        found.1 = true;
+                    }
+                }
+            }
+            // interprocedural descent: a locals-bearing fn body only (trap 2).
+            if let Some((params, fbody)) = fns.get(head_s) {
+                if !stack.contains(&head_s) {
+                    if let Expr::Closure { body: blk, .. } = fbody {
+                        if !blk.locals.is_empty() {
+                            // taint the matching params from tainted positional args.
+                            let n = params.len().min(pos.len());
+                            let mut seed2: HashSet<String> = HashSet::new();
+                            for i in 0..n {
+                                if refs_any(&pos[i], tainted) {
+                                    seed2.insert(params[i].clone());
+                                }
+                            }
+                            if !seed2.is_empty() {
+                                let inner = stmts_taint(&blk.locals, seed2);
+                                let mut st2 = stack.clone();
+                                st2.insert(head_s);
+                                for local in &blk.locals {
+                                    match local {
+                                        Stmt::Let { value, .. } | Stmt::Def { value, .. } => {
+                                            rigid_scan(value, &inner, &st2, fns, found);
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                rigid_scan(&blk.result, &inner, &st2, fns, found);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut kids = Vec::new();
+    expr_children(node, &mut kids);
+    for c in kids {
+        rigid_scan(c, tainted, stack, fns, found);
+    }
+}
+
 /// Euclid gcd over `i128` (matches `math.gcd`: `gcd(0, x) == x`, non-negative).
 fn gcd_i128(a: i128, b: i128) -> i128 {
     let (mut a, mut b) = (a.abs(), b.abs());
@@ -4290,6 +4648,8 @@ fn pyg(x: f64) -> String {
     }
 }
 
+/// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
+/// (÷100), else a plain float. `None` when it isn't a finite literal.
 fn const_num(s: &str) -> Option<f64> {
     if let Some(p) = s.strip_suffix('%') {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
@@ -5483,5 +5843,126 @@ mod tests {
         assert_eq!(pyg(24.0), "24");
         assert_eq!(pyg(0.75), "0.75");
         assert_eq!(pyg(108.0), "108");
+    }
+
+    // ---- W-ANIM-MULTI (2+ animated params each hand-driving a rigid transform) ----
+
+    fn wanimmulti(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-ANIM-MULTI").collect()
+    }
+
+    #[test]
+    fn two_transform_channels_fire() {
+        // the boundary fixture: two params each drive a rotation on one part;
+        // periods commensurate so no W-ANIM-LCM co-fires.
+        let src = "s = shape {\n  param a: angle in 0..tau = 0\n  \
+                   param b: angle in 0..tau = 0\n  \
+                   part body = cube(1) |> rotz(a) |> rotx(b)\n  \
+                   animate a loop period: 1\n  animate b loop period: 1\n}\n";
+        assert_eq!(wanimmulti(src), vec!["W-ANIM-MULTI"]);
+    }
+
+    #[test]
+    fn single_transform_channel_never_fires() {
+        // one qualifying transform channel is fine — the limit is 2+.
+        let src = "s = shape {\n  param a: angle in 0..tau = 0\n  \
+                   part body = cube(1) |> rotz(a)\n  \
+                   animate a loop period: 1\n}\n";
+        assert!(wanimmulti(src).is_empty());
+    }
+
+    #[test]
+    fn taint_through_a_let_fires() {
+        // idle_beacon's key case: `bob` taints through `let rise = 0.6 + bob`
+        // into a `move`, and `turn` drives a `rotz` directly.
+        let src = "s = shape {\n  param bob: distance in 0..0.2 = 0\n  \
+                   param turn: angle in 0..tau = 0\n  \
+                   let rise = 0.6 + bob\n  \
+                   part head = sphere(0.12) |> move((0, 0, rise))\n  \
+                   part cowl = cone(0.18, 0.12, 0.0) |> rotz(turn)\n  \
+                   animate bob loop period: 1\n  animate turn loop period: 1\n}\n";
+        assert_eq!(wanimmulti(src), vec!["W-ANIM-MULTI"]);
+    }
+
+    #[test]
+    fn joint_dof_channels_are_exempt() {
+        // two animated JOINT DOFs (native channels): the rig drives any number at
+        // once, so W-ANIM-MULTI must NOT fire (only the LCM row can, and here the
+        // periods are commensurate so nothing fires).
+        let src = "s = shape {\n  part drum = cyl(0.5, 0.5)\n  \
+                   part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
+                   joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
+                   animate spin loop period: 1\n  animate tilt loop period: 1\n}\n";
+        assert!(wanimmulti(src).is_empty());
+    }
+
+    #[test]
+    fn coupled_dof_fed_param_is_exempt() {
+        // a param that feeds a joint's COUPLED DOF expression is in the coupled
+        // ref-closure, so animating it is a native joint channel — exempt. Here
+        // `az` drives a rotation directly (would qualify) but also feeds the
+        // hinge's coupled DOF `-> a = az`, so it is excused; with only one other
+        // qualifying channel left, nothing fires.
+        let src = "s = shape {\n  param az: angle in 0..tau = 0\n  \
+                   param b: angle in 0..tau = 0\n  \
+                   part drum = cyl(0.5, 0.5) |> rotz(az)\n  \
+                   part lid = cube(0.4) |> rotx(b)\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a = az\n  \
+                   animate az loop period: 1\n  animate b loop period: 1\n}\n";
+        // `az` is exempt (coupled), leaving only `b` → a single channel → clean.
+        assert!(wanimmulti(src).is_empty());
+    }
+
+    #[test]
+    fn interprocedural_locals_fn_fires() {
+        // the gait case corpus parity can't cover: two params reach rigid
+        // transforms only ACROSS a fn boundary whose body has locals (Python's
+        // `A.Block` / our locals-bearing `Expr::Closure`) — the descent gate.
+        let src = "s = shape {\n  param phase: angle in 0..tau = 0\n  \
+                   param sway: angle in 0..tau = 0\n  \
+                   part legs = ring(6, { i -> leg(phase) })\n  \
+                   part arms = ring(6, { i -> arm(sway) })\n  \
+                   fn leg(p) = {\n    let a = p\n    result rotx(a)\n  }\n  \
+                   fn arm(q) = {\n    let c = q\n    result rotz(c)\n  }\n  \
+                   animate phase loop period: 1\n  animate sway loop period: 1\n}\n";
+        assert_eq!(wanimmulti(src), vec!["W-ANIM-MULTI"]);
+    }
+
+    #[test]
+    fn interprocedural_no_locals_fn_not_descended() {
+        // trap 2: a no-locals fn body is a BARE result expr in Python (not an
+        // `A.Block`), so `_param_rigid_drives` does NOT descend into it — the
+        // transform inside is invisible and the channels don't qualify. Both fns
+        // below are brace-wrapped but have no locals, so neither channel counts.
+        let src = "s = shape {\n  param phase: angle in 0..tau = 0\n  \
+                   param sway: angle in 0..tau = 0\n  \
+                   part legs = ring(6, { i -> leg(phase) })\n  \
+                   part arms = ring(6, { i -> arm(sway) })\n  \
+                   fn leg(p) = { rotx(p) }\n  \
+                   fn arm(q) = { rotz(q) }\n  \
+                   animate phase loop period: 1\n  animate sway loop period: 1\n}\n";
+        assert!(wanimmulti(src).is_empty());
+    }
+
+    #[test]
+    fn call_head_is_not_a_reference() {
+        // trap 1: a `Call`'s head string is never a referenced name. A param
+        // named after nothing here, but the guard is that `rotz(a)` taints `a`,
+        // not the head — a param whose name collides with an untainted arg must
+        // still resolve only through the argument, never the head token.
+        let mut names = HashSet::new();
+        names.insert("rotz".to_string());
+        // `rotz(a)` must NOT be seen as referencing `rotz` (the head).
+        let prog = parse("d = rotz(a)\n").expect("parses");
+        let Stmt::Def { value, .. } = &prog[0] else {
+            panic!("expected a def");
+        };
+        assert!(!refs_any(value, &names), "the head `rotz` must not count as a reference");
+        let mut ref_a = HashSet::new();
+        ref_a.insert("a".to_string());
+        assert!(refs_any(value, &ref_a), "the argument `a` must count as a reference");
     }
 }

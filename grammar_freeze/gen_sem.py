@@ -215,6 +215,16 @@ BOUNDARY = [
      "  joint tilt = hinge lid to:ax -> b: angle in 0..tau\n"
      "  animate spin loop period: 1.6\n"
      "  animate tilt loop period: 3\n}\n", "W-ANIM-LCM"),
+    # W-ANIM-MULTI (two+ animated params that each hand-drive a rigid TRANSFORM,
+    # not a joint — the renderer composes only ONE transform channel per pass).
+    # Both params drive a rotation on one part; the two periods are COMMENSURATE
+    # (both 1 → loop 1) so no W-ANIM-LCM co-fires — only W-ANIM-MULTI among the
+    # implemented codes. (Joint-DOF channels are exempt, which is why the LCM
+    # fixture above stays clean of this one.)
+    ("anim_multi_two_transforms",
+     "s = shape {\n  param a: angle in 0..tau = 0\n  param b: angle in 0..tau = 0\n"
+     "  part body = cube(1) |> rotz(a) |> rotx(b)\n"
+     "  animate a loop period: 1\n  animate b loop period: 1\n}\n", "W-ANIM-MULTI"),
 ]
 
 
