@@ -1,0 +1,5 @@
+s = shape {
+  param spin: angle in 0..tau = 0
+  part b = cube(1)
+  animate spin loop period: 1
+}

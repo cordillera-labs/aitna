@@ -225,6 +225,39 @@ BOUNDARY = [
      "s = shape {\n  param a: angle in 0..tau = 0\n  param b: angle in 0..tau = 0\n"
      "  part body = cube(1) |> rotz(a) |> rotx(b)\n"
      "  animate a loop period: 1\n  animate b loop period: 1\n}\n", "W-ANIM-MULTI"),
+    # W-ANIM-DEAD (a param channel that reaches NO output — never referenced by any
+    # part/anchor/joint/transform, so the animation is a silent no-op). The param
+    # `spin` is declared and animated but the sole part ignores it. (The sibling
+    # DEAD-JOINT W-ANIM-DEAD — animating an attach-overridden joint — inherently
+    # co-fires W-REL-OVERRIDE, so it can't be a single-code boundary; it's pinned by
+    # a sem.rs unit test instead.)
+    ("anim_dead_param_unref",
+     "s = shape {\n  param spin: angle in 0..tau = 0\n  part b = cube(1)\n"
+     "  animate spin loop period: 1\n}\n", "W-ANIM-DEAD"),
+    # E-NAME via `animate` (a channel naming neither a param nor a joint DOF). Kept
+    # distinct from the name-resolution E-NAME fixtures — this one exercises the
+    # `check_animate` name gate specifically.
+    ("anim_name_undeclared",
+     "s = shape {\n  part b = cube(1)\n  animate nope loop period: 1\n}\n", "E-NAME"),
+    # E-ANIM (a param fed into a GEOMETRY argument — baked at build time, so it can't
+    # be a runtime channel). `r` drives `sphere(r)`'s radius directly.
+    ("anim_feeds_geometry",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n"
+     "  animate r loop period: 1\n}\n", "E-ANIM"),
+    # W-DETACH (a param `move`-driving a REPLICATED assembly — the whole limb, mount
+    # and all, slides off the body). `mirror(<solid>)` yields geometry (not a bare
+    # frameset, so no W-FRAMESET-PART co-fires) and is a replication head.
+    ("anim_detach_move_replicated",
+     "s = shape {\n  param slip: length in 0..1 = 0.2\n"
+     "  part legs = mirror(sphere(1) |> move((slip, 0, 0)), across: x)\n"
+     "  animate slip loop period: 1\n}\n", "W-DETACH"),
+    # I-RIG (the same replicated-assembly hand-drive, but a ROTATION instead of a
+    # translation — it renders, but the rig can't carry it; only the info notice,
+    # no E-/W- co-fire).
+    ("anim_rig_rot_replicated",
+     "s = shape {\n  param swing: angle in 0..tau = 0\n"
+     "  part legs = mirror(sphere(1) |> rotz(swing), across: x)\n"
+     "  animate swing loop period: 1\n}\n", "I-RIG"),
     # W-REL-OVERRIDE (same-part attach then joint — the joint replaces the attach
     # seat, so the attach is dead code). The attach seats on a `point` frame
     # (clean, no E-DOF) and the hinge on an `axis` anchor (its rotational port);

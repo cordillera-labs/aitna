@@ -1,0 +1,5 @@
+s = shape {
+  param slip: length in 0..1 = 0.2
+  part legs = mirror(sphere(1) |> move((slip, 0, 0)), across: x)
+  animate slip loop period: 1
+}

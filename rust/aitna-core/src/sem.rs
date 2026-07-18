@@ -659,6 +659,135 @@ impl Sem {
         }
     }
 
+    /// `check_animate` (checker.py 2235) — the per-`animate`-statement channel
+    /// checks, in the reference's exact order. Ported EXCEPT the three timebase /
+    /// `over`-domain sub-checks (2250–2252, a separate slice): E-DELIM (bad mode)
+    /// then, past the sub-checks, a single early-returning ladder — native joint
+    /// channel (no diagnostic) / dead overridden joint (W-ANIM-DEAD) / not a param
+    /// (E-NAME) / reaches no output (W-ANIM-DEAD) / feeds geometry (E-ANIM) / and
+    /// finally the replicated hand-driven rig nudge (W-DETACH for a `move`, else
+    /// I-RIG). Each guard `return`s so at most one of these six fires.
+    fn check_animate(&mut self, st_name: &str, st_mode: Option<&str>, body: &[Stmt]) {
+        let params: HashSet<&str> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Param { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        // joint channels split by survival: a joint's own name AND its DOF name go
+        // to `joint_chan` when the joint survives, else to `dead_joint_chan`.
+        let rel = relations::analyze_shape_relations(body);
+        let mut joint_chan: HashSet<&str> = HashSet::new();
+        let mut dead_joint_chan: HashSet<&str> = HashSet::new();
+        for s in body {
+            if let Stmt::Joint { name, dof, .. } = s {
+                let surviving = rel.surviving_joint_names.contains(name);
+                let bucket = if surviving { &mut joint_chan } else { &mut dead_joint_chan };
+                bucket.insert(name.as_str());
+                if let Some(d) = dof {
+                    let dof_name = match d {
+                        Dof::Coupled { name, .. } | Dof::Param { name, .. } => name.as_str(),
+                    };
+                    bucket.insert(dof_name);
+                }
+            }
+        }
+        // 1. E-DELIM — a mode outside the vocab.
+        if let Some(mode) = st_mode {
+            if !ANIM_MODES.contains(&mode) {
+                self.err(
+                    "E-DELIM",
+                    format!("animate '{st_name}': mode must be {}", ANIM_MODES.join("/")),
+                );
+            }
+        }
+        // (2. the three timebase / over-domain sub-checks are a separate slice.)
+        // 3. a native joint DOF is a kinematic channel — animatable by default.
+        if joint_chan.contains(st_name) {
+            return;
+        }
+        // 4. a channel on a DEAD (overridden) joint has no effect.
+        if dead_joint_chan.contains(st_name) {
+            self.err(
+                "W-ANIM-DEAD",
+                format!(
+                    "animate '{st_name}' drives a dead overridden joint relation — the joint \
+                     was replaced later, so this channel has no effect."
+                ),
+            );
+            return;
+        }
+        // 5. neither a param nor a joint DOF — nothing to drive.
+        if !params.contains(st_name) {
+            self.err(
+                "E-NAME",
+                format!(
+                    "animate '{st_name}' — no such param or joint DOF to drive (declare \
+                     `param {st_name}: …` or a joint with that DOF)"
+                ),
+            );
+            return;
+        }
+        // 6. a param channel that reaches NO output animates nothing — a silent no-op.
+        if !anim_reaches_output(body, st_name) {
+            self.err(
+                "W-ANIM-DEAD",
+                format!(
+                    "animate '{st_name}' drives nothing — the param is never referenced by a \
+                     part, anchor, joint, or transform, so the animation has no visible effect. \
+                     Feed it into a transform (rotz/move/scale on a part) or a joint's coupled \
+                     DOF (`-> d = {st_name}`)."
+                ),
+            );
+            return;
+        }
+        // 7. E-ANIM — a runtime channel must feed ONLY rigid transforms, never geometry.
+        let tainted = taint_set(body, st_name);
+        if let Some(bad) = first_geom_use(body, &tainted) {
+            self.err(
+                "E-ANIM",
+                format!(
+                    "animate '{st_name}' — it feeds geometry (`{bad}`); a runtime animation \
+                     channel may drive only rigid transforms (rotx/roty/rotz/rotate/move/scale), \
+                     never a geometry argument. Drive a transform with it, or leave it an \
+                     un-animated build `param` (set at build only)."
+                ),
+            );
+            return;
+        }
+        // 8. a PARAM hand-driving rigid transforms on a REPLICATED assembly wants the
+        //    rig: a `move` slides the mount off the body (W-DETACH); a rotation leaves
+        //    the attachment unverifiable (I-RIG).
+        let (mv, rot) = param_rigid_drives(body, st_name);
+        if (mv || rot) && taints_replication(body, &tainted) {
+            if mv {
+                self.err(
+                    "W-DETACH",
+                    format!(
+                        "animate '{st_name}' translates a replicated assembly (`move`): the \
+                         whole limb — including where it seats onto the body — slides with the \
+                         channel, so a mounted part detaches. Pivot it about an `anchor` with a \
+                         `joint` (hinge) so it rotates in place and stays attached; a `move` \
+                         channel is only right for a part that floats free."
+                    ),
+                );
+            } else {
+                self.err(
+                    "I-RIG",
+                    format!(
+                        "animate '{st_name}' hand-drives rigid transforms on a replicated \
+                         assembly rather than a joint DOF. It renders, but the attachment is \
+                         implicit — nothing verifies the limbs stay seated and the rig can't \
+                         carry them. Express the motion as a `joint` (hinge/slide) about an \
+                         `anchor`; the channel then drives the rig natively (and this notice \
+                         goes away)."
+                    ),
+                );
+            }
+        }
+    }
+
     /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
     /// channel plays inside one shared seamless loop of T = lcm(periods) seconds
     /// (over rationals). Nearly-equal-but-incommensurate periods make T tens of
@@ -1242,9 +1371,16 @@ impl Sem {
                     self.walk_dof(d);
                 }
             }
-            Stmt::Animate { domain, period, rate, ease, .. } => {
+            Stmt::Animate { name, mode, domain, period, rate, ease } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.infer(e);
+                }
+                // `check_animate` (checker.py 2235): the per-channel diagnostics
+                // (E-DELIM / W-ANIM-DEAD / E-NAME / E-ANIM / W-DETACH / I-RIG). It
+                // needs the whole shape body (taint / relation resolution), so clone
+                // it off the field the surrounding `check_shape` set.
+                if let Some(shape) = self.shape_body.clone() {
+                    self.check_animate(name, mode.as_deref(), &shape);
                 }
             }
             Stmt::Shape { body, .. } => self.check_shape(body),
@@ -4597,6 +4733,195 @@ fn rigid_scan(
     }
 }
 
+// ============ animate-channel analysis (checker.py `check_animate` + helpers) ============
+//
+// A faithful port of the `check_animate` support helpers (`_walk_calls`,
+// `_first_geom_use`, `_taints_replication`, `_anim_reaches_output`) that reuse the
+// taint/refgraph infra above. All keep the same three Python↔Rust traps in view:
+// a `Call`'s head string is read separately (never a referenced child); child
+// enumeration is exhaustive; and node identity is the statement's BODY INDEX.
+
+/// The valid `animate` playback modes (`vocab.ANIM_MODES`), pre-sorted so the
+/// E-DELIM message (`'/'.join(sorted(ANIM_MODES))`) and the membership test share
+/// this one slice. (Both parsers only ever emit `loop`/`pingpong`/`once` in the
+/// mode slot, so the `check_animate` E-DELIM branch is reachable only from a
+/// directly-constructed AST — kept faithful anyway; unit-tested via a built stmt.)
+const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
+
+/// Heads whose POSITIONAL args (or topology labels) generate geometry
+/// (`checker._GEOM_PRIM_HEADS`): a value feeding one is baked at build time, so it
+/// can't be a runtime animation channel (→ E-ANIM).
+const GEOM_PRIM_HEADS: &[&str] = &[
+    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
+    "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
+    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
+    "skin", "panel", "inset", "section", "fracture",
+];
+/// Topology-count labels (`checker._GEOM_TOPO_LABELS`) — a NAMED arg feeding one of
+/// these is a geometry generator on ANY call head, not just a `_GEOM_PRIM_HEADS` one.
+const GEOM_TOPO_LABELS: &[&str] = &["count", "sides", "rows", "cols"];
+
+/// Replication combinators (`checker._REPL_HEADS`): a limb stamped around a hub, so
+/// an animated transform reached THROUGH one is almost certainly an attached
+/// assembly (the W-DETACH / I-RIG proxy).
+const REPL_HEADS: &[&str] = &["place", "ring", "radial", "radial_array", "mirror", "grid"];
+
+/// `checker._walk_calls` — every `Expr::Call` node in the tree (the node itself,
+/// then recursively its children via [`expr_children`]). A `Call`'s head is never a
+/// child, so nested calls are found only through `pos`/`named` (faithful).
+fn walk_calls<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if matches!(e, Expr::Call { .. }) {
+        out.push(e);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        walk_calls(c, out);
+    }
+}
+
+/// `checker._first_geom_use` — the first call head through which a tainted value
+/// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or a
+/// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
+/// every `let`/`part`/`anchor`/`surface` plus every coupled joint DOF. `None` if
+/// the channel only ever feeds transforms. The returned head borrows from `body`.
+fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
+    let mut roots: Vec<&Expr> = Vec::new();
+    for s in body {
+        match s {
+            Stmt::Let { value, .. } | Stmt::Named { value, .. } => roots.push(value),
+            Stmt::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } => roots.push(expr),
+            _ => {}
+        }
+    }
+    for root in roots {
+        let mut calls = Vec::new();
+        walk_calls(root, &mut calls);
+        for call in calls {
+            let Expr::Call { head, pos, named } = call else {
+                continue;
+            };
+            // a non-`Name` head reads as "" (matches nothing in _GEOM_PRIM_HEADS),
+            // but the topology-label check still runs — faithful to the Python
+            // `call.head` string field being falsy, not absent.
+            let head_s: &str = match head.as_ref() {
+                Expr::Name(s) => s.as_str(),
+                _ => "",
+            };
+            let mut geom: Vec<&Expr> = Vec::new();
+            if GEOM_PRIM_HEADS.contains(&head_s) {
+                geom.extend(pos.iter());
+            }
+            for (label, v) in named {
+                if GEOM_TOPO_LABELS.contains(&label.as_str()) {
+                    geom.push(v);
+                }
+            }
+            if geom.iter().any(|g| refs_any(g, tainted)) {
+                return Some(head_s);
+            }
+        }
+    }
+    None
+}
+
+/// The reference `Call.head` string of a node, unwrapping the `Expr::Clause`
+/// wrappers the Rust AST uses for trailing `of`/`with`/`on`/`along`/… relation
+/// clauses. In the Python reference these clauses fold INTO the `Call` node
+/// (`Call.blocks` / `Call.clause_expr`), so a `place(fan) of { leaf }` is ONE
+/// `place` call whose subtree includes `leaf`; the Rust parser keeps it as a
+/// `Clause { head: place-call, arg: { leaf } }`, so the head lives one wrapper
+/// down. Peeling the wrappers here recovers the same head — and running
+/// [`refs_any`] over the OUTER node then covers the same child set the reference's
+/// folded call would (the clause payload included). `None` for a non-call node.
+fn ref_call_head(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Call { head, .. } => match head.as_ref() {
+            Expr::Name(h) => Some(h.as_str()),
+            _ => None,
+        },
+        Expr::Clause { head, .. } => ref_call_head(head),
+        _ => None,
+    }
+}
+
+/// `checker._taints_replication` — does a tainted value flow through a replication
+/// combinator (`_REPL_HEADS`) in any `let`/`part` value? Faithful to the reference
+/// `_walk_calls` + `_refs_any(call, …)`, which tests each REPL-headed call's WHOLE
+/// subtree — and in the Python model that subtree absorbs the call's trailing
+/// `of`/`with` block (`place(fan) of { leaf }` is one `place` call containing
+/// `leaf`). The Rust AST wraps that block in an `Expr::Clause`, so we key off the
+/// unwrapped [`ref_call_head`] and run [`refs_any`] over the OUTER (clause) node,
+/// recovering the reference's clause-inclusive child set.
+fn taints_replication(body: &[Stmt], tainted: &HashSet<String>) -> bool {
+    for s in body {
+        let value = match s {
+            Stmt::Let { value, .. } | Stmt::Named { tag: NamedTag::Part, value, .. } => value,
+            _ => continue,
+        };
+        if node_taints_repl(value, tainted) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The recursive worker of [`taints_replication`]: a node whose (unwrapped) call
+/// head is a `_REPL_HEADS` combinator and whose subtree references a tainted name
+/// taints replication; otherwise descend every child.
+fn node_taints_repl(e: &Expr, tainted: &HashSet<String>) -> bool {
+    if let Some(h) = ref_call_head(e) {
+        if REPL_HEADS.contains(&h) && refs_any(e, tainted) {
+            return true;
+        }
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    kids.iter().any(|c| node_taints_repl(c, tainted))
+}
+
+/// `checker._anim_reaches_output` — does an animated param actually flow into the
+/// emitted asset? True if referenced (transitively, via [`ref_closure`]) by any
+/// part/anchor/surface expr, a SURVIVING joint's coupled-DOF expr / `of` / `to` /
+/// `on`, a non-dead `attach`'s subject / `to` / `by` / `at` / `roll`, or a
+/// `finish` material. Dead relations (overridden joints, dead attaches) don't
+/// count — the channel that only feeds them animates nothing (W-ANIM-DEAD).
+fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
+    let rel = relations::analyze_shape_relations(body);
+    let mut used: HashSet<String> = HashSet::new();
+    for (idx, s) in body.iter().enumerate() {
+        match s {
+            Stmt::Named { value, .. } => {
+                used.extend(ref_closure(body, value));
+            }
+            Stmt::Joint { name: jn, of, on, to, dof, .. }
+                if rel.surviving_joint_names.contains(jn) =>
+            {
+                if let Some(Dof::Coupled { expr, .. }) = dof {
+                    used.extend(ref_closure(body, expr));
+                }
+                used.extend(ref_closure(body, of));
+                for e in [to, on].into_iter().flatten() {
+                    used.extend(ref_closure(body, e));
+                }
+            }
+            Stmt::Attach { subject, to, by, at, roll, .. }
+                if !rel.dead_attach.contains(&idx) =>
+            {
+                used.extend(ref_closure(body, subject));
+                for e in [to, by, at, roll].into_iter().flatten() {
+                    used.extend(ref_closure(body, e));
+                }
+            }
+            Stmt::Finish { material: Some(m), .. } => {
+                used.extend(ref_closure(body, m));
+            }
+            _ => {}
+        }
+    }
+    used.contains(name)
+}
+
 /// Euclid gcd over `i128` (matches `math.gcd`: `gcd(0, x) == x`, non-negative).
 fn gcd_i128(a: i128, b: i128) -> i128 {
     let (mut a, mut b) = (a.abs(), b.abs());
@@ -6109,5 +6434,218 @@ mod tests {
                    attach w to:seat\n  \
                    joint sw = hinge w2 to:pin -> a: angle in 0..tau\n}\n";
         assert!(rel(src).is_empty());
+    }
+
+    // --- check_animate (E-DELIM / W-ANIM-DEAD / E-NAME / E-ANIM / W-DETACH / I-RIG) ---
+
+    /// The `check_animate` codes emitted for `src`, in order (filters out the
+    /// co-firing rows a fixture may legitimately carry — W-REL-OVERRIDE / E-RESEAT
+    /// / E-DOF — so each test asserts only the channel verdict).
+    fn anim(src: &str) -> Vec<&'static str> {
+        codes(src)
+            .into_iter()
+            .filter(|c| {
+                matches!(
+                    *c,
+                    "E-DELIM" | "W-ANIM-DEAD" | "E-NAME" | "E-ANIM" | "W-DETACH" | "I-RIG"
+                )
+            })
+            .collect()
+    }
+
+    /// Overwrite the mode of every `animate` in a parsed program (both parsers only
+    /// admit `loop`/`pingpong`/`once` in the mode slot, so the `check_animate`
+    /// E-DELIM branch is reachable only by building an out-of-vocab mode directly).
+    fn set_animate_mode(prog: &mut [Stmt], mode: &str) {
+        for st in prog.iter_mut() {
+            if let Stmt::Shape { body, .. } = st {
+                for m in body.iter_mut() {
+                    if let Stmt::Animate { mode: md, .. } = m {
+                        *md = Some(mode.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn animate_bad_mode_is_edelim() {
+        // a mode outside {loop, pingpong, once} → E-DELIM (built directly, since
+        // neither parser will produce it). The param still reaches a transform, so
+        // no other channel code co-fires.
+        let src = "s = shape {\n  param x: angle in 0..tau = 0\n  \
+                   part b = cube(1) |> rotz(x)\n  animate x loop period: 1\n}\n";
+        let mut prog = parse(src).expect("parses");
+        set_animate_mode(&mut prog, "badmode");
+        let got: Vec<&str> = check(&prog).into_iter().map(|d| d.code).collect();
+        assert_eq!(got, vec!["E-DELIM"], "expected only E-DELIM, got {got:?}");
+    }
+
+    #[test]
+    fn animate_valid_mode_is_clean() {
+        // a valid mode never trips E-DELIM.
+        let src = "s = shape {\n  param x: angle in 0..tau = 0\n  \
+                   part b = cube(1) |> rotz(x)\n  animate x pingpong period: 1\n}\n";
+        assert!(!codes(src).contains(&"E-DELIM"));
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_joint_channel_is_clean() {
+        // a native joint channel (the joint's own name) is animatable by default —
+        // no diagnostic.
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint sw = hinge w to:pin -> a: angle in 0..tau\n  \
+                   animate sw loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_dead_joint_is_wanimdead() {
+        // a joint overridden by a later attach is dead — animating it has no effect.
+        // (W-REL-OVERRIDE co-fires; the `anim` filter isolates the channel verdict.)
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint sw = hinge w to:pin -> a: angle in 0..tau\n  \
+                   attach w to:seat\n  animate sw loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["W-ANIM-DEAD"]);
+    }
+
+    #[test]
+    fn animate_undeclared_is_ename_not_dead() {
+        // a channel naming neither a param nor a joint DOF → E-NAME (NOT W-ANIM-DEAD).
+        let src = "s = shape {\n  part b = cube(1)\n  animate nope loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["E-NAME"]);
+    }
+
+    #[test]
+    fn animate_param_reaching_transform_is_clean() {
+        // a param referenced by a part transform reaches output — no W-ANIM-DEAD.
+        let src = "s = shape {\n  param x: angle in 0..tau = 0\n  \
+                   part b = cube(1) |> rotz(x)\n  animate x loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_param_reaching_nothing_is_wanimdead() {
+        // a declared+animated param no part/joint references animates nothing.
+        let src = "s = shape {\n  param spin: angle in 0..tau = 0\n  part b = cube(1)\n  \
+                   animate spin loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["W-ANIM-DEAD"]);
+    }
+
+    #[test]
+    fn animate_param_feeding_geometry_is_eanim() {
+        // a param fed into a geometry primitive's arg → E-ANIM (NOT W-DETACH/I-RIG).
+        let src = "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n  \
+                   animate r loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["E-ANIM"]);
+    }
+
+    #[test]
+    fn animate_param_feeding_topology_label_is_eanim() {
+        // a `count:` topology label is a geometry generator on ANY head, not just a
+        // primitive — a param feeding it is baked at build time (E-ANIM). The bare
+        // `ring(count: n)` frameset is the smallest reproduction.
+        let src = "s = shape {\n  param n: count in 3..8 = 6\n  part b = ring(count: n)\n  \
+                   animate n loop period: 1\n}\n";
+        assert!(anim(src).contains(&"E-ANIM"));
+    }
+
+    #[test]
+    fn animate_move_replicated_is_wdetach() {
+        // a param `move`-driving a replicated assembly slides the mount off → W-DETACH.
+        let src = "s = shape {\n  param slip: length in 0..1 = 0.2\n  \
+                   part legs = mirror(sphere(1) |> move((slip, 0, 0)), across: x)\n  \
+                   animate slip loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["W-DETACH"]);
+    }
+
+    #[test]
+    fn animate_rot_replicated_is_irig() {
+        // the same replicated hand-drive but a ROTATION → I-RIG (info), not W-DETACH.
+        let src = "s = shape {\n  param swing: angle in 0..tau = 0\n  \
+                   part legs = mirror(sphere(1) |> rotz(swing), across: x)\n  \
+                   animate swing loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["I-RIG"]);
+    }
+
+    #[test]
+    fn animate_move_nonreplicated_is_clean() {
+        // a param driving a transform on a NON-replicated part is neither W-DETACH
+        // nor I-RIG (a free body may float).
+        let src = "s = shape {\n  param slip: length in 0..1 = 0.2\n  \
+                   part leg = sphere(1) |> move((slip, 0, 0))\n  \
+                   animate slip loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_reaches_via_coupled_dof_driver() {
+        // a param driving a SURVIVING joint's coupled DOF reaches output — no DEAD.
+        let src = "s = shape {\n  param phase: angle in 0..tau = 0\n  \
+                   part w = cyl(0.5, 0.2)\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint sw = hinge w to:pin -> a = phase\n  animate phase loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_reaches_via_attach_arg() {
+        // a param feeding a (non-dead) attach's `at:` chart coord reaches output.
+        let src = "s = shape {\n  param lift: angle in 0..tau = 0\n  \
+                   part w = cyl(0.5, 0.2)\n  \
+                   surface top = cylindrical on cyl(0.5, 0.2)\n  \
+                   attach w to:top at:(0.5, lift)\n  animate lift loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_reaches_via_finish_material() {
+        // a param feeding a `finish` material channel reaches output (appearance).
+        let src = "s = shape {\n  param glow: ratio in 0..1 = 0.5\n  part b = cube(1)\n  \
+                   finish b with: material(emission_strength: glow)\n  \
+                   animate glow loop period: 1\n}\n";
+        assert!(anim(src).is_empty());
+    }
+
+    #[test]
+    fn animate_move_replicated_via_place_of_clause_is_wdetach() {
+        // `place(fan) of { leaf }` folds the `of` block INTO the `place` call in the
+        // Python reference AST (so `_refs_any(place_call, …)` sees `leaf`), but the
+        // Rust parser keeps it as an `Expr::Clause` wrapping the call — so
+        // `taints_replication` must unwrap the clause head. A `move`-driven placed
+        // leaf is still W-DETACH (the iris_hatch corpus asset's exact shape).
+        let src = "s = shape {\n  param slip: length in 0..1 = 0.2\n  \
+                   let leaf = sphere(1) |> move((slip, 0, 0))\n  \
+                   let fan = ring(count: 6, radius: 0)\n  \
+                   part blades = place(fan) of { leaf }\n  \
+                   animate slip loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["W-DETACH"]);
+    }
+
+    #[test]
+    fn animate_rot_replicated_via_place_of_clause_is_irig() {
+        // the rotation twin of the clause-fold case (iris_hatch itself) → I-RIG.
+        let src = "s = shape {\n  param swing: angle in 0..tau = 0\n  \
+                   let leaf = sphere(1) |> rotz(swing)\n  \
+                   let fan = ring(count: 6, radius: 0)\n  \
+                   part blades = place(fan) of { leaf }\n  \
+                   animate swing loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["I-RIG"]);
+    }
+
+    #[test]
+    fn animate_reaching_only_dead_attach_is_wanimdead() {
+        // a param feeding ONLY a DEAD attach (replaced by a later attach on the same
+        // part) does NOT reach output — the dead relation is exempt → W-ANIM-DEAD.
+        let src = "s = shape {\n  param lift: angle in 0..tau = 0\n  \
+                   part w = cyl(0.5, 0.2)\n  \
+                   surface top = cylindrical on cyl(0.5, 0.2)\n  \
+                   attach w to:top at:(0.5, lift)\n  attach w to:top at:(0.5, 0.5)\n  \
+                   animate lift loop period: 1\n}\n";
+        assert_eq!(anim(src), vec!["W-ANIM-DEAD"]);
     }
 }

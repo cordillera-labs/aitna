@@ -1,0 +1,4 @@
+s = shape {
+  part b = cube(1)
+  animate nope loop period: 1
+}

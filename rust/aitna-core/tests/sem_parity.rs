@@ -296,6 +296,51 @@ fn corpus_is_relation_hard_error_clean() {
     eprintln!("relation hard-error clean over {checked} corpus assets");
 }
 
+/// The `check_animate` ERROR/WARNING channel codes (E-DELIM / W-ANIM-DEAD /
+/// E-ANIM / W-DETACH) are CORPUS-ABSENT: no committed asset trips them. The lone
+/// INFO code I-RIG is present on EXACTLY ONE asset — `iris_hatch`, whose `aperture`
+/// param hand-drives a `rotz` on a `ring`-replicated blade fan (the reference
+/// `check_text` emits I-RIG there too; it is an info row, so no
+/// `SEM_EXPECT`/`W_EXPECT` line ever recorded it — this guard is what pins the
+/// reproduction). None of the five is in `SEM_CODES`/`IMPLEMENTED_W`, so the
+/// multiset-parity guards can't catch a spurious fire — this explicit guard does.
+/// (The `animate` name-gate E-NAME is covered by `corpus_is_ename_clean`, which
+/// asserts ZERO E-NAME over the whole corpus, so no corpus `animate` names a
+/// non-param.)
+#[test]
+fn corpus_is_animate_channel_clean() {
+    const HARD_ANIM_CODES: &[&str] = &["E-DELIM", "W-ANIM-DEAD", "E-ANIM", "W-DETACH"];
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let diags = sem::check(&prog);
+        let hits: Vec<&str> = diags
+            .iter()
+            .filter(|d| HARD_ANIM_CODES.contains(&d.code))
+            .map(|d| d.code)
+            .collect();
+        // I-RIG is expected ONLY on iris_hatch; anywhere else is a leak.
+        let stray_irig = diags.iter().any(|d| d.code == "I-RIG")
+            && name != "eval__programs__iris_hatch.aitna";
+        if !hits.is_empty() || stray_irig {
+            dirty.push(format!("  [{name}] hard={hits:?} stray_irig={stray_irig}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !dirty.is_empty() {
+        panic!(
+            "{} corpus asset(s) emit a stray check_animate channel code \
+             (only iris_hatch I-RIG is expected):\n{}",
+            dirty.len(),
+            dirty.join("\n")
+        );
+    }
+    eprintln!("check_animate-channel clean over {checked} corpus assets (iris_hatch I-RIG expected)");
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -336,6 +381,11 @@ fn boundary_positives() {
                     | "W-REVOLVE-FLAT"
                     | "W-ANIM-LCM"
                     | "W-ANIM-MULTI"
+                    | "W-ANIM-DEAD"
+                    | "W-DETACH"
+                    | "I-RIG"
+                    | "E-ANIM"
+                    | "E-DELIM"
                     | "W-REL-OVERRIDE"
                     | "E-RESEAT"
                     | "E-REL-OVERRIDE"
