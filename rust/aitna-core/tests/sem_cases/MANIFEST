@@ -75,3 +75,4 @@ thicken_solid.aitna E-SORT
 transform_arity.aitna E-ARG
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
+where_false_at_default.aitna W-WHERE-REST

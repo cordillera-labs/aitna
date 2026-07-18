@@ -525,8 +525,53 @@ impl Sem {
         // periods whose common seamless loop (lcm of the rational periods) blows
         // up to many times the slowest channel.
         self.check_anim_timebase(body);
+        // W-WHERE-REST (`check_where_rest`, checker.py 2643): a `where` constraint
+        // that folds to FALSE at the shape's rest values. Runs LAST, mirroring the
+        // reference call order (889, after 888).
+        self.check_where_rest(body);
         self.pop();
         self.shape_body = prev;
+    }
+
+    /// `check_where_rest` (checker.py 2643) — W-WHERE-REST. A `where` constraint
+    /// that folds to FALSE at the shape's own rest values (param defaults + `let`
+    /// bodies) builds, by default, OUTSIDE its declared design space — almost
+    /// certainly an authoring bug. Non-foldable predicates (free / measured
+    /// geometry) fold to `None` and are skipped; a numeric (non-comparison)
+    /// predicate never fires (`0.0 is False` is False in the reference).
+    fn check_where_rest(&mut self, body: &[Stmt]) {
+        // The rest environment (`_scalar_folder`): param defaults best-effort
+        // const-folded, plus every `let` body for lazy resolution.
+        let mut env: HashMap<&str, f64> = HashMap::new();
+        for st in body {
+            if let Stmt::Param { name, default: Some(d), .. } = st {
+                if let Some(v) = self.const_fold(d) {
+                    env.insert(name.as_str(), v);
+                }
+            }
+        }
+        let mut lets: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            if let Stmt::Let { name, value } = st {
+                lets.insert(name.as_str(), value);
+            }
+        }
+        for st in body {
+            if let Stmt::Where(e) = st {
+                let seen: HashSet<&str> = HashSet::new();
+                if let Some(FoldVal::Bool(false)) = scalar_fold(e, &env, &lets, &seen) {
+                    self.err(
+                        "W-WHERE-REST",
+                        "this `where` constraint is FALSE at the declared rest values (the param \
+                         defaults) — the shape you build by default sits OUTSIDE its own design \
+                         space. Fix the defaults or the constraint. (`where` is a declared \
+                         admissible range for the params; nothing enforces it at build, so this \
+                         is the only diagnostic you get.)"
+                            .to_string(),
+                    );
+                }
+            }
+        }
     }
 
     /// `check_relation_resolution` (checker.py 2959) — the OVERRIDE-RESOLUTION
@@ -5462,6 +5507,169 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 const MATH1: &[&str] = &["abs", "acos", "asin", "atan", "cos", "deg", "sin", "sqrt", "tan"];
 /// `vocab.MATH2` — the two-plus-scalar-arg math heads.
 const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
+
+/// A value the rest-environment folder ([`scalar_fold`]) can read off the
+/// source. Mirrors the Python folder's `float | bool` union: `Bool` is produced
+/// ONLY by a comparison operator — `vocab.BOOLS` (`true`/`false`) fold to the
+/// FLOATS 1.0/0.0 (via [`const_name_val`]), never to a `bool`, so a bare `where
+/// x` (a number) can never trip W-WHERE-REST (only a `False` comparison can).
+#[derive(Clone, Copy)]
+enum FoldVal {
+    Num(f64),
+    Bool(bool),
+}
+
+/// A [`FoldVal`] coerced to a number (Python folds `True`/`False` to 1/0 under
+/// arithmetic / comparison — `bool` is an `int` there).
+fn fold_num(v: FoldVal) -> f64 {
+    match v {
+        FoldVal::Num(n) => n,
+        FoldVal::Bool(b) => {
+            if b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+/// A [`MATH1`] head applied to one folded scalar; `None` on a domain error
+/// (`sqrt`/`asin`/`acos` out of range — a Python `ValueError` → `None`; here the
+/// native op yields `NaN`, which we map to `None`).
+fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
+    let r = match h {
+        "abs" => x.abs(),
+        "acos" => x.acos(),
+        "asin" => x.asin(),
+        "atan" => x.atan(),
+        "cos" => x.cos(),
+        // `vocab.MATH1['deg']` is math.radians (degrees→radians), NOT the reverse.
+        "deg" => x * std::f64::consts::PI / 180.0,
+        "sin" => x.sin(),
+        "sqrt" => x.sqrt(),
+        "tan" => x.tan(),
+        _ => return None,
+    };
+    if r.is_nan() {
+        None
+    } else {
+        Some(FoldVal::Num(r))
+    }
+}
+
+/// A [`MATH2`] head applied to two folded scalars; `None` on `mod` by zero
+/// (Python `ZeroDivisionError` → `None`).
+fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
+    let r = match h {
+        "atan2" => a.atan2(b),
+        "max" => a.max(b),
+        "min" => a.min(b),
+        // `vocab.MATH2['mod']` is Python `%` (FLOORED — sign follows the divisor),
+        // not `fmod`/`rem_euclid`: a - b*floor(a/b).
+        "mod" => {
+            if b == 0.0 {
+                return None;
+            }
+            a - b * (a / b).floor()
+        }
+        _ => return None,
+    };
+    if r.is_nan() {
+        None
+    } else {
+        Some(FoldVal::Num(r))
+    }
+}
+
+/// `_scalar_folder`'s inner `fold` (checker.py 2352) — best-effort literal fold
+/// at a shape's REST environment (`env` = param defaults, `lets` = `let` bodies,
+/// plus constants/BOOLS via [`const_name_val`]) over arithmetic / comparisons /
+/// the scalar math fns. `None` where anything isn't statically readable.
+/// `seen` guards `let` cycles; recursion clones it (Python `seen | {id}`) so
+/// sibling branches stay independent.
+fn scalar_fold(
+    n: &Expr,
+    env: &HashMap<&str, f64>,
+    lets: &HashMap<&str, &Expr>,
+    seen: &HashSet<&str>,
+) -> Option<FoldVal> {
+    match n {
+        Expr::Num(s) => const_num(s).map(FoldVal::Num),
+        Expr::Name(id) => {
+            let k = id.as_str();
+            if let Some(v) = env.get(k) {
+                return Some(FoldVal::Num(*v));
+            }
+            // const_name_val = CONSTS ∪ BOOLS (true→1.0/false→0.0) — Python checks
+            // CONSTS then BOOLS, disjoint sets so the merged lookup is equivalent.
+            if let Some(v) = const_name_val(k) {
+                return Some(FoldVal::Num(v));
+            }
+            if let Some(e) = lets.get(k) {
+                if !seen.contains(k) {
+                    let mut s2 = seen.clone();
+                    s2.insert(k);
+                    return scalar_fold(e, env, lets, &s2);
+                }
+            }
+            None
+        }
+        // Python's folder handles only `neg` (Rust's parser spells it `-`).
+        Expr::Unary(op, x) if op == "neg" || op == "-" => {
+            Some(FoldVal::Num(-fold_num(scalar_fold(x, env, lets, seen)?)))
+        }
+        Expr::Bin(op, l, r) => {
+            let a = scalar_fold(l, env, lets, seen)?;
+            let b = scalar_fold(r, env, lets, seen)?;
+            // reject mixing a comparison result with a number (Python's
+            // `isinstance(a, bool) != isinstance(b, bool)` guard).
+            if matches!(a, FoldVal::Bool(_)) != matches!(b, FoldVal::Bool(_)) {
+                return None;
+            }
+            let (an, bn) = (fold_num(a), fold_num(b));
+            match op.as_str() {
+                "+" => Some(FoldVal::Num(an + bn)),
+                "-" => Some(FoldVal::Num(an - bn)),
+                "*" => Some(FoldVal::Num(an * bn)),
+                "/" => {
+                    if bn == 0.0 {
+                        None
+                    } else {
+                        Some(FoldVal::Num(an / bn))
+                    }
+                }
+                "<" => Some(FoldVal::Bool(an < bn)),
+                ">" => Some(FoldVal::Bool(an > bn)),
+                "<=" => Some(FoldVal::Bool(an <= bn)),
+                ">=" => Some(FoldVal::Bool(an >= bn)),
+                "==" => Some(FoldVal::Bool(an == bn)),
+                "!=" => Some(FoldVal::Bool(an != bn)),
+                // any other op (`..`, `∪`, `and`, …) is not foldable → None.
+                _ => None,
+            }
+        }
+        // a bare scalar-math call: `not n.named and not n.blocks` (a Rust `of {…}`
+        // block lives in an outer `Expr::Clause`, so a bare `Expr::Call` has none).
+        Expr::Call { head, pos, named } if named.is_empty() => {
+            let Expr::Name(h) = head.as_ref() else {
+                return None;
+            };
+            let mut args = Vec::with_capacity(pos.len());
+            for a in pos {
+                args.push(fold_num(scalar_fold(a, env, lets, seen)?));
+            }
+            if MATH1.contains(&h.as_str()) && args.len() == 1 {
+                math1_eval(h, args[0])
+            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
+                math2_eval(h, args[0], args[1])
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
 /// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
 const TEXTURE_CHANS: &[&str] = &["image", "pattern", "scale", "colors", "range", "pitch"];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
@@ -6936,5 +7144,115 @@ mod tests {
                    attach w to:top at:(0.5, lift)\n  attach w to:top at:(0.5, 0.5)\n  \
                    animate lift loop period: 1\n}\n";
         assert_eq!(anim(src), vec!["W-ANIM-DEAD"]);
+    }
+
+    // ---- W-WHERE-REST (`check_where_rest` + `scalar_fold`) ----
+    fn has_where_rest(src: &str) -> bool {
+        codes(src).contains(&"W-WHERE-REST")
+    }
+
+    #[test]
+    fn where_false_at_default_fires() {
+        // w defaults to 0.8; `w < 0.5` folds to False → outside its design space.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < 0.5\n  \
+                   part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
+    }
+
+    #[test]
+    fn where_true_at_default_silent() {
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.3\n  where w < 0.5\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_bare_numeric_never_fires() {
+        // a non-comparison predicate folds to a NUMBER, never `Bool(false)` — the
+        // reference's `v is False` is identity, so `0.0` can't trip it.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_nonfoldable_skipped() {
+        // a predicate over a non-constant name folds to None → skipped (never a
+        // false positive), regardless of the E-NAME it also earns.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < other\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_let_resolved_false_fires() {
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  let lim = 0.5\n  \
+                   where w < lim\n  part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
+    }
+
+    #[test]
+    fn where_let_cycle_is_safe_and_silent() {
+        // a `let` cycle folds to None (the `seen` guard), no hang, no fire.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  let a = b\n  let b = a\n  \
+                   where a < 1\n  part c = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_sqrt_false_fires() {
+        // sqrt(0.25) = 0.5; `0.5 > 1` folds to False (MATH1 path).
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.25\n  where sqrt(w) > 1\n  \
+                   part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
+    }
+
+    #[test]
+    fn where_mod_is_floored_percent() {
+        // mod(5, 3) = 2 (floored `%`); `2 > 2.5` folds to False.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.5\n  where mod(5, 3) > 2.5\n  \
+                   part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
+    }
+
+    #[test]
+    fn where_deg_is_radians() {
+        // deg(180) = pi ≈ 3.14 (degrees→radians); `pi < 3` folds to False.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.5\n  where deg(180) < 3\n  \
+                   part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
+    }
+
+    #[test]
+    fn where_sqrt_domain_error_is_none() {
+        // sqrt(-1) is a Python ValueError → None (native NaN mapped to None); the
+        // predicate is unfoldable, so no fire.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.5\n  let n = 0 - 1\n  \
+                   where sqrt(n) > 0\n  part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_div_by_zero_is_none() {
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w / 0 > 1\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_bool_number_mix_is_none() {
+        // (w < 1) is Bool, `+ 1` mixes bool with number → None (Python's
+        // isinstance-mismatch guard); the whole predicate is unfoldable.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where (w < 1) + 1 == 3\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!has_where_rest(src));
+    }
+
+    #[test]
+    fn where_neq_false_fires() {
+        // w defaults to 0.8; `w != 0.8` folds to False.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w != 0.8\n  \
+                   part b = cube(w)\n}\n";
+        assert!(has_where_rest(src));
     }
 }

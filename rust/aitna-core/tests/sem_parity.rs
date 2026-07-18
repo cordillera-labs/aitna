@@ -381,6 +381,35 @@ fn corpus_is_animate_channel_clean() {
     );
 }
 
+/// W-WHERE-REST is CORPUS-ABSENT — no committed asset carries a `where`
+/// constraint that folds to FALSE at its own param defaults (the reference emits
+/// it nowhere over `aitna/**/*.aitna`). It is NOT in `IMPLEMENTED_W`, so
+/// `corpus_matches_w_expect` FILTERS it out and can't catch a spurious fire (a
+/// buggy folder that reads a valid `where` as False) — this explicit guard does.
+/// Corpus assets DO carry foldable `where`s (that fold to True or to None), so
+/// this is a live exercise of `scalar_fold`, not a vacuous scan.
+#[test]
+fn corpus_is_where_rest_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        if sem::check(&prog).iter().any(|d| d.code == "W-WHERE-REST") {
+            dirty.push(format!("  [{name}]"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit W-WHERE-REST (reference emits it nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("W-WHERE-REST clean over {checked} corpus assets");
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -434,6 +463,7 @@ fn boundary_positives() {
                     | "E-REL-AMBIG"
                     | "W-REL-OPAQUE"
                     | "W-REL-STAMP"
+                    | "W-WHERE-REST"
             ),
             "unexpected boundary code {code:?}"
         );

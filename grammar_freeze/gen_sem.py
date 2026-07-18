@@ -336,6 +336,14 @@ BOUNDARY = [
     ("rel_opaque_userfn_wrapper",
      "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n"
      "  part w = cube(1)\n  attach w to: wrap(a)\n}\n", "W-REL-OPAQUE"),
+    # W-WHERE-REST (`check_where_rest` 2643 + `_scalar_folder` 2352): a `where`
+    # constraint that folds to FALSE at the param defaults — the shape built by
+    # default sits outside its own declared design space. `w` defaults to 0.8 so
+    # `w < 0.5` folds to False. A `ratio in 0..1` domain is the natural band (no
+    # W-RANGE co-fire), and `w` drives geometry (no other row).
+    ("where_false_at_default",
+     "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < 0.5\n"
+     "  part b = cube(w)\n}\n", "W-WHERE-REST"),
 ]
 
 
