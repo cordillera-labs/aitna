@@ -8,6 +8,8 @@ cap_at_enum.aitna E-ARG
 combinator_bad_key.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
+dof_units_railless_kind.aitna W-DOF-UNITS
+dof_units_undecidable.aitna W-DOF-UNITS
 ease_control_point_out_of_band.aitna W-EASE
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT

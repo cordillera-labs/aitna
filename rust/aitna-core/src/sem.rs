@@ -508,37 +508,83 @@ impl Sem {
         self.shape_body = prev;
     }
 
-    /// `check_dof_units` (checker.py 1122) — the dof-unit-consistency SEMANTIC row.
-    /// A `hinge` rotates, so a DOF whose numeric kind is an ABSOLUTE translation
-    /// (`distance`/`length`) is a proven unit conflict → E-DOF. An unprovable kind
-    /// (unset, unitless, opaque expression) passes — only a proven conflict errors.
-    /// (The slide/travel W-DOF-UNITS nudge is a warning row, not ported here.)
+    /// `check_dof_units` (checker.py 1134) — the dof-unit-consistency rows.
+    /// - `hinge` (E-DOF, SEMANTIC): a rotation DOF whose numeric kind is an
+    ///   ABSOLUTE translation (`distance`/`length`) is a proven unit conflict.
+    ///   An unprovable kind (unset, unitless, opaque expression) passes — only a
+    ///   proven conflict errors.
+    /// - `slide`/`travel` (W-DOF-UNITS, WARNING): units-by-sort. A `ratio` DOF is
+    ///   a FRACTION of its rail (`decide_units` → fraction), `distance`/`length`
+    ///   ABSOLUTE units along it — both decide cleanly. Otherwise the shared
+    ///   decider (`aitna.units.decide_units`, so the warning and the evaluator can
+    ///   never disagree) returns kind = None (undecidable driver → warn, building
+    ///   with the historic default) or a typed-but-railless kind (warn, no rail
+    ///   units).
     fn check_dof_units(&mut self, body: &[Stmt]) {
         for st in body {
-            let Stmt::Joint { name, kind, dof, .. } = st else {
+            let Stmt::Joint { name, kind: jkind, dof, .. } = st else {
                 continue;
             };
-            if kind != "hinge" {
-                continue;
-            }
             // the DOF kind: an explicit `param`-form kind, else the coupled
-            // expression's resolved kind (`dof_expr_kind`).
+            // expression's resolved kind (`dof_expr_kind`) — mirrors the shared
+            // `k = dof_kind or dof_expr_kind(...)` the reference decider reads.
             let k = match dof {
                 Some(Dof::Param { kind: Some(k), .. }) => Some(k.clone()),
                 Some(Dof::Param { kind: None, .. }) | None => None,
                 Some(Dof::Coupled { expr, .. }) => self.dof_expr_kind(body, expr, 0),
             };
-            if let Some(k) = k {
-                if k == "distance" || k == "length" {
+            if jkind == "hinge" {
+                if let Some(k) = &k {
+                    if k == "distance" || k == "length" {
+                        self.err(
+                            "E-DOF",
+                            format!(
+                                "joint '{name}': a `hinge` rotates — its DOF can't be a `{k}` \
+                                 (absolute translation along a rail). Use `angle` (radians) or \
+                                 `ratio`; for a linear stroke use `slide`."
+                            ),
+                        );
+                    }
+                }
+                continue;
+            }
+            if jkind != "slide" && jkind != "travel" {
+                continue;
+            }
+            let (units, kind) = decide_units(jkind, k.as_deref());
+            match kind {
+                None => {
+                    let default = if units == "absolute" {
+                        "absolute units"
+                    } else {
+                        "a fraction of the path"
+                    };
                     self.err(
-                        "E-DOF",
+                        "W-DOF-UNITS",
                         format!(
-                            "joint '{name}': a `hinge` rotates — its DOF can't be a `{k}` \
-                             (absolute translation along a rail). Use `angle` (radians) or \
-                             `ratio`; for a linear stroke use `slide`."
+                            "can't tell whether this {jkind}'s DOF is a FRACTION of its rail \
+                             or an ABSOLUTE distance — building with the default ({default}). \
+                             Type the driver to say what you mean: a `ratio` param/DOF = \
+                             fraction of the rail (0→1 = the whole extent), a `distance` one = \
+                             units along it (scale a ratio by a typed length for a proportional \
+                             stroke: `-> s = extend * stroke_len`)."
                         ),
                     );
                 }
+                Some(kind)
+                    if kind != "ratio" && kind != "distance" && kind != "length" =>
+                {
+                    // typed but railless (kind not in RATIO_KINDS + ABS_KINDS).
+                    self.err(
+                        "W-DOF-UNITS",
+                        format!(
+                            "a {jkind} DOF typed `{kind}` has no rail units — use `ratio` \
+                             (fraction of the rail) or `distance` (absolute units along it); \
+                             building with the default ({units})."
+                        ),
+                    );
+                }
+                Some(_) => {}
             }
         }
     }
@@ -3628,6 +3674,28 @@ fn const_kind(id: &str) -> Option<String> {
     }
 }
 
+/// `units.decide_units` (units.py 81-89): resolve a slide/travel DOF's units
+/// from its (already-computed) numeric kind `k`. Returns `(units, kind)`:
+/// `units` in {"absolute", "fraction"}, `kind` = the resolved numeric kind or
+/// `None` (undecidable → the historic default applies). A `ratio` is a fraction
+/// of the rail; `distance`/`length` is absolute units along it; anything else
+/// falls to the per-jkind default (slide: absolute, travel: fraction), reporting
+/// `None` for an untyped/unitless driver or the opaque kind otherwise.
+fn decide_units(jkind: &str, k: Option<&str>) -> (&'static str, Option<String>) {
+    match k {
+        Some("ratio") => ("fraction", Some("ratio".into())), // RATIO_KINDS
+        Some(a @ ("distance" | "length")) => ("absolute", Some(a.into())), // ABS_KINDS
+        _ => {
+            let units = if jkind == "slide" { "absolute" } else { "fraction" };
+            let kind = match k {
+                None | Some("unitless") => None,
+                Some(other) => Some(other.to_string()),
+            };
+            (units, kind)
+        }
+    }
+}
+
 /// Normalize a binary-op string to its boolean-set symbol (`∪`/`∩`/`∖`), or
 /// `None` if it is not a set op. The word twins (`union`/`intersect`/
 /// `difference`) fold onto the same symbol the reference dispatches on.
@@ -4502,6 +4570,68 @@ mod tests {
         let src = "s = shape {\n  part b = cyl(1, 2)\n  \
                    anchor rail = segment((0,0,0), (0,0,1))\n  attach b to:rail\n}";
         assert_eq!(codes(src), vec!["E-DOF"]);
+    }
+
+    // ---- W-DOF-UNITS (a slide/travel DOF whose units can't be read off) ----
+
+    /// A joint's W-DOF-UNITS codes only.
+    fn wdofunits(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-DOF-UNITS").collect()
+    }
+
+    #[test]
+    fn slide_undecidable_driver_is_wdofunits() {
+        // an opaque coupled expression (`sin(phase)`) → kind None → the
+        // undecidable variant (build with the historic default).
+        let src = "s = shape {\n  param phase: angle in 0..1 = 0.5\n  \
+                   part b = cyl(1, 2)\n  \
+                   anchor pin = segment((0,0,0), (1,0,0))\n  \
+                   joint sw = slide b to:pin -> t = sin(phase)\n}";
+        assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
+    }
+
+    #[test]
+    fn slide_railless_kind_is_wdofunits() {
+        // a typed-but-railless kind (`velocity` is not ratio/distance/length).
+        let src = "s = shape {\n  part b = cyl(1, 2)\n  \
+                   anchor pin = segment((0,0,0), (1,0,0))\n  \
+                   joint sw = slide b to:pin -> t: velocity in 0..1\n}";
+        assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
+    }
+
+    #[test]
+    fn travel_undecidable_driver_is_wdofunits() {
+        // `travel` shares the decider (default = fraction of the path).
+        let src = "s = shape {\n  param phase: angle in 0..1 = 0.5\n  \
+                   part b = cyl(1, 2)\n  \
+                   anchor pin = segment((0,0,0), (1,0,0))\n  \
+                   joint sw = travel b to:pin -> t = sin(phase)\n}";
+        assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
+    }
+
+    #[test]
+    fn slide_ratio_and_distance_dofs_are_clean() {
+        // a `ratio` DOF (fraction of the rail) and a `distance` DOF (absolute
+        // units) both decide cleanly — no nudge.
+        let ratio = "s = shape {\n  part b = cyl(1, 2)\n  \
+                     anchor pin = segment((0,0,0), (1,0,0))\n  \
+                     joint sw = slide b to:pin -> t: ratio in 0..1\n}";
+        assert!(wdofunits(ratio).is_empty());
+        let dist = "s = shape {\n  part b = cyl(1, 2)\n  \
+                    anchor pin = segment((0,0,0), (1,0,0))\n  \
+                    joint sw = slide b to:pin -> t: distance in 0..1\n}";
+        assert!(wdofunits(dist).is_empty());
+    }
+
+    #[test]
+    fn hinge_dof_never_gets_wdofunits() {
+        // W-DOF-UNITS is a slide/travel row; a hinge's untyped driver stays clean
+        // of it (the hinge branch only ever raises E-DOF).
+        let src = "s = shape {\n  param phase: angle in 0..1 = 0.5\n  \
+                   part b = cyl(1, 2)\n  \
+                   anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint sw = hinge b to:pin -> t = sin(phase)\n}";
+        assert!(wdofunits(src).is_empty());
     }
 
     // ---- E-CAP (capability facets on the inferred sort) ----

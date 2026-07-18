@@ -183,7 +183,13 @@ fn corpus_matches_sem_expect() {
 /// asset's FULL reference W-verdict; this parity filters BOTH sides to the codes
 /// below, so a later W-slice extends this set (and re-runs green) without
 /// touching `W_EXPECT`.
-const IMPLEMENTED_W: &[&str] = &["W-SHADOW-HEAD", "W-NAME-CONST", "W-RESULT-NAME", "W-RANGE"];
+const IMPLEMENTED_W: &[&str] = &[
+    "W-SHADOW-HEAD",
+    "W-NAME-CONST",
+    "W-RESULT-NAME",
+    "W-RANGE",
+    "W-DOF-UNITS",
+];
 
 /// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
 /// (`W_EXPECT`), restricted to the ported W-codes — the corpus is NOT warning-
@@ -283,6 +289,7 @@ fn boundary_positives() {
                     | "W-POLYGON-FLAT"
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
+                    | "W-DOF-UNITS"
             ),
             "unexpected boundary code {code:?}"
         );

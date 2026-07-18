@@ -150,6 +150,19 @@ BOUNDARY = [
      "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
     ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
     ("range_material_color", "d = material(base_color:(2, 0, 0))\n", "W-RANGE"),
+    # W-DOF-UNITS (a slide/travel DOF whose units can't be read off the driver).
+    # Two variants: an UNDECIDABLE driver (an opaque coupled expression → build
+    # with the historic default) and a TYPED-BUT-RAILLESS kind (a kind that isn't
+    # `ratio`/`distance`/`length`, so it carries no rail units). The rail is a bare
+    # `segment` (a translation Path) so no spurious E-SORT clouds the single code.
+    ("dof_units_undecidable",
+     "s = shape {\n  param phase: angle in 0..1 = 0.5\n  part b = cyl(1, 2)\n"
+     "  anchor pin = segment((0,0,0), (1,0,0))\n"
+     "  joint sw = slide b to:pin -> t = sin(phase)\n}\n", "W-DOF-UNITS"),
+    ("dof_units_railless_kind",
+     "s = shape {\n  part b = cyl(1, 2)\n"
+     "  anchor pin = segment((0,0,0), (1,0,0))\n"
+     "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain
