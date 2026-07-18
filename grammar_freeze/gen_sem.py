@@ -356,6 +356,30 @@ BOUNDARY = [
      "  part cleat = box((-0.05, -0.05, -0.2), (0.05, 0.05, 0.2))\n"
      "  joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n",
      "I-TRAVEL-SEG"),
+    # I-MOUNT (`suggest_joint_mounts`, checker.py 2854): two hinge joints on
+    # SEPARATE parts (`base`, `arm`) whose `to:` axes both derive from the shared
+    # `origin` anchor — authored as a connected assembly, yet the joints sit in
+    # disjoint `of` subtrees with no `on` threading, so they won't move together.
+    # Only the info row (I-LABEL-NAME advisory co-fires; no E-/W-).
+    ("mount_shared_dependency_split_subtrees",
+     "s = shape {\n  part base = cyl(0.5, 0.2)\n"
+     "  part arm = box((-0.1, -0.1, 0), (0.1, 0.1, 0.6))\n"
+     "  anchor origin = point((0, 0, 0))\n"
+     "  anchor pin_a = axis(segment(origin, (0, 0, 1)))\n"
+     "  anchor pin_b = axis(segment(origin, (0, 1, 0)))\n"
+     "  joint ja = hinge base to:pin_a -> a: angle in 0..tau\n"
+     "  joint jb = hinge arm to:pin_b -> b: angle in 0..tau\n}\n",
+     "I-MOUNT"),
+    # I-CARRY (`suggest_carry`, checker.py 2908): a part (`flag`) is a moved copy
+    # of the joint-moving target (`hub`) but sits OUTSIDE the resolved membership
+    # chain (no `attach`/`joint` seat), so the rig won't ride it — it depends on
+    # `hub` only through coordinates. Sole diagnostic.
+    ("carry_part_depends_on_moving_target",
+     "s = shape {\n  part hub = cyl(0.5, 0.2)\n"
+     "  part flag = hub |> move((1, 0, 0))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  joint spin = hinge hub to:pin -> a: angle in 0..tau\n}\n",
+     "I-CARRY"),
 ]
 
 
@@ -383,6 +407,12 @@ def main() -> int:
     ename_dirty: list[str] = []
     sem_expect: list[tuple[str, str]] = []
     w_expect: list[tuple[str, str]] = []
+    # I-MOUNT is CORPUS-PRESENT (unlike the other info rows) — 10 assets carry it,
+    # 260 fires in all, harbor_crane alone accounts for 175. So instead of a bare
+    # cleanliness guard we freeze a per-slug COUNT: `sem::check` over each frozen
+    # post-freeze twin must reproduce the reference's I-MOUNT count exactly (a
+    # genuine cross-parser oracle for the pairwise rig-connectivity lint).
+    imount_expect: list[tuple[str, int]] = []
     for path in files:
         res = check_text(open(path).read(), name=path)
         if not res.parsed:
@@ -397,6 +427,9 @@ def main() -> int:
         ws = sorted(d.code for d in res.diagnostics if d.code.startswith("W-"))
         if ws:
             w_expect.append((slug(path), ",".join(ws)))
+        nmount = sum(1 for d in res.diagnostics if d.code == "I-MOUNT")
+        if nmount:
+            imount_expect.append((slug(path), nmount))
     if ename_dirty:
         print(f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):")
         for d in ename_dirty:
@@ -419,6 +452,16 @@ def main() -> int:
     print(f"wrote W_EXPECT: {len(w_expect)} corpus asset(s) carry a warning")
     for name, cs in w_expect:
         print(f"  {name} -> {cs}")
+
+    imount_expect.sort()
+    with open(os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"), "w") as fh:
+        for name, n in imount_expect:
+            fh.write(f"{name} {n}\n")
+    total_mount = sum(n for _, n in imount_expect)
+    print(f"wrote IMOUNT_EXPECT: {len(imount_expect)} corpus asset(s), "
+          f"{total_mount} I-MOUNT fires total")
+    for name, n in imount_expect:
+        print(f"  {name} -> {n}")
 
     # 3. BOUNDARY positives.
     os.makedirs(OUT_DIR, exist_ok=True)

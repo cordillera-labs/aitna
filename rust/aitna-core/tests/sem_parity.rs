@@ -441,6 +441,97 @@ fn corpus_is_travel_seg_clean() {
     eprintln!("I-TRAVEL-SEG clean over {checked} corpus assets");
 }
 
+/// I-MOUNT is CORPUS-PRESENT — the reference emits it on 10 committed assets
+/// (260 fires in all; harbor_crane alone carries 175). Unlike the other info
+/// rows this warrants a positive COUNT oracle, not a cleanliness guard:
+/// `sem::check` over each frozen post-freeze twin must reproduce the reference's
+/// per-slug I-MOUNT count (`IMOUNT_EXPECT`) exactly — a genuine cross-parser
+/// check of `suggest_joint_mounts` / `subtree` / `ref_closure` over the real
+/// multi-joint rigs. An asset absent from `IMOUNT_EXPECT` must emit zero.
+#[test]
+fn corpus_matches_imount_expect() {
+    let dir = manifest_dir().join("tests/corpus");
+    let expect_txt = fs::read_to_string(dir.join("IMOUNT_EXPECT"))
+        .expect("corpus/IMOUNT_EXPECT missing — run grammar_freeze/gen_sem.py");
+    // `<slug> <count>` lines; files absent from it must emit zero.
+    let mut expect: BTreeMap<String, usize> = BTreeMap::new();
+    for line in expect_txt.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, n) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("bad IMOUNT_EXPECT line: {line:?}"));
+        expect.insert(
+            name.to_string(),
+            n.parse().unwrap_or_else(|_| panic!("bad IMOUNT_EXPECT count: {line:?}")),
+        );
+    }
+
+    let mut checked = 0usize;
+    let mut total = 0usize;
+    let mut diverged: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let got = sem::check(&prog).iter().filter(|d| d.code == "I-MOUNT").count();
+        total += got;
+        let want = expect.get(&name).copied().unwrap_or(0);
+        if got != want {
+            diverged.push(format!("  [{name}] got {got}, reference {want}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !diverged.is_empty() {
+        panic!(
+            "{}/{} corpus assets diverge from the reference I-MOUNT count:\n{}",
+            diverged.len(),
+            checked,
+            diverged.join("\n")
+        );
+    }
+    let want_total: usize = expect.values().sum();
+    assert_eq!(total, want_total, "total I-MOUNT fire count drifted");
+    eprintln!(
+        "I-MOUNT count reproduced over {checked} corpus assets \
+         ({} carry it, {total} fires total)",
+        expect.len()
+    );
+}
+
+/// I-CARRY is CORPUS-ABSENT — the reference emits it on ZERO committed assets
+/// (`check_text` over `aitna/**/*.aitna`; every shipped rig expresses part↔joint
+/// membership with `attach`/`joint`, never bare coordinates, so nothing rides a
+/// moving target from outside the chain). It is an INFO row, so it is NOT in
+/// `IMPLEMENTED_W` and the multiset-parity guards never see it — a spurious fire
+/// (the `attach_parent` walk or `subtree`/`ref_closure` misreading a genuinely-
+/// carried part) could only be caught here. The corpus DOES carry joints with
+/// attaches and parts (a live exercise of `suggest_carry`), so this is not a
+/// vacuous scan.
+#[test]
+fn corpus_is_carry_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        if sem::check(&prog).iter().any(|d| d.code == "I-CARRY") {
+            dirty.push(format!("  [{name}]"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit I-CARRY (reference emits it nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("I-CARRY clean over {checked} corpus assets");
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -496,6 +587,8 @@ fn boundary_positives() {
                     | "W-REL-STAMP"
                     | "W-WHERE-REST"
                     | "I-TRAVEL-SEG"
+                    | "I-MOUNT"
+                    | "I-CARRY"
             ),
             "unexpected boundary code {code:?}"
         );

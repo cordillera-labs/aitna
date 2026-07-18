@@ -511,6 +511,14 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // I-MOUNT (`suggest_joint_mounts`, checker.py 2854) then I-CARRY
+        // (`suggest_carry`, 2908): symbolic rig-connectivity suggestions — two
+        // joints that share a coordinate dependency but sit in separate subtrees,
+        // and a part/attach that depends on a moving target but isn't in the
+        // membership chain. Run before `check_relation_resolution` to mirror the
+        // reference call order (883, 884 < 885).
+        self.suggest_joint_mounts(body);
+        self.suggest_carry(body);
         // W-REL-OVERRIDE / E-RESEAT / E-REL-OVERRIDE (`check_relation_resolution`,
         // checker.py 2959): same-part attach/joint override resolution. Runs
         // before the anim checks to mirror the reference call order (885 < 887).
@@ -903,6 +911,246 @@ impl Sem {
                      (attach within the `of {{…}}` body), then stamp."
                 ),
             );
+        }
+    }
+
+    /// `suggest_joint_mounts` (checker.py 2854) — **I-MOUNT** (INFO). Two joints
+    /// whose targets share a positional-anchor dependency (authored as a
+    /// connected/stacked assembly) yet live in separate `of` subtrees: they were
+    /// meant to move together but won't. Purely symbolic (shared coordinate
+    /// lineage, no geometry), so it runs in the checker without a render — which
+    /// is what catches a build param (or an agent) changing a `move` to a literal
+    /// and silently disconnecting parts meant to move together. Naming the shared
+    /// dependency also points at the fix.
+    ///
+    /// Faithful port. Body order is preserved (the reference iterates `sd.body`).
+    /// `js` is restricted to SURVIVING `hinge`/`slide` joints whose `of` is a bare
+    /// Name — `suggest_carry`'s joint set is WIDER (any kind); the two are kept
+    /// distinct. `onp` records each surviving joint's `on <name>` parent, and
+    /// `rides` walks it transitively so an explicitly-threaded chain is not
+    /// second-guessed. The shared set is `(closure(a.to) ∩ closure(b.to)) − {ta,
+    /// tb}`, and `via` is its two lexicographically-first members
+    /// (`", ".join(sorted(shared)[:2])`).
+    fn suggest_joint_mounts(&mut self, body: &[Stmt]) {
+        let rel = relations::analyze_shape_relations(body);
+        // Surviving hinge/slide joints with a bare-Name `of`, in body order.
+        let js: Vec<&Stmt> = body
+            .iter()
+            .filter(|s| {
+                matches!(s, Stmt::Joint { name, kind, of, .. }
+                    if rel.surviving_joint_names.contains(name)
+                        && (kind == "hinge" || kind == "slide")
+                        && matches!(of, Expr::Name(_)))
+            })
+            .collect();
+        if js.len() < 2 {
+            return;
+        }
+        // Explicit `on <joint>` parent chain: joint name → parent joint name.
+        let mut onp: HashMap<&str, &str> = HashMap::new();
+        for s in body {
+            if let Stmt::Joint { name, on: Some(Expr::Name(pid)), .. } = s {
+                if rel.surviving_joint_names.contains(name) {
+                    onp.insert(name.as_str(), pid.as_str());
+                }
+            }
+        }
+        // `a` nested under `b` via `on` (transitive); cycle-guarded by `seen`.
+        let rides = |a: &str, b: &str| -> bool {
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut cur = a;
+            while onp.contains_key(cur) && !seen.contains(cur) {
+                seen.insert(cur);
+                cur = onp[cur];
+                if cur == b {
+                    return true;
+                }
+            }
+            false
+        };
+        // Per joint: (name, target, subtree(target), closure(to)). `to`-less
+        // joints contribute an empty closure (Python's `… if j.to is not None
+        // else set()`).
+        struct MInfo {
+            name: String,
+            tgt: String,
+            sub: HashSet<String>,
+            clo: HashSet<String>,
+        }
+        let info: Vec<MInfo> = js
+            .iter()
+            .map(|s| {
+                let (name, of, to) = match s {
+                    Stmt::Joint { name, of, to, .. } => (name, of, to),
+                    _ => unreachable!("js is filtered to Stmt::Joint"),
+                };
+                let tgt = match of {
+                    Expr::Name(id) => id.clone(),
+                    _ => unreachable!("js is filtered to a Name `of`"),
+                };
+                let clo = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
+                let sub = subtree(body, &tgt);
+                MInfo { name: name.clone(), tgt, sub, clo }
+            })
+            .collect();
+        for i in 0..info.len() {
+            for k in (i + 1)..info.len() {
+                let a = &info[i];
+                let b = &info[k];
+                if b.sub.contains(&a.tgt) || a.sub.contains(&b.tgt) {
+                    continue; // already nested one in the other
+                }
+                if rides(&a.name, &b.name) || rides(&b.name, &a.name) {
+                    continue; // explicitly threaded with `on`
+                }
+                // shared = (ca ∩ cb) − {ta, tb}
+                let mut shared: Vec<&String> = a
+                    .clo
+                    .iter()
+                    .filter(|n| b.clo.contains(*n) && *n != &a.tgt && *n != &b.tgt)
+                    .collect();
+                if shared.is_empty() {
+                    continue;
+                }
+                shared.sort();
+                let via = shared
+                    .iter()
+                    .take(2)
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.err(
+                    "I-MOUNT",
+                    format!(
+                        "joints '{}' (moves '{}') and '{}' (moves '{}') share a \
+                         positional dependency (via {via}) but sit in separate subtrees \
+                         — they were authored as a connected assembly yet won't move \
+                         together. If one rides on the other, nest the upper into the \
+                         lower joint's `of` target (then I-CARRY and --check-rig confirm \
+                         the rig).",
+                        a.name, a.tgt, b.name, b.tgt
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `suggest_carry` (checker.py 2908) — **I-CARRY** (INFO). A part (or an
+    /// attached shape) depends on a joint's moving target but sits outside the
+    /// resolved membership chain, so the rig will not carry it. The joint set here
+    /// is WIDER than I-MOUNT's — ANY surviving joint kind with a bare-Name `of`.
+    /// `structurally_carried` walks the `attach_parent` seat graph: an x already
+    /// inside the target subtree, or whose seat-ancestry reaches it, IS carried
+    /// (and a None/empty subject is vacuously carried).
+    ///
+    /// The reference's `if not js or not ats: if not js: return` guard reduces to
+    /// "return only when there are no joints" — the `not ats` disjunct gates
+    /// nothing (its only body is the `not js` return), so an ats-less shape still
+    /// runs the parts loop.
+    fn suggest_carry(&mut self, body: &[Stmt]) {
+        let rel = relations::analyze_shape_relations(body);
+        let attach_parent = &rel.attach_parent;
+        // Surviving joints (ANY kind) with a bare-Name `of`: (name, target).
+        let js: Vec<(&str, &str)> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Joint { name, of: Expr::Name(tgt), .. }
+                    if rel.surviving_joint_names.contains(name) =>
+                {
+                    Some((name.as_str(), tgt.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        if js.is_empty() {
+            return;
+        }
+        // Surviving attach statements (by body index).
+        let ats: Vec<&Stmt> = body
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| matches!(s, Stmt::Attach { .. }) && rel.surviving_attach.contains(i))
+            .map(|(_, s)| s)
+            .collect();
+        let parts: Vec<(&str, &Expr)> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                _ => None,
+            })
+            .collect();
+        // Is `xname` carried into `sub` — already in it, or its seat-ancestry
+        // reaches it? A None/empty subject is vacuously carried. Mirrors the
+        // reference walk: `cur = attach_parent.get(cur)` yielding None (a seat
+        // with no single host) exits the loop without a hit.
+        let structurally_carried = |xname: Option<&str>, sub: &HashSet<String>| -> bool {
+            let x = match xname {
+                Some(x) if !x.is_empty() => x,
+                _ => return true,
+            };
+            if sub.contains(x) {
+                return true;
+            }
+            let mut cur = x.to_string();
+            let mut seen: HashSet<String> = HashSet::new();
+            while attach_parent.contains_key(&cur) && !seen.contains(&cur) {
+                seen.insert(cur.clone());
+                match attach_parent.get(&cur).and_then(Clone::clone) {
+                    Some(parent) => {
+                        cur = parent;
+                        if sub.contains(&cur) {
+                            return true;
+                        }
+                    }
+                    None => break,
+                }
+            }
+            false
+        };
+        for (jname, tgt) in &js {
+            let sub = subtree(body, tgt);
+            for at in &ats {
+                let (subject, to) = match at {
+                    Stmt::Attach { subject, to, .. } => (subject, to),
+                    _ => unreachable!("ats is filtered to Stmt::Attach"),
+                };
+                let xname = match subject {
+                    Expr::Name(id) => Some(id.as_str()),
+                    _ => None,
+                };
+                if structurally_carried(xname, &sub) {
+                    continue;
+                }
+                let tocl = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
+                if tocl.contains(*tgt) {
+                    self.err(
+                        "I-CARRY",
+                        format!(
+                            "'{}' is attached onto '{tgt}', which moves under joint \
+                             '{jname}', but sits outside the joint's `of` subtree — it \
+                             won't move with it. Nest it inside the joint target so the \
+                             rig carries it.",
+                            xname.unwrap_or("")
+                        ),
+                    );
+                }
+            }
+            for (pname, pexpr) in &parts {
+                if structurally_carried(Some(pname), &sub) {
+                    continue;
+                }
+                if ref_closure(body, pexpr).contains(*tgt) {
+                    self.err(
+                        "I-CARRY",
+                        format!(
+                            "part '{pname}' depends on moving '{tgt}' under joint \
+                             '{jname}', but is outside the resolved attach/joint \
+                             membership chain — it won't ride with the rig. Express the \
+                             relation with `attach`/`joint` instead of coordinates."
+                        ),
+                    );
+                }
+            }
         }
     }
 
@@ -5073,6 +5321,20 @@ fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
     seen
 }
 
+/// `refgraph.subtree` — the reference closure of `root`'s own defining
+/// expression, PLUS `root` itself; just `{root}` when `root` has no binding in
+/// the defmap (a param/anchor-less bare name). Used by I-MOUNT / I-CARRY to ask
+/// "is target `x` inside joint target `root`'s dependency subtree?".
+fn subtree(body: &[Stmt], root: &str) -> HashSet<String> {
+    let dm = defmap(body);
+    let mut s = match dm.get(root) {
+        Some(def) => ref_closure(body, def),
+        None => HashSet::new(),
+    };
+    s.insert(root.to_string());
+    s
+}
+
 /// `checker._stmts_taint` — close `seed` over the `let` locals of one block/body
 /// (the fn-body-scoped twin of [`taint_set`]).
 fn stmts_taint(locals: &[Stmt], seed: HashSet<String>) -> HashSet<String> {
@@ -7852,5 +8114,146 @@ mod tests {
             part cleat = box((-0.02, -0.02, -0.01), (0.02, 0.02, 0.01))\n  \
             joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n";
         assert!(!has_travel_seg(src));
+    }
+
+    // ---- I-MOUNT (`suggest_joint_mounts` + `subtree` + `ref_closure`) ----
+
+    // Two hinge joints on SEPARATE parts (base, arm) whose `to:` axes both derive
+    // from the shared `origin` anchor — connected assembly, disjoint subtrees, no
+    // `on` threading.
+    const MOUNT_POS: &str = "s = shape {\n  part base = cyl(0.5, 0.2)\n  \
+        part arm = box((-0.1, -0.1, 0), (0.1, 0.1, 0.6))\n  \
+        anchor origin = point((0, 0, 0))\n  \
+        anchor pin_a = axis(segment(origin, (0, 0, 1)))\n  \
+        anchor pin_b = axis(segment(origin, (0, 1, 0)))\n  \
+        joint ja = hinge base to:pin_a -> a: angle in 0..tau\n  \
+        joint jb = hinge arm to:pin_b -> b: angle in 0..tau\n}\n";
+
+    #[test]
+    fn mount_shared_dependency_fires() {
+        assert!(codes(MOUNT_POS).contains(&"I-MOUNT"));
+    }
+
+    #[test]
+    fn mount_message_matches_reference() {
+        // byte-for-byte with the Python reference (`suggest_joint_mounts`,
+        // checker.py 2899) — a single shared member `origin` in the `via` slot.
+        let prog = parse(MOUNT_POS).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-MOUNT")
+            .expect("fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "joints 'ja' (moves 'base') and 'jb' (moves 'arm') share a positional \
+             dependency (via origin) but sit in separate subtrees — they were authored \
+             as a connected assembly yet won't move together. If one rides on the other, \
+             nest the upper into the lower joint's `of` target (then I-CARRY and \
+             --check-rig confirm the rig)."
+        );
+    }
+
+    #[test]
+    fn mount_nested_subtree_silent() {
+        // arm rides INSIDE base's subtree (arm = base |> move), so `ta in sb` — the
+        // joints are already nested, no mount suggestion. (I-CARRY co-fires because
+        // arm depends on the moving base; irrelevant to the mount suppression.)
+        let src = "s = shape {\n  part base = cyl(0.5, 0.2)\n  \
+            part arm = base |> move((0, 0, 0.5))\n  \
+            anchor origin = point((0, 0, 0))\n  \
+            anchor pin_a = axis(segment(origin, (0, 0, 1)))\n  \
+            anchor pin_b = axis(segment(origin, (0, 1, 0)))\n  \
+            joint ja = hinge base to:pin_a -> a: angle in 0..tau\n  \
+            joint jb = hinge arm to:pin_b -> b: angle in 0..tau\n}\n";
+        assert!(!codes(src).contains(&"I-MOUNT"));
+    }
+
+    #[test]
+    fn mount_on_threaded_silent() {
+        // jb explicitly rides ja via `on` — the author resolved the rig, so I-MOUNT
+        // does not second-guess it.
+        let src = "s = shape {\n  part base = cyl(0.5, 0.2)\n  \
+            part arm = box((-0.1, -0.1, 0), (0.1, 0.1, 0.6))\n  \
+            anchor origin = point((0, 0, 0))\n  \
+            anchor pin_a = axis(segment(origin, (0, 0, 1)))\n  \
+            anchor pin_b = axis(segment(origin, (0, 1, 0)))\n  \
+            joint ja = hinge base to:pin_a -> a: angle in 0..tau\n  \
+            joint jb = hinge arm on ja to:pin_b -> b: angle in 0..tau\n}\n";
+        assert!(!codes(src).contains(&"I-MOUNT"));
+    }
+
+    #[test]
+    fn mount_single_joint_silent() {
+        // fewer than two qualifying joints → the pairwise scan never runs.
+        let src = "s = shape {\n  part base = cyl(0.5, 0.2)\n  \
+            anchor pin_a = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+            joint ja = hinge base to:pin_a -> a: angle in 0..tau\n}\n";
+        assert!(!codes(src).contains(&"I-MOUNT"));
+    }
+
+    // ---- I-CARRY (`suggest_carry` + `attach_parent` walk) ----
+
+    #[test]
+    fn carry_part_depends_fires_message() {
+        // a part (flag) is a moved copy of the moving joint target (hub) but has no
+        // attach/joint seat → outside the membership chain. Byte-exact with the
+        // reference part-branch message (`suggest_carry`, checker.py 2952).
+        let src = "s = shape {\n  part hub = cyl(0.5, 0.2)\n  \
+            part flag = hub |> move((1, 0, 0))\n  \
+            anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+            joint spin = hinge hub to:pin -> a: angle in 0..tau\n}\n";
+        let prog = parse(src).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-CARRY")
+            .expect("fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'flag' depends on moving 'hub' under joint 'spin', but is outside the \
+             resolved attach/joint membership chain — it won't ride with the rig. \
+             Express the relation with `attach`/`joint` instead of coordinates."
+        );
+    }
+
+    #[test]
+    fn carry_attach_branch_fires_message() {
+        // the attach branch: widget is seated onto an AMBIGUOUS frame (two hosts)
+        // that references the moving hub, so `attach_parent` is None (not
+        // structurally carried) yet closure(to) contains hub. Byte-exact with the
+        // reference attach-branch message (checker.py 2943). E-REL-AMBIG co-fires
+        // (the two-host frame), which is why this can't be a single-code boundary.
+        let src = "s = shape {\n  part hub = cyl(0.5, 0.2)\n  part other = cube(1)\n  \
+            part widget = box((-0.1, -0.1, 0), (0.1, 0.1, 0.3))\n  \
+            anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+            joint spin = hinge hub to:pin -> a: angle in 0..tau\n  \
+            attach widget to: frame(hub, normal: other)\n}\n";
+        let prog = parse(src).expect("fixture parses");
+        let diags = check(&prog);
+        let msg = diags
+            .iter()
+            .find(|d| d.code == "I-CARRY")
+            .expect("fires")
+            .msg
+            .clone();
+        assert_eq!(
+            msg,
+            "'widget' is attached onto 'hub', which moves under joint 'spin', but sits \
+             outside the joint's `of` subtree — it won't move with it. Nest it inside \
+             the joint target so the rig carries it."
+        );
+    }
+
+    #[test]
+    fn carry_structurally_carried_silent() {
+        // widget IS attached onto the moving hub (single host) — its seat-ancestry
+        // reaches hub's subtree, so the rig carries it: no I-CARRY.
+        let src = "s = shape {\n  part hub = cyl(0.5, 0.2)\n  \
+            part widget = box((-0.1, -0.1, 0), (0.1, 0.1, 0.3))\n  \
+            anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+            joint spin = hinge hub to:pin -> a: angle in 0..tau\n  \
+            attach widget to: frame(hub)\n}\n";
+        assert!(!codes(src).contains(&"I-CARRY"));
     }
 }
