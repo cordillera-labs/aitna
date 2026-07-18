@@ -38,6 +38,12 @@ Divergence CATEGORIES (each a real finding, not noise):
   missing        — Python emitted a PORTED code Rust didn't (a port bug).
   extra          — Rust emitted a code Python didn't.
   count          — same code, different multiplicity (per-site counts).
+  rust-more-exhaustive — the DECIDED, kept Gap-#2 divergence (NON-fatal): Rust's
+    checker descends into an unknown call's arg/named/pipe subtrees that the
+    Python reference's error-recovery stops short of, so on undefined-name-heavy
+    programs Rust emits strictly MORE of the same descent-cascade diagnostics
+    (E-NAME/E-SORT/E-DOF/W-DOF-UNITS). Rust is deliberately the more exhaustive
+    spec here — bucketed so it can't drown genuinely new divergences.
 
 Run:  python3 -m grammar_freeze.fuzz_sem            # 5000 iters
       python3 -m grammar_freeze.fuzz_sem 20000      # N iters
@@ -195,6 +201,12 @@ def _filter(counter: Counter) -> Counter:
     return Counter({c: n for c, n in counter.items() if c not in UNPORTED_CODES})
 
 
+# The descent-cascade diagnostic family: the codes Rust's exhaustive infer emits
+# on the arg/named/pipe subtrees of an unknown call that Python's recovery skips
+# (Gap #2). Kept TIGHT on purpose — a wider set risks masking a real over-emission.
+CASCADE_CODES = {"E-NAME", "E-SORT", "E-DOF", "W-DOF-UNITS"}
+
+
 def classify(py_parsed, py_c, rs_parsed, rs_c):
     """Return a divergence dict or None on agreement.
 
@@ -239,6 +251,22 @@ def classify(py_parsed, py_c, rs_parsed, rs_c):
             extra[c] = rn
         else:
             count[c] = (pn, rn)
+    # The infer error-cascade divergence (Gap #2 — a DECIDED, kept divergence):
+    # Rust's checker descends into an unknown call's arg/named/pipe subtrees that
+    # the Python reference's error-recovery stops short of, so on undefined-name-
+    # heavy programs Rust emits MORE of the same descent-cascade diagnostics
+    # (never fewer, never a different code). Rust is deliberately the more
+    # exhaustive spec, so this is NOT a port bug — bucket it non-fatally so it
+    # can't drown genuinely new divergences. Recognise it CONSERVATIVELY: only
+    # when Python's multiset is a strict subset of Rust's — no `missing`, every
+    # divergent code is a descent-cascade code, and Rust emits strictly MORE of
+    # each (extra, or count with rust > python). Anything else stays fatal.
+    divergent = set(extra) | set(count)
+    if (not missing and divergent
+            and all(c in CASCADE_CODES for c in divergent)
+            and all(rn > pn for pn, rn in count.values())):
+        return {"kind": "rust-more-exhaustive", "missing": {}, "extra": extra,
+                "count": count, "blind": blind}
     # most-severe category present (missing = a port bug, ranks first)
     if missing:
         kind = "missing"
@@ -457,7 +485,7 @@ def main() -> int:
     # `generator-gap` (pre-freeze rejected a construct outside the common subset)
     # is EXPECTED residue, not a failure — tallied for visibility only. Every
     # other divergence is a real finding that fails the run.
-    NONFATAL = {"generator-gap", "blind-skip"}
+    NONFATAL = {"generator-gap", "blind-skip", "rust-more-exhaustive"}
     fails = []
     nonfatal = Counter()
     for start in range(0, n, BATCH):
@@ -476,7 +504,8 @@ def main() -> int:
     print(f"\n=== FUZZ_SEM: {n} programs — {len(fails)} divergence(s); "
           f"non-fatal: {dict(nonfatal)} "
           f"(generator-gap = outside common subset; blind-skip = reference hit "
-          f"an unported HARD code); {len(reg)} regression fail(s) ===")
+          f"an unported HARD code; rust-more-exhaustive = kept Gap-#2 descent "
+          f"divergence); {len(reg)} regression fail(s) ===")
     if fails:
         print("  by category:", dict(by.most_common()))
         first_seed = fails[0][0]
