@@ -595,6 +595,11 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // I-UNUSED-PARAM (`suggest_unused_params`, checker.py 1741, call site
+        // 877): a declared `param` referenced nowhere in the body is dead. Runs
+        // in the reference's slot — after `suggest_couplings` (876, I-COUPLE, not
+        // yet ported) and before `suggest_joint_mounts` (883).
+        self.suggest_unused_params(body);
         // I-MOUNT (`suggest_joint_mounts`, checker.py 2854) then I-CARRY
         // (`suggest_carry`, 2908): symbolic rig-connectivity suggestions — two
         // joints that share a coordinate dependency but sit in separate subtrees,
@@ -1137,6 +1142,46 @@ impl Sem {
                      (attach within the `of {{…}}` body), then stamp."
                 ),
             );
+        }
+    }
+
+    /// `suggest_unused_params` (checker.py 1741) — **I-UNUSED-PARAM** (INFO). A
+    /// declared `param` that NOTHING in the shape body references is dead: it can
+    /// reach neither the geometry nor the rig, so it is a forgotten wire-up (a
+    /// value hardcoded where the param should have been read) or leftover. A
+    /// "reference" is any `Name` use ANYWHERE in the body OR an `animate <name>`
+    /// channel target (a bare string, not a `Name`). Faithful port: build the
+    /// `referenced` set with a blanket walk over every body statement
+    /// ([`collect_stmt_refs`]), then fire on every param whose name is absent — in
+    /// body order (the reference iterates `params`, an insertion-ordered dict).
+    fn suggest_unused_params(&mut self, body: &[Stmt]) {
+        let params: Vec<&str> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Param { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        if params.is_empty() {
+            return;
+        }
+        let mut referenced: HashSet<String> = HashSet::new();
+        for st in body {
+            collect_stmt_refs(st, &mut referenced);
+        }
+        for name in params {
+            if !referenced.contains(name) {
+                self.err(
+                    "I-UNUSED-PARAM",
+                    format!(
+                        "param '{name}' is declared but never referenced — it can't \
+                         affect the model. Wire it into the geometry/rig (e.g. compute \
+                         a coordinate or size from it: `catmull [({name} * cos t, …)]`) \
+                         or drop it; a dangling knob usually means a value was hardcoded \
+                         that should have read this param (§11). (--no-improve to silence.)"
+                    ),
+                );
+            }
         }
     }
 
@@ -6161,6 +6206,108 @@ pub(crate) fn refd_names(e: &Expr, out: &mut HashSet<String>) {
     }
 }
 
+/// Every name referenced anywhere in one `Domain`'s expression(s) — mirrors the
+/// generic dataclass-field recursion of `suggest_unused_params`' `walk` over a
+/// `Range`/`Choice` domain. Accumulates into `out`.
+fn domain_refs(d: &Domain, out: &mut HashSet<String>) {
+    match d {
+        Domain::Range(e) => refd_names(e, out),
+        Domain::Choice(es) => {
+            for e in es {
+                refd_names(e, out);
+            }
+        }
+    }
+}
+
+/// Every name referenced anywhere in one joint `Dof` clause — the coupled
+/// driving expression, or a free DOF's domain + `rest:` expression. Accumulates
+/// into `out`.
+fn dof_refs(d: &Dof, out: &mut HashSet<String>) {
+    match d {
+        Dof::Coupled { expr, .. } => refd_names(expr, out),
+        Dof::Param { domain, rest, .. } => {
+            if let Some(dm) = domain {
+                domain_refs(dm, out);
+            }
+            if let Some(r) = rest {
+                refd_names(r, out);
+            }
+        }
+    }
+}
+
+/// `suggest_unused_params`' `walk` (checker.py 1755) — the blanket recursive
+/// walk over ONE statement that collects every referenced name into `out`. The
+/// reference recurses over EVERY dataclass field of every node; here we
+/// enumerate each `Stmt` kind's constituent expressions EXHAUSTIVELY and hand
+/// each to [`refd_names`] (whose [`expr_children`] recursion reaches every nested
+/// sub-expression, matching the reference's per-`A.Name` collection). Two nodes
+/// carry a referenceable name that is NOT an `Expr::Name` and so must be added by
+/// hand: an `Animate` channel target is a bare STRING (checker.py 1758), added
+/// directly when non-empty. A statement's OWN declared name (`param`/`let`/…) is
+/// a plain string field, never an `Expr::Name`, so — exactly as in the reference
+/// — it is never collected here (that is what keeps an unused param unused).
+/// Recurses into a nested `Shape` body, as the generic reference walk would.
+fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
+    match st {
+        Stmt::Let { value, .. } | Stmt::Named { value, .. } | Stmt::Def { value, .. } => {
+            refd_names(value, out);
+        }
+        Stmt::Fn { body, .. } => refd_names(body, out),
+        Stmt::Param { domain, default, .. } => {
+            if let Some(d) = domain {
+                domain_refs(d, out);
+            }
+            if let Some(e) = default {
+                refd_names(e, out);
+            }
+        }
+        Stmt::Where(e) | Stmt::Emit(e) => refd_names(e, out),
+        Stmt::Finish { subject, material, .. } => {
+            refd_names(subject, out);
+            if let Some(m) = material {
+                refd_names(m, out);
+            }
+        }
+        Stmt::Relief { subject, depth, material, .. } => {
+            refd_names(subject, out);
+            for e in [depth, material].into_iter().flatten() {
+                refd_names(e, out);
+            }
+        }
+        Stmt::Attach { subject, to, by, at, roll, .. } => {
+            refd_names(subject, out);
+            for e in [to, by, at, roll].into_iter().flatten() {
+                refd_names(e, out);
+            }
+        }
+        Stmt::Joint { of, on, to, by, dof, .. } => {
+            refd_names(of, out);
+            for e in [on, to, by].into_iter().flatten() {
+                refd_names(e, out);
+            }
+            if let Some(d) = dof {
+                dof_refs(d, out);
+            }
+        }
+        Stmt::Animate { name, domain, period, rate, ease, .. } => {
+            if !name.is_empty() {
+                out.insert(name.clone()); // `animate <name> …` — target is a string
+            }
+            for e in [domain, period, rate, ease].into_iter().flatten() {
+                refd_names(e, out);
+            }
+        }
+        Stmt::Shape { body, .. } => {
+            for s in body {
+                collect_stmt_refs(s, out);
+            }
+        }
+        Stmt::Import { .. } => {}
+    }
+}
+
 /// `_double_sided_names` (checker.py 3949) — the side-handle names any
 /// `double_sided front:X back:Y` in `e` INTRODUCES (its `front`/`back` named-arg
 /// values that are bare names). Those `A.Name`s are BINDING sites, not
@@ -7534,8 +7681,11 @@ mod tests {
 
     #[test]
     fn noncallable_param_applied_is_ecall() {
+        // `h` appears ONLY as a call head — which the AST stores as a string, not
+        // a `Name` — so it is genuinely unreferenced and the reference also emits
+        // I-UNUSED-PARAM alongside the E-CALL (matched here for faithfulness).
         let src = "t = shape {\n  param h: distance in 0.2..0.6 = 0.3\n  part p = h(2)\n}";
-        assert_eq!(codes(src), vec!["E-CALL"]);
+        assert_eq!(codes(src), vec!["E-CALL", "I-UNUSED-PARAM"]);
     }
 
     #[test]
@@ -7594,9 +7744,11 @@ mod tests {
 
     #[test]
     fn member_named_constant_is_name_const() {
+        // `phi` is declared but never referenced (the geometry hardcodes `cube(1)`),
+        // so the reference also emits I-UNUSED-PARAM here — matched for faithfulness.
         assert_eq!(
             codes("s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}"),
-            vec!["W-NAME-CONST"]
+            vec!["W-NAME-CONST", "I-UNUSED-PARAM"]
         );
     }
 
@@ -9278,6 +9430,46 @@ mod tests {
             part cleat = box((-0.02, -0.02, -0.01), (0.02, 0.02, 0.01))\n  \
             joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n";
         assert!(!has_travel_seg(src));
+    }
+
+    // ---- I-UNUSED-PARAM (`suggest_unused_params`) ----
+
+    #[test]
+    fn unused_param_fires() {
+        // `r` is declared but the geometry hardcodes literals → dead knob.
+        let src = "s = shape {\n  param r: distance in 0.1..1.0 = 0.5\n  \
+            part body = cyl(0.3, 0.2)\n}\n";
+        assert!(codes(src).contains(&"I-UNUSED-PARAM"));
+    }
+
+    #[test]
+    fn param_referenced_in_geometry_silent() {
+        // `r` reaches the geometry (`cyl(r, …)`) → not dead.
+        let src = "s = shape {\n  param r: distance in 0.1..1.0 = 0.5\n  \
+            part body = cyl(r, 0.2)\n}\n";
+        assert!(!codes(src).contains(&"I-UNUSED-PARAM"));
+    }
+
+    #[test]
+    fn param_referenced_only_via_animate_silent() {
+        // `drive` appears nowhere as a Name — only as the `animate drive` channel
+        // target (a bare string). The walk must still count it as referenced.
+        let src = "s = shape {\n  param drive: angle in 0..tau = 0\n  \
+            part body = cyl(0.3, 0.2)\n  \
+            joint spin = hinge body to:axis(segment(point((0, 0, 0)), (0, 0, 1))) \
+            -> a: angle in 0..tau\n  \
+            animate drive loop period: 2.0\n}\n";
+        assert!(!codes(src).contains(&"I-UNUSED-PARAM"));
+    }
+
+    #[test]
+    fn param_referenced_only_by_other_param_default_silent() {
+        // `a` is referenced ONLY inside `b`'s default expression (`a * 2`); the
+        // body walk must descend into param defaults, so `a` is not dead.
+        let src = "s = shape {\n  param a: distance in 0.1..1.0 = 0.5\n  \
+            param b: distance in 0.1..2.0 = a * 2\n  \
+            part body = cyl(b, 0.2)\n}\n";
+        assert!(!codes(src).contains(&"I-UNUSED-PARAM"));
     }
 
     // ---- I-MOUNT (`suggest_joint_mounts` + `subtree` + `ref_closure`) ----

@@ -413,6 +413,12 @@ def main() -> int:
     # post-freeze twin must reproduce the reference's I-MOUNT count exactly (a
     # genuine cross-parser oracle for the pairwise rig-connectivity lint).
     imount_expect: list[tuple[str, int]] = []
+    # I-UNUSED-PARAM is also CORPUS-PRESENT (spiral_conduit alone carries 2 — a
+    # helix whose radius/height params were left dangling after the knots were
+    # hardcoded). Same treatment as I-MOUNT: a per-slug COUNT the Rust twin must
+    # reproduce exactly (a cross-parser oracle for `suggest_unused_params`' body
+    # walk), rather than a bare cleanliness guard.
+    iunused_expect: list[tuple[str, int]] = []
     for path in files:
         res = check_text(open(path).read(), name=path)
         if not res.parsed:
@@ -430,6 +436,9 @@ def main() -> int:
         nmount = sum(1 for d in res.diagnostics if d.code == "I-MOUNT")
         if nmount:
             imount_expect.append((slug(path), nmount))
+        nunused = sum(1 for d in res.diagnostics if d.code == "I-UNUSED-PARAM")
+        if nunused:
+            iunused_expect.append((slug(path), nunused))
     if ename_dirty:
         print(f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):")
         for d in ename_dirty:
@@ -461,6 +470,16 @@ def main() -> int:
     print(f"wrote IMOUNT_EXPECT: {len(imount_expect)} corpus asset(s), "
           f"{total_mount} I-MOUNT fires total")
     for name, n in imount_expect:
+        print(f"  {name} -> {n}")
+
+    iunused_expect.sort()
+    with open(os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"), "w") as fh:
+        for name, n in iunused_expect:
+            fh.write(f"{name} {n}\n")
+    total_unused = sum(n for _, n in iunused_expect)
+    print(f"wrote IUNUSED_EXPECT: {len(iunused_expect)} corpus asset(s), "
+          f"{total_unused} I-UNUSED-PARAM fires total")
+    for name, n in iunused_expect:
         print(f"  {name} -> {n}")
 
     # 3. BOUNDARY positives.

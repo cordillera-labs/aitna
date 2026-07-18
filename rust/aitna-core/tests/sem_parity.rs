@@ -671,6 +671,71 @@ fn corpus_matches_imount_expect() {
     );
 }
 
+/// I-UNUSED-PARAM is CORPUS-PRESENT — the reference emits it exactly twice, both
+/// on `spiral_conduit` (its helix radius/height params were left dangling after
+/// the knots were hardcoded), and zero on every other asset. Like I-MOUNT this
+/// warrants a positive per-slug COUNT oracle, not a cleanliness guard: `sem::check`
+/// over each frozen post-freeze twin must reproduce the reference's
+/// I-UNUSED-PARAM count (`IUNUSED_EXPECT`) exactly — the real over-emission guard
+/// for `suggest_unused_params`' whole-body reference walk, since I-UNUSED-PARAM
+/// is an INFO row absent from `SEM_CODES` (the multiset-parity guards never see
+/// it). An asset absent from `IUNUSED_EXPECT` must emit zero.
+#[test]
+fn corpus_matches_iunused_expect() {
+    let dir = manifest_dir().join("tests/corpus");
+    let expect_txt = fs::read_to_string(dir.join("IUNUSED_EXPECT"))
+        .expect("corpus/IUNUSED_EXPECT missing — run grammar_freeze/gen_sem.py");
+    // `<slug> <count>` lines; files absent from it must emit zero.
+    let mut expect: BTreeMap<String, usize> = BTreeMap::new();
+    for line in expect_txt.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (name, n) = line
+            .rsplit_once(' ')
+            .unwrap_or_else(|| panic!("bad IUNUSED_EXPECT line: {line:?}"));
+        expect.insert(
+            name.to_string(),
+            n.parse().unwrap_or_else(|_| panic!("bad IUNUSED_EXPECT count: {line:?}")),
+        );
+    }
+
+    let mut checked = 0usize;
+    let mut total = 0usize;
+    let mut diverged: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let got = sem::check(&prog)
+            .iter()
+            .filter(|d| d.code == "I-UNUSED-PARAM")
+            .count();
+        total += got;
+        let want = expect.get(&name).copied().unwrap_or(0);
+        if got != want {
+            diverged.push(format!("  [{name}] got {got}, reference {want}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !diverged.is_empty() {
+        panic!(
+            "{}/{} corpus assets diverge from the reference I-UNUSED-PARAM count:\n{}",
+            diverged.len(),
+            checked,
+            diverged.join("\n")
+        );
+    }
+    let want_total: usize = expect.values().sum();
+    assert_eq!(total, want_total, "total I-UNUSED-PARAM fire count drifted");
+    eprintln!(
+        "I-UNUSED-PARAM count reproduced over {checked} corpus assets \
+         ({} carry it, {total} fires total)",
+        expect.len()
+    );
+}
+
 /// I-CARRY is CORPUS-ABSENT — the reference emits it on ZERO committed assets
 /// (`check_text` over `aitna/**/*.aitna`; every shipped rig expresses part↔joint
 /// membership with `attach`/`joint`, never bare coordinates, so nothing rides a
