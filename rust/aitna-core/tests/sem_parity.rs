@@ -524,6 +524,51 @@ fn corpus_is_where_predicate_clean() {
     eprintln!("where-predicate E-CONSTR clean over {checked} corpus assets");
 }
 
+/// The PARAM/DOF-DEFAULT-IN-DOMAIN `E-CONSTR` (`check_param_domain` tail,
+/// checker.py 3086) is CORPUS-ABSENT — the reference emits it on ZERO committed
+/// assets (verified by running `check_text` over all 213 `aitna/**/*.aitna`
+/// assets: 0 default-outside-domain E-CONSTR). Real assets never ship a default
+/// that contradicts its own `in …` declaration (a range interval or a choice
+/// set). Like the binding-cycle / where-predicate cases, `E-CONSTR` is NOT in
+/// `SEM_CODES`/`IMPLEMENTED_W`, so the `sem_parity`/`w_parity` multiset guards
+/// FILTER it — they cannot catch a spurious default-in-domain E-CONSTR over the
+/// corpus (e.g. a `range_bounds`/`const_fold` misfold, a broken reversed-range
+/// span, or a choice-membership inversion). This explicit guard does. The corpus
+/// DOES carry rich param/DOF domains with in-range defaults (angle/ratio/count
+/// ranges + choice sets), so this is a live exercise of the const-fold +
+/// range-interval + choice-membership path, not a vacuous scan.
+#[test]
+fn corpus_is_param_default_domain_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let diags = sem::check(&prog);
+        let hits: Vec<&str> = diags
+            .iter()
+            .filter(|d| {
+                d.code == "E-CONSTR"
+                    && (d.msg.contains("outside domain") || d.msg.contains("not in choice set"))
+            })
+            .map(|d| d.msg.as_str())
+            .collect();
+        if !hits.is_empty() {
+            dirty.push(format!("  [{name}] {hits:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit a default-in-domain E-CONSTR (reference emits it \
+         nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("param/DOF default-in-domain E-CONSTR clean over {checked} corpus assets");
+}
+
 /// E-INSTANCE and I-INERT are BOTH CORPUS-ABSENT — the reference emits neither
 /// over `aitna/**/*.aitna` (0 fires each; every shipped rigged stamp uses a
 /// real count and couples its driver to a moving DOF, so no `map`-fed-FrameSet

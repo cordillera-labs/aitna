@@ -2888,11 +2888,17 @@ impl Sem {
     }
 
     /// `check_param_domain` + `_kind_lint` (checker.py 3067/3115): the WARNING band
-    /// of a param's declared domain. Each concrete value the param can take (range
-    /// endpoints, choice items, default) is judged against its kind's natural
-    /// range — an angle beyond ±tau, a ratio outside `[0,1]`, a non-positive
-    /// scale, a degenerate `0` count/length — as a `W-RANGE` nudge. (The hard
-    /// `E-CONSTR` math checks and default-in-domain are a separate row.)
+    /// of a param's declared domain plus the hard default-in-domain `E-CONSTR`.
+    /// Each concrete value the param can take (range endpoints, choice items,
+    /// default) is judged against its kind's natural range — an angle beyond ±tau,
+    /// a ratio outside `[0,1]`, a non-positive scale, a degenerate `0`
+    /// count/length — as a `W-RANGE` nudge. Then the DEFAULT is judged against the
+    /// author's own `in …` declaration (a range interval or a choice set): a
+    /// default that contradicts it is an `E-CONSTR` (§11). Unlike W-CONST (which
+    /// lives in `check_param`'s tail, param-statements-only), this whole body IS
+    /// `check_param_domain` — `check_joint` synthesizes a `ParamStmt` carrying the
+    /// DOF's default and calls it directly, so BOTH a param AND a joint DOF reach
+    /// the default-in-domain check. (The `_kind_hard` math E-CONSTR is not ported.)
     fn check_param_range(&mut self, name: &str, kind: &str, domain: Option<&Domain>, default: Option<&Expr>) {
         let mut bounds: Vec<(&'static str, f64)> = Vec::new();
         match domain {
@@ -2922,6 +2928,38 @@ impl Sem {
         }
         for (label, v) in bounds {
             self.kind_lint(name, kind, label, v);
+        }
+
+        // default must lie in the declared domain (both literal). A reversed range
+        // (lo > hi) is a legal value — judge membership by the interval it spans.
+        // (`check_param_domain` tail, checker.py 3086.)
+        if let Some(dval) = default.and_then(|d| self.const_fold(d)) {
+            match domain {
+                Some(Domain::Range(e)) => {
+                    if let Some((Some(lo), Some(hi))) = self.range_bounds(e, 0) {
+                        if !(lo.min(hi) <= dval && dval <= lo.max(hi)) {
+                            self.err(
+                                "E-CONSTR",
+                                format!(
+                                    "param '{name}': default {dval} outside domain {lo}..{hi} (§11)"
+                                ),
+                            );
+                        }
+                    }
+                }
+                Some(Domain::Choice(items)) => {
+                    let folded: Vec<f64> =
+                        items.iter().filter_map(|it| self.const_fold(it)).collect();
+                    // fires only when EVERY item is const-foldable (all-literal set)
+                    if folded.len() == items.len() && !folded.contains(&dval) {
+                        self.err(
+                            "E-CONSTR",
+                            format!("param '{name}': default {dval} not in choice set (§11)"),
+                        );
+                    }
+                }
+                None => {}
+            }
         }
     }
 
@@ -7678,6 +7716,81 @@ mod tests {
                    anchor rail = axis(segment((0,0,0), (0,0,1)))\n  \
                    joint depress = slide pad to:rail -> press: ratio in 0..0 rest: 0\n}\n";
         assert!(wconst(src).is_empty());
+    }
+
+    // ---- E-CONSTR (a param/DOF DEFAULT that contradicts its own `in …` domain) ----
+
+    /// A param's default-in-domain E-CONSTR codes only. (E-CONSTR is not in
+    /// SEM_CODES, so parity can't see it — these unit tests + the corpus
+    /// cleanliness guard are the whole safety net.)
+    fn constr(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "E-CONSTR").collect()
+    }
+
+    #[test]
+    fn range_default_outside_domain_is_econstr() {
+        // ratio 1.5 lies outside the author's own `0..1` — self-contradiction.
+        // (angle band is ±tau, so this fires ONLY E-CONSTR — W-RANGE stays silent,
+        // isolating the default-in-domain check. Verified against the reference.)
+        assert_eq!(
+            constr("s = shape {\n  param r: angle in 0..1 = 1.5\n  part b = cube(1)\n}\n"),
+            vec!["E-CONSTR"]
+        );
+    }
+
+    #[test]
+    fn choice_default_not_in_set_is_econstr() {
+        assert_eq!(
+            constr("s = shape {\n  param n: count in <1, 2, 3> = 5\n  part b = cube(1)\n}\n"),
+            vec!["E-CONSTR"]
+        );
+    }
+
+    #[test]
+    fn reversed_range_default_inside_is_clean() {
+        // a reversed range (lo > hi) is a LEGAL value — judge membership by the
+        // interval it spans: 0.5 ∈ [0, 1], so no E-CONSTR (guards over-emission).
+        assert!(constr("s = shape {\n  param r: ratio in 1..0 = 0.5\n  part b = cube(1)\n}\n").is_empty());
+    }
+
+    #[test]
+    fn default_inside_domain_is_clean() {
+        assert!(constr("s = shape {\n  param r: ratio in 0..1 = 0.8\n  part b = cube(1)\n}\n").is_empty());
+        assert!(constr("s = shape {\n  param n: count in <1, 2, 3> = 2\n  part b = cube(1)\n}\n").is_empty());
+    }
+
+    #[test]
+    fn non_literal_default_or_bounds_is_clean() {
+        // a non-const-foldable default (references another param) can't be judged
+        // at compile time — skip, don't guess. Same when a bound isn't literal.
+        assert!(constr("s = shape {\n  param lo: length in 0..2 = 1\n  \
+                        param w: length in 0..1 = lo\n  part b = cube(1)\n}\n")
+            .is_empty());
+        assert!(constr("s = shape {\n  param lo: length in 0..2 = 1\n  \
+                        param w: length in 0..lo = 1.5\n  part b = cube(1)\n}\n")
+            .is_empty());
+    }
+
+    #[test]
+    fn joint_dof_default_outside_domain_is_econstr() {
+        // SCOPE PIN (the mirror of `joint_dof_pinned_domain_is_not_wconst`):
+        // unlike W-CONST — which lives in `check_param`'s tail and so NEVER
+        // reaches a DOF — the default-in-domain E-CONSTR lives in
+        // `check_param_domain`, and `check_joint` synthesizes a `ParamStmt`
+        // carrying the DOF's default (`= st.dof_default`) and calls it directly.
+        // So a joint DOF whose rest contradicts its domain DOES fire E-CONSTR.
+        // (Confirmed against the Python reference via `= 1.5`.)
+        let src = "s = shape {\n  \
+                   part upper = box((-0.03, -0.03, 0.06), (0.03, 0.03, 0.46))\n  \
+                   anchor sh_ax = axis(segment((-0.05, 0, 0.06), (0.05, 0, 0.06)))\n  \
+                   joint sh = hinge upper to:sh_ax -> a: angle in 0..1 rest: 1.5\n}\n";
+        assert_eq!(constr(src), vec!["E-CONSTR"]);
+        // and a DOF whose rest sits inside its domain stays clean.
+        let ok = "s = shape {\n  \
+                  part upper = box((-0.03, -0.03, 0.06), (0.03, 0.03, 0.46))\n  \
+                  anchor sh_ax = axis(segment((-0.05, 0, 0.06), (0.05, 0, 0.06)))\n  \
+                  joint sh = hinge upper to:sh_ax -> a: angle in 0..1 rest: 0.5\n}\n";
+        assert!(constr(ok).is_empty());
     }
 
     // ---- W-EASE (a literal bezier control-point time outside [0,1]) ----
