@@ -200,6 +200,39 @@ type Export = HashMap<String, Type>;
 /// params are baked at build time and never cross as drivable knobs).
 type ModSig = HashMap<String, HashSet<String>>;
 
+/// One intrinsic DOF handle of a rigged shape's `Rigged` interface
+/// (`checker._rig_interface`, checker.py 905): the port carries only the
+/// `coupled` bit — the single field `check_instances`' I-INERT branch reads off
+/// an imported handle (`h.get("coupled")`, checker.py 1122). The reference's
+/// `name`/`kind`/`cyclic` fields are not read by the ported diagnostic and there
+/// is no manifest-serialization parity gate, so they are omitted (see the module
+/// note on rig-manifest fidelity).
+#[derive(Clone, Debug)]
+struct RigHandle {
+    /// The DOF is DRIVEN by an expression (`-> dof = expr`) rather than an
+    /// independent free axis (`-> dof: kind …`) — `dof_expr is not None`.
+    coupled: bool,
+}
+
+/// The `Rigged` interface a shape presents (`checker._rig_interface`): its
+/// presence in the manifest map means the shape is rigged (owns a surviving
+/// joint, or transitively instances/mounts a rigged sub-shape), and `handles`
+/// are its surviving intrinsic DOFs. Only what `check_instances` consumes.
+#[derive(Clone, Debug, Default)]
+struct RigIface {
+    handles: Vec<RigHandle>,
+}
+
+/// A module's `{shape-name → rig interface}` manifest (`RunResult.rigs` /
+/// `Checker.module_rigs[alias]`): every rigged top-level shape of the module.
+/// An importer reads `module_rigs[alias][name]` to check an IMPORTED rigged
+/// instance (`_instanced_subshape`, checker.py 1034).
+type ModRigs = HashMap<String, RigIface>;
+
+/// A resolved shape reference (`instancing.resolve_shape_call`'s return): the
+/// `(alias, name)` it names plus the call's named/positional arg expressions.
+type ResolvedCall = ((Option<String>, String), Vec<(String, Expr)>, Vec<Expr>);
+
 /// Shared import-resolution state threaded down the recursive module check
 /// (`checker.py`'s `_imp_cache` / `_imp_stack` / `_modtypes`). One instance is
 /// shared by the root checker and every sub-checker it spawns, so a diamond
@@ -218,6 +251,11 @@ struct ModuleCtx {
     /// sub-checked (no sentinel — a mid-recursion re-entry sees no signatures
     /// and degrades, matching the reference's `_modsigs.get(path, {})`).
     sig_cache: HashMap<PathBuf, ModSig>,
+    /// Absolute path → its captured rig-interface manifest (`_modrigs`), the
+    /// runtime rig surface an importer consults for `E-INSTANCE`/`I-INERT` on an
+    /// IMPORTED rigged instance. Parallel to `sig_cache`; written only after a
+    /// module is fully sub-checked.
+    rig_cache: HashMap<PathBuf, ModRigs>,
     /// Import-resolution policy (import-root confinement + source overlays),
     /// shared read-only down the recursion (the reference's `import_root` /
     /// `source_overlays` thread-locals). Default = unconfined, disk-only.
@@ -278,6 +316,19 @@ struct Sem {
     /// imported instance's driver keys validate exactly like a local one
     /// (`checker.py` `module_sigs`). Populated only under [`check_in`].
     module_sigs: HashMap<String, ModSig>,
+    /// Resolved import alias → the loaded module (`checker.py` `module_defs`), so
+    /// `resolve_shape_call` can peel an IMPORTED transparent-wrapper fn to the
+    /// rigged shape it returns (`_lookup_import_fn`). Populated under [`check_in`].
+    module_defs: HashMap<String, Rc<modules::Module>>,
+    /// Resolved import alias → its rig-interface manifest (`checker.py`
+    /// `module_rigs`), read by `check_instances` for an IMPORTED rigged instance.
+    /// Populated under [`check_in`]; empty under the static-only [`check`].
+    module_rigs: HashMap<String, ModRigs>,
+    /// This module's OWN `{shape → rig interface}` manifest (`RunResult.rigs`),
+    /// captured at the end of [`Self::run`] so an importer's `module_rigs` can
+    /// carry it (`_resolve_import`). Built only when this checker is an imported
+    /// sub-module (it is the export surface, never consumed locally).
+    rigs: ModRigs,
     diags: Vec<SemDiag>,
 }
 
@@ -302,6 +353,9 @@ impl Sem {
             modules: HashMap::new(),
             export_types: HashMap::new(),
             module_sigs: HashMap::new(),
+            module_defs: HashMap::new(),
+            module_rigs: HashMap::new(),
+            rigs: HashMap::new(),
             diags: Vec::new(),
         }
     }
@@ -359,7 +413,7 @@ impl Sem {
                     // reported). Static-only mode leaves `modules` empty and the
                     // alias degrades to `Any`.
                     if self.base_dir.is_some() {
-                        let (exp, sigs) = self.resolve_import(path);
+                        let (exp, sigs) = self.resolve_import(&a, path);
                         self.modules.insert(a.clone(), exp);
                         self.module_sigs.insert(a, sigs);
                     }
@@ -374,6 +428,20 @@ impl Sem {
                     self.bind(name, "shape", group_of(Type::new(ANY), &[]));
                 }
                 _ => {}
+            }
+        }
+        // Capture this file's OWN rig manifest (`checker.py` 652-657:
+        // `res.rigs[st.name] = iface`) — needed only when we are an imported
+        // sub-module, so an importer's `module_rigs` can carry it. Runs after
+        // pass 1 so imported rigs (for transitive rigged-detection) and every
+        // local shape body are available. Gated like `export_types`.
+        if self.mod_ctx.is_some() {
+            for st in stmts {
+                if let Stmt::Shape { name, body } = st {
+                    if let Some(iface) = self.rig_interface(name, body) {
+                        self.rigs.insert(name.clone(), iface);
+                    }
+                }
             }
         }
         // pass 2 — check bodies
@@ -422,7 +490,7 @@ impl Sem {
     /// Any failure — or the module carrying a hard error of its own — surfaces as
     /// one `E-IMPORT`; an empty surface is returned so downstream member accesses
     /// degrade to a single unknown-member error rather than cascading.
-    fn resolve_import(&mut self, spec: &str) -> (Export, ModSig) {
+    fn resolve_import(&mut self, alias: &str, spec: &str) -> (Export, ModSig) {
         let base = self
             .base_dir
             .clone()
@@ -447,14 +515,21 @@ impl Sem {
                 return (Export::new(), ModSig::new());
             }
         };
+        // The loaded module def is retained under its alias (`checker.py` 692:
+        // `self.module_defs[alias] = mod`, set on any successful load) so
+        // `resolve_shape_call` can peel imported transparent-wrapper fns.
+        self.module_defs.insert(alias.to_string(), module.clone());
 
         // 2. Reuse an already-captured export surface (diamond / re-entry);
         //    otherwise stamp a `{}` sentinel, then sub-check to fill it. The
-        //    drivable signatures ride alongside (absent mid-recursion → `{}`).
+        //    drivable signatures + rig manifest ride alongside (absent
+        //    mid-recursion → `{}`).
         {
             let c = ctx.borrow();
             if let Some(exp) = c.type_cache.get(&module.path) {
                 let sigs = c.sig_cache.get(&module.path).cloned().unwrap_or_default();
+                let rigs = c.rig_cache.get(&module.path).cloned().unwrap_or_default();
+                self.module_rigs.insert(alias.to_string(), rigs);
                 return (exp.clone(), sigs);
             }
         }
@@ -468,11 +543,14 @@ impl Sem {
         sub.run(&module.nodes);
         let exports = sub.export_types.clone();
         let sigs = sub.shape_sigs.clone();
+        let rigs = sub.rigs.clone();
         {
             let mut c = ctx.borrow_mut();
             c.type_cache.insert(module.path.clone(), exports.clone());
             c.sig_cache.insert(module.path.clone(), sigs.clone());
+            c.rig_cache.insert(module.path.clone(), rigs.clone());
         }
+        self.module_rigs.insert(alias.to_string(), rigs);
 
         // 3. A module with a hard error of its own is reported to the importer.
         if let Some(first) = sub.diags.iter().find(|d| HARD.contains(&d.code)) {
@@ -523,6 +601,12 @@ impl Sem {
         // checker.py 2959): same-part attach/joint override resolution. Runs
         // before the anim checks to mirror the reference call order (885 < 887).
         self.check_relation_resolution(body);
+        // E-INSTANCE / I-INERT (`check_instances`, checker.py 1082): rigged
+        // sub-shape instancing — `map` fed a FrameSet (E-INSTANCE, error) and an
+        // animated driver that reaches no COUPLED joint DOF (I-INERT, info). Runs
+        // after `check_relation_resolution` and before the anim checks, mirroring
+        // the reference call order (886 between 885 and 887).
+        self.check_instances(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -1152,6 +1236,394 @@ impl Sem {
                 }
             }
         }
+    }
+
+    /// `check_instances` (checker.py 1082) — **E-INSTANCE** (error) + **I-INERT**
+    /// (info). Validate rigged sub-shape instancing.
+    ///
+    /// The value path carries rig on the evaluated value, so a piped/blocked stamp
+    /// body replicates fine; E-INSTANCE fires only for a form the evaluator can't
+    /// run — `map` fed a FrameSet (a stamp call in `pos[0]`), because `map` takes a
+    /// count. I-INERT flags a separate thing: an animated driver reaches the
+    /// instanced sub-shape but NO coupled joint DOF, so the copies can't move.
+    ///
+    /// Faithful port. A part whose peeled value is a `STAMP_HEADS` call with an
+    /// `of {…}` block is examined; a body that resolves (through rig-preserving
+    /// pipes/blocks and transparent wrapper fns) to a rigged local shape or an
+    /// imported rigged interface is a jointed instance — anything else is skipped
+    /// (`sub is None and iface is None → continue`).
+    fn check_instances(&mut self, body: &[Stmt]) {
+        let animated: HashSet<String> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Animate { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        for st in body {
+            let (pname, value) = match st {
+                Stmt::Named { tag: NamedTag::Part, name, value } => (name, value),
+                _ => continue,
+            };
+            // the stamping call under any pipe (`while isinstance(call, A.Pipe):
+            // call = call.left`), then its `of {…}` block.
+            let mut cur = value;
+            while let Expr::Pipe(l, _) = cur {
+                cur = l;
+            }
+            let (head_call, pos, _named, clauses) = peel_clauses(cur);
+            let head = match head_call {
+                Some(Expr::Call { head, .. }) => match head.as_ref() {
+                    Expr::Name(h) => h.as_str(),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            if !STAMP_HEADS.contains(&head) {
+                continue;
+            }
+            // `call.blocks.get("of")` → the closure body's result expression. The
+            // reference passes `block.body` (the closure body); the Rust `of`
+            // clause holds an `Expr::Closure` whose `body.result` is that expr.
+            let of_body = clauses.iter().find_map(|(w, a)| match a {
+                Expr::Closure { body, .. } if w == "of" => Some(body.result.as_ref()),
+                _ => None,
+            });
+            let of_body = match of_body {
+                Some(b) => b,
+                None => continue,
+            };
+            let ins = match self.instanced_subshape(of_body) {
+                Some(i) => i,
+                None => continue, // not a jointed instance → fine
+            };
+
+            // E-INSTANCE: `map (place …) of {…}` — a FrameSet where a count is
+            // expected (`call.pos[0]` is itself a stamp call).
+            if head == "map" {
+                if let Some(Expr::Call { head: p0, .. }) = pos.first() {
+                    if let Expr::Name(src) = p0.as_ref() {
+                        if STAMP_HEADS.contains(&src.as_str()) {
+                            self.err(
+                                "E-INSTANCE",
+                                format!(
+                                    "part '{pname}': `map` takes a count, not a FrameSet — to \
+                                     place rigged copies on `{src}`, write `place ({src} …) of \
+                                     {{ i -> {}(…) }}`.",
+                                    ins.sname
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+
+            // I-INERT: an animated driver is passed in, but the sub-shape has no
+            // COUPLED joint DOF (`-> dof = expr`) for any arg to reach. The
+            // coupled test differs by branch: LOCAL asks its own surviving joints;
+            // IMPORTED reads the interface's handle `coupled` bits.
+            let coupled = match &ins.sub {
+                Some(subbody) => {
+                    let srel = relations::analyze_shape_relations(subbody);
+                    subbody.iter().any(|m| {
+                        matches!(m, Stmt::Joint { name, dof: Some(Dof::Coupled { .. }), .. }
+                            if srel.surviving_joint_names.contains(name))
+                    })
+                }
+                None => ins
+                    .iface
+                    .as_ref()
+                    .is_some_and(|i| i.handles.iter().any(|h| h.coupled)),
+            };
+            if !coupled
+                && !animated.is_empty()
+                && ins
+                    .named
+                    .iter()
+                    .map(|(_, v)| v)
+                    .chain(ins.pos.iter())
+                    .any(|v| refs_any(v, &animated))
+            {
+                self.err(
+                    "I-INERT",
+                    format!(
+                        "part '{pname}': '{}' is driven by an animated param but none of its \
+                         joints couple to one (every DOF is independent, `-> dof: kind …`). The \
+                         instances won't move — couple a joint with `-> dof = <expr using the \
+                         param>`.",
+                        ins.sname
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `_instanced_subshape` (checker.py 1023) — the rigged sub-shape a stamp body
+    /// instances, local OR imported, via [`Self::resolve_shape_call`]. `None` when
+    /// the body resolves to no rigged shape (a plain geometry stamp, or a shape
+    /// with no surviving joint / not in the rig manifest).
+    fn instanced_subshape(&self, of_body: &Expr) -> Option<InstancedSub> {
+        let ((alias, name), named, pos) =
+            self.resolve_shape_call(of_body, &FnScope::Root, &mut HashSet::new(), None)?;
+        match &alias {
+            // local sibling
+            None => {
+                let sub = self.shape_defs.get(&name)?;
+                if relations::analyze_shape_relations(sub)
+                    .surviving_joint_names
+                    .is_empty()
+                {
+                    return None;
+                }
+                Some(InstancedSub {
+                    sname: name,
+                    sub: Some(sub.clone()),
+                    iface: None,
+                    named,
+                    pos,
+                })
+            }
+            // imported member
+            Some(a) => {
+                let iface = self.module_rigs.get(a)?.get(&name)?;
+                Some(InstancedSub {
+                    sname: format!("{a}.{name}"),
+                    sub: None,
+                    iface: Some(iface.clone()),
+                    named,
+                    pos,
+                })
+            }
+        }
+    }
+
+    /// `_rig_interface` (checker.py 896) — the `Rigged` interface of a shape, or
+    /// `None` if it is not rigged. Presence in the manifest means rigged (a
+    /// surviving joint, or transitively an instanced/mounted rigged sub-shape);
+    /// `handles` are the surviving intrinsic DOFs with their coupled bit.
+    fn rig_interface(&self, name: &str, body: &[Stmt]) -> Option<RigIface> {
+        if !self.shape_rigged(name, body, &mut HashSet::new()) {
+            return None;
+        }
+        let rel = relations::analyze_shape_relations(body);
+        let handles = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Joint { name: jn, dof, .. }
+                    if rel.surviving_joint_names.contains(jn) =>
+                {
+                    Some(RigHandle {
+                        coupled: matches!(dof, Some(Dof::Coupled { .. })),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        Some(RigIface { handles })
+    }
+
+    /// `_shape_rigged` (checker.py 944) — is this shape `Rigged`? It owns a
+    /// surviving joint, OR (transitively, cycle-guarded by name) instances/mounts
+    /// a rigged sub-shape, local or imported.
+    fn shape_rigged(&self, name: &str, body: &[Stmt], seen: &mut HashSet<String>) -> bool {
+        if !seen.insert(name.to_string()) {
+            return false;
+        }
+        if !relations::analyze_shape_relations(body)
+            .surviving_joint_names
+            .is_empty()
+        {
+            return true;
+        }
+        body.iter().any(|s| match s {
+            Stmt::Named { tag: NamedTag::Part, value, .. } => self
+                .part_subshape_refs(value)
+                .iter()
+                .any(|r| self.ref_rigged(r, seen)),
+            _ => false,
+        })
+    }
+
+    /// `_ref_rigged` (checker.py 990) — does `(alias, name)` resolve to a rigged
+    /// shape? Local via `shape_defs` (recurse), imported via the module's surfaced
+    /// rig interface.
+    fn ref_rigged(&self, r: &(Option<String>, String), seen: &mut HashSet<String>) -> bool {
+        match &r.0 {
+            None => self
+                .shape_defs
+                .get(&r.1)
+                .is_some_and(|sub| self.shape_rigged(&r.1, sub, seen)),
+            Some(a) => self.module_rigs.get(a).is_some_and(|m| m.contains_key(&r.1)),
+        }
+    }
+
+    /// `_part_subshape_refs` (checker.py 962) — every `(alias, name)` sub-shape a
+    /// part instances or mounts: the single `of {block}` body, OR each entry of an
+    /// `of [a, b, …]` cycle, OR a direct mount (peeling rig-preserving
+    /// transforms). Non-shape entries contribute nothing.
+    fn part_subshape_refs(&self, expr: &Expr) -> Vec<(Option<String>, String)> {
+        let mut cur = expr;
+        while let Expr::Pipe(l, _) = cur {
+            cur = l;
+        }
+        let (head_call, _pos, _named, clauses) = peel_clauses(cur);
+        let head = match head_call {
+            Some(Expr::Call { head, .. }) => match head.as_ref() {
+                Expr::Name(h) => Some(h.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut out = Vec::new();
+        if let Some(h) = head {
+            if STAMP_HEADS.contains(&h) {
+                // bodies = the `of {closure}` body, else each `of [list]` entry.
+                let mut bodies: Vec<&Expr> = Vec::new();
+                for (w, a) in &clauses {
+                    if w == "of" {
+                        match a {
+                            Expr::Closure { body, .. } => bodies.push(body.result.as_ref()),
+                            Expr::List(items) => bodies.extend(items.iter()),
+                            _ => {}
+                        }
+                    }
+                }
+                for b in bodies {
+                    if let Some((r, _, _)) =
+                        self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None)
+                    {
+                        out.push(r);
+                    }
+                }
+                return out;
+            }
+        }
+        if let Some((r, _, _)) =
+            self.resolve_shape_call(cur, &FnScope::Root, &mut HashSet::new(), None)
+        {
+            out.push(r);
+        }
+        out
+    }
+
+    /// `instancing.resolve_shape_call` (instancing.py 157) — resolve a direct or
+    /// transparently wrapped shape call/reference to `((alias, name), named, pos)`.
+    /// Transparent wrappers are user/imported fns whose body reduces to another
+    /// shape call/reference after peeling rig-preserving pipes/blocks and
+    /// substituting the fn params. `scope` threads the fn-lookup context (root
+    /// shape-body-local fns / a module's top-level fns); `scope_alias` qualifies a
+    /// bare local ref reached inside an imported fn body.
+    fn resolve_shape_call(
+        &self,
+        node: &Expr,
+        scope: &FnScope,
+        seen: &mut HashSet<(Option<String>, String)>,
+        scope_alias: Option<&str>,
+    ) -> Option<ResolvedCall> {
+        let inner = peel_transforms(node);
+        if let Expr::Call { head, .. } = inner {
+            // Resolve the call head to a wrapper fn, if any.
+            let (key, fnres) = match head.as_ref() {
+                Expr::Field(base, fname) if matches!(base.as_ref(), Expr::Name(_)) => {
+                    let bid = match base.as_ref() {
+                        Expr::Name(b) => b.clone(),
+                        _ => unreachable!(),
+                    };
+                    let key = (Some(bid.clone()), fname.clone());
+                    let fnres = self.lookup_import_fn(scope, &bid, fname);
+                    (key, fnres)
+                }
+                Expr::Name(h) => {
+                    let key = (None, h.clone());
+                    let fnres = self.lookup_local_fn(scope, h);
+                    (key, fnres)
+                }
+                _ => ((None, String::new()), None),
+            };
+            if let Some((params, fbody, next_scope, next_alias)) = fnres {
+                if seen.contains(&key) {
+                    return None;
+                }
+                let (named, pos) = call_args(inner);
+                let mut env: HashMap<String, Expr> = HashMap::new();
+                for (i, p) in params.iter().enumerate() {
+                    if let Some((_, v)) = named.iter().find(|(k, _)| k == p) {
+                        env.insert(p.clone(), v.clone());
+                    } else if i < pos.len() {
+                        env.insert(p.clone(), pos[i].clone());
+                    }
+                }
+                let substituted = subst(&fbody, &env, &HashSet::new());
+                let mut seen2 = seen.clone();
+                seen2.insert(key);
+                return self.resolve_shape_call(
+                    &substituted,
+                    &next_scope,
+                    &mut seen2,
+                    next_alias.as_deref(),
+                );
+            }
+        }
+        if let Some((alias, name)) = shape_ref(inner) {
+            let (named, pos) = call_args(inner);
+            let alias = alias.or_else(|| scope_alias.map(str::to_string));
+            return Some(((alias, name), named, pos));
+        }
+        None
+    }
+
+    /// `_lookup_local_fn` (checker.py 1046) / `_lookup_module_local_fn` (1065) — a
+    /// fn declared local to the current scope (the shape body at root, a module's
+    /// top level under a module scope). Returns `(params, body, next_scope,
+    /// next_alias=None)`.
+    #[allow(clippy::type_complexity)]
+    fn lookup_local_fn(
+        &self,
+        scope: &FnScope,
+        name: &str,
+    ) -> Option<(Vec<String>, Expr, FnScope, Option<String>)> {
+        let find = |stmts: &[Stmt]| -> Option<(Vec<String>, Expr)> {
+            stmts.iter().find_map(|s| match s {
+                Stmt::Fn { name: n, params, body } if n == name => {
+                    Some((params.clone(), body.clone()))
+                }
+                _ => None,
+            })
+        };
+        match scope {
+            FnScope::Root => {
+                let (params, body) = find(self.shape_body.as_deref()?)?;
+                Some((params, body, FnScope::Root, None))
+            }
+            FnScope::Module(m) => {
+                let (params, body) = find(&m.nodes)?;
+                Some((params, body, FnScope::Module(m.clone()), None))
+            }
+        }
+    }
+
+    /// `_lookup_import_fn` (checker.py 1053) / `_lookup_module_import_fn` (1072) —
+    /// a fn exported by an imported module (`module_defs[alias]` at root, a
+    /// module's own `imports[alias]` under a module scope). Returns `(params,
+    /// body, Module(scope), next_alias=alias)`.
+    #[allow(clippy::type_complexity)]
+    fn lookup_import_fn(
+        &self,
+        scope: &FnScope,
+        alias: &str,
+        name: &str,
+    ) -> Option<(Vec<String>, Expr, FnScope, Option<String>)> {
+        let module = match scope {
+            FnScope::Root => self.module_defs.get(alias).cloned()?,
+            FnScope::Module(m) => m.imports.get(alias).cloned()?,
+        };
+        let (params, body) = module.nodes.iter().find_map(|s| match s {
+            Stmt::Fn { name: n, params, body } if n == name => {
+                Some((params.clone(), body.clone()))
+            }
+            _ => None,
+        })?;
+        Some((params, body, FnScope::Module(module), Some(alias.to_string())))
     }
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
@@ -5254,6 +5726,216 @@ pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     }
 }
 
+// ===================== rigged sub-shape instancing =====================
+//
+// `instancing.py` + `check_instances` (checker.py 1082): the shared STRUCTURAL
+// read of a rigged-instance body, ported over the Rust AST (the Python `A.Call`
+// folds `blocks`/`clause_expr` into the node; ours keeps them as `Expr::Clause`
+// wrappers + `Expr::Closure` args). Pure AST — no evaluation.
+
+/// `vocab.STAMP_HEADS` (vocab.py 94): the stamping combinators that lay down a
+/// FrameSet and stamp a body per frame. Distinct from [`REPL_HEADS`] (different
+/// membership — this set adds `map`/`linear`/`chain`/`scatter`, drops `mirror`/
+/// `radial_array`). `check_instances` keys instance detection on this set.
+const STAMP_HEADS: &[&str] =
+    &["place", "map", "ring", "radial", "linear", "grid", "chain", "scatter"];
+
+/// `instancing.RIG_PRESERVING_PIPES` (instancing.py 23): pipe heads that pose a
+/// value through a matrix and PRESERVE a `Group{rig}` — the rigid isometries
+/// (`vocab.RIGID_HEADS`) plus `scale`. Peeling stops at anything else (a fold /
+/// build collapses the group, dropping the rig), matching the evaluator.
+const RIG_PRESERVING_PIPES: &[&str] =
+    &["move", "rotx", "roty", "rotz", "rotate", "align", "scale"];
+
+/// The fn-lookup context threaded through [`Sem::resolve_shape_call`] — the Rust
+/// analog of the reference's `_lookup_local_fn`/`_lookup_import_fn` closure pair
+/// (`checker.py` 1046-1080). At the root, "local" fns are the current shape
+/// body's fns and imports resolve through `module_defs`; inside a module, "local"
+/// fns are that module's top level and imports through its own `imports`.
+enum FnScope {
+    Root,
+    Module(Rc<modules::Module>),
+}
+
+/// The resolved rigged sub-shape a stamp body instances (`_instanced_subshape`'s
+/// non-empty return). Exactly one of `sub` (a local rigged shape's body) /
+/// `iface` (an imported rigged interface) is set.
+struct InstancedSub {
+    /// Display name — `name` (local) or `alias.name` (imported).
+    sname: String,
+    sub: Option<Vec<Stmt>>,
+    iface: Option<RigIface>,
+    named: Vec<(String, Expr)>,
+    pos: Vec<Expr>,
+}
+
+/// `instancing._pipe_head` (instancing.py 26): the head name of a pipe's RHS (a
+/// call head or a bare name), or `None`.
+fn pipe_head(rhs: &Expr) -> Option<&str> {
+    match rhs {
+        Expr::Call { head, .. } => match head.as_ref() {
+            Expr::Name(h) => Some(h.as_str()),
+            _ => None,
+        },
+        Expr::Name(id) => Some(id.as_str()),
+        _ => None,
+    }
+}
+
+/// `instancing.peel_transforms` (instancing.py 31): strip rig-preserving pipes
+/// and params-less result-blocks to the inner expression, the way the evaluator
+/// does — so `leg(a) |> move(…)` and `{ …; result leg(a) }` both reduce to the
+/// `leg(a)` call, but `leg |> weld` stops at the weld. A Rust params-less
+/// `Expr::Closure` is the Python `A.Block`; a with-params closure is not peeled.
+fn peel_transforms(e: &Expr) -> &Expr {
+    let mut node = e;
+    loop {
+        match node {
+            Expr::Pipe(l, r)
+                if pipe_head(r).is_some_and(|h| RIG_PRESERVING_PIPES.contains(&h)) =>
+            {
+                node = l;
+            }
+            Expr::Closure { params, body } if params.is_empty() => {
+                node = body.result.as_ref();
+            }
+            _ => return node,
+        }
+    }
+}
+
+/// `instancing.shape_ref` (instancing.py 45): the shape a node references, as
+/// `(alias, name)` — `alias` is `None` for a local sibling (`leg`/`leg(args)`) or
+/// the import alias for a member (`radar.scanner`/`radar.scanner(args)`). `None`
+/// if the node is not a shape reference. Resolving whether the name is actually a
+/// shape is the caller's job.
+fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
+    match node {
+        Expr::Name(id) => Some((None, id.clone())),
+        Expr::Field(base, name) => match base.as_ref() {
+            Expr::Name(b) => Some((Some(b.clone()), name.clone())),
+            _ => None,
+        },
+        // `alias.shape(args)` parses (Python) as `@apply` with the member as
+        // `pos[0]`; the Rust parser puts the member in the call `head` as a Field.
+        Expr::Call { head, .. } => match head.as_ref() {
+            Expr::Field(base, name) => match base.as_ref() {
+                Expr::Name(b) => Some((Some(b.clone()), name.clone())),
+                _ => None,
+            },
+            Expr::Name(h) => Some((None, h.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `instancing.call_args` (instancing.py 74): the `(named, pos)` arg-expression
+/// nodes of a shape/fn call. The Python `@apply` form drops `pos[0]` (the member);
+/// the Rust parser already carries the member in the call head, so `pos` is the
+/// real argument list.
+fn call_args(node: &Expr) -> (Vec<(String, Expr)>, Vec<Expr>) {
+    match node {
+        Expr::Call { pos, named, .. } => (named.clone(), pos.clone()),
+        _ => (Vec::new(), Vec::new()),
+    }
+}
+
+/// `instancing._subst` (instancing.py 83): substitute fn-param names in `env`
+/// through an expression, respecting `shadow` (a bound name is not substituted).
+/// Closures/blocks extend `shadow` with their params / accumulating `let`/`fn`
+/// locals, matching the reference's scoping.
+fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> Expr {
+    match node {
+        Expr::Name(id) => {
+            if !shadow.contains(id) {
+                if let Some(v) = env.get(id) {
+                    return v.clone();
+                }
+            }
+            node.clone()
+        }
+        Expr::Unary(op, x) => Expr::Unary(op.clone(), Box::new(subst(x, env, shadow))),
+        Expr::Bin(op, l, r) => Expr::Bin(
+            op.clone(),
+            Box::new(subst(l, env, shadow)),
+            Box::new(subst(r, env, shadow)),
+        ),
+        Expr::At(l, r) => Expr::At(
+            Box::new(subst(l, env, shadow)),
+            Box::new(subst(r, env, shadow)),
+        ),
+        Expr::Pipe(l, r) => Expr::Pipe(
+            Box::new(subst(l, env, shadow)),
+            Box::new(subst(r, env, shadow)),
+        ),
+        Expr::Field(base, name) => Expr::Field(Box::new(subst(base, env, shadow)), name.clone()),
+        Expr::Subscript(base, idx) => Expr::Subscript(
+            Box::new(subst(base, env, shadow)),
+            Box::new(subst(idx, env, shadow)),
+        ),
+        Expr::Call { head, pos, named } => Expr::Call {
+            head: Box::new(subst(head, env, shadow)),
+            pos: pos.iter().map(|x| subst(x, env, shadow)).collect(),
+            named: named
+                .iter()
+                .map(|(k, v)| (k.clone(), subst(v, env, shadow)))
+                .collect(),
+        },
+        Expr::Clause { word, head, arg } => Expr::Clause {
+            word: word.clone(),
+            head: Box::new(subst(head, env, shadow)),
+            arg: Box::new(subst(arg, env, shadow)),
+        },
+        Expr::Vec(items) => Expr::Vec(items.iter().map(|x| subst(x, env, shadow)).collect()),
+        Expr::List(items) => Expr::List(items.iter().map(|x| subst(x, env, shadow)).collect()),
+        Expr::Closure { params, body } => {
+            let mut bound = shadow.clone();
+            bound.extend(params.iter().cloned());
+            Expr::Closure {
+                params: params.clone(),
+                body: Box::new(subst_block(body, env, &bound)),
+            }
+        }
+        // atoms carry no sub-expression to rewrite
+        Expr::Num(_) | Expr::Str(_) | Expr::Sort(_) | Expr::Empty(_) => node.clone(),
+    }
+}
+
+/// `instancing._subst` `A.Block` case (instancing.py 129): a block's `let`/`fn`
+/// locals accumulate into `shadow` in order (a later local sees the earlier ones
+/// bound), and the result is substituted under the full local shadow.
+fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> Block {
+    let mut bound = shadow.clone();
+    let mut locals = Vec::with_capacity(block.locals.len());
+    for st in &block.locals {
+        match st {
+            Stmt::Let { name, value } => {
+                locals.push(Stmt::Let {
+                    name: name.clone(),
+                    value: subst(value, env, &bound),
+                });
+                bound.insert(name.clone());
+            }
+            Stmt::Fn { name, params, body } => {
+                let mut inner = bound.clone();
+                inner.extend(params.iter().cloned());
+                locals.push(Stmt::Fn {
+                    name: name.clone(),
+                    params: params.clone(),
+                    body: subst(body, env, &inner),
+                });
+                bound.insert(name.clone());
+            }
+            other => locals.push(other.clone()),
+        }
+    }
+    Block {
+        locals,
+        result: Box::new(subst(&block.result, env, &bound)),
+    }
+}
+
 /// `checker._refs_any` — does `e` reference any name in `names` (anywhere in its
 /// sub-expression tree, following [`expr_children`])?
 fn refs_any(e: &Expr, names: &HashSet<String>) -> bool {
@@ -8255,5 +8937,218 @@ mod tests {
             joint spin = hinge hub to:pin -> a: angle in 0..tau\n  \
             attach widget to: frame(hub)\n}\n";
         assert!(!codes(src).contains(&"I-CARRY"));
+    }
+
+    // ---- E-INSTANCE / I-INERT (`check_instances` + `instancing`) ----
+    //
+    // NOTE ON VERIFICATION: a stamp `of {…}` body is PARSER-DISJOINT across the
+    // pre-freeze (Python reference) and post-freeze (this crate) front ends — the
+    // reference needs a SPACED stamp head (`place (X) of …`), the frozen grammar
+    // needs a GLUED call (`place(X) of …`), and neither accepts the other's form.
+    // So no single-file boundary fixture can host these two diagnostics (unlike
+    // I-MOUNT/I-CARRY). Fidelity is instead pinned by (a) the corpus cleanliness
+    // guard `corpus_is_instance_clean` in `sem_parity.rs` (0 fires, matching the
+    // reference over the whole corpus) and (b) these byte-exact unit tests, each
+    // of whose SEMANTIC TWIN was run through the Python reference (`check_text`)
+    // and confirmed to emit the identical code + message.
+
+    // A local rigged shape (`leg`, one surviving hinge) stamped by `map` fed a
+    // FrameSet (`place(…)`) — the E-INSTANCE form. Reference twin (spaced stamp)
+    // emits E-INSTANCE with this exact message.
+    const EINST_LOCAL: &str = "leg = shape {\n  \
+        part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5))\n  \
+        anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+        joint swing = hinge thigh to:hip -> a: angle in 0..tau\n}\n\
+        s = shape {\n  \
+        part legs = map(place((0, 0, 0), (1, 0, 0))) of { i: index -> leg |> move((i, 0, 0)) }\n}\n";
+
+    #[test]
+    fn instance_map_frameset_fires_message() {
+        let prog = parse(EINST_LOCAL).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "E-INSTANCE")
+            .expect("fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'legs': `map` takes a count, not a FrameSet — to place rigged copies on \
+             `place`, write `place (place …) of { i -> leg(…) }`."
+        );
+    }
+
+    // A local rigged shape whose only joint is INDEPENDENT (`-> a: angle …`),
+    // stamped by `place` and fed the shape's animated param `az` — I-INERT.
+    const INERT_LOCAL: &str = "leg = shape {\n  \
+        param bend: angle in 0..tau = 0\n  \
+        part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5)) |> rotz(bend)\n  \
+        anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+        joint swing = hinge thigh to:hip -> a: angle in 0..tau\n}\n\
+        s = shape {\n  \
+        param az: angle in 0..tau = 0\n  \
+        animate az loop\n  \
+        part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> leg(bend: az) }\n}\n";
+
+    #[test]
+    fn instance_inert_uncoupled_fires_message() {
+        let prog = parse(INERT_LOCAL).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-INERT")
+            .expect("fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'legs': 'leg' is driven by an animated param but none of its joints couple \
+             to one (every DOF is independent, `-> dof: kind …`). The instances won't move — \
+             couple a joint with `-> dof = <expr using the param>`."
+        );
+    }
+
+    #[test]
+    fn instance_map_count_not_frameset_silent() {
+        // `map(count: 3)` — a genuine count, not a stamp call in pos[0]: no
+        // E-INSTANCE (and no animated driver → no I-INERT).
+        let src = "leg = shape {\n  \
+            part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5))\n  \
+            anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+            joint swing = hinge thigh to:hip -> a: angle in 0..tau\n}\n\
+            s = shape {\n  \
+            part legs = map(count: 3) of { i: index -> leg |> move((i, 0, 0)) }\n}\n";
+        let cs = codes(src);
+        assert!(!cs.contains(&"E-INSTANCE"));
+        assert!(!cs.contains(&"I-INERT"));
+    }
+
+    #[test]
+    fn instance_coupled_joint_silent() {
+        // the sub-shape's joint IS coupled (`-> a = bend`, driven by the passed
+        // param), so the animated driver reaches a moving DOF: no I-INERT.
+        let src = "leg = shape {\n  \
+            param bend: angle in 0..tau = 0\n  \
+            part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5))\n  \
+            anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+            joint swing = hinge thigh to:hip -> a = bend\n}\n\
+            s = shape {\n  \
+            param az: angle in 0..tau = 0\n  \
+            animate az loop\n  \
+            part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> leg(bend: az) }\n}\n";
+        assert!(!codes(src).contains(&"I-INERT"));
+    }
+
+    #[test]
+    fn instance_non_rigged_sub_silent() {
+        // the stamped sub-shape has NO joint (not rigged) → skipped entirely,
+        // even with `map` fed a FrameSet.
+        let src = "plate = shape {\n  part slab = box((-0.1, -0.1, 0), (0.1, 0.1, 0.05))\n}\n\
+            s = shape {\n  \
+            part legs = map(place((0, 0, 0), (1, 0, 0))) of { i: index -> plate |> move((i, 0, 0)) }\n}\n";
+        let cs = codes(src);
+        assert!(!cs.contains(&"E-INSTANCE"));
+        assert!(!cs.contains(&"I-INERT"));
+    }
+
+    // ---- IMPORTED rigged instance (`module_rigs` / imported `iface`) ----
+    //
+    // A two-file program checked with `check_in_with` + an in-memory overlay, so
+    // the import resolves and `leg`'s rig interface rides through `module_rigs`.
+    // Its Python twin (a real two-file tree, spaced stamp) was confirmed to fire
+    // the identical code + message.
+    const LIB_LEG: &str = "leg = shape {\n  \
+        param bend: angle in 0..tau = 0\n  \
+        part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5)) |> rotz(bend)\n  \
+        anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+        joint swing = hinge thigh to:hip -> a: angle in 0..tau\n}\n";
+
+    fn check_imported(entry: &str) -> Vec<SemDiag> {
+        let base = Path::new("/virtual/ws");
+        let mut r = modules::Resolver::confined(base);
+        r.add_overlay(base, "lib/leg", LIB_LEG);
+        let prog = parse(entry).expect("entry parses");
+        check_in_with(&prog, base, r)
+    }
+
+    #[test]
+    fn instance_imported_inert_fires_message() {
+        let entry = "import \"lib/leg\" as r\n\
+            s = shape {\n  \
+            param az: angle in 0..tau = 0\n  \
+            animate az loop\n  \
+            part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> r.leg(bend: az) }\n}\n";
+        let msg = check_imported(entry)
+            .into_iter()
+            .find(|d| d.code == "I-INERT")
+            .expect("imported I-INERT fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'legs': 'r.leg' is driven by an animated param but none of its joints couple \
+             to one (every DOF is independent, `-> dof: kind …`). The instances won't move — \
+             couple a joint with `-> dof = <expr using the param>`."
+        );
+    }
+
+    #[test]
+    fn instance_imported_einstance_fires_message() {
+        let entry = "import \"lib/leg\" as r\n\
+            s = shape {\n  \
+            part legs = map(place((0, 0, 0), (1, 0, 0))) of { i: index -> r.leg |> move((i, 0, 0)) }\n}\n";
+        let msg = check_imported(entry)
+            .into_iter()
+            .find(|d| d.code == "E-INSTANCE")
+            .expect("imported E-INSTANCE fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'legs': `map` takes a count, not a FrameSet — to place rigged copies on \
+             `place`, write `place (place …) of { i -> r.leg(…) }`."
+        );
+    }
+
+    #[test]
+    fn instance_fn_wrapper_resolves() {
+        // the of-body is a body-local fn WRAPPER `makeleg(az)` whose body reduces
+        // (via `_subst`) to `leg(bend: az)` — a transparent wrapper. Resolution
+        // peels it to the rigged `leg`, so I-INERT fires with the RESOLVED name
+        // ('leg', not 'makeleg'). Reference twin confirmed to emit the same.
+        let src = "leg = shape {\n  \
+            param bend: angle in 0..tau = 0\n  \
+            part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5)) |> rotz(bend)\n  \
+            anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+            joint swing = hinge thigh to:hip -> a: angle in 0..tau\n}\n\
+            s = shape {\n  \
+            param az: angle in 0..tau = 0\n  \
+            animate az loop\n  \
+            fn makeleg(x: angle): Group = leg(bend: x)\n  \
+            part legs = place((0, 0, 0)) of { i: index -> makeleg(az) }\n}\n";
+        let prog = parse(src).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-INERT")
+            .expect("fires through the wrapper");
+        assert!(msg.msg.starts_with("part 'legs': 'leg' is driven by an animated param"));
+    }
+
+    #[test]
+    fn instance_imported_coupled_silent() {
+        // a coupled variant of the imported leg (`-> a = bend`) → the handle is
+        // coupled in `module_rigs`, so the imported I-INERT branch stays silent.
+        let base = Path::new("/virtual/ws");
+        let mut r = modules::Resolver::confined(base);
+        r.add_overlay(
+            base,
+            "lib/leg",
+            "leg = shape {\n  param bend: angle in 0..tau = 0\n  \
+             part thigh = box((-0.1, -0.1, 0), (0.1, 0.1, 0.5))\n  \
+             anchor hip = axis(segment((0, 0, 0), (0, 1, 0)))\n  \
+             joint swing = hinge thigh to:hip -> a = bend\n}\n",
+        );
+        let entry = "import \"lib/leg\" as r\n\
+            s = shape {\n  \
+            param az: angle in 0..tau = 0\n  \
+            animate az loop\n  \
+            part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> r.leg(bend: az) }\n}\n";
+        let prog = parse(entry).expect("entry parses");
+        assert!(!check_in_with(&prog, base, r).iter().any(|d| d.code == "I-INERT"));
     }
 }

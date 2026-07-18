@@ -441,6 +441,48 @@ fn corpus_is_travel_seg_clean() {
     eprintln!("I-TRAVEL-SEG clean over {checked} corpus assets");
 }
 
+/// E-INSTANCE and I-INERT are BOTH CORPUS-ABSENT — the reference emits neither
+/// over `aitna/**/*.aitna` (0 fires each; every shipped rigged stamp uses a
+/// real count and couples its driver to a moving DOF, so no `map`-fed-FrameSet
+/// and no inert driver survives). E-INSTANCE is an error but is NOT in the
+/// `sem_codes` multiset filter, and I-INERT is an INFO row outside
+/// `IMPLEMENTED_W`, so the multiset-parity guards never see either — a spurious
+/// fire (`resolve_shape_call`/`instanced_subshape` misreading a corpus of-body,
+/// or the coupled/animated test inverting) could only be caught here. The corpus
+/// DOES carry rigged sub-shape stamps driven by animated params (a live exercise
+/// of the whole `instancing` port), so this is not a vacuous scan.
+///
+/// (A both-front-ends boundary fixture is impossible for these two: a stamp
+/// `of {…}` body is parser-disjoint across the pre/post-freeze grammars — see the
+/// note in `sem::tests`. The positive fire paths are pinned by byte-exact unit
+/// tests in `sem.rs`, each confirmed against the Python reference out of band.)
+#[test]
+fn corpus_is_instance_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let hits: Vec<&str> = sem::check(&prog)
+            .iter()
+            .filter(|d| d.code == "E-INSTANCE" || d.code == "I-INERT")
+            .map(|d| d.code)
+            .collect();
+        if !hits.is_empty() {
+            dirty.push(format!("  [{name}] {hits:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit E-INSTANCE/I-INERT (reference emits neither):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("E-INSTANCE / I-INERT clean over {checked} corpus assets");
+}
+
 /// I-MOUNT is CORPUS-PRESENT — the reference emits it on 10 committed assets
 /// (260 fires in all; harbor_crane alone carries 175). Unlike the other info
 /// rows this warrants a positive COUNT oracle, not a cleanliness guard:
