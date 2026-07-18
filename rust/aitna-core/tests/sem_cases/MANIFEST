@@ -73,6 +73,7 @@ texture_unknown_chan.aitna E-ARG
 texture_unknown_pattern.aitna E-ARG
 thicken_solid.aitna E-SORT
 transform_arity.aitna E-ARG
+travel_seg_rigid_on_arc.aitna I-TRAVEL-SEG
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
 where_false_at_default.aitna W-WHERE-REST

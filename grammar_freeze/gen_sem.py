@@ -344,6 +344,18 @@ BOUNDARY = [
     ("where_false_at_default",
      "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < 0.5\n"
      "  part b = cube(w)\n}\n", "W-WHERE-REST"),
+    # I-TRAVEL-SEG (`check_travel_seg` 2544 + `_static_aabb` 2426 + pathmath): a
+    # rigid `part` (a box spanning 0.4 ALONG its local-Z travel direction) rides a
+    # `travel` joint on a full-circle arc (r=0.4). The path's tangent turns well
+    # past 10° within the part's footprint over the whole loop, so the one-frame
+    # travel joint would cut the curve as a rigid chord. Only I-TRAVEL-SEG fires
+    # (an INFO row, no E-/W-). Sharp-corner and non-static-part cases don't fire —
+    # those NEGATIVES are guarded by the Rust cleanliness test, not a fixture.
+    ("travel_seg_rigid_on_arc",
+     "bend_rider = shape {\n  param drive: ratio in 0..1 = 0\n"
+     "  part cleat = box((-0.05, -0.05, -0.2), (0.05, 0.05, 0.2))\n"
+     "  joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n",
+     "I-TRAVEL-SEG"),
 ]
 
 

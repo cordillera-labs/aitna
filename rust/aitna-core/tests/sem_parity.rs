@@ -410,6 +410,37 @@ fn corpus_is_where_rest_clean() {
     eprintln!("W-WHERE-REST clean over {checked} corpus assets");
 }
 
+/// I-TRAVEL-SEG is CORPUS-ABSENT — the reference emits it on ZERO committed
+/// assets (`check_text` over `aitna/**/*.aitna`; the pre-fix conveyor_bend cleat
+/// that motivated it was segmented, and every shipped travel part is either a
+/// non-static `map`/`sweep` or rides a straight/sharp-cornered path). It is an
+/// INFO row, so it is NOT in `IMPLEMENTED_W` and the parity multiset guard never
+/// sees it — a spurious fire (the static-AABB folder or the turn integrator
+/// misreading a benign path) could only be caught here. The corpus DOES carry
+/// travel joints on arcs and polylines, so this is a live exercise of
+/// `check_travel_seg` / `static_aabb` / the pathmath port, not a vacuous scan.
+#[test]
+fn corpus_is_travel_seg_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        if sem::check(&prog).iter().any(|d| d.code == "I-TRAVEL-SEG") {
+            dirty.push(format!("  [{name}]"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit I-TRAVEL-SEG (reference emits it nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("I-TRAVEL-SEG clean over {checked} corpus assets");
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -464,6 +495,7 @@ fn boundary_positives() {
                     | "W-REL-OPAQUE"
                     | "W-REL-STAMP"
                     | "W-WHERE-REST"
+                    | "I-TRAVEL-SEG"
             ),
             "unexpected boundary code {code:?}"
         );

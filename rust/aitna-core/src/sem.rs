@@ -526,9 +526,12 @@ impl Sem {
         // up to many times the slowest channel.
         self.check_anim_timebase(body);
         // W-WHERE-REST (`check_where_rest`, checker.py 2643): a `where` constraint
-        // that folds to FALSE at the shape's rest values. Runs LAST, mirroring the
-        // reference call order (889, after 888).
+        // that folds to FALSE at the shape's rest values. Runs after 888.
         self.check_where_rest(body);
+        // I-TRAVEL-SEG (`check_travel_seg`, checker.py 2544): a rigid part rides a
+        // travel joint whose path bends significantly within the part's own
+        // along-travel footprint. Runs LAST, mirroring the reference (891).
+        self.check_travel_seg(body);
         self.pop();
         self.shape_body = prev;
     }
@@ -571,6 +574,203 @@ impl Sem {
                     );
                 }
             }
+        }
+    }
+
+    /// `check_travel_seg` (checker.py 2544) — I-TRAVEL-SEG. A rigid part rides a
+    /// `travel` joint whose PATH bends significantly WITHIN the part's own
+    /// along-travel (local Z) footprint. A travel joint gives the whole part ONE
+    /// frame (point + tangent), so geometry far from the frame origin along the
+    /// path cuts curves as a rigid chord and visibly disconnects from the surface
+    /// it rides (found live: the conveyor_bend chevrons). The fix is SEGMENTATION
+    /// — short pieces, one travel joint each, staggered `t`.
+    ///
+    /// Deliberately NOT fired: sharp single-vertex corners (an end roller / belt
+    /// kink — a rigid piece legitimately pivots there) and anything not statically
+    /// readable (a part or path with non-literal numbers → the folders return
+    /// `None` and the joint is skipped).
+    fn check_travel_seg(&mut self, body: &[Stmt]) {
+        // The REST-environment scalar folder (`_scalar_folder`): param defaults
+        // const-folded, plus `let` bodies. Shared with W-WHERE-REST.
+        let mut env: HashMap<&str, f64> = HashMap::new();
+        for st in body {
+            if let Stmt::Param { name, default: Some(d), .. } = st {
+                if let Some(v) = self.const_fold(d) {
+                    env.insert(name.as_str(), v);
+                }
+            }
+        }
+        let mut lets: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            if let Stmt::Let { name, value } = st {
+                lets.insert(name.as_str(), value);
+            }
+        }
+        // The PATH-anchor resolution map is WIDER than the scalar folder's: it
+        // also includes `anchor` bindings (checker.py 2560 — `LetStmt | AnchorStmt`),
+        // so a path named by an anchor resolves to its defining call.
+        let mut path_lets: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            match st {
+                Stmt::Let { name, value }
+                | Stmt::Named { tag: NamedTag::Anchor, name, value } => {
+                    path_lets.insert(name.as_str(), value);
+                }
+                _ => {}
+            }
+        }
+        let mut fired: HashSet<(String, String)> = HashSet::new();
+        for (jidx, st) in body.iter().enumerate() {
+            let Stmt::Joint { kind, of, to, .. } = st else {
+                continue;
+            };
+            if kind != "travel" {
+                continue;
+            }
+            let Some(to0) = to else {
+                continue;
+            };
+            // resolve the path anchor to its defining call (chase Name→path_lets).
+            let mut pexpr: &Expr = to0;
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut terminal_let: Option<&str> = None;
+            while let Expr::Name(id) = pexpr {
+                let k = id.as_str();
+                match path_lets.get(k) {
+                    Some(e) if !seen.contains(k) => {
+                        seen.insert(k);
+                        terminal_let = Some(k);
+                        pexpr = e;
+                    }
+                    _ => break,
+                }
+            }
+            let Expr::Call { head, pos, named } = pexpr else {
+                continue;
+            };
+            let Expr::Name(hname) = head.as_ref() else {
+                continue;
+            };
+            // sample the path into a point list + whether it's a closed loop.
+            let (samples, closed): (Vec<[f64; 3]>, bool);
+            if hname == "polyline" || hname == "catmull" {
+                let Some(Expr::List(items)) = pos.first() else {
+                    continue;
+                };
+                // a point may be a `let`/`anchor`-bound name (the loop-pin idiom).
+                let pt = |p: &Expr| -> Option<[f64; 3]> {
+                    let mut cur = p;
+                    let mut hop = 0;
+                    while hop < 8 {
+                        if let Expr::Name(id) = cur {
+                            if let Some(e) = path_lets.get(id.as_str()) {
+                                cur = e;
+                                hop += 1;
+                                continue;
+                            }
+                        }
+                        break;
+                    }
+                    fold_v3(cur, &env, &lets)
+                };
+                let mut pts: Vec<[f64; 3]> = Vec::with_capacity(items.len());
+                let mut bad = false;
+                for it in items {
+                    match pt(it) {
+                        Some(p) => pts.push(p),
+                        None => {
+                            bad = true;
+                            break;
+                        }
+                    }
+                }
+                if bad || pts.len() < 3 {
+                    continue;
+                }
+                let last = pts[pts.len() - 1];
+                closed = (0..3).all(|k| (pts[0][k] - last[k]).abs() < 1e-9);
+                samples = if hname == "catmull" {
+                    pm_catmull_rom(&pts, 10)
+                } else {
+                    pts
+                };
+            } else if hname == "arc" {
+                let Some(cnode) = pos.first() else {
+                    continue;
+                };
+                let Some(c) = fold_v3(cnode, &env, &lets) else {
+                    continue;
+                };
+                // `aarg(i, name)`: named override, else positional; folded to a scalar.
+                let aarg = |i: usize, name: &str| -> Option<f64> {
+                    let node = named
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, e)| e)
+                        .or_else(|| pos.get(i))?;
+                    scalar_fold(node, &env, &lets, &HashSet::new()).map(fold_num)
+                };
+                let (r, a0, a1) = (aarg(1, "radius"), aarg(2, "a0"), aarg(3, "a1"));
+                let (Some(r), Some(a0), Some(a1)) = (r, a0, a1) else {
+                    continue;
+                };
+                samples = pm_arc_points(c, r, a0, a1, 48);
+                closed = ((a1 - a0).abs() - 2.0 * std::f64::consts::PI).abs() < 1e-6;
+            } else {
+                continue;
+            }
+            // the part's static footprint ALONG travel (local Z).
+            let Expr::Name(part) = of else {
+                continue;
+            };
+            let pdef_expr = body.iter().find_map(|s| match s {
+                Stmt::Named { tag: NamedTag::Part, name, value } if name == part => Some(value),
+                _ => None,
+            });
+            let Some(pdef_expr) = pdef_expr else {
+                continue;
+            };
+            let Some((lo, hi)) = static_aabb(body, pdef_expr, &env, &lets, 0) else {
+                continue;
+            };
+            let w = hi[2] - lo[2];
+            let (frac, max_turn, path_len) =
+                pm_sustained_turn_fraction(&samples, closed, w, TSEG_ANGLE, TSEG_SHARP, 400);
+            if path_len < 1e-9 || frac <= TSEG_FRAC {
+                continue;
+            }
+            // identical stamped parts (`part cN` = same let) riding the same path →
+            // one lint. The reference keys on `id(pexpr)`; here the terminal path
+            // name (or the joint's own index for an inline path) is the faithful
+            // stand-in — two joints naming the same path let dedup, inline paths don't.
+            let part_id = match pdef_expr {
+                Expr::Name(id) => id.clone(),
+                _ => part.clone(),
+            };
+            let path_id = match terminal_let {
+                Some(n) => format!("let:{n}"),
+                None => format!("inline:{jidx}"),
+            };
+            if !fired.insert((part_id, path_id)) {
+                continue;
+            }
+            let ang_deg = TSEG_ANGLE * 180.0 / std::f64::consts::PI;
+            let worst_deg = max_turn * 180.0 / std::f64::consts::PI;
+            self.err(
+                "I-TRAVEL-SEG",
+                format!(
+                    "part '{part}' spans {w:.3} ALONG its travel path, but the path's \
+                     tangent turns >{ang_deg:.0}° inside that footprint over {frac_pct:.0}% \
+                     of its length (worst window {worst_deg:.0}°) — a travel joint gives \
+                     the whole part ONE frame, so it cuts those bends as a rigid chord and \
+                     visibly disconnects from the surface it rides. Split it into short \
+                     segments (each a few % of the path long), one travel joint per segment \
+                     with staggered t offsets: the path then draws the shape and the pieces \
+                     articulate (belt-cleat idiom). Sharp corners (end rollers) are wrap \
+                     points and don't count — rigid pieces pivot there legitimately.",
+                    frac_pct = frac * 100.0,
+                ),
+            );
         }
     }
 
@@ -5674,6 +5874,330 @@ fn scalar_fold(
         _ => None,
     }
 }
+// ---- I-TRAVEL-SEG static geometry (checker.py 2414-2641, pathmath.py) ----
+
+/// `_fold_v3` (checker.py 2414) — a literal 3-vector `(x, y, z)` folded to floats,
+/// else `None`. Every component must fold to a genuine NUMBER (a comparison-`Bool`
+/// is rejected, mirroring the reference's `not isinstance(x, bool)` guard).
+fn fold_v3(n: &Expr, env: &HashMap<&str, f64>, lets: &HashMap<&str, &Expr>) -> Option<[f64; 3]> {
+    let Expr::Vec(items) = n else {
+        return None;
+    };
+    if items.len() != 3 {
+        return None;
+    }
+    let mut out = [0.0f64; 3];
+    for (k, it) in items.iter().enumerate() {
+        match scalar_fold(it, env, lets, &HashSet::new()) {
+            Some(FoldVal::Num(x)) => out[k] = x,
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// `_AABB_ROT` (checker.py 2424): the pipe heads whose effect on an AABB the
+/// static folder can apply, mapped to their rotation axis (0=x, 1=y, 2=z).
+fn aabb_rot_axis(h: &str) -> Option<usize> {
+    match h {
+        "rotx" => Some(0),
+        "roty" => Some(1),
+        "rotz" => Some(2),
+        _ => None,
+    }
+}
+
+/// `_static_aabb` (checker.py 2426) — the literal axis-aligned bounding box of a
+/// part expression, or `None` where anything is not statically readable
+/// (conservative-silent: a lint built on this must NEVER guess). Handles the
+/// literal prims, `∪`, and pipe chains of `move` / `rotx|roty|rotz` / `bevel`;
+/// resolves `let`/`part` names against the shape body. Returns `(min, max)`.
+fn static_aabb(
+    body: &[Stmt],
+    node: &Expr,
+    env: &HashMap<&str, f64>,
+    lets: &HashMap<&str, &Expr>,
+    depth: u32,
+) -> Option<([f64; 3], [f64; 3])> {
+    if depth > 24 {
+        return None;
+    }
+    match node {
+        Expr::Pipe(left, right) => {
+            let (lo, hi) = static_aabb(body, left, env, lets, depth + 1)?;
+            // the pipe head: a `Call { head: Name }` or a bare `Name`.
+            let (head, rpos): (&str, &[Expr]) = match right.as_ref() {
+                Expr::Call { head, pos, .. } => match head.as_ref() {
+                    Expr::Name(h) => (h.as_str(), pos.as_slice()),
+                    _ => return None,
+                },
+                Expr::Name(h) => (h.as_str(), &[]),
+                _ => return None,
+            };
+            if head == "bevel" {
+                // bevel never grows the box.
+                return Some((lo, hi));
+            }
+            if head == "move" && !rpos.is_empty() {
+                let d = fold_v3(&rpos[0], env, lets)?;
+                return Some((
+                    [lo[0] + d[0], lo[1] + d[1], lo[2] + d[2]],
+                    [hi[0] + d[0], hi[1] + d[1], hi[2] + d[2]],
+                ));
+            }
+            if let (Some(ax), false) = (aabb_rot_axis(head), rpos.is_empty()) {
+                // the rotation angle must fold to a genuine number (not a Bool).
+                let a = match scalar_fold(&rpos[0], env, lets, &HashSet::new()) {
+                    Some(FoldVal::Num(a)) => a,
+                    _ => return None,
+                };
+                let (ca, sa) = (a.cos(), a.sin());
+                let corners = [
+                    [lo[0], lo[1], lo[2]], [lo[0], lo[1], hi[2]],
+                    [lo[0], hi[1], lo[2]], [lo[0], hi[1], hi[2]],
+                    [hi[0], lo[1], lo[2]], [hi[0], lo[1], hi[2]],
+                    [hi[0], hi[1], lo[2]], [hi[0], hi[1], hi[2]],
+                ];
+                let mut rmin = [f64::INFINITY; 3];
+                let mut rmax = [f64::NEG_INFINITY; 3];
+                for c in corners {
+                    let (x, y, z) = (c[0], c[1], c[2]);
+                    let p = match ax {
+                        0 => [x, y * ca - z * sa, y * sa + z * ca],
+                        1 => [x * ca + z * sa, y, -x * sa + z * ca],
+                        _ => [x * ca - y * sa, x * sa + y * ca, z],
+                    };
+                    for k in 0..3 {
+                        rmin[k] = rmin[k].min(p[k]);
+                        rmax[k] = rmax[k].max(p[k]);
+                    }
+                }
+                return Some((rmin, rmax));
+            }
+            None
+        }
+        Expr::Bin(op, left, right) if op == "∪" || op == "union" => {
+            let a = static_aabb(body, left, env, lets, depth + 1)?;
+            let b = static_aabb(body, right, env, lets, depth + 1)?;
+            Some((
+                [a.0[0].min(b.0[0]), a.0[1].min(b.0[1]), a.0[2].min(b.0[2])],
+                [a.1[0].max(b.1[0]), a.1[1].max(b.1[1]), a.1[2].max(b.1[2])],
+            ))
+        }
+        Expr::Call { head, pos, named } => {
+            let Expr::Name(h) = head.as_ref() else {
+                return None;
+            };
+            let h = h.as_str();
+            // `parg(i, name)`: a named override, else the i-th positional, folded to
+            // a scalar (a Bool coerces to 1.0/0.0, as in the reference arithmetic).
+            let parg = |i: usize, name: &str| -> Option<f64> {
+                let node = named
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, e)| e)
+                    .or_else(|| pos.get(i))?;
+                scalar_fold(node, env, lets, &HashSet::new()).map(fold_num)
+            };
+            match h {
+                "box" if pos.len() >= 2 => {
+                    let lo = fold_v3(&pos[0], env, lets)?;
+                    let hi = fold_v3(&pos[1], env, lets)?;
+                    Some((
+                        [lo[0].min(hi[0]), lo[1].min(hi[1]), lo[2].min(hi[2])],
+                        [lo[0].max(hi[0]), lo[1].max(hi[1]), lo[2].max(hi[2])],
+                    ))
+                }
+                "cyl" | "prism" => {
+                    let i = if h == "prism" { 1 } else { 0 };
+                    let r = parg(i, "radius")?;
+                    let ht = parg(i + 1, "height")?;
+                    Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
+                }
+                "cone" => {
+                    let r0 = parg(0, "r_base")?;
+                    let ht = parg(1, "height")?;
+                    let r1 = parg(2, "r_top");
+                    let r = r0.max(r1.unwrap_or(0.0));
+                    Some(([-r, -r, -ht / 2.0], [r, r, ht / 2.0]))
+                }
+                "sphere" => {
+                    let r = parg(0, "radius")?;
+                    Some(([-r, -r, -r], [r, r, r]))
+                }
+                "disc" | "circle" => {
+                    let r = parg(0, "radius")?;
+                    Some(([-r, -r, 0.0], [r, r, 0.0]))
+                }
+                "annulus" => {
+                    let r = parg(1, "outer")?;
+                    Some(([-r, -r, 0.0], [r, r, 0.0]))
+                }
+                "quad" | "rect" => {
+                    let w = parg(0, "w")?;
+                    let ht = parg(1, "h").unwrap_or(w);
+                    Some(([-w / 2.0, -ht / 2.0, 0.0], [w / 2.0, ht / 2.0, 0.0]))
+                }
+                _ => None,
+            }
+        }
+        // resolve `let`/`part` names (checker.py 2530: `LetStmt | PartStmt` only —
+        // an `anchor`/`surface` binding is NOT a part-geometry source here).
+        Expr::Name(id) => body.iter().find_map(|s| match s {
+            Stmt::Let { name, value }
+            | Stmt::Named { tag: NamedTag::Part, name, value }
+                if name == id =>
+            {
+                static_aabb(body, value, env, lets, depth + 1)
+            }
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+/// I-TRAVEL-SEG thresholds (checker.py 2540-2542), tuned on the shipped conveyor
+/// corpus. `_TSEG_ANGLE` = the tangent turn a rigid piece can hide (10°); a vertex
+/// turn ≥ `_TSEG_SHARP` (45°) is a wrap point excluded from the window sums;
+/// `_TSEG_FRAC` = the misaligned fraction of the path worth a lint.
+const TSEG_ANGLE: f64 = std::f64::consts::PI / 18.0; // radians(10)
+const TSEG_SHARP: f64 = std::f64::consts::PI / 4.0; // radians(45)
+const TSEG_FRAC: f64 = 1.0 / 3.0;
+
+fn pm_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn pm_norm(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// `pathmath._turn` — the unsigned angle between two segment directions (0 when
+/// either is degenerate).
+fn pm_turn(u: [f64; 3], v: [f64; 3]) -> f64 {
+    let (nu, nv) = (pm_norm(u), pm_norm(v));
+    if nu < 1e-12 || nv < 1e-12 {
+        return 0.0;
+    }
+    let d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (nu * nv);
+    d.clamp(-1.0, 1.0).acos()
+}
+
+/// `pathmath.catmull_rom` (pathmath.py 10) — uniform Catmull-Rom through `p` with
+/// endpoint doubling; `spp` samples per span.
+fn pm_catmull_rom(p: &[[f64; 3]], spp: usize) -> Vec<[f64; 3]> {
+    if p.len() < 2 {
+        return p.to_vec();
+    }
+    let mut ext = Vec::with_capacity(p.len() + 2);
+    ext.push(p[0]);
+    ext.extend_from_slice(p);
+    ext.push(p[p.len() - 1]);
+    let mut out = Vec::new();
+    for i in 1..ext.len() - 2 {
+        let (p0, p1, p2, p3) = (ext[i - 1], ext[i], ext[i + 1], ext[i + 2]);
+        for s in 0..spp {
+            let t = s as f64 / spp as f64;
+            let (t2, t3) = (t * t, t * t * t);
+            let mut pt = [0.0f64; 3];
+            for k in 0..3 {
+                pt[k] = 0.5
+                    * ((2.0 * p1[k])
+                        + (-p0[k] + p2[k]) * t
+                        + (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]) * t2
+                        + (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]) * t3);
+            }
+            out.push(pt);
+        }
+    }
+    out.push(p[p.len() - 1]);
+    out
+}
+
+/// `pathmath.arc_points` (pathmath.py 66) — sample an `arc` (circle segment in the
+/// XY plane at `center[2]`).
+fn pm_arc_points(center: [f64; 3], radius: f64, a0: f64, a1: f64, n: usize) -> Vec<[f64; 3]> {
+    let (cx, cy, cz) = (center[0], center[1], center[2]);
+    (0..=n)
+        .map(|i| {
+            let a = a0 + (a1 - a0) * i as f64 / n as f64;
+            [cx + radius * a.cos(), cy + radius * a.sin(), cz]
+        })
+        .collect()
+}
+
+/// `pathmath.sustained_turn_fraction` (pathmath.py 90) — the fraction of arc length
+/// where the path's tangent turns by more than `angle_thresh` WITHIN a rigid
+/// follower of along-extent `window`. Vertex turns ≥ `sharp_thresh` are excluded
+/// (wrap points). Returns `(fraction, max_window_turn, path_length)`.
+fn pm_sustained_turn_fraction(
+    samples: &[[f64; 3]],
+    closed: bool,
+    window: f64,
+    angle_thresh: f64,
+    sharp_thresh: f64,
+    probes: usize,
+) -> (f64, f64, f64) {
+    let mut pts: Vec<[f64; 3]> = samples.to_vec();
+    if pts.len() < 3 {
+        return (0.0, 0.0, 0.0);
+    }
+    if closed && pm_norm(pm_sub(pts[0], pts[pts.len() - 1])) < 1e-9 {
+        pts.pop();
+    }
+    let n = pts.len();
+    if n < 3 {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut pos = vec![0.0f64; n];
+    let mut path_len = 0.0;
+    let seg_end = if closed { n } else { n - 1 };
+    for i in 0..seg_end {
+        pos[i] = path_len;
+        path_len += pm_norm(pm_sub(pts[(i + 1) % n], pts[i]));
+    }
+    if !closed {
+        pos[n - 1] = path_len;
+    }
+    if path_len < 1e-9 {
+        return (0.0, 0.0, 0.0);
+    }
+    // (arc_pos, smooth turn) per vertex, sharp corners excluded.
+    let mut vturns: Vec<(f64, f64)> = Vec::new();
+    let (vstart, vend) = if closed { (0, n) } else { (1, n - 1) };
+    for i in vstart..vend {
+        let u = pm_sub(pts[i], pts[(i + n - 1) % n]);
+        let v = pm_sub(pts[(i + 1) % n], pts[i]);
+        let t = pm_turn(u, v);
+        if t < sharp_thresh {
+            vturns.push((pos[i], t));
+        }
+    }
+    let w = window.min(path_len);
+    let mut over = 0usize;
+    let mut max_turn = 0.0f64;
+    for j in 0..probes {
+        let c = path_len * j as f64 / probes as f64;
+        let mut s = 0.0;
+        for &(p, t) in &vturns {
+            let mut d = (p - c).abs();
+            if closed {
+                d = d.min(path_len - d);
+            }
+            if d <= w / 2.0 {
+                s += t;
+            }
+        }
+        if s > max_turn {
+            max_turn = s;
+        }
+        if s > angle_thresh {
+            over += 1;
+        }
+    }
+    (over as f64 / probes as f64, max_turn, path_len)
+}
+
 /// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
 const TEXTURE_CHANS: &[&str] = &["image", "pattern", "scale", "colors", "range", "pitch"];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
@@ -7258,5 +7782,75 @@ mod tests {
         let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w != 0.8\n  \
                    part b = cube(w)\n}\n";
         assert!(has_where_rest(src));
+    }
+
+    // ---- I-TRAVEL-SEG (`check_travel_seg` + `static_aabb` + pathmath) ----
+    fn has_travel_seg(src: &str) -> bool {
+        codes(src).contains(&"I-TRAVEL-SEG")
+    }
+
+    // A rigid box that spans 0.4 ALONG local Z, riding a travel joint on a
+    // full-circle arc (r=0.4): the tangent turns >10° across the whole loop.
+    const TSEG_POS: &str = "bend_rider = shape {\n  param drive: ratio in 0..1 = 0\n  \
+        part cleat = box((-0.05, -0.05, -0.2), (0.05, 0.05, 0.2))\n  \
+        joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n";
+
+    #[test]
+    fn travel_seg_rigid_on_arc_fires() {
+        assert!(has_travel_seg(TSEG_POS));
+    }
+
+    #[test]
+    fn travel_seg_message_matches_reference() {
+        // byte-for-byte with the Python reference (`check_travel_seg`, checker.py
+        // 2629) on this fixture: 0.400 span, 100% of length, 60° worst window.
+        let prog = parse(TSEG_POS).expect("fixture parses");
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-TRAVEL-SEG")
+            .expect("fires")
+            .msg;
+        assert_eq!(
+            msg,
+            "part 'cleat' spans 0.400 ALONG its travel path, but the path's tangent turns >10° \
+             inside that footprint over 100% of its length (worst window 60°) — a travel joint \
+             gives the whole part ONE frame, so it cuts those bends as a rigid chord and visibly \
+             disconnects from the surface it rides. Split it into short segments (each a few % of \
+             the path long), one travel joint per segment with staggered t offsets: the path then \
+             draws the shape and the pieces articulate (belt-cleat idiom). Sharp corners (end \
+             rollers) are wrap points and don't count — rigid pieces pivot there legitimately."
+        );
+    }
+
+    #[test]
+    fn travel_seg_sharp_corner_silent() {
+        // a single sharp 90° corner is a WRAP point (an end roller): excluded from
+        // the window sums (≥45°), and a short part → no distributed-curvature signal.
+        let src = "kink_rider = shape {\n  param drive: ratio in 0..1 = 0\n  \
+            part cleat = box((-0.02, -0.02, -0.03), (0.02, 0.02, 0.03))\n  \
+            joint run = travel cleat to:polyline([(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0)]) \
+            -> t = drive\n}\n";
+        assert!(!has_travel_seg(src));
+    }
+
+    #[test]
+    fn travel_seg_nonstatic_part_silent() {
+        // a `sweep` part is not statically readable → `static_aabb` returns None →
+        // the joint is skipped (conservative-silent, never a guess).
+        let src = "sweep_rider = shape {\n  param drive: ratio in 0..1 = 0\n  \
+            let prof: Path = arc((0, 0, 0), 0.05, 0, 2 * pi)\n  \
+            part cleat = sweep(disc(0.03), along: prof)\n  \
+            joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n";
+        assert!(!has_travel_seg(src));
+    }
+
+    #[test]
+    fn travel_seg_tiny_footprint_silent() {
+        // the same full-circle path, but a part only 0.02 deep along travel: its
+        // footprint spans too little of the loop, so frac ≤ 1/3 → no fire.
+        let src = "tiny_rider = shape {\n  param drive: ratio in 0..1 = 0\n  \
+            part cleat = box((-0.02, -0.02, -0.01), (0.02, 0.02, 0.01))\n  \
+            joint run = travel cleat to:arc((0, 0, 0), 0.4, 0, 2 * pi) -> t = drive\n}\n";
+        assert!(!has_travel_seg(src));
     }
 }
