@@ -364,6 +364,15 @@ def run_batch(seeds):
 # entry is (name, seed); a regression FAILS if that seed now diverges. (Empty
 # until the fuzzer earns entries — a clean run adds none.)
 _REGRESSION_SEEDS: list = [
+    # Gap-#1 (value-binding cycle → E-CONSTR) reproducers the port closed. Each
+    # program's ONLY E-CONSTR is a `let`/`part`/`surface` self-cycle the reference
+    # emits and the Rust port now matches; before `check_binding_cycles` landed
+    # these were `missing E-CONSTR`. (NB the brief's cited seed 24225 is NOT one of
+    # these — its E-CONSTR is the still-unported `where`-must-be-boolean check, a
+    # separate gap — so it is deliberately absent here.)
+    ("bind-cycle-surface-self", 24232),   # `surface v1 = (… v1[2] …)`
+    ("bind-cycle-part-self", 24236),      # `part v0 = v0`
+    ("bind-cycle-let-self", 24194),       # `let aa = (aa @ 1.5)..8 ∪ …`
 ]
 
 

@@ -584,6 +584,12 @@ impl Sem {
         for st in body {
             self.walk_member(st);
         }
+        // E-CONSTR value-binding-cycle detection (`check_binding_cycles`,
+        // checker.py 3893, call site 875): a let/part/surface whose defining
+        // expression transitively references its own name is a cyclic definition.
+        // Runs EARLY (right after members are typed, before the suggestion/anim
+        // block) to mirror the reference call order (875 < 876..891).
+        self.check_binding_cycles(body);
         // E-DOF dof-unit-consistency (`check_dof_units`, checker.py 1122): a
         // `hinge` rotates, so an ABSOLUTE-translation DOF kind (distance/length)
         // is a proven unit conflict. Runs after members are bound so a coupled
@@ -863,6 +869,142 @@ impl Sem {
                     frac_pct = frac * 100.0,
                 ),
             );
+        }
+    }
+
+    /// `check_binding_cycles` (checker.py 3893) — E-CONSTR. All value-producing
+    /// bindings share ONE namespace in the evaluator's defmap (§11/§12): `let` /
+    /// `part` / `surface`. A reference resolves to the binding of that name
+    /// regardless of kind, so a member that references its own name is a
+    /// self-cycle — including a `part X` that SHADOWS a `param X` and reads X (the
+    /// reference lands on the part, not the param, → eval "cyclic definition").
+    /// Detect cycles across all three kinds, not just let↔let. Only the FIRST
+    /// cycle is reported (the reference returns after emitting one).
+    ///
+    /// The Rust diagnostic carries no node, so only the message text (name + kind)
+    /// is reproduced; the terminal binding of the cycle names it, matching the
+    /// reference's `next(...)` stmt selection for the message wording.
+    fn check_binding_cycles(&mut self, body: &[Stmt]) {
+        // binds: name -> expr over every let/part/surface, FIRST-insertion order
+        // preserved in `order` (which stmt the reference reports keys off it); a
+        // later re-binding of the same name overwrites the expr but keeps position
+        // (Python dict semantics).
+        let mut order: Vec<&str> = Vec::new();
+        let mut binds: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            let (name, expr) = match st {
+                Stmt::Let { name, value } => (name.as_str(), value),
+                Stmt::Named {
+                    tag: NamedTag::Part | NamedTag::Surface,
+                    name,
+                    value,
+                } => (name.as_str(), value),
+                _ => continue,
+            };
+            if !binds.contains_key(name) {
+                order.push(name);
+            }
+            binds.insert(name, expr);
+        }
+        // A param is a leaf input, never an edge target — UNLESS a value binding
+        // shadows it; then that name lives in `binds` and its self-edge is caught.
+        let params: HashSet<&str> = body
+            .iter()
+            .filter_map(|st| match st {
+                Stmt::Param { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        // graph[n] = (refd_names(e) ∩ keys(binds)) − double_sided_names(e), as a
+        // deterministic adjacency ordered by `order`. `double_sided front:X back:Y`
+        // INTRODUCES X/Y as side-handle binding sites, not references, so they are
+        // excluded as out-edges (the `surface X = part.front` binding legitimately
+        // points back at the part). `refd_names` excludes a Call's head (parity
+        // with the reference's `_names_in`, whose `A.Call.head` is a string, not an
+        // `A.Name`), so a head that happens to match a binding is not an edge.
+        let mut graph: HashMap<&str, Vec<&str>> = HashMap::new();
+        for &n in &order {
+            let e = binds[n];
+            let mut refs: HashSet<String> = HashSet::new();
+            refd_names(e, &mut refs);
+            let mut ds_vec: Vec<String> = Vec::new();
+            double_sided_names(e, &mut ds_vec);
+            let ds: HashSet<String> = ds_vec.into_iter().collect();
+            let adj: Vec<&str> = order
+                .iter()
+                .copied()
+                .filter(|m| refs.contains(*m) && !ds.contains(*m))
+                .collect();
+            graph.insert(n, adj);
+        }
+        // 3-color DFS (WHITE=0, GRAY=1, BLACK=2); the first back-edge to a GRAY
+        // node yields the cycle `[n, m]` — its terminal name is `m`.
+        fn dfs<'a>(
+            n: &'a str,
+            graph: &HashMap<&'a str, Vec<&'a str>>,
+            color: &mut HashMap<&'a str, u8>,
+        ) -> Option<Vec<&'a str>> {
+            color.insert(n, 1);
+            for &m in &graph[n] {
+                match color[m] {
+                    1 => return Some(vec![n, m]),
+                    0 => {
+                        if let Some(r) = dfs(m, graph, color) {
+                            return Some(r);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            color.insert(n, 2);
+            None
+        }
+        let mut color: HashMap<&str, u8> = order.iter().map(|&n| (n, 0u8)).collect();
+        for &n in &order {
+            if color[n] != 0 {
+                continue;
+            }
+            let Some(cyc) = dfs(n, &graph, &mut color) else {
+                continue;
+            };
+            let name = *cyc.last().expect("dfs cycle is non-empty");
+            // kind word from the FIRST let/part/surface stmt with that name (the
+            // reference's `next(...)`).
+            let kind = body
+                .iter()
+                .find_map(|st| match st {
+                    Stmt::Let { name: nm, .. } if nm == name => Some("let"),
+                    Stmt::Named { tag, name: nm, .. } if nm == name => match tag {
+                        NamedTag::Part => Some("part"),
+                        NamedTag::Surface => Some("surface"),
+                        NamedTag::Anchor => None,
+                    },
+                    _ => None,
+                })
+                .unwrap_or("let");
+            let shadowed_param = params.contains(name)
+                && graph.get(name).is_some_and(|adj| adj.contains(&name));
+            if shadowed_param {
+                // self-reference onto a shadowed param: the actionable fix is to
+                // rename, since the param value is now unreachable.
+                self.err(
+                    "E-CONSTR",
+                    format!(
+                        "`{kind} {name}` shadows `param {name}` and references `{name}`, so it \
+                         refers to itself (a cycle) — rename the {kind} (e.g. `{name}_geo`) to \
+                         read the param (§11)"
+                    ),
+                );
+            } else {
+                self.err(
+                    "E-CONSTR",
+                    format!(
+                        "binding cycle through '{name}' — the let/part/surface graph must be \
+                         acyclic (§11)"
+                    ),
+                );
+            }
+            return;
         }
     }
 
@@ -5961,6 +6103,30 @@ pub(crate) fn refd_names(e: &Expr, out: &mut HashSet<String>) {
     }
 }
 
+/// `_double_sided_names` (checker.py 3949) — the side-handle names any
+/// `double_sided front:X back:Y` in `e` INTRODUCES (its `front`/`back` named-arg
+/// values that are bare names). Those `A.Name`s are BINDING sites, not
+/// references, so `check_binding_cycles` excludes them as out-edges. Accumulates
+/// into `out` (duplicates allowed — the caller dedups into a set). Recurses via
+/// [`expr_children`], which already omits a Call's head, matching the reference
+/// walk (its `A.Call.head` is a string, never descended).
+pub(crate) fn double_sided_names(e: &Expr, out: &mut Vec<String>) {
+    if let Expr::Call { head, named, .. } = e {
+        if matches!(head.as_ref(), Expr::Name(h) if h == "double_sided") {
+            for (k, v) in named {
+                if let (true, Expr::Name(id)) = (matches!(k.as_str(), "front" | "back"), v) {
+                    out.push(id.clone());
+                }
+            }
+        }
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        double_sided_names(c, out);
+    }
+}
+
 /// `refgraph.defmap` — `name → defining expression` for the shape-body bindings
 /// whose coordinates thread a dependency: `let` / `part` / `anchor` / `surface`
 /// (matching the reference's `LetStmt`/`PartStmt`/`AnchorStmt`/`SurfaceStmt`).
@@ -8726,6 +8892,80 @@ mod tests {
         let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w != 0.8\n  \
                    part b = cube(w)\n}\n";
         assert!(has_where_rest(src));
+    }
+
+    // ---- E-CONSTR value-binding cycles (`check_binding_cycles`) ----
+    // The message text is asserted verbatim so BOTH variants (generic cycle vs
+    // shadowed-param self-reference) are pinned to the reference wording.
+    fn constr_msg(src: &str) -> Option<String> {
+        let prog = parse(src).expect("fixture parses");
+        check(&prog)
+            .into_iter()
+            .find(|d| d.code == "E-CONSTR")
+            .map(|d| d.msg)
+    }
+
+    #[test]
+    fn bind_cycle_let_self_fires() {
+        // `let x = x` — the minimal self-cycle, generic message variant.
+        let msg = constr_msg("d = shape {\n  let x = x\n}\n").expect("fires");
+        assert_eq!(
+            msg,
+            "binding cycle through 'x' — the let/part/surface graph must be acyclic (§11)"
+        );
+    }
+
+    #[test]
+    fn bind_cycle_two_cycle_fires() {
+        // `let a = b` / `let b = a` — a 2-cycle across two lets.
+        assert!(codes("d = shape {\n  let a = b\n  let b = a\n}\n").contains(&"E-CONSTR"));
+    }
+
+    #[test]
+    fn bind_cycle_shadowed_param_fires() {
+        // `part p = … p …` SHADOWS `param p` and reads p: the reference lands the
+        // reference on the part (not the param) → self-cycle, shadow-message
+        // variant with a rename hint.
+        let msg = constr_msg("d = shape {\n  param p: ratio in 0..1 = 0.5\n  part p = cube(p)\n}\n")
+            .expect("fires");
+        assert_eq!(
+            msg,
+            "`part p` shadows `param p` and references `p`, so it refers to itself (a cycle) — \
+             rename the part (e.g. `p_geo`) to read the param (§11)"
+        );
+    }
+
+    #[test]
+    fn bind_cycle_cross_kind_surface_fires() {
+        // The namespace spans kinds: a `surface` that reads a `part` that reads
+        // the surface is a cross-kind cycle (both are edges).
+        assert!(codes(
+            "d = shape {\n  surface s = p.side\n  part p = union(s, cube(1))\n}\n"
+        )
+        .contains(&"E-CONSTR"));
+    }
+
+    #[test]
+    fn bind_cycle_acyclic_chain_silent() {
+        // NON-FIRE: an acyclic let→part→surface chain must stay clean, so a silent
+        // no-op port can't pass. `s` reads `p` reads `b` reads a literal; no back
+        // edge. (Also confirms a forward/among-kinds chain is not miscounted.)
+        let src = "d = shape {\n  let b = cube(1)\n  part p = bevel(b, 0.1)\n  \
+                   surface s = p.side\n}\n";
+        assert!(!codes(src).contains(&"E-CONSTR"));
+    }
+
+    #[test]
+    fn bind_cycle_double_sided_handle_not_an_edge() {
+        // `double_sided front:X back:Y` INTRODUCES X/Y as side-handles (binding
+        // sites, not references), so a `surface X = part.front`-style binding that
+        // names the part back is NOT a cycle. Here the part declares handles fore/
+        // aft and a surface binds one of them — must stay clean (no spurious edge
+        // from the handle name back into the part).
+        let src = "d = shape {\n  \
+                   part p = double_sided(cube(1), front: fore, back: aft)\n  \
+                   surface s = fore\n}\n";
+        assert!(!codes(src).contains(&"E-CONSTR"));
     }
 
     // ---- I-TRAVEL-SEG (`check_travel_seg` + `static_aabb` + pathmath) ----

@@ -441,6 +441,50 @@ fn corpus_is_travel_seg_clean() {
     eprintln!("I-TRAVEL-SEG clean over {checked} corpus assets");
 }
 
+/// The BINDING-CYCLE `E-CONSTR` (`check_binding_cycles`, checker.py 3893) is
+/// CORPUS-ABSENT — the reference emits it on ZERO committed assets (verified by
+/// running `check_text` over all 213 `aitna/**/*.aitna` assets: 0 binding-cycle
+/// E-CONSTR, and 0 E-CONSTR of any kind). A binding cycle is a `let`/`part`/
+/// `surface` whose defining expression transitively reads its own name; such a
+/// shape would not build, so no shipped asset carries one. `E-CONSTR` is NOT in
+/// `SEM_CODES`/`IMPLEMENTED_W`, so the `sem_parity`/`w_parity` multiset guards
+/// FILTER it — they cannot catch a spurious binding-cycle E-CONSTR over the
+/// corpus (a buggy graph/DFS that reads a benign acyclic chain as a cycle). This
+/// explicit guard does. The corpus DOES carry rich `let`/`part`/`surface` chains
+/// (including `double_sided front:/back:` side-handles that legitimately point
+/// back at their part), so this is a live exercise of the graph builder +
+/// `double_sided_names` exclusion + 3-color DFS, not a vacuous scan.
+#[test]
+fn corpus_is_binding_cycle_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let diags = sem::check(&prog);
+        let hits: Vec<&str> = diags
+            .iter()
+            .filter(|d| {
+                d.code == "E-CONSTR" && (d.msg.contains("cycle") || d.msg.contains("shadows"))
+            })
+            .map(|d| d.msg.as_str())
+            .collect();
+        if !hits.is_empty() {
+            dirty.push(format!("  [{name}] {hits:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit a binding-cycle E-CONSTR (reference emits it \
+         nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("binding-cycle E-CONSTR clean over {checked} corpus assets");
+}
+
 /// E-INSTANCE and I-INERT are BOTH CORPUS-ABSENT — the reference emits neither
 /// over `aitna/**/*.aitna` (0 fires each; every shipped rigged stamp uses a
 /// real count and couples its driver to a moving DOF, so no `map`-fed-FrameSet
