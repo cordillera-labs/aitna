@@ -163,6 +163,13 @@ BOUNDARY = [
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor pin = segment((0,0,0), (1,0,0))\n"
      "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
+    # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
+    # revolving it directly lathes a flat washer). The centred case (a bare
+    # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset
+    # band is the improvement advisory I-REVOLVE-BAND, and a z-bearing `polygon`
+    # is left to W-POLYGON-FLAT (both pinned by sem.rs unit tests instead).
+    ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
+    ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
     # to `let`). Both domain shapes: a one-element choice set, and a continuous
     # range whose bounds resolve equal. Param-statement only (a joint DOF domain

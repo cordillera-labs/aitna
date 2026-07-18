@@ -1,0 +1,1 @@
+d = sector(1, 0, pi / 2) |> revolve(tau)

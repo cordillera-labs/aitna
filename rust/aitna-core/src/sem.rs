@@ -53,9 +53,15 @@
 //! W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z, silently
 //! dropped), W-FRAMESET-PART (a part whose sort is a FrameSet — a bare
 //! `ring`/`grid`/`radial`/`linear` makes poses, no geometry, and renders
-//! nothing), and W-PATH-PART (a part whose sort is a Path — an outline
+//! nothing), W-PATH-PART (a part whose sort is a Path — an outline
 //! renders to zero geometry; steered to the filled Surface sibling when the
-//! base call has one, else to giving it a body via `sweep`) — coplanarity
+//! base call has one, else to giving it a body via `sweep`), W-DOF-UNITS (a
+//! slide/travel DOF whose units can't be read off the driver — an undecidable
+//! kind builds with the historic default, a typed-but-railless kind has no rail
+//! units; the paired I-REVOLVE-BAND / rail-unit cases stay clean), and
+//! W-REVOLVE-FLAT (a `revolve` of a FLAT XY-plane profile lathes a flat washer;
+//! the off-axis known-offset band routes to the I-REVOLVE-BAND advisory and a
+//! z-bearing `polygon` yields to W-POLYGON-FLAT) — coplanarity
 //! deferred. The remaining co-located E-BIND / E-REL-*
 //! / E-CONSTR / other W-* / N-* / I-* diagnostics in the reference's shared
 //! branches belong to other CHECKER rows; their control flow is preserved (so
@@ -1320,6 +1326,191 @@ impl Sem {
                     .to_string(),
             );
         }
+    }
+
+    /// `_revolve_flat_base` (checker.py 1936-1985): trace a `revolve` profile
+    /// expression down to a FLAT XY-plane primitive reached with NO reorientation.
+    /// Returns `(head, prim_pos, off, certain)` — the flat prim's head, its
+    /// positional args (for the polygon-z / disc-radius checks), the accumulated
+    /// literal in-plane `move` offset, and whether that offset is statically
+    /// certain. A rotation into another plane (`rotx`/`roty`/…) makes it a genuine
+    /// solid of revolution → `None` (bail). Peels `|>` pipes and plain transform
+    /// calls (`move`/`scale`/`round`/`bevel` keep the plane), and resolves a
+    /// `let`/`part` name to its defining expression.
+    fn revolve_flat_base(
+        &self,
+        node: &Expr,
+        depth: u32,
+        off: (f64, f64),
+        certain: bool,
+    ) -> Option<RevolveFlatBase> {
+        if depth > 24 {
+            return None;
+        }
+        match node {
+            // a pipe `subject |> transform` — the transform is `node.right`.
+            Expr::Pipe(left, right) => {
+                let head = match right.as_ref() {
+                    Expr::Call { head, .. } => match head.as_ref() {
+                        Expr::Name(h) => Some(h.as_str()),
+                        _ => None,
+                    },
+                    Expr::Name(h) => Some(h.as_str()),
+                    _ => None,
+                };
+                if head.is_some_and(is_rev_rot) {
+                    return None;
+                }
+                if head.is_none() || head.is_some_and(is_rev_pass) {
+                    let (mut off, mut certain) = (off, certain);
+                    if head == Some("move") {
+                        // the pipe's right is the `move(<offset>)` call — its pos[0]
+                        // is the offset vector (the subject is on the pipe's left).
+                        let rpos = match right.as_ref() {
+                            Expr::Call { pos, .. } => pos.as_slice(),
+                            _ => &[],
+                        };
+                        match move_xy(rpos) {
+                            Some(d) => off = (off.0 + d.0, off.1 + d.1),
+                            None => certain = false,
+                        }
+                    } else if head == Some("scale") && (off.0.abs() > 1e-9 || off.1.abs() > 1e-9)
+                    {
+                        certain = false; // scaling relocates an off-axis profile
+                    }
+                    return self.revolve_flat_base(left, depth + 1, off, certain);
+                }
+                None
+            }
+            // a plain transform/prim call in non-pipe form.
+            Expr::Call { head, pos, .. } => {
+                let h = match head.as_ref() {
+                    Expr::Name(h) => h.as_str(),
+                    _ => return None,
+                };
+                if is_rev_rot(h) {
+                    return None;
+                }
+                if is_rev_pass(h) {
+                    let (mut off, mut certain) = (off, certain);
+                    if h == "move" {
+                        // non-pipe `move(subject, offset)`: pos[0] is the SUBJECT, so
+                        // `move_xy` reads a non-vector and drops certainty (mirrors
+                        // the reference's `_move_xy(node)` on `node.pos[0]`).
+                        match move_xy(pos) {
+                            Some(d) => off = (off.0 + d.0, off.1 + d.1),
+                            None => certain = false,
+                        }
+                    } else if h == "scale" && (off.0.abs() > 1e-9 || off.1.abs() > 1e-9) {
+                        certain = false;
+                    }
+                    return pos
+                        .first()
+                        .and_then(|p| self.revolve_flat_base(p, depth + 1, off, certain));
+                }
+                if is_flat_prim(h) {
+                    return Some((h.to_string(), pos.clone(), off, certain));
+                }
+                None
+            }
+            // a bound name → its `let`/`part` defining expression.
+            Expr::Name(id) => {
+                let body = self.shape_body.as_ref()?;
+                for s in body {
+                    match s {
+                        Stmt::Let { name, value } if name == id => {
+                            return self.revolve_flat_base(value, depth + 1, off, certain);
+                        }
+                        Stmt::Named { tag: NamedTag::Part, name, value } if name == id => {
+                            return self.revolve_flat_base(value, depth + 1, off, certain);
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// `_lint_revolve_flat` (checker.py 1987-2035): a `revolve` whose profile is
+    /// FLAT in the spin plane. `pos[0]` is the profile, `pos[1]` the optional
+    /// angle. Three outcomes:
+    /// - a `polygon` that already trips `W-POLYGON-FLAT` → that lint owns it (no
+    ///   double-warn).
+    /// - off the axis by a KNOWN offset (`certain && d > 1e-9`) → `I-REVOLVE-BAND`,
+    ///   an improvement advisory (the geometry is a real flat ring band; steer to
+    ///   `annulus`/`disc`). Advisory rows are allowed by the isolation filter and
+    ///   keep `W-REVOLVE-FLAT` from over-firing on the off-axis case.
+    /// - else (centred, or unknown offset) → `W-REVOLVE-FLAT`.
+    fn lint_revolve_flat(&mut self, pos: &[Expr]) {
+        let profile = &pos[0];
+        let Some((head, prim_pos, off, certain)) =
+            self.revolve_flat_base(profile, 0, (0.0, 0.0), true)
+        else {
+            return;
+        };
+        if head == "polygon" && self.polygon_dropped_z(&prim_pos) {
+            return; // W-POLYGON-FLAT owns this one
+        }
+        let d = off.0.hypot(off.1);
+        if certain && d > 1e-9 {
+            // full turn? (no explicit angle, a literal `tau`, or ~6.28).
+            let full = match pos.get(1) {
+                None => true,
+                Some(Expr::Name(n)) if n == "tau" => true,
+                Some(Expr::Num(s)) => {
+                    const_num(s).is_some_and(|v| (v - std::f64::consts::TAU).abs() < 1e-2)
+                }
+                _ => false,
+            };
+            let example = if full
+                && head == "disc"
+                && matches!(prim_pos.first(), Some(Expr::Num(s)) if const_num(s).is_some())
+            {
+                let r = prim_pos
+                    .first()
+                    .and_then(|p| match p {
+                        Expr::Num(s) => const_num(s),
+                        _ => None,
+                    })
+                    .unwrap_or(0.0);
+                if d > r {
+                    format!("`annulus {:.2} {:.2}`", (d - r).max(0.0), d + r)
+                } else {
+                    format!("`disc {:.2}`", d + r)
+                }
+            } else {
+                "`annulus inner outer`".to_string()
+            };
+            let tail = if full {
+                ""
+            } else {
+                ", or a `sector ∖ disc` wedge for this partial sweep"
+            };
+            self.err(
+                "I-REVOLVE-BAND",
+                format!(
+                    "`{head}` here is flat in the spin plane and centred OFF the lathe \
+                     axis — revolving it sweeps a flat ring band. Same geometry, cleaner \
+                     and cheaper: write the band directly ({example}{tail}) — no revolve, \
+                     no mesh sweep. If you meant a RAISED ring (a torus / bowl wall), tip \
+                     the profile upright first (`|> rotx (pi/2)`) or revolve a path of \
+                     (radius, 0, height) points. (--no-improve to silence.)"
+                ),
+            );
+            return;
+        }
+        self.err(
+            "W-REVOLVE-FLAT",
+            format!(
+                "`revolve` lathes about +Z, but `{head}` is a FLAT profile in the XY \
+                 plane — revolving it directly lathes a flat washer (no height). Author \
+                 the generatrix as a `polyline`/`catmull` of (radius, 0, height) points \
+                 in the XZ plane (a closed loop → a solid wall, an open silhouette → a \
+                 shell); or `rotx` the profile into the XZ plane first."
+            ),
+        );
     }
 
     /// `anchor_type` (checker.py 3287): the best-effort sort of an anchor target.
@@ -2760,6 +2951,9 @@ impl Sem {
             }
             "revolve" => {
                 let subj = self.parg(pos, 0);
+                if !pos.is_empty() {
+                    self.lint_revolve_flat(pos);
+                }
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
@@ -3696,6 +3890,51 @@ fn decide_units(jkind: &str, k: Option<&str>) -> (&'static str, Option<String>) 
     }
 }
 
+/// The trace of a flat revolve profile (`Sem::revolve_flat_base`): the flat
+/// prim's `(head, positional_args, in-plane_offset, offset_is_certain)`.
+type RevolveFlatBase = (String, Vec<Expr>, (f64, f64), bool);
+
+/// `Checker._REV_ROT` (checker.py 1858): a transform that ROTATES the revolve
+/// profile into another plane, making a genuine solid of revolution → bail.
+fn is_rev_rot(h: &str) -> bool {
+    matches!(h, "rotx" | "roty" | "rotz" | "rotate")
+}
+
+/// `Checker._REV_PASS` (checker.py 1857): a transform that KEEPS the profile's
+/// plane (`move`/`scale` slide it, `round`/`bevel` shape it) — peel and continue.
+fn is_rev_pass(h: &str) -> bool {
+    matches!(h, "move" | "scale" | "round" | "bevel")
+}
+
+/// `Checker._FLAT_PRIMS` (checker.py 1864): the flat XY-plane primitives that
+/// carry no z-extent, so revolving one lathes a flat washer.
+fn is_flat_prim(h: &str) -> bool {
+    matches!(
+        h,
+        "polygon" | "disc" | "quad" | "square" | "ngon" | "annulus" | "sector"
+    )
+}
+
+/// `Checker._move_xy` (checker.py 1926): the `(dx, dy)` of a `move` call whose
+/// first positional arg is a fully-literal `(x, y, …)` vector, else `None`.
+fn move_xy(pos: &[Expr]) -> Option<(f64, f64)> {
+    let Some(Expr::Vec(items)) = pos.first() else {
+        return None;
+    };
+    if items.len() < 2 {
+        return None;
+    }
+    let dx = match &items[0] {
+        Expr::Num(s) => const_num(s)?,
+        _ => return None,
+    };
+    let dy = match &items[1] {
+        Expr::Num(s) => const_num(s)?,
+        _ => return None,
+    };
+    Some((dx, dy))
+}
+
 /// Normalize a binary-op string to its boolean-set symbol (`∪`/`∩`/`∖`), or
 /// `None` if it is not a set op. The word twins (`union`/`intersect`/
 /// `difference`) fold onto the same symbol the reference dispatches on.
@@ -4419,6 +4658,76 @@ mod tests {
         assert!(wpolyflat("d = polygon([(0,0,0),(1,0,0),(0,1,0)])\n").is_empty());
         // 2-component (no z at all) points are also clean.
         assert!(wpolyflat("d = polygon([(0,0),(1,0),(0,1)])\n").is_empty());
+    }
+
+    // ---- W-REVOLVE-FLAT (a revolve of a flat XY-plane profile) ----
+
+    fn wrevflat(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-REVOLVE-FLAT").collect()
+    }
+
+    fn irevband(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "I-REVOLVE-BAND").collect()
+    }
+
+    #[test]
+    fn centred_flat_prim_revolve_is_wrevflat() {
+        // a bare flat prim on the axis lathes a flat washer.
+        assert_eq!(wrevflat("d = disc(1) |> revolve(tau)\n"), vec!["W-REVOLVE-FLAT"]);
+        assert_eq!(
+            wrevflat("d = sector(1, 0, pi / 2) |> revolve(tau)\n"),
+            vec!["W-REVOLVE-FLAT"]
+        );
+        assert_eq!(wrevflat("d = quad(1, 2) |> revolve(tau)\n"), vec!["W-REVOLVE-FLAT"]);
+    }
+
+    #[test]
+    fn let_resolved_flat_profile_is_wrevflat() {
+        // the profile is a `let`-bound flat prim (mirrors sensor_dome's
+        // `let dome_profile = sector(...)` then `dome_profile |> revolve(tau)`).
+        let src = "s = shape {\n  let prof = sector(1, 0, pi / 2)\n  \
+                   part dome = prof |> revolve(tau)\n}\n";
+        assert_eq!(wrevflat(src), vec!["W-REVOLVE-FLAT"]);
+    }
+
+    #[test]
+    fn off_axis_known_offset_is_irevband_not_wrevflat() {
+        // moved OFF the axis by a KNOWN literal offset → the improvement advisory
+        // (a real flat ring band), NOT the warning.
+        let src = "d = disc(0.2) |> move((1, 0, 0)) |> revolve(tau)\n";
+        assert!(wrevflat(src).is_empty());
+        assert_eq!(irevband(src), vec!["I-REVOLVE-BAND"]);
+    }
+
+    #[test]
+    fn polygon_dropped_z_revolve_yields_to_wpolyflat() {
+        // a z-bearing polygon profile is left to W-POLYGON-FLAT (no double-warn):
+        // `lint_revolve_flat` sees the polygon trips `polygon_dropped_z` and
+        // returns without adding a W-REVOLVE-FLAT. (W-POLYGON-FLAT itself is
+        // emitted by the polygon prim arm; note a literal prim directly under
+        // `revolve` is inferred twice by the pre-existing DISTRIBUTIVE_UNARY
+        // group-map preamble, so it can appear more than once — orthogonal to
+        // this slice, so we assert PRESENCE, not count.)
+        let src = "d = polygon([(0,0,1),(1,0,0),(0,1,0)]) |> revolve(tau)\n";
+        assert!(wrevflat(src).is_empty());
+        assert!(codes(src).contains(&"W-POLYGON-FLAT"));
+    }
+
+    #[test]
+    fn rotated_profile_revolve_is_clean() {
+        // `rotx` tips the profile upright — a genuine solid of revolution, no nudge.
+        assert!(wrevflat("d = disc(1) |> rotx(pi / 2) |> revolve(tau)\n").is_empty());
+        assert!(irevband("d = disc(1) |> rotx(pi / 2) |> revolve(tau)\n").is_empty());
+    }
+
+    #[test]
+    fn off_axis_unknown_offset_is_wrevflat() {
+        // an off-axis move whose offset is NOT a literal vector → certainty drops,
+        // so it falls back to W-REVOLVE-FLAT (not the band advisory).
+        let src = "s = shape {\n  param k: distance in 0..1 = 0.5\n  \
+                   part b = disc(0.2) |> move((k, 0, 0)) |> revolve(tau)\n}\n";
+        assert_eq!(wrevflat(src), vec!["W-REVOLVE-FLAT"]);
+        assert!(irevband(src).is_empty());
     }
 
     // ---- W-FRAMESET-PART (a part whose sort is a FrameSet renders nothing) ----
