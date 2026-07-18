@@ -1,0 +1,8 @@
+binding_cycle | py=E-CONSTR | rust=E-CONSTR
+clean_control | py= | rust=
+param_default_choice | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
+param_default_range | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
+param_unused | py=I-UNUSED-PARAM | rust=I-UNUSED-PARAM
+spin_desugar | py= | rust=
+travel_bare_dof | py= | rust=
+where_nonbool_predicate | py=E-CONSTR | rust=E-CONSTR

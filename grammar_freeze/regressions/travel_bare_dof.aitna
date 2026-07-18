@@ -1,0 +1,5 @@
+cart_rig = shape {
+  let track: Path = polyline([(0,0,0),(1,0,0),(1,1,0)])
+  part cart = box((-0.1,-0.1,0),(0.1,0.1,0.1))
+  joint run = travel cart to:track -> t
+}

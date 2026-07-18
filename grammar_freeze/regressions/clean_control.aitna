@@ -1,0 +1,3 @@
+clean_rig = shape {
+  part body = cyl(1,1)
+}
