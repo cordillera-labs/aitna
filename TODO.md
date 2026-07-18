@@ -40,3 +40,27 @@ slice.
   itself — that stays silent/best-effort.
 - Then the folder's `None`-on-domain-error becomes unreachable for constant args
   (they error first) and remains the right answer for non-constant ones.
+
+## language: eval `deg`-as-constant and/or a degree literal for angle ergonomics (LOW)
+
+**Today.** `deg` is a MATH1 function = `math.radians` (`deg(90)` → radians). It
+reads as a unit tag ("90 degrees") and the corpus/naming-evals confirm agents use
+it correctly, so this is NOT a bug and NOT urgent. Do NOT rename to `rad()` — the
+internal unit is already radians, so `rad(90)` would mean "90 radians" = identity =
+useless.
+
+**Idea to test later.** Two additive ergonomics options, worth a small eval to see
+which reads best to authoring agents before committing:
+- **`deg` as a CONSTANT** `π/180`, so `90 * deg` reads as "90 degree-units,"
+  composes with any arithmetic, and has no function-direction ambiguity. Could
+  coexist with the `deg(...)` call form during a transition.
+- **a degree literal** — `90°` (unicode-forward, fits the √/ϖ/ℯ house style) and/or
+  an ASCII twin (`90deg`), lexed like the `20%` ratio literal.
+
+**How to evaluate.** Run a naming/discoverability eval (weaker model, per the eval
+convention) authoring angle-heavy assets under each spelling; pick by which one
+agents reach for and get right cold. Keep whichever wins additive — don't remove
+`deg(...)` without a corpus migration.
+
+**Why low priority.** Pure ergonomics; the current `deg()` is correct and
+understood. No correctness or port impact.
