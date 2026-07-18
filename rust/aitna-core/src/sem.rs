@@ -510,8 +510,98 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // W-ANIM-LCM (`check_anim_timebase`, checker.py 2668): declared animate
+        // periods whose common seamless loop (lcm of the rational periods) blows
+        // up to many times the slowest channel.
+        self.check_anim_timebase(body);
         self.pop();
         self.shape_body = prev;
+    }
+
+    /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
+    /// channel plays inside one shared seamless loop of T = lcm(periods) seconds
+    /// (over rationals). Nearly-equal-but-incommensurate periods make T tens of
+    /// times the slowest channel, so a GIF / baked GLB clip must span all of T
+    /// and each cycle gets very few frames. Fires only when T exceeds 4× the
+    /// longest period. Only LITERAL `Num` period:/rate: values count (period wins
+    /// over rate; a `> 0` rate is inverted) — never const-folded, matching the
+    /// reference's `isinstance(_, A.Num)` gate.
+    fn check_anim_timebase(&mut self, body: &[Stmt]) {
+        // (name, period_seconds) over the qualifying animate stmts, in order.
+        let mut chans: Vec<(String, f64)> = Vec::new();
+        for st in body {
+            let Stmt::Animate { name, period, rate, .. } = st else {
+                continue;
+            };
+            let p = match period {
+                Some(Expr::Num(s)) => const_num(s),
+                _ => match rate {
+                    Some(Expr::Num(s)) => match const_num(s) {
+                        Some(r) if r > 0.0 => Some(1.0 / r),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+            };
+            if let Some(p) = p {
+                if p > 0.0 {
+                    chans.push((name.clone(), p));
+                }
+            }
+        }
+        if chans.len() < 2 {
+            return;
+        }
+        // T = lcm(numerators) / gcd(denominators) over each period's rational
+        // (Python's `Fraction(p).limit_denominator(1000)`).
+        let fr: Vec<(i128, i128)> =
+            chans.iter().map(|(_, p)| limit_denominator_1000(*p)).collect();
+        let mut num: i128 = 1;
+        let mut den: i128 = 0;
+        for &(n, d) in &fr {
+            num = lcm_i128(num, n);
+            den = gcd_i128(den, d);
+        }
+        let loop_secs = num as f64 / (if den == 0 { 1 } else { den }) as f64;
+        let longest = chans.iter().map(|(_, p)| *p).fold(f64::MIN, f64::max);
+        if loop_secs <= 4.0 * longest + 1e-9 {
+            return;
+        }
+        // suggestion: keep the longest period, snap the rest to it over powers of
+        // two (divisor chain L, L/2, L/4 … always gives T = L).
+        let mut suggested: Vec<(String, f64)> = Vec::new();
+        for (nm, p) in &chans {
+            if (p - longest).abs() < 1e-9 {
+                suggested.push((nm.clone(), longest));
+            } else {
+                let halvings = (longest / p).log2().round().max(0.0) as i32;
+                suggested.push((nm.clone(), longest / 2f64.powi(halvings)));
+            }
+        }
+        let stext = suggested
+            .iter()
+            .map(|(nm, q)| format!("{nm}: {}", pyg(*q)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let plist = chans
+            .iter()
+            .map(|(_, p)| pyg(*p))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.err(
+            "W-ANIM-LCM",
+            format!(
+                "periods ({plist}) only complete whole cycles together every {} s \
+                 (their lcm) — {:.0}× the longest channel. A seamless loop (GIF / \
+                 exported GLB clip) must span all of it, so each cycle gets very few \
+                 frames. For a short loop make every period a clean divisor of the \
+                 longest, e.g. {stext} (loop = {} s). If the slow precession is \
+                 deliberate (a non-repeating idle), suppress with -- aitna-ignore.",
+                pyg(loop_secs),
+                loop_secs / longest,
+                pyg(longest),
+            ),
+        );
     }
 
     /// `check_dof_units` (checker.py 1134) — the dof-unit-consistency rows.
@@ -4077,6 +4167,129 @@ const TAU: f64 = std::f64::consts::TAU;
 
 /// Parse a `Num` token to a value (`A.Num.val`): a trailing `%` is a percent
 /// (÷100), else a plain float. `None` when it isn't a finite literal.
+/// Euclid gcd over `i128` (matches `math.gcd`: `gcd(0, x) == x`, non-negative).
+fn gcd_i128(a: i128, b: i128) -> i128 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+/// `lcm(a, b) = a / gcd(a, b) * b` over `i128` (matches `math.lcm`; `0` absorbs).
+fn lcm_i128(a: i128, b: i128) -> i128 {
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    (a.abs() / gcd_i128(a, b)) * b.abs()
+}
+
+/// The EXACT rational value of an `f64`, as `(numerator, denominator)` in lowest
+/// terms with a positive denominator — the integer pair `Fraction(float)` builds
+/// (the denominator is a power of two, before reduction). Non-finite / NaN map to
+/// `(0, 1)`; callers here only pass finite positive periods.
+fn exact_float_fraction(x: f64) -> (i128, i128) {
+    if !x.is_finite() || x == 0.0 {
+        return (0, 1);
+    }
+    let bits = x.to_bits();
+    let sign = if bits >> 63 == 1 { -1i128 } else { 1i128 };
+    let exponent_field = ((bits >> 52) & 0x7ff) as i64;
+    let mantissa_field = (bits & 0xf_ffff_ffff_ffff) as i128;
+    // (mantissa, exponent) such that value = mantissa * 2^exponent.
+    let (mantissa, exp) = if exponent_field == 0 {
+        // subnormal: no implicit leading bit.
+        (mantissa_field, -1074i64)
+    } else {
+        (mantissa_field | (1i128 << 52), exponent_field - 1075)
+    };
+    let mut num = sign * mantissa;
+    let mut den: i128 = 1;
+    if exp >= 0 {
+        num <<= exp as u32;
+    } else {
+        den <<= (-exp) as u32;
+    }
+    let g = gcd_i128(num, den);
+    (num / g, den / g)
+}
+
+/// CPython's `Fraction(float).limit_denominator(1000)` — the closest rational to
+/// `x` with denominator ≤ 1000, returned as reduced `(numerator, denominator)`.
+/// Ported faithfully (exact-float fraction → continued-fraction convergents →
+/// CPython's tie-break) so it can never diverge from the reference on adversarial
+/// inputs (unlike an approximate denominator scan).
+fn limit_denominator_1000(x: f64) -> (i128, i128) {
+    const MAX_DEN: i128 = 1000;
+    let (num, den) = exact_float_fraction(x);
+    if den <= MAX_DEN {
+        return (num, den);
+    }
+    let den_original = den; // the exact-float denominator (self._denominator)
+    let (mut p0, mut q0, mut p1, mut q1) = (0i128, 1i128, 1i128, 0i128);
+    let (mut n, mut d) = (num, den);
+    loop {
+        // floor division; periods are positive so n, d stay positive here.
+        let a = n.div_euclid(d);
+        let q2 = q0 + a * q1;
+        if q2 > MAX_DEN {
+            break;
+        }
+        let new_p1 = p0 + a * p1;
+        (p0, q0, p1, q1) = (p1, q1, new_p1, q2);
+        let new_d = n - a * d;
+        (n, d) = (d, new_d);
+    }
+    let k = (MAX_DEN - q0) / q1;
+    // CPython's exact tie-break, comparing the two candidate denominators.
+    if 2 * d * (q0 + k * q1) <= den_original {
+        (p1, q1)
+    } else {
+        (p0 + k * p1, q0 + k * q1)
+    }
+}
+
+/// Mimic Python's `%g` / `{x:g}` for a finite value: ≤6 significant digits,
+/// trailing zeros and a trailing `.` stripped, exponential form outside the
+/// `-4 <= exp < 6` window. (The diagnostic text is not gate-checked; this is a
+/// faithfulness nicety.)
+fn pyg(x: f64) -> String {
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    if !x.is_finite() {
+        return format!("{x}");
+    }
+    const P: i32 = 6;
+    let neg = x < 0.0;
+    let a = x.abs();
+    // exponent AFTER rounding to P significant digits (matches printf).
+    let es = format!("{:.*e}", (P - 1) as usize, a);
+    let exp: i32 = es.rsplit('e').next().unwrap().parse().unwrap();
+    let strip = |s: &str| -> String {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    let body = if !(-4..P).contains(&exp) {
+        let (mant, e) = es.split_once('e').unwrap();
+        let ei: i32 = e.parse().unwrap();
+        format!("{}e{}{:02}", strip(mant), if ei < 0 { "-" } else { "+" }, ei.abs())
+    } else {
+        let prec = (P - 1 - exp).max(0) as usize;
+        strip(&format!("{a:.prec$}"))
+    };
+    if neg {
+        format!("-{body}")
+    } else {
+        body
+    }
+}
+
 fn const_num(s: &str) -> Option<f64> {
     if let Some(p) = s.strip_suffix('%') {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
@@ -5166,5 +5379,109 @@ mod tests {
         let codes: Vec<&str> = check_in_with(&prog, base, r).iter().map(|d| d.code).collect();
         // `p.tank` resolves from the overlay; only the unknown member is flagged.
         assert_eq!(codes, vec!["E-NAME"]);
+    }
+
+    // ---- W-ANIM-LCM (incommensurate animate periods) ----
+
+    fn wanimlcm(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "W-ANIM-LCM").collect()
+    }
+
+    /// `limit_denominator(1000)` matches CPython on the values the reference and
+    /// its docstring pin.
+    #[test]
+    fn limit_denominator_matches_cpython() {
+        assert_eq!(limit_denominator_1000(1.6), (8, 5));
+        assert_eq!(limit_denominator_1000(1.7), (17, 10));
+        assert_eq!(limit_denominator_1000(2.7), (27, 10));
+        assert_eq!(limit_denominator_1000(3.0), (3, 1));
+        assert_eq!(limit_denominator_1000(4.0), (4, 1));
+        assert_eq!(limit_denominator_1000(2.4), (12, 5));
+        assert_eq!(limit_denominator_1000(6.0), (6, 1));
+    }
+
+    /// The three corpus loop_secs, verified by hand against the reference:
+    /// centrifuge {1.6, 3} → 24 (> 12 = 4×3, fires); gear_spinner_beacon {3, 1.7}
+    /// → 51 (> 12, fires); sweep_scanner {4, 2.7} → 108 (> 16, fires).
+    #[test]
+    fn corpus_loop_secs_by_hand() {
+        let lcm_loop = |ps: &[f64]| -> f64 {
+            let fr: Vec<(i128, i128)> = ps.iter().map(|p| limit_denominator_1000(*p)).collect();
+            let mut num: i128 = 1;
+            let mut den: i128 = 0;
+            for &(n, d) in &fr {
+                num = lcm_i128(num, n);
+                den = gcd_i128(den, d);
+            }
+            num as f64 / (if den == 0 { 1 } else { den }) as f64
+        };
+        assert_eq!(lcm_loop(&[1.6, 3.0]), 24.0);
+        assert_eq!(lcm_loop(&[3.0, 1.7]), 51.0);
+        assert_eq!(lcm_loop(&[4.0, 2.7]), 108.0);
+        // idle_beacon {2.4, 6.0} → 12 <= 24 = 4×6, does NOT fire.
+        assert_eq!(lcm_loop(&[2.4, 6.0]), 12.0);
+    }
+
+    #[test]
+    fn two_incommensurate_channels_fire() {
+        // the joint-DOF boundary fixture: periods 1.6 & 3 → loop 24 > 4×3.
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
+                   joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
+                   animate spin loop period: 1.6\n  \
+                   animate tilt loop period: 3\n}\n";
+        assert_eq!(wanimlcm(src), vec!["W-ANIM-LCM"]);
+    }
+
+    #[test]
+    fn commensurate_channels_do_not_fire() {
+        // divisor-chain periods {2, 4} → loop 4 <= 4×4; no diagnostic.
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
+                   joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
+                   animate spin loop period: 2\n  \
+                   animate tilt loop period: 4\n}\n";
+        assert!(wanimlcm(src).is_empty());
+    }
+
+    #[test]
+    fn single_channel_never_fires() {
+        // fewer than two qualifying channels → no diagnostic.
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
+                   animate spin loop period: 1.6\n}\n";
+        assert!(wanimlcm(src).is_empty());
+    }
+
+    #[test]
+    fn rate_form_is_inverted() {
+        // rate: 0.625 → period 1.6, rate: 0.3333.. not used (period wins if both).
+        // two rate channels {rate 0.625 → 1.6, rate 0.3333333 → 3.0} → loop 24.
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
+                   joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
+                   animate spin loop rate: 0.625\n  \
+                   animate tilt loop rate: 0.3333333\n}\n";
+        assert_eq!(wanimlcm(src), vec!["W-ANIM-LCM"]);
+    }
+
+    #[test]
+    fn pyg_matches_python_format() {
+        assert_eq!(pyg(1.6), "1.6");
+        assert_eq!(pyg(3.0), "3");
+        assert_eq!(pyg(24.0), "24");
+        assert_eq!(pyg(0.75), "0.75");
+        assert_eq!(pyg(108.0), "108");
     }
 }
