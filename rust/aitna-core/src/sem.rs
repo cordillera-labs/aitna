@@ -5537,6 +5537,10 @@ fn fold_num(v: FoldVal) -> f64 {
 /// A [`MATH1`] head applied to one folded scalar; `None` on a domain error
 /// (`sqrt`/`asin`/`acos` out of range — a Python `ValueError` → `None`; here the
 /// native op yields `NaN`, which we map to `None`).
+///
+/// TODO(TODO.md): when the args are statically CONSTANT, a domain error is a
+/// provable authoring bug and could be a loud diagnostic rather than a silent
+/// fold-to-`None`. The silent `None` here stays correct for non-constant args.
 fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
     let r = match h {
         "abs" => x.abs(),
