@@ -258,6 +258,30 @@ BOUNDARY = [
      "s = shape {\n  param swing: angle in 0..tau = 0\n"
      "  part legs = mirror(sphere(1) |> rotz(swing), across: x)\n"
      "  animate swing loop period: 1\n}\n", "I-RIG"),
+    # E-CONSTR (`_check_timebase`: a period:/rate: literal ≤ 0). A negative literal
+    # is `Unary(neg, Num)`, NOT a bare `Num`, so `check_anim_timebase`'s literal-Num
+    # gate skips it — no W-ANIM-LCM co-fires. The channel is a JOINT DOF (exempt
+    # from W-ANIM-MULTI/DEAD), so only E-CONSTR among the E-/W- rows.
+    ("anim_period_negative",
+     "s = shape {\n  part drum = cyl(0.5, 0.5)\n"
+     "  anchor ax = axis(segment((0,0,0),(0,0,1)))\n"
+     "  joint spin = hinge drum to:ax -> a: angle in 0..tau\n"
+     "  animate spin loop period: -1\n}\n", "E-CONSTR"),
+    # E-SORT via `_check_over_domain` (`animate … over <dom>` needs a RANGE — a
+    # vector operand is a loud E-SORT). `a` drives a rotz (reaches output, rigid,
+    # not replicated) so no other animate row co-fires; `over (1,2,3)` is the sole
+    # defect.
+    ("anim_over_nonrange_vec",
+     "s = shape {\n  param a: angle in 0..tau = 0\n"
+     "  part b = cube(1) |> rotz(a)\n"
+     "  animate a loop over (1,2,3) period: 1\n}\n", "E-SORT"),
+    # E-ANIM via `_check_timebase` (period: and rate: are mutually exclusive —
+    # rate = 1/period). Both given on one channel; `check_anim_timebase` prefers
+    # period so no LCM co-fires.
+    ("anim_period_and_rate",
+     "s = shape {\n  param a: angle in 0..tau = 0\n"
+     "  part b = cube(1) |> rotz(a)\n"
+     "  animate a loop period: 1 rate: 1\n}\n", "E-ANIM"),
     # W-REL-OVERRIDE (same-part attach then joint — the joint replaces the attach
     # seat, so the attach is dead code). The attach seats on a `point` frame
     # (clean, no E-DOF) and the hinge on an `axis` anchor (its rotational port);

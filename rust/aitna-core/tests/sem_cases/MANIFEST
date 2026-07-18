@@ -4,6 +4,9 @@ anim_feeds_geometry.aitna E-ANIM
 anim_lcm_incommensurate_periods.aitna W-ANIM-LCM
 anim_multi_two_transforms.aitna W-ANIM-MULTI
 anim_name_undeclared.aitna E-NAME
+anim_over_nonrange_vec.aitna E-SORT
+anim_period_and_rate.aitna E-ANIM
+anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF

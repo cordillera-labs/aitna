@@ -732,7 +732,17 @@ impl Sem {
     /// (E-NAME) / reaches no output (W-ANIM-DEAD) / feeds geometry (E-ANIM) / and
     /// finally the replicated hand-driven rig nudge (W-DETACH for a `move`, else
     /// I-RIG). Each guard `return`s so at most one of these six fires.
-    fn check_animate(&mut self, st_name: &str, st_mode: Option<&str>, body: &[Stmt]) {
+    #[allow(clippy::too_many_arguments)]
+    fn check_animate(
+        &mut self,
+        st_name: &str,
+        st_mode: Option<&str>,
+        st_domain: Option<&Expr>,
+        st_period: Option<&Expr>,
+        st_rate: Option<&Expr>,
+        st_ease: Option<&Expr>,
+        body: &[Stmt],
+    ) {
         let params: HashSet<&str> = body
             .iter()
             .filter_map(|s| match s {
@@ -767,7 +777,11 @@ impl Sem {
                 );
             }
         }
-        // (2. the three timebase / over-domain sub-checks are a separate slice.)
+        // 2. the timebase / over-domain / redundant-over sub-checks (run for EVERY
+        //    channel, before the joint/param early returns — checker.py 2250-2252).
+        self.check_timebase(st_name, st_period, st_rate, st_ease);
+        self.check_over_domain(st_name, st_domain);
+        self.redundant_over(st_name, st_domain, body);
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
             return;
@@ -851,6 +865,147 @@ impl Sem {
                 );
             }
         }
+    }
+
+    /// `_check_timebase` (checker.py 2121) — `period:`/`rate:` set the playback
+    /// timebase; `ease:` shapes progress (§9). period and rate are mutually
+    /// exclusive (rate = 1/period); both must be a POSITIVE number; `ease:` must
+    /// be an Ease value.
+    fn check_timebase(
+        &mut self,
+        st_name: &str,
+        period: Option<&Expr>,
+        rate: Option<&Expr>,
+        ease: Option<&Expr>,
+    ) {
+        if period.is_some() && rate.is_some() {
+            self.err(
+                "E-ANIM",
+                format!("animate '{st_name}': give period: OR rate:, not both (rate = 1/period)"),
+            );
+        }
+        for (label, node) in [("period", period), ("rate", rate)] {
+            let Some(node) = node else { continue };
+            let ty = self.infer(node);
+            if ty.sort != ANY && !is_numeric(&ty.sort) {
+                let unit = if label == "period" { "seconds" } else { "cycles/sec" };
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "animate '{st_name}': {label}: must be a number ({unit}), got {}",
+                        ty.sort
+                    ),
+                );
+            }
+            // A LITERAL or negated-literal only — NOT a general const-fold (matches
+            // the reference's `isinstance(node, A.Num)` / `neg` gate; a `let`-bound
+            // constant or `1 - 3` is deliberately not caught here).
+            let lit = match node {
+                Expr::Num(s) => const_num(s),
+                Expr::Unary(op, inner) if op == "neg" || op == "-" => match inner.as_ref() {
+                    Expr::Num(s) => const_num(s).map(|v| -v),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(lit) = lit {
+                if lit <= 0.0 {
+                    self.err(
+                        "E-CONSTR",
+                        format!("animate '{st_name}': {label}: must be positive"),
+                    );
+                }
+            }
+        }
+        if let Some(ease) = ease {
+            let ety = self.infer(ease);
+            if ety.sort != ANY && ety.sort != EASE {
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "animate '{st_name}': ease: must be an Ease curve (e.g. sine.inOut, \
+                         bezier(…)), got {}",
+                        ety.sort
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `_check_over_domain` (checker.py 2202) — `animate … over <dom>` needs a
+    /// RANGE (§3.6). A non-range operand (a vector, a bare scalar) is a loud
+    /// E-SORT — without it a 2-vector slips into the manifest as a bogus sub-range.
+    fn check_over_domain(&mut self, st_name: &str, domain: Option<&Expr>) {
+        let Some(dom) = domain else { return };
+        let dt = self.infer(dom);
+        if dt.sort == RANGE || dt.sort == ANY || dt.sort == crate::types::EMPTY {
+            return;
+        }
+        if self.range_bounds(dom, 0).is_some() {
+            return; // a bound range whose let-body is a range
+        }
+        self.err(
+            "E-SORT",
+            format!(
+                "animate '{st_name}': `over` needs a range (`lo..hi` or a bound range), got {} \
+                 (§3.6)",
+                dt.sort
+            ),
+        );
+    }
+
+    /// `_redundant_over` (checker.py 2217) — `over A..B` that merely repeats the
+    /// channel's own declared domain is noise (the driver already defaults to it);
+    /// suggest dropping it (I-ANIM-OVER). One uniform rule for params AND joints.
+    fn redundant_over(&mut self, st_name: &str, domain: Option<&Expr>, body: &[Stmt]) {
+        let Some(dom) = domain else { return };
+        let Some((lo, hi)) = self.range_bounds(dom, 0) else {
+            return;
+        };
+        let decl = self.channel_domain(st_name, body);
+        if let (Some(lo), Some(hi), Some((Some(dlo), Some(dhi)))) = (lo, hi, decl) {
+            if (dlo - lo).abs() < 1e-9 && (dhi - hi).abs() < 1e-9 {
+                self.err(
+                    "I-ANIM-OVER",
+                    format!(
+                        "animate '{st_name}': `over {lo}..{hi}` repeats the channel's declared \
+                         domain — drop `over …` (it defaults to that range; use `over` only to \
+                         animate a SUB-range)."
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `_channel_domain` (checker.py 2149) — the DECLARED `(lo, hi)` domain of an
+    /// animate channel `name`: a param's range, or a SURVIVING joint's DOF range
+    /// (by joint name or DOF name). `None` if not a constant range.
+    fn channel_domain(
+        &self,
+        name: &str,
+        body: &[Stmt],
+    ) -> Option<(Option<f64>, Option<f64>)> {
+        let rel = relations::analyze_shape_relations(body);
+        for s in body {
+            match s {
+                Stmt::Param { name: pn, domain: Some(Domain::Range(e)), .. } if pn == name => {
+                    if let Some(rb) = self.range_bounds(e, 0) {
+                        return Some(rb);
+                    }
+                }
+                Stmt::Joint {
+                    name: jn,
+                    dof: Some(Dof::Param { name: dn, domain: Some(Domain::Range(e)), .. }),
+                    ..
+                } if rel.surviving_joint_names.contains(jn) && (jn == name || dn == name) => {
+                    if let Some(rb) = self.range_bounds(e, 0) {
+                        return Some(rb);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
@@ -1445,7 +1600,15 @@ impl Sem {
                 // needs the whole shape body (taint / relation resolution), so clone
                 // it off the field the surrounding `check_shape` set.
                 if let Some(shape) = self.shape_body.clone() {
-                    self.check_animate(name, mode.as_deref(), &shape);
+                    self.check_animate(
+                        name,
+                        mode.as_deref(),
+                        domain.as_ref(),
+                        period.as_ref(),
+                        rate.as_ref(),
+                        ease.as_ref(),
+                        &shape,
+                    );
                 }
             }
             Stmt::Shape { body, .. } => self.check_shape(body),

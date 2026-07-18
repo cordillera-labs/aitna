@@ -309,21 +309,35 @@ fn corpus_is_relation_hard_error_clean() {
 }
 
 /// The `check_animate` ERROR/WARNING channel codes (E-DELIM / W-ANIM-DEAD /
-/// E-ANIM / W-DETACH) are CORPUS-ABSENT: no committed asset trips them. The lone
-/// INFO code I-RIG is present on EXACTLY ONE asset — `iris_hatch`, whose `aperture`
-/// param hand-drives a `rotz` on a `ring`-replicated blade fan (the reference
-/// `check_text` emits I-RIG there too; it is an info row, so no
-/// `SEM_EXPECT`/`W_EXPECT` line ever recorded it — this guard is what pins the
-/// reproduction). None of the five is in `SEM_CODES`/`IMPLEMENTED_W`, so the
-/// multiset-parity guards can't catch a spurious fire — this explicit guard does.
-/// (The `animate` name-gate E-NAME is covered by `corpus_is_ename_clean`, which
-/// asserts ZERO E-NAME over the whole corpus, so no corpus `animate` names a
-/// non-param.)
+/// E-ANIM / W-DETACH) plus the timebase-sub-check hard error E-CONSTR
+/// (`period:`/`rate:` ≤ 0) are CORPUS-ABSENT: no committed asset trips them.
+/// The INFO code I-RIG is present on EXACTLY ONE asset — `iris_hatch`, whose
+/// `aperture` param hand-drives a `rotz` on a `ring`-replicated blade fan. The
+/// INFO code I-ANIM-OVER (an `over lo..hi` that merely repeats the channel's
+/// declared domain) is present on EXACTLY SEVEN assets. Neither info row is in
+/// `SEM_CODES`/`IMPLEMENTED_W`, and no `SEM_EXPECT`/`W_EXPECT` line ever
+/// recorded them (I-/N- rows are never frozen), so the multiset-parity guards
+/// cannot catch a spurious fire — this explicit guard pins the reproduction.
+/// (The over-domain / timebase E-SORT is corpus-absent too but IS in
+/// `SEM_CODES`, so `corpus_matches_sem_expect` already guards it. The `animate`
+/// name-gate E-NAME is covered by `corpus_is_ename_clean`.)
 #[test]
 fn corpus_is_animate_channel_clean() {
-    const HARD_ANIM_CODES: &[&str] = &["E-DELIM", "W-ANIM-DEAD", "E-ANIM", "W-DETACH"];
+    const HARD_ANIM_CODES: &[&str] = &["E-DELIM", "W-ANIM-DEAD", "E-ANIM", "W-DETACH", "E-CONSTR"];
+    // The exact set of corpus assets on which the reference emits I-ANIM-OVER
+    // (verified by running `check_text` over `aitna/**/*.aitna`).
+    const OVER_EXPECTED: &[&str] = &[
+        "eval__programs__boom_crane.aitna",
+        "eval__programs__gondola_line.aitna",
+        "eval__programs__instrument_console.aitna",
+        "eval__programs__iris_hatch.aitna",
+        "eval__programs__radar_sentry.aitna",
+        "eval__programs__strider_body.aitna",
+        "eval__programs__work_lamp.aitna",
+    ];
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
+    let mut over_seen: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
@@ -337,6 +351,9 @@ fn corpus_is_animate_channel_clean() {
         // I-RIG is expected ONLY on iris_hatch; anywhere else is a leak.
         let stray_irig = diags.iter().any(|d| d.code == "I-RIG")
             && name != "eval__programs__iris_hatch.aitna";
+        if diags.iter().any(|d| d.code == "I-ANIM-OVER") {
+            over_seen.push(name.clone());
+        }
         if !hits.is_empty() || stray_irig {
             dirty.push(format!("  [{name}] hard={hits:?} stray_irig={stray_irig}"));
         }
@@ -350,7 +367,18 @@ fn corpus_is_animate_channel_clean() {
             dirty.join("\n")
         );
     }
-    eprintln!("check_animate-channel clean over {checked} corpus assets (iris_hatch I-RIG expected)");
+    over_seen.sort();
+    let mut over_expected: Vec<String> = OVER_EXPECTED.iter().map(|s| s.to_string()).collect();
+    over_expected.sort();
+    assert_eq!(
+        over_seen, over_expected,
+        "I-ANIM-OVER corpus footprint drifted from the reference's 7 assets"
+    );
+    eprintln!(
+        "check_animate-channel clean over {checked} corpus assets \
+         (iris_hatch I-RIG + {} I-ANIM-OVER expected)",
+        OVER_EXPECTED.len()
+    );
 }
 
 /// Each boundary case parses and the checker emits the manifest's code
@@ -397,6 +425,7 @@ fn boundary_positives() {
                     | "W-DETACH"
                     | "I-RIG"
                     | "E-ANIM"
+                    | "E-CONSTR"
                     | "E-DELIM"
                     | "W-REL-OVERRIDE"
                     | "E-RESEAT"
