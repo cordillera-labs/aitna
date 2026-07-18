@@ -421,6 +421,9 @@ peg::parser! {
                     JointOpt::By(e) => by = Some(e),
                     JointOpt::Reversed => reversed = true,
                 }}
+                // `travel` fills a missing DOF kind/domain at parse time (ratio in
+                // 0..1); `spin` is desugared later in `desugar_spins`.
+                let dof = if kind == "travel" { default_travel_dof(dof) } else { dof };
                 Stmt::Joint { name: name.to_string(), kind, of, on, to, by, reversed, dof }
             }
         rule joint_kind() -> String =
@@ -514,6 +517,60 @@ fn zero_tau_domain() -> Domain {
         Box::new(Expr::Num("0".into())),
         Box::new(Expr::Name("tau".into())),
     ))
+}
+
+/// The `0..1` range a `travel`'s arc-length-fraction DOF defaults to.
+fn zero_one_domain() -> Domain {
+    Domain::Range(Expr::Bin(
+        "..".into(),
+        Box::new(Expr::Num("0".into())),
+        Box::new(Expr::Num("1".into())),
+    ))
+}
+
+/// `travel` DOF defaulting — a faithful port of the reference parser's travel
+/// block (`aitna/parser_postfreeze.py` / `aitna/parser.py`, the
+/// `if jkind == "travel" and dof_expr is None` clause in `parse_joint`).
+///
+/// A `travel` moves a part ALONG a path; its DOF is an arc-length fraction, so
+/// an INDEPENDENT (non-coupled) DOF defaults its kind to `ratio` and its domain
+/// to `0..1` (the reparam-robust [0,1] kind that matches `@t`). A coupled
+/// `-> name = expr` DOF keeps its driver untouched (`dof_expr is None` is false).
+/// The defaults live at parse time, exactly as the reference applies them, so
+/// the semantic checker's verdict matches: without them a `-> t` / `-> t: ratio`
+/// travel is wrongly rejected (E-DOF: the domain never gets filled, so the freed
+/// DOF reads as unaccounted) and a bare travel wrongly warns W-DOF-UNITS (its
+/// kind never resolves to `ratio`).
+///
+/// A bare travel (no `-> …`) mints an ANONYMOUS ratio DOF: the reference leaves
+/// its name `""`, which the freed-DOF accounting still treats as unaccounted
+/// (E-DOF fires — a travel must name its DOF), but the defaulted `ratio` kind
+/// keeps W-DOF-UNITS quiet. So a bare travel stays an E-DOF error, with no extra
+/// W-DOF-UNITS noise.
+fn default_travel_dof(dof: Option<Dof>) -> Option<Dof> {
+    match dof {
+        // coupled DOF (`-> name = expr`) — the driver controls the fraction; no default.
+        Some(Dof::Coupled { .. }) => dof,
+        // param DOF — fill a missing kind and/or domain.
+        Some(Dof::Param {
+            name,
+            kind,
+            domain,
+            rest,
+        }) => Some(Dof::Param {
+            name,
+            kind: kind.or_else(|| Some("ratio".into())),
+            domain: domain.or_else(|| Some(zero_one_domain())),
+            rest,
+        }),
+        // bare travel (no `->`): an anonymous independent `ratio in 0..1` DOF.
+        None => Some(Dof::Param {
+            name: String::new(),
+            kind: Some("ratio".into()),
+            domain: Some(zero_one_domain()),
+            rest: None,
+        }),
+    }
 }
 
 /// `spin` desugaring — a faithful port of the reference parser's spin handling
@@ -702,5 +759,66 @@ mod tests {
         );
         let animates = b.iter().filter(|s| matches!(s, Stmt::Animate { .. })).count();
         assert_eq!(animates, 1, "only the explicit animate survives");
+    }
+
+    // helper: the DOF of the single joint in a shape body.
+    fn joint_dof(src: &str) -> Option<Dof> {
+        match &body(src)[..] {
+            [Stmt::Joint { dof, .. }] => dof.clone(),
+            b => panic!("expected exactly one joint, got {b:?}"),
+        }
+    }
+
+    #[test]
+    fn bare_travel_defaults_to_an_anonymous_ratio_dof() {
+        // no `-> …`: an anonymous `ratio in 0..1` DOF (empty name) — port of the
+        // reference `parse_joint` travel block. The empty name still reads as an
+        // unaccounted freed DOF (E-DOF downstream), but the `ratio` kind keeps
+        // W-DOF-UNITS quiet.
+        match joint_dof("s = shape {\n  joint ride = travel car to:track\n}\n") {
+            Some(Dof::Param { name, kind, domain, rest }) => {
+                assert_eq!(name, "", "bare travel's DOF is anonymous");
+                assert_eq!(kind.as_deref(), Some("ratio"));
+                assert!(matches!(domain, Some(Domain::Range(_))), "domain defaults to 0..1");
+                assert!(rest.is_none());
+            }
+            other => panic!("expected a defaulted param DOF, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn travel_param_dof_fills_missing_kind_and_domain() {
+        // `-> t` (name only) → kind `ratio`, domain `0..1`.
+        match joint_dof("s = shape {\n  joint ride = travel car to:track -> t\n}\n") {
+            Some(Dof::Param { name, kind, domain, .. }) => {
+                assert_eq!(name, "t");
+                assert_eq!(kind.as_deref(), Some("ratio"));
+                assert!(matches!(domain, Some(Domain::Range(_))));
+            }
+            other => panic!("expected a param DOF, got {other:?}"),
+        }
+        // `-> t: ratio` (kind, no domain) → domain filled to `0..1`.
+        match joint_dof("s = shape {\n  joint ride = travel car to:track -> t: ratio\n}\n") {
+            Some(Dof::Param { kind, domain, .. }) => {
+                assert_eq!(kind.as_deref(), Some("ratio"));
+                assert!(matches!(domain, Some(Domain::Range(_))), "missing domain defaults");
+            }
+            other => panic!("expected a param DOF, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn travel_keeps_an_explicit_kind_and_a_coupled_driver() {
+        // an explicit non-ratio kind is left as authored (the checker flags it,
+        // parse-time doesn't overwrite it).
+        match joint_dof("s = shape {\n  joint ride = travel car to:track -> t: distance\n}\n") {
+            Some(Dof::Param { kind, .. }) => assert_eq!(kind.as_deref(), Some("distance")),
+            other => panic!("expected a param DOF, got {other:?}"),
+        }
+        // a coupled `-> t = expr` is never defaulted (its driver controls the fraction).
+        assert!(matches!(
+            joint_dof("s = shape {\n  joint ride = travel car to:track -> t = phase\n}\n"),
+            Some(Dof::Coupled { .. })
+        ));
     }
 }

@@ -3452,8 +3452,12 @@ impl Sem {
             }
         }
         // freed-DOF accounting (3463): an independent `-> name: kind in domain` or
-        // a derived (coupled) `-> name = expr` — one must account for the DOF.
-        let has_param = matches!(dof, Some(Dof::Param { domain: Some(_), .. }));
+        // a derived (coupled) `-> name = expr` — one must account for the DOF. A
+        // NAMED param with a domain accounts for it (reference: `st.dof_name and
+        // st.dof_domain is not None`); an anonymous, name-less DOF (a bare `travel`
+        // whose domain was defaulted but which never named its DOF) does NOT.
+        let has_param =
+            matches!(dof, Some(Dof::Param { name, domain: Some(_), .. }) if !name.is_empty());
         let has_derived = matches!(dof, Some(Dof::Coupled { .. }));
         if !has_param && !has_derived {
             self.err(
@@ -7976,6 +7980,33 @@ mod tests {
                    anchor pin = segment((0,0,0), (1,0,0))\n  \
                    joint sw = travel b to:pin -> t = sin(phase)\n}";
         assert_eq!(wdofunits(src), vec!["W-DOF-UNITS"]);
+    }
+
+    #[test]
+    fn travel_dof_defaults_to_ratio_no_wdofunits() {
+        // a `travel` whose DOF omits its kind/domain gets the parse-time default
+        // (`ratio in 0..1`), so its units decide cleanly — no W-DOF-UNITS. Mirrors
+        // the reference `parse_joint` travel block.
+        let base = "s = shape {\n  part b = cyl(1, 2)\n  \
+                    anchor pin = segment((0,0,0), (1,0,0))\n  ";
+        // `-> t` (name only) and `-> t: ratio` (no domain) both accept cleanly:
+        // the domain default accounts for the freed DOF (no E-DOF) and the ratio
+        // kind reads its units (no W-DOF-UNITS).
+        for tail in ["joint sw = travel b to:pin -> t\n}", "joint sw = travel b to:pin -> t: ratio\n}"] {
+            let src = format!("{base}{tail}");
+            assert!(codes(&src).is_empty(), "clean travel: {tail} → {:?}", codes(&src));
+        }
+    }
+
+    #[test]
+    fn bare_travel_is_edof_only_not_wdofunits() {
+        // a bare `travel` (no `-> …`) stays an E-DOF error (the DOF is anonymous —
+        // a travel must name its DOF), but the defaulted `ratio` kind keeps
+        // W-DOF-UNITS quiet — matching the reference's single E-DOF verdict.
+        let src = "s = shape {\n  part b = cyl(1, 2)\n  \
+                   anchor pin = segment((0,0,0), (1,0,0))\n  \
+                   joint sw = travel b to:pin\n}";
+        assert_eq!(codes(src), vec!["E-DOF"]);
     }
 
     #[test]
