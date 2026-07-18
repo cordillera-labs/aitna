@@ -2579,7 +2579,23 @@ impl Sem {
                 self.bind(name, "fn", Type::new(ANY));
                 self.check_fn(params, body);
             }
-            Stmt::Where(e) | Stmt::Emit(e) => {
+            Stmt::Where(e) => {
+                // `check_member` WhereStmt (checker.py 2042): a `where` predicate
+                // must infer to Bool. Any other sort is E-CONSTR — except `Any`
+                // (error-recovery from an unresolved name, so a `where badname`
+                // reports E-NAME once, not also E-CONSTR).
+                let ty = self.infer(e);
+                if ty.sort != crate::types::BOOL && ty.sort != ANY {
+                    self.err(
+                        "E-CONSTR",
+                        format!(
+                            "`where` must be a boolean predicate, got {} (§11)",
+                            ty.sort
+                        ),
+                    );
+                }
+            }
+            Stmt::Emit(e) => {
                 self.infer(e);
             }
             Stmt::Finish { subject, material, .. } => {
@@ -8966,6 +8982,40 @@ mod tests {
                    part p = double_sided(cube(1), front: fore, back: aft)\n  \
                    surface s = fore\n}\n";
         assert!(!codes(src).contains(&"E-CONSTR"));
+    }
+
+    // ---- E-CONSTR where-predicate (`check_member` WhereStmt, checker.py 2042) ----
+    // A `where` must infer to Bool. Any other sort fires E-CONSTR, EXCEPT `Any`
+    // (error-recovery from an unresolved name → no double-report with E-NAME).
+
+    #[test]
+    fn where_numeric_predicate_fires() {
+        // `where 3` — a bare number infers a numeric sort ∉ {Bool, Any} → fires.
+        let src = "s = shape {\n  where 3\n  part b = cube(1)\n}\n";
+        let msg = constr_msg(src).expect("fires");
+        assert!(
+            msg.starts_with("`where` must be a boolean predicate, got "),
+            "got: {msg}"
+        );
+    }
+
+    #[test]
+    fn where_comparison_predicate_silent() {
+        // NON-FIRE: `where w < 0.5` infers Bool — the exempt case, so a silent
+        // no-op port can't pass by never firing.
+        let src = "s = shape {\n  param w: ratio in 0..1 = 0.8\n  where w < 0.5\n  \
+                   part b = cube(w)\n}\n";
+        assert!(!codes(src).contains(&"E-CONSTR"));
+    }
+
+    #[test]
+    fn where_unresolved_name_is_e_name_not_e_constr() {
+        // `where badname` → E-NAME, and its recovery type is `Any`, so the
+        // E-CONSTR exemption prevents a double-report.
+        let src = "s = shape {\n  where badname\n  part b = cube(1)\n}\n";
+        let cs = codes(src);
+        assert!(cs.contains(&"E-NAME"), "expected E-NAME, got: {cs:?}");
+        assert!(!cs.contains(&"E-CONSTR"), "must not double-report: {cs:?}");
     }
 
     // ---- I-TRAVEL-SEG (`check_travel_seg` + `static_aabb` + pathmath) ----

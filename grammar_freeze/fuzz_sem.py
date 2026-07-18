@@ -395,12 +395,18 @@ _REGRESSION_SEEDS: list = [
     # Gap-#1 (value-binding cycle → E-CONSTR) reproducers the port closed. Each
     # program's ONLY E-CONSTR is a `let`/`part`/`surface` self-cycle the reference
     # emits and the Rust port now matches; before `check_binding_cycles` landed
-    # these were `missing E-CONSTR`. (NB the brief's cited seed 24225 is NOT one of
-    # these — its E-CONSTR is the still-unported `where`-must-be-boolean check, a
-    # separate gap — so it is deliberately absent here.)
+    # these were `missing E-CONSTR`.
     ("bind-cycle-surface-self", 24232),   # `surface v1 = (… v1[2] …)`
     ("bind-cycle-part-self", 24236),      # `part v0 = v0`
     ("bind-cycle-let-self", 24194),       # `let aa = (aa @ 1.5)..8 ∪ …`
+    # Gap-#3 (`where`-must-be-boolean → E-CONSTR, `check_member` WhereStmt) the
+    # port closed. A `where` whose predicate infers to any sort other than Bool/Any
+    # fires; before this landed these were `missing E-CONSTR`. 24225 is the brief's
+    # canonical reproducer (E-CONSTR among other codes); 24973 is a minimal
+    # `where empty` whose ONLY code is the where-predicate E-CONSTR (EMPTY ∉
+    # {Bool, Any}).
+    ("where-predicate-empty-sort", 24973),  # `shape { where empty }`
+    ("where-predicate-canonical", 24225),   # `where ∂ -"albedo" >= (…) |> h3`
 ]
 
 

@@ -485,6 +485,45 @@ fn corpus_is_binding_cycle_clean() {
     eprintln!("binding-cycle E-CONSTR clean over {checked} corpus assets");
 }
 
+/// The WHERE-PREDICATE `E-CONSTR` (`check_member` WhereStmt, checker.py 2042) is
+/// CORPUS-ABSENT — the reference emits it on ZERO committed assets (verified by
+/// running `check_text` over all 213 `aitna/**/*.aitna` assets: 0 where-predicate
+/// E-CONSTR). Every shipped `where` is a valid boolean predicate (comparisons and
+/// their logical combinations), so no asset carries a non-boolean `where`. Like
+/// the binding-cycle case, `E-CONSTR` is NOT in `SEM_CODES`/`IMPLEMENTED_W`, so
+/// the `sem_parity`/`w_parity` multiset guards FILTER it — they cannot catch a
+/// spurious where-predicate E-CONSTR over the corpus (e.g. an `infer` that mis-
+/// sorts a valid comparison as non-Bool). This explicit guard does. The corpus
+/// carries real `where` predicates, so this exercises the Bool/Any exemption.
+#[test]
+fn corpus_is_where_predicate_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let diags = sem::check(&prog);
+        let hits: Vec<&str> = diags
+            .iter()
+            .filter(|d| d.code == "E-CONSTR" && d.msg.contains("must be a boolean predicate"))
+            .map(|d| d.msg.as_str())
+            .collect();
+        if !hits.is_empty() {
+            dirty.push(format!("  [{name}] {hits:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        dirty.is_empty(),
+        "{} corpus asset(s) spuriously emit a where-predicate E-CONSTR (reference emits it \
+         nowhere):\n{}",
+        dirty.len(),
+        dirty.join("\n")
+    );
+    eprintln!("where-predicate E-CONSTR clean over {checked} corpus assets");
+}
+
 /// E-INSTANCE and I-INERT are BOTH CORPUS-ABSENT — the reference emits neither
 /// over `aitna/**/*.aitna` (0 fires each; every shipped rigged stamp uses a
 /// real count and couples its driver to a moving DOF, so no `map`-fed-FrameSet
