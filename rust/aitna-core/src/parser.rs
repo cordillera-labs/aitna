@@ -493,7 +493,7 @@ peg::parser! {
         rule shape_def() -> Stmt =
             name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
             body:(shape_stmt() ** nl1()) nls() op(Op::RBrace) {
-                Stmt::Shape { name: name.to_string(), body }
+                Stmt::Shape { name: name.to_string(), body: desugar_spins(body) }
             }
 
         rule toplevel() -> Stmt =
@@ -505,6 +505,96 @@ peg::parser! {
         // single-expression entry (used by the structural-equivalence oracle)
         pub rule single_expr() -> Expr = nls() e:expr() nls() ![_] { e }
     }
+}
+
+/// The `0..tau` range a bare `spin`'s cyclic-angle DOF defaults to.
+fn zero_tau_domain() -> Domain {
+    Domain::Range(Expr::Bin(
+        "..".into(),
+        Box::new(Expr::Num("0".into())),
+        Box::new(Expr::Name("tau".into())),
+    ))
+}
+
+/// `spin` desugaring — a faithful port of the reference parser's spin handling
+/// (`aitna/parser.py`: the `spin` block in `parse_joint` + `_desugar_spins`).
+///
+/// `spin` is a cyclic-axle `hinge`: downstream (the checker) only ever sees
+/// `hinge`/`slide`/`travel`. Two rewrites happen here, exactly as the reference
+/// does them at parse time so the semantic checker's verdict matches:
+///
+///  1. DOF defaults — an omitted DOF defaults to one named after the joint; an
+///     independent DOF (not a coupled `-> name = expr`) defaults its kind to
+///     `angle` and its domain to `0..tau`. This makes a bare `spin` ACCOUNT for
+///     its freed DOF (so it never trips the `hinge`/`slide` "no implicit DOF"
+///     E-DOF), and the kind rewrites `spin` → `hinge`.
+///  2. A default `loop` animation — a `spin` that nothing already animates gets
+///     an implicit `animate <dof> loop` appended (a bare spin spins on its own).
+///     A coupled spin (`-> name = driver`) is NOT auto-looped (its driver
+///     controls it). This is the implicit channel the checker analyzes to reach
+///     W-ANIM-DEAD when the spun joint is dead/overridden.
+fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
+    // Names already covered by an explicit `animate` (collected before the
+    // synthesized channels are appended, matching the reference).
+    let animated: std::collections::HashSet<String> = body
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Animate { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut extra: Vec<Stmt> = Vec::new();
+    for st in body.iter_mut() {
+        let Stmt::Joint { name, kind, dof, .. } = st else {
+            continue;
+        };
+        if kind != "spin" {
+            continue;
+        }
+        *kind = "hinge".to_string();
+        // DOF defaults + the animate driver name. A coupled DOF (`-> n = expr`)
+        // keeps its driver and is never auto-looped, so it yields no name here.
+        let auto_name: Option<String> = match dof {
+            None => {
+                // bare `spin`: mint an independent DOF named after the joint.
+                let dof_name = name.clone();
+                *dof = Some(Dof::Param {
+                    name: dof_name.clone(),
+                    kind: Some("angle".to_string()),
+                    domain: Some(zero_tau_domain()),
+                    rest: None,
+                });
+                Some(dof_name)
+            }
+            Some(Dof::Param { name: dof_name, kind: dk, domain, .. }) => {
+                if dk.is_none() {
+                    *dk = Some("angle".to_string());
+                }
+                if domain.is_none() {
+                    *domain = Some(zero_tau_domain());
+                }
+                Some(dof_name.clone())
+            }
+            Some(Dof::Coupled { .. }) => None,
+        };
+        if let Some(dof_name) = auto_name {
+            if !dof_name.is_empty()
+                && !animated.contains(&dof_name)
+                && !animated.contains(name)
+            {
+                extra.push(Stmt::Animate {
+                    name: dof_name,
+                    domain: None,
+                    mode: Some("loop".to_string()),
+                    period: None,
+                    rate: None,
+                    ease: None,
+                });
+            }
+        }
+    }
+    body.extend(extra);
+    body
 }
 
 // option carriers for the statement clause loops
@@ -546,4 +636,71 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let toks = lex(src).map_err(ParseError::Lex)?;
     aitna::single_expr(&toks).map_err(ParseError::Parse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(src: &str) -> Vec<Stmt> {
+        match parse(src).expect("parses").into_iter().next().expect("one shape") {
+            Stmt::Shape { body, .. } => body,
+            _ => panic!("not a shape"),
+        }
+    }
+
+    #[test]
+    fn bare_spin_desugars_to_hinge_with_default_dof_and_loop() {
+        // `spin` → `hinge`, DOF defaults to `<joint>: angle in 0..tau`, plus an
+        // implicit `animate <dof> loop` (port of parser.py's `_desugar_spins`).
+        let b = body("s = shape {\n  joint twirl = spin drum to:ax\n}\n");
+        assert_eq!(b.len(), 2, "joint + synthesized animate");
+        match &b[0] {
+            Stmt::Joint { kind, dof, .. } => {
+                assert_eq!(kind, "hinge");
+                match dof {
+                    Some(Dof::Param { name, kind, domain, .. }) => {
+                        assert_eq!(name, "twirl");
+                        assert_eq!(kind.as_deref(), Some("angle"));
+                        assert!(domain.is_some(), "domain defaults to 0..tau");
+                    }
+                    other => panic!("expected a param DOF, got {other:?}"),
+                }
+            }
+            other => panic!("expected a joint, got {other:?}"),
+        }
+        match &b[1] {
+            Stmt::Animate { name, mode, .. } => {
+                assert_eq!(name, "twirl");
+                assert_eq!(mode.as_deref(), Some("loop"));
+            }
+            other => panic!("expected a synthesized animate, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn coupled_spin_desugars_but_is_not_auto_looped() {
+        // a coupled `-> b = drive` spin still rewrites to hinge, but its driver
+        // controls it — no implicit `animate` is appended.
+        let b = body("s = shape {\n  joint twirl = spin drum to:ax -> b = drive\n}\n");
+        assert_eq!(b.len(), 1, "no synthesized animate for a coupled spin");
+        match &b[0] {
+            Stmt::Joint { kind, dof, .. } => {
+                assert_eq!(kind, "hinge");
+                assert!(matches!(dof, Some(Dof::Coupled { .. })));
+            }
+            other => panic!("expected a joint, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn explicit_animate_suppresses_the_synthesized_loop() {
+        // an author-supplied `animate` on the spin's channel means no duplicate
+        // implicit loop is added.
+        let b = body(
+            "s = shape {\n  joint twirl = spin drum to:ax\n  animate twirl loop period: 2\n}\n",
+        );
+        let animates = b.iter().filter(|s| matches!(s, Stmt::Animate { .. })).count();
+        assert_eq!(animates, 1, "only the explicit animate survives");
+    }
 }

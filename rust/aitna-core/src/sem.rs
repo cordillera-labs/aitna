@@ -8269,6 +8269,54 @@ mod tests {
         assert_eq!(lcm_loop(&[2.4, 6.0]), 12.0);
     }
 
+    // ---- `spin` desugaring (parser) → semantic parity (differential fuzzer
+    // cluster: bare spin over-emitted E-DOF and missed W-ANIM-DEAD). A `spin`
+    // desugars to a `hinge` whose DOF defaults to `<joint>: angle in 0..tau`
+    // plus an implicit `animate <dof> loop`; these lock the checker verdict that
+    // ride on that desugar.
+    #[test]
+    fn bare_spin_accounts_for_its_dof() {
+        // well-formed bare spin: the defaulted DOF accounts for the freed DOF (no
+        // E-DOF) and the implicit `animate` is a kinematic channel (no W-ANIM-DEAD).
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint twirl = spin drum to:ax\n}\n";
+        assert!(codes(src).is_empty(), "got {:?}", codes(src));
+    }
+
+    #[test]
+    fn bare_spin_degenerate_anchor_single_e_dof() {
+        // a degenerate anchor (`to:empty`) is exactly ONE E-DOF (the anchor kind),
+        // never two — before the desugar the missing DOF default added a second.
+        let src = "s = shape {\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   joint twirl = spin drum to:empty\n}\n";
+        assert_eq!(codes(src), vec!["E-DOF"]);
+    }
+
+    #[test]
+    fn dead_spin_joint_is_anim_dead() {
+        // the spun subject (`empty`) resolves to no part, so the joint is dead;
+        // the implicit `animate twirl loop` on that dead joint is W-ANIM-DEAD.
+        let src = "s = shape {\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint twirl = spin empty to:ax\n}\n";
+        assert_eq!(codes(src), vec!["W-ANIM-DEAD"]);
+    }
+
+    #[test]
+    fn coupled_spin_is_not_auto_animated() {
+        // a coupled spin (`-> b = driver`) is controlled by its driver — no
+        // implicit `loop` is synthesized, so nothing is W-ANIM-DEAD.
+        let src = "s = shape {\n  \
+                   param drive: angle in 0..tau = 0\n  \
+                   part drum = cyl(0.5, 0.5)\n  \
+                   anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint twirl = spin drum to:ax -> b = drive\n}\n";
+        assert!(codes(src).is_empty(), "got {:?}", codes(src));
+    }
+
     #[test]
     fn two_incommensurate_channels_fire() {
         // the joint-DOF boundary fixture: periods 1.6 & 3 → loop 24 > 4×3.

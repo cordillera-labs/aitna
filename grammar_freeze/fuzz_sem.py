@@ -407,6 +407,15 @@ _REGRESSION_SEEDS: list = [
     # {Bool, Any}).
     ("where-predicate-empty-sort", 24973),  # `shape { where empty }`
     ("where-predicate-canonical", 24225),   # `where ∂ -"albedo" >= (…) |> h3`
+    # Spin-desugaring cluster the port closed: a bare `spin` joint desugars (in
+    # the reference PARSER) to a `hinge` whose DOF defaults to `<joint>: angle in
+    # 0..tau` PLUS an implicit `animate <dof> loop`. Missing that desugar, Rust
+    # over-emitted E-DOF (the bare spin's freed DOF read as unaccounted) AND
+    # missed W-ANIM-DEAD (no implicit channel to analyze). Now matched.
+    ("spin-desugar-anim-dead", 25719),      # `spin "lib/parts" on v0 to:empty`
+    ("spin-desugar-degenerate-driver", 25966),  # `spin (∂ 100)`
+    ("spin-desugar-reversed", 26137),       # `spin empty to:(∂ v1) reversed`
+    ("spin-desugar-shadowed-name", 26092),  # `joint v4` shadowed by `let v4`
 ]
 
 
