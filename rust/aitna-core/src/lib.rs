@@ -38,6 +38,7 @@ pub mod mat4;
 pub mod modules;
 pub mod parser;
 pub mod pathmath;
+pub mod relations;
 pub mod rigmath;
 pub mod sem;
 pub mod token;

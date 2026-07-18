@@ -192,6 +192,7 @@ const IMPLEMENTED_W: &[&str] = &[
     "W-REVOLVE-FLAT",
     "W-ANIM-LCM",
     "W-ANIM-MULTI",
+    "W-REL-OVERRIDE",
 ];
 
 /// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
@@ -256,6 +257,45 @@ fn corpus_matches_w_expect() {
     );
 }
 
+/// The relation-resolution HARD errors (E-RESEAT / E-REL-OVERRIDE) are
+/// CORPUS-ABSENT: no committed, buildable asset trips them. They aren't in
+/// `SEM_CODES`/`IMPLEMENTED_W`, so the multiset-parity guards can't catch an
+/// over-emission — this explicit guard does. (W-REL-OVERRIDE is corpus-present
+/// via reactor_lid and guarded positively by `corpus_matches_w_expect`; here we
+/// only assert no OTHER asset emits it either.)
+#[test]
+fn corpus_is_relation_hard_error_clean() {
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let diags = sem::check(&prog);
+        let hard: Vec<&str> = diags
+            .iter()
+            .filter(|d| matches!(d.code, "E-RESEAT" | "E-REL-OVERRIDE"))
+            .map(|d| d.code)
+            .collect();
+        // W-REL-OVERRIDE is expected ONLY on reactor_lid; anywhere else is a leak.
+        let stray_w = diags.iter().any(|d| d.code == "W-REL-OVERRIDE")
+            && name != "eval__programs__reactor_lid.aitna";
+        if !hard.is_empty() || stray_w {
+            dirty.push(format!("  [{name}] hard={hard:?} stray_w={stray_w}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !dirty.is_empty() {
+        panic!(
+            "{} corpus asset(s) emit a relation hard error / stray W-REL-OVERRIDE \
+             (all should be clean):\n{}",
+            dirty.len(),
+            dirty.join("\n")
+        );
+    }
+    eprintln!("relation hard-error clean over {checked} corpus assets");
+}
+
 /// Each boundary case parses and the checker emits the manifest's code
 /// (Python-authoritative, from `grammar_freeze/gen_sem.py`).
 #[test]
@@ -296,6 +336,9 @@ fn boundary_positives() {
                     | "W-REVOLVE-FLAT"
                     | "W-ANIM-LCM"
                     | "W-ANIM-MULTI"
+                    | "W-REL-OVERRIDE"
+                    | "E-RESEAT"
+                    | "E-REL-OVERRIDE"
             ),
             "unexpected boundary code {code:?}"
         );

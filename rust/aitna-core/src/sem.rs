@@ -120,6 +120,7 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, NamedTag, Stmt};
 use crate::modules;
+use crate::relations::{self, ReplacedKind};
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
                    FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
                    PATH, PLANAR, POINT, RANGE, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE,
@@ -510,6 +511,10 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // W-REL-OVERRIDE / E-RESEAT / E-REL-OVERRIDE (`check_relation_resolution`,
+        // checker.py 2959): same-part attach/joint override resolution. Runs
+        // before the anim checks to mirror the reference call order (885 < 887).
+        self.check_relation_resolution(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -522,6 +527,73 @@ impl Sem {
         self.check_anim_timebase(body);
         self.pop();
         self.shape_body = prev;
+    }
+
+    /// `check_relation_resolution` (checker.py 2959) — the OVERRIDE-RESOLUTION
+    /// core: fans the same-part attach/joint resolution
+    /// ([`relations::analyze_shape_relations`]) into three codes.
+    ///
+    /// - `blocked_attach_errors` → **E-REL-OVERRIDE**: an attach that would
+    ///   replace live joint(s) which other joints ride via `on`.
+    /// - a dead ATTACH replaced by a later ATTACH → **E-RESEAT** (hard error —
+    ///   placement is single-valued); replaced by a later JOINT → **W-REL-OVERRIDE**.
+    /// - dead JOINT(s) replaced by a later attach → **W-REL-OVERRIDE**.
+    ///
+    /// The reference anchors each diagnostic on the DEAD statement; the Rust
+    /// diagnostic carries no node, so only the message text (by-value here) is
+    /// reproduced. The deferred cycle/ambig/csg/multi-seat/stamp/opaque branches
+    /// are not emitted (their analysis fields are not computed).
+    fn check_relation_resolution(&mut self, body: &[Stmt]) {
+        let rel = relations::analyze_shape_relations(body);
+        for b in &rel.blocked_attach_errors {
+            let names = b.blocking.join(", ");
+            self.err(
+                "E-REL-OVERRIDE",
+                format!(
+                    "attach on '{}' would replace live joint(s) {names} that other \
+                     joints ride via `on` — reparent or remove the dependent chain first.",
+                    b.part
+                ),
+            );
+        }
+        for ov in &rel.override_warnings {
+            match ov.replaced_kind {
+                ReplacedKind::Attach => {
+                    if ov.overriding_is_attach {
+                        self.err(
+                            "E-RESEAT",
+                            format!(
+                                "'{}' is seated twice — a later attach replaces this one \
+                                 (placement is single-valued). Keep ONE attach per part; \
+                                 to reposition, edit that seat.",
+                                ov.part
+                            ),
+                        );
+                    } else {
+                        let jn = ov.overriding_joint_name.as_deref().unwrap_or("");
+                        self.err(
+                            "W-REL-OVERRIDE",
+                            format!(
+                                "this attach on '{}' is dead code — the joint '{jn}' below \
+                                 replaces it.",
+                                ov.part
+                            ),
+                        );
+                    }
+                }
+                ReplacedKind::Joint => {
+                    let names = ov.replaced_joints.join(", ");
+                    self.err(
+                        "W-REL-OVERRIDE",
+                        format!(
+                            "this relation is dead code — a later attach on '{}' replaces \
+                             joint(s) {names}.",
+                            ov.part
+                        ),
+                    );
+                }
+            }
+        }
     }
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
@@ -5964,5 +6036,78 @@ mod tests {
         let mut ref_a = HashSet::new();
         ref_a.insert("a".to_string());
         assert!(refs_any(value, &ref_a), "the argument `a` must count as a reference");
+    }
+
+    // --- relation-resolution codes (check_relation_resolution) ---
+
+    fn rel(src: &str) -> Vec<&'static str> {
+        codes(src)
+            .into_iter()
+            .filter(|c| matches!(*c, "W-REL-OVERRIDE" | "E-RESEAT" | "E-REL-OVERRIDE"))
+            .collect()
+    }
+
+    #[test]
+    fn rel_joint_replaces_attach_is_w_override() {
+        // reactor_lid's `handwheel` shape: attach then a hinge on the SAME part —
+        // the joint replaces the dead attach → W-REL-OVERRIDE (not E-RESEAT).
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   attach w to:seat\n  \
+                   joint sw = hinge w to:pin -> a: angle in 0..tau\n}\n";
+        assert_eq!(rel(src), vec!["W-REL-OVERRIDE"]);
+    }
+
+    #[test]
+    fn rel_attach_replaces_joint_is_w_override() {
+        // a joint FIRST, then an attach on the same part (no rider on the joint):
+        // the attach replaces the live joint → W-REL-OVERRIDE (replaced_joints).
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint sw = hinge w to:pin -> a: angle in 0..tau\n  \
+                   attach w to:seat\n}\n";
+        assert_eq!(rel(src), vec!["W-REL-OVERRIDE"]);
+    }
+
+    #[test]
+    fn rel_two_attaches_is_e_reseat() {
+        // attach-replaces-attach is a HARD error (placement single-valued).
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   attach w to:seat\n  attach w to:seat\n}\n";
+        assert_eq!(rel(src), vec!["E-RESEAT"]);
+    }
+
+    #[test]
+    fn rel_blocked_attach_over_ridden_joint_is_e_rel_override() {
+        // `j1` seats `w`, `j2` rides it via `on j1`; the later `attach w` would
+        // orphan the dependent chain → blocked (E-REL-OVERRIDE).
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  part w2 = cyl(0.3, 0.1)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint j1 = hinge w to:pin -> a: angle in 0..tau\n  \
+                   joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n  \
+                   attach w to:seat\n}\n";
+        assert_eq!(rel(src), vec!["E-REL-OVERRIDE"]);
+    }
+
+    #[test]
+    fn rel_single_attach_is_clean() {
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  \
+                   anchor seat = point((0, 0, 1))\n  attach w to:seat\n}\n";
+        assert!(rel(src).is_empty());
+    }
+
+    #[test]
+    fn rel_attach_and_joint_on_different_parts_is_clean() {
+        // an attach on `w` and a joint on `w2` don't interact — no override.
+        let src = "s = shape {\n  part w = cyl(0.5, 0.2)\n  part w2 = cyl(0.3, 0.1)\n  \
+                   anchor seat = point((0, 0, 1))\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   attach w to:seat\n  \
+                   joint sw = hinge w2 to:pin -> a: angle in 0..tau\n}\n";
+        assert!(rel(src).is_empty());
     }
 }

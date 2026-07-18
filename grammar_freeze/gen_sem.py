@@ -225,6 +225,35 @@ BOUNDARY = [
      "s = shape {\n  param a: angle in 0..tau = 0\n  param b: angle in 0..tau = 0\n"
      "  part body = cube(1) |> rotz(a) |> rotx(b)\n"
      "  animate a loop period: 1\n  animate b loop period: 1\n}\n", "W-ANIM-MULTI"),
+    # W-REL-OVERRIDE (same-part attach then joint — the joint replaces the attach
+    # seat, so the attach is dead code). The attach seats on a `point` frame
+    # (clean, no E-DOF) and the hinge on an `axis` anchor (its rotational port);
+    # both relations target part `w`, so the resolution loop marks the earlier
+    # attach dead. reactor_lid pins the corpus reproduction of this same code.
+    ("rel_override_joint_replaces_attach",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  attach w to:seat\n"
+     "  joint sw = hinge w to:pin -> a: angle in 0..tau\n}\n", "W-REL-OVERRIDE"),
+    # E-RESEAT (attach-replaces-attach is a HARD error — placement is single-
+    # valued, a silently-dead second seat is the ordering trap). Two `attach w`
+    # on the same clean `point` frame.
+    ("rel_reseat_two_attaches",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  attach w to:seat\n  attach w to:seat\n}\n", "E-RESEAT"),
+    # E-REL-OVERRIDE (an attach would replace a live joint `j1` that another joint
+    # `j2` rides via `on j1` — replacing it would orphan the dependent chain, so
+    # it is blocked). j1 seats part `w`; j2 (part `w2`) rides it; the later
+    # `attach w` is the blocked override.
+    ("rel_blocked_attach_over_ridden_joint",
+     "s = shape {\n  part w = cyl(0.5, 0.2)\n  part w2 = cyl(0.3, 0.1)\n"
+     "  anchor seat = point((0, 0, 1))\n"
+     "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
+     "  joint j1 = hinge w to:pin -> a: angle in 0..tau\n"
+     "  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n"
+     "  attach w to:seat\n}\n", "E-REL-OVERRIDE"),
 ]
 
 
