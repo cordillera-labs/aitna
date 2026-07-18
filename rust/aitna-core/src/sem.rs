@@ -545,6 +545,26 @@ impl Sem {
     /// are not emitted (their analysis fields are not computed).
     fn check_relation_resolution(&mut self, body: &[Stmt]) {
         let rel = relations::analyze_shape_relations(body);
+        for cyc in &rel.attach_cycles {
+            let chain = cyc.join(" -> ");
+            self.err(
+                "E-REL-CYCLE",
+                format!(
+                    "attach ancestry forms a cycle ({chain}) — static membership \
+                     must be acyclic."
+                ),
+            );
+        }
+        for (part, _st, hosts) in &rel.ambiguous_attach_errors {
+            let names = hosts.join(", ");
+            self.err(
+                "E-REL-AMBIG",
+                format!(
+                    "attach on '{part}' targets a rebuilt frame derived from multiple \
+                     host parts ({names}) — static membership needs one clear parent."
+                ),
+            );
+        }
         for b in &rel.blocked_attach_errors {
             let names = b.blocking.join(", ");
             self.err(
@@ -553,6 +573,17 @@ impl Sem {
                     "attach on '{}' would replace live joint(s) {names} that other \
                      joints ride via `on` — reparent or remove the dependent chain first.",
                     b.part
+                ),
+            );
+        }
+        for (part, _st, host) in &rel.opaque_attach_warnings {
+            self.err(
+                "W-REL-OPAQUE",
+                format!(
+                    "attach on '{part}' targets a frame rebuilt through an opaque user \
+                     function even though it traces back to host '{host}' — membership \
+                     will NOT carry through that wrapper. Attach to the host-derived \
+                     frame directly or use builtin frame constructors."
                 ),
             );
         }
@@ -593,6 +624,40 @@ impl Sem {
                     );
                 }
             }
+        }
+        for (part, _st) in &rel.csg_host_attaches {
+            self.err(
+                "E-REL-CSG",
+                format!(
+                    "attach on '{part}' selects on a raw CSG expression — that target \
+                     takes no placement edge (it won't ride a later attach of its \
+                     operands). Bind the CSG to a part first (`part hull = a + b`) and \
+                     select on the named part."
+                ),
+            );
+        }
+        for (part, _node, names) in &rel.multi_seat_joint_errors {
+            self.err(
+                "E-RESEAT",
+                format!(
+                    "'{part}' is seated by more than one `by:` joint ({}) — a part \
+                     carries exactly ONE seat; chain extra DOFs with `on <joint>` instead.",
+                    names.join(", ")
+                ),
+            );
+        }
+        for (part, _st, head) in &rel.stamped_attach_warnings {
+            self.err(
+                "W-REL-STAMP",
+                format!(
+                    "'{part}' has a surviving attach (a seated relation) but is also \
+                     stamped by `{head}` — a stamp re-emits '{part}' UNSEATED at its \
+                     local origin for every copy while the seated original remains, so \
+                     you get duplicate/misplaced parts. An attach seat does NOT carry \
+                     through a stamp. Model the seat INSIDE the stamped sub-shape \
+                     (attach within the `of {{…}}` body), then stamp."
+                ),
+            );
         }
     }
 
@@ -4476,7 +4541,7 @@ const TAU: f64 = std::f64::consts::TAU;
 /// (trap 1); a `Closure`'s children are the sub-expressions of its block —
 /// each local `let`/`fn`'s driving expression plus the result (mirroring
 /// `child_nodes(Block)` → stmts + result → `child_nodes(LetStmt/FnStmt)`).
-fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     match e {
         Expr::Num(_)
         | Expr::Str(_)
@@ -4546,7 +4611,7 @@ fn refs_any(e: &Expr, names: &HashSet<String>) -> bool {
 
 /// `refgraph.refd_names` — every name referenced anywhere in `e` (one level, not
 /// a closure). Accumulates into `out`.
-fn refd_names(e: &Expr, out: &mut HashSet<String>) {
+pub(crate) fn refd_names(e: &Expr, out: &mut HashSet<String>) {
     if let Expr::Name(id) = e {
         out.insert(id.clone());
         return;
@@ -4561,7 +4626,7 @@ fn refd_names(e: &Expr, out: &mut HashSet<String>) {
 /// `refgraph.defmap` — `name → defining expression` for the shape-body bindings
 /// whose coordinates thread a dependency: `let` / `part` / `anchor` / `surface`
 /// (matching the reference's `LetStmt`/`PartStmt`/`AnchorStmt`/`SurfaceStmt`).
-fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
+pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
     let mut m = HashMap::new();
     for s in body {
         match s {
@@ -6434,6 +6499,67 @@ mod tests {
                    attach w to:seat\n  \
                    joint sw = hinge w2 to:pin -> a: angle in 0..tau\n}\n";
         assert!(rel(src).is_empty());
+    }
+
+    // --- the host-tracing tier (E-REL-CYCLE / AMBIG / CSG, W-REL-OPAQUE / STAMP,
+    //     and the multi-seat E-RESEAT) — every relation-family code the checker
+    //     fans out. `relx` keeps only those, dropping any co-firing E-SORT etc.
+    fn relx(src: &str) -> Vec<&'static str> {
+        codes(src)
+            .into_iter()
+            .filter(|c| c.starts_with("E-REL-") || c.starts_with("W-REL-") || *c == "E-RESEAT")
+            .collect()
+    }
+
+    #[test]
+    fn rel_ambiguous_frame_is_e_rel_ambig() {
+        // a surviving attach onto a frame derived from TWO host parts.
+        let src = "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n  \
+                   attach w to: frame(a, normal: b)\n}\n";
+        assert_eq!(relx(src), vec!["E-REL-AMBIG"]);
+    }
+
+    #[test]
+    fn rel_attach_cycle_is_e_rel_cycle() {
+        // a parents to b, b parents to a → an attach-ancestry cycle (twice, once
+        // per start part).
+        let src = "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  \
+                   attach a to: frame(b)\n  attach b to: frame(a)\n}\n";
+        assert_eq!(relx(src), vec!["E-REL-CYCLE", "E-REL-CYCLE"]);
+    }
+
+    #[test]
+    fn rel_csg_host_is_e_rel_csg() {
+        // the attach target's `on` host is a raw CSG expression (E-SORT co-fires,
+        // so this is filtered to the relation family).
+        let src = "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n  \
+                   attach w to: (frame(a) on (a + b))\n}\n";
+        assert_eq!(relx(src), vec!["E-REL-CSG"]);
+    }
+
+    #[test]
+    fn rel_opaque_wrapper_is_w_rel_opaque() {
+        let src = "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n  \
+                   part w = cube(1)\n  attach w to: wrap(a)\n}\n";
+        assert_eq!(relx(src), vec!["W-REL-OPAQUE"]);
+    }
+
+    #[test]
+    fn rel_stamped_seat_is_w_rel_stamp() {
+        // a seated part re-referenced inside a body-combinator `of {…}` block.
+        let src = "s = shape {\n  part w = cube(1)\n  anchor seat = point((0, 0, 1))\n  \
+                   attach w to:seat\n  part decor = place(seat) of { w }\n}\n";
+        assert_eq!(relx(src), vec!["W-REL-STAMP"]);
+    }
+
+    #[test]
+    fn rel_multi_seat_by_joints_is_e_reseat() {
+        // two surviving by:-joints seat `w` — the second-source E-RESEAT.
+        let src = "s = shape {\n  part w = cube(1)\n  \
+                   anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+                   joint j1 = hinge w to:pin by:pin -> a: angle in 0..tau\n  \
+                   joint j2 = hinge w to:pin by:pin -> b: angle in 0..tau\n}\n";
+        assert!(relx(src).contains(&"E-RESEAT"));
     }
 
     // --- check_animate (E-DELIM / W-ANIM-DEAD / E-NAME / E-ANIM / W-DETACH / I-RIG) ---

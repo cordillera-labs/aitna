@@ -22,9 +22,10 @@
 //! this port keys on the statement's **index in `body`** (`usize`) — stable,
 //! unique, and already carried by every relation record.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Block, Expr, NamedTag, Stmt};
+use crate::sem::{defmap, expr_children, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
 #[derive(Clone, Debug)]
@@ -88,13 +89,40 @@ pub struct RelationAnalysis {
     pub override_warnings: Vec<OverrideWarning>,
     pub blocked_attach_errors: Vec<BlockedAttach>,
     /// Body indices of surviving attach statements.
-    pub surviving_attach: std::collections::HashSet<usize>,
+    pub surviving_attach: HashSet<usize>,
     /// Body indices of dead (overridden/blocked) attach statements.
-    pub dead_attach: std::collections::HashSet<usize>,
+    pub dead_attach: HashSet<usize>,
     /// Names of surviving joints.
-    pub surviving_joint_names: std::collections::HashSet<String>,
+    pub surviving_joint_names: HashSet<String>,
     /// Names of dead (overridden) joints.
-    pub dead_joint_names: std::collections::HashSet<String>,
+    pub dead_joint_names: HashSet<String>,
+    /// `(part, relation-stmt index)` — an attach/by:-joint target whose `on`/`from`
+    /// clause host traces to a raw CSG expression (a `Bin`), which takes no
+    /// placement edge (D11.2). Feeds **E-REL-CSG**.
+    pub csg_host_attaches: Vec<(String, usize)>,
+    /// `part → the single host part its surviving seat parents to` (`None` when the
+    /// seat's target derives from zero or several hosts). The parenting graph the
+    /// cycle/stamp passes walk; a key exists for every part with a surviving seat.
+    pub attach_parent: HashMap<String, Option<String>>,
+    /// `(part, attach-stmt index, host names)` — a surviving attach whose target is a
+    /// rebuilt frame derived from >1 host part (no clear parent). Feeds
+    /// **E-REL-AMBIG**.
+    pub ambiguous_attach_errors: Vec<(String, usize, Vec<String>)>,
+    /// `(part, attach-stmt index, host)` — a surviving attach with no DIRECT host but
+    /// exactly one host reachable through an opaque user-fn wrapper (membership won't
+    /// carry through it). Feeds **W-REL-OPAQUE**.
+    pub opaque_attach_warnings: Vec<(String, usize, String)>,
+    /// `(part, second-joint stmt index, joint names)` — more than one surviving
+    /// `by:`-joint seats the same part (a part carries exactly one seat). Feeds a
+    /// second **E-RESEAT** source.
+    pub multi_seat_joint_errors: Vec<(String, usize, Vec<String>)>,
+    /// Attach-ancestry cycles over `attach_parent` (each a de-duplicated part-name
+    /// chain). Feeds **E-REL-CYCLE**.
+    pub attach_cycles: Vec<Vec<String>>,
+    /// `(part, owning-stmt index, combinator head)` — a part with a surviving attach
+    /// that is ALSO referenced inside a body-combinator's `of {…}` block (the stamp
+    /// re-emits it unseated per copy). Feeds **W-REL-STAMP**.
+    pub stamped_attach_warnings: Vec<(String, usize, String)>,
 }
 
 /// The `.name` a statement declares as a shape member, if any — matching the
@@ -183,8 +211,18 @@ fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
 pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
     let mut out = RelationAnalysis::default();
     // joint-name → the joints that ride it via `on <name>`.
-    let mut dependents: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    let mut dependents: HashMap<String, HashSet<String>> = HashMap::new();
     let subj_names = attach_subject_names(body);
+    // The host-tracing helpers need the part-name set + the coordinate defmap
+    // (`refgraph.defmap`) — shared read-only across every trace.
+    let part_names: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let dm = defmap(body);
 
     // Build the per-part relation lists, preserving first-seen part order (the
     // Python dict's insertion order) so the diagnostic stream is deterministic.
@@ -205,7 +243,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
             dependents.entry(host.clone()).or_default().insert(name.clone());
         }
         // by_part: attach subjects, then joint subjects (by name-of or by:-mint).
-        if let Stmt::Attach { .. } = st {
+        if let Stmt::Attach { to, .. } = st {
             if let Some(part) = subj_names.get(&idx) {
                 push_rec(
                     &mut order,
@@ -217,9 +255,12 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                         joint_name: None,
                     },
                 );
-                // (deferred: _csg_clause_hosts on the attach `to`.)
+                // `on <CSG>` in the attach target takes no placement edge (D11.2).
+                if to_has_csg_host(&part_names, &dm, to.as_ref()) {
+                    out.csg_host_attaches.push((part.clone(), idx));
+                }
             }
-        } else if let Stmt::Joint { name, of, .. } = st {
+        } else if let Stmt::Joint { name, of, to, by, .. } = st {
             let part = match of {
                 Expr::Name(id) => Some(id.clone()),
                 _ => subj_names.get(&idx).cloned(),
@@ -229,13 +270,16 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     &mut order,
                     &mut by_part,
                     RelationRecord {
-                        part,
+                        part: part.clone(),
                         is_attach: false,
                         index: idx,
                         joint_name: Some(name.clone()),
                     },
                 );
-                // (deferred: _csg_clause_hosts on the joint `to` when by: is set.)
+                // a by:-mount joint SEATS its part like an attach — same CSG trap.
+                if by.is_some() && to_has_csg_host(&part_names, &dm, to.as_ref()) {
+                    out.csg_host_attaches.push((part, idx));
+                }
             }
         }
     }
@@ -321,7 +365,507 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
         }
     }
 
+    // Per part, trace the FIRST surviving attach's target to its host part(s):
+    // >1 host → E-REL-AMBIG; ==1 → the parenting edge; ==0 → try the opaque
+    // wrappers (W-REL-OPAQUE). Iterating `order` keeps `attach_parent`'s
+    // effective key order == the reference's dict-insertion order.
+    for part in &order {
+        for rec in &by_part[part] {
+            if rec.is_attach && out.surviving_attach.contains(&rec.index) {
+                let to = attach_to(&body[rec.index]);
+                let mut hosts: Vec<String> =
+                    attach_host_parts(&part_names, &dm, to, &mut HashSet::new())
+                        .into_iter()
+                        .collect();
+                hosts.sort();
+                if hosts.len() > 1 {
+                    out.ambiguous_attach_errors
+                        .push((part.clone(), rec.index, hosts.clone()));
+                }
+                out.attach_parent.insert(
+                    part.clone(),
+                    if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },
+                );
+                if hosts.is_empty() {
+                    let mut hidden: Vec<String> =
+                        attach_hidden_host_parts(&part_names, &dm, to, &mut HashSet::new())
+                            .into_iter()
+                            .collect();
+                    hidden.sort();
+                    if hidden.len() == 1 {
+                        out.opaque_attach_warnings
+                            .push((part.clone(), rec.index, hidden.remove(0)));
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // A surviving `by:`-joint SEATS its part like an attach (same host edge). A
+    // part carries at most ONE seat — a second surviving by:-joint is E-RESEAT.
+    // If the part has no attach seat yet, its by:-joint supplies the parent edge.
+    for part in &order {
+        let seat_joints: Vec<&RelationRecord> = by_part[part]
+            .iter()
+            .filter(|rec| {
+                !rec.is_attach
+                    && rec
+                        .joint_name
+                        .as_ref()
+                        .is_some_and(|jn| out.surviving_joint_names.contains(jn))
+                    && joint_has_by(&body[rec.index])
+            })
+            .collect();
+        if seat_joints.is_empty() {
+            continue;
+        }
+        if seat_joints.len() > 1 {
+            let names: Vec<String> = seat_joints
+                .iter()
+                .filter_map(|r| r.joint_name.clone())
+                .collect();
+            out.multi_seat_joint_errors
+                .push((part.clone(), seat_joints[1].index, names));
+        }
+        if !out.attach_parent.contains_key(part) {
+            let rec = seat_joints[0];
+            let to = joint_to(&body[rec.index]);
+            let mut hosts: Vec<String> =
+                attach_host_parts(&part_names, &dm, to, &mut HashSet::new())
+                    .into_iter()
+                    .collect();
+            hosts.sort();
+            if hosts.len() > 1 {
+                out.ambiguous_attach_errors
+                    .push((part.clone(), rec.index, hosts.clone()));
+            }
+            out.attach_parent.insert(
+                part.clone(),
+                if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },
+            );
+        }
+    }
+
+    // Detect surviving-attach ancestry cycles (a pure walk over `attach_parent`),
+    // in `order` so the canonical cycle tuple matches the reference.
+    for part in &order {
+        if !out.attach_parent.contains_key(part) {
+            continue;
+        }
+        let mut chain: Vec<String> = Vec::new();
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut cur = part.clone();
+        while out.attach_parent.contains_key(&cur) {
+            if let Some(&start) = seen.get(&cur) {
+                let mut cyc: Vec<String> = chain[start..].to_vec();
+                cyc.push(cur.clone());
+                if !out.attach_cycles.contains(&cyc) {
+                    out.attach_cycles.push(cyc);
+                }
+                break;
+            }
+            seen.insert(cur.clone(), chain.len());
+            chain.push(cur.clone());
+            match out.attach_parent.get(&cur).and_then(Clone::clone) {
+                Some(nxt) => cur = nxt,
+                None => break,
+            }
+        }
+    }
+
+    // Footgun: a part with a SURVIVING seat that is ALSO referenced inside a
+    // body-combinator's `of {…}` block re-emits it unseated per copy. `subjects`
+    // = parts with a surviving attach (the `attach_parent` keys).
+    let subjects: HashSet<&str> = out.attach_parent.keys().map(String::as_str).collect();
+    if !subjects.is_empty() {
+        let mut seen_pairs: HashSet<(String, usize, usize)> = HashSet::new();
+        for (idx, st) in body.iter().enumerate() {
+            // only statements carrying a value expr, and never an attach itself.
+            let Some(expr) = stmt_expr(st) else { continue };
+            for (ord, call) in body_combinator_calls(expr).into_iter().enumerate() {
+                let mut body_names: HashSet<String> = HashSet::new();
+                for blk in of_blocks(call) {
+                    refd_names_block(blk, &mut body_names);
+                }
+                let mut matched: Vec<&str> = subjects
+                    .iter()
+                    .copied()
+                    .filter(|s| body_names.contains(*s))
+                    .collect();
+                matched.sort_unstable();
+                let head = base_call_head(call).unwrap_or("").to_string();
+                for s in matched {
+                    // per (subject, combinator-call node) — the call's identity is
+                    // its (statement, ordinal-within-statement) position.
+                    if seen_pairs.insert((s.to_string(), idx, ord)) {
+                        out.stamped_attach_warnings
+                            .push((s.to_string(), idx, head.clone()));
+                    }
+                }
+            }
+        }
+    }
+
     out
+}
+
+/// A statement's target (`to`) expression, for the host trace. An attach's `to`
+/// (or a joint's — see [`joint_to`]); `None` for anything else / a bare seat.
+fn attach_to(st: &Stmt) -> Option<&Expr> {
+    match st {
+        Stmt::Attach { to, .. } => to.as_ref(),
+        _ => None,
+    }
+}
+
+/// A joint's `to` target expression.
+fn joint_to(st: &Stmt) -> Option<&Expr> {
+    match st {
+        Stmt::Joint { to, .. } => to.as_ref(),
+        _ => None,
+    }
+}
+
+/// Whether a joint statement carries a `by:` mount slot.
+fn joint_has_by(st: &Stmt) -> bool {
+    matches!(st, Stmt::Joint { by: Some(_), .. })
+}
+
+/// `getattr(st, "expr", None)`, excluding `AttachStmt` — the value expression the
+/// stamp pass scans. The reference reads `.expr` off `let`/`part`/`anchor`/
+/// `surface`/`where`/`emit`/expr statements; a `fn` carries a `body`, not an
+/// `expr`, so (like the reference) its combinators are NOT scanned.
+fn stmt_expr(st: &Stmt) -> Option<&Expr> {
+    match st {
+        Stmt::Let { value, .. }
+        | Stmt::Named { value, .. }
+        | Stmt::Def { value, .. } => Some(value),
+        Stmt::Where(e) | Stmt::Emit(e) => Some(e),
+        _ => None,
+    }
+}
+
+// --- host-tracing helpers (reference `relation_resolution.py` 55–198) ---
+//
+// The Python AST folds a call's trailing relation clauses and `of {…}` blocks
+// INTO the `Call` node (`Call.clause_expr` / `Call.blocks` / `Call.head`); the
+// Rust AST keeps each clause as an OUTER `Expr::Clause` wrapper nesting over the
+// base `Expr::Call`. These navigators recover the Python accessors on the Rust
+// clause chain.
+
+/// Peel `Expr::Clause` wrappers (following `.head`) to the innermost `Expr::Call`.
+/// `None` if the peeled node isn't a call (Python `isinstance(node, A.Call)`).
+fn base_call(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Call { .. } => Some(e),
+        Expr::Clause { head, .. } => base_call(head),
+        _ => None,
+    }
+}
+
+/// Is a `Clause` wrapper an `of {…}` BLOCK (Python `Call.blocks`) rather than a
+/// `clause_expr` entry? The parser routes `of` to `blocks` only when it is
+/// followed by a closure `{…}`; a bare `of x` stays a clause_expr entry.
+fn is_of_block(word: &str, arg: &Expr) -> bool {
+    word == "of" && matches!(arg, Expr::Closure { .. })
+}
+
+/// Python `call.clause_expr.get(word)` — the arg of the outermost clause wrapper
+/// with this `word` (skipping `of {…}` blocks). Used for `on`/`from`.
+fn clause_arg<'a>(e: &'a Expr, word: &str) -> Option<&'a Expr> {
+    let mut cur = e;
+    while let Expr::Clause { word: w, head, arg } = cur {
+        if w == word && !is_of_block(w, arg) {
+            return Some(arg);
+        }
+        cur = head;
+    }
+    None
+}
+
+/// Python `call.clause_expr.values()` — every clause arg in the chain except
+/// `of {…}` blocks.
+fn clause_args(e: &Expr) -> Vec<&Expr> {
+    let mut out = Vec::new();
+    let mut cur = e;
+    while let Expr::Clause { word, head, arg } = cur {
+        if !is_of_block(word, arg) {
+            out.push(arg.as_ref());
+        }
+        cur = head;
+    }
+    out
+}
+
+/// Python `Call.head` string of `base_call(e)` (Python `node.head`).
+fn base_call_head(e: &Expr) -> Option<&str> {
+    match base_call(e)? {
+        Expr::Call { head, .. } => match head.as_ref() {
+            Expr::Name(s) if !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A named arg of `base_call(e)` (Python `node.named[key]` / `key in node.named`).
+fn call_named<'a>(e: &'a Expr, key: &str) -> Option<&'a Expr> {
+    if let Some(Expr::Call { named, .. }) = base_call(e) {
+        for (k, v) in named {
+            if k == key {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// The positional args of `base_call(e)` (Python `node.pos`).
+fn call_pos(e: &Expr) -> &[Expr] {
+    match base_call(e) {
+        Some(Expr::Call { pos, .. }) => pos,
+        _ => &[],
+    }
+}
+
+/// All named-arg values of `base_call(e)` (Python `node.named.values()`).
+fn call_named_values(e: &Expr) -> Vec<&Expr> {
+    match base_call(e) {
+        Some(Expr::Call { named, .. }) => named.iter().map(|(_, v)| v).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Python `call.blocks.values()` (each `.body`) — the `of {…}` closure block
+/// bodies in the chain.
+fn of_blocks(e: &Expr) -> Vec<&Block> {
+    let mut out = Vec::new();
+    let mut cur = e;
+    while let Expr::Clause { word, head, arg } = cur {
+        if word == "of" {
+            if let Expr::Closure { body, .. } = arg.as_ref() {
+                out.push(body.as_ref());
+            }
+        }
+        cur = head;
+    }
+    out
+}
+
+/// `refgraph.refd_names` over a block body (its `let`/`fn` locals' driving exprs
+/// + its result), mirroring [`sem::expr_children`]'s `Closure` descent.
+fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
+    for local in &block.locals {
+        match local {
+            Stmt::Let { value, .. } | Stmt::Def { value, .. } => refd_names(value, out),
+            Stmt::Fn { body, .. } => refd_names(body, out),
+            _ => {}
+        }
+    }
+    refd_names(&block.result, out);
+}
+
+/// `_attach_host_parts` (reference 55–103): the host part(s) an attach/seat target
+/// is structurally derived from. Follows `Name` through the defmap (with a seen
+/// set), `At`/`Field` to their base, and the `frame`/`pivot`/`on`/`from`
+/// constructors to their host arguments.
+fn attach_host_parts(
+    parts: &HashSet<&str>,
+    dm: &HashMap<&str, &Expr>,
+    node: Option<&Expr>,
+    seen: &mut HashSet<String>,
+) -> HashSet<String> {
+    let Some(node) = node else {
+        return HashSet::new();
+    };
+    match node {
+        Expr::Name(id) => {
+            if seen.contains(id) {
+                return HashSet::new();
+            }
+            seen.insert(id.clone());
+            if parts.contains(id.as_str()) {
+                return HashSet::from([id.clone()]);
+            }
+            match dm.get(id.as_str()) {
+                Some(bound) => attach_host_parts(parts, dm, Some(bound), seen),
+                None => HashSet::new(),
+            }
+        }
+        Expr::At(base, _) => attach_host_parts(parts, dm, Some(base), seen),
+        Expr::Field(base, _) => attach_host_parts(parts, dm, Some(base), seen),
+        _ => {
+            if base_call(node).is_none() {
+                return HashSet::new();
+            }
+            let head = base_call_head(node).unwrap_or("");
+            let mut hosts = HashSet::new();
+            if head == "frame" {
+                if let Some(o) = call_named(node, "origin") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(o), &mut seen.clone()));
+                } else if let Some(p0) = call_pos(node).first() {
+                    hosts.extend(attach_host_parts(parts, dm, Some(p0), &mut seen.clone()));
+                }
+                if let Some(n) = call_named(node, "normal") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(n), &mut seen.clone()));
+                }
+                if let Some(u) = call_named(node, "up") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(u), &mut seen.clone()));
+                }
+                return hosts;
+            }
+            if head == "pivot" {
+                if let Some(p0) = call_pos(node).first() {
+                    hosts.extend(attach_host_parts(parts, dm, Some(p0), &mut seen.clone()));
+                } else if let Some(o) = call_named(node, "origin") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(o), &mut seen.clone()));
+                }
+                if let Some(a) = call_named(node, "about") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(a), &mut seen.clone()));
+                } else if let Some(n) = call_named(node, "normal") {
+                    hosts.extend(attach_host_parts(parts, dm, Some(n), &mut seen.clone()));
+                }
+                return hosts;
+            }
+            // any other call: the host is its `on`/`from` clause.
+            let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
+            attach_host_parts(parts, dm, host, seen)
+        }
+    }
+}
+
+/// `_traces_to_csg` (reference 113–133): does an `on`/`from` host trace (through
+/// transparent `Name` hops) to a raw CSG expression (a `Bin` — but NOT a `..`
+/// range, which is a distinct node in the reference AST)? A named PART is fine.
+fn traces_to_csg(
+    parts: &HashSet<&str>,
+    dm: &HashMap<&str, &Expr>,
+    node: Option<&Expr>,
+    seen: &mut HashSet<String>,
+) -> bool {
+    let Some(node) = node else {
+        return false;
+    };
+    match node {
+        Expr::Bin(op, _, _) => op != "..",
+        Expr::Pipe(l, _) => traces_to_csg(parts, dm, Some(l), seen),
+        Expr::Name(id) => {
+            if seen.contains(id) {
+                return false;
+            }
+            seen.insert(id.clone());
+            if parts.contains(id.as_str()) {
+                return false;
+            }
+            match dm.get(id.as_str()) {
+                Some(bound) => traces_to_csg(parts, dm, Some(bound), seen),
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// `_csg_clause_hosts` (reference 136–146) reduced to a predicate: does the attach
+/// target contain any `on`/`from` clause whose host [`traces_to_csg`]?
+fn to_has_csg_host(parts: &HashSet<&str>, dm: &HashMap<&str, &Expr>, node: Option<&Expr>) -> bool {
+    let Some(node) = node else {
+        return false;
+    };
+    if base_call(node).is_some() {
+        let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
+        if traces_to_csg(parts, dm, host, &mut HashSet::new()) {
+            return true;
+        }
+    }
+    let mut kids = Vec::new();
+    expr_children(node, &mut kids);
+    kids.iter().any(|c| to_has_csg_host(parts, dm, Some(c)))
+}
+
+/// `_attach_hidden_host_parts` (reference 149–181): like [`attach_host_parts`] but
+/// the non-`frame`/`pivot` call branch unions over ALL positional + named + clause
+/// arguments — host evidence reachable through an OPAQUE wrapper (warnings only).
+fn attach_hidden_host_parts(
+    parts: &HashSet<&str>,
+    dm: &HashMap<&str, &Expr>,
+    node: Option<&Expr>,
+    seen: &mut HashSet<String>,
+) -> HashSet<String> {
+    let Some(node) = node else {
+        return HashSet::new();
+    };
+    match node {
+        Expr::Name(id) => {
+            if seen.contains(id) {
+                return HashSet::new();
+            }
+            seen.insert(id.clone());
+            if parts.contains(id.as_str()) {
+                return HashSet::from([id.clone()]);
+            }
+            match dm.get(id.as_str()) {
+                Some(bound) => attach_hidden_host_parts(parts, dm, Some(bound), seen),
+                None => HashSet::new(),
+            }
+        }
+        Expr::At(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
+        Expr::Field(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
+        _ => {
+            if base_call(node).is_none() {
+                return HashSet::new();
+            }
+            let head = base_call_head(node).unwrap_or("");
+            if head == "frame" || head == "pivot" {
+                return attach_host_parts(parts, dm, Some(node), &mut seen.clone());
+            }
+            let mut hosts = HashSet::new();
+            for arg in call_pos(node) {
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
+            }
+            for arg in call_named_values(node) {
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
+            }
+            for arg in clause_args(node) {
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
+            }
+            hosts
+        }
+    }
+}
+
+/// `_body_combinator_calls` (reference 184–197): every node whose clause chain
+/// carries ≥1 `of {…}` block — a `mirror`/`ring`/… stamp that re-emits its block
+/// body as independent copies. Returned in pre-order (matching the reference's
+/// recursion), so a per-statement ordinal is a stable node identity.
+fn body_combinator_calls(node: &Expr) -> Vec<&Expr> {
+    let mut raw = Vec::new();
+    collect_body_combinator_calls(node, &mut raw);
+    // A single folded Python `Call` is ONE identity; in Rust a clause chain is
+    // several wrappers, and `of_blocks` reports non-empty for every wrapper at or
+    // above the `of` block (when a non-`of` clause trails it). Keep one entry per
+    // base-call identity — the first (outermost) — so each stamp counts once.
+    let mut seen: HashSet<usize> = HashSet::new();
+    let mut out = Vec::new();
+    for n in raw {
+        let key = base_call(n).map_or(0, |c| c as *const Expr as usize);
+        if seen.insert(key) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn collect_body_combinator_calls<'a>(node: &'a Expr, out: &mut Vec<&'a Expr>) {
+    if !of_blocks(node).is_empty() {
+        out.push(node);
+    }
+    let mut kids = Vec::new();
+    expr_children(node, &mut kids);
+    for c in kids {
+        collect_body_combinator_calls(c, out);
+    }
 }
 
 #[cfg(test)]
@@ -424,5 +968,199 @@ mod tests {
         assert_eq!(a.blocked_attach_errors[0].part, "w");
         assert_eq!(a.blocked_attach_errors[0].blocking, vec!["j1".to_string()]);
         assert!(a.override_warnings.is_empty());
+    }
+
+    // --- clause-navigation helpers, in isolation over built Exprs ---
+
+    fn name(s: &str) -> Expr {
+        Expr::Name(s.to_string())
+    }
+    fn call(head: &str, pos: Vec<Expr>, named: Vec<(&str, Expr)>) -> Expr {
+        Expr::Call {
+            head: Box::new(Expr::Name(head.to_string())),
+            pos,
+            named: named.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        }
+    }
+    fn clause(word: &str, head: Expr, arg: Expr) -> Expr {
+        Expr::Clause {
+            word: word.to_string(),
+            head: Box::new(head),
+            arg: Box::new(arg),
+        }
+    }
+    fn closure_of(result: Expr) -> Expr {
+        Expr::Closure {
+            params: Vec::new(),
+            body: Box::new(Block {
+                locals: Vec::new(),
+                result: Box::new(result),
+            }),
+        }
+    }
+
+    #[test]
+    fn helper_base_call_and_clause_nav() {
+        // `frame(a) on h` == Clause{on, head: frame(a), arg: h}
+        let e = clause("on", call("frame", vec![name("a")], vec![]), name("h"));
+        assert!(matches!(base_call(&e), Some(Expr::Call { .. })));
+        assert_eq!(base_call_head(&e), Some("frame"));
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr::Name(n)) if n == "h"));
+        assert!(clause_arg(&e, "from").is_none());
+        assert_eq!(clause_args(&e).len(), 1);
+        assert!(of_blocks(&e).is_empty());
+        // a bare Name is not a call.
+        assert!(base_call(&name("x")).is_none());
+        assert!(base_call_head(&name("x")).is_none());
+    }
+
+    #[test]
+    fn helper_of_block_nav() {
+        // `mirror axis:y of { w }` == Clause{of, head: mirror(axis:y), arg: {w}}
+        let e = clause(
+            "of",
+            call("mirror", vec![], vec![("axis", name("y"))]),
+            closure_of(name("w")),
+        );
+        assert_eq!(base_call_head(&e), Some("mirror"));
+        // an of-block is NOT a clause_expr entry.
+        assert!(clause_args(&e).is_empty());
+        assert!(clause_arg(&e, "of").is_none());
+        let blocks = of_blocks(&e);
+        assert_eq!(blocks.len(), 1);
+        let mut names = HashSet::new();
+        refd_names_block(blocks[0], &mut names);
+        assert!(names.contains("w"));
+    }
+
+    #[test]
+    fn helper_nested_clause_chain() {
+        // `grid(...) on host of { key }`
+        //   == Clause{of, head: Clause{on, head: grid, arg: host}, arg: {key}}
+        let inner = clause("on", call("grid", vec![], vec![]), name("host"));
+        let e = clause("of", inner, closure_of(name("key")));
+        assert_eq!(base_call_head(&e), Some("grid"));
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr::Name(n)) if n == "host"));
+        assert_eq!(of_blocks(&e).len(), 1);
+        // clause_args = [host] (the of-block is excluded).
+        let ca = clause_args(&e);
+        assert_eq!(ca.len(), 1);
+        assert!(matches!(ca[0], Expr::Name(n) if n == "host"));
+        // exactly one combinator call (dedup across the chain wrappers).
+        assert_eq!(body_combinator_calls(&e).len(), 1);
+    }
+
+    // --- each new analysis field, over parsed bodies ---
+
+    #[test]
+    fn analyze_ambiguous_frame_two_hosts() {
+        let body = body_of(
+            "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n  \
+             attach w to: frame(a, normal: b)\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.ambiguous_attach_errors.len(), 1);
+        assert_eq!(a.ambiguous_attach_errors[0].0, "w");
+        assert_eq!(
+            a.ambiguous_attach_errors[0].2,
+            vec!["a".to_string(), "b".to_string()]
+        );
+        // an ambiguous seat has no single parent edge.
+        assert_eq!(a.attach_parent.get("w"), Some(&None));
+    }
+
+    #[test]
+    fn analyze_attach_cycle_two_parts() {
+        let body = body_of(
+            "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  \
+             attach a to: frame(b)\n  attach b to: frame(a)\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.attach_parent.get("a"), Some(&Some("b".to_string())));
+        assert_eq!(a.attach_parent.get("b"), Some(&Some("a".to_string())));
+        assert!(!a.attach_cycles.is_empty());
+        for cyc in &a.attach_cycles {
+            // the reference closes the chain by repeating the start, e.g. [a, b, a].
+            assert_eq!(cyc.len(), 3);
+            assert_eq!(cyc.first(), cyc.last());
+            assert!(cyc.contains(&"a".to_string()) && cyc.contains(&"b".to_string()));
+        }
+    }
+
+    #[test]
+    fn analyze_csg_host_attach() {
+        // `on (a + b)` in the attach target traces to a raw Bin. (No common-subset
+        // boundary: the CSG host also trips E-SORT, so this is unit-only.)
+        let body = body_of(
+            "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n  \
+             attach w to: (frame(a) on (a + b))\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.csg_host_attaches.len(), 1);
+        assert_eq!(a.csg_host_attaches[0].0, "w");
+    }
+
+    #[test]
+    fn analyze_multi_seat_by_joints() {
+        // two surviving by:-joints seat part `w` — the E-RESEAT multi-seat source.
+        let body = body_of(
+            "s = shape {\n  part w = cube(1)\n  \
+             anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
+             joint j1 = hinge w to:pin by:pin -> a: angle in 0..tau\n  \
+             joint j2 = hinge w to:pin by:pin -> b: angle in 0..tau\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.multi_seat_joint_errors.len(), 1);
+        assert_eq!(a.multi_seat_joint_errors[0].0, "w");
+        assert_eq!(
+            a.multi_seat_joint_errors[0].2,
+            vec!["j1".to_string(), "j2".to_string()]
+        );
+    }
+
+    #[test]
+    fn analyze_opaque_host_through_userfn() {
+        let body = body_of(
+            "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n  \
+             part w = cube(1)\n  attach w to: wrap(a)\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.opaque_attach_warnings.len(), 1);
+        assert_eq!(a.opaque_attach_warnings[0].0, "w");
+        assert_eq!(a.opaque_attach_warnings[0].2, "a");
+        // the direct trace found no host, so no clean parent edge.
+        assert_eq!(a.attach_parent.get("w"), Some(&None));
+    }
+
+    #[test]
+    fn analyze_stamped_seated_part() {
+        // A part with a surviving attach that is ALSO referenced in a body
+        // combinator's `of {…}` block. (Unit-only: `of {…}` has no common-subset
+        // spelling — the Rust front end takes the glued `place(seat) of {…}`.)
+        let body = body_of(
+            "s = shape {\n  part w = cube(1)\n  anchor seat = point((0, 0, 1))\n  \
+             attach w to: seat\n  \
+             part decor = place(seat) of { w }\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.stamped_attach_warnings.len(), 1);
+        assert_eq!(a.stamped_attach_warnings[0].0, "w");
+        assert_eq!(a.stamped_attach_warnings[0].2, "place");
+    }
+
+    #[test]
+    fn analyze_clean_single_host_attach_is_quiet() {
+        let body = body_of(
+            "s = shape {\n  part a = cube(1)\n  part w = cube(1)\n  \
+             attach w to: frame(a)\n}\n",
+        );
+        let a = analyze_shape_relations(&body);
+        assert_eq!(a.attach_parent.get("w"), Some(&Some("a".to_string())));
+        assert!(a.ambiguous_attach_errors.is_empty());
+        assert!(a.opaque_attach_warnings.is_empty());
+        assert!(a.csg_host_attaches.is_empty());
+        assert!(a.multi_seat_joint_errors.is_empty());
+        assert!(a.attach_cycles.is_empty());
+        assert!(a.stamped_attach_warnings.is_empty());
     }
 }

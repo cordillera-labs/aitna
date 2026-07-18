@@ -46,7 +46,10 @@ range_length_degenerate.aitna W-RANGE
 range_material_color.aitna W-RANGE
 range_material_unit_chan.aitna W-RANGE
 range_ratio_out_of_band.aitna W-RANGE
+rel_ambig_frame_two_hosts.aitna E-REL-AMBIG
 rel_blocked_attach_over_ridden_joint.aitna E-REL-OVERRIDE
+rel_cycle_two_attaches.aitna E-REL-CYCLE
+rel_opaque_userfn_wrapper.aitna W-REL-OPAQUE
 rel_override_joint_replaces_attach.aitna W-REL-OVERRIDE
 rel_reseat_two_attaches.aitna E-RESEAT
 revolve_flat_disc.aitna W-REVOLVE-FLAT

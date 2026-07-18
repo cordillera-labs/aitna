@@ -287,6 +287,31 @@ BOUNDARY = [
      "  joint j1 = hinge w to:pin -> a: angle in 0..tau\n"
      "  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n"
      "  attach w to:seat\n}\n", "E-REL-OVERRIDE"),
+    # E-REL-AMBIG (a surviving attach whose target frame is derived from TWO host
+    # parts — `frame(a, normal: b)` unions hosts {a, b}, so there is no single
+    # clear parent). The `I-ARRAY` info row co-fires but is advisory.
+    #
+    # NOT boundary-able (pinned by sem.rs unit tests instead): E-REL-CSG co-fires
+    # E-SORT (the CSG host is a Solid where a surface is wanted); the multi-seat
+    # E-RESEAT needs surviving by:-joints; W-REL-STAMP needs an `of {…}` body
+    # combinator, whose surface syntax has NO common subset (the reference parses
+    # `place seat of {…}` (space-form) but the Rust front end wants the glued
+    # `place(seat) of {…}` — and each REJECTS the other's spelling).
+    ("rel_ambig_frame_two_hosts",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n"
+     "  attach w to: frame(a, normal: b)\n}\n", "E-REL-AMBIG"),
+    # E-REL-CYCLE (two surviving attaches whose single-host parents form a loop:
+    # a parents to b, b parents to a). Each `frame(part)` resolves to exactly one
+    # host, so `attach_parent` is {a: b, b: a} — an acyclic-membership violation.
+    ("rel_cycle_two_attaches",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n"
+     "  attach a to: frame(b)\n  attach b to: frame(a)\n}\n", "E-REL-CYCLE"),
+    # W-REL-OPAQUE (a surviving attach whose target has NO direct host but exactly
+    # one host reachable through an opaque user function — membership won't carry
+    # through the wrapper). `wrap(a)` hides host `a` behind a user fn.
+    ("rel_opaque_userfn_wrapper",
+     "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n"
+     "  part w = cube(1)\n  attach w to: wrap(a)\n}\n", "W-REL-OPAQUE"),
 ]
 
 

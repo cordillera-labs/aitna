@@ -274,14 +274,26 @@ fn corpus_is_relation_hard_error_clean() {
         let diags = sem::check(&prog);
         let hard: Vec<&str> = diags
             .iter()
-            .filter(|d| matches!(d.code, "E-RESEAT" | "E-REL-OVERRIDE"))
+            .filter(|d| {
+                matches!(
+                    d.code,
+                    "E-RESEAT" | "E-REL-OVERRIDE" | "E-REL-CYCLE" | "E-REL-AMBIG" | "E-REL-CSG"
+                )
+            })
             .map(|d| d.code)
             .collect();
         // W-REL-OVERRIDE is expected ONLY on reactor_lid; anywhere else is a leak.
-        let stray_w = diags.iter().any(|d| d.code == "W-REL-OVERRIDE")
-            && name != "eval__programs__reactor_lid.aitna";
-        if !hard.is_empty() || stray_w {
-            dirty.push(format!("  [{name}] hard={hard:?} stray_w={stray_w}"));
+        // W-REL-OPAQUE / W-REL-STAMP are wholly corpus-absent.
+        let stray_w: Vec<&str> = diags
+            .iter()
+            .filter(|d| {
+                (d.code == "W-REL-OVERRIDE" && name != "eval__programs__reactor_lid.aitna")
+                    || matches!(d.code, "W-REL-OPAQUE" | "W-REL-STAMP")
+            })
+            .map(|d| d.code)
+            .collect();
+        if !hard.is_empty() || !stray_w.is_empty() {
+            dirty.push(format!("  [{name}] hard={hard:?} stray_w={stray_w:?}"));
         }
     }
     assert!(checked > 200, "expected the full corpus, checked only {checked}");
@@ -389,6 +401,10 @@ fn boundary_positives() {
                     | "W-REL-OVERRIDE"
                     | "E-RESEAT"
                     | "E-REL-OVERRIDE"
+                    | "E-REL-CYCLE"
+                    | "E-REL-AMBIG"
+                    | "W-REL-OPAQUE"
+                    | "W-REL-STAMP"
             ),
             "unexpected boundary code {code:?}"
         );
