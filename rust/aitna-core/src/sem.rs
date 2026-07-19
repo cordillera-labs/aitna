@@ -450,8 +450,11 @@ impl Sem {
             match st {
                 Stmt::Shape { body, .. } => self.check_shape(body),
                 Stmt::Fn { params, body, .. } => self.check_fn(params, body),
-                Stmt::Let { name, value } | Stmt::Def { name, value } => {
+                Stmt::Let { name, value, .. } | Stmt::Def { name, value } => {
                     let ty = self.infer(value);
+                    if let Stmt::Let { ann, .. } = st {
+                        self.check_let_ann(name, ann, &ty);
+                    }
                     // rebind at scope 0 with the inferred type
                     self.scopes[0].insert(name.clone(), ("let", ty));
                 }
@@ -659,7 +662,7 @@ impl Sem {
         }
         let mut lets: HashMap<&str, &Expr> = HashMap::new();
         for st in body {
-            if let Stmt::Let { name, value } = st {
+            if let Stmt::Let { name, value, .. } = st {
                 lets.insert(name.as_str(), value);
             }
         }
@@ -706,7 +709,7 @@ impl Sem {
         }
         let mut lets: HashMap<&str, &Expr> = HashMap::new();
         for st in body {
-            if let Stmt::Let { name, value } = st {
+            if let Stmt::Let { name, value, .. } = st {
                 lets.insert(name.as_str(), value);
             }
         }
@@ -716,7 +719,7 @@ impl Sem {
         let mut path_lets: HashMap<&str, &Expr> = HashMap::new();
         for st in body {
             match st {
-                Stmt::Let { name, value }
+                Stmt::Let { name, value, .. }
                 | Stmt::Named { tag: NamedTag::Anchor, name, value } => {
                     path_lets.insert(name.as_str(), value);
                 }
@@ -899,7 +902,7 @@ impl Sem {
         let mut binds: HashMap<&str, &Expr> = HashMap::new();
         for st in body {
             let (name, expr) = match st {
-                Stmt::Let { name, value } => (name.as_str(), value),
+                Stmt::Let { name, value, .. } => (name.as_str(), value),
                 Stmt::Named {
                     tag: NamedTag::Part | NamedTag::Surface,
                     name,
@@ -2345,7 +2348,7 @@ impl Sem {
                         Stmt::Param { name, kind, .. } if name == id => {
                             return kind.clone();
                         }
-                        Stmt::Let { name, value } | Stmt::Def { name, value } if name == id => {
+                        Stmt::Let { name, value, .. } | Stmt::Def { name, value } if name == id => {
                             return self.dof_expr_kind(body, value, depth + 1);
                         }
                         Stmt::Joint { dof: Some(Dof::Param { name, kind: Some(k), .. }), .. }
@@ -2510,14 +2513,62 @@ impl Sem {
         self.pop();
     }
 
+    /// `check_let_ann` (checker.py 742): a `let name: Sort = rhs` whose declared
+    /// sort contradicts the inferred RHS sort → E-SORT. Only the geometry sorts
+    /// (Solid/Surface/Path/Frame/FrameSet/Group) and the numeric kinds are
+    /// validated; Material/Texture/Point/etc. annotations are accepted as-is (the
+    /// reference's ANN_SORT lists them but no branch fires). `Any`/`Empty` RHS
+    /// never conflicts. Group↔Solid gets a §6 weld/bundle-specific hint.
+    fn check_let_ann(&mut self, name: &str, ann: &Option<String>, ty: &Type) {
+        let Some(ann) = ann else { return };
+        let Some(want) = ann_sort(ann) else { return };
+        if ty.sort == ANY {
+            return;
+        }
+        let geo = [SOLID, SURFACE, PATH, FRAME, FRAMESET, GROUP];
+        if want == SOLID && ty.sort == GROUP {
+            self.err(
+                "E-SORT",
+                format!(
+                    "'{name}' annotated Solid but RHS is a Group — use `: Group` for \
+                     a bundle or `∪` to weld (§6)"
+                ),
+            );
+        } else if want == GROUP && ty.sort == SOLID {
+            self.err(
+                "E-SORT",
+                format!("'{name}' annotated Group but RHS is a welded Solid (§6)"),
+            );
+        } else if geo.contains(&want)
+            && ty.sort != crate::types::EMPTY
+            && ty.sort != want
+        {
+            self.err(
+                "E-SORT",
+                format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
+            );
+        } else if is_numeric(want)
+            && !is_numeric(&ty.sort)
+            && ty.sort != crate::types::EMPTY
+        {
+            self.err(
+                "E-SORT",
+                format!("'{name}' annotated {ann} (numeric) but RHS is {}", ty.sort),
+            );
+        }
+    }
+
     /// One shape-body / block-local statement: infer its expression(s) for name
     /// resolution and bind any name it introduces (mirrors `check_member`, 2027+
     /// — the sort-specific lints there belong to later rows; here we only build
     /// scope and resolve references).
     fn walk_member(&mut self, st: &Stmt) {
         match st {
-            Stmt::Let { name, value } | Stmt::Def { name, value } => {
+            Stmt::Let { name, value, .. } | Stmt::Def { name, value } => {
                 let ty = self.infer(value);
+                if let Stmt::Let { ann, .. } = st {
+                    self.check_let_ann(name, ann, &ty);
+                }
                 self.bind(name, "let", ty);
             }
             Stmt::Named { tag, name, value } => {
@@ -2945,7 +2996,7 @@ impl Sem {
         }
         let body = self.shape_body.as_ref()?;
         body.iter().find_map(|st| match st {
-            Stmt::Let { name: n, value } | Stmt::Def { name: n, value } if n == name => {
+            Stmt::Let { name: n, value, .. } | Stmt::Def { name: n, value } if n == name => {
                 Some(value.clone())
             }
             _ => None,
@@ -3312,7 +3363,7 @@ impl Sem {
                 let body = self.shape_body.as_ref()?;
                 for s in body {
                     match s {
-                        Stmt::Let { name, value } if name == id => {
+                        Stmt::Let { name, value, .. } if name == id => {
                             return self.revolve_flat_base(value, depth + 1, off, certain);
                         }
                         Stmt::Named { tag: NamedTag::Part, name, value } if name == id => {
@@ -6712,6 +6763,40 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
     }
 }
 
+/// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
+/// sort it asserts. Most are identity; the aliases (`Float`/`Int`→Scalar,
+/// `Vec3`/`Vec2`→Vec) and the non-geometry entries mirror the reference table.
+/// Returns `None` for an unknown annotation (no check fires).
+fn ann_sort(ann: &str) -> Option<&'static str> {
+    use crate::types::*;
+    Some(match ann {
+        "Solid" => SOLID,
+        "Surface" => SURFACE,
+        "Path" => PATH,
+        "Point" => POINT,
+        "Frame" => FRAME,
+        "FrameSet" => FRAMESET,
+        "Group" => GROUP,
+        "Shape" => "Shape",
+        "Vec3" | "Vec2" | "Vec" => VEC,
+        "Float" | "Int" => SCALAR,
+        "Bool" => BOOL,
+        "Anchor" => ANCHORV,
+        "Ease" => EASE,
+        "Material" => MATERIAL,
+        "Texture" => TEXTURE,
+        "String" => STRING,
+        "Distance" => DISTANCE,
+        "Angle" => ANGLE,
+        "Scale" => SCALE,
+        "Ratio" => RATIO,
+        "Length" => LENGTH,
+        "Count" => COUNT,
+        "Index" => INDEX,
+        _ => return None,
+    })
+}
+
 /// `instancing.call_args` (instancing.py 74): the `(named, pos)` arg-expression
 /// nodes of a shape/fn call. The Python `@apply` form drops `pos[0]` (the member);
 /// the Rust parser already carries the member in the call head, so `pos` is the
@@ -6796,9 +6881,10 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
     let mut locals = Vec::with_capacity(block.locals.len());
     for st in &block.locals {
         match st {
-            Stmt::Let { name, value } => {
+            Stmt::Let { name, ann, value } => {
                 locals.push(Stmt::Let {
                     name: name.clone(),
+                    ann: ann.clone(),
                     value: subst(value, env, &bound),
                 });
                 bound.insert(name.clone());
@@ -6981,7 +7067,7 @@ pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
     let mut m = HashMap::new();
     for s in body {
         match s {
-            Stmt::Let { name, value } => {
+            Stmt::Let { name, value, .. } => {
                 m.insert(name.as_str(), value);
             }
             Stmt::Named { name, value, .. } => {
@@ -7038,7 +7124,7 @@ fn stmts_taint(locals: &[Stmt], seed: HashSet<String>) -> HashSet<String> {
     while changed {
         changed = false;
         for s in locals {
-            if let Stmt::Let { name, value } = s {
+            if let Stmt::Let { name, value, .. } = s {
                 if !t.contains(name) && refs_any(value, &t) {
                     t.insert(name.clone());
                     changed = true;
@@ -7058,7 +7144,7 @@ fn taint_set(body: &[Stmt], seed: &str) -> HashSet<String> {
     while changed {
         changed = false;
         for s in body {
-            if let Stmt::Let { name, value } = s {
+            if let Stmt::Let { name, value, .. } = s {
                 if !tainted.contains(name) && refs_any(value, &tainted) {
                     tainted.insert(name.clone());
                     changed = true;
@@ -8005,7 +8091,7 @@ fn static_aabb(
         // resolve `let`/`part` names (checker.py 2530: `LetStmt | PartStmt` only —
         // an `anchor`/`surface` binding is NOT a part-geometry source here).
         Expr::Name(id) => body.iter().find_map(|s| match s {
-            Stmt::Let { name, value }
+            Stmt::Let { name, value, .. }
             | Stmt::Named { tag: NamedTag::Part, name, value }
                 if name == id =>
             {
@@ -8422,6 +8508,53 @@ mod tests {
     /// A param's W-RANGE codes only (drops the advisory I-UNUSED-PARAM etc.).
     fn wrange(src: &str) -> Vec<&'static str> {
         codes(src).into_iter().filter(|c| *c == "W-RANGE").collect()
+    }
+
+    fn esort(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "E-SORT").collect()
+    }
+
+    #[test]
+    fn let_ann_geometry_mismatch_is_esort() {
+        // `: Solid` but the RHS is a Material → E-SORT (check_let_ann).
+        assert_eq!(
+            esort("s = shape {\n  let x: Solid = material(name: \"m\")\n  part b = cube(1)\n}"),
+            vec!["E-SORT"]
+        );
+        // a matching annotation is clean.
+        assert!(esort(
+            "s = shape {\n  let x: Solid = cube(1)\n  part b = x\n}"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn let_ann_numeric_mismatch_is_esort() {
+        // a numeric annotation over a geometry RHS → E-SORT.
+        assert_eq!(
+            esort("s = shape {\n  let a: Angle = cube(1)\n  part b = cube(1)\n}"),
+            vec!["E-SORT"]
+        );
+    }
+
+    #[test]
+    fn let_ann_group_solid_hint_and_material_clean() {
+        // `: Group` over a welded Solid → E-SORT (the §6-specific branch).
+        assert_eq!(
+            esort("s = shape {\n  let g: Group = cube(1) ∪ cube(1)\n  part b = g\n}"),
+            vec!["E-SORT"]
+        );
+        // a non-geometry / non-numeric annotation (Material) is accepted as-is.
+        assert!(esort(
+            "s = shape {\n  let m: Material = material(name: \"m\")\n  part b = cube(1)\n}"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn top_level_let_ann_mismatch_is_esort() {
+        // the top-level `let` path also validates the annotation.
+        assert_eq!(esort("let x: Path = cube(1)"), vec!["E-SORT"]);
     }
 
     #[test]

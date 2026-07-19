@@ -312,7 +312,7 @@ peg::parser! {
 
         // ================= statements =================
         rule let_stmt() -> Stmt =
-            kw("let") b:binding_ann() op(Op::Eq) e:expr() { Stmt::Let { name: b.0, value: e } }
+            kw("let") b:binding_ann() op(Op::Eq) e:expr() { Stmt::Let { name: b.0, ann: b.1, value: e } }
 
         rule fn_stmt() -> Stmt =
             kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)

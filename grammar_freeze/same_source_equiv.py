@@ -96,10 +96,13 @@ ALLOW = {
     'unary/op-spelling':
         'unary negation op: RD spells it "neg", PEG+RUST spell it "-". BENIGN synonym, but '
         'the evaluator reads Unary.op (E302) — reconcile the spelling so a raw compare is exact.',
-    'let/ann-inference':
-        'RD annotates a let with an INFERRED sort (material()->"Material") at parse time; the '
-        'PEG grammar and RUST carry no let annotation. Checker reads LetStmt.ann (C731). '
-        'Decide whether the annotation is parse-level (carry it everywhere) or semantic (drop it in RD).',
+    # RECONCILED (freeze amendment 'keep the let annotation'): let/ann-inference —
+    # a `let name: Sort = …` annotation was parsed then DROPPED by the PEG (p_let)
+    # and Rust (Stmt::Let carried no ann). Now the PEG emits a 4-wide
+    # ('let', name, sort, expr) and Rust's Stmt::Let has `ann: Option<String>`,
+    # both matching RD; the Rust checker wires check_let_ann (E-SORT on a sort that
+    # contradicts the RHS). Intentionally NOT in ALLOW so --strict fails if the
+    # annotation is dropped again.
 }
 
 
@@ -293,7 +296,8 @@ def _peg_param(pe):
 
 
 def _enc_peg_local(t):
-    if t[0] == 'let':   return ('let', t[1], None, enc_peg(t[2]))
+    # let is 4-wide ('let', name, sort, expr): sort at t[2], expr LAST.
+    if t[0] == 'let':   return ('let', t[1], _peg_ann(t, 2), enc_peg(t[-1]))
     if t[0] == 'fn':    return enc_peg(t)
     return ('UNKNOWN_LOCAL', t[0])
 

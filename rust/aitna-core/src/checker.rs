@@ -100,7 +100,7 @@ impl Checker {
 
     fn walk_stmt(&mut self, st: &Stmt) {
         match st {
-            Stmt::Let { name, value } => {
+            Stmt::Let { name, value, .. } => {
                 self.reserved_bind(name, "let");
                 self.walk_expr(value);
             }

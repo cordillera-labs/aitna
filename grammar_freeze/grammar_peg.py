@@ -584,13 +584,13 @@ def p_let(toks, i):          # 'let' (LABEL sort | NAME) '=' expr
     r = _binding_ann(toks, i + 1)
     if not r:
         return None
-    name, _sort, j = r      # let's sort annotation is a type hint the evaluator ignores
+    name, sort, j = r       # keep the sort annotation (checker validates it: E-SORT)
     if not is_op(toks[j], '='):
         return None
     e = p_expr(toks, j + 1)
     if not e:
         return None
-    return (('let', name, e[0]), e[1])
+    return (('let', name, sort, e[0]), e[1])
 
 
 def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body

@@ -93,7 +93,7 @@ impl<'a> Env<'a> {
         let mut params = HashMap::new();
         for st in body {
             match st {
-                Stmt::Let { name, value } => {
+                Stmt::Let { name, value, .. } => {
                     defs.insert(name.as_str(), value);
                 }
                 Stmt::Named { name, value, .. } => {

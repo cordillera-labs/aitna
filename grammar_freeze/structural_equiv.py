@@ -142,7 +142,7 @@ def canon_peg(t):
 
 
 def _canon_peg_local(t):
-    if t[0] == 'let':   return ('let', t[1], canon_peg(t[2]))
+    if t[0] == 'let':   return ('let', t[1], canon_peg(t[-1]))  # expr is last (let tuple gained a sort slot)
     if t[0] == 'fn':    return ('fn', t[1], canon_peg(t[-1]))   # body is last (fn tuple gained a ret slot)
     raise NotImplementedError(f'canon_peg_local: {t[0]}')
 

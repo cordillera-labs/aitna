@@ -110,6 +110,10 @@ pub enum Dof {
 pub enum Stmt {
     Let {
         name: String,
+        /// Optional sort annotation (`let name: Sort = …`). Load-bearing: the
+        /// checker validates it against the RHS sort (E-SORT via `check_let_ann`).
+        /// The frozen grammar previously discarded it (parsed but dropped).
+        ann: Option<String>,
         value: Expr,
     },
     Fn {

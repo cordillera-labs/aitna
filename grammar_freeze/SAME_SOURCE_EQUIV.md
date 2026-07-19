@@ -53,7 +53,6 @@ that exist today. `--strict` tolerates these and fails only on a NEW class.
 
 | class | count | kind | note |
 |---|---|---|---|
-| `let/ann-inference` | ~3.8k | RD-only annotation | RD infers a let's sort (`material()`→`Material`); PEG/RUST carry none |
 | `unary/op-spelling` | ~2.3k | benign synonym | RD spells negation `neg`; PEG/RUST spell it `-` |
 | `joint/spin-desugar` | ~0.6k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
 | `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
@@ -81,6 +80,16 @@ parser), after which its ALLOW entry is deleted and it becomes a hard gate.
   `Bin("..")` — a range is simply a distinct node that never traces to CSG. The
   Rust `Domain::Range` container (which RD/PEG lack as a node) is unwrapped by the
   oracle encoders, exactly as `ast_parity`'s `cx` already does.
+- `let/ann-inference` (the "keep the let annotation" amendment): a
+  `let name: Sort = …` annotation was parsed then DROPPED by the PEG (`p_let`
+  discarded `_sort`) and Rust (`Stmt::Let` had no `ann` field). Now the PEG emits
+  a 4-wide `('let', name, sort, expr)` and Rust's `Stmt::Let` carries
+  `ann: Option<String>`, both matching RD. The Rust checker wires `check_let_ann`
+  (the `ANN_SORT` map + E-SORT when the declared sort contradicts the RHS), so the
+  production checker can now emit the same diagnostic the reference does — the same
+  front-end gap class as E-PORT-PLACED. (The name is a misnomer: the sort is
+  emit-injected as an explicit annotation, not inferred at parse time; RD merely
+  retained it while the frozen grammar dropped it.)
 
 ## Run
 

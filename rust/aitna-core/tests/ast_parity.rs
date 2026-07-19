@@ -115,7 +115,7 @@ fn tag_str(t: NamedTag) -> &'static str {
 /// Canonicalize a statement.
 fn cs(s: &Stmt) -> Value {
     match s {
-        Stmt::Let { name, value } => json!(["let", name, cx(value)]),
+        Stmt::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
         Stmt::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
         Stmt::Param {
             name,

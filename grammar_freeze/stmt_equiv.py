@@ -113,7 +113,10 @@ def _dof_p(d):
 def canon_peg_stmt(t):
     tag = t[0]
     if tag == 'import': return ('import', t[1], t[2])
-    if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[2]))  # top-level name=expr == let
+    # let is now 4-wide ('let', name, sort, expr); def stays ('def', name, expr).
+    # This PRECEDENCE oracle drops the let sort symmetrically (canon_ast_stmt does
+    # too) — the annotation is same_source_equiv's job. Expr is the LAST element.
+    if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
     if tag == 'fn':     return ('fn', t[1], tuple(p for p, _ in t[2]), canon_peg(t[-1]))
     if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
