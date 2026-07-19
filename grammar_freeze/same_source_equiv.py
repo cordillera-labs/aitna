@@ -49,7 +49,8 @@ from aitna import ast as A
 from grammar_freeze import grammar_peg as G
 from grammar_freeze import emit_postfreeze as EM
 
-RUST_BIN = os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
+RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
+    os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
 
 # ---------------------------------------------------------------------------
 # Curated probes: post-freeze source that exercises the divergence-prone nodes.
