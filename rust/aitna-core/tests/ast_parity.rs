@@ -51,6 +51,7 @@ fn cx(e: &Expr) -> Value {
         Expr::Name(s) => json!(["name", s]),
         Expr::Unary(op, x) => json!(["unary", op, cx(x)]),
         Expr::Bin(op, l, r) => json!(["bin", op, cx(l), cx(r)]),
+        Expr::Range(l, r) => json!(["range", cx(l), cx(r)]),
         Expr::At(b, c) => json!(["at", cx(b), cx(c)]),
         Expr::Pipe(l, r) => json!(["pipe", cx(l), cx(r)]),
         Expr::Field(b, n) => json!(["field", cx(b), n]),

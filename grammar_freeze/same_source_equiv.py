@@ -6,8 +6,8 @@ divergence REPORTER.
 Motivation (the "canon hides divergence" trap): structural_equiv proves the
 pre-freeze RD parser agrees with the frozen PEG, but it does so through a
 canonicaliser (`canon_ast`) that was tuned — rule by rule — to erase exactly
-the fields the three parsers DISAGREE on (closure-param sort, Range-vs-Bin,
-Num.ratio, √-sugar-vs-unary). The suite is green because the canon speaks every
+the fields the three parsers DISAGREE on (closure-param sort and Range-vs-Bin,
+both since RECONCILED; plus Num.ratio, √-sugar-vs-unary). The suite is green because the canon speaks every
 dialect, not because the parsers emit the same tree. Every one of those erased
 fields is READ by a real consumer (evaluator or checker), so "conformance-green"
 does not imply "the production parser realises the same geometry".
@@ -78,10 +78,11 @@ PROBES = {
 ALLOW = {
     # RECONCILED (freeze amendment 'keep the param sorts'): closure/param-sort,
     # fn/param-sort, fn/ret-sort now CONVERGE (all three parsers carry the sort).
-    # They are intentionally NOT in ALLOW, so --strict fails if the drop returns.
-    'range/repr':
-        'RD emits a Range node; PEG emits Bin("..") ; RUST wraps Range{Bin}. CSG tracer '
-        'branches on the distinction. LOAD-BEARING — reconcile representation.',
+    # RECONCILED (freeze amendment 'first-class range'): range/repr — PEG emits a
+    # ('range', lo, hi) node and RUST an Expr::Range(lo, hi), both matching RD's
+    # A.Range. The CSG tracer no longer special-cases Bin('..'). All three now
+    # emit a first-class range; intentionally NOT in ALLOW so --strict fails if a
+    # parser reverts to a '..' Bin.
     'unary/sqrt-sugar':
         'RD models √x and sqrt(x) as a sugared sqrt Call (Call.sugar); PEG+RUST model √ as a '
         'unary op. Checker reads Call.sugar. Reconcile.',
@@ -343,7 +344,15 @@ def enc_rust(j):
     if tag == 'Vec':    return ('vec', tuple(enc_rust(x) for x in v))
     if tag == 'List':   return ('list', tuple(enc_rust(x) for x in v))
     if tag in ('ChoiceSet', 'Choice'): return ('choice', tuple(enc_rust(x) for x in v))
-    if tag == 'Range':  return ('range', enc_rust(v))          # RUST wraps: Range{ inner }
+    if tag == 'Range':
+        # Two distinct serde `Range` tags share this name:
+        #  - Expr::Range(lo, hi)  -> a 2-element JSON array (a first-class range).
+        #  - Domain::Range(expr)  -> a single nested object (the domain CONTAINER,
+        #    which RD/PEG don't have as a node here) -> unwrap it transparently,
+        #    exactly as ast_parity's `cx` does (`Domain::Range(e) => cx(e)`).
+        if isinstance(v, list):
+            return ('range', enc_rust(v[0]), enc_rust(v[1]))
+        return enc_rust(v)
     if tag == 'Empty':  return ('empty', v)
     if tag == 'Bin':    return ('bin', v[0], enc_rust(v[1]), enc_rust(v[2]))
     if tag == 'Pipe':   return ('pipe', enc_rust(v[0]), enc_rust(v[1]))

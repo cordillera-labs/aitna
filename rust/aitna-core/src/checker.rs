@@ -228,20 +228,16 @@ impl Checker {
         // right-nested `1..(2..3)` is explicitly parenthesized authorial intent
         // and is allowed, so only the left endpoint is inspected (as in the
         // reference's `_walk_range_chains`, which tests `n.lo`).
-        if let Expr::Bin(op, lhs, _) = e {
-            if op == ".." {
-                if let Expr::Bin(lop, _, _) = &**lhs {
-                    if lop == ".." {
-                        self.err(
-                            Code::RangeChain,
-                            "chained range `a..b..c` — `..` takes exactly two \
-                             endpoints, so a range's low end can't itself be a \
-                             range. Parenthesize the endpoint you meant, or split \
-                             it into two ranges."
-                                .to_string(),
-                        );
-                    }
-                }
+        if let Expr::Range(lhs, _) = e {
+            if matches!(&**lhs, Expr::Range(_, _)) {
+                self.err(
+                    Code::RangeChain,
+                    "chained range `a..b..c` — `..` takes exactly two \
+                     endpoints, so a range's low end can't itself be a \
+                     range. Parenthesize the endpoint you meant, or split \
+                     it into two ranges."
+                        .to_string(),
+                );
             }
         }
 
@@ -253,6 +249,7 @@ impl Checker {
             | Expr::Name(_) => {}
             Expr::Unary(_, x) | Expr::Field(x, _) => self.walk_expr(x),
             Expr::Bin(_, l, r)
+            | Expr::Range(l, r)
             | Expr::At(l, r)
             | Expr::Pipe(l, r)
             | Expr::Subscript(l, r) => {

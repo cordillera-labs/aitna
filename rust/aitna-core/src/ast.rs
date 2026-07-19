@@ -21,9 +21,14 @@ pub enum Expr {
     Name(String),
     /// Prefix operator: `-`, `√`, `∂`, or the `boundary` word.
     Unary(String, Box<Expr>),
-    /// Infix binary: arithmetic, comparison, `..`, or set ops (`∪`/`∩`/`∖` and
-    /// the `union`/`intersect`/`difference` words).
+    /// Infix binary: arithmetic, comparison, or set ops (`∪`/`∩`/`∖` and
+    /// the `union`/`intersect`/`difference` words). NOTE: `..` is NOT a `Bin` —
+    /// a range is its own first-class node (`Range`), matching the reference AST.
     Bin(String, Box<Expr>, Box<Expr>),
+    /// A range constructor `lo..hi` — a first-class node, not a `..` binary
+    /// (mirrors the reference `A.Range`). `a..b..c` folds left into a nested
+    /// `Range(Range(a,b), c)` (permissive parse; the checker rejects the chain).
+    Range(Box<Expr>, Box<Expr>),
     /// Frame/coordinate placement `subject @ coord`.
     At(Box<Expr>, Box<Expr>),
     /// Pipe `lhs |> rhs`.

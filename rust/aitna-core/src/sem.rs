@@ -2962,7 +2962,7 @@ impl Sem {
             return None;
         }
         match e {
-            Expr::Bin(op, lo, hi) if op == ".." => {
+            Expr::Range(lo, hi) => {
                 Some((self.const_fold(lo), self.const_fold(hi)))
             }
             Expr::Name(id) => {
@@ -4176,6 +4176,7 @@ impl Sem {
             Expr::Name(id) => self.infer_name(id),
             Expr::Unary(op, x) => self.infer_unary(op, x),
             Expr::Bin(op, l, r) => self.infer_bin(op, l, r),
+            Expr::Range(lo, hi) => self.infer_range(lo, hi),
             Expr::At(base, coord) => self.infer_at(base, coord),
             Expr::Pipe(l, r) => self.infer_pipe(l, r),
             Expr::Field(base, name) => self.infer_field(base, name),
@@ -4305,24 +4306,27 @@ impl Sem {
         }
     }
 
-    /// `_inf_Bin` (4224) + `_inf_Range` (4038) + `_inf_range_arith` (4329): the
-    /// set-ops (`∪`/`∩`/`∖` with their word twins), comparisons, arithmetic
-    /// (numeric vs geometry E-SORT), and range constructor / range arithmetic.
-    fn infer_bin(&mut self, op: &str, left: &Expr, right: &Expr) -> Type {
-        // the range constructor `lo..hi` (`_inf_Range`).
-        if op == ".." {
-            let lt = self.infer(left);
-            let rt = self.infer(right);
-            for (side, ty) in [("lower", &lt), ("upper", &rt)] {
-                if !is_numeric(&ty.sort) && ty.sort != ANY && ty.sort != crate::types::EMPTY {
-                    self.err(
-                        "E-SORT",
-                        format!("a range's {side} bound must be numeric — got {}", ty.sort),
-                    );
-                }
+    /// `_inf_Range` (checker.py 4038): the range constructor `lo..hi` — a
+    /// first-class node (not a `..` binary). Both endpoints must be numeric;
+    /// the range's element kind is the join of the two endpoint kinds.
+    fn infer_range(&mut self, lo: &Expr, hi: &Expr) -> Type {
+        let lt = self.infer(lo);
+        let rt = self.infer(hi);
+        for (side, ty) in [("lower", &lt), ("upper", &rt)] {
+            if !is_numeric(&ty.sort) && ty.sort != ANY && ty.sort != crate::types::EMPTY {
+                self.err(
+                    "E-SORT",
+                    format!("a range's {side} bound must be numeric — got {}", ty.sort),
+                );
             }
-            return range_of(Some(num_kind_join(&lt, &rt)));
         }
+        range_of(Some(num_kind_join(&lt, &rt)))
+    }
+
+    /// `_inf_Bin` (4224) + `_inf_range_arith` (4329): the set-ops (`∪`/`∩`/`∖`
+    /// with their word twins), comparisons, arithmetic (numeric vs geometry
+    /// E-SORT), and range arithmetic (`R±R`, `R*k`) where an operand is a Range.
+    fn infer_bin(&mut self, op: &str, left: &Expr, right: &Expr) -> Type {
         let lt = self.infer(left);
         let rt = self.infer(right);
         // a charted mark is not a free operand — it lives in its host's chart.
@@ -4559,9 +4563,9 @@ impl Sem {
             let is_combinator = matches!(coord,
                 Expr::Call { head, .. } if matches!(head.as_ref(),
                     Expr::Name(h) if matches!(h.as_str(), "grid" | "linear" | "ring" | "radial")));
-            let is_range_coord = matches!(coord, Expr::Bin(op, _, _) if op == "..")
+            let is_range_coord = matches!(coord, Expr::Range(_, _))
                 || matches!(coord, Expr::Vec(items)
-                    if items.iter().any(|i| matches!(i, Expr::Bin(op, _, _) if op == "..")));
+                    if items.iter().any(|i| matches!(i, Expr::Range(_, _))));
             if is_combinator {
                 // the retired profile-first `<profile> on <face> @ (<layout>)` form.
                 self.err(
@@ -4604,7 +4608,7 @@ impl Sem {
                 }
                 !rc.is_empty() && rc.iter().all(|b| *b)
             }
-            _ => matches!(coord, Expr::Bin(op, _, _) if op == "..") || ctype.sort == RANGE,
+            _ => matches!(coord, Expr::Range(_, _)) || ctype.sort == RANGE,
         };
         if is_range {
             return if bt.sort == PATH || bt.sort == SURFACE {
@@ -4632,7 +4636,7 @@ impl Sem {
     /// `_range_component` (3179): is a surface/path coord component a Range band —
     /// a literal `a..b` or a name/expr whose inferred sort is Range?
     fn is_range_component(&mut self, it: &Expr) -> bool {
-        matches!(it, Expr::Bin(op, _, _) if op == "..") || self.infer(it).sort == RANGE
+        matches!(it, Expr::Range(_, _)) || self.infer(it).sort == RANGE
     }
 
     /// `_inf_Pipe` (4395): `a |> f(args)` == `f(a, args)` — inject the left as the
@@ -6555,7 +6559,7 @@ pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
         | Expr::Empty(_)
         | Expr::Name(_) => {}
         Expr::Unary(_, x) => out.push(x),
-        Expr::Bin(_, l, r) => {
+        Expr::Bin(_, l, r) | Expr::Range(l, r) => {
             out.push(l);
             out.push(r);
         }
@@ -6736,6 +6740,10 @@ fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> 
         Expr::Unary(op, x) => Expr::Unary(op.clone(), Box::new(subst(x, env, shadow))),
         Expr::Bin(op, l, r) => Expr::Bin(
             op.clone(),
+            Box::new(subst(l, env, shadow)),
+            Box::new(subst(r, env, shadow)),
+        ),
+        Expr::Range(l, r) => Expr::Range(
             Box::new(subst(l, env, shadow)),
             Box::new(subst(r, env, shadow)),
         ),

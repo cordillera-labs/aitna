@@ -4,8 +4,9 @@
 reports every place their ASTs disagree, with **near-zero normalization**. It
 exists because `structural_equiv` (the older PEG↔RD oracle) compares through a
 canonicaliser (`canon_ast`) that was tuned — rule by rule — to *erase* exactly
-the fields the parsers disagree on. Those erased fields (closure-param sort,
-Range-vs-Bin, `Num.ratio`, √-sugar) are each READ by a real consumer (the
+the fields the parsers disagree on. Those erased fields (closure-param sort and
+Range-vs-Bin — both since RECONCILED — plus `Num.ratio`, √-sugar) are each READ
+by a real consumer (the
 evaluator or the checker), so "structural_equiv green" does **not** imply "the
 production parser realises the same program". This tool inverts that: it keeps
 everything and lets the disagreements surface.
@@ -54,23 +55,32 @@ that exist today. `--strict` tolerates these and fails only on a NEW class.
 |---|---|---|---|
 | `let/ann-inference` | ~3.8k | RD-only annotation | RD infers a let's sort (`material()`→`Material`); PEG/RUST carry none |
 | `unary/op-spelling` | ~2.3k | benign synonym | RD spells negation `neg`; PEG/RUST spell it `-` |
-| `range/repr` | ~1.6k | **load-bearing** | RD `Range` node vs PEG `Bin('..')` vs RUST `Range{Bin}`; CSG tracer branches on it |
-| `joint/spin-desugar` | ~0.8k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
+| `joint/spin-desugar` | ~0.6k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
 | `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
 
-The **load-bearing** rows are the reconciliation worklist: each is a field a
-consumer reads that the three parsers do not agree on. Reconciling one = a freeze
-amendment (carry the field in the PEG + Rust parser, agree on a representation),
-after which its ALLOW entry is deleted and it becomes a hard gate.
+Every remaining class is **benign** (a synonym / RD-only enrichment) or an
+**intentional** phase difference — none is load-bearing. A load-bearing class is
+one where a field a consumer READS is spelled differently by the three parsers;
+reconciling one is a freeze amendment (carry/agree the field in the PEG + Rust
+parser), after which its ALLOW entry is deleted and it becomes a hard gate.
 
-**RECONCILED** — `closure/param-sort`, `fn/param-sort`, `fn/ret-sort` (the
-"keep the param sorts" amendment): the frozen grammar used to discard closure/fn
-param sort annotations and fn return sorts. Now the PEG (`_closure_params`,
-`p_fn`) and the Rust parser (`Expr::Closure`/`Stmt::Fn` carry `(name, Option<sort>)`
-+ `ret`) retain them, so all three parsers converge. These are intentionally NOT
-in ALLOW — `--strict` fails if the drop ever returns. This unblocks E-PORT-PLACED
-in the Rust checker (was structurally unreachable) and §10-Decision-2 sort-driven
-stamp binding in a future Rust evaluator.
+**RECONCILED** — no longer in ALLOW, so `--strict` fails if any of them returns:
+
+- `closure/param-sort`, `fn/param-sort`, `fn/ret-sort` (the "keep the param
+  sorts" amendment): the frozen grammar used to discard closure/fn param sort
+  annotations and fn return sorts. Now the PEG (`_closure_params`, `p_fn`) and
+  the Rust parser (`Expr::Closure`/`Stmt::Fn` carry `(name, Option<sort>)` + `ret`)
+  retain them. This unblocks E-PORT-PLACED in the Rust checker (was structurally
+  unreachable) and §10-Decision-2 sort-driven stamp binding in a future Rust
+  evaluator.
+- `range/repr` (the "first-class range" amendment): a range `a..b` was three
+  different shapes — RD's `A.Range{lo,hi}` node, PEG's `('bin','..',lo,hi)`, and
+  Rust's `Bin("..")` (wrapped `Range{Bin}` in domain position). Now the PEG emits
+  `('range', lo, hi)` and Rust has a first-class `Expr::Range(lo, hi)`, both
+  matching RD. The CSG tracer (`traces_to_csg`) no longer special-cases
+  `Bin("..")` — a range is simply a distinct node that never traces to CSG. The
+  Rust `Domain::Range` container (which RD/PEG lack as a node) is unwrapped by the
+  oracle encoders, exactly as `ast_parity`'s `cx` already does.
 
 ## Run
 

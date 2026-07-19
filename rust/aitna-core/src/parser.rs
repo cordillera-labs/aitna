@@ -81,10 +81,12 @@ fn apply_post(head: Expr, op: PostOp) -> Expr {
     }
 }
 
-fn fold_bin_same(op: &str, first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter().fold(first, |acc, r| {
-        Expr::Bin(op.to_string(), Box::new(acc), Box::new(r))
-    })
+/// Left-fold a `..` chain into nested first-class `Range` nodes: `a..b..c` →
+/// `Range(Range(a,b), c)` (mirrors the reference `parse_range`; the checker
+/// rejects a chained range via E-RANGE-CHAIN by inspecting the LEFT endpoint).
+fn fold_range(first: Expr, rest: Vec<Expr>) -> Expr {
+    rest.into_iter()
+        .fold(first, |acc, r| Expr::Range(Box::new(acc), Box::new(r)))
 }
 
 fn fold_bin_ops(first: Expr, rest: Vec<(String, Expr)>) -> Expr {
@@ -125,7 +127,7 @@ peg::parser! {
         pub rule expr() -> Expr = range()
 
         rule range() -> Expr =
-            first:pipe() rest:(op(Op::Range) p:pipe() { p })* { fold_bin_same("..", first, rest) }
+            first:pipe() rest:(op(Op::Range) p:pipe() { p })* { fold_range(first, rest) }
 
         // r7: '|>' is the loosest binary below '..' — every infix chain binds
         // first, so `a ∪ b |> f` pipes the whole union.
@@ -169,7 +171,7 @@ peg::parser! {
 
         // AtCoord: greedy left-assoc `..` chain; the coord owns the range.
         rule atcoord() -> Expr =
-            first:coordadd() rest:(op(Op::Range) r:coordadd() { r })* { fold_bin_same("..", first, rest) }
+            first:coordadd() rest:(op(Op::Range) r:coordadd() { r })* { fold_range(first, rest) }
         rule coordadd() -> Expr =
             first:coordmul() rest:(o:addop() r:coordmul() { (o, r) })* { fold_bin_ops(first, rest) }
         // operands are clause-free, no nested '@' (must parenthesize)
@@ -466,7 +468,7 @@ peg::parser! {
             / bare_range()
         rule bare_range() -> Expr =
             &bare_start() lo:add() op(Op::Range) hi:add() {
-                Expr::Bin("..".into(), Box::new(lo), Box::new(hi))
+                Expr::Range(Box::new(lo), Box::new(hi))
             }
         rule bare_start() = [Tok::Num(_)] / op(Op::Sqrt) / op(Op::Minus)
         rule animate_opt() -> AnimOpt =
@@ -509,8 +511,7 @@ peg::parser! {
 
 /// The `0..tau` range a bare `spin`'s cyclic-angle DOF defaults to.
 fn zero_tau_domain() -> Domain {
-    Domain::Range(Expr::Bin(
-        "..".into(),
+    Domain::Range(Expr::Range(
         Box::new(Expr::Num("0".into())),
         Box::new(Expr::Name("tau".into())),
     ))
@@ -518,8 +519,7 @@ fn zero_tau_domain() -> Domain {
 
 /// The `0..1` range a `travel`'s arc-length-fraction DOF defaults to.
 fn zero_one_domain() -> Domain {
-    Domain::Range(Expr::Bin(
-        "..".into(),
+    Domain::Range(Expr::Range(
         Box::new(Expr::Num("0".into())),
         Box::new(Expr::Num("1".into())),
     ))

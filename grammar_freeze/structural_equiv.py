@@ -116,6 +116,10 @@ def canon_peg(t):
     if tag == 'vec':    return ('vec', tuple(canon_peg(x) for x in t[1]))
     if tag == 'list':   return ('list', tuple(canon_peg(x) for x in t[1]))
     if tag == 'bin':    return ('bin', _op(t[1]), canon_peg(t[2]), canon_peg(t[3]))
+    # a range is a first-class ('range', lo, hi); this PRECEDENCE oracle folds it
+    # to the same canonical shape canon_ast gives A.Range (the range-vs-bin
+    # DISTINCTION is same_source_equiv's job, not this oracle's).
+    if tag == 'range':  return ('bin', '..', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'pipe':   return ('pipe', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'at':     return ('at', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'unary':  return ('unary', _uop(t[1]), canon_peg(t[2]))

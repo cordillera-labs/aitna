@@ -192,8 +192,25 @@ def _binl(toks, i, sub, op_test):
         node = ('bin', op, node, rhs)
 
 
+def _binl_range(toks, i, sub):
+    # like _binl but for '..': builds a first-class ('range', lo, hi) node (not a
+    # ('bin','..',...)), matching the reference AST. Left-assoc: `a..b..c` ->
+    # ('range', ('range', a, b), c) [B1 permissive; the checker rejects chains].
+    r = sub(toks, i)
+    if not r:
+        return None
+    node, i = r
+    while is_op(toks[i], '..'):
+        r2 = sub(toks, i + 1)
+        if not r2:
+            return None
+        rhs, i = r2
+        node = ('range', node, rhs)
+    return (node, i)
+
+
 def p_range(toks, i):        # Range <- Pipe ('..' Pipe)*   [B1: permissive, checker rejects chains]
-    return _binl(toks, i, p_pipe, lambda t: '..' if is_op(t, '..') else None)
+    return _binl_range(toks, i, p_pipe)
 
 
 def p_pipe(toks, i):         # Pipe <- Or ('|>' Or)*   [r7: loosest binary below '..' —
@@ -268,7 +285,7 @@ def p_at(toks, i):
 
 
 def p_atcoord(toks, i):      # AtCoord <- CoordAdd ('..' CoordAdd)*   [greedy, coord owns '..']
-    return _binl(toks, i, p_coordadd, lambda t: '..' if is_op(t, '..') else None)
+    return _binl_range(toks, i, p_coordadd)
 
 
 def p_coordadd(toks, i):
@@ -824,8 +841,7 @@ def p_animate(toks, i):
         r = _bare_range(toks, j)
         if not r:
             return None
-        _, lo, hi = r[0]                                  # ('range', lo, hi) -> a '..' bin
-        domain = ('bin', '..', lo, hi); j = r[1]
+        domain = r[0]; j = r[1]                           # a first-class ('range', lo, hi)
     mode = period = rate = ease = None
     while True:
         t = toks[j]

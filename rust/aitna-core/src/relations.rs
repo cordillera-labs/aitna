@@ -748,7 +748,9 @@ fn traces_to_csg(
         return false;
     };
     match node {
-        Expr::Bin(op, _, _) => op != "..",
+        // a range (`a..b`) is a domain value, never a CSG expression.
+        Expr::Range(_, _) => false,
+        Expr::Bin(_, _, _) => true,
         Expr::Pipe(l, _) => traces_to_csg(parts, dm, Some(l), seen),
         Expr::Name(id) => {
             if seen.contains(id) {
