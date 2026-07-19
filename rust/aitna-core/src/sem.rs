@@ -3884,20 +3884,11 @@ impl Sem {
     /// stamp maps are identity, and a per-copy port seat would stack every copy on
     /// the single target.
     ///
-    /// FRONT-END GAP (bug-for-bug faithful to the post-freeze AST): the reference
-    /// reads the closure param SORT (`{nm for (nm, srt) in clo.params if srt ==
-    /// "Frame"}`), but the FROZEN grammar drops closure-param sorts entirely —
-    /// `grammar_peg._closure_params` collects only names (advancing past `: SORT`
-    /// without recording it), and the ast_parity golden confirms it
-    /// (`["closure", ["i"], …]`). The Rust `Expr::Closure { params: Vec<String> }`
-    /// mirrors that faithfully, so no Frame-sorted binder is observable and the
-    /// fparams set is always empty. E-PORT-PLACED therefore cannot fire from the
-    /// Rust front end — a genuine reference-vs-frozen-grammar gap, not a bug
-    /// introduced here. (The reference's own trigger spelling — the space-form
-    /// `place (ring …) of { f: Frame -> … }` — is parser-DISJOINT: the Rust front
-    /// end rejects it, and the glued form the Rust front end accepts drops the
-    /// `: Frame`. See the `port_placed_frontend_gap` unit test.) The structural
-    /// gate below still mirrors the reference up to the unreachable sort test.
+    /// The `of` closure must CONSUME a `Frame`-sorted binder in its body — the
+    /// grammar now carries closure param sorts (`Expr::Closure.params` is
+    /// `(name, Option<sort>)`), so this reads `srt == "Frame"` exactly like the
+    /// reference `{nm for (nm, srt) in clo.params if srt == "Frame"}` and fires
+    /// when any such binder is referenced in the closure body.
     fn subject_frame_placed(&self, subject: &Expr, sd: Option<&[Stmt]>) -> bool {
         let Expr::Name(base) = subject else {
             return false;
@@ -3915,12 +3906,28 @@ impl Sem {
             e = l;
         }
         let is_stamp = matches!(peeled_head(e), Some(h) if STAMP_HEADS.contains(&h) || h == "mirror");
-        if !is_stamp || of_block_result(e).is_none() {
+        if !is_stamp {
             return false;
         }
-        // The Frame-sorted-binder test is unreachable: the frozen grammar discards
-        // closure param sorts, so `fparams` is always empty. Faithful to the AST.
-        false
+        let Some((params, clo_body)) = of_block_closure(e) else {
+            return false;
+        };
+        let fparams: Vec<&str> = params
+            .iter()
+            .filter(|(_, srt)| srt.as_deref() == Some("Frame"))
+            .map(|(nm, _)| nm.as_str())
+            .collect();
+        if fparams.is_empty() {
+            return false;
+        }
+        // refd_names over the whole closure body (locals + result), as the
+        // reference's `refgraph.refd_names(clo.body)` does.
+        let mut refs = HashSet::new();
+        refd_names(&clo_body.result, &mut refs);
+        for st in &clo_body.locals {
+            collect_stmt_refs(st, &mut refs);
+        }
+        fparams.iter().any(|nm| refs.contains(*nm))
     }
 
     /// `_subject_variant_shapes` (3680): the shape names of a statically-enumerable
@@ -6222,6 +6229,22 @@ fn of_block_result(e: &Expr) -> Option<&Expr> {
         if word == "of" {
             if let Expr::Closure { body, .. } = arg.as_ref() {
                 return Some(body.result.as_ref());
+            }
+        }
+        cur = head;
+    }
+    None
+}
+
+/// The closure of an `of { … }` block — `(params, body)` — mirroring the
+/// reference's `call.blocks["of"]`. Needed for E-PORT-PLACED's Frame-binder test.
+#[allow(clippy::type_complexity)]
+fn of_block_closure(e: &Expr) -> Option<(&[(String, Option<String>)], &Block)> {
+    let mut cur = e;
+    while let Expr::Clause { word, head, arg } = cur {
+        if word == "of" {
+            if let Expr::Closure { params, body } = arg.as_ref() {
+                return Some((params, body));
             }
         }
         cur = head;
@@ -10479,25 +10502,37 @@ mod tests {
         assert_eq!(codes(src), vec!["E-PORT-MISSING"]);
     }
 
-    /// E-PORT-PLACED — DOCUMENTED FRONT-END GAP. The reference fires it on a
-    /// frame-placed family (`place (ring …) of { f: Frame -> pad @ f }` with a bare
-    /// `by:`), keyed on the closure param SORT `f: Frame`. The frozen grammar
-    /// discards closure-param sorts (`grammar_peg._closure_params`; ast_parity
-    /// golden `["closure", ["i"], …]`), so the Rust AST carries no sort and the
-    /// Frame-sorted-binder test is unreachable — E-PORT-PLACED cannot fire from the
-    /// Rust front end. The glued twin below parses under Rust yet stays clean of the
-    /// code (the reference's space-form twin, verified to emit E-PORT-PLACED, is
-    /// parser-disjoint). This test locks the gap so a future sort-carrying AST is a
-    /// deliberate change, not an accident.
+    /// E-PORT-PLACED — a frame-placed family (`place(ring …) of { f: Frame -> pad @ f }`
+    /// with a bare `by:`) keys on the closure param SORT `f: Frame`. The grammar now
+    /// CARRIES closure param sorts (the "keep the param sorts" amendment), so the
+    /// Rust checker reads it and fires exactly as the reference does — verified to emit
+    /// `['E-PORT-PLACED']` alone under the reference's space-form twin.
     #[test]
-    fn port_placed_frontend_gap() {
+    fn port_placed_frame_binder_consumed() {
         let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
                    part fam = place(ring(count:4, radius:0.3)) of { f: Frame -> pad @ f }\n  \
                    attach fam to:seat by:foot\n}\n";
-        assert!(
-            !codes(src).contains(&"E-PORT-PLACED"),
-            "E-PORT-PLACED cannot fire — the frozen grammar drops the `f: Frame` sort"
-        );
+        assert_eq!(codes(src), vec!["E-PORT-PLACED"]);
+    }
+
+    /// A Frame binder that is DECLARED but never referenced in the body is NOT a
+    /// frame-placed family (the reference's `fparams & refd_names(body)` is empty) —
+    /// the copies are still posed by the stamp, so E-PORT-PLACED must NOT fire.
+    #[test]
+    fn port_placed_frame_binder_unused_is_clean() {
+        let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
+                   part fam = place(ring(count:4)) of { f: Frame -> pad }\n  \
+                   attach fam to:seat by:foot\n}\n";
+        assert!(!codes(src).contains(&"E-PORT-PLACED"));
+    }
+
+    /// A non-`Frame` (index) binder is a normal posed stamp — E-PORT-PLACED must not fire.
+    #[test]
+    fn port_placed_index_binder_is_clean() {
+        let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
+                   part fam = place(ring(count:4)) of { i: index -> pad }\n  \
+                   attach fam to:seat by:foot\n}\n";
+        assert!(!codes(src).contains(&"E-PORT-PLACED"));
     }
 
     /// E-REL-SUBJECT, joint site (b): a `by:` mount subject that is neither a Name
