@@ -296,6 +296,12 @@ def p_coordmul(toks, i):     # operands are Operand (clause-free), no nested @
     return _binl(toks, i, p_operand, lambda t: t.val if is_op(t, '*', '/') else None)
 
 
+# Canonical unary-op spellings match the RD reference (parser_postfreeze): `-`
+# negates as 'neg', and the `boundary` keyword is the ASCII twin of `∂` (both
+# normalize to '∂'). Every consumer reads Unary.op on those canonical names.
+_UNARY_OP = {'-': 'neg', 'boundary': '∂'}
+
+
 def p_unary(toks, i):
     t = toks[i]
     if is_op(t, '-', '√') or is_op(t, '∂') or is_word(t, 'boundary'):
@@ -305,7 +311,7 @@ def p_unary(toks, i):
         r = p_unary(toks, i + 1)
         if r:
             x, j = r
-            return (('unary', t.val, x), j)
+            return (('unary', _UNARY_OP.get(t.val, t.val), x), j)
         return None
     return p_postfix(toks, i)
 
@@ -316,7 +322,7 @@ def p_operand(toks, i):      # postfix WITHOUT clauses, with prefix ops (§3.6)
         r = p_operand(toks, i + 1)
         if r:
             x, j = r
-            return (('unary', t.val, x), j)
+            return (('unary', _UNARY_OP.get(t.val, t.val), x), j)
         return None
     return p_postfix(toks, i, clauses=False)
 

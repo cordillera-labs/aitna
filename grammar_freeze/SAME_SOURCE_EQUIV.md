@@ -53,7 +53,6 @@ that exist today. `--strict` tolerates these and fails only on a NEW class.
 
 | class | count | kind | note |
 |---|---|---|---|
-| `unary/op-spelling` | ~2.3k | benign synonym | RD spells negation `neg`; PEG/RUST spell it `-` |
 | `joint/spin-desugar` | ~0.6k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
 | `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
 
@@ -90,6 +89,15 @@ parser), after which its ALLOW entry is deleted and it becomes a hard gate.
   front-end gap class as E-PORT-PLACED. (The name is a misnomer: the sort is
   emit-injected as an explicit annotation, not inferred at parse time; RD merely
   retained it while the frozen grammar dropped it.)
+- `unary/op-spelling` (the "reconcile to neg" amendment): unary negation `-` and
+  the `boundary` keyword produced parser-specific spellings — RD's canonical
+  `Unary.op` names are `neg` and `∂`, but the PEG and Rust parser passed the raw
+  glyph/keyword (`-`, `boundary`) straight through. Now the PEG (`_UNARY_OP` in
+  `p_unary`/`p_operand`) and the Rust parser (`prefix_op`) emit `neg` and `∂`,
+  matching RD. Every consumer already dispatches on those names
+  (`evaluator.py:302` `n.op == "neg"`, `checker.py` `n.op == "∂"`; the Rust
+  consumers were defensively tolerant of both). `√` and the `sqrt`/`√` distinction
+  are a separate class (`unary/sqrt-sugar`), untouched here.
 
 ## Run
 

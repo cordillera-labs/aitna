@@ -185,10 +185,13 @@ peg::parser! {
         rule operand() -> Expr =
             o:prefix_op() e:operand() { Expr::Unary(o, Box::new(e)) }
             / postfix_nc()
+        // Canonical unary-op spellings match the RD reference (parser_postfreeze):
+        // `-` negates as "neg", and the `boundary` keyword is the ASCII twin of `∂`
+        // (both normalize to "∂"). Every consumer reads Unary.op on those names.
         rule prefix_op() -> String =
-            op(Op::Minus) { "-".into() } / op(Op::Sqrt) { "√".into() }
+            op(Op::Minus) { "neg".into() } / op(Op::Sqrt) { "√".into() }
             / op(Op::PartialD) { "∂".into() }
-            / kw("boundary") &operand_start() { "boundary".into() }
+            / kw("boundary") &operand_start() { "∂".into() }
 
         rule operand_start() =
             [Tok::Num(_)] / [Tok::Str(_)] / [Tok::Name(_)] / [Tok::Sort(_)]

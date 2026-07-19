@@ -62,6 +62,10 @@ PROBES = {
     'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
     'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
     'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',
+    # unary/op-spelling guard: `-` must parse as Unary("neg"), and BOTH the `∂`
+    # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
+    'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
+    'boundary_op':    's = shape {\n  part a = cube(1)\n  let e1 = boundary a\n  let e2 = ∂ a\n}\n',
     'ratio_percent':  's = shape {\n  part b = cube(50%)\n}\n',
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
@@ -93,9 +97,12 @@ ALLOW = {
         'PEG is a pure grammar (jkind stays "spin", no implicit animate); RD+RUST run the '
         'parse-time spin desugar (kind->hinge + synthesized Animate). INTENTIONAL phase '
         'difference, not a bug — the PEG has no desugar phase.',
-    'unary/op-spelling':
-        'unary negation op: RD spells it "neg", PEG+RUST spell it "-". BENIGN synonym, but '
-        'the evaluator reads Unary.op (E302) — reconcile the spelling so a raw compare is exact.',
+    # RECONCILED (freeze amendment 'reconcile to neg'): unary/op-spelling — `-`
+    # negation and the `boundary` keyword now emit the RD-canonical Unary.op names
+    # ('neg' and '∂') from the PEG (p_unary/p_operand via _UNARY_OP) and the Rust
+    # parser (prefix_op). Every consumer already reads those names (evaluator.py:302,
+    # checker.py `n.op == "neg"`/`"∂"`). Intentionally NOT in ALLOW so --strict fails
+    # if a parser reverts to the raw glyph/keyword spelling.
     # RECONCILED (freeze amendment 'keep the let annotation'): let/ann-inference —
     # a `let name: Sort = …` annotation was parsed then DROPPED by the PEG (p_let)
     # and Rust (Stmt::Let carried no ann). Now the PEG emits a 4-wide
