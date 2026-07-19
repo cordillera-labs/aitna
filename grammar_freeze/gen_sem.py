@@ -380,6 +380,38 @@ BOUNDARY = [
      "  anchor pin = axis(segment((0, 0, 0), (0, 0, 1)))\n"
      "  joint spin = hinge hub to:pin -> a: angle in 0..tau\n}\n",
      "I-CARRY"),
+    # ---- D9 port-spelling law (checker.py 3540-3846) ----
+    # Four of the six D9 codes have a COMMON-SUBSET spelling (parses under BOTH the
+    # pre-freeze reference and the post-freeze Rust front end) that emits the target
+    # code ALONE. The other two — E-PORT-PLACED (needs a `Frame`-sorted closure
+    # binder, a sort the frozen grammar discards) and E-PORT-VARIANT (needs an
+    # `of [list]` variant cycle, whose surface syntax is parser-disjoint) — are
+    # pinned by sem.rs unit tests instead. E-REL-SUBJECT's joint sites (`by:` mount
+    # subject, instance-call subject) are also parser/verdict-disjoint (a malformed
+    # joint subject reparses a trailing `-> dof` as a phantom `animate`, so the
+    # verdict co-fires W-ANIM-DEAD — both front ends agree, but it isn't single-code);
+    # its attach site below is the clean common-subset spelling for the CODE.
+    #
+    # E-REL-SUBJECT: an attach subject that is neither a Name nor a Call (a `.`
+    # field read mints nothing wired to the relation graph).
+    ("rel_subject_attach_field",
+     "s = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach a.b to:seat\n}\n", "E-REL-SUBJECT"),
+    # E-PORT-DEFAULT: a `to:` shape-dotted read off a FRESH default instance
+    # (`pylon` is a shape, `pylon.foot` mints a throwaway `pylon` — stale).
+    ("port_default_to_shape_dotted",
+     "pylon = shape {\n  part p = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n"
+     "s = shape {\n  part b = cube(1)\n  attach b to:pylon.foot\n}\n", "E-PORT-DEFAULT"),
+    # E-PORT-MISSING (plain): a bare `by:` naming a port the subject lacks (a prim
+    # part declares none).
+    ("port_missing_bare_by",
+     "s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach b to:seat by:nope\n}\n", "E-PORT-MISSING"),
+    # E-PORT-SUBJECT: a part-dotted `by:` head naming a DIFFERENT part than the
+    # subject (`by:` is the subject's own mount; relative positioning is `to:`'s job).
+    ("port_subject_other_part",
+     "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
+     "  attach b to:seat by:a.foot\n}\n", "E-PORT-SUBJECT"),
 ]
 
 

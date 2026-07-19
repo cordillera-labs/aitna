@@ -271,6 +271,7 @@ const HARD: &[&str] = &[
     "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
     "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
+    "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH",
 ];
 
@@ -2724,35 +2725,127 @@ impl Sem {
                     }
                 }
             }
-            Stmt::Attach { subject, to, at, roll, .. } => {
-                // `check_attach` (3820) resolves the subject and the `to:` target,
+            Stmt::Attach { subject, to, at, roll, by, .. } => {
+                // `check_attach` (3832) resolves the subject, applies the CHARTED
+                // (E-CAP) / non-part-or-call (E-REL-SUBJECT) / missing-`to:` (E-DOF)
+                // guards, runs the D9 port-spelling law (`_check_port_spellings`),
                 // then accounts for the anchor's DOF by its DIMENSION: 3-D solid →
                 // E-SORT; 1-D path → E-DOF (needs articulation); 2-D surface → E-DOF
-                // unless `at:`/`roll:` pin its 3 DOF. `by:` is a port name (not
-                // resolved locally); `at:`/`roll:` are chart coords/angles.
+                // unless `at:`/`roll:` pin its 3 DOF. Each guard is a hard `return`
+                // in the reference — reproduced here as an if/else chain.
                 let sh = self.infer(subject);
                 if sh.has(crate::types::CHARTED) {
                     self.err(
                         "E-CAP",
                         "a charted mark is already ON its host face — `emboss`/`engrave` it; attach seats an independent part".into(),
                     );
+                } else if !matches!(subject, Expr::Name(_) | Expr::Call { .. }) {
+                    // E-REL-SUBJECT: a subject that is neither a named part nor an
+                    // instance call is not wired to the relation graph — it would
+                    // silently seat NOTHING.
+                    self.err(
+                        "E-REL-SUBJECT",
+                        "attach subject must be a named part or an instance call \
+                         (`attach beacon(dome_r:0.2) to:… by:foot`); bind other forms first: \
+                         `part b = …` … `attach b …`".into(),
+                    );
+                } else {
+                    let subj_label = match subject {
+                        Expr::Name(id) => id.clone(),
+                        _ => ref_call_head(subject).unwrap_or("the subject").to_string(),
+                    };
+                    match to {
+                        None => self.err("E-DOF", "attach needs a `to:` target anchor (§10)".into()),
+                        Some(toe) => {
+                            self.infer(toe);
+                            if !self.check_port_spellings(
+                                subject,
+                                &subj_label,
+                                Some(toe),
+                                by.as_ref(),
+                            ) {
+                                self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
+                            }
+                        }
+                    }
                 }
-                if let Some(e) = to {
-                    self.infer(e);
-                }
-                self.check_attach_dof(to.as_ref(), at.as_ref(), roll.as_ref());
             }
             Stmt::Joint { name, kind, of, on, to, by, reversed, dof } => {
-                // `check_joint` (3345) resolves `of`, `to`, `on`; `by:` is a port
+                // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
                 for e in [on, to].into_iter().flatten() {
                     self.infer(e);
                 }
-                // the joint-kind ↔ anchor-sort law (E-DOF / E-SORT): travel follows
-                // a Path, hinge/spin rotate about an Axis/Frame, slide moves along a
-                // Path/Frame; plus the freed-DOF accounting.
-                self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
+                // The reference's control-flow prefix (3362-3391): the `by:` /
+                // instance-call E-REL-SUBJECT gates, then the D9 port-spelling law —
+                // each a hard `return` that SKIPS the DOF-accounting tail
+                // (`check_joint_dof`). Gate 1 (a `by:` TRAVEL mount → E-DOF) and gate
+                // 4 (`reversed` on a travel → E-DOF) live in `check_joint_dof`
+                // already; we route by:travel straight through it (gate 1 returns
+                // before the tail), and only splice the NEW relational gates ahead of
+                // it. See below for the gate-4/gate-5 ordering carve-out.
+                let of_is_call = matches!(of, Expr::Call { .. });
+                if by.is_some() && *kind == *"travel" {
+                    // gate 1: `check_joint_dof` emits the E-DOF and returns before
+                    // the tail; no port-spelling (the reference returns at gate 1).
+                    self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
+                } else if by.is_some() && !matches!(of, Expr::Name(_) | Expr::Call { .. }) {
+                    // gate 2: a `by:` mount subject that isn't a Name/Call.
+                    self.err(
+                        "E-REL-SUBJECT",
+                        format!(
+                            "joint '{name}': a `by:` mount subject must be a named part or an \
+                             instance call (`spin turret(…) to:hp by:foot`)"
+                        ),
+                    );
+                } else if by.is_none() && of_is_call {
+                    // gate 3: an instance-call `of` subject with NO `by:` mount port.
+                    self.err(
+                        "E-REL-SUBJECT",
+                        format!(
+                            "joint '{name}': an instance-call subject needs a `by:` mount port to \
+                             seat it (`spin turret(…) to:hp by:foot`); without `by:` a joint only \
+                             annotates an already-placed part"
+                        ),
+                    );
+                } else {
+                    let subj_label = match of {
+                        Expr::Name(id) => id.clone(),
+                        Expr::Call { .. } => {
+                            ref_call_head(of).unwrap_or("the subject").to_string()
+                        }
+                        _ => "the subject".to_string(),
+                    };
+                    // gate 5: the D9 port-spelling law. On a short-circuit it skips
+                    // the DOF-accounting tail — but the reference's gate 4 (`reversed`
+                    // travel → E-DOF) runs BEFORE gate 5 and does NOT return, and it
+                    // normally rides in `check_joint_dof` (skipped here). Reproduce it
+                    // so the code SET matches the reference (a reversed-travel joint
+                    // with a shape-dotted `to:` port earns BOTH E-DOF and the port
+                    // error). Emit order differs (gate 4 after gate 5), but no parity
+                    // guard is order-sensitive and this corner is corpus-absent.
+                    let port_hit = self.check_port_spellings(
+                        of,
+                        &subj_label,
+                        to.as_ref(),
+                        by.as_ref(),
+                    );
+                    if port_hit {
+                        if *reversed && *kind == *"travel" {
+                            self.err(
+                                "E-DOF",
+                                format!(
+                                    "joint '{name}': `reversed` flips a rotation/slide sense — travel has none"
+                                ),
+                            );
+                        }
+                    } else {
+                        // the joint-kind ↔ anchor-sort law (E-DOF / E-SORT) + freed-DOF
+                        // accounting (includes gate 4 for the non-short-circuit path).
+                        self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
+                    }
+                }
                 // bind the joint name and its DOF name so later members resolve.
                 self.bind(name, "joint", Type::new(ANY));
                 if let Some(d) = dof {
@@ -3559,6 +3652,495 @@ impl Sem {
                 }
             }
         }
+    }
+
+    // ===================== D9 port-spelling law =====================
+    //
+    // A faithful port of `checker.py` 3540-3846 — the relational port-spelling
+    // checks shared by `attach` and joint-as-mount (`by:` slot). Six hard errors:
+    // E-REL-SUBJECT (wired below in the attach/joint dispatch), E-PORT-DEFAULT (a
+    // `<shape>.<port>` read off a FRESH default instance), E-PORT-PLACED (a bare
+    // `by:` on a frame-placed family), E-PORT-MISSING (a bare `by:` naming a port
+    // the subject lacks), E-PORT-VARIANT (a variant cycle whose port kind differs
+    // across variants), and E-PORT-SUBJECT (a part-dotted `by:` naming a DIFFERENT
+    // part than the subject).
+    //
+    // `self._sd` (the current ShapeDef) is threaded as `sd: Option<&[Stmt]>`
+    // exactly as the relation/instance ports receive the body — `None` mirrors the
+    // reference's `self._sd is None` early return. The clause-vs-block split (the
+    // crux): the Python AST folds a stamp's `of {…}` block into `Call.blocks` and a
+    // bare `of [list]` into `Call.clause_expr`, whereas the Rust AST keeps both as
+    // OUTER `Expr::Clause` wrappers. `_subject_static_ports` / `_subject_frame_placed`
+    // want the of-BLOCK (a closure) — recovered here as a clause whose arg is an
+    // `Expr::Closure`; `_subject_variant_shapes` wants the of-CLAUSE (a list) —
+    // recovered as a clause whose arg is an `Expr::List`.
+
+    /// `_shape_dotted_port` (3540): `<shape>.<port>` — a `Field` whose base names a
+    /// SHAPE with no local binding shadowing it (locals shadow shapes). Such a read
+    /// mints a FRESH default instance, so the port is stale under the real
+    /// instance's args AND pipeline transforms (the D9.3 trap). Returns
+    /// `(shape_name, port_name)` or `None`. Also handles the module-ALIAS spelling
+    /// `p.pylon.foot` (a port read across the import boundary, U3).
+    fn shape_dotted_port(&self, e: &Expr) -> Option<(String, String)> {
+        let Expr::Field(base, port) = e else {
+            return None;
+        };
+        // `p.pylon.foot` — port through a module alias (no instance): the same
+        // fresh-default trap across the import boundary.
+        if let Expr::Field(inner_base, member) = base.as_ref() {
+            if let Expr::Name(alias) = inner_base.as_ref() {
+                let b = self.lookup(alias);
+                if (b.is_none() || matches!(&b, Some((f, _)) if *f == "import"))
+                    && self.module_shape_def(alias, member).is_some()
+                {
+                    return Some((format!("{alias}.{member}"), port.clone()));
+                }
+            }
+            // a FieldAcc base that is not `Name.member` (or not a module shape) is
+            // not a shape-dotted read — the reference returns here unconditionally.
+            return None;
+        }
+        let Expr::Name(base_id) = base.as_ref() else {
+            return None;
+        };
+        // innermost binding wins — locals shadow shapes (mirrors `_ev_Name`).
+        let b = self.lookup(base_id);
+        if !matches!(&b, Some((f, _)) if *f == "shape") || !self.shape_defs.contains_key(base_id) {
+            return None;
+        }
+        Some((base_id.clone(), port.clone()))
+    }
+
+    /// `_module_shape_def` (3719): the ShapeDef body an import alias exports under
+    /// `member`, or `None`. The reference reads `mod.exports[member]` and gates on
+    /// `isinstance(exp, A.ShapeDef)`; the Rust module carries no `exports` map, so
+    /// we scan its top-level nodes for `member = shape {…}` (a `Stmt::Shape`) —
+    /// exactly the exports the reference's `EXPORTABLE` filter keeps for a shape.
+    fn module_shape_def(&self, alias: &str, member: &str) -> Option<&[Stmt]> {
+        let m = self.module_defs.get(alias)?;
+        m.nodes.iter().find_map(|s| match s {
+            Stmt::Shape { name, body } if name == member => Some(body.as_slice()),
+            _ => None,
+        })
+    }
+
+    /// `_port_names_of` (3724): the anchor (port) names a shape declares — local
+    /// via `shape_defs`, or an `alias.member` split resolved through the module.
+    fn port_names_of(&self, shape_name: &str) -> Vec<String> {
+        let body: Option<&[Stmt]> = match self.shape_defs.get(shape_name) {
+            Some(b) => Some(b.as_slice()),
+            None => shape_name
+                .split_once('.')
+                .and_then(|(alias, member)| self.module_shape_def(alias, member)),
+        };
+        match body {
+            None => Vec::new(),
+            Some(b) => b
+                .iter()
+                .filter_map(|s| match s {
+                    Stmt::Named { tag: NamedTag::Anchor, name, .. } => Some(name.clone()),
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// `_anchor_static_kind` (3705): a port's statically-knowable kind
+    /// (`frame`/`axis`/`point`), or `None` when the anchor RHS is a derived
+    /// expression the checker can't classify.
+    fn anchor_static_kind(&self, shape_name: &str, port: &str) -> Option<&'static str> {
+        let body = self.shape_defs.get(shape_name)?;
+        let a = body.iter().find_map(|s| match s {
+            Stmt::Named { tag: NamedTag::Anchor, name, value } if name == port => Some(value),
+            _ => None,
+        })?;
+        let Expr::Call { head, .. } = a else {
+            return None;
+        };
+        let Expr::Name(h) = head.as_ref() else {
+            return None;
+        };
+        match h.as_str() {
+            "frame" | "pivot" => Some("frame"),
+            "axis" => Some("axis"),
+            "point" => Some("point"),
+            _ => None,
+        }
+    }
+
+    /// `_subject_static_ports` (3564): the SUBJECT part's static port interface as
+    /// `(port-names, resolvable)`. Resolvable for a shape instance (ports ride
+    /// pipes, D10), a prim (`[]`, never any), an imported instance (ports from the
+    /// module's exported ShapeDef), or a uniform stamp of a shape closure. Opaque
+    /// defs (CSG, fn calls, variant cycles…) return `(None, false)` — eval is the
+    /// truth there.
+    fn subject_static_ports(&self, subject: &Expr, sd: Option<&[Stmt]>) -> (Option<Vec<String>>, bool) {
+        // anonymous instance-call subject — ports come from the shape head.
+        if let Expr::Call { head, .. } = subject {
+            if let Expr::Name(h) = head.as_ref() {
+                if self.shape_defs.contains_key(h) {
+                    if matches!(self.lookup(h), Some((f, _)) if f != "shape") {
+                        return (None, false);
+                    }
+                    return (Some(self.port_names_of(h)), true);
+                }
+                if GEOM_PRIM_HEADS.contains(&h.as_str()) {
+                    return (Some(Vec::new()), true);
+                }
+            }
+            return (None, false);
+        }
+        let Expr::Name(base) = subject else {
+            return (None, false);
+        };
+        let Some(body) = sd else {
+            return (None, false);
+        };
+        let pd = body.iter().find_map(|s| match s {
+            Stmt::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            _ => None,
+        });
+        let Some(mut e) = pd else {
+            // a bare SHAPE NAME with no member binding mints an anonymous instance
+            // (same law as an instance call) — its ports are the shape's anchors.
+            if matches!(self.lookup(base), Some((f, _)) if f == "shape")
+                && self.shape_defs.contains_key(base)
+            {
+                return (Some(self.port_names_of(base)), true);
+            }
+            return (None, false);
+        };
+        while let Expr::Pipe(l, _) = e {
+            e = l;
+        }
+        // an IMPORTED instance (`part py = p.pylon(h:2)`): ports come from the
+        // module's exported ShapeDef (names for the checker; the VALUES ride the
+        // instance, D10). The Python `@apply` form carries the member in `pos[0]`;
+        // the Rust parser carries it in the call head as `Field(Name(alias), member)`.
+        if let Expr::Call { head, .. } = e {
+            if let Expr::Field(fb, member) = head.as_ref() {
+                if let Expr::Name(alias) = fb.as_ref() {
+                    return match self.module_shape_def(alias, member) {
+                        Some(sd2) => {
+                            let ports = sd2
+                                .iter()
+                                .filter_map(|s| match s {
+                                    Stmt::Named { tag: NamedTag::Anchor, name, .. } => {
+                                        Some(name.clone())
+                                    }
+                                    _ => None,
+                                })
+                                .collect();
+                            (Some(ports), true)
+                        }
+                        None => (None, false),
+                    };
+                }
+            }
+        }
+        // a uniform stamp of a shape CLOSURE (`… of { i -> sub(…) }`): each copy
+        // carries the sub-shape's ports. Guarded by an of-BLOCK (a closure), never
+        // an of-LIST (a variant cycle → opaque here, handled by the variant path).
+        let head = peeled_head(e);
+        if let Some(h) = head {
+            if STAMP_HEADS.contains(&h) || h == "mirror" {
+                if let Some(closure_body) = of_block_result(e) {
+                    let mut b = closure_body;
+                    while let Expr::Pipe(l, _) = b {
+                        b = l;
+                    }
+                    if let Some(bh) = peeled_head(b) {
+                        if self.shape_defs.contains_key(bh) {
+                            if matches!(self.lookup(bh), Some((f, _)) if f != "shape") {
+                                return (None, false);
+                            }
+                            return (Some(self.port_names_of(bh)), true);
+                        }
+                    }
+                    return (None, false);
+                }
+            }
+        }
+        // a direct shape instance / prim (`part b = widget(…)` / `cube(1)`).
+        match head {
+            None => (None, false),
+            Some(h) => {
+                if self.shape_defs.contains_key(h) {
+                    if matches!(self.lookup(h), Some((f, _)) if f != "shape") {
+                        return (None, false);
+                    }
+                    (Some(self.port_names_of(h)), true)
+                } else if GEOM_PRIM_HEADS.contains(&h) {
+                    (Some(Vec::new()), true)
+                } else {
+                    (None, false)
+                }
+            }
+        }
+    }
+
+    /// `_subject_frame_placed` (3636): true when the subject part is a stamp whose
+    /// closure CONSUMES a Frame-sorted binder — the copies place THEMSELVES, the
+    /// stamp maps are identity, and a per-copy port seat would stack every copy on
+    /// the single target.
+    ///
+    /// FRONT-END GAP (bug-for-bug faithful to the post-freeze AST): the reference
+    /// reads the closure param SORT (`{nm for (nm, srt) in clo.params if srt ==
+    /// "Frame"}`), but the FROZEN grammar drops closure-param sorts entirely —
+    /// `grammar_peg._closure_params` collects only names (advancing past `: SORT`
+    /// without recording it), and the ast_parity golden confirms it
+    /// (`["closure", ["i"], …]`). The Rust `Expr::Closure { params: Vec<String> }`
+    /// mirrors that faithfully, so no Frame-sorted binder is observable and the
+    /// fparams set is always empty. E-PORT-PLACED therefore cannot fire from the
+    /// Rust front end — a genuine reference-vs-frozen-grammar gap, not a bug
+    /// introduced here. (The reference's own trigger spelling — the space-form
+    /// `place (ring …) of { f: Frame -> … }` — is parser-DISJOINT: the Rust front
+    /// end rejects it, and the glued form the Rust front end accepts drops the
+    /// `: Frame`. See the `port_placed_frontend_gap` unit test.) The structural
+    /// gate below still mirrors the reference up to the unreachable sort test.
+    fn subject_frame_placed(&self, subject: &Expr, sd: Option<&[Stmt]>) -> bool {
+        let Expr::Name(base) = subject else {
+            return false;
+        };
+        let Some(body) = sd else {
+            return false;
+        };
+        let Some(mut e) = body.iter().find_map(|s| match s {
+            Stmt::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            _ => None,
+        }) else {
+            return false;
+        };
+        while let Expr::Pipe(l, _) = e {
+            e = l;
+        }
+        let is_stamp = matches!(peeled_head(e), Some(h) if STAMP_HEADS.contains(&h) || h == "mirror");
+        if !is_stamp || of_block_result(e).is_none() {
+            return false;
+        }
+        // The Frame-sorted-binder test is unreachable: the frozen grammar discards
+        // closure param sorts, so `fparams` is always empty. Faithful to the AST.
+        false
+    }
+
+    /// `_subject_variant_shapes` (3680): the shape names of a statically-enumerable
+    /// variant cycle subject (`part pads = ring … of [pad_a, pad_b]`), or `None`.
+    /// Uses the of-CLAUSE (a list), NOT the of-BLOCK (a closure).
+    fn subject_variant_shapes(&self, subject: &Expr, sd: Option<&[Stmt]>) -> Option<Vec<String>> {
+        let Expr::Name(base) = subject else {
+            return None;
+        };
+        let body = sd?;
+        let mut e = body.iter().find_map(|s| match s {
+            Stmt::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            _ => None,
+        })?;
+        while let Expr::Pipe(l, _) = e {
+            e = l;
+        }
+        let h = peeled_head(e)?;
+        if !(STAMP_HEADS.contains(&h) || h == "mirror") {
+            return None;
+        }
+        // `e.clause_expr.get("of")` must be a ListLit (a bare `of [list]` clause).
+        let (_hc, _pos, _named, clauses) = peel_clauses(e);
+        let of_list = clauses.into_iter().find_map(|(w, a)| match a {
+            Expr::List(items) if w == "of" => Some(items),
+            _ => None,
+        })?;
+        let mut names = Vec::new();
+        for it in &of_list {
+            match it {
+                Expr::Name(id) if self.shape_defs.contains_key(id) => names.push(id.clone()),
+                _ => return None, // non-shape variants → opaque, eval enforces
+            }
+        }
+        Some(names)
+    }
+
+    /// `_instanceish_binding` (3658): does a let/surface binding alias an INSTANCE
+    /// (a part, or a shape instantiation)? Reading a port off such an alias in
+    /// `by:` is the D9.2 seat-by-an-unrelated-instance trap; reading a field off a
+    /// plain value binding (a Frame let, a selector) is an ordinary inline
+    /// expression.
+    fn instanceish_binding(&self, base_id: &str, sd: Option<&[Stmt]>) -> bool {
+        let Some(body) = sd else {
+            return false;
+        };
+        let Some(mut e) = defmap(body).get(base_id).copied() else {
+            return false;
+        };
+        while let Expr::Pipe(l, _) = e {
+            e = l;
+        }
+        let Some(h) = peeled_head(e) else {
+            return false;
+        };
+        let is_part = body.iter().any(|s| matches!(s, Stmt::Named { tag: NamedTag::Part, name, .. } if name == h));
+        if is_part {
+            return true;
+        }
+        self.shape_defs.contains_key(h)
+            && matches!(self.lookup(h), None | Some(("shape", _)))
+    }
+
+    /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
+    /// joint-as-mount. Returns `true` if an error was emitted (the caller returns).
+    /// The internal ORDER is load-bearing: the dotted-port trap for BOTH slots
+    /// first, then bare-`by:` frame-placed → variant-missing → variant-kind →
+    /// plain-missing, then part-dotted-subject.
+    fn check_port_spellings(
+        &mut self,
+        subject: &Expr,
+        subj_label: &str,
+        to_e: Option<&Expr>,
+        by_e: Option<&Expr>,
+    ) -> bool {
+        let sd = self.shape_body.clone();
+        let sd = sd.as_deref();
+        // D9.3: a `to:`/`by:` shape-dotted read mints a fresh default → stale.
+        for (slot, e) in [("to", to_e), ("by", by_e)] {
+            let Some(e) = e else { continue };
+            let Some((shape_name, port)) = self.shape_dotted_port(e) else {
+                continue;
+            };
+            let ports = self.port_names_of(&shape_name);
+            let plist = if ports.is_empty() {
+                "(none declared)".to_string()
+            } else {
+                ports.join(", ")
+            };
+            let fix = if slot == "by" {
+                format!("`by:{port}` (the subject's own port)")
+            } else {
+                format!("`part py = {shape_name}(…)` … `to:py.{port}`")
+            };
+            self.err(
+                "E-PORT-DEFAULT",
+                format!(
+                    "`{slot}:{shape_name}.{port}` reads a port off a FRESH default \
+                     '{shape_name}' — stale under the real instance's args and pipeline \
+                     transforms. Read it off the named instance instead: {fix}, or select \
+                     it inline (`planar on <part> … @ center`). Ports on '{shape_name}': {plist}"
+                ),
+            );
+            return true;
+        }
+        // D9.1: bare `by:` resolves in the SUBJECT's ports only — never host scope.
+        if let Some(Expr::Name(by_id)) = by_e {
+            // Frame-placed family: identity stamp maps, per-copy seat cannot
+            // separate the copies (mirrors the evaluator's loud error).
+            if self.subject_frame_placed(subject, sd) {
+                self.err(
+                    "E-PORT-PLACED",
+                    format!(
+                        "`by:{by_id}` on a frame-placed family: the closure places each copy \
+                         itself (its `Frame` binder is consumed in the body), so the stamp maps \
+                         are identity and a per-copy port seat would stack every copy on the \
+                         target. Seat the family rigidly with a plain `attach` (no `by:`), or \
+                         fold the seat offset into the closure placement itself."
+                    ),
+                );
+                return true;
+            }
+            // D9.3b: a statically-enumerable variant cycle needs the port on EVERY
+            // variant, with the same kind — diagnostics are per-variant.
+            if let Some(variants) = self.subject_variant_shapes(subject, sd) {
+                let per: Vec<(String, Vec<String>)> = variants
+                    .iter()
+                    .map(|v| (v.clone(), self.port_names_of(v)))
+                    .collect();
+                if per.iter().any(|(_, ps)| !ps.contains(by_id)) {
+                    let listing = per
+                        .iter()
+                        .map(|(v, ps)| {
+                            let pl = if ps.is_empty() { "(none)".to_string() } else { ps.join(", ") };
+                            format!("'{v}': {pl}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    self.err(
+                        "E-PORT-MISSING",
+                        format!(
+                            "`by:{by_id}`: every variant of '{subj_label}' must declare the port \
+                             — ports per variant: {listing}."
+                        ),
+                    );
+                    return true;
+                }
+                let kinds: Vec<(String, Option<&'static str>)> = variants
+                    .iter()
+                    .map(|v| (v.clone(), self.anchor_static_kind(v, by_id)))
+                    .collect();
+                let known: HashSet<&'static str> =
+                    kinds.iter().filter_map(|(_, k)| *k).collect();
+                if known.len() > 1 {
+                    let listing = kinds
+                        .iter()
+                        .map(|(v, k)| format!("'{v}': {}", k.unwrap_or("derived")))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    self.err(
+                        "E-PORT-VARIANT",
+                        format!(
+                            "`by:{by_id}`: the port must have the SAME kind on every variant \
+                             (a frame MATES, an axis/point only aligns) — {listing}."
+                        ),
+                    );
+                    return true;
+                }
+            }
+            let (ports, resolvable) = self.subject_static_ports(subject, sd);
+            if resolvable && !ports.as_ref().is_some_and(|p| p.contains(by_id)) {
+                let plist = match &ports {
+                    Some(p) if !p.is_empty() => p.join(", "),
+                    _ => "(none declared)".to_string(),
+                };
+                self.err(
+                    "E-PORT-MISSING",
+                    format!(
+                        "`by:{by_id}`: the subject '{subj_label}' has no port '{by_id}' — its \
+                         ports: {plist}. Bare `by:` reads the subject's ports only; declare \
+                         `anchor {by_id} = …` in its shape, or use an inline selector \
+                         (`by:(planar on <part> … @ center)`)."
+                    ),
+                );
+                return true;
+            }
+        }
+        // D9.2: a part-dotted `by:` head must name the SUBJECT itself — seating A by
+        // an unrelated B's frame contradicts "by: is about the subject". An
+        // anonymous instance-call subject has no dotted spelling: bare `by:` is its
+        // only port form.
+        if let Some(Expr::Field(by_base, by_name)) = by_e {
+            if let Expr::Name(base_id) = by_base.as_ref() {
+                let subject_is_same = matches!(subject, Expr::Name(sid) if sid == base_id);
+                if !subject_is_same {
+                    let b = self.lookup(base_id);
+                    let is_part = matches!(&b, Some(("part", _)));
+                    let is_instanceish_let = matches!(&b, Some((f, _)) if *f == "let" || *f == "surface")
+                        && self.instanceish_binding(base_id, sd);
+                    if is_part || is_instanceish_let {
+                        let (ports, resolvable) = self.subject_static_ports(subject, sd);
+                        let hint = match (resolvable, &ports) {
+                            (true, Some(p)) if !p.is_empty() => format!(" (its ports: {})", p.join(", ")),
+                            _ => String::new(),
+                        };
+                        self.err(
+                            "E-PORT-SUBJECT",
+                            format!(
+                                "`by:{base_id}.{by_name}` names a different part than the subject \
+                                 '{subj_label}' — `by:` is the subject's own mount{hint}. Use \
+                                 `by:<port>`; to position relative to another part, target its \
+                                 port in `to:`."
+                            ),
+                        );
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     // ===================== inference =====================
@@ -5617,6 +6199,34 @@ fn peel_clauses(e: &Expr) -> PeeledCall<'_> {
             }
         }
     }
+}
+
+/// The reference `e.id if Name else (e.head if Call else None)` — the head name
+/// of a peeled-Pipe subject expression, unwrapping the `Expr::Clause` wrappers the
+/// Rust AST uses for trailing `of`/`with`/… clauses (the Python AST folds those
+/// into the base `Call.head`). Used by the D9 port-spelling helpers.
+fn peeled_head(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Name(n) => Some(n.as_str()),
+        _ => ref_call_head(e),
+    }
+}
+
+/// The closure BODY result of an `of {…}` BLOCK clause on `e`'s clause chain
+/// (Python `Call.blocks["of"].body`) — the of-clause whose arg is an
+/// `Expr::Closure`, NOT an `of [list]` clause (a bare `Expr::List`, which stays a
+/// `clause_expr` entry). `None` if there is no of-block.
+fn of_block_result(e: &Expr) -> Option<&Expr> {
+    let mut cur = e;
+    while let Expr::Clause { word, head, arg } = cur {
+        if word == "of" {
+            if let Expr::Closure { body, .. } = arg.as_ref() {
+                return Some(body.result.as_ref());
+            }
+        }
+        cur = head;
+    }
+    None
 }
 
 /// `_solid_edge_ok` (5611): a bevel/round edge selector must be a solid edge
@@ -9824,5 +10434,126 @@ mod tests {
             part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> r.leg(bend: az) }\n}\n";
         let prog = parse(entry).expect("entry parses");
         assert!(!check_in_with(&prog, base, r).iter().any(|d| d.code == "I-INERT"));
+    }
+
+    // ===== D9 port-spelling law — parser-disjoint / unit-only codes =====
+    //
+    // Four of the six D9 codes are pinned as COMMON-SUBSET boundary fixtures in
+    // `grammar_freeze/gen_sem.py` (E-REL-SUBJECT via the attach site, E-PORT-DEFAULT,
+    // E-PORT-MISSING plain, E-PORT-SUBJECT). The remaining trigger paths have NO
+    // spelling that both front ends accept AND that emits a single code, so they are
+    // pinned here — each twin was run through the Python reference to confirm the
+    // target code. The Rust glued spelling (`stamp(args) of [list]` / `of {…}`) is
+    // what the post-freeze front end accepts; the reference's space-form twin
+    // (`stamp args of [list]`) is noted per case.
+
+    /// E-PORT-VARIANT — a statically-enumerable variant cycle (`of [pad_a, pad_b]`)
+    /// whose `by:` port exists on EVERY variant but with DIFFERENT static kinds (a
+    /// frame MATES, a point only aligns). PARSER-DISJOINT: the Rust glued
+    /// `ring(count:2) of [pad_a, pad_b]` is rejected by the reference; the
+    /// reference's space-form twin `ring count:2 of [pad_a, pad_b]` (verified to
+    /// emit E-PORT-VARIANT alone) is rejected by the Rust front end.
+    #[test]
+    fn port_variant_kind_mismatch() {
+        let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = frame((0,0,0))\n}\n\
+                   pad_b = shape {\n  part b = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
+                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
+        assert_eq!(codes(src), vec!["E-PORT-VARIANT"]);
+    }
+
+    /// E-PORT-MISSING via the variant branch — a variant cycle where the `by:` port
+    /// is absent on SOME variant (`pad_b` declares no `foot`). Same parser-disjoint
+    /// story; the reference space-form twin emits E-PORT-MISSING alone.
+    #[test]
+    fn port_missing_variant_branch() {
+        let src = "pad_a = shape {\n  part a = cube(1)\n  anchor foot = point((0,0,0))\n}\n\
+                   pad_b = shape {\n  part b = cube(1)\n}\n\
+                   s = shape {\n  part pads = ring(count:2) of [pad_a, pad_b]\n  \
+                   anchor seat = point((0,0,1))\n  attach pads to:seat by:foot\n}\n";
+        assert_eq!(codes(src), vec!["E-PORT-MISSING"]);
+    }
+
+    /// E-PORT-PLACED — DOCUMENTED FRONT-END GAP. The reference fires it on a
+    /// frame-placed family (`place (ring …) of { f: Frame -> pad @ f }` with a bare
+    /// `by:`), keyed on the closure param SORT `f: Frame`. The frozen grammar
+    /// discards closure-param sorts (`grammar_peg._closure_params`; ast_parity
+    /// golden `["closure", ["i"], …]`), so the Rust AST carries no sort and the
+    /// Frame-sorted-binder test is unreachable — E-PORT-PLACED cannot fire from the
+    /// Rust front end. The glued twin below parses under Rust yet stays clean of the
+    /// code (the reference's space-form twin, verified to emit E-PORT-PLACED, is
+    /// parser-disjoint). This test locks the gap so a future sort-carrying AST is a
+    /// deliberate change, not an accident.
+    #[test]
+    fn port_placed_frontend_gap() {
+        let src = "s = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n  \
+                   part fam = place(ring(count:4, radius:0.3)) of { f: Frame -> pad @ f }\n  \
+                   attach fam to:seat by:foot\n}\n";
+        assert!(
+            !codes(src).contains(&"E-PORT-PLACED"),
+            "E-PORT-PLACED cannot fire — the frozen grammar drops the `f: Frame` sort"
+        );
+    }
+
+    /// E-REL-SUBJECT, joint site (b): a `by:` mount subject that is neither a Name
+    /// nor a Call (`spin a.x …`). COMMON-SUBSET but not single-code — a malformed
+    /// joint subject makes BOTH front ends reparse the trailing `-> t: …` as a
+    /// phantom `animate t`, so the verdict co-fires W-ANIM-DEAD identically on both
+    /// sides (reference and Rust agree). Asserted by `contains`.
+    #[test]
+    fn rel_subject_joint_by_mount() {
+        let src = "s = shape {\n  part a = cyl(1,2)\n  \
+                   anchor hp = axis(segment((0,0,0),(0,0,1)))\n  \
+                   joint sw = spin a.x to:hp by:foot -> t: angle in 0..tau\n}\n";
+        assert!(codes(src).contains(&"E-REL-SUBJECT"));
+    }
+
+    /// E-REL-SUBJECT, joint site (c): an instance-call `of` subject with NO `by:`
+    /// mount port (`spin turret() to:hp` — without `by:` a joint only annotates an
+    /// already-placed part). Same phantom-`animate`/W-ANIM-DEAD co-fire as (b);
+    /// both front ends agree.
+    #[test]
+    fn rel_subject_joint_instance_call() {
+        let src = "turret = shape {\n  part t = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n\
+                   s = shape {\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n  \
+                   joint sw = spin turret() to:hp -> a: angle in 0..tau\n}\n";
+        assert!(codes(src).contains(&"E-REL-SUBJECT"));
+    }
+
+    /// E-PORT-DEFAULT via the `by:` slot (not just `to:`): a bare `by:pylon.foot`
+    /// where `pylon` is a shape reads a port off a fresh default. The message's fix
+    /// hint switches to the `by:` form (the subject's own port). Common-subset, but
+    /// pinned here alongside the slot-symmetric `to:` boundary fixture.
+    #[test]
+    fn port_default_by_slot() {
+        let src = "pylon = shape {\n  part p = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n\
+                   s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n  \
+                   attach b to:seat by:pylon.foot\n}\n";
+        assert_eq!(codes(src), vec!["E-PORT-DEFAULT"]);
+    }
+
+    /// Negative: a bare `by:foot` that DOES name a declared port of the subject's
+    /// shape instance is clean — the port-spelling law must not false-fire on a
+    /// well-formed mount.
+    #[test]
+    fn port_bare_by_valid_is_clean() {
+        let src = "widget = shape {\n  part w = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n\
+                   s = shape {\n  part b = widget()\n  anchor seat = point((0,0,1))\n  \
+                   attach b to:seat by:foot\n}\n";
+        assert!(codes(src).is_empty(), "valid by:port must not trip the D9 law: {:?}", codes(src));
+    }
+
+    /// Negative: a part-dotted `by:b.foot` that names the SUBJECT itself (`b`) is
+    /// the subject's own mount — E-PORT-SUBJECT must NOT fire (it targets a
+    /// DIFFERENT part). `b` is a prim, so `foot` isn't a real port, but the
+    /// subject-identity guard short-circuits before any missing-port check.
+    #[test]
+    fn port_subject_self_dotted_is_not_subject_error() {
+        let src = "s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n  \
+                   attach b to:seat by:b.foot\n}\n";
+        assert!(
+            !codes(src).contains(&"E-PORT-SUBJECT"),
+            "by:<subject>.<port> is the subject's own mount, not E-PORT-SUBJECT"
+        );
     }
 }

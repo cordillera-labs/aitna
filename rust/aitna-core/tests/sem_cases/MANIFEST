@@ -42,6 +42,9 @@ pipe_op_positional.aitna E-ARG
 polygon_dropped_z.aitna W-POLYGON-FLAT
 polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG
+port_default_to_shape_dotted.aitna E-PORT-DEFAULT
+port_missing_bare_by.aitna E-PORT-MISSING
+port_subject_other_part.aitna E-PORT-SUBJECT
 prim_arg_vec_radius.aitna E-SORT
 prim_arity_short.aitna E-ARG
 prim_unknown_named.aitna E-ARG
@@ -57,6 +60,7 @@ rel_cycle_two_attaches.aitna E-REL-CYCLE
 rel_opaque_userfn_wrapper.aitna W-REL-OPAQUE
 rel_override_joint_replaces_attach.aitna W-REL-OVERRIDE
 rel_reseat_two_attaches.aitna E-RESEAT
+rel_subject_attach_field.aitna E-REL-SUBJECT
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 round_curved_surface.aitna E-CAP

@@ -308,6 +308,57 @@ fn corpus_is_relation_hard_error_clean() {
     eprintln!("relation hard-error clean over {checked} corpus assets");
 }
 
+/// The D9 PORT-SPELLING hard errors (E-REL-SUBJECT / E-PORT-DEFAULT /
+/// E-PORT-MISSING / E-PORT-VARIANT / E-PORT-PLACED / E-PORT-SUBJECT) are
+/// CORPUS-ABSENT: the Python reference emits none of the six on any committed,
+/// buildable asset (verified 0/213 for all six over `aitna/**/*.aitna`). None is
+/// in `SEM_CODES`/`IMPLEMENTED_W`, so the multiset-parity guards FILTER them out
+/// and cannot catch an over-emission — this explicit guard does (the relation-
+/// hard-error precedent). The corpus DOES carry rich `attach`/joint-mount
+/// relations with real `to:`/`by:` ports, frame-placed stamps, variant cycles,
+/// and imported instances, so this is a LIVE exercise of the whole port-spelling
+/// law (`_check_port_spellings` + its seven helpers), not a vacuous scan.
+///
+/// (E-PORT-PLACED cannot fire from the Rust front end at all — the frozen grammar
+/// discards closure-param sorts, so no `Frame`-sorted binder is observable; see
+/// `sem::tests::port_placed_frontend_gap`. It is listed here anyway so a future
+/// AST that DID carry sorts would still be guarded against a corpus leak.)
+#[test]
+fn corpus_is_port_spelling_clean() {
+    const PORT_CODES: &[&str] = &[
+        "E-REL-SUBJECT",
+        "E-PORT-DEFAULT",
+        "E-PORT-MISSING",
+        "E-PORT-VARIANT",
+        "E-PORT-PLACED",
+        "E-PORT-SUBJECT",
+    ];
+    let mut checked = 0usize;
+    let mut dirty: Vec<String> = Vec::new();
+    for (name, src) in corpus_accepts() {
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        checked += 1;
+        let hits: Vec<&str> = sem::check(&prog)
+            .iter()
+            .filter(|d| PORT_CODES.contains(&d.code))
+            .map(|d| d.code)
+            .collect();
+        if !hits.is_empty() {
+            dirty.push(format!("  [{name}] {hits:?}"));
+        }
+    }
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    if !dirty.is_empty() {
+        panic!(
+            "{} corpus asset(s) emit a D9 port-spelling error (all should be clean):\n{}",
+            dirty.len(),
+            dirty.join("\n")
+        );
+    }
+    eprintln!("D9 port-spelling clean over {checked} corpus assets");
+}
+
 /// The `check_animate` ERROR/WARNING channel codes (E-DELIM / W-ANIM-DEAD /
 /// E-ANIM / W-DETACH) plus the timebase-sub-check hard error E-CONSTR
 /// (`period:`/`rate:` ≤ 0) are CORPUS-ABSENT: no committed asset trips them.
@@ -824,6 +875,10 @@ fn boundary_positives() {
                     | "I-TRAVEL-SEG"
                     | "I-MOUNT"
                     | "I-CARRY"
+                    | "E-REL-SUBJECT"
+                    | "E-PORT-DEFAULT"
+                    | "E-PORT-MISSING"
+                    | "E-PORT-SUBJECT"
             ),
             "unexpected boundary code {code:?}"
         );
