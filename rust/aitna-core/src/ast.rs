@@ -50,7 +50,11 @@ pub enum Expr {
     /// A bracketed list literal `[a, b, c]`.
     List(Vec<Expr>),
     /// A closure / block `{ params -> body }`.
-    Closure { params: Vec<String>, body: Box<Block> },
+    /// `{ (name (`:` sort)?),* -> body }`. Each param carries its optional SORT
+    /// annotation — the frozen grammar previously discarded it, but it is
+    /// load-bearing: a `Frame`-sorted stamp binder receives the copy's frame
+    /// value (else the copy index), and E-PORT-PLACED keys on it.
+    Closure { params: Vec<(String, Option<String>)>, body: Box<Block> },
 }
 
 /// A block body: zero or more locals then a result expression.
@@ -105,7 +109,8 @@ pub enum Stmt {
     },
     Fn {
         name: String,
-        params: Vec<String>,
+        params: Vec<(String, Option<String>)>,
+        ret: Option<String>,
         body: Expr,
     },
     Param {

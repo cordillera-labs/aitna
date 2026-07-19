@@ -56,15 +56,21 @@ that exist today. `--strict` tolerates these and fails only on a NEW class.
 | `unary/op-spelling` | ~2.3k | benign synonym | RD spells negation `neg`; PEG/RUST spell it `-` |
 | `range/repr` | ~1.6k | **load-bearing** | RD `Range` node vs PEG `Bin('..')` vs RUST `Range{Bin}`; CSG tracer branches on it |
 | `joint/spin-desugar` | ~0.8k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
-| `fn/param-sort` | ~90 | **load-bearing** | PEG drops fn param sort annotations (same family as closure) |
-| `fn/ret-sort` | ~60 | **load-bearing** | PEG drops fn return sort annotation |
-| `closure/param-sort` | ~50 | **load-bearing** | PEG+RUST drop the closure param sort; evaluator `_bind_stamp_params` reads it |
 | `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
 
 The **load-bearing** rows are the reconciliation worklist: each is a field a
 consumer reads that the three parsers do not agree on. Reconciling one = a freeze
 amendment (carry the field in the PEG + Rust parser, agree on a representation),
 after which its ALLOW entry is deleted and it becomes a hard gate.
+
+**RECONCILED** — `closure/param-sort`, `fn/param-sort`, `fn/ret-sort` (the
+"keep the param sorts" amendment): the frozen grammar used to discard closure/fn
+param sort annotations and fn return sorts. Now the PEG (`_closure_params`,
+`p_fn`) and the Rust parser (`Expr::Closure`/`Stmt::Fn` carry `(name, Option<sort>)`
++ `ret`) retain them, so all three parsers converge. These are intentionally NOT
+in ALLOW — `--strict` fails if the drop ever returns. This unblocks E-PORT-PLACED
+in the Rust checker (was structurally unreachable) and §10-Decision-2 sort-driven
+stamp binding in a future Rust evaluator.
 
 ## Run
 

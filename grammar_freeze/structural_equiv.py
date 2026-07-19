@@ -125,7 +125,9 @@ def canon_peg(t):
     if tag == 'closure':
         if not t[1]:                                   # paramless closure == its block body
             return canon_peg(t[2])
-        return ('closure', tuple(t[1]), canon_peg(t[2]))
+        # param names only (sorts are checked by same_source_equiv, not this
+        # precedence/greed oracle); t[1] is now [(name, sort), …].
+        return ('closure', tuple(p for p, _ in t[1]), canon_peg(t[2]))
     if tag == 'block':
         if not t[1]:                                   # zero-local block == its result
             return canon_peg(t[2]) if t[2] is not None else ('block', (), None)
@@ -137,7 +139,7 @@ def canon_peg(t):
 
 def _canon_peg_local(t):
     if t[0] == 'let':   return ('let', t[1], canon_peg(t[2]))
-    if t[0] == 'fn':    return ('fn', t[1], canon_peg(t[3]))
+    if t[0] == 'fn':    return ('fn', t[1], canon_peg(t[-1]))   # body is last (fn tuple gained a ret slot)
     raise NotImplementedError(f'canon_peg_local: {t[0]}')
 
 

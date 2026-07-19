@@ -274,13 +274,10 @@ peg::parser! {
             body:block_body() nls() op(Op::RBrace) {
                 Expr::Closure { params: params.unwrap_or_default(), body: Box::new(body) }
             }
-        rule closure_params() -> Vec<String> =
-            first:closure_param() rest:(op(Op::Comma) p:closure_param() { p })* op(Op::Comma)? {
+        rule closure_params() -> Vec<(String, Option<String>)> =
+            first:binding_ann() rest:(op(Op::Comma) p:binding_ann() { p })* op(Op::Comma)? {
                 let mut v = vec![first]; v.extend(rest); v
             }
-        rule closure_param() -> String =
-            l:label_any() sort_or_name()? { l.to_string() }
-            / n:name_t() (op(Op::Colon) sort_or_name())? { n.to_string() }
 
         rule block_body() -> Block =
             nls()
@@ -317,13 +314,13 @@ peg::parser! {
 
         rule fn_stmt() -> Stmt =
             kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
-            (op(Op::Colon) sort_or_name())?
+            ret:(op(Op::Colon) t:sort_or_name() { t.to_string() })?
             op(Op::Eq) body:expr() {
-                Stmt::Fn { name: name.to_string(), params, body }
+                Stmt::Fn { name: name.to_string(), params, ret, body }
             }
-        rule fn_params() -> Vec<String> =
+        rule fn_params() -> Vec<(String, Option<String>)> =
             first:binding_ann() rest:(op(Op::Comma) b:binding_ann() { b })* {
-                let mut v = vec![first.0]; for b in rest { v.push(b.0); } v
+                let mut v = vec![first]; v.extend(rest); v
             }
             / { vec![] }
 

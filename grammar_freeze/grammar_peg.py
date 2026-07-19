@@ -476,27 +476,32 @@ def p_closure(toks, i):      # '{' (params '->')? block_body '}'    i at '{'
 
 
 def _closure_params(toks, i):
-    names = []
+    # (name, sort_or_None) per binder. The SORT is RETAINED (not discarded): a
+    # `Frame`-sorted stamp binder receives the copy's frame value (else the copy
+    # index), and E-PORT-PLACED keys on it — see _binding_ann's rationale.
+    params = []
     while True:
         t = toks[i]
         if is_label(t):                                 # `p: sort`
             name = t.val; i += 1
+            sort = None
             if toks[i].kind in ('SORT', 'NAME'):
-                i += 1
+                sort = toks[i].val; i += 1
         elif t.kind == 'NAME':
             name = t.val; i += 1
+            sort = None
             if is_op(toks[i], ':') and toks[i + 1].kind in ('SORT', 'NAME'):
-                i += 2
+                sort = toks[i + 1].val; i += 2
         else:
             return None
-        names.append(name)
+        params.append((name, sort))
         if is_op(toks[i], ','):
             i += 1
             if is_op(toks[i], '->'):                     # trailing comma
                 break
             continue
         break
-    return (names, i)
+    return (params, i)
 
 
 def p_block_body(toks, i):   # NEWLINE* ((local NEWLINE+)* 'result' expr | expr) NEWLINE*
@@ -585,21 +590,22 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
             r = _binding_ann(toks, j)
             if not r:
                 return None
-            params.append(r[0]); j = r[2]   # fn param sorts are type hints the evaluator ignores
+            params.append((r[0], r[1])); j = r[2]   # (name, sort) — sort retained
             if is_op(toks[j], ','):
                 j += 1; continue
             break
     if not is_op(toks[j], ')'):
         return None
     j += 1
+    ret = None                                   # optional return-sort annotation
     if is_op(toks[j], ':') and toks[j + 1].kind in ('SORT', 'NAME'):
-        j += 2
+        ret = toks[j + 1].val; j += 2
     if not is_op(toks[j], '='):
         return None
     b = p_expr(toks, j + 1)
     if not b:
         return None
-    return (('fn', name, params, b[0]), b[1])
+    return (('fn', name, params, ret, b[0]), b[1])
 
 
 def p_param(toks, i):        # 'param' labeled_name kind ('in' domain)? ('=' expr)?

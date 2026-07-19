@@ -75,9 +75,9 @@ PROBES = {
 # whose signature is here is tolerated; anything else fails the gate.
 # ---------------------------------------------------------------------------
 ALLOW = {
-    'closure/param-sort':
-        'RD keeps (name,sort); PEG+RUST drop the sort. Evaluator _bind_stamp_params '
-        'reads it (Frame->frame value, else->index). LOAD-BEARING — freeze amendment pending.',
+    # RECONCILED (freeze amendment 'keep the param sorts'): closure/param-sort,
+    # fn/param-sort, fn/ret-sort now CONVERGE (all three parsers carry the sort).
+    # They are intentionally NOT in ALLOW, so --strict fails if the drop returns.
     'range/repr':
         'RD emits a Range node; PEG emits Bin("..") ; RUST wraps Range{Bin}. CSG tracer '
         'branches on the distinction. LOAD-BEARING — reconcile representation.',
@@ -98,13 +98,6 @@ ALLOW = {
         'RD annotates a let with an INFERRED sort (material()->"Material") at parse time; the '
         'PEG grammar and RUST carry no let annotation. Checker reads LetStmt.ann (C731). '
         'Decide whether the annotation is parse-level (carry it everywhere) or semantic (drop it in RD).',
-    'fn/param-sort':
-        'fn PARAMETER sort annotation (`r: distance`): RD keeps it, PEG drops it. Same root cause '
-        'as closure/param-sort — the frozen grammar discards param sorts. Checker reads fn param '
-        'annotations (C3209, E-BIND). LOAD-BEARING — reconcile with closure/param-sort.',
-    'fn/ret-sort':
-        'fn RETURN sort annotation (`-> Solid`): RD keeps it, PEG drops it. Checker reads FnStmt.ret '
-        '(C624). Reconcile (same freeze-drops-annotation family).',
 }
 
 
@@ -240,7 +233,7 @@ def enc_peg(t):
     if tag == 'closure':
         if not t[1]:                                   # paramless -> body (benign)
             return enc_peg(t[2])
-        params = tuple((p, None) for p in t[1])        # PEG drops the sort
+        params = tuple((p, s) for (p, s) in t[1])      # PEG now carries the sort
         return ('closure', params, enc_peg(t[2]))
     if tag == 'block':
         locals_ = tuple(_enc_peg_local(x) for x in t[1])
@@ -361,7 +354,7 @@ def enc_rust(j):
     if tag == 'Closure':
         if not v['params']:                                    # paramless -> body (benign)
             return _enc_rust_block(v['body'])
-        params = tuple((p, None) for p in v['params'])         # RUST drops the sort
+        params = tuple((p[0], p[1]) for p in v['params'])      # RUST now carries the sort: [name, sort]
         return ('closure', params, _enc_rust_block(v['body']))
     if tag == 'Block':  return _enc_rust_block(v)
     if tag == 'Call':
@@ -553,8 +546,10 @@ def classify(path, a, b):
     # 1. spin/travel desugar: a synthesized animate, or jkind flipping spin<->hinge.
     if 'joint' in kinds or "('animate'" in blob or ("'spin'" in blob and "'hinge'" in blob):
         return 'joint/spin-desugar'
-    # 2. closure param-sort (the divergence is inside a closure's param list).
-    if 'closure' in kinds:
+    # 2. closure param-sort — ONLY when the divergence is in the closure's PARAM
+    #    slot (`closure` immediately followed by index 1), not anywhere in its body.
+    if any(path[i] == 'closure' and i + 1 < len(path) and path[i + 1] == 1
+           for i in range(len(path))):
         return 'closure/param-sort'
     # 3. range representation (Range node vs Bin('..') vs Range{Bin}).
     if is_kind(a, 'range') or is_kind(b, 'range') or (is_kind(a, 'bin') and a[1] == '..') \

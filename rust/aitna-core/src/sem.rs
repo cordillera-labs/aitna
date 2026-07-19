@@ -1772,8 +1772,8 @@ impl Sem {
     ) -> Option<(Vec<String>, Expr, FnScope, Option<String>)> {
         let find = |stmts: &[Stmt]| -> Option<(Vec<String>, Expr)> {
             stmts.iter().find_map(|s| match s {
-                Stmt::Fn { name: n, params, body } if n == name => {
-                    Some((params.clone(), body.clone()))
+                Stmt::Fn { name: n, params, body, .. } if n == name => {
+                    Some((params.iter().map(|(p, _)| p.clone()).collect(), body.clone()))
                 }
                 _ => None,
             })
@@ -1806,8 +1806,8 @@ impl Sem {
             FnScope::Module(m) => m.imports.get(alias).cloned()?,
         };
         let (params, body) = module.nodes.iter().find_map(|s| match s {
-            Stmt::Fn { name: n, params, body } if n == name => {
-                Some((params.clone(), body.clone()))
+            Stmt::Fn { name: n, params, body, .. } if n == name => {
+                Some((params.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), body.clone()))
             }
             _ => None,
         })?;
@@ -2500,9 +2500,9 @@ impl Sem {
     }
 
     /// Check a function: params bind in a fresh scope, then the body is inferred.
-    fn check_fn(&mut self, params: &[String], body: &Expr) {
+    fn check_fn(&mut self, params: &[(String, Option<String>)], body: &Expr) {
         self.push();
-        for p in params {
+        for (p, _sort) in params {
             self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "param", Type::new(ANY));
         }
@@ -2621,7 +2621,7 @@ impl Sem {
                 self.check_param_const(name, domain.as_ref());
                 self.bind(name, "param", Type::new(SCALAR));
             }
-            Stmt::Fn { name, params, body } => {
+            Stmt::Fn { name, params, body, .. } => {
                 self.bind(name, "fn", Type::new(ANY));
                 self.check_fn(params, body);
             }
@@ -4701,9 +4701,9 @@ impl Sem {
     /// Infer a closure `{ params -> locals; result }`: a fresh scope with the
     /// params bound, block locals walked in-order (stamp bodies can bind parts),
     /// then the result inferred.
-    fn infer_closure(&mut self, params: &[String], body: &Block) -> Type {
+    fn infer_closure(&mut self, params: &[(String, Option<String>)], body: &Block) -> Type {
         self.push();
-        for p in params {
+        for (p, _sort) in params {
             self.flag_binding_shadows(p, "fn arg");
             self.bind(p, "param", Type::new(ANY));
         }
@@ -6746,7 +6746,7 @@ fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> 
         Expr::List(items) => Expr::List(items.iter().map(|x| subst(x, env, shadow)).collect()),
         Expr::Closure { params, body } => {
             let mut bound = shadow.clone();
-            bound.extend(params.iter().cloned());
+            bound.extend(params.iter().map(|(p, _)| p.clone()));
             Expr::Closure {
                 params: params.clone(),
                 body: Box::new(subst_block(body, env, &bound)),
@@ -6772,12 +6772,13 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                 });
                 bound.insert(name.clone());
             }
-            Stmt::Fn { name, params, body } => {
+            Stmt::Fn { name, params, ret, body } => {
                 let mut inner = bound.clone();
-                inner.extend(params.iter().cloned());
+                inner.extend(params.iter().map(|(p, _)| p.clone()));
                 locals.push(Stmt::Fn {
                     name: name.clone(),
                     params: params.clone(),
+                    ret: ret.clone(),
                     body: subst(body, env, &inner),
                 });
                 bound.insert(name.clone());
@@ -7038,6 +7039,10 @@ fn taint_set(body: &[Stmt], seed: &str) -> HashSet<String> {
 }
 
 /// `checker._param_rigid_drives` — INTERPROCEDURALLY, does the animated param
+/// name → (declared params, body-expr) for the top-level fns visible to the taint
+/// walk. A binder is `(name, optional sort)`.
+type FnTable<'a> = HashMap<&'a str, (&'a [(String, Option<String>)], &'a Expr)>;
+
 /// `seed` reach a `move` (→ `.0`) or any other rigid rotation head (→ `.1`)?
 /// The gait flows `phase → leg(phase) → rotx/move` across a fn boundary, so a
 /// top-level taint isn't enough: a tainted positional arg passed into a fn taints
@@ -7045,9 +7050,9 @@ fn taint_set(body: &[Stmt], seed: &str) -> HashSet<String> {
 /// body is a locals-bearing block (trap 2). Returns `(reaches_move, reaches_rot)`.
 fn param_rigid_drives(body: &[Stmt], seed: &str) -> (bool, bool) {
     // name → (params, body-expr) for every top-level fn.
-    let mut fns: HashMap<&str, (&[String], &Expr)> = HashMap::new();
+    let mut fns: FnTable = HashMap::new();
     for s in body {
-        if let Stmt::Fn { name, params, body: b } = s {
+        if let Stmt::Fn { name, params, body: b, .. } = s {
             fns.insert(name.as_str(), (params.as_slice(), b));
         }
     }
@@ -7072,7 +7077,7 @@ fn rigid_scan(
     node: &Expr,
     tainted: &HashSet<String>,
     stack: &HashSet<&str>,
-    fns: &HashMap<&str, (&[String], &Expr)>,
+    fns: &FnTable,
     found: &mut (bool, bool),
 ) {
     if let Expr::Call { head, pos, named } = node {
@@ -7101,7 +7106,7 @@ fn rigid_scan(
                             let mut seed2: HashSet<String> = HashSet::new();
                             for i in 0..n {
                                 if refs_any(&pos[i], tainted) {
-                                    seed2.insert(params[i].clone());
+                                    seed2.insert(params[i].0.clone());
                                 }
                             }
                             if !seed2.is_empty() {

@@ -115,7 +115,7 @@ fn tag_str(t: NamedTag) -> &'static str {
 fn cs(s: &Stmt) -> Value {
     match s {
         Stmt::Let { name, value } => json!(["let", name, cx(value)]),
-        Stmt::Fn { name, params, body } => json!(["fn", name, params, cx(body)]),
+        Stmt::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
         Stmt::Param {
             name,
             kind,

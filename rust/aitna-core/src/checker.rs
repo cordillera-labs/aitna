@@ -110,9 +110,9 @@ impl Checker {
                 self.reserved_bind(name, "let");
                 self.walk_expr(value);
             }
-            Stmt::Fn { name, params, body } => {
+            Stmt::Fn { name, params, body, .. } => {
                 self.reserved_bind(name, "fn");
-                for p in params {
+                for (p, _sort) in params {
                     self.reserved_bind(p, "fn arg");
                 }
                 self.walk_expr(body);
@@ -278,7 +278,7 @@ impl Checker {
                 }
             }
             Expr::Closure { params, body } => {
-                for p in params {
+                for (p, _sort) in params {
                     self.reserved_bind(p, "fn arg");
                 }
                 self.walk_block(body);
