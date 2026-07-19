@@ -1,0 +1,88 @@
+# same_source_equiv — three-way parser divergence reporter
+
+`same_source_equiv.py` feeds **one source string** to all three parsers and
+reports every place their ASTs disagree, with **near-zero normalization**. It
+exists because `structural_equiv` (the older PEG↔RD oracle) compares through a
+canonicaliser (`canon_ast`) that was tuned — rule by rule — to *erase* exactly
+the fields the parsers disagree on. Those erased fields (closure-param sort,
+Range-vs-Bin, `Num.ratio`, √-sugar) are each READ by a real consumer (the
+evaluator or the checker), so "structural_equiv green" does **not** imply "the
+production parser realises the same program". This tool inverts that: it keeps
+everything and lets the disagreements surface.
+
+## The three parsers
+
+| label | module | role |
+|---|---|---|
+| **RD**   | `aitna.parser_postfreeze` | hand-rolled reference — the AST the evaluator/checker actually consume (RENDER TRUTH) |
+| **PEG**  | `grammar_freeze.grammar_peg` | the structured grammar prototype |
+| **RUST** | `aitna parse --json` (rust/aitna-cli) | the production parser, generated from the PEG |
+
+`parser_postfreeze` is used as the RD representative (not the pre-freeze
+`aitna.parser`) so all three share the post-freeze surface — the comparison
+stays on the common language. Corpus source is obtained by
+`pre_parse → emit_postfreeze` once, upstream of all three, so every parser sees
+the identical string (the emit is source-acquisition, not part of the compare).
+
+## How it works
+
+Each parser's native output (RD dataclasses / PEG tuple-tree / RUST JSON) is
+encoded into ONE lossless schema that drops nothing but source line/col. The
+schema is the UNION of all fields, so where a parser structurally lacks a field
+(PEG has no closure sort) the encoder fills `None` — and the absence itself
+surfaces as a divergence. A structural differ then walks the three encodings and
+groups every disagreement by a STRUCTURAL signature (node kind + field, never a
+variable name).
+
+The ONLY normalizations applied are ones justified by "no consumer distinguishes
+this" (verified against the evaluator/checker field-read audit):
+
+- paramless closure ≡ its body; zero-local block ≡ its result (benign wrappers);
+- `@apply` instance-call head unwrapped to the callee (RD's wrapper form);
+- named args / clauses keyed by name (keywords are unique, order not load-bearing);
+- emit treated as an unordered set of emitted exprs.
+
+A closure/fn param SORT is NOT normalized away — it is load-bearing, so it
+surfaces.
+
+## Catalogued divergences (ALLOW)
+
+Run over the full corpus (213 assets) + curated probes, these are the classes
+that exist today. `--strict` tolerates these and fails only on a NEW class.
+
+| class | count | kind | note |
+|---|---|---|---|
+| `let/ann-inference` | ~3.8k | RD-only annotation | RD infers a let's sort (`material()`→`Material`); PEG/RUST carry none |
+| `unary/op-spelling` | ~2.3k | benign synonym | RD spells negation `neg`; PEG/RUST spell it `-` |
+| `range/repr` | ~1.6k | **load-bearing** | RD `Range` node vs PEG `Bin('..')` vs RUST `Range{Bin}`; CSG tracer branches on it |
+| `joint/spin-desugar` | ~0.8k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
+| `fn/param-sort` | ~90 | **load-bearing** | PEG drops fn param sort annotations (same family as closure) |
+| `fn/ret-sort` | ~60 | **load-bearing** | PEG drops fn return sort annotation |
+| `closure/param-sort` | ~50 | **load-bearing** | PEG+RUST drop the closure param sort; evaluator `_bind_stamp_params` reads it |
+| `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
+
+The **load-bearing** rows are the reconciliation worklist: each is a field a
+consumer reads that the three parsers do not agree on. Reconciling one = a freeze
+amendment (carry the field in the PEG + Rust parser, agree on a representation),
+after which its ALLOW entry is deleted and it becomes a hard gate.
+
+## Run
+
+```bash
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv            # report (corpus + probes)
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv -v         # + one example per class
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --probes-only
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict   # exit 1 on any NEW (un-catalogued) class
+```
+
+Needs the Rust CLI built: `cargo build -p aitna-cli` (else the RUST axis reports
+a parse-error per source and only RD↔PEG is compared).
+
+## Relationship to the other oracles
+
+- `structural_equiv` — PEG↔RD, EXPRESSION nodes only, THROUGH the lossy canon.
+  This tool supersedes it for divergence-finding (whole program, all three, no
+  lossy canon) but structural_equiv's emit-roundtrip precedence checks remain
+  useful.
+- `align_audit` — accept/reject + which diagnostic fires (not AST structure).
+- `fuzz_sem` / `check_regressions` — diagnostic-level differential (not AST).

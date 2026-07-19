@@ -1,0 +1,700 @@
+#!/usr/bin/env python3
+"""
+same_source_equiv — a SAME-SOURCE, near-zero-normalization, three-way parser
+divergence REPORTER.
+
+Motivation (the "canon hides divergence" trap): structural_equiv proves the
+pre-freeze RD parser agrees with the frozen PEG, but it does so through a
+canonicaliser (`canon_ast`) that was tuned — rule by rule — to erase exactly
+the fields the three parsers DISAGREE on (closure-param sort, Range-vs-Bin,
+Num.ratio, √-sugar-vs-unary). The suite is green because the canon speaks every
+dialect, not because the parsers emit the same tree. Every one of those erased
+fields is READ by a real consumer (evaluator or checker), so "conformance-green"
+does not imply "the production parser realises the same geometry".
+
+This tool inverts that. It feeds ONE source string to all three parsers:
+
+  * RD      — aitna.parser_postfreeze  (the hand-rolled reference; the AST the
+              evaluator/checker actually consume — RENDER TRUTH)
+  * PEG     — grammar_freeze.grammar_peg  (the structured grammar prototype)
+  * RUST    — `aitna parse --json`  (the production parser, ported from the PEG)
+
+encodes each native output (dataclass / tuple-tree / JSON) into ONE lossless
+schema that drops NOTHING but source positions, then diffs the three encodings
+structurally and REPORTS every divergence, grouped by signature. There is no
+canon that equates representations: if two parsers emit different trees for the
+same source, that IS the finding.
+
+Known divergence classes are catalogued in ALLOW (with the reason each is a
+genuine parser disagreement vs an intentional phase difference). `--strict`
+exits non-zero on any divergence NOT in ALLOW, so this can graduate from a
+reporter into a gate once the catalogued classes are reconciled.
+
+Run:
+  PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv          # report
+  PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv -v       # + examples
+  PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict # gate mode
+  PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --probes-only
+"""
+from __future__ import annotations
+import glob
+import json
+import os
+import subprocess
+import sys
+
+from aitna.parser_postfreeze import parse as rd_parse
+from aitna.parser import parse as pre_parse
+from aitna import ast as A
+from grammar_freeze import grammar_peg as G
+from grammar_freeze import emit_postfreeze as EM
+
+RUST_BIN = os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
+
+# ---------------------------------------------------------------------------
+# Curated probes: post-freeze source that exercises the divergence-prone nodes.
+# Each is a whole program (the Rust CLI parses programs, not bare exprs).
+# ---------------------------------------------------------------------------
+PROBES = {
+    'closure_sort':   's = shape {\n  part pad = cube(1)\n  anchor seat = point((0,0,1))\n'
+                      '  part fam = place(ring(count:4)) of { i: index, f: Frame -> pad @ f }\n}\n',
+    'range_domain':   's = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(r)\n}\n',
+    'sqrt_sugar':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(sqrt(r))\n}\n',
+    'sqrt_glyph':     's = shape {\n  param r: ratio in 0..1 = 0.5\n  part g = box(√r)\n}\n',
+    'ratio_percent':  's = shape {\n  part b = cube(50%)\n}\n',
+    'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
+    'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
+                      '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
+    'clean_call':     's = shape {\n  part b = cube(1)\n}\n',
+    # NOTE: relief (emboss/engrave) needs surface-mounting scaffolding; ReliefStmt.kind
+    # coverage comes from the corpus run, not a standalone probe.
+}
+
+# ---------------------------------------------------------------------------
+# Known-divergence catalogue. signature -> why. Under --strict, a divergence
+# whose signature is here is tolerated; anything else fails the gate.
+# ---------------------------------------------------------------------------
+ALLOW = {
+    'closure/param-sort':
+        'RD keeps (name,sort); PEG+RUST drop the sort. Evaluator _bind_stamp_params '
+        'reads it (Frame->frame value, else->index). LOAD-BEARING — freeze amendment pending.',
+    'range/repr':
+        'RD emits a Range node; PEG emits Bin("..") ; RUST wraps Range{Bin}. CSG tracer '
+        'branches on the distinction. LOAD-BEARING — reconcile representation.',
+    'unary/sqrt-sugar':
+        'RD models √x and sqrt(x) as a sugared sqrt Call (Call.sugar); PEG+RUST model √ as a '
+        'unary op. Checker reads Call.sugar. Reconcile.',
+    'num/ratio':
+        'ratio (%) flag: RD carries Num.ratio; PEG/RUST infer it from the "%" suffix in the '
+        'raw literal. Checker _inf_Num returns RATIO vs SCALAR off it.',
+    'joint/spin-desugar':
+        'PEG is a pure grammar (jkind stays "spin", no implicit animate); RD+RUST run the '
+        'parse-time spin desugar (kind->hinge + synthesized Animate). INTENTIONAL phase '
+        'difference, not a bug — the PEG has no desugar phase.',
+    'unary/op-spelling':
+        'unary negation op: RD spells it "neg", PEG+RUST spell it "-". BENIGN synonym, but '
+        'the evaluator reads Unary.op (E302) — reconcile the spelling so a raw compare is exact.',
+    'let/ann-inference':
+        'RD annotates a let with an INFERRED sort (material()->"Material") at parse time; the '
+        'PEG grammar and RUST carry no let annotation. Checker reads LetStmt.ann (C731). '
+        'Decide whether the annotation is parse-level (carry it everywhere) or semantic (drop it in RD).',
+    'fn/param-sort':
+        'fn PARAMETER sort annotation (`r: distance`): RD keeps it, PEG drops it. Same root cause '
+        'as closure/param-sort — the frozen grammar discards param sorts. Checker reads fn param '
+        'annotations (C3209, E-BIND). LOAD-BEARING — reconcile with closure/param-sort.',
+    'fn/ret-sort':
+        'fn RETURN sort annotation (`-> Solid`): RD keeps it, PEG drops it. Checker reads FnStmt.ret '
+        '(C624). Reconcile (same freeze-drops-annotation family).',
+}
+
+
+# =========================================================================
+# Encoders -> one lossless schema. Every node becomes a tuple whose head is a
+# kind tag; children recurse. NOTHING is dropped but source line/col. Where a
+# parser structurally LACKS a field (PEG has no closure sort), the encoder fills
+# a sentinel (None), so the absence itself surfaces as a divergence.
+# =========================================================================
+
+# -------- RD (dataclass A.* ) --------
+def enc_ast(n):
+    if n is None:
+        return None
+    T = type(n).__name__
+    if T == 'Num':      return ('num', _numval(n.val), bool(getattr(n, 'ratio', False)))
+    if T == 'Name':     return ('name', n.id)
+    if T == 'Str':      return ('str', n.val)
+    if T == 'VecLit':   return ('vec', tuple(enc_ast(x) for x in n.items))
+    if T == 'ListLit':  return ('list', tuple(enc_ast(x) for x in n.items))
+    if T == 'ChoiceSet':return ('choice', tuple(enc_ast(x) for x in n.items))
+    if T == 'Range':    return ('range', enc_ast(n.lo), enc_ast(n.hi))
+    if T == 'EmptyLit': return ('empty', n.sort)
+    if T == 'Bin':      return ('bin', n.op, enc_ast(n.left), enc_ast(n.right))
+    if T == 'Pipe':     return ('pipe', enc_ast(n.left), enc_ast(n.right))
+    if T == 'At':       return ('at', enc_ast(n.base), enc_ast(n.coord))
+    if T == 'Unary':    return ('unary', n.op, enc_ast(n.operand))
+    if T == 'FieldAcc': return ('field', enc_ast(n.base), n.name)
+    if T == 'Subscript':return ('sub', enc_ast(n.base), enc_ast(n.index))
+    if T == 'Closure':
+        # BENIGN collapse: a paramless closure IS its body (no consumer distinguishes
+        # it from a bare block). A closure WITH params keeps them — the sort is
+        # load-bearing (evaluator _bind_stamp_params) and MUST surface.
+        if not n.params:
+            return enc_ast(n.body)
+        params = tuple((p, s) for (p, s) in n.params)
+        return ('closure', params, enc_ast(n.body))
+    if T == 'Block':
+        locals_ = tuple(_enc_ast_local(s) for s in n.stmts)
+        if not locals_:                    # BENIGN collapse: zero-local block IS its result
+            return enc_ast(n.result) if n.result is not None else ('block', (), None)
+        return ('block', locals_, enc_ast(n.result) if n.result is not None else None)
+    if T == 'Call':
+        # @apply is RD's instance-call wrapper (head='@apply', pos[0]=the callee).
+        # PEG/RUST put the callee directly in the head — normalise RD to match.
+        if n.head == '@apply' and n.pos:
+            head = enc_ast(n.pos[0])
+            pos = tuple(enc_ast(p) for p in n.pos[1:])
+            named = tuple(sorted((k, enc_ast(v)) for k, v in n.named.items()))
+            cl = tuple(sorted([(k, enc_ast(v)) for k, v in n.clause_expr.items()] +
+                              [(k, enc_ast(v)) for k, v in n.blocks.items()]))
+            return ('call', head, pos, named, cl, ('sugar', False))
+        head = ('name', n.head) if isinstance(n.head, str) else enc_ast(n.head)
+        pos = tuple(enc_ast(p) for p in n.pos)
+        named = tuple(sorted((k, enc_ast(v)) for k, v in n.named.items()))
+        # clauses: keyword-keyed (keywords are unique per call, so order is not
+        # load-bearing). block-vs-expr marking is NOT yet differentiated (see NOTES).
+        cl = [(k, enc_ast(v)) for k, v in n.clause_expr.items()]
+        cl += [(k, enc_ast(v)) for k, v in n.blocks.items()]
+        clauses = tuple(sorted(cl))
+        return ('call', head, pos, named, clauses, ('sugar', bool(getattr(n, 'sugar', False))))
+    # statements
+    if T == 'ParamStmt':  return ('param', n.name, n.kind, enc_ast(n.domain), enc_ast(n.default))
+    if T == 'PartStmt':   return ('part', n.name, enc_ast(n.expr))
+    if T == 'LetStmt':    return ('let', n.name, _ann(getattr(n, 'ann', None)), enc_ast(n.expr))
+    if T == 'AnchorStmt': return ('anchor', n.name, enc_ast(n.expr))
+    if T == 'SurfaceStmt':return ('surface', n.name, enc_ast(n.expr))
+    if T == 'JointStmt':
+        return ('joint', n.name, n.jkind, enc_ast(n.of), enc_ast(n.on), enc_ast(n.to),
+                enc_ast(n.by), bool(n.reversed), _enc_ast_dof(n))
+    if T == 'AttachStmt':
+        subj = getattr(n, 'shape', None) or getattr(n, 'subject', None)
+        return ('attach', enc_ast(subj), enc_ast(n.to), enc_ast(getattr(n, 'by', None)),
+                enc_ast(getattr(n, 'at', None)), enc_ast(getattr(n, 'roll', None)),
+                bool(getattr(n, 'flip', False)))
+    if T == 'AnimateStmt':
+        return ('animate', n.name, enc_ast(getattr(n, 'domain', None)), (n.mode or ''),
+                enc_ast(getattr(n, 'period', None)), enc_ast(getattr(n, 'rate', None)),
+                _ease(getattr(n, 'ease', None)))
+    if T == 'ReliefStmt':
+        return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
+    if T == 'FinishStmt':
+        return ('finish', enc_ast(n.target), enc_ast(n.material), _uv(getattr(n, 'uv', None)))
+    if T == 'WhereStmt':  return ('where', enc_ast(n.expr))
+    if T == 'EmitStmt':
+        items = [enc_ast(x) for x in getattr(n, 'items', []) or []]
+        if getattr(n, 'expr', None) is not None:
+            items.append(enc_ast(n.expr))
+        return ('emit', tuple(sorted(items, key=repr)))
+    if T == 'FnStmt':
+        params = tuple((p, _ann(s)) for (p, s) in (n.params or []))
+        return ('fn', n.name, params, _ann(getattr(n, 'ret', None)), enc_ast(n.body))
+    if T == 'ImportStmt': return ('import', n.path, n.alias)
+    if T == 'ShapeDef':   return ('shape', n.name, tuple(enc_ast(s) for s in n.body))
+    if T == 'ExprStmt':   return ('exprstmt', enc_ast(n.expr))
+    return ('UNKNOWN_AST', T)
+
+
+def _enc_ast_local(s):
+    if isinstance(s, A.LetStmt):
+        return ('let', s.name, _ann(getattr(s, 'ann', None)), enc_ast(s.expr))
+    if isinstance(s, A.FnStmt):
+        return enc_ast(s)
+    return ('UNKNOWN_LOCAL', type(s).__name__)
+
+
+def _enc_ast_dof(n):
+    return ('dof', getattr(n, 'dof_name', None), getattr(n, 'dof_kind', None),
+            enc_ast(getattr(n, 'dof_domain', None)), enc_ast(getattr(n, 'dof_default', None)),
+            enc_ast(getattr(n, 'dof_expr', None)))
+
+
+# -------- PEG (tuple tree) --------
+def enc_peg(t):
+    if t is None:
+        return None
+    tag = t[0]
+    if tag == 'num':    return ('num', _numval(t[1]), _is_ratio(t[1]))
+    if tag == 'name':   return ('name', t[1])
+    if tag == 'str':    return ('str', t[1])
+    if tag == 'sort':   return ('name', t[1])          # a bare sort word used as a value
+    if tag == 'vec':    return ('vec', tuple(enc_peg(x) for x in t[1]))
+    if tag == 'list':   return ('list', tuple(enc_peg(x) for x in t[1]))
+    if tag == 'choice': return ('choice', tuple(enc_peg(x) for x in t[1]))
+    if tag == 'range':  return ('range', enc_peg(t[1]), enc_peg(t[2]))
+    if tag == 'empty':  return ('empty', t[1])
+    if tag == 'bin':    return ('bin', t[1], enc_peg(t[2]), enc_peg(t[3]))
+    if tag == 'pipe':   return ('pipe', enc_peg(t[1]), enc_peg(t[2]))
+    if tag == 'at':     return ('at', enc_peg(t[1]), enc_peg(t[2]))
+    if tag == 'unary':  return ('unary', t[1], enc_peg(t[2]))
+    if tag == 'field':  return ('field', enc_peg(t[1]), t[2])
+    if tag == 'subscript': return ('sub', enc_peg(t[1]), enc_peg(t[2]))
+    if tag == 'closure':
+        if not t[1]:                                   # paramless -> body (benign)
+            return enc_peg(t[2])
+        params = tuple((p, None) for p in t[1])        # PEG drops the sort
+        return ('closure', params, enc_peg(t[2]))
+    if tag == 'block':
+        locals_ = tuple(_enc_peg_local(x) for x in t[1])
+        if not locals_:                                # zero-local -> result (benign)
+            return enc_peg(t[2]) if t[2] is not None else ('block', (), None)
+        return ('block', locals_, enc_peg(t[2]) if t[2] is not None else None)
+    if tag in ('call', 'clause'):
+        return _enc_peg_call(t)
+    # statements
+    if tag == 'param':  return ('param', t[1], t[2], enc_peg(t[3]), enc_peg(t[4]))
+    if tag == 'part':   return ('part', t[1], enc_peg(t[2]))
+    if tag == 'let':    return ('let', t[1], _peg_ann(t, 2), enc_peg(t[-1]))
+    if tag == 'anchor': return ('anchor', t[1], enc_peg(t[2]))
+    if tag == 'surface':return ('surface', t[1], enc_peg(t[2]))
+    if tag == 'joint':
+        return ('joint', t[1], t[2], enc_peg(t[3]), enc_peg(t[4]), enc_peg(t[5]),
+                enc_peg(t[6]), bool(t[7]), _enc_peg_dof(t[8]))
+    if tag == 'attach':
+        return ('attach', enc_peg(t[1]), enc_peg(t[2]), enc_peg(t[3]),
+                enc_peg(t[4]), enc_peg(t[5]), bool(t[6]))
+    if tag == 'animate':
+        return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]))
+    if tag == 'relief':
+        return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
+    if tag == 'finish':
+        return ('finish', enc_peg(t[1]), enc_peg(t[2]), _uv(t[3]) if len(t) > 3 else None)
+    if tag == 'where':  return ('where', enc_peg(t[1]))
+    if tag == 'emit':
+        x = t[1]
+        if isinstance(x, tuple) and x and x[0] == 'list':
+            items = [enc_peg(e) for e in x[1]]
+        elif x is not None:
+            items = [enc_peg(x)]
+        else:
+            items = []
+        for extra in t[2:]:
+            if extra is not None:
+                items.append(enc_peg(extra))
+        return ('emit', tuple(sorted(items, key=repr)))
+    if tag == 'fn':
+        params = tuple(_peg_param(pe) for pe in t[2])
+        ret = t[3] if len(t) > 4 else None       # PEG fn tuple: (fn, name, params[, ret], body)
+        return ('fn', t[1], params, ret, enc_peg(t[-1]))
+    if tag == 'import': return ('import', t[1], t[2])
+    if tag == 'shape':  return ('shape', t[1], tuple(enc_peg(s) for s in t[2]))
+    if tag == 'exprstmt': return ('exprstmt', enc_peg(t[1]))
+    return ('UNKNOWN_PEG', tag)
+
+
+def _peg_param(pe):
+    # a PEG param entry may be a bare name, a 1-tuple, or (name, sort[, ...]).
+    if isinstance(pe, str):
+        return (pe, None)
+    return (pe[0], pe[1] if len(pe) > 1 else None)
+
+
+def _enc_peg_local(t):
+    if t[0] == 'let':   return ('let', t[1], None, enc_peg(t[2]))
+    if t[0] == 'fn':    return enc_peg(t)
+    return ('UNKNOWN_LOCAL', t[0])
+
+
+def _enc_peg_dof(t):
+    if t is None:
+        return None
+    # ('dof', name, kind, domain, default[, expr])
+    name, kind = t[1], t[2]
+    dom = enc_peg(t[3]) if len(t) > 3 else None
+    dflt = enc_peg(t[4]) if len(t) > 4 else None
+    expr = enc_peg(t[5]) if len(t) > 5 else None
+    return ('dof', name, kind, dom, dflt, expr)
+
+
+def _enc_peg_call(t):
+    # unwrap the clause spine outermost-first, preserving order
+    node = t
+    spine = []
+    while node[0] == 'clause':
+        _, kw, inner, operand = node
+        spine.append((kw, enc_peg(operand)))
+        node = inner
+    # spine is outer..inner; the OUTERMOST clause is the last-applied -> keep as-is (ordered)
+    if node[0] == 'call':
+        _, hn, pos, named = node
+        head = enc_peg(hn)
+        poslist = tuple(enc_peg(p) for p in pos)
+        named_c = tuple(sorted((k, enc_peg(v)) for k, v in named.items()))
+    else:
+        head = enc_peg(node); poslist = (); named_c = ()
+    clauses_c = tuple(sorted((kw, v) for kw, v in spine))
+    return ('call', head, poslist, named_c, clauses_c, ('sugar', False))
+
+
+# -------- RUST (JSON) --------
+def enc_rust(j):
+    if j is None:
+        return None
+    if isinstance(j, str):
+        return ('name', j)                       # bare string where a node was expected
+    if not isinstance(j, dict) or len(j) != 1:
+        return ('UNKNOWN_RUST', repr(j)[:40])
+    tag, v = next(iter(j.items()))
+    if tag == 'Num':    return ('num', _numval(v), _is_ratio(v))
+    if tag == 'Name':   return ('name', v)
+    if tag == 'Str':    return ('str', v)
+    if tag == 'Vec':    return ('vec', tuple(enc_rust(x) for x in v))
+    if tag == 'List':   return ('list', tuple(enc_rust(x) for x in v))
+    if tag in ('ChoiceSet', 'Choice'): return ('choice', tuple(enc_rust(x) for x in v))
+    if tag == 'Range':  return ('range', enc_rust(v))          # RUST wraps: Range{ inner }
+    if tag == 'Empty':  return ('empty', v)
+    if tag == 'Bin':    return ('bin', v[0], enc_rust(v[1]), enc_rust(v[2]))
+    if tag == 'Pipe':   return ('pipe', enc_rust(v[0]), enc_rust(v[1]))
+    if tag == 'At':     return ('at', enc_rust(v[0]), enc_rust(v[1]))
+    if tag == 'Unary':  return ('unary', v[0], enc_rust(v[1]))
+    if tag == 'FieldAcc': return ('field', enc_rust(v[0]), v[1])
+    if tag == 'Field':  return ('field', enc_rust(v[0]), v[1])
+    if tag == 'Subscript': return ('sub', enc_rust(v[0]), enc_rust(v[1]))
+    if tag == 'Closure':
+        if not v['params']:                                    # paramless -> body (benign)
+            return _enc_rust_block(v['body'])
+        params = tuple((p, None) for p in v['params'])         # RUST drops the sort
+        return ('closure', params, _enc_rust_block(v['body']))
+    if tag == 'Block':  return _enc_rust_block(v)
+    if tag == 'Call':
+        head = enc_rust(v['head'])
+        pos = tuple(enc_rust(p) for p in v.get('pos', []))
+        named = tuple(sorted((k, enc_rust(val)) for k, val in v.get('named', [])))
+        return ('call', head, pos, named, (), ('sugar', False))
+    if tag == 'Clause':
+        # a clause wraps a head (which may itself be a Clause spine) + one arg
+        inner = enc_rust(v['head'])
+        clause = (v['word'], enc_rust(v['arg']))
+        if inner[0] == 'call':
+            return ('call', inner[1], inner[2], inner[3], tuple(sorted(inner[4] + (clause,))), inner[5])
+        return ('call', inner, (), (), (clause,), ('sugar', False))
+    # statements
+    if tag == 'Param':
+        dflt = v.get('default', v.get('rest'))
+        return ('param', v['name'], v['kind'], enc_rust(v.get('domain')), enc_rust(dflt))
+    if tag == 'Named':
+        # RUST fuses part/anchor/surface into a tagged Named stmt
+        low = {'Part': 'part', 'Anchor': 'anchor', 'Surface': 'surface'}.get(v['tag'], v['tag'].lower())
+        return (low, v['name'], enc_rust(v['value']))
+    if tag == 'Let':    return ('let', v['name'], _ann(v.get('ann')), enc_rust(v.get('value', v.get('expr'))))
+    if tag == 'Joint':
+        return ('joint', v['name'], v['kind'], enc_rust(v.get('of')), enc_rust(v.get('on')),
+                enc_rust(v.get('to')), enc_rust(v.get('by')), bool(v.get('reversed')),
+                _enc_rust_dof(v.get('dof')))
+    if tag == 'Attach':
+        return ('attach', enc_rust(v.get('subject')), enc_rust(v.get('to')), enc_rust(v.get('by')),
+                enc_rust(v.get('at')), enc_rust(v.get('roll')), bool(v.get('flip')))
+    if tag == 'Animate':
+        return ('animate', v['name'], enc_rust(v.get('domain')), (v.get('mode') or ''),
+                enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')))
+    if tag == 'Relief':
+        return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
+    if tag == 'Finish':
+        return ('finish', enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('material')),
+                _uv(v.get('uv')))
+    if tag == 'Where':  return ('where', enc_rust(v))          # the Where value IS the predicate expr
+    if tag == 'Emit':
+        ev = enc_rust(v)                                       # v is a List expr (or a single item)
+        items = list(ev[1]) if isinstance(ev, tuple) and ev and ev[0] == 'list' else [ev]
+        return ('emit', tuple(sorted(items, key=repr)))
+    if tag == 'Fn':
+        params = tuple((p[0], _ann(p[1])) if isinstance(p, list) else (p, None) for p in v['params'])
+        return ('fn', v['name'], params, _ann(v.get('ret')), enc_rust(v['body']))
+    if tag == 'Import': return ('import', v['path'], v.get('alias'))
+    if tag == 'Shape':  return ('shape', v['name'], tuple(enc_rust(s) for s in v['body']))
+    if tag == 'Expr' or tag == 'ExprStmt': return ('exprstmt', enc_rust(v.get('expr', v)))
+    return ('UNKNOWN_RUST', tag)
+
+
+def _enc_rust_block(b):
+    if b is None:
+        return None
+    if isinstance(b, dict) and 'locals' in b:
+        locals_ = tuple(_enc_rust_local(s) for s in b.get('locals', []))
+        res = b.get('result')
+        if not locals_:                    # zero-local -> result (benign, matches RD/PEG)
+            return enc_rust(res) if res is not None else ('block', (), None)
+        return ('block', locals_, enc_rust(res) if res is not None else None)
+    return enc_rust(b)
+
+
+def _enc_rust_local(s):
+    e = enc_rust(s)
+    if e and e[0] == 'let':
+        return ('let', e[1], e[2], e[3])
+    return e
+
+
+def _enc_rust_dof(d):
+    if d is None:
+        return None
+    e = enc_rust(d)               # a dof is a Param-shaped node
+    if e and e[0] == 'param':
+        return ('dof', e[1], e[2], e[3], e[4], None)
+    return e
+
+
+# ---- small shared helpers ----
+def _numval(s):
+    if isinstance(s, (int, float)):
+        return round(float(s), 9)
+    s = str(s)
+    if s.endswith('%'):
+        return round(float(s[:-1]) / 100, 9)
+    return round(float(s), 9)
+
+
+def _is_ratio(s):
+    return isinstance(s, str) and s.endswith('%')
+
+
+def _ann(a):
+    return a if a else None
+
+
+def _peg_ann(t, i):
+    return t[i] if len(t) > i + 1 else None
+
+
+def _uv(u):
+    # RD stores finish uv as a bare string (often ''); PEG/RUST use None.
+    if isinstance(u, str):
+        return u or None
+    return enc_ast(u) if isinstance(u, A.Node) else None
+
+
+# ease is an expression node (a Name like `linear`, or a bezier Call) in all three.
+def _ease(e):
+    return enc_ast(e) if e is not None else None
+
+
+def _peg_ease(e):
+    return enc_peg(e) if e is not None else None
+
+
+def _rust_ease(e):
+    return enc_rust(e) if e is not None else None
+
+
+# =========================================================================
+# Diff: walk two encodings in parallel, collect leaf/shape divergences with a
+# structural path. Stop descending at the first mismatch on a branch.
+# =========================================================================
+def diff(a, b, path=()):
+    if a == b:
+        return []
+    if isinstance(a, tuple) and isinstance(b, tuple):
+        atag = a[0] if a and isinstance(a[0], str) else None
+        btag = b[0] if b and isinstance(b[0], str) else None
+        if atag is not None and btag is not None and atag != btag:
+            return [(path, a, b)]              # different node KIND
+        if len(a) != len(b):
+            return [(path, a, b)]              # different arity
+        head = atag if atag is not None else '·'
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out += diff(x, y, path + (head, i))
+        return out
+    return [(path, a, b)]
+
+
+_STRUCT_TAGS = {
+    'num', 'name', 'str', 'vec', 'list', 'choice', 'range', 'empty', 'bin', 'pipe',
+    'at', 'unary', 'field', 'sub', 'closure', 'block', 'call', 'param', 'part', 'let',
+    'anchor', 'surface', 'joint', 'attach', 'animate', 'relief', 'finish', 'where',
+    'emit', 'fn', 'import', 'shape', 'exprstmt', 'dof',
+}
+
+
+def _sig(path, *_):
+    """A stable STRUCTURAL signature: the nearest enclosing node KIND + the field
+    index under it. Never keys on a variable/keyword name (which would scatter one
+    real divergence class across dozens of per-name singletons)."""
+    kind, idx = '?', (path[-1] if path else '?')
+    for i in range(len(path) - 1, -1, -1):
+        if isinstance(path[i], str) and path[i] in _STRUCT_TAGS:
+            kind = path[i]
+            idx = path[i + 1] if i + 1 < len(path) and isinstance(path[i + 1], int) else '?'
+            break
+    field = _FIELD.get((kind, idx)) if isinstance(idx, int) else None
+    return f'{kind}/{field or f"#{idx}"}'
+
+
+_FIELD = {
+    ('closure', 1): 'param-sort', ('closure', 2): 'body',
+    ('num', 2): 'ratio', ('num', 1): 'value',
+    ('call', 5): 'clauses', ('call', 6): 'sugar', ('call', 1): 'head',
+    ('joint', 2): 'jkind', ('joint', 8): 'dof',
+    ('range', 1): 'repr', ('unary', 1): 'op',
+    ('param', 2): 'kind', ('relief', 1): 'kind', ('attach', 6): 'flip',
+}
+
+# map a raw divergence to a catalogued class when it matches a known shape.
+# ORDER MATTERS: most-specific signatures first (a Call's ('sugar',_) field and a
+# range's Bin would otherwise steal broader matches).
+def classify(path, a, b):
+    kinds = set(p for p in path if isinstance(p, str))
+    blob = repr(a) + repr(b)
+
+    def is_kind(x, k):
+        return isinstance(x, tuple) and x and x[0] == k
+
+    def has_sqrt_unary(x):
+        return is_kind(x, 'unary') and len(x) > 1 and x[1] in ('√', 'sqrt')
+
+    # 1. spin/travel desugar: a synthesized animate, or jkind flipping spin<->hinge.
+    if 'joint' in kinds or "('animate'" in blob or ("'spin'" in blob and "'hinge'" in blob):
+        return 'joint/spin-desugar'
+    # 2. closure param-sort (the divergence is inside a closure's param list).
+    if 'closure' in kinds:
+        return 'closure/param-sort'
+    # 3. range representation (Range node vs Bin('..') vs Range{Bin}).
+    if is_kind(a, 'range') or is_kind(b, 'range') or (is_kind(a, 'bin') and a[1] == '..') \
+       or (is_kind(b, 'bin') and b[1] == '..'):
+        return 'range/repr'
+    # 4. √ sugar: a real unary √ node opposite a sqrt call (or Call.sugar flip).
+    if has_sqrt_unary(a) or has_sqrt_unary(b) or (_sig(path, a, b) == 'call/sugar'):
+        return 'unary/sqrt-sugar'
+    # 5. ratio (%) flag.
+    if _sig(path, a, b) == 'num/ratio':
+        return 'num/ratio'
+    # 6. unary op spelling (neg vs -).
+    if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt'}:
+        return 'unary/op-spelling'
+    # 7. sort-annotations the frozen grammar drops (RD-only): let / fn param / fn ret.
+    sig = _sig(path, a, b)
+    if sig == 'let/#2':
+        return 'let/ann-inference'
+    if sig == 'fn/#2':
+        return 'fn/param-sort'
+    if sig == 'fn/#3':
+        return 'fn/ret-sort'
+    return sig
+
+
+# =========================================================================
+# Drivers
+# =========================================================================
+def parse_all(src):
+    """Return {'RD':enc|err, 'PEG':enc|err, 'RUST':enc|err} for one source."""
+    out = {}
+    try:
+        out['RD'] = tuple(enc_ast(s) for s in rd_parse(src))
+    except Exception as ex:
+        out['RD'] = ('ERR', f'{type(ex).__name__}: {ex}')
+    try:
+        out['PEG'] = tuple(enc_peg(s) for s in G.parse(src))
+    except Exception as ex:
+        out['PEG'] = ('ERR', f'{type(ex).__name__}: {ex}')
+    out['RUST'] = _rust_parse(src)
+    return out
+
+
+def _rust_parse(src):
+    binp = os.path.abspath(RUST_BIN)
+    if not os.path.exists(binp):
+        return ('ERR', 'rust binary missing (build aitna-cli)')
+    try:
+        p = subprocess.run([binp, 'parse', '--json', '/dev/stdin'], input=src,
+                           capture_output=True, text=True, timeout=30)
+        if p.returncode != 0 or not p.stdout.strip():
+            return ('ERR', f'rust rc={p.returncode}: {(p.stderr or p.stdout).strip()[:80]}')
+        data = json.loads(p.stdout)
+        return tuple(enc_rust(s) for s in data)
+    except Exception as ex:
+        return ('ERR', f'{type(ex).__name__}: {ex}')
+
+
+PAIRS = [('RD', 'PEG'), ('RD', 'RUST'), ('PEG', 'RUST')]
+
+
+def run(sources):
+    """sources: list of (label, src). Returns (findings, parse_errors)."""
+    findings = {}      # class -> list of (label, pair, path, a, b)
+    perrs = []         # (label, who, msg)
+    for label, src in sources:
+        enc = parse_all(src)
+        for who in ('RD', 'PEG', 'RUST'):
+            e = enc[who]
+            if isinstance(e, tuple) and e and e[0] == 'ERR':
+                perrs.append((label, who, e[1]))
+        good = {k: v for k, v in enc.items() if not (isinstance(v, tuple) and v and v[0] == 'ERR')}
+        for x, y in PAIRS:
+            if x not in good or y not in good:
+                continue
+            for d in diff(good[x], good[y]):
+                cls = classify(*d)
+                findings.setdefault(cls, []).append((label, f'{x}!={y}', *d))
+    return findings, perrs
+
+
+def main():
+    verbose = '-v' in sys.argv
+    strict = '--strict' in sys.argv
+    probes_only = '--probes-only' in sys.argv
+
+    sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
+    if not probes_only:
+        # corpus: pre-freeze source -> emit post-freeze -> feed identically to all 3
+        files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+        for f in files:
+            try:
+                prog = pre_parse(open(f).read())
+                src = EM.emit_program(prog)
+            except Exception:
+                continue
+            sources.append((f'corpus:{os.path.basename(f)}', src))
+
+    findings, perrs = run(sources)
+
+    print('=== same-source three-way parser divergence report ===')
+    print(f'  sources: {len(sources)}   divergence classes: {len(findings)}   parse-errors: {len(perrs)}')
+    print(f'  parsers: RD=parser_postfreeze  PEG=grammar_peg  RUST=aitna parse --json\n')
+
+    novel = []
+    for cls in sorted(findings, key=lambda c: -len(findings[c])):
+        hits = findings[cls]
+        known = cls in ALLOW
+        tag = 'KNOWN ' if known else '**NEW**'
+        print(f'  [{len(hits):4}] {tag} {cls}')
+        if known:
+            print(f'         {ALLOW[cls]}')
+        else:
+            novel.append(cls)
+        if verbose or not known:
+            ex = hits[0]
+            print(f'         e.g. {ex[0]}  ({ex[1]})  path={ex[2]}')
+            print(f'              a={_short(ex[3])}')
+            print(f'              b={_short(ex[4])}')
+
+    if perrs and verbose:
+        print(f'\n  --- parse errors ({len(perrs)}) ---')
+        seen = {}
+        for lbl, who, msg in perrs:
+            seen.setdefault((who, msg[:50]), []).append(lbl)
+        for (who, msg), lbls in sorted(seen.items(), key=lambda x: -len(x[1])):
+            print(f'  [{len(lbls):3}] {who}: {msg}')
+
+    ok = not novel and not (strict and any(c not in ALLOW for c in findings))
+    print(f'\n=== {"CLEAN (all divergences catalogued)" if ok else "DIVERGENCE"}: '
+          f'{sum(len(v) for v in findings.values())} total, {len(novel)} novel class(es) ===')
+    if strict:
+        return 0 if not novel else 1
+    return 0
+
+
+def _short(v, n=90):
+    s = repr(v)
+    return s if len(s) <= n else s[:n] + '…'
+
+
+if __name__ == '__main__':
+    sys.exit(main())
