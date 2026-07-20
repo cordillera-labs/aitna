@@ -128,13 +128,16 @@ def _py_emitted_codes() -> set:
 
 
 def _rust_emitted_codes() -> set:
-    """Codes the Rust checker *emits* — `.err("...")` in sem.rs plus the
-    `Code::X => "..."` labels in checker.rs. Deliberately does NOT count strings
-    that only appear in `sem.rs`'s `HARD` reference list (those are aggregated
-    for E-IMPORT, not emitted)."""
+    """Codes the Rust checker *emits* — `.err("...")` / `.err_at(span, "...")` in
+    sem.rs plus the `Code::X => "..."` labels in checker.rs. Deliberately does NOT
+    count strings that only appear in `sem.rs`'s `HARD` reference list (those are
+    aggregated for E-IMPORT, not emitted)."""
     codes = set()
     sem = open(os.path.join(RUST_SRC, "sem.rs"), encoding="utf-8").read()
+    # `.err("CODE"` (span defaults to the current node) and `.err_at(span, "CODE"`
+    # (span points at a specific child) are both emission sites.
     codes |= set(re.findall(r'\.err\(\s*"([EINSW]-[A-Z0-9-]+)"', sem))
+    codes |= set(re.findall(r'\.err_at\(\s*[^,]*,\s*"([EINSW]-[A-Z0-9-]+)"', sem))
     chk = open(os.path.join(RUST_SRC, "checker.rs"), encoding="utf-8").read()
     # `Code::Foo => "E-...",` — the wire labels the AST-shape layer emits.
     codes |= set(re.findall(r'=>\s*"([EINSW]-[A-Z0-9-]+)"', chk))

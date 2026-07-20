@@ -1356,3 +1356,85 @@ fn e_arg_fires_on_unknown_elbow_named_arg() {
         part p = sweep(disc(0.05)) along r\n}";
     assert_eq!(count_code(ok, "E-ARG"), 0);
 }
+
+// ---- Stage 3: diagnostic source spans + dedup ----------------------------
+//
+// Every diagnostic now carries the source range it points at, and identical
+// (code, span.start, msg) diagnostics are deduped (reproducing the reference's
+// `(code, line, col, msg)` dedup). These pin both properties.
+
+/// An unresolved-name E-NAME's span covers exactly the offending name.
+#[test]
+fn ename_span_covers_the_name() {
+    let src = "s = shape {\n  part p = cyl(1,1) |> move(nope)\n}";
+    let prog = parse(src).expect("parses");
+    let diags = sem::check(&prog);
+    let d = diags
+        .iter()
+        .find(|d| d.code == "E-NAME" && d.msg.contains("nope"))
+        .expect("an unresolved-name E-NAME for `nope`");
+    let (s, e) = (d.span.start as usize, d.span.end as usize);
+    assert_eq!(&src[s..e], "nope", "E-NAME span must cover the name token");
+}
+
+/// An unknown-head E-NAME points at the head, and TWO distinct unknown heads in
+/// one pipe chain (same message stem, different sites) are NOT collapsed — the
+/// per-head span keeps them apart under the point-key dedup.
+#[test]
+fn two_unknown_heads_in_a_pipe_are_not_deduped() {
+    let src = "s = shape {\n  part p = 1 |> nope(2) |> nope(3)\n}";
+    let prog = parse(src).expect("parses");
+    let diags = sem::check(&prog);
+    let unknown: Vec<_> = diags
+        .iter()
+        .filter(|d| d.code == "E-NAME" && d.msg.contains("unknown operator or function 'nope'"))
+        .collect();
+    assert_eq!(
+        unknown.len(),
+        2,
+        "two distinct `nope` call sites must each report (distinct spans)"
+    );
+    // each points at a real `nope` occurrence.
+    for d in &unknown {
+        let (s, e) = (d.span.start as usize, d.span.end as usize);
+        assert_eq!(&src[s..e], "nope");
+    }
+    // and their spans differ (the whole point of not collapsing).
+    assert_ne!(unknown[0].span.start, unknown[1].span.start);
+}
+
+/// The idle_beacon-style re-inference (an expression inferred twice — here a
+/// group functor-map preamble re-infers the same operand) emits its E-NAME just
+/// ONCE: the re-inferred node carries the same span both times, so the dedup
+/// collapses the exact duplicate. Uses the committed corpus twin.
+#[test]
+fn reinferred_duplicate_ename_is_deduped_once() {
+    let dir = manifest_dir().join("tests/corpus");
+    let src = fs::read_to_string(dir.join("eval__programs__idle_beacon.aitna"))
+        .expect("idle_beacon corpus twin present");
+    let prog = parse(&src).expect("parses");
+    // `check_in` with the (flat) corpus dir as import root: `import "lib/idles"`
+    // has no twin there, so `fx` binds an empty export surface and `fx.breathe`
+    // resolves to a module-member E-NAME — inferred twice (the group/animate
+    // preamble re-infers the operand), so the dedup must leave exactly one.
+    let n = sem::check_in(&prog, &dir)
+        .iter()
+        .filter(|d| d.code == "E-NAME" && d.msg.contains("breathe"))
+        .count();
+    assert_eq!(n, 1, "the re-inferred module-member E-NAME must appear once");
+}
+
+/// Two like-kind slide joints each report their own W-DOF-UNITS (per-joint span),
+/// rather than collapsing to one under the shared message.
+#[test]
+fn two_slide_joints_each_report_dof_units() {
+    let src = "s = shape {\n  \
+        part rail = cyl(1, 4)\n  \
+        joint a = slide rail by:(0,0,1)\n  \
+        joint b = slide rail by:(0,0,1)\n}";
+    assert_eq!(
+        count_code(src, "W-DOF-UNITS"),
+        2,
+        "each slide joint's units nudge is a distinct site"
+    );
+}

@@ -120,6 +120,7 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
+use crate::token::Span;
 use crate::relations::{self, ReplacedKind};
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
                    FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
@@ -137,6 +138,19 @@ pub struct SemDiag {
     /// Human-facing message. Not pinned by conformance (which keys on `code`);
     /// kept concise and close to the reference intent.
     pub msg: String,
+    /// The source range this diagnostic points at (byte offsets into the source).
+    /// The reference carries `(line, col)`; the byte-`start` is bijective with
+    /// that pair, so it reproduces the reference's dedup point-key exactly and
+    /// gives an IDE the range to underline. Defaults to the current
+    /// inferred/walked node's span (see [`Sem::cur_span`]); sites whose error
+    /// points at a specific child override it via [`Sem::err_at`].
+    ///
+    /// Not on the serde wire yet (Stage 4 owns the CLI/wasm wire change): the
+    /// CLI builds its `check --json` object manually from `code`/`msg`, and the
+    /// only serde use of `SemDiag` must stay byte-for-byte, so the span is
+    /// `skip`ped here and rehydrates to its `Default` on deserialize.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub span: Span,
 }
 
 /// The binding form recorded alongside a name's type in scope. Mirrors the
@@ -349,6 +363,13 @@ struct Sem {
     /// Empty by default — matching `check_text(..., styles=None)`, so the
     /// default [`check`] path suppresses `S-BEVEL` exactly like the reference.
     styles_on: HashSet<String>,
+    /// The span of the node currently being inferred / walked — the default
+    /// diagnostic span. Set at the top of [`Self::infer`] (`e.span`) and
+    /// [`Self::walk_member`] (`st.span`), so a bare [`Self::err`] points at
+    /// "the thing being checked right now". Sites that must point at a specific
+    /// child use [`Self::err_at`] instead. Faithful to the reference passing the
+    /// offending `node` to `Checker.err`.
+    cur_span: Span,
     diags: Vec<SemDiag>,
 }
 
@@ -377,6 +398,7 @@ impl Sem {
             module_rigs: HashMap::new(),
             rigs: HashMap::new(),
             styles_on: HashSet::new(),
+            cur_span: Span::default(),
             diags: Vec::new(),
         }
     }
@@ -391,7 +413,24 @@ impl Sem {
         s
     }
 
+    /// Emit a diagnostic pointing at the node currently being inferred/walked
+    /// ([`Self::cur_span`]). This is the common case — the error is about the
+    /// very node the checker is on.
     fn err(&mut self, code: &'static str, msg: String) {
+        self.emit(self.cur_span, code, msg);
+    }
+
+    /// Emit a diagnostic pointing at a specific `span` — used at sites whose
+    /// error is really about a CHILD node (a call argument, a name inside a
+    /// larger expression) rather than the whole current node, matching the
+    /// reference passing that child `node` to `Checker.err` for its line/col.
+    fn err_at(&mut self, span: Span, code: &'static str, msg: String) {
+        self.emit(span, code, msg);
+    }
+
+    /// The single push+dedup site both [`Self::err`] and [`Self::err_at`] route
+    /// through.
+    fn emit(&mut self, span: Span, code: &'static str, msg: String) {
         // Style rules are opt-in, per rule (`checker.py` `err`, 394-397): an
         // `S-<rule>` is emitted only when `<rule>` (lowercased) or `"all"` is in
         // the enabled set. `improvements` (I-*) and `notices` (N-*) are ON by
@@ -402,7 +441,22 @@ impl Sem {
                 return;
             }
         }
-        self.diags.push(SemDiag { code, msg });
+        // Dedup (`checker.py` `err`, 405-407): an expression re-inferred (e.g.
+        // a part expr walked twice, or a group-map preamble that re-infers an
+        // operand) would emit the SAME diagnostic twice at the SAME site. The
+        // reference keys dedup on `(code, line, col, msg)`; the byte-`start` is
+        // bijective with `(line, col)`, so `(code, span.start, msg)` reproduces
+        // it exactly. Keying on `start` ONLY (not the full range) matches the
+        // reference's point-key and is robust to end-offset differences between
+        // two inferences of the same node.
+        if self
+            .diags
+            .iter()
+            .any(|d| d.code == code && d.span.start == span.start && d.msg == msg)
+        {
+            return;
+        }
+        self.diags.push(SemDiag { code, msg, span });
     }
 
     fn push(&mut self) {
@@ -1640,7 +1694,14 @@ impl Sem {
                 && !reported.iter().any(|r| r.contains(sig.as_str()))
             {
                 reported.push(sig.as_str());
-                self.err(
+                // Point at the SECOND occurrence (`checker.py` passes `nodes[1]`):
+                // the message carries only the repeat count, so two distinct
+                // duplicated sub-expressions with the same count share (code, msg).
+                // Their spans differ, so `err_at` keeps them distinct under the
+                // point-key dedup — a bare `err` (stale `cur_span`) would collapse
+                // them.
+                self.err_at(
+                    nodes[1].span,
                     "I-LET",
                     format!(
                         "the same sub-expression is authored {}× — bind it once \
@@ -3023,6 +3084,11 @@ impl Sem {
             let StmtKind::Joint { name, kind: jkind, dof, .. } = &st.kind else {
                 continue;
             };
+            // Anchor this joint's DOF diagnostics at its own statement — two
+            // like-kind joints share the W-DOF-UNITS message, so without a
+            // per-joint span the dedup would collapse them (reference points
+            // each at its joint node).
+            self.cur_span = st.span;
             // the DOF kind: an explicit `param`-form kind, else the coupled
             // expression's resolved kind (`dof_expr_kind`) — mirrors the shared
             // `k = dof_kind or dof_expr_kind(...)` the reference decider reads.
@@ -3238,6 +3304,11 @@ impl Sem {
     }
 
     fn prebind_member(&mut self, st: &Stmt) {
+        // The binding statement is the diagnostic span for the shadow/label
+        // nudges below (no children are inferred here, so it stays accurate) —
+        // without it these helper-emitted warnings would share the default span
+        // and two same-name shadows would collapse under dedup.
+        self.cur_span = st.span;
         self.flag_binding_shadows(member_name(st), member_kind(st));
         if let StmtKind::Joint { dof: Some(d), .. } = &st.kind {
             let dof_name = match d {
@@ -3333,6 +3404,10 @@ impl Sem {
     /// — the sort-specific lints there belong to later rows; here we only build
     /// scope and resolve references).
     fn walk_member(&mut self, st: &Stmt) {
+        // The statement being walked is the default diagnostic span for
+        // member-level errors (inferring a child value overwrites it, as in
+        // `infer`).
+        self.cur_span = st.span;
         match &st.kind {
             StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                 let ty = self.infer(value);
@@ -4998,6 +5073,10 @@ impl Sem {
     /// heads and coarse (marked) for the arg-dependent builds — E-NAME does not
     /// depend on the latter, and the E-SORT slice will refine them.
     fn infer(&mut self, e: &Expr) -> Type {
+        // The node being inferred is the default diagnostic span. Inferring a
+        // child overwrites this, so an error emitted AFTER inferring children
+        // must pass its span explicitly (`err_at`) rather than rely on `err`.
+        self.cur_span = e.span;
         // group functor-map: force the element type for this node (`_elem_override`,
         // checker.py `infer` 3985).
         if let Some(ov) = self.elem_override.get(&expr_id(e)) {
@@ -5153,9 +5232,13 @@ impl Sem {
     fn infer_range(&mut self, lo: &Expr, hi: &Expr) -> Type {
         let lt = self.infer(lo);
         let rt = self.infer(hi);
-        for (side, ty) in [("lower", &lt), ("upper", &rt)] {
+        // Point each bound error at ITS operand (nested ranges re-infer to the
+        // innermost operand's span otherwise, collapsing distinct-site bound
+        // errors under the dedup — the reference passes each bound node to `err`).
+        for (side, ty, span) in [("lower", &lt, lo.span), ("upper", &rt, hi.span)] {
             if !is_numeric(&ty.sort) && ty.sort != ANY && ty.sort != crate::types::EMPTY {
-                self.err(
+                self.err_at(
+                    span,
                     "E-SORT",
                     format!("a range's {side} bound must be numeric — got {}", ty.sort),
                 );
@@ -5180,7 +5263,7 @@ impl Sem {
         }
         // a boolean set op (symbol or word form).
         if let Some(sym) = boolean_op(op) {
-            return self.infer_boolean(sym, &lt, &rt);
+            return self.infer_boolean(sym, &lt, &rt, left.span, right.span);
         }
         if matches!(op, "<" | ">" | "<=" | ">=" | "==" | "!=") {
             return Type::new(crate::types::BOOL);
@@ -5228,12 +5311,19 @@ impl Sem {
     /// A boolean `∪`/`∩`/`∖` over two inferred operand types (`_inf_Bin` boolean
     /// arm). Group broadcast, Path ∩, Surface/Solid mix, and the require_solid /
     /// require_planar operand checks — all E-SORT.
-    fn infer_boolean(&mut self, op: &str, lt: &Type, rt: &Type) -> Type {
+    /// `lspan`/`rspan` are the source spans of the two operand nodes, so the
+    /// per-operand `require_solid`/`require_planar` checks point at the offending
+    /// operand (as the reference does, passing each operand node to `err`).
+    /// Without distinct spans, `x ∩ y` with two bad operands would emit the same
+    /// "needs Solid operands" message at one span twice and the dedup would
+    /// collapse them to a single diagnostic.
+    fn infer_boolean(&mut self, op: &str, lt: &Type, rt: &Type, lspan: Span, rspan: Span) -> Type {
         // broadcast over a Group{Uniform} (subject on the LEFT).
         if (lt.sort == GROUP) ^ (rt.sort == GROUP) {
             if lt.sort == GROUP {
                 if !lt.has(UNIFORM) || lt.elem.is_none() {
-                    self.err(
+                    self.err_at(
+                        lspan,
                         "E-SORT",
                         format!(
                             "'{op}' broadcasts only over a Group{{Uniform}} (from \
@@ -5244,11 +5334,12 @@ impl Sem {
                     return lt.clone();
                 }
                 let elem = (*lt.elem.clone().unwrap()).clone();
-                let inner = self.infer_boolean(op, &elem, rt);
+                let inner = self.infer_boolean(op, &elem, rt, lspan, rspan);
                 return group_of(inner, &[UNIFORM]);
             }
             // group on the RIGHT — a fold, not a map.
-            self.err(
+            self.err_at(
+                rspan,
                 "E-SORT",
                 format!(
                     "`x {op} G` over a Group is a FOLD, not a map — aggregate the group \
@@ -5260,14 +5351,16 @@ impl Sem {
         // Path ∩ Path — the shared edge where two face rims meet.
         if lt.sort == PATH || rt.sort == PATH {
             if op != "∩" {
-                self.err(
+                self.err_at(
+                    lspan,
                     "E-SORT",
                     format!("'{op}' isn't defined on Paths — only ∩ (the shared edge)"),
                 );
             } else if !matches!(lt.sort.as_str(), s if s == PATH || s == ANY || s == crate::types::EMPTY)
                 || !matches!(rt.sort.as_str(), s if s == PATH || s == ANY || s == crate::types::EMPTY)
             {
-                self.err(
+                self.err_at(
+                    lspan,
                     "E-SORT",
                     "∩ on a Path needs both operands Paths — the two face rims".to_string(),
                 );
@@ -5282,7 +5375,8 @@ impl Sem {
         let (a_surf, b_surf) = (lt.sort == SURFACE, rt.sort == SURFACE);
         let (a_sol, b_sol) = (lt.sort == SOLID, rt.sort == SOLID);
         if (a_surf && b_sol) || (a_sol && b_surf) {
-            self.err(
+            self.err_at(
+                lspan,
                 "E-SORT",
                 format!(
                     "'{op}' mixes a Surface and a Solid — a boolean needs both operands \
@@ -5292,12 +5386,12 @@ impl Sem {
             return Type::new(SOLID).with_facets([FACES, EDGES]);
         }
         if a_surf || b_surf {
-            self.require_planar(lt, op);
-            self.require_planar(rt, op);
+            self.require_planar(lt, op, lspan);
+            self.require_planar(rt, op, rspan);
             return Type::new(SURFACE).with_facets([PLANAR, ONESIDED, EDGES]);
         }
-        self.require_solid(lt, op);
-        self.require_solid(rt, op);
+        self.require_solid(lt, op, lspan);
+        self.require_solid(rt, op, rspan);
         let field = lt.has(FIELD) && rt.has(FIELD);
         let mut facets: Vec<&str> = vec![FACES, EDGES];
         if field {
@@ -5307,25 +5401,27 @@ impl Sem {
     }
 
     /// `require_solid` (4379): a boolean operand must be a Solid.
-    fn require_solid(&mut self, ty: &Type, op: &str) {
+    fn require_solid(&mut self, ty: &Type, op: &str, span: Span) {
         if !matches!(ty.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY) {
-            self.err("E-SORT", format!("'{op}' needs Solid operands, got {}", ty.sort));
+            self.err_at(span, "E-SORT", format!("'{op}' needs Solid operands, got {}", ty.sort));
         }
     }
 
     /// `require_planar` (4383): a surface-boolean operand must be a Planar
     /// Surface — a non-Surface is E-SORT, a curved (non-Planar) Surface is E-CAP.
-    fn require_planar(&mut self, ty: &Type, op: &str) {
+    fn require_planar(&mut self, ty: &Type, op: &str, span: Span) {
         if ty.sort == ANY || ty.sort == crate::types::EMPTY {
             return;
         }
         if ty.sort != SURFACE {
-            self.err(
+            self.err_at(
+                span,
                 "E-SORT",
                 format!("'{op}' on surfaces needs Planar Surface operands, got {}", ty.sort),
             );
         } else if !ty.has(PLANAR) {
-            self.err(
+            self.err_at(
+                span,
                 "E-CAP",
                 format!("'{op}' needs a Planar Surface — a curved patch has no shared plane for 2-D CSG"),
             );
@@ -5560,6 +5656,7 @@ impl Sem {
             self.bind(p, "param", Type::new(ANY));
         }
         for st in &body.locals {
+            self.cur_span = st.span;
             self.flag_binding_shadows(member_name(st), member_kind(st));
             self.walk_member(st);
         }
@@ -5633,7 +5730,8 @@ impl Sem {
                                     } else {
                                         avail.join(", ")
                                     };
-                                    self.err(
+                                    self.err_at(
+                                        head.span,
                                         "E-NAME",
                                         format!(
                                             "'{k}' is not a param/DOF of shape \
@@ -5670,20 +5768,21 @@ impl Sem {
             for (k, _) in named {
                 if !cparams.contains(&k.as_str()) {
                     if matches!(h, "ring" | "radial") && matches!(k.as_str(), "gap" | "spread") {
-                        self.err("E-ARG", format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"));
+                        self.err_at(head.span, "E-ARG", format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"));
                     } else {
                         let allowed = if cparams.is_empty() {
                             "none (positional only)".to_string()
                         } else {
                             cparams.join(", ")
                         };
-                        self.err("E-ARG", format!("`{h}` has no argument `{k}:` (takes: {allowed})"));
+                        self.err_at(head.span, "E-ARG", format!("`{h}` has no argument `{k}:` (takes: {allowed})"));
                     }
                 }
             }
         }
         if pipe_op_params(h).is_some() && pos.len() > 1 {
-            self.err(
+            self.err_at(
+                head.span,
                 "E-ARG",
                 format!("`{h}` takes its settings by NAME (e.g. `depth:0.04`) — the positional value after the subject is dropped silently"),
             );
@@ -5708,7 +5807,8 @@ impl Sem {
                 let drivable = self.shape_sigs.get(h).cloned().unwrap_or_default();
                 for (k, v) in named {
                     if !drivable.contains(k) {
-                        self.err(
+                        self.err_at(
+                            head.span,
                             "E-NAME",
                             format!("'{k}' is not a param/DOF of shape '{h}'"),
                         );
@@ -5747,7 +5847,8 @@ impl Sem {
                 } else {
                     String::new()
                 };
-                self.err(
+                self.err_at(
+                    head.span,
                     "E-CALL",
                     format!(
                         "'{h}' is a {form}, not a function or shape — it cannot \
@@ -5760,7 +5861,8 @@ impl Sem {
 
         // A statement keyword used in expression position → E-NAME (specific).
         if STMT_KEYWORD_HEADS.contains(&h) {
-            self.err(
+            self.err_at(
+                head.span,
                 "E-NAME",
                 format!("'{h}' is a shape-body statement, not an expression"),
             );
@@ -5769,7 +5871,7 @@ impl Sem {
         }
 
         // Unknown head — a typo or an undefined fn/shape.
-        self.err("E-NAME", format!("unknown operator or function '{h}'"));
+        self.err_at(head.span, "E-NAME", format!("unknown operator or function '{h}'"));
         self.infer_call_args(pos, named, clauses, &[]);
         Type::new(ANY)
     }
