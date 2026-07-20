@@ -1,0 +1,61 @@
+# Aitna — agent guide
+
+Aitna is a DSL for **authored, composable, typed 3D form**: a program *denotes* a
+geometric form; backends interpret that denotation (mesh / scene graph / SDF).
+Start with [README.md](README.md) for the language and repo tour, and
+[CONTRIBUTING.md](CONTRIBUTING.md) for the full test matrix and the two golden/spec
+rules. This file is the fast orientation.
+
+## Working docs — read these before changing behavior or re-opening a question
+
+| Doc | Holds |
+|---|---|
+| [RESEARCH.md](RESEARCH.md) | non-obvious findings / gotchas / landmines ("bit us once, will again") — read before debugging the parser, checker, realize, rig, materials, IR/IDE, or the build. **When something surprising-but-correct bites you, add an entry here** rather than burying it in a commit message. |
+| [DECISIONS.md](DECISIONS.md) | ratified "we chose X because Y" records. Decisions already specified in `spec/` are one-line pointers; this file owns the WHY the spec doesn't. |
+| [DEFERRED.md](DEFERRED.md) | deliberate non-decisions — things chosen NOT to build, side-conditions left build-time, work parked with a known trigger. Check here before re-opening a "why isn't X static/implemented?" question. |
+| [TECH_DEBT.md](TECH_DEBT.md) | shortcuts/gaps carried on purpose, each with its eventual exit. |
+| [TODO.md](TODO.md) | active / planned work. |
+| [spec/](spec/) | **normative**: `GRAMMAR_SPEC.md`, `aitna_operational_semantics.md`, `aitna_asset_ir.md`, `aitna_cheatsheet.md`. Behavior changes land in the spec + conformance suites, not the implementation alone. |
+
+Keep these current as part of the change, not after it: a new gotcha → RESEARCH,
+a design call → DECISIONS, a parked idea → DEFERRED, a known shortcut → TECH_DEBT.
+
+## Layout
+
+`aitna/` reference implementation (Python, **stdlib-only**: lexer/parser/checker/IR/
+rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
+`grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
+`ide/` browser editor · `corpus_postfreeze/` the post-freeze corpus. See the
+README's "What's here" table for detail.
+
+## Commands
+
+```bash
+# Python reference (stdlib-only, nothing to install)
+python3 -m aitna.run_tests        # checker + evaluator + IR suites
+python3 -m aitna.test_rigmath     # rig math + golden pose vectors
+python3 -m aitna.test_ir_wire     # IR wire-format golden conformance
+
+# Grammar conformance (run from repo root, root on the path)
+PYTHONPATH=. python3 grammar_freeze/oracle.py            # corpus acceptance
+PYTHONPATH=. python3 grammar_freeze/structural_equiv.py  # expression equivalence
+PYTHONPATH=. python3 grammar_freeze/stmt_equiv.py        # statement equivalence
+
+# Rust core
+cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings
+
+# Geometry backend (optional — needs Blender 5.x, headless)
+blender --background --python aitna/bpy/test_geo.py
+python3 -m aitna.bpy.transpile FILE.aitna --res 640
+```
+
+## Conventions
+
+- **Golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
+  and `aitna/golden/ir_wire/*.json` pin published contracts any port must
+  reproduce; a diff is a reviewed semantic change — regenerate deliberately
+  (`REGOLD=1` / `--update`), never to make a red test go green.
+- **The spec is normative** — see the `spec/` row above.
+- **Sign off commits** for the DCO: `git commit -s` (no CLA; dual `MIT OR Apache-2.0`).
+- The repo is **private until the public announcement** — do not add
+  business/monetization content; keep it a clean technical OSS repo.
