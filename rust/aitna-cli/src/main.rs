@@ -14,6 +14,71 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use aitna_core::token::Span;
+
+/// A precomputed index of line-start byte offsets for O(log n) byte→(line, col)
+/// conversion.
+///
+/// Matches the Python IDE service contract (`aitna/service.py` `/api/check`
+/// emits diagnostics with 1-based `line` and **char-based** `col`): line 1
+/// starts at byte 0, and `col` counts Unicode scalar values (chars) from the
+/// line start, NOT bytes. The lexer's byte spans are half-open `[start, end)`,
+/// so converting `end` yields an exclusive `end_col` that lines up with the
+/// reference parser's `end_col = col + char_width` (`parser.py::_tok_end`).
+struct LineIndex<'a> {
+    src: &'a str,
+    /// Byte offset of the start of each line (`starts[0] == 0`; each subsequent
+    /// entry is the byte just past a `\n`).
+    starts: Vec<usize>,
+}
+
+impl<'a> LineIndex<'a> {
+    fn new(src: &'a str) -> Self {
+        let mut starts = vec![0usize];
+        for (i, b) in src.bytes().enumerate() {
+            if b == b'\n' {
+                starts.push(i + 1);
+            }
+        }
+        LineIndex { src, starts }
+    }
+
+    /// Byte offset → (line, col), both 1-based; `col` counts chars (Unicode
+    /// scalar values) from the line start. A default/zero offset maps to
+    /// (1, 1); offsets past EOF clamp to the source length. Offsets that land
+    /// mid-char (should not happen — token spans are char-aligned) walk back to
+    /// the enclosing char boundary rather than panicking.
+    fn line_col(&self, off: u32) -> (u32, u32) {
+        let mut off = (off as usize).min(self.src.len());
+        while off > 0 && !self.src.is_char_boundary(off) {
+            off -= 1;
+        }
+        // Greatest line-start <= off. `starts[0] == 0 <= off` always, so the
+        // `Err` branch's `i` is >= 1.
+        let line_idx = match self.starts.binary_search(&off) {
+            Ok(i) => i,
+            Err(i) => i - 1,
+        };
+        let line_start = self.starts[line_idx];
+        let col = self.src[line_start..off].chars().count() + 1;
+        (line_idx as u32 + 1, col as u32)
+    }
+
+    /// A half-open byte `Span` → the IDE's diagnostic span object:
+    /// `{"line", "col", "end_line", "end_col"}` (1-based line, char-based col;
+    /// end is exclusive). Key names + basing match `service.py` exactly.
+    fn span_json(&self, sp: Span) -> serde_json::Value {
+        let (line, col) = self.line_col(sp.start);
+        let (end_line, end_col) = self.line_col(sp.end);
+        serde_json::json!({
+            "line": line,
+            "col": col,
+            "end_line": end_line,
+            "end_col": end_col,
+        })
+    }
+}
+
 fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
@@ -134,12 +199,28 @@ fn cmd_check(args: &[String]) -> ExitCode {
                 let shape = aitna_core::checker::check(&prog);
                 let sem = aitna_core::sem::check_in(&prog, base_dir);
                 if as_json {
+                    // Byte offset → (line, col) index over this file's source,
+                    // built once and shared by every diagnostic's span.
+                    let li = LineIndex::new(&src);
                     let mut objs: Vec<serde_json::Value> = Vec::new();
                     for d in &shape {
-                        objs.push(serde_json::json!({"code": d.code.label(), "msg": d.msg}));
+                        // The four AST-shape codes don't carry a span yet
+                        // (stages 0-3 added spans to `SemDiag` only), so they
+                        // report the default span → line 1, col 1. Kept additive
+                        // and forward-compatible: when `checker::Diagnostic`
+                        // grows a span, only the `Span::default()` below changes.
+                        objs.push(serde_json::json!({
+                            "code": d.code.label(),
+                            "msg": d.msg,
+                            "span": li.span_json(Span::default()),
+                        }));
                     }
                     for d in &sem {
-                        objs.push(serde_json::json!({"code": d.code, "msg": d.msg}));
+                        objs.push(serde_json::json!({
+                            "code": d.code,
+                            "msg": d.msg,
+                            "span": li.span_json(d.span),
+                        }));
                     }
                     let env = serde_json::json!({"parsed": true, "diags": objs});
                     println!("{env}");
@@ -221,5 +302,84 @@ fn cmd_parse(args: &[String]) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
+    #[test]
+    fn zero_span_is_line1_col1() {
+        let li = LineIndex::new("part a = cube 1\n");
+        assert_eq!(li.line_col(0), (1, 1));
+        // A default Span maps its whole range to (1,1)..(1,1).
+        let s = li.span_json(Span::default());
+        assert_eq!(s["line"], 1);
+        assert_eq!(s["col"], 1);
+        assert_eq!(s["end_line"], 1);
+        assert_eq!(s["end_col"], 1);
+    }
+
+    #[test]
+    fn mid_line_token() {
+        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
+        let src = "part a = cube 1\n";
+        let li = LineIndex::new(src);
+        assert_eq!(&src[9..13], "cube");
+        assert_eq!(li.line_col(9), (1, 10)); // start
+        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
+    }
+
+    #[test]
+    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
+        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
+        // line after it must count as chars, not bytes.
+        // Bytes: l e t _ r _ = _ √(3 bytes) 2
+        //        0 1 2 3 4 5 6 7 8..10      11
+        let src = "let r = √2 + x\n";
+        let li = LineIndex::new(src);
+        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
+        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
+        assert_eq!(li.line_col(8), (1, 9));
+        // The `2` is at byte 11 but char col 10 (√ is ONE char).
+        assert_eq!(&src[11..12], "2");
+        assert_eq!(li.line_col(11), (1, 10));
+        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
+        assert_eq!(&src[15..16], "x");
+        assert_eq!(li.line_col(15), (1, 14));
+    }
+
+    #[test]
+    fn token_on_line_greater_than_one() {
+        // Line 3 starts after two newlines.
+        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
+        let li = LineIndex::new(src);
+        // Byte offset of `c` on line 3: find it.
+        let off = src.find("part c").unwrap() as u32;
+        assert_eq!(li.line_col(off), (3, 1));
+        // The `cube` on line 3 is 9 chars in → col 10, line 3.
+        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
+        assert_eq!(li.line_col(cube3), (3, 10));
+    }
+
+    #[test]
+    fn offset_at_exact_line_start_is_col1() {
+        let src = "a\nbb\nccc\n";
+        let li = LineIndex::new(src);
+        // Byte 2 is the start of line 2 ("bb").
+        assert_eq!(&src[2..4], "bb");
+        assert_eq!(li.line_col(2), (2, 1));
+        // Byte 5 is the start of line 3 ("ccc").
+        assert_eq!(&src[5..8], "ccc");
+        assert_eq!(li.line_col(5), (3, 1));
+    }
+
+    #[test]
+    fn offset_past_eof_clamps() {
+        let src = "abc";
+        let li = LineIndex::new(src);
+        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
     }
 }
