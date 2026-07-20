@@ -964,3 +964,98 @@ fn module_positives() {
     }
     eprintln!("module positives OK: {total} entry programs");
 }
+
+// ===================== structure-suggestion port =====================
+//
+// Focused positive reproductions of the `suggest_structure` /
+// `suggest_planar_csg` / `suggest_hollow` advisory codes. Each source is
+// confirmed to trigger exactly the same code in the Python reference (see
+// `grammar_freeze/regressions/`), and the convergence gate
+// (`grammar_freeze/check_regressions`) proves py == rust on the same fixtures.
+// These are unit-level guards so a regression is caught by `cargo test` alone.
+
+/// Count of `code` emitted by the default checker over `src`.
+fn count_code(src: &str, code: &str) -> usize {
+    let prog = parse(src).unwrap_or_else(|e| panic!("source failed to parse: {e}"));
+    sem::check(&prog).iter().filter(|d| d.code == code).count()
+}
+
+#[test]
+fn structure_i_array_fires_on_repeated_parts() {
+    let src = "arr = shape {\n  \
+        part a = cyl(1,1) |> move((2,0,0))\n  \
+        part b = cyl(1,1) |> move((4,0,0))\n  \
+        part c = cyl(1,1) |> move((6,0,0))\n}";
+    assert_eq!(count_code(src, "I-ARRAY"), 1);
+    assert_eq!(count_code(src, "I-MIRROR"), 0);
+}
+
+#[test]
+fn structure_i_mirror_fires_on_reflected_pair() {
+    let src = "mir = shape {\n  \
+        part l = cyl(1,1) |> move((2,0,0))\n  \
+        part r = cyl(1,1) |> move((-2,0,0))\n}";
+    assert_eq!(count_code(src, "I-MIRROR"), 1);
+    assert_eq!(count_code(src, "I-ARRAY"), 0);
+}
+
+#[test]
+fn structure_i_double_sided_fires_on_one_sided_flat() {
+    let src = "flat = shape {\n  part f = disc(1)\n}";
+    assert_eq!(count_code(src, "I-DOUBLE-SIDED"), 1);
+}
+
+#[test]
+fn structure_i_let_fires_on_duplicated_subexpr() {
+    let src = "l = shape {\n  \
+        part a = cyl(1,1) |> move((2,3,4)) |> rotz(0.5)\n  \
+        part b = cyl(1,1) |> move((2,3,4)) |> rotz(0.5) |> move((9,0,0))\n}";
+    assert_eq!(count_code(src, "I-LET"), 1);
+}
+
+#[test]
+fn planar_csg_fires_on_equal_height_coaxial_cyls() {
+    let src = "ring = shape {\n  part b = cyl(2,1) ∖ cyl(1,1)\n}";
+    assert_eq!(count_code(src, "I-PLANAR-CSG"), 1);
+    // the flat-ring idiom is I-PLANAR-CSG's, never I-HOLLOW's.
+    assert_eq!(count_code(src, "I-HOLLOW"), 0);
+}
+
+#[test]
+fn hollow_fires_on_concentric_same_kind_inset() {
+    let src = "hol = shape {\n  part b = sphere(2) ∖ sphere(1)\n}";
+    assert_eq!(count_code(src, "I-HOLLOW"), 1);
+    assert_eq!(count_code(src, "I-PLANAR-CSG"), 0);
+}
+
+#[test]
+fn hollow_skips_placed_off_centre_cut() {
+    // a moved subtrahend is a genuine notch, not a concentric hollow.
+    let src = "notch = shape {\n  part b = cube(2) ∖ (cube(1) |> move((0.5,0,0)))\n}";
+    assert_eq!(count_code(src, "I-HOLLOW"), 0);
+}
+
+/// S-BEVEL is a STYLE rule — opt-in per rule, suppressed by the default
+/// [`sem::check`] (matching `check_text(..., styles=None)`), so the default
+/// path and the `check_regressions` gate see nothing. Enabling the style pass
+/// (`sem::check_styled`) surfaces it on a hard-cornered solid; a bevelled solid
+/// stays clean.
+#[test]
+fn s_bevel_is_style_gated() {
+    let src = "b = shape {\n  part body = cube(1)\n}";
+    let prog = parse(src).expect("parse");
+    // default: style rules off — nothing.
+    assert_eq!(sem::check(&prog).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
+    // styles enabled: the chamfer suggestion fires.
+    assert_eq!(
+        sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
+        1
+    );
+    // a chamfered solid is clean even with styles on.
+    let beveled = "b = shape {\n  part body = cube(1) |> bevel(0.1)\n}";
+    let bprog = parse(beveled).expect("parse");
+    assert_eq!(
+        sem::check_styled(&bprog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
+        0
+    );
+}

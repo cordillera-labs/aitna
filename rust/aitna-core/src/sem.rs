@@ -157,6 +157,19 @@ pub fn check(program: &[Stmt]) -> Vec<SemDiag> {
     s.diags
 }
 
+/// Like [`check`], but with the named STYLE rules enabled (the reference's
+/// `check_text(..., styles=…)`). Style diagnostics (`S-*`, e.g. `S-BEVEL`) are
+/// opt-in per rule and stay suppressed under the default [`check`]; pass rule
+/// slugs (lowercased, e.g. `"bevel"`) or `"all"` to surface them. The default
+/// gate paths (CLI `check`, `check_regressions`) never enable styles, so this is
+/// exercised only where a caller explicitly asks for the style pass.
+pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
+    let mut s = Sem::new();
+    s.styles_on = styles.iter().map(|r| r.to_ascii_lowercase()).collect();
+    s.run(program);
+    s.diags
+}
+
 /// Run the semantic checker with `base_dir` as the import root, so `import`
 /// statements resolve, load, and recursively check real files on disk
 /// (`checker.py` `run` + `_resolve_import`, `modules.py`). Emits `E-IMPORT` for
@@ -330,6 +343,12 @@ struct Sem {
     /// carry it (`_resolve_import`). Built only when this checker is an imported
     /// sub-module (it is the export surface, never consumed locally).
     rigs: ModRigs,
+    /// The enabled STYLE rules (`checker.py` `styles_on`, set from the `styles`
+    /// option). Style diagnostics (`S-*`) are OPT-IN per rule: `err` suppresses
+    /// an `S-<rule>` unless its lowercased `rule` (or `"all"`) is in this set.
+    /// Empty by default — matching `check_text(..., styles=None)`, so the
+    /// default [`check`] path suppresses `S-BEVEL` exactly like the reference.
+    styles_on: HashSet<String>,
     diags: Vec<SemDiag>,
 }
 
@@ -357,6 +376,7 @@ impl Sem {
             module_defs: HashMap::new(),
             module_rigs: HashMap::new(),
             rigs: HashMap::new(),
+            styles_on: HashSet::new(),
             diags: Vec::new(),
         }
     }
@@ -372,6 +392,16 @@ impl Sem {
     }
 
     fn err(&mut self, code: &'static str, msg: String) {
+        // Style rules are opt-in, per rule (`checker.py` `err`, 394-397): an
+        // `S-<rule>` is emitted only when `<rule>` (lowercased) or `"all"` is in
+        // the enabled set. `improvements` (I-*) and `notices` (N-*) are ON by
+        // default here, matching the reference's default flags.
+        if let Some(rule) = code.strip_prefix("S-") {
+            let rule = rule.to_ascii_lowercase();
+            if !self.styles_on.contains("all") && !self.styles_on.contains(&rule) {
+                return;
+            }
+        }
         self.diags.push(SemDiag { code, msg });
     }
 
@@ -604,6 +634,18 @@ impl Sem {
         // in the reference's slot — after `suggest_couplings` (876, I-COUPLE, not
         // yet ported) and before `suggest_joint_mounts` (883).
         self.suggest_unused_params(body);
+        // I-ARRAY / I-MIRROR / I-DOUBLE-SIDED / S-BEVEL / I-LET
+        // (`suggest_structure`, checker.py 1255, call site 878): static
+        // structure-improving suggestions. Runs after `suggest_unused_params`
+        // (877) and before `suggest_planar_csg` (879), mirroring the reference.
+        self.suggest_structure(body);
+        // I-PLANAR-CSG (`suggest_planar_csg`, checker.py 1319, call site 879):
+        // the equal-height coaxial `cyl ∖ cyl` flat-ring idiom.
+        self.suggest_planar_csg(body);
+        // I-HOLLOW (`suggest_hollow`, checker.py 1528, call site 880): a
+        // concentric same-kind boolean inset that should be a `shell`. Runs
+        // before `suggest_joint_mounts` (883), mirroring the reference.
+        self.suggest_hollow(body);
         // I-MOUNT (`suggest_joint_mounts`, checker.py 2854) then I-CARRY
         // (`suggest_carry`, 2908): symbolic rig-connectivity suggestions — two
         // joints that share a coordinate dependency but sit in separate subtrees,
@@ -1187,6 +1229,271 @@ impl Sem {
                 );
             }
         }
+    }
+
+    /// `suggest_structure` (checker.py 1255) — static structure-improving
+    /// suggestions derived from the rewrite catalog: repeated parts → a
+    /// combinator (**I-ARRAY** ≥3, **I-MIRROR** a reflected pair), a standalone
+    /// one-sided flat → maybe `double_sided` (**I-DOUBLE-SIDED**), a hard-cornered
+    /// solid → the opt-in chamfer style (**S-BEVEL**, style-gated), and a
+    /// duplicated sub-expression → a `let` (**I-LET**).
+    ///
+    /// Faithful port. Parts are grouped by `exact_sig(strip_move(expr))` in body
+    /// order (first-seen order preserved so emission is deterministic); a
+    /// same-signature pair with mirror-symmetric outer moves is I-MIRROR, ≥3 is
+    /// I-ARRAY. I-LET dedupes longest-signature-first and skips a signature that
+    /// is a substring of an already-reported one.
+    fn suggest_structure(&mut self, body: &[Stmt]) {
+        let parts: Vec<(&str, &Expr)> = body
+            .iter()
+            .filter_map(|s| match s {
+                Stmt::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                _ => None,
+            })
+            .collect();
+
+        // --- I-ARRAY / I-MIRROR: the SAME element (outer `move` stripped) at
+        // different placements. First-seen signature order is preserved. ---
+        let mut order: Vec<String> = Vec::new();
+        let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, (_, expr)) in parts.iter().enumerate() {
+            let sig = exact_sig(strip_move(expr));
+            groups.entry(sig.clone()).or_insert_with(|| {
+                order.push(sig.clone());
+                Vec::new()
+            });
+            groups.get_mut(&sig).expect("just inserted").push(i);
+        }
+        for sig in &order {
+            let members = &groups[sig];
+            let names = members
+                .iter()
+                .map(|&i| parts[i].0)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if members.len() == 2 {
+                let v0 = self.outer_move(parts[members[0]].1);
+                let v1 = self.outer_move(parts[members[1]].1);
+                if let (Some(v0), Some(v1)) = (v0, v1) {
+                    if is_mirror(&v0, &v1) {
+                        self.err(
+                            "I-MIRROR",
+                            format!(
+                                "parts {names} are a mirror-symmetric pair — you can write \
+                                 one and reflect it: `mirror axis:x of {{ … }}` (§9.3). \
+                                 (Independent is fine; --no-improve to silence.)"
+                            ),
+                        );
+                    }
+                }
+            } else if members.len() >= 3 {
+                self.err(
+                    "I-ARRAY",
+                    format!(
+                        "parts {names} are structurally identical modulo a transform — a \
+                         combinator is more concise and composable: \
+                         `radial`/`linear`/`grid`/`place` (§9.1). (Separate named parts \
+                         are fine; --no-improve to silence.)"
+                    ),
+                );
+            }
+        }
+
+        // --- I-DOUBLE-SIDED / S-BEVEL: per-part ---
+        for (name, expr) in &parts {
+            // a standalone one-sided flat ships back-face-culled; whether the back
+            // is seen is a scene question → a suggestion, not a warning.
+            let one_sided = self
+                .lookup(name)
+                .is_some_and(|(_, ty)| ty.sort == SURFACE && ty.has(ONESIDED) && !ty.has(TWOSIDED));
+            if one_sided {
+                self.err(
+                    "I-DOUBLE-SIDED",
+                    format!(
+                        "part '{name}' is a standalone one-sided flat — it is invisible \
+                         from behind (back-face culled). If both faces may be seen, make \
+                         it `double_sided front:.. back:..` (§9.5). (One-sided decals are \
+                         fine.)"
+                    ),
+                );
+            }
+            // style: chamfer hard-cornered primitives (DESIGN.md), opt-in (S-*).
+            if has_head(expr, &["cube", "box", "prism"]) && !has_head(expr, &["bevel"]) {
+                self.err(
+                    "S-BEVEL",
+                    format!(
+                        "part '{name}' is a hard-cornered solid with no chamfer — the art \
+                         direction favours bevelled edges: `… |> bevel <r>` (DESIGN.md)."
+                    ),
+                );
+            }
+        }
+
+        // --- I-LET: a non-trivial sub-expression authored verbatim 2+ times ---
+        let mut counts: HashMap<String, Vec<&Expr>> = HashMap::new();
+        for st in body {
+            if let Some(ex) = stmt_expr(st) {
+                collect_dups(ex, &mut counts);
+            }
+        }
+        // Longest signature first (a `sorted(key=-len)`); ties broken by the
+        // signature text for determinism — no equal-length distinct signature is
+        // a substring of another, so the substring dedupe is order-independent.
+        let mut entries: Vec<(&String, &Vec<&Expr>)> = counts.iter().collect();
+        entries.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(b.0)));
+        let mut reported: Vec<&str> = Vec::new();
+        for (sig, nodes) in entries {
+            if nodes.len() >= 2
+                && sig.len() >= 16
+                && !reported.iter().any(|r| r.contains(sig.as_str()))
+            {
+                reported.push(sig.as_str());
+                self.err(
+                    "I-LET",
+                    format!(
+                        "the same sub-expression is authored {}× — bind it once \
+                         (`let x = …`) and reuse it: shared definition, anti-drift, and \
+                         one value drives every use (§3.8). (--no-improve to silence.)",
+                        nodes.len()
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `suggest_planar_csg` (checker.py 1319) — **I-PLANAR-CSG**. The thin-solid
+    /// ring idiom `cyl o h ∖ cyl i h` (two coaxial bare cylinders of equal height,
+    /// subtracted) is a flat annular *profile* modelled as a solid — it can't then
+    /// be extruded/lofted to a different section. Fires only on the exact idiom
+    /// (both bare cyls, equal height signature, differing radius signature, no
+    /// transforms) so it never misfires on a genuine 3-D cut.
+    fn suggest_planar_csg(&mut self, body: &[Stmt]) {
+        // Gather the message pieces first (a `&self` const-fold pass), then emit —
+        // avoids borrowing `self` mutably while the AST nodes are held.
+        let mut hits: Vec<(String, String, String)> = Vec::new();
+        for st in body {
+            let Some(ex) = stmt_expr(st) else { continue };
+            let mut nodes: Vec<&Expr> = Vec::new();
+            all_nodes(ex, &mut nodes);
+            for n in nodes {
+                let Expr::Bin(op, l, r) = n else { continue };
+                if op != "∖" || !is_bare_cyl(l) || !is_bare_cyl(r) {
+                    continue;
+                }
+                let (Expr::Call { pos: lp, .. }, Expr::Call { pos: rp, .. }) =
+                    (l.as_ref(), r.as_ref())
+                else {
+                    continue;
+                };
+                let (lo, lh) = (&lp[0], &lp[1]);
+                let (ri, rh) = (&rp[0], &rp[1]);
+                if exact_sig(lh) != exact_sig(rh) || exact_sig(lo) == exact_sig(ri) {
+                    continue;
+                }
+                // documented idiom: outer ∖ inner; if both radii are constant and
+                // reversed (outer < inner) name them the right way round.
+                let (mut o, mut i) = (lo, ri);
+                if let (Some(a), Some(b)) = (self.const_fold(lo), self.const_fold(ri)) {
+                    if a < b {
+                        o = ri;
+                        i = lo;
+                    }
+                }
+                hits.push((render_expr(i), render_expr(o), render_expr(lh)));
+            }
+        }
+        for (i, o, lh) in hits {
+            self.err(
+                "I-PLANAR-CSG",
+                format!(
+                    "`cyl … ∖ cyl …` models a flat ring as a solid — it can't be \
+                     re-profiled (extruded/lofted to another section). Prefer the planar \
+                     profile: `extrude (annulus {i} {o}) {lh}` (§9.5). (A genuine 3-D cut \
+                     is fine; --no-improve to silence.)"
+                ),
+            );
+        }
+    }
+
+    /// `suggest_hollow` (checker.py 1528) — **I-HOLLOW**. `outer ∖ inner` of the
+    /// SAME primitive kind, with `inner` a concentric (un-moved) inset, hand-rolls
+    /// a hollow — `shell t` gives a true even-thickness wall. Fires only when the
+    /// subtrahend derefs to the same primitive head, that head is in
+    /// [`HOLLOW_PRIMS`], the subtrahend is NOT placed (a moved/rotated/scaled cut
+    /// is a genuine notch), and it is NOT the equal-height coaxial `cyl ∖ cyl`
+    /// flat-ring idiom (which I-PLANAR-CSG owns).
+    fn suggest_hollow(&mut self, body: &[Stmt]) {
+        let dm = defmap(body);
+        let mut hits: Vec<String> = Vec::new();
+        for st in body {
+            let Some(ex) = stmt_expr(st) else { continue };
+            let mut nodes: Vec<&Expr> = Vec::new();
+            all_nodes(ex, &mut nodes);
+            for n in nodes {
+                let Expr::Bin(op, l, r) = n else { continue };
+                if op != "∖" {
+                    continue;
+                }
+                let (lc, _) = deref_prim(l, &dm);
+                let (rc, placed) = deref_prim(r, &dm);
+                let (Some(lc), Some(rc)) = (lc, rc) else { continue };
+                let (Some(lh), Some(rh)) = (call_head(lc), call_head(rc)) else {
+                    continue;
+                };
+                if lh != rh || !HOLLOW_PRIMS.contains(&lh) || placed {
+                    continue;
+                }
+                // equal-height coaxial cylinders are the flat washer profile.
+                if lh == "cyl" {
+                    if let (Expr::Call { pos: lp, .. }, Expr::Call { pos: rp, .. }) = (lc, rc) {
+                        if lp.len() >= 2
+                            && rp.len() >= 2
+                            && exact_sig(&lp[1]) == exact_sig(&rp[1])
+                        {
+                            continue;
+                        }
+                    }
+                }
+                hits.push(lh.to_string());
+            }
+        }
+        for lh in hits {
+            self.err(
+                "I-HOLLOW",
+                format!(
+                    "`outer ∖ inner` of two {lh}s hand-rolls a hollow — prefer `<outer> \
+                     |> shell t` for a true even-thickness wall (even on angled faces; a \
+                     boolean inset is uneven if it differs per axis). (A placed/off-centre \
+                     cut is a genuine notch — this only fires on a concentric same-shape \
+                     inset; --no-improve to silence.)"
+                ),
+            );
+        }
+    }
+
+    /// `_const_vec` (checker.py 1624): the constant vector value of a `VecLit`,
+    /// or `None` if any component isn't a compile-time constant.
+    fn const_vec(&self, e: &Expr) -> Option<Vec<f64>> {
+        let Expr::Vec(items) = e else { return None };
+        let mut out = Vec::with_capacity(items.len());
+        for it in items {
+            out.push(self.const_fold(it)?);
+        }
+        Some(out)
+    }
+
+    /// `_outer_move` (checker.py 1607): the constant translation of the outermost
+    /// `|> move (…)` in a pipe chain, or `None` (no move / non-constant vector).
+    fn outer_move(&self, e: &Expr) -> Option<Vec<f64>> {
+        let Expr::Pipe(l, r) = e else { return None };
+        if let Expr::Call { head, pos, .. } = r.as_ref() {
+            if matches!(head.as_ref(), Expr::Name(n) if n == "move") && !pos.is_empty() {
+                if let Some(v) = self.const_vec(&pos[0]) {
+                    return Some(v);
+                }
+            }
+        }
+        self.outer_move(l)
     }
 
     /// `suggest_joint_mounts` (checker.py 2854) — **I-MOUNT** (INFO). Two joints
@@ -7297,6 +7604,334 @@ fn walk_calls<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     expr_children(e, &mut kids);
     for c in kids {
         walk_calls(c, out);
+    }
+}
+
+// ===================== structure-suggestion helpers =====================
+//
+// The AST fingerprints + peelers shared by `suggest_structure` /
+// `suggest_planar_csg` / `suggest_hollow` (and reused by later advisory ports).
+// Ported over the Rust AST, where the Python `A.Call`'s `clause_expr`/`blocks`
+// live as separate `Expr::Clause` wrappers — a bare `Expr::Call` therefore
+// carries no clause, so `_is_bare_cyl`'s `not clause_expr and not blocks` reduces
+// to "a plain 2-arg unnamed `cyl` call".
+
+/// `_HOLLOW_PRIMS` (checker.py 1352): primitive heads for which a same-kind
+/// concentric boolean inset reads as a hand-rolled hollow.
+const HOLLOW_PRIMS: &[&str] = &["cube", "box", "cyl", "prism", "sphere", "cone"];
+
+/// `_PLACE_OPS` (checker.py 1353): pipe ops that POSITION a value — a placed
+/// subtrahend is a notch, not a concentric hollow.
+const PLACE_OPS: &[&str] = &["move", "rotate", "rotx", "roty", "rotz", "scale", "place"];
+
+/// The head NAME of a call (`A.Call.head`, a string in the reference), or `None`
+/// when the node isn't a call / its head isn't a bare name.
+fn call_head(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Call { head, .. } => match head.as_ref() {
+            Expr::Name(s) => Some(s.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The defining expression of the shape-body statements the reference walks with
+/// `getattr(st, "expr", None)` — a `let`/`part`/`anchor`/`surface`/`def` value,
+/// a `where` predicate, or an `emit` body. Joints (`dof_expr`/`to`/`by`),
+/// params, animates, and imports have no `.expr` and contribute nothing.
+fn stmt_expr(st: &Stmt) -> Option<&Expr> {
+    match st {
+        Stmt::Let { value, .. } | Stmt::Named { value, .. } | Stmt::Def { value, .. } => {
+            Some(value)
+        }
+        Stmt::Where(e) | Stmt::Emit(e) => Some(e),
+        _ => None,
+    }
+}
+
+/// `_walk_nodes` (checker.py 1568): the pre-order list of `e` and every nested
+/// expression node (via [`expr_children`], which — like the reference's
+/// dataclass walk — descends `pos`/`named`/clause/list/vec but not a call head).
+fn all_nodes<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+    out.push(e);
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        all_nodes(c, out);
+    }
+}
+
+/// `_is_bare_cyl` (checker.py 1564): a plain `cyl(r, h)` — head `cyl`, exactly
+/// two positional args, no named args (and, in this AST, no wrapping clause).
+fn is_bare_cyl(e: &Expr) -> bool {
+    matches!(e, Expr::Call { head, pos, named }
+        if matches!(head.as_ref(), Expr::Name(n) if n == "cyl")
+            && pos.len() == 2
+            && named.is_empty())
+}
+
+/// `_has_head` (checker.py 1631): does any nested call (or pipe RHS call) have a
+/// head in `heads`? The pipe-RHS case is subsumed by the general call scan (the
+/// RHS call is itself a visited node), kept explicit to mirror the reference.
+fn has_head(e: &Expr, heads: &[&str]) -> bool {
+    let mut nodes = Vec::new();
+    all_nodes(e, &mut nodes);
+    nodes.iter().any(|n| match n {
+        Expr::Call { head, .. } => matches!(head.as_ref(), Expr::Name(s) if heads.contains(&s.as_str())),
+        Expr::Pipe(_, r) => call_head(r).is_some_and(|h| heads.contains(&h)),
+        _ => false,
+    })
+}
+
+/// `_strip_move` (checker.py 1617): drop the outermost `|> move (…)` so two
+/// parts that are the same element at different positions share a signature.
+fn strip_move(e: &Expr) -> &Expr {
+    if let Expr::Pipe(l, r) = e {
+        if matches!(call_head(r), Some("move")) {
+            return l;
+        }
+    }
+    e
+}
+
+/// `_is_mirror` (checker.py 1600): two constant vectors that agree on every
+/// component except EXACTLY one, which is negated (a single-axis reflection).
+fn is_mirror(a: &[f64], b: &[f64]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let flips: Vec<usize> = (0..a.len())
+        .filter(|&i| (a[i] + b[i]).abs() < 1e-9 && a[i].abs() > 1e-9)
+        .collect();
+    let same = (0..a.len())
+        .filter(|i| !flips.contains(i))
+        .all(|i| (a[i] - b[i]).abs() < 1e-9);
+    flips.len() == 1 && same
+}
+
+/// `_peel_pipe` (checker.py 1355): strip the outer `|> op` chain to the base
+/// expression, returning the base and the peeled op-head names (a non-name RHS
+/// head reads as `""`). Stops at a pipe whose RHS is not a call.
+fn peel_pipe(mut n: &Expr) -> (&Expr, Vec<&str>) {
+    let mut ops = Vec::new();
+    while let Expr::Pipe(l, r) = n {
+        if let Expr::Call { head, .. } = r.as_ref() {
+            ops.push(match head.as_ref() {
+                Expr::Name(s) => s.as_str(),
+                _ => "",
+            });
+            n = l;
+        } else {
+            break;
+        }
+    }
+    (n, ops)
+}
+
+/// `_deref_prim` (checker.py 1363): follow `Name → definition` and peel
+/// `|> op` layers to the underlying primitive `Call`. Returns `(prim_call?,
+/// placed)` — `placed` is true if a positioning op ([`PLACE_OPS`]) sits in the
+/// chain (a placed subtrahend is a notch, not a concentric hollow).
+fn deref_prim<'a>(mut n: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> (Option<&'a Expr>, bool) {
+    let mut placed = false;
+    for _ in 0..8 {
+        if let Expr::Name(id) = n {
+            if let Some(d) = dm.get(id.as_str()) {
+                n = *d;
+                continue;
+            }
+        }
+        let (base, ops) = peel_pipe(n);
+        if ops.iter().any(|o| PLACE_OPS.contains(o)) {
+            placed = true;
+        }
+        if let Expr::Name(id) = base {
+            if dm.contains_key(id.as_str()) {
+                n = base;
+                continue;
+            }
+        }
+        return (matches!(base, Expr::Call { .. }).then_some(base), placed);
+    }
+    (None, placed)
+}
+
+/// `_leaf_profile` (checker.py 1689): `(num-literal count, distinct-name count)`
+/// among the leaves under `n` — how much CONCRETE content it carries vs. mere
+/// references. A call head is a string in the reference (not a leaf name here
+/// either — [`expr_children`] omits it), so it is not counted.
+fn leaf_profile(n: &Expr) -> (u32, usize) {
+    fn walk(x: &Expr, nums: &mut u32, names: &mut HashSet<String>) {
+        match x {
+            Expr::Num(_) => *nums += 1,
+            Expr::Name(id) => {
+                names.insert(id.clone());
+            }
+            _ => {}
+        }
+        let mut kids = Vec::new();
+        expr_children(x, &mut kids);
+        for c in kids {
+            walk(c, nums, names);
+        }
+    }
+    let (mut nums, mut names) = (0u32, HashSet::new());
+    walk(n, &mut nums, &mut names);
+    (nums, names.len())
+}
+
+/// Peel `Expr::Clause` wrappers to the node they decorate. A clause chain
+/// (`x on A from B`) wraps its head in successive `Clause` nodes; the reference
+/// AST instead FOLDS those clauses into the one `A.Call`, so for the structural
+/// helpers a clause-wrapped call must be treated as that single fused call.
+fn clause_base(mut n: &Expr) -> &Expr {
+    while let Expr::Clause { head, .. } = n {
+        n = head;
+    }
+    n
+}
+
+/// `_collect_dups` (checker.py 1718): index every "substantial" sub-expression
+/// (a pipe, or a call with positional args) that carries real content (a literal
+/// or 2+ referenced names) by its `exact_sig`, so a signature authored 2+ times
+/// is a `let` candidate. A trivial wrap of a single bound name factors nothing.
+///
+/// AST-bridge: the reference fuses a call's `on`/`from`/`of` clauses INTO the
+/// `A.Call` node, so `quad a b on X` is ONE indexed call whose signature and
+/// leaf-profile fold in `X` — there is no bare `quad a b` node. Here those
+/// clauses are `Expr::Clause` wrappers, so a clause chain bottoming out in a
+/// call-with-args is indexed as that single fused unit (its `exact_sig` /
+/// `leaf_profile` already descend into the clause args), and the wrapped bare
+/// call is NOT indexed on its own — otherwise `quad a b` looks duplicated across
+/// two surfaces that actually differ only in their `on <face>` clause (a false
+/// I-LET), and a `quad a b on face` repeated verbatim looks like a trivial
+/// one-name wrap (a missed I-LET). We still descend into the call's args and the
+/// clause values so nested duplicates are found (the reference recurses those
+/// fields too).
+fn collect_dups<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Expr>>) {
+    if matches!(n, Expr::Clause { .. })
+        && matches!(clause_base(n), Expr::Call { pos, .. } if !pos.is_empty())
+    {
+        let (nums, names) = leaf_profile(n);
+        if nums > 0 || names > 1 {
+            counts.entry(exact_sig(n)).or_default().push(n);
+        }
+        descend_fused_clause(n, counts);
+        return;
+    }
+    let substantial =
+        matches!(n, Expr::Pipe(..)) || matches!(n, Expr::Call { pos, .. } if !pos.is_empty());
+    if substantial {
+        let (nums, names) = leaf_profile(n);
+        if nums > 0 || names > 1 {
+            counts.entry(exact_sig(n)).or_default().push(n);
+        }
+    }
+    let mut kids = Vec::new();
+    expr_children(n, &mut kids);
+    for c in kids {
+        collect_dups(c, counts);
+    }
+}
+
+/// Recurse into a fused clause-call's constituents (the clause values and the
+/// base call's positional/named args) WITHOUT indexing the intermediate clause
+/// nodes or the base call as standalone units — the reference has no such nodes,
+/// they are folded into the one fused `A.Call` already indexed by the caller.
+fn descend_fused_clause<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Expr>>) {
+    match n {
+        Expr::Clause { head, arg, .. } => {
+            collect_dups(arg, counts);
+            descend_fused_clause(head, counts);
+        }
+        Expr::Call { pos, named, .. } => {
+            for p in pos {
+                collect_dups(p, counts);
+            }
+            for (_, v) in named {
+                collect_dups(v, counts);
+            }
+        }
+        _ => collect_dups(n, counts),
+    }
+}
+
+/// `_render` (checker.py 1583): a compact human-readable rendering of a numeric /
+/// name / arithmetic / call expression for a diagnostic message (`…` for
+/// anything richer). Message-only — not compared by any gate.
+fn render_expr(e: &Expr) -> String {
+    match e {
+        Expr::Num(s) => const_num(s).map_or_else(|| s.clone(), fmt_num),
+        Expr::Name(id) => id.clone(),
+        Expr::Unary(op, x) if op == "neg" || op == "-" => format!("-{}", render_expr(x)),
+        Expr::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+            format!("{} {op} {}", render_expr(l), render_expr(r))
+        }
+        Expr::Field(b, name) => format!("{}.{name}", render_expr(b)),
+        Expr::Call { head, pos, .. } => {
+            let h = match head.as_ref() {
+                Expr::Name(s) => s.clone(),
+                other => render_expr(other),
+            };
+            let args = pos.iter().map(render_expr).collect::<Vec<_>>().join(" ");
+            let s = if args.is_empty() { h } else { format!("{h} {args}") };
+            if s.is_empty() { "…".into() } else { s }
+        }
+        _ => "…".into(),
+    }
+}
+
+/// Format a folded numeric like the reference's `repr(float)` — an integral
+/// value keeps a trailing `.0` (Rust `{:?}` matches Python `repr` here).
+fn fmt_num(v: f64) -> String {
+    format!("{v:?}")
+}
+
+/// `_exact_sig` (checker.py 1655): a structural fingerprint that KEEPS numbers
+/// and names (unlike `_shape_sig`, which abstracts them). Two subtrees sign
+/// identically iff they are structurally identical. Nodes the reference leaves
+/// unhandled fall through to a stable variant tag (matching its
+/// `type(n).__name__` default); `Expr::Clause` — the reference's inlined
+/// `clause_expr` — is signed structurally so a clause still distinguishes.
+fn exact_sig(n: &Expr) -> String {
+    match n {
+        Expr::Num(s) => const_num(s).map_or_else(|| s.clone(), fmt_num),
+        Expr::Name(id) => id.clone(),
+        Expr::Vec(items) => {
+            format!("({})", items.iter().map(exact_sig).collect::<Vec<_>>().join(","))
+        }
+        Expr::List(items) => {
+            format!("[{}]", items.iter().map(exact_sig).collect::<Vec<_>>().join(","))
+        }
+        Expr::Call { head, pos, named } => {
+            let h = match head.as_ref() {
+                Expr::Name(s) => s.clone(),
+                other => exact_sig(other),
+            };
+            let mut nv: Vec<String> =
+                named.iter().map(|(k, v)| format!("{k}:{}", exact_sig(v))).collect();
+            nv.sort();
+            format!(
+                "{h}({}|{})",
+                pos.iter().map(exact_sig).collect::<Vec<_>>().join(","),
+                nv.join(",")
+            )
+        }
+        Expr::Clause { word, head, arg } => {
+            format!("{}⟨{word}={}⟩", exact_sig(head), exact_sig(arg))
+        }
+        Expr::Pipe(l, r) => format!("{}|>{}", exact_sig(l), exact_sig(r)),
+        Expr::Bin(op, l, r) => format!("({}{op}{})", exact_sig(l), exact_sig(r)),
+        Expr::Unary(op, x) => format!("{op}{}", exact_sig(x)),
+        Expr::Field(b, name) => format!("{}.{name}", exact_sig(b)),
+        Expr::Subscript(b, i) => format!("{}[{}]", exact_sig(b), exact_sig(i)),
+        Expr::At(b, c) => format!("{}@{}", exact_sig(b), exact_sig(c)),
+        Expr::Range(..) => "Range".into(),
+        Expr::Str(_) => "Str".into(),
+        Expr::Sort(_) => "Sort".into(),
+        Expr::Empty(_) => "Empty".into(),
+        Expr::Closure { .. } => "Closure".into(),
     }
 }
 

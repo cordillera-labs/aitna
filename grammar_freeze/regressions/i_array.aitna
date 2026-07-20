@@ -1,0 +1,5 @@
+arr_rig = shape {
+  part a = cyl(1,1) |> move((2,0,0))
+  part b = cyl(1,1) |> move((4,0,0))
+  part c = cyl(1,1) |> move((6,0,0))
+}

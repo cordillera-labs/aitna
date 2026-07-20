@@ -1,9 +1,16 @@
 binding_cycle | py=E-CONSTR | rust=E-CONSTR
 clean_control | py= | rust=
+i_array | py=I-ARRAY | rust=I-ARRAY
+i_double_sided | py=I-DOUBLE-SIDED | rust=I-DOUBLE-SIDED
+i_hollow | py=I-HOLLOW | rust=I-HOLLOW
+i_let | py=I-LET | rust=I-LET
+i_mirror | py=I-MIRROR | rust=I-MIRROR
+i_planar_csg | py=I-PLANAR-CSG | rust=I-PLANAR-CSG
 let_ann_mismatch | py=E-SORT | rust=E-SORT
 param_default_choice | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_default_range | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_unused | py=I-UNUSED-PARAM | rust=I-UNUSED-PARAM
+s_bevel | py= | rust=
 spin_desugar | py= | rust=
 travel_bare_dof | py= | rust=
 where_nonbool_predicate | py=E-CONSTR | rust=E-CONSTR
