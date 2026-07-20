@@ -6,8 +6,8 @@ divergence REPORTER.
 Motivation (the "canon hides divergence" trap): structural_equiv proves the
 pre-freeze RD parser agrees with the frozen PEG, but it does so through a
 canonicaliser (`canon_ast`) that was tuned — rule by rule — to erase exactly
-the fields the three parsers DISAGREE on (closure-param sort and Range-vs-Bin,
-both since RECONCILED; plus Num.ratio, √-sugar-vs-unary). The suite is green because the canon speaks every
+the fields the three parsers DISAGREE on (closure-param sort, Range-vs-Bin, and
+√-sugar-vs-unary, all since RECONCILED; plus Num.ratio). The suite is green because the canon speaks every
 dialect, not because the parsers emit the same tree. Every one of those erased
 fields is READ by a real consumer (evaluator or checker), so "conformance-green"
 does not imply "the production parser realises the same geometry".
@@ -87,9 +87,11 @@ ALLOW = {
     # A.Range. The CSG tracer no longer special-cases Bin('..'). All three now
     # emit a first-class range; intentionally NOT in ALLOW so --strict fails if a
     # parser reverts to a '..' Bin.
-    'unary/sqrt-sugar':
-        'RD models √x and sqrt(x) as a sugared sqrt Call (Call.sugar); PEG+RUST model √ as a '
-        'unary op. Checker reads Call.sugar. Reconcile.',
+    # RECONCILED (freeze amendment 'reconcile √ to a unary op'): unary/sqrt-sugar —
+    # RD used to model √x as a sugared `sqrt` Call (Call.sugar); it now emits a
+    # Unary("√") like PEG+RUST, and `sqrt(x)` stays a real Call in all three. The
+    # `sugar` field is gone. Intentionally NOT in ALLOW so --strict fails if a
+    # parser reverts √ to a Call.
     'num/ratio':
         'ratio (%) flag: RD carries Num.ratio; PEG/RUST infer it from the "%" suffix in the '
         'raw literal. Checker _inf_Num returns RATIO vs SCALAR off it.',
@@ -561,9 +563,6 @@ def classify(path, a, b):
     def is_kind(x, k):
         return isinstance(x, tuple) and x and x[0] == k
 
-    def has_sqrt_unary(x):
-        return is_kind(x, 'unary') and len(x) > 1 and x[1] in ('√', 'sqrt')
-
     # 1. spin/travel desugar: a synthesized animate, or jkind flipping spin<->hinge.
     if 'joint' in kinds or "('animate'" in blob or ("'spin'" in blob and "'hinge'" in blob):
         return 'joint/spin-desugar'
@@ -576,16 +575,13 @@ def classify(path, a, b):
     if is_kind(a, 'range') or is_kind(b, 'range') or (is_kind(a, 'bin') and a[1] == '..') \
        or (is_kind(b, 'bin') and b[1] == '..'):
         return 'range/repr'
-    # 4. √ sugar: a real unary √ node opposite a sqrt call (or Call.sugar flip).
-    if has_sqrt_unary(a) or has_sqrt_unary(b) or (_sig(path, a, b) == 'call/sugar'):
-        return 'unary/sqrt-sugar'
-    # 5. ratio (%) flag.
+    # 4. ratio (%) flag.
     if _sig(path, a, b) == 'num/ratio':
         return 'num/ratio'
-    # 6. unary op spelling (neg vs -).
+    # 5. unary op spelling (neg vs -).
     if 'unary' in kinds and {a, b} <= {'neg', '-', '∂', 'boundary', '√', 'sqrt'}:
         return 'unary/op-spelling'
-    # 7. sort-annotations the frozen grammar drops (RD-only): let / fn param / fn ret.
+    # 6. sort-annotations the frozen grammar drops (RD-only): let / fn param / fn ret.
     sig = _sig(path, a, b)
     if sig == 'let/#2':
         return 'let/ann-inference'

@@ -924,7 +924,7 @@ class Parser:
                 raise ParseError("√ sits directly against its operand — "
                                  "√2, √name, or √(…)", t.line, t.col)
             operand = self.parse_postfix()
-            return self._finish(A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True))
+            return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
             return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))

@@ -61,7 +61,6 @@ DISPOSITION = {
     ('Call', 'named'):       (CANON, 'named args'),
     ('Call', 'blocks'):      (CANON, 'of/with block clauses (folded into the clause bag)'),
     ('Call', 'clause_expr'): (CANON, 'along/with-expr clauses'),
-    ('Call', 'sugar'):       (IGNORED, 'provenance flag for √-style sugar; head already normalized; zero reads in evaluator/checker'),
     ('Pipe', 'left'):        (CANON, 'pipe source'),
     ('Pipe', 'right'):       (CANON, 'pipe transform'),
     ('Bin', 'op'):           (CANON, 'binary operator'),
@@ -180,9 +179,6 @@ def _cases():
         # eval-ignored: canon MUST NOT move
         ('Num.ratio', IGNORED,
          A.Num(val=0.2, ratio=False), A.Num(val=0.2, ratio=True)),
-        ('Call.sugar', IGNORED,
-         A.Call(head='sqrt', pos=[A.Num(val=2)], sugar=False),
-         A.Call(head='sqrt', pos=[A.Num(val=2)], sugar=True)),
         ('LetStmt.ann', IGNORED,
          A.LetStmt(name='x', ann=None, expr=A.Num(val=1)),
          A.LetStmt(name='x', ann='length', expr=A.Num(val=1))),

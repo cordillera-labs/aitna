@@ -4481,6 +4481,17 @@ dock = shape {
     else:
         nfail += 1
         fails.append(("PROFILE house/art expansion", f"house={hc} art={ac}"))
+    # S-SQRT glyph-exemption: `√x` parses to a Unary("√") (not a `sqrt` Call), so the
+    # style must fire on the `sqrt(x)` call form yet stay silent on the glyph — even
+    # with the rule ON. (The reconciled √-as-unary representation; see SAME_SOURCE_EQUIV.md.)
+    ssrc = "t = shape { part a = cyl √2.0 1.0   part b = cyl sqrt(3.0) 1.0 }"
+    sst = {d.code for d in check_text(ssrc, "sqrt-glyph-exempt", styles={"sqrt"}).styles}
+    if "S-SQRT" in sst and sum("S-SQRT" == d.code for d in
+                               check_text(ssrc, "sqrt-glyph-exempt", styles={"sqrt"}).styles) == 1:
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("S-SQRT glyph-exempt (√ must not fire, sqrt() must)", f"codes={sst}"))
 
     print(f"\n{'='*60}\nAitna checker tests: {npass} passed, {nfail} failed\n{'='*60}")
     for label, rep in fails:

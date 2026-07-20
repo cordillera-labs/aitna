@@ -4,8 +4,8 @@
 reports every place their ASTs disagree, with **near-zero normalization**. It
 exists because `structural_equiv` (the older PEG↔RD oracle) compares through a
 canonicaliser (`canon_ast`) that was tuned — rule by rule — to *erase* exactly
-the fields the parsers disagree on. Those erased fields (closure-param sort and
-Range-vs-Bin — both since RECONCILED — plus `Num.ratio`, √-sugar) are each READ
+the fields the parsers disagree on. Those erased fields (closure-param sort,
+Range-vs-Bin, and √-sugar — all since RECONCILED — plus `Num.ratio`) are each READ
 by a real consumer (the
 evaluator or the checker), so "structural_equiv green" does **not** imply "the
 production parser realises the same program". This tool inverts that: it keeps
@@ -54,7 +54,6 @@ that exist today. `--strict` tolerates these and fails only on a NEW class.
 | class | count | kind | note |
 |---|---|---|---|
 | `joint/spin-desugar` | ~0.6k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
-| `unary/sqrt-sugar` | ~2 | representation | RD models `√x` as a sugared `sqrt` Call; PEG+RUST as a unary `√` op |
 
 Every remaining class is **benign** (a synonym / RD-only enrichment) or an
 **intentional** phase difference — none is load-bearing. A load-bearing class is
@@ -96,8 +95,16 @@ parser), after which its ALLOW entry is deleted and it becomes a hard gate.
   `p_unary`/`p_operand`) and the Rust parser (`prefix_op`) emit `neg` and `∂`,
   matching RD. Every consumer already dispatches on those names
   (`evaluator.py:302` `n.op == "neg"`, `checker.py` `n.op == "∂"`; the Rust
-  consumers were defensively tolerant of both). `√` and the `sqrt`/`√` distinction
-  are a separate class (`unary/sqrt-sugar`), untouched here.
+  consumers were defensively tolerant of both).
+- `unary/sqrt-sugar` (the "reconcile √ to a unary op" amendment): RD used to model
+  `√x` as a sugared `sqrt` Call carrying a `Call.sugar` provenance flag, while
+  PEG+RUST modeled `√` as a `Unary("√")` op. Now RD (`parser.py`/`parser_postfreeze.py`)
+  also emits `Unary("√")`, the `sugar` field is gone, and `sqrt(x)` stays a real
+  Call in all three. The S-SQRT lint fires on every `sqrt` Call (the glyph form is
+  inherently exempt — it is no longer a Call); `√`'s type/fold/render all fall
+  through to the same coarse `ANY`/`None`/`…` the Rust checker uses, so the
+  reconciliation adds no diagnostic. `sqrt(x)` (the call form) is a distinct,
+  intentional shape and is NOT reconciled away.
 
 ## Run
 

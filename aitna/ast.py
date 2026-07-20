@@ -58,7 +58,6 @@ class Call(Node):
     named: Dict[str, Node] = field(default_factory=dict)
     blocks: Dict[str, "Closure"] = field(default_factory=dict)  # of/with
     clause_expr: Dict[str, Node] = field(default_factory=dict)   # along, with-expr
-    sugar: bool = False     # produced by a sugar form (e.g. √ for sqrt)
 
 
 @dataclass
@@ -76,7 +75,7 @@ class Bin(Node):
 
 @dataclass
 class Unary(Node):
-    op: str = ""              # ∂ / boundary / neg
+    op: str = ""              # ∂ / boundary / neg / √
     operand: Node = None
 
 

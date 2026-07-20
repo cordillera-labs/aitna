@@ -1018,9 +1018,9 @@ class Parser:
             # `√(x.len)`, `√f(2)` = `√(f(2))`), and it nests (`√√2`). Gluedness is
             # now style, not grammar (juxtaposition is retired, so a spaced `√ x`
             # can no longer grab across an argument boundary). `sqrt(x)` is the
-            # ASCII twin; both desugar to a `sqrt` call.
+            # ASCII twin (`sqrt(x)` stays a Call; the glyph is a unary op).
             operand = self.parse_postfix()
-            return self._finish(A.Call(t.line, t.col, head="sqrt", pos=[operand], sugar=True))
+            return self._finish(A.Unary(t.line, t.col, op="√", operand=operand))
         if t.kind == "IDENT" and t.val == "boundary":
             self.next()
             return self._finish(A.Unary(t.line, t.col, op="∂", operand=self.parse_app()))

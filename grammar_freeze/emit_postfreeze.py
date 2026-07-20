@@ -265,6 +265,9 @@ def _emit(n: A.Node) -> str:
     if isinstance(n, A.At):
         return f'{emit(n.base, P_AT)} @ {_emit_coord(n.coord)}'
     if isinstance(n, A.Unary):
+        if n.op == '√':
+            # √ is a whitespace-insensitive prefix op glued to its operand.
+            return f'√{emit(n.operand, P_UNARY)}'
         sym = '∂' if n.op in ('∂', 'boundary') else '-'
         sep = '' if sym == '-' else ' '
         return f'{sym}{sep}{emit(n.operand, P_UNARY)}'

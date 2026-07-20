@@ -1218,7 +1218,9 @@ class Checker:
 
     def _style_walk(self, n, lit_nodes):
         if isinstance(n, A.Call):
-            if n.head == "sqrt" and not n.sugar:
+            if n.head == "sqrt":
+                # `√x` parses to a Unary("√") (never a Call), so the glyph form is
+                # inherently exempt — firing on every `sqrt` Call is correct.
                 self.err("S-SQRT",
                          "use the √ shorthand for square root: `√x` or `√(…)` "
                          "(must sit directly against a number or `(`).", n)

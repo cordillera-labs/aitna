@@ -301,6 +301,8 @@ class Env:
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
             return -self.eval(n.operand)
+        if n.op == "√":
+            return math.sqrt(self.eval(n.operand))
         if n.op == "∂":
             # boundary: the rim of a FACE selector → real edge geometry (a Group of
             # Paths). `∂ (planar on s normal:n)` / `∂ (faces s)[k]` → the face's edge
