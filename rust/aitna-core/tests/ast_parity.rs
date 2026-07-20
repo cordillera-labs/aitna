@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aitna_core::ast::{Block, Domain, Dof, Expr, NamedTag, Stmt};
+use aitna_core::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use serde_json::{json, Value};
 
 fn corpus_dir() -> PathBuf {
@@ -43,20 +43,20 @@ fn ostr(s: &Option<String>) -> Value {
 
 /// Canonicalize an expression.
 fn cx(e: &Expr) -> Value {
-    match e {
-        Expr::Num(s) => json!(["num", s]),
-        Expr::Str(s) => json!(["str", s]),
-        Expr::Sort(s) => json!(["sort", s]),
-        Expr::Empty(s) => json!(["empty", ostr(s)]),
-        Expr::Name(s) => json!(["name", s]),
-        Expr::Unary(op, x) => json!(["unary", op, cx(x)]),
-        Expr::Bin(op, l, r) => json!(["bin", op, cx(l), cx(r)]),
-        Expr::Range(l, r) => json!(["range", cx(l), cx(r)]),
-        Expr::At(b, c) => json!(["at", cx(b), cx(c)]),
-        Expr::Pipe(l, r) => json!(["pipe", cx(l), cx(r)]),
-        Expr::Field(b, n) => json!(["field", cx(b), n]),
-        Expr::Subscript(b, i) => json!(["subscript", cx(b), cx(i)]),
-        Expr::Call { head, pos, named } => {
+    match &e.kind {
+        ExprKind::Num(s) => json!(["num", s]),
+        ExprKind::Str(s) => json!(["str", s]),
+        ExprKind::Sort(s) => json!(["sort", s]),
+        ExprKind::Empty(s) => json!(["empty", ostr(s)]),
+        ExprKind::Name(s) => json!(["name", s]),
+        ExprKind::Unary(op, x) => json!(["unary", op, cx(x)]),
+        ExprKind::Bin(op, l, r) => json!(["bin", op, cx(l), cx(r)]),
+        ExprKind::Range(l, r) => json!(["range", cx(l), cx(r)]),
+        ExprKind::At(b, c) => json!(["at", cx(b), cx(c)]),
+        ExprKind::Pipe(l, r) => json!(["pipe", cx(l), cx(r)]),
+        ExprKind::Field(b, n) => json!(["field", cx(b), n]),
+        ExprKind::Subscript(b, i) => json!(["subscript", cx(b), cx(i)]),
+        ExprKind::Call { head, pos, named } => {
             let pos: Vec<Value> = pos.iter().map(cx).collect();
             let mut nv: Vec<(String, &Expr)> =
                 named.iter().map(|(k, v)| (k.clone(), v)).collect();
@@ -64,10 +64,10 @@ fn cx(e: &Expr) -> Value {
             let named: Vec<Value> = nv.iter().map(|(k, v)| json!([k, cx(v)])).collect();
             json!(["call", cx(head), pos, named])
         }
-        Expr::Clause { word, head, arg } => json!(["clause", word, cx(head), cx(arg)]),
-        Expr::Vec(items) => json!(["vec", items.iter().map(cx).collect::<Vec<_>>()]),
-        Expr::List(items) => json!(["list", items.iter().map(cx).collect::<Vec<_>>()]),
-        Expr::Closure { params, body } => json!(["closure", params, cblock(body)]),
+        ExprKind::Clause { word, head, arg } => json!(["clause", word, cx(head), cx(arg)]),
+        ExprKind::Vec(items) => json!(["vec", items.iter().map(cx).collect::<Vec<_>>()]),
+        ExprKind::List(items) => json!(["list", items.iter().map(cx).collect::<Vec<_>>()]),
+        ExprKind::Closure { params, body } => json!(["closure", params, cblock(body)]),
     }
 }
 
@@ -114,31 +114,31 @@ fn tag_str(t: NamedTag) -> &'static str {
 
 /// Canonicalize a statement.
 fn cs(s: &Stmt) -> Value {
-    match s {
-        Stmt::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
-        Stmt::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
-        Stmt::Param {
+    match &s.kind {
+        StmtKind::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
+        StmtKind::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
+        StmtKind::Param {
             name,
             kind,
             domain,
             default,
         } => json!(["param", name, ostr(kind), odomain(domain), opt(default)]),
-        Stmt::Where(e) => json!(["where", cx(e)]),
-        Stmt::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
-        Stmt::Def { name, value } => json!(["def", name, cx(value)]),
-        Stmt::Emit(e) => json!(["emit", cx(e)]),
-        Stmt::Finish {
+        StmtKind::Where(e) => json!(["where", cx(e)]),
+        StmtKind::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
+        StmtKind::Def { name, value } => json!(["def", name, cx(value)]),
+        StmtKind::Emit(e) => json!(["emit", cx(e)]),
+        StmtKind::Finish {
             subject,
             material,
             uv,
         } => json!(["finish", cx(subject), opt(material), ostr(uv)]),
-        Stmt::Relief {
+        StmtKind::Relief {
             kind,
             subject,
             depth,
             material,
         } => json!(["relief", kind, cx(subject), opt(depth), opt(material)]),
-        Stmt::Attach {
+        StmtKind::Attach {
             subject,
             to,
             by,
@@ -154,7 +154,7 @@ fn cs(s: &Stmt) -> Value {
             opt(roll),
             flip
         ]),
-        Stmt::Joint {
+        StmtKind::Joint {
             name,
             kind,
             of,
@@ -177,7 +177,7 @@ fn cs(s: &Stmt) -> Value {
                 None => Value::Null,
             }
         ]),
-        Stmt::Animate {
+        StmtKind::Animate {
             name,
             domain,
             mode,
@@ -193,8 +193,8 @@ fn cs(s: &Stmt) -> Value {
             opt(rate),
             opt(ease)
         ]),
-        Stmt::Import { path, alias } => json!(["import", path, ostr(alias)]),
-        Stmt::Shape { name, body } => {
+        StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
+        StmtKind::Shape { name, body } => {
             json!(["shape", name, body.iter().map(cs).collect::<Vec<_>>()])
         }
     }

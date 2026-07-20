@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use crate::ast::{Expr, NamedTag, Stmt};
+use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
 
@@ -47,9 +47,9 @@ fn static_part_extra(value_expr: &Expr) -> BTreeMap<String, Value> {
 fn last_move_arg(expr: &Expr) -> Option<&Expr> {
     let mut cur = expr;
     let mut found = None;
-    while let Expr::Pipe(left, right) = cur {
-        if let Expr::Call { head, pos, .. } = right.as_ref() {
-            if matches!(head.as_ref(), Expr::Name(n) if n == "move") && pos.len() == 1 {
+    while let ExprKind::Pipe(left, right) = &cur.kind {
+        if let ExprKind::Call { head, pos, .. } = &right.kind {
+            if matches!(&head.kind, ExprKind::Name(n) if n == "move") && pos.len() == 1 {
                 found = Some(&pos[0]);
             }
         }
@@ -61,12 +61,12 @@ fn last_move_arg(expr: &Expr) -> Option<&Expr> {
 /// A literal 3-vector `(a, b, c)` of bare numbers (mirrors `_literal_vec3`:
 /// requires plain `Num` components — a negated literal does not qualify).
 fn literal_vec3(expr: &Expr) -> Option<[f64; 3]> {
-    if let Expr::Vec(items) = expr {
+    if let ExprKind::Vec(items) = &expr.kind {
         if items.len() == 3 {
             let mut out = [0.0; 3];
             for (i, it) in items.iter().enumerate() {
-                match it {
-                    Expr::Num(s) => out[i] = s.parse().ok()?,
+                match &it.kind {
+                    ExprKind::Num(s) => out[i] = s.parse().ok()?,
                     _ => return None,
                 }
             }
@@ -85,9 +85,9 @@ pub fn compile_static(shape: &str, body: &[Stmt]) -> Result<AssetIR, String> {
     let mut anchors = Vec::new();
 
     for st in body {
-        match st {
-            Stmt::Let { .. } => {} // bindings resolve on demand
-            Stmt::Named {
+        match &st.kind {
+            StmtKind::Let { .. } => {} // bindings resolve on demand
+            StmtKind::Named {
                 tag: NamedTag::Part,
                 name,
                 value,
@@ -102,19 +102,19 @@ pub fn compile_static(shape: &str, body: &[Stmt]) -> Result<AssetIR, String> {
                     extra: static_part_extra(value),
                 });
             }
-            Stmt::Named {
+            StmtKind::Named {
                 tag: NamedTag::Anchor,
                 name,
                 value,
             } => anchors.push(compile_anchor(name, value, &mut env)?),
-            Stmt::Named {
+            StmtKind::Named {
                 tag: NamedTag::Surface,
                 ..
             } => return Err("surface statements are not in the static subset".into()),
-            other => {
+            _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",
-                    stmt_kind(other)
+                    stmt_kind(st)
                 ))
             }
         }
@@ -163,20 +163,20 @@ fn compile_anchor(name: &str, value: &Expr, env: &mut Env) -> Result<AnchorNode,
 }
 
 fn stmt_kind(s: &Stmt) -> &'static str {
-    match s {
-        Stmt::Let { .. } => "let",
-        Stmt::Fn { .. } => "fn",
-        Stmt::Param { .. } => "param",
-        Stmt::Where(_) => "where",
-        Stmt::Named { .. } => "named",
-        Stmt::Def { .. } => "def",
-        Stmt::Emit(_) => "emit",
-        Stmt::Finish { .. } => "finish",
-        Stmt::Relief { .. } => "relief",
-        Stmt::Attach { .. } => "attach",
-        Stmt::Joint { .. } => "joint",
-        Stmt::Animate { .. } => "animate",
-        Stmt::Import { .. } => "import",
-        Stmt::Shape { .. } => "shape",
+    match &s.kind {
+        StmtKind::Let { .. } => "let",
+        StmtKind::Fn { .. } => "fn",
+        StmtKind::Param { .. } => "param",
+        StmtKind::Where(_) => "where",
+        StmtKind::Named { .. } => "named",
+        StmtKind::Def { .. } => "def",
+        StmtKind::Emit(_) => "emit",
+        StmtKind::Finish { .. } => "finish",
+        StmtKind::Relief { .. } => "relief",
+        StmtKind::Attach { .. } => "attach",
+        StmtKind::Joint { .. } => "joint",
+        StmtKind::Animate { .. } => "animate",
+        StmtKind::Import { .. } => "import",
+        StmtKind::Shape { .. } => "shape",
     }
 }

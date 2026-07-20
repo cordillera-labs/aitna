@@ -5,10 +5,58 @@
 //! deliberately close to the reference so a later structural-equivalence oracle
 //! can canonicalize both to the same S-expression.
 
-/// An expression node.
+use crate::token::Span;
+
+/// An expression node: a `kind` plus its source `span`.
+///
+/// Stage 1 wraps every `ExprKind` with a (currently dummy) [`Span`]; real
+/// spans are threaded through the parser in a later stage. Serialization
+/// delegates to `kind` (the span is *not* serialized) so `parse --json` stays
+/// byte-identical with the pre-span AST.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+impl ExprKind {
+    /// Wrap this kind with an explicit span.
+    pub fn spanned(self, span: Span) -> Expr {
+        Expr { kind: self, span }
+    }
+    /// Wrap this kind with a dummy (default) span.
+    pub fn bare(self) -> Expr {
+        Expr {
+            kind: self,
+            span: Span::default(),
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Expr {
+    fn serialize<S>(&self, s: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.kind.serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Expr {
+    fn deserialize<D>(d: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(ExprKind::deserialize(d)?.bare())
+    }
+}
+
+/// The kind of an expression node (the variants formerly on `Expr`).
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Expr {
+pub enum ExprKind {
     /// Numeric literal (verbatim text, e.g. `"0.36"`, `"25%"`).
     Num(String),
     /// String literal contents.
@@ -104,10 +152,55 @@ pub enum Dof {
     },
 }
 
-/// A statement (top-level, shape body, or block local).
+/// A statement node: a `kind` plus its source `span`.
+///
+/// Like [`Expr`], Stage 1 wraps every `StmtKind` with a dummy [`Span`] and
+/// delegates serialization to `kind` so `parse --json` is byte-identical.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub span: Span,
+}
+
+impl StmtKind {
+    /// Wrap this kind with an explicit span.
+    pub fn spanned(self, span: Span) -> Stmt {
+        Stmt { kind: self, span }
+    }
+    /// Wrap this kind with a dummy (default) span.
+    pub fn bare(self) -> Stmt {
+        Stmt {
+            kind: self,
+            span: Span::default(),
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for Stmt {
+    fn serialize<S>(&self, s: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        self.kind.serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Stmt {
+    fn deserialize<D>(d: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(StmtKind::deserialize(d)?.bare())
+    }
+}
+
+/// A statement (top-level, shape body, or block local): the variants formerly
+/// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Stmt {
+pub enum StmtKind {
     Let {
         name: String,
         /// Optional sort annotation (`let name: Sort = …`). Load-bearing: the

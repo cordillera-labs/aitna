@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::ast::Stmt;
+use crate::ast::{Stmt, StmtKind};
 use crate::parser::parse;
 
 /// A resolution failure carrying a ready-to-report message (the checker attaches
@@ -250,7 +250,7 @@ pub fn load(
     let mut imports: BTreeMap<String, Rc<Module>> = BTreeMap::new();
     let mut err: Option<ImportFailure> = None;
     for st in &nodes {
-        if let Stmt::Import { path: spec, alias } = st {
+        if let StmtKind::Import { path: spec, alias } = &st.kind {
             let child = resolve_path(spec, base, cfg.import_root.as_deref())
                 .and_then(|cp| load(&cp, cache, stack, cfg));
             match child {

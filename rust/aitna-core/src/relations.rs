@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{Block, Expr, NamedTag, Stmt};
+use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::sem::{defmap, expr_children, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
@@ -130,15 +130,15 @@ pub struct RelationAnalysis {
 /// `name`, so it contributes nothing (kept faithful: an import does not reserve
 /// a minted subject name).
 fn declared_name(st: &Stmt) -> Option<&str> {
-    match st {
-        Stmt::Let { name, .. }
-        | Stmt::Fn { name, .. }
-        | Stmt::Param { name, .. }
-        | Stmt::Named { name, .. }
-        | Stmt::Def { name, .. }
-        | Stmt::Joint { name, .. }
-        | Stmt::Animate { name, .. }
-        | Stmt::Shape { name, .. } => Some(name),
+    match &st.kind {
+        StmtKind::Let { name, .. }
+        | StmtKind::Fn { name, .. }
+        | StmtKind::Param { name, .. }
+        | StmtKind::Named { name, .. }
+        | StmtKind::Def { name, .. }
+        | StmtKind::Joint { name, .. }
+        | StmtKind::Animate { name, .. }
+        | StmtKind::Shape { name, .. } => Some(name),
         _ => None,
     }
 }
@@ -147,8 +147,8 @@ fn declared_name(st: &Stmt) -> Option<&str> {
 /// head is a plain `Name` — the Python `Call.head` string. A non-`Name` head (or
 /// an empty name) is treated as "no head" (the Python `subj.head` falsy guard).
 fn call_head(e: &Expr) -> Option<&str> {
-    if let Expr::Call { head, .. } = e {
-        if let Expr::Name(s) = head.as_ref() {
+    if let ExprKind::Call { head, .. } = &e.kind {
+        if let ExprKind::Name(s) = &head.kind {
             if !s.is_empty() {
                 return Some(s);
             }
@@ -184,15 +184,15 @@ fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
 
     for (idx, st) in body.iter().enumerate() {
         // subject = the attach's `subject`, or a `by:`-mount joint's `of`.
-        let subj: &Expr = match st {
-            Stmt::Attach { subject, .. } => subject,
-            Stmt::Joint { of, by: Some(_), .. } => of,
+        let subj: &Expr = match &st.kind {
+            StmtKind::Attach { subject, .. } => subject,
+            StmtKind::Joint { of, by: Some(_), .. } => of,
             _ => continue,
         };
-        match subj {
+        match &subj.kind {
             // shape_names is None in the core, so a bare Name is always a part
             // reference (never a bare-shape-name mint).
-            Expr::Name(id) => {
+            ExprKind::Name(id) => {
                 out.insert(idx, id.clone());
             }
             _ => {
@@ -217,8 +217,8 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
     // (`refgraph.defmap`) — shared read-only across every trace.
     let part_names: HashSet<&str> = body
         .iter()
-        .filter_map(|s| match s {
-            Stmt::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -239,11 +239,11 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
 
     for (idx, st) in body.iter().enumerate() {
         // dependents: a joint that rides another via `on <Name>`.
-        if let Stmt::Joint { name, on: Some(Expr::Name(host)), .. } = st {
+        if let StmtKind::Joint { name, on: Some(Expr { kind: ExprKind::Name(host), .. }), .. } = &st.kind {
             dependents.entry(host.clone()).or_default().insert(name.clone());
         }
         // by_part: attach subjects, then joint subjects (by name-of or by:-mint).
-        if let Stmt::Attach { to, .. } = st {
+        if let StmtKind::Attach { to, .. } = &st.kind {
             if let Some(part) = subj_names.get(&idx) {
                 push_rec(
                     &mut order,
@@ -260,9 +260,9 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     out.csg_host_attaches.push((part.clone(), idx));
                 }
             }
-        } else if let Stmt::Joint { name, of, to, by, .. } = st {
-            let part = match of {
-                Expr::Name(id) => Some(id.clone()),
+        } else if let StmtKind::Joint { name, of, to, by, .. } = &st.kind {
+            let part = match &of.kind {
+                ExprKind::Name(id) => Some(id.clone()),
                 _ => subj_names.get(&idx).cloned(),
             };
             if let Some(part) = part {
@@ -513,23 +513,23 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
 /// A statement's target (`to`) expression, for the host trace. An attach's `to`
 /// (or a joint's — see [`joint_to`]); `None` for anything else / a bare seat.
 fn attach_to(st: &Stmt) -> Option<&Expr> {
-    match st {
-        Stmt::Attach { to, .. } => to.as_ref(),
+    match &st.kind {
+        StmtKind::Attach { to, .. } => to.as_ref(),
         _ => None,
     }
 }
 
 /// A joint's `to` target expression.
 fn joint_to(st: &Stmt) -> Option<&Expr> {
-    match st {
-        Stmt::Joint { to, .. } => to.as_ref(),
+    match &st.kind {
+        StmtKind::Joint { to, .. } => to.as_ref(),
         _ => None,
     }
 }
 
 /// Whether a joint statement carries a `by:` mount slot.
 fn joint_has_by(st: &Stmt) -> bool {
-    matches!(st, Stmt::Joint { by: Some(_), .. })
+    matches!(&st.kind, StmtKind::Joint { by: Some(_), .. })
 }
 
 /// `getattr(st, "expr", None)`, excluding `AttachStmt` — the value expression the
@@ -537,11 +537,11 @@ fn joint_has_by(st: &Stmt) -> bool {
 /// `surface`/`where`/`emit`/expr statements; a `fn` carries a `body`, not an
 /// `expr`, so (like the reference) its combinators are NOT scanned.
 fn stmt_expr(st: &Stmt) -> Option<&Expr> {
-    match st {
-        Stmt::Let { value, .. }
-        | Stmt::Named { value, .. }
-        | Stmt::Def { value, .. } => Some(value),
-        Stmt::Where(e) | Stmt::Emit(e) => Some(e),
+    match &st.kind {
+        StmtKind::Let { value, .. }
+        | StmtKind::Named { value, .. }
+        | StmtKind::Def { value, .. } => Some(value),
+        StmtKind::Where(e) | StmtKind::Emit(e) => Some(e),
         _ => None,
     }
 }
@@ -557,9 +557,9 @@ fn stmt_expr(st: &Stmt) -> Option<&Expr> {
 /// Peel `Expr::Clause` wrappers (following `.head`) to the innermost `Expr::Call`.
 /// `None` if the peeled node isn't a call (Python `isinstance(node, A.Call)`).
 fn base_call(e: &Expr) -> Option<&Expr> {
-    match e {
-        Expr::Call { .. } => Some(e),
-        Expr::Clause { head, .. } => base_call(head),
+    match &e.kind {
+        ExprKind::Call { .. } => Some(e),
+        ExprKind::Clause { head, .. } => base_call(head),
         _ => None,
     }
 }
@@ -568,14 +568,14 @@ fn base_call(e: &Expr) -> Option<&Expr> {
 /// `clause_expr` entry? The parser routes `of` to `blocks` only when it is
 /// followed by a closure `{…}`; a bare `of x` stays a clause_expr entry.
 fn is_of_block(word: &str, arg: &Expr) -> bool {
-    word == "of" && matches!(arg, Expr::Closure { .. })
+    word == "of" && matches!(&arg.kind, ExprKind::Closure { .. })
 }
 
 /// Python `call.clause_expr.get(word)` — the arg of the outermost clause wrapper
 /// with this `word` (skipping `of {…}` blocks). Used for `on`/`from`.
 fn clause_arg<'a>(e: &'a Expr, word: &str) -> Option<&'a Expr> {
     let mut cur = e;
-    while let Expr::Clause { word: w, head, arg } = cur {
+    while let ExprKind::Clause { word: w, head, arg } = &cur.kind {
         if w == word && !is_of_block(w, arg) {
             return Some(arg);
         }
@@ -589,7 +589,7 @@ fn clause_arg<'a>(e: &'a Expr, word: &str) -> Option<&'a Expr> {
 fn clause_args(e: &Expr) -> Vec<&Expr> {
     let mut out = Vec::new();
     let mut cur = e;
-    while let Expr::Clause { word, head, arg } = cur {
+    while let ExprKind::Clause { word, head, arg } = &cur.kind {
         if !is_of_block(word, arg) {
             out.push(arg.as_ref());
         }
@@ -600,9 +600,9 @@ fn clause_args(e: &Expr) -> Vec<&Expr> {
 
 /// Python `Call.head` string of `base_call(e)` (Python `node.head`).
 fn base_call_head(e: &Expr) -> Option<&str> {
-    match base_call(e)? {
-        Expr::Call { head, .. } => match head.as_ref() {
-            Expr::Name(s) if !s.is_empty() => Some(s.as_str()),
+    match &base_call(e)?.kind {
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(s) if !s.is_empty() => Some(s.as_str()),
             _ => None,
         },
         _ => None,
@@ -611,7 +611,7 @@ fn base_call_head(e: &Expr) -> Option<&str> {
 
 /// A named arg of `base_call(e)` (Python `node.named[key]` / `key in node.named`).
 fn call_named<'a>(e: &'a Expr, key: &str) -> Option<&'a Expr> {
-    if let Some(Expr::Call { named, .. }) = base_call(e) {
+    if let Some(Expr { kind: ExprKind::Call { named, .. }, .. }) = base_call(e) {
         for (k, v) in named {
             if k == key {
                 return Some(v);
@@ -624,7 +624,7 @@ fn call_named<'a>(e: &'a Expr, key: &str) -> Option<&'a Expr> {
 /// The positional args of `base_call(e)` (Python `node.pos`).
 fn call_pos(e: &Expr) -> &[Expr] {
     match base_call(e) {
-        Some(Expr::Call { pos, .. }) => pos,
+        Some(Expr { kind: ExprKind::Call { pos, .. }, .. }) => pos,
         _ => &[],
     }
 }
@@ -632,7 +632,7 @@ fn call_pos(e: &Expr) -> &[Expr] {
 /// All named-arg values of `base_call(e)` (Python `node.named.values()`).
 fn call_named_values(e: &Expr) -> Vec<&Expr> {
     match base_call(e) {
-        Some(Expr::Call { named, .. }) => named.iter().map(|(_, v)| v).collect(),
+        Some(Expr { kind: ExprKind::Call { named, .. }, .. }) => named.iter().map(|(_, v)| v).collect(),
         _ => Vec::new(),
     }
 }
@@ -642,9 +642,9 @@ fn call_named_values(e: &Expr) -> Vec<&Expr> {
 fn of_blocks(e: &Expr) -> Vec<&Block> {
     let mut out = Vec::new();
     let mut cur = e;
-    while let Expr::Clause { word, head, arg } = cur {
+    while let ExprKind::Clause { word, head, arg } = &cur.kind {
         if word == "of" {
-            if let Expr::Closure { body, .. } = arg.as_ref() {
+            if let ExprKind::Closure { body, .. } = &arg.kind {
                 out.push(body.as_ref());
             }
         }
@@ -657,9 +657,9 @@ fn of_blocks(e: &Expr) -> Vec<&Block> {
 /// + its result), mirroring [`sem::expr_children`]'s `Closure` descent.
 fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
     for local in &block.locals {
-        match local {
-            Stmt::Let { value, .. } | Stmt::Def { value, .. } => refd_names(value, out),
-            Stmt::Fn { body, .. } => refd_names(body, out),
+        match &local.kind {
+            StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => refd_names(value, out),
+            StmtKind::Fn { body, .. } => refd_names(body, out),
             _ => {}
         }
     }
@@ -679,8 +679,8 @@ fn attach_host_parts(
     let Some(node) = node else {
         return HashSet::new();
     };
-    match node {
-        Expr::Name(id) => {
+    match &node.kind {
+        ExprKind::Name(id) => {
             if seen.contains(id) {
                 return HashSet::new();
             }
@@ -693,8 +693,8 @@ fn attach_host_parts(
                 None => HashSet::new(),
             }
         }
-        Expr::At(base, _) => attach_host_parts(parts, dm, Some(base), seen),
-        Expr::Field(base, _) => attach_host_parts(parts, dm, Some(base), seen),
+        ExprKind::At(base, _) => attach_host_parts(parts, dm, Some(base), seen),
+        ExprKind::Field(base, _) => attach_host_parts(parts, dm, Some(base), seen),
         _ => {
             if base_call(node).is_none() {
                 return HashSet::new();
@@ -747,12 +747,12 @@ fn traces_to_csg(
     let Some(node) = node else {
         return false;
     };
-    match node {
+    match &node.kind {
         // a range (`a..b`) is a domain value, never a CSG expression.
-        Expr::Range(_, _) => false,
-        Expr::Bin(_, _, _) => true,
-        Expr::Pipe(l, _) => traces_to_csg(parts, dm, Some(l), seen),
-        Expr::Name(id) => {
+        ExprKind::Range(_, _) => false,
+        ExprKind::Bin(_, _, _) => true,
+        ExprKind::Pipe(l, _) => traces_to_csg(parts, dm, Some(l), seen),
+        ExprKind::Name(id) => {
             if seen.contains(id) {
                 return false;
             }
@@ -798,8 +798,8 @@ fn attach_hidden_host_parts(
     let Some(node) = node else {
         return HashSet::new();
     };
-    match node {
-        Expr::Name(id) => {
+    match &node.kind {
+        ExprKind::Name(id) => {
             if seen.contains(id) {
                 return HashSet::new();
             }
@@ -812,8 +812,8 @@ fn attach_hidden_host_parts(
                 None => HashSet::new(),
             }
         }
-        Expr::At(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
-        Expr::Field(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
+        ExprKind::At(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
+        ExprKind::Field(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
         _ => {
             if base_call(node).is_none() {
                 return HashSet::new();
@@ -879,7 +879,7 @@ mod tests {
     fn body_of(src: &str) -> Vec<Stmt> {
         let prog = parse(src).expect("fixture parses");
         for st in prog {
-            if let Stmt::Shape { body, .. } = st {
+            if let StmtKind::Shape { body, .. } = st.kind {
                 return body;
             }
         }
@@ -975,39 +975,42 @@ mod tests {
     // --- clause-navigation helpers, in isolation over built Exprs ---
 
     fn name(s: &str) -> Expr {
-        Expr::Name(s.to_string())
+        ExprKind::Name(s.to_string()).bare()
     }
     fn call(head: &str, pos: Vec<Expr>, named: Vec<(&str, Expr)>) -> Expr {
-        Expr::Call {
-            head: Box::new(Expr::Name(head.to_string())),
+        ExprKind::Call {
+            head: Box::new(ExprKind::Name(head.to_string()).bare()),
             pos,
             named: named.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
         }
+        .bare()
     }
     fn clause(word: &str, head: Expr, arg: Expr) -> Expr {
-        Expr::Clause {
+        ExprKind::Clause {
             word: word.to_string(),
             head: Box::new(head),
             arg: Box::new(arg),
         }
+        .bare()
     }
     fn closure_of(result: Expr) -> Expr {
-        Expr::Closure {
+        ExprKind::Closure {
             params: Vec::new(),
             body: Box::new(Block {
                 locals: Vec::new(),
                 result: Box::new(result),
             }),
         }
+        .bare()
     }
 
     #[test]
     fn helper_base_call_and_clause_nav() {
         // `frame(a) on h` == Clause{on, head: frame(a), arg: h}
         let e = clause("on", call("frame", vec![name("a")], vec![]), name("h"));
-        assert!(matches!(base_call(&e), Some(Expr::Call { .. })));
+        assert!(matches!(base_call(&e), Some(Expr { kind: ExprKind::Call { .. }, .. })));
         assert_eq!(base_call_head(&e), Some("frame"));
-        assert!(matches!(clause_arg(&e, "on"), Some(Expr::Name(n)) if n == "h"));
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "h"));
         assert!(clause_arg(&e, "from").is_none());
         assert_eq!(clause_args(&e).len(), 1);
         assert!(of_blocks(&e).is_empty());
@@ -1042,12 +1045,12 @@ mod tests {
         let inner = clause("on", call("grid", vec![], vec![]), name("host"));
         let e = clause("of", inner, closure_of(name("key")));
         assert_eq!(base_call_head(&e), Some("grid"));
-        assert!(matches!(clause_arg(&e, "on"), Some(Expr::Name(n)) if n == "host"));
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "host"));
         assert_eq!(of_blocks(&e).len(), 1);
         // clause_args = [host] (the of-block is excluded).
         let ca = clause_args(&e);
         assert_eq!(ca.len(), 1);
-        assert!(matches!(ca[0], Expr::Name(n) if n == "host"));
+        assert!(matches!(&ca[0].kind, ExprKind::Name(n) if n == "host"));
         // exactly one combinator call (dedup across the chain wrappers).
         assert_eq!(body_combinator_calls(&e).len(), 1);
     }

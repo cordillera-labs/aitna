@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::Path;
 
-use aitna_core::ast::{NamedTag, Stmt};
+use aitna_core::ast::{NamedTag, StmtKind};
 use aitna_core::eval::Env;
 use aitna_core::geo::Geo;
 use serde_json::Value;
@@ -50,8 +50,8 @@ fn beacon_tower_part_geo_matches_golden() {
     // the single shape's body
     let body = prog
         .iter()
-        .find_map(|s| match s {
-            Stmt::Shape { name, body } if name == "beacon_tower" => Some(body),
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "beacon_tower" => Some(body),
             _ => None,
         })
         .expect("beacon_tower shape");
@@ -60,11 +60,11 @@ fn beacon_tower_part_geo_matches_golden() {
     let mut checked = 0usize;
     let mut diffs = Vec::new();
     for st in body {
-        if let Stmt::Named {
+        if let StmtKind::Named {
             tag: NamedTag::Part,
             name,
             value,
-        } = st
+        } = &st.kind
         {
             let g: Geo = match env.eval(value) {
                 Ok(v) => match v.geo() {
@@ -169,15 +169,15 @@ fn evaluator_never_produces_wrong_geo() {
             Ok(p) => p,
             Err(_) => continue,
         };
-        let body = prog.iter().find_map(|s| match s {
-            Stmt::Shape { name, body } if name == shape => Some(body),
+        let body = prog.iter().find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == shape => Some(body),
             _ => None,
         });
         let Some(body) = body else { continue };
         let mut env = Env::from_body(body);
 
         for st in body {
-            if let Stmt::Named { tag: NamedTag::Part, name, value } = st {
+            if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
                 // only DIRECT parts (instanced `::` ids come from a later layer)
                 // whose golden geo is within the ported vocabulary
                 let Some(w) = want
@@ -234,7 +234,7 @@ fn strip_prov(v: &Value) -> Value {
 /// the anchor, and the empty joint/instance/edge/channel sections all included.
 #[test]
 fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
-    use aitna_core::ast::Stmt;
+    use aitna_core::ast::StmtKind;
     use aitna_core::compile::compile_static;
 
     let golden: Value = serde_json::from_str(
@@ -250,8 +250,8 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
     let prog = aitna_core::parse(&src).expect("parse");
     let body = prog
         .iter()
-        .find_map(|s| match s {
-            Stmt::Shape { name, body } if name == "beacon_tower" => Some(body),
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "beacon_tower" => Some(body),
             _ => None,
         })
         .unwrap();

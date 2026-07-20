@@ -20,7 +20,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, ExprKind, Stmt, StmtKind};
 use crate::geo::Geo;
 use crate::mat4::Mat4;
 
@@ -92,14 +92,14 @@ impl<'a> Env<'a> {
         let mut defs = HashMap::new();
         let mut params = HashMap::new();
         for st in body {
-            match st {
-                Stmt::Let { name, value, .. } => {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } => {
                     defs.insert(name.as_str(), value);
                 }
-                Stmt::Named { name, value, .. } => {
+                StmtKind::Named { name, value, .. } => {
                     defs.insert(name.as_str(), value);
                 }
-                Stmt::Param { name, default, .. } => {
+                StmtKind::Param { name, default, .. } => {
                     params.insert(name.as_str(), default.as_ref());
                 }
                 _ => {}
@@ -166,18 +166,18 @@ impl<'a> Env<'a> {
 
     /// Evaluate an expression.
     pub fn eval(&mut self, e: &Expr) -> Result<Val, String> {
-        match e {
-            Expr::Num(s) => Ok(Val::Num(parse_num(s)?)),
-            Expr::Str(s) => Ok(Val::Str(s.clone())),
-            Expr::Name(id) => self.lookup(id),
-            Expr::Vec(items) => {
+        match &e.kind {
+            ExprKind::Num(s) => Ok(Val::Num(parse_num(s)?)),
+            ExprKind::Str(s) => Ok(Val::Str(s.clone())),
+            ExprKind::Name(id) => self.lookup(id),
+            ExprKind::Vec(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for it in items {
                     out.push(self.eval(it)?.as_f64()?);
                 }
                 Ok(Val::Vec(out))
             }
-            Expr::Unary(op, x) => {
+            ExprKind::Unary(op, x) => {
                 let v = self.eval(x)?;
                 match op.as_str() {
                     "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
@@ -185,12 +185,12 @@ impl<'a> Env<'a> {
                     _ => Err(format!("unsupported unary '{op}'")),
                 }
             }
-            Expr::Bin(op, l, r) => self.eval_bin(op, l, r),
-            Expr::Pipe(l, r) => {
+            ExprKind::Bin(op, l, r) => self.eval_bin(op, l, r),
+            ExprKind::Pipe(l, r) => {
                 let subj = self.eval(l)?;
                 self.apply_transform(subj, r)
             }
-            Expr::Call { head, pos, named } => {
+            ExprKind::Call { head, pos, named } => {
                 let name = head_name(head)?;
                 self.eval_call(name, pos, named)
             }
@@ -229,9 +229,9 @@ impl<'a> Env<'a> {
     }
 
     fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
-        let (head, pos): (&str, &[Expr]) = match right {
-            Expr::Name(id) => (id.as_str(), &[]),
-            Expr::Call { head, pos, .. } => (head_name(head)?, pos),
+        let (head, pos): (&str, &[Expr]) = match &right.kind {
+            ExprKind::Name(id) => (id.as_str(), &[]),
+            ExprKind::Call { head, pos, .. } => (head_name(head)?, pos),
             _ => return Err("pipe rhs must be a transform call".into()),
         };
         match head {
@@ -368,8 +368,8 @@ impl<'a> Env<'a> {
 /// The builtin/transform name of a call head (the static subset only calls bare
 /// `Name` heads; a field-access or computed head is out of scope here).
 fn head_name(head: &Expr) -> Result<&str, String> {
-    match head {
-        Expr::Name(id) => Ok(id.as_str()),
+    match &head.kind {
+        ExprKind::Name(id) => Ok(id.as_str()),
         other => Err(format!("unsupported call head {other:?}")),
     }
 }
