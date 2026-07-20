@@ -204,15 +204,14 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     let li = LineIndex::new(&src);
                     let mut objs: Vec<serde_json::Value> = Vec::new();
                     for d in &shape {
-                        // The four AST-shape codes don't carry a span yet
-                        // (stages 0-3 added spans to `SemDiag` only), so they
-                        // report the default span → line 1, col 1. Kept additive
-                        // and forward-compatible: when `checker::Diagnostic`
-                        // grows a span, only the `Span::default()` below changes.
+                        // The four AST-shape codes carry the offending node's
+                        // span (stage 4b), anchored on the same node the Python
+                        // reference passes to `Checker.err` — rendered through
+                        // the same shared `LineIndex` as the sem diagnostics.
                         objs.push(serde_json::json!({
                             "code": d.code.label(),
                             "msg": d.msg,
-                            "span": li.span_json(Span::default()),
+                            "span": li.span_json(d.span),
                         }));
                     }
                     for d in &sem {

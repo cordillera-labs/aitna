@@ -498,7 +498,7 @@ impl Sem {
                     // reported). Static-only mode leaves `modules` empty and the
                     // alias degrades to `Any`.
                     if self.base_dir.is_some() {
-                        let (exp, sigs) = self.resolve_import(&a, path);
+                        let (exp, sigs) = self.resolve_import(&a, path, st.span);
                         self.modules.insert(a.clone(), exp);
                         self.module_sigs.insert(a, sigs);
                     }
@@ -578,7 +578,7 @@ impl Sem {
     /// Any failure — or the module carrying a hard error of its own — surfaces as
     /// one `E-IMPORT`; an empty surface is returned so downstream member accesses
     /// degrade to a single unknown-member error rather than cascading.
-    fn resolve_import(&mut self, alias: &str, spec: &str) -> (Export, ModSig) {
+    fn resolve_import(&mut self, alias: &str, spec: &str, stmt_span: Span) -> (Export, ModSig) {
         let base = self
             .base_dir
             .clone()
@@ -599,7 +599,7 @@ impl Sem {
         let module = match loaded {
             Ok(m) => m,
             Err(f) => {
-                self.err("E-IMPORT", f.msg);
+                self.err_at(stmt_span, "E-IMPORT", f.msg);
                 return (Export::new(), ModSig::new());
             }
         };
@@ -647,7 +647,8 @@ impl Sem {
                 .file_name()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| module.path.display().to_string());
-            self.err(
+            self.err_at(
+                stmt_span,
                 "E-IMPORT",
                 format!(
                     "imported module '{name}' has errors (first: {}: {})",
@@ -10776,6 +10777,25 @@ mod tests {
         assert!(m.contains("r.scanner"), "message names the shape: {m}");
         assert!(m.contains("wibble"), "message names the bad key: {m}");
         assert!(m.contains("az"), "message lists the drivable set: {m}");
+    }
+
+    /// Stage 4b: an `E-IMPORT` diagnostic carries the span of the offending
+    /// `import "…"` statement — not the default (1,1) span — even when the
+    /// import is NOT on line 1. The span is threaded from the `Stmt::Import`
+    /// through `resolve_import` (pass-1 loop) into `err_at`.
+    #[test]
+    fn import_error_span_points_at_import_stmt() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sem_modules");
+        // A leading comment + let push the broken import onto line 3, so a
+        // real span cannot be confused with the default (start == 0 → line 1).
+        let src = "# header\nlet w = 5\nimport \"nope_missing_xyz\" as m\nd = m.foo\n";
+        let prog = parse(src).unwrap();
+        let diags = check_in(&prog, &base);
+        let imp = diags.iter().find(|d| d.code == "E-IMPORT").expect("E-IMPORT");
+        // byte span slices to the whole `import "…" as m` statement on line 3.
+        let slice = &src[imp.span.start as usize..imp.span.end as usize];
+        assert_eq!(slice, "import \"nope_missing_xyz\" as m", "got {slice:?}");
+        assert!(imp.span.start > 0, "span must not be the default (1,1)");
     }
 
     /// [`check_in_with`] under a [`modules::Resolver`]: confinement rejects an
