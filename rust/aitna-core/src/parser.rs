@@ -17,18 +17,68 @@ use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::lexer::{lex, LexError};
 use crate::token::{Op, Span, Tok};
 
-/// A parse failure: either a lexing error or a grammar reject.
+/// A parse failure: either a lexing error or a grammar reject. Both carry a
+/// LOCATED byte span so a caller can render a full diagnostic (code + message +
+/// line/col) — for editor squiggles, IDE highlights, and incremental reparse.
 #[derive(Clone, Debug)]
 pub enum ParseError {
+    /// An illegal character during lexing (span = the bad char).
     Lex(LexError),
-    Parse(peg::error::ParseError<usize>),
+    /// A grammar reject: the byte span of the offending token — resolved from the
+    /// peg parser's TOKEN index via the lexer's parallel byte-span slice — plus
+    /// the human-readable "expected …" set.
+    Parse { span: Span, expected: String },
+}
+
+impl ParseError {
+    /// Resolve a `peg` grammar reject (whose `location` is a TOKEN index over the
+    /// lexed stream) to a byte-span error, using the parallel byte-span slice the
+    /// lexer produced. At end-of-input there is no token at `location`, so the
+    /// span collapses to a zero-width point at the end of the last token.
+    fn from_peg(e: peg::error::ParseError<usize>, spans: &[(u32, u32)]) -> ParseError {
+        let span = match spans.get(e.location) {
+            Some(&(start, end)) => Span { start, end },
+            None => {
+                let at = spans.last().map(|s| s.1).unwrap_or(0);
+                Span { start: at, end: at }
+            }
+        };
+        ParseError::Parse { span, expected: e.expected.to_string() }
+    }
+
+    /// The source span the failure points at — a lex error spans the bad
+    /// character; a grammar reject spans the offending token (zero-width at EOF).
+    pub fn span(&self) -> Span {
+        match self {
+            ParseError::Lex(e) => e.span,
+            ParseError::Parse { span, .. } => *span,
+        }
+    }
+
+    /// The diagnostic code the Python reference (`check_text`) assigns a parse
+    /// reject. Always `E-PARSE`: the reference's other reject codes are `E-DELIM`
+    /// (a dead branch — no lexer/parser message contains "delimiter") and
+    /// `E-FINISH-NOWITH` / `E-RELIEF-NODEPTH` (which this permissive parser
+    /// accepts, so the checker emits them at check time with `parsed: true`).
+    pub fn code(&self) -> &'static str {
+        "E-PARSE"
+    }
+
+    /// A short human-readable message (no line/col — pair with [`ParseError::span`]
+    /// and a line index for a full editor diagnostic).
+    pub fn message(&self) -> String {
+        match self {
+            ParseError::Lex(e) => format!("unexpected {:?}", e.ch),
+            ParseError::Parse { expected, .. } => format!("expected {expected}"),
+        }
+    }
 }
 
 impl std::fmt::Display for ParseError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ParseError::Lex(e) => write!(f, "lex error: {e}"),
-            ParseError::Parse(e) => write!(f, "parse error: {e}"),
+            ParseError::Parse { expected, .. } => write!(f, "parse error: expected {expected}"),
         }
     }
 }
@@ -155,18 +205,39 @@ peg::parser! {
     pub grammar aitna<'a>(spans: &'a [(u32, u32)]) for [Tok<'a>] {
 
         // ---- token matchers ----
-        rule num_t()   -> &'a str = [Tok::Num(n)] { n }
-        rule str_t()   -> &'a str = [Tok::Str(n)] { n }
-        rule name_t()  -> &'a str = [Tok::Name(n)] { n }
-        rule sort_t()  -> &'a str = [Tok::Sort(n)] { n }
-        rule label_any() -> &'a str = [Tok::Label(l)] { l }
-        rule sort_or_name() -> &'a str = [Tok::Sort(n)] { n } / [Tok::Name(n)] { n }
-        rule op(o: Op)  = [Tok::Op { op, .. } if op == o]
-        rule gop(o: Op) = [Tok::Op { op, glued: true } if op == o]
-        rule kw(w: &'static str)  = [Tok::Name(n) if n == w]
-        rule lbl(w: &'static str) = [Tok::Label(l) if l == w]
-        rule nl1() = [Tok::Newline]+
-        rule nls() = [Tok::Newline]*
+        // Each leaf terminal is wrapped `quiet!{ … } / expected!("…")` so a parse
+        // reject reports a human phrase ("a name", "an operator or delimiter")
+        // instead of peg's auto-derived Rust match-pattern
+        // (`[Tok::Op { op, .. } if op == o]`). `quiet!`/`expected!` affect ONLY
+        // the error's expected-set — never what parses — so the AST and every
+        // accept/reject verdict are byte-identical; only ParseError::message()
+        // changes. (peg merges these labels at the max-failure position.)
+        //
+        // DEFERRED (by design) — message PRECISION. peg reports at its max-munch
+        // failure position and unions every expectation there, so a reject can
+        // point one token upstream of the intuitive error (a missing RHS reads
+        // "expected an operator or delimiter" at the shape name) and the merged
+        // set can be broad. Located span + code + human message are delivered;
+        // pinpoint "expected an expression HERE" messaging needs grammar-level
+        // error recovery / sync points (a `!` cut + per-context expected labels),
+        // a separate follow-up tracked as deferred. This is not a Rust-vs-
+        // reference gap — the reference's parse-reject text is not part of the
+        // conformance oracle (the differential keys on `parsed`, not the message).
+        rule num_t()   -> &'a str = quiet!{ [Tok::Num(n)] { n } }  / expected!("a number")
+        rule str_t()   -> &'a str = quiet!{ [Tok::Str(n)] { n } }  / expected!("a string")
+        rule name_t()  -> &'a str = quiet!{ [Tok::Name(n)] { n } } / expected!("a name")
+        rule sort_t()  -> &'a str = quiet!{ [Tok::Sort(n)] { n } } / expected!("a sort name")
+        rule label_any() -> &'a str = quiet!{ [Tok::Label(l)] { l } } / expected!("a label")
+        rule sort_or_name() -> &'a str =
+            quiet!{ [Tok::Sort(n)] { n } / [Tok::Name(n)] { n } } / expected!("a name")
+        rule op(o: Op)  = quiet!{ [Tok::Op { op, .. } if op == o] } / expected!("an operator or delimiter")
+        rule gop(o: Op) = quiet!{ [Tok::Op { op, glued: true } if op == o] } / expected!("an operator or delimiter")
+        rule kw(w: &'static str)  = quiet!{ [Tok::Name(n) if n == w] } / expected!("a keyword")
+        rule lbl(w: &'static str) = quiet!{ [Tok::Label(l) if l == w] } / expected!("a label")
+        // Newlines are structural separators, not a useful thing to suggest in an
+        // error — `quiet!` keeps `[Tok::Newline]` out of the expected-set.
+        rule nl1() = quiet!{ [Tok::Newline]+ }
+        rule nls() = quiet!{ [Tok::Newline]* }
 
         // ================= expression ladder (§3.6) =================
         pub rule expr() -> Expr = range()
@@ -241,10 +312,13 @@ peg::parser! {
             / op(Op::PartialD) { "∂".into() }
             / kw("boundary") &operand_start() { "∂".into() }
 
-        rule operand_start() =
+        // A lookahead guard (`&operand_start()`); `quiet!` keeps its raw token
+        // patterns out of any expected-set.
+        rule operand_start() = quiet!{
             [Tok::Num(_)] / [Tok::Str(_)] / [Tok::Name(_)] / [Tok::Sort(_)]
             / op(Op::LParen) / op(Op::LBrack) / op(Op::LBrace)
             / op(Op::Empty) / op(Op::PartialD) / op(Op::Sqrt)
+        }
 
         // ---- postfix (with / without trailing relation clauses) ----
         rule postfix() -> Expr =
@@ -526,7 +600,7 @@ peg::parser! {
                 let sp = merge(lo.span, hi.span);
                 ExprKind::Range(Box::new(lo), Box::new(hi)).spanned(sp)
             }
-        rule bare_start() = [Tok::Num(_)] / op(Op::Sqrt) / op(Op::Minus)
+        rule bare_start() = quiet!{ [Tok::Num(_)] / op(Op::Sqrt) / op(Op::Minus) }
         rule animate_opt() -> AnimOpt =
             m:anim_mode() { AnimOpt::Mode(m) }
             / lbl("period") e:operand() { AnimOpt::Period(e) }
@@ -758,13 +832,13 @@ enum AnimOpt {
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::program(&toks, &spans).map_err(ParseError::Parse)
+    aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &spans))
 }
 
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::single_expr(&toks, &spans).map_err(ParseError::Parse)
+    aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &spans))
 }
 
 #[cfg(test)]
@@ -788,6 +862,37 @@ mod tests {
     /// Parse a single expression and return it (panicking on failure).
     fn one_expr(src: &str) -> Expr {
         parse_expr(src).expect("parses as an expression")
+    }
+
+    // ---- located parse-error diagnostics (message + span for IDE use) ----
+
+    #[test]
+    fn lex_error_carries_the_offending_char_span() {
+        // '?' is not a lexable character — the lexer rejects before the parser.
+        let src = "shape t { part a = cyl 1.0 ? }";
+        let err = parse(src).expect_err("illegal '?' must reject");
+        assert_eq!(err.code(), "E-PARSE");
+        assert_eq!(slice(src, err.span()), "?");
+        assert!(err.message().contains('?'), "msg names the bad char: {}", err.message());
+    }
+
+    #[test]
+    fn grammar_reject_carries_code_and_located_span() {
+        // a `part` binding with no RHS — a grammar reject, not a lex error.
+        let src = "shape t { part a = }";
+        let err = parse(src).expect_err("missing RHS must reject");
+        assert_eq!(err.code(), "E-PARSE");
+        assert!(err.message().starts_with("expected"), "msg: {}", err.message());
+        // The span is LOCATED — a real, in-bounds token span, not the default
+        // (0,0). (Its exact position is peg's max-failure point, which we take
+        // as-is; the point of this test is that a span is produced at all.)
+        let sp = err.span();
+        assert!(sp.start <= sp.end, "well-formed span, got {sp:?}");
+        assert!(sp.end as usize <= src.len(), "span within source, got {sp:?}");
+        assert!(
+            !(sp.start == 0 && sp.end == 0),
+            "reject span must be located, not default (0,0)"
+        );
     }
 
     #[test]

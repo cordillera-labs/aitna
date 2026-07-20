@@ -168,9 +168,11 @@ fn cmd_ir(args: &[String]) -> ExitCode {
 /// source file's directory.
 ///
 /// `--json` prints one envelope per file so a caller can tell a *parse reject*
-/// (`{"parsed": false, "parse_error": …}`) apart from a *parsed-with-diagnostics*
-/// result (`{"parsed": true, "diags": [{"code", "msg"}, …]}`). This distinction
-/// is what the Python↔Rust differential fuzzer keys on.
+/// (`{"parsed": false, "parse_error": …, "diags": [{code, msg, span}]}`) apart
+/// from a *parsed-with-diagnostics* result (`{"parsed": true, "diags": […]}`).
+/// The `parsed` flag is the Python↔Rust differential fuzzer's key; a reject's
+/// `diags` carry the located `E-PARSE` (code + msg + line/col span) so editors /
+/// IDE highlights get the same shape a parsed-with-diagnostics result gives.
 fn cmd_check(args: &[String]) -> ExitCode {
     let as_json = args.iter().any(|a| a == "--json");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
@@ -237,13 +239,25 @@ fn cmd_check(args: &[String]) -> ExitCode {
             }
             Err(e) => {
                 if as_json {
+                    // A reject now carries a full diagnostic (code + msg + located
+                    // span) in `diags`, mirroring the Python reference's
+                    // `CheckResult(parsed=False, diagnostics=[Diagnostic(E-PARSE,…)])`.
+                    // `parse_error` is retained (differential fuzzers key on it).
+                    let li = LineIndex::new(&src);
                     let env = serde_json::json!({
                         "parsed": false,
-                        "parse_error": format!("{e:?}"),
+                        "parse_error": format!("{e}"),
+                        "diags": [{
+                            "code": e.code(),
+                            "msg": e.message(),
+                            "span": li.span_json(e.span()),
+                        }],
                     });
                     println!("{env}");
                 } else {
-                    println!("{path}: REJECT — {e:?}");
+                    let li = LineIndex::new(&src);
+                    let (line, col) = li.line_col(e.span().start);
+                    println!("{path}: REJECT ({line}:{col}) — {e}");
                 }
                 // A parse reject is a legitimate verdict for `check` (the harness
                 // reads the envelope), not a process error — mirror `cmd_parse`'s
@@ -292,7 +306,22 @@ fn cmd_parse(args: &[String]) -> ExitCode {
                 }
             }
             Err(e) => {
-                eprintln!("{path}: REJECT — {e:?}");
+                if as_json {
+                    let li = LineIndex::new(&src);
+                    let env = serde_json::json!({
+                        "parsed": false,
+                        "error": {
+                            "code": e.code(),
+                            "msg": e.message(),
+                            "span": li.span_json(e.span()),
+                        },
+                    });
+                    println!("{env}");
+                } else {
+                    let li = LineIndex::new(&src);
+                    let (line, col) = li.line_col(e.span().start);
+                    eprintln!("{path}: REJECT ({line}:{col}) — {e}");
+                }
                 had_error = true;
             }
         }

@@ -13,7 +13,7 @@
 //! sentinel `EOF` token is appended — the `peg` parser detects end-of-input
 //! with `![_]`.
 
-use crate::token::{Op, Tok};
+use crate::token::{Op, Span, Tok};
 
 /// The resolved lexer output: the significant-newline token stream paired with
 /// a parallel `Vec` of byte spans `(start, end)`, one per resolved `Tok`.
@@ -35,6 +35,9 @@ pub struct RawTok<'a> {
 pub struct LexError {
     pub ch: char,
     pub line: u32,
+    /// Half-open byte range `[start, end)` of the offending character — for
+    /// editor diagnostics / IDE highlights (line resolves from `start`).
+    pub span: Span,
 }
 
 impl std::fmt::Display for LexError {
@@ -217,7 +220,12 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
             i += 1;
             continue;
         }
-        return Err(LexError { ch: c, line });
+        let off = byte(i) as u32;
+        return Err(LexError {
+            ch: c,
+            line,
+            span: Span { start: off, end: off + c.len_utf8() as u32 },
+        });
     }
     Ok(toks)
 }

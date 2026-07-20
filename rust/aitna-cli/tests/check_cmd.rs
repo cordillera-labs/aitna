@@ -77,14 +77,26 @@ fn json_envelope_carries_sem_name_error() {
 
 #[test]
 fn json_envelope_reports_parse_reject() {
-    // A truncated program the parser rejects. The envelope must say parsed:false
-    // and carry the error string — this is how the fuzzer separates a
-    // parse-mismatch from a parsed-with-diagnostics divergence.
+    // A truncated program the parser rejects. `parsed:false` is the fuzzer's key
+    // (how it separates a parse-mismatch from a parsed-with-diagnostics
+    // divergence). The reject also carries a LOCATED `E-PARSE` diagnostic — a
+    // code + msg + line/col span — mirroring the Python reference and feeding
+    // editor squiggles / IDE highlights. `parse_error` is retained for compat.
     let p = tmp_src("truncated", "x = shape {\n  part p = box (\n");
     let stdout = run_check_json(&p);
     let _ = std::fs::remove_file(&p);
     let v: serde_json::Value = serde_json::from_str(stdout.trim()).expect("valid JSON envelope");
     assert_eq!(v["parsed"], serde_json::json!(false));
     assert!(v["parse_error"].is_string(), "parse_error must be present");
-    assert!(v.get("diags").is_none(), "reject envelope has no diags");
+    let diags = v["diags"].as_array().expect("reject carries a diags array");
+    assert_eq!(diags.len(), 1, "one reject diagnostic");
+    let d = &diags[0];
+    assert_eq!(d["code"], serde_json::json!("E-PARSE"));
+    assert!(d["msg"].is_string(), "reject diag has a message");
+    // The span is located (1-based line/col), not a default (0,0).
+    let span = &d["span"];
+    assert!(
+        span["line"].as_u64().unwrap() >= 1 && span["col"].as_u64().unwrap() >= 1,
+        "located span, got {span}"
+    );
 }
