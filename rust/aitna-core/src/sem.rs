@@ -787,11 +787,12 @@ impl Sem {
     ///
     /// The `@apply` representation trap: `a.b(args)` / `a.b args` parses in the
     /// reference to a `Call(head="@apply", pos=[a.b] + args)` (`parser.py` 875 /
-    /// `parser_postfreeze.py` 964), so its POSITIONAL count includes the callable
-    /// and it is never `POSITIONAL_OK`. This AST keeps `a.b` as the (non-`Name`)
-    /// call HEAD with only the real args in `pos`, so a non-`Name`-headed call is
-    /// mapped to `@apply`: the S-NAMEDARGS count is `pos.len() + 1`, and the head
-    /// expression is walked as the reference's `pos[0]`.
+    /// `parser_postfreeze.py` 964); it is never `POSITIONAL_OK`. This AST keeps
+    /// `a.b` as the (non-`Name`) call HEAD with only the real args in `pos`. The
+    /// callee is NOT a nameable argument, so the S-NAMEDARGS count is the real-arg
+    /// count (`pos.len()`, matching the reference's `len(pos) - 1`) and the message
+    /// names the rendered callee (matching the reference's `_render(pos[0])`), not
+    /// the internal `@apply` sentinel. The head expression is still walked.
     fn style_walk(&mut self, n: &Expr, lit: &mut Vec<(f64, usize)>) {
         match n {
             Expr::Call { head, pos, named } => {
@@ -828,15 +829,20 @@ impl Sem {
                         }
                     }
                     // a `Field`/computed head — the reference's `@apply` node.
+                    // The callee (this `head` expr) is NOT a nameable argument, so
+                    // the effective positional count is just the real args (`pos`),
+                    // and the message names the rendered callee (not the reference's
+                    // internal `@apply` sentinel).
                     other => {
-                        let eff = pos.len() + 1;
-                        if eff >= 3 {
+                        if pos.len() >= 3 {
+                            let name = render_expr(other);
                             self.err(
                                 "S-NAMEDARGS",
                                 format!(
-                                    "'@apply' is called with {eff} positional args — name them \
+                                    "'{name}' is called with {} positional args — name them \
                                      (`from:`/`via:`/…); argument-order slips are the #1 \
-                                     generation bug (§16.2)."
+                                     generation bug (§16.2).",
+                                    pos.len()
                                 ),
                             );
                         }
@@ -8541,13 +8547,26 @@ fn descend_fused_clause<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Ex
 /// anything richer). Message-only — not compared by any gate.
 fn render_expr(e: &Expr) -> String {
     match e {
-        Expr::Num(s) => const_num(s).map_or_else(|| s.clone(), fmt_num),
+        // Mirror the reference `_render` (checker.py 1584): an integral value
+        // collapses to its `int` form (`0`, not `0.0`), else the `repr(float)`
+        // form. (`fmt_num` alone always keeps the trailing `.0`.)
+        Expr::Num(s) => const_num(s).map_or_else(
+            || s.clone(),
+            |v| {
+                if (v - v.round()).abs() < 1e-9 {
+                    format!("{}", v as i64)
+                } else {
+                    fmt_num(v)
+                }
+            },
+        ),
         Expr::Name(id) => id.clone(),
         Expr::Unary(op, x) if op == "neg" || op == "-" => format!("-{}", render_expr(x)),
         Expr::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
             format!("{} {op} {}", render_expr(l), render_expr(r))
         }
         Expr::Field(b, name) => format!("{}.{name}", render_expr(b)),
+        Expr::Subscript(b, i) => format!("{}[{}]", render_expr(b), render_expr(i)),
         Expr::Call { head, pos, .. } => {
             let h = match head.as_ref() {
                 Expr::Name(s) => s.clone(),

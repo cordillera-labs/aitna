@@ -1111,6 +1111,55 @@ fn s_namedargs_fires_on_three_positional() {
     assert_eq!(style_count(src, "S-NAMEDARGS"), 1);
 }
 
+/// The S-NAMEDARGS messages of a styled check, in order.
+fn namedargs_msgs(src: &str) -> Vec<String> {
+    let prog = parse(src).expect("parse");
+    sem::check_styled(&prog, &["all"])
+        .into_iter()
+        .filter(|d| d.code == "S-NAMEDARGS")
+        .map(|d| d.msg)
+        .collect()
+}
+
+/// S-NAMEDARGS on a member/computed callee (the reference's `@apply` node): the
+/// callee is NOT a nameable argument, so a 2-real-arg call must NOT fire (it did
+/// under the old `pos.len() + 1` count), and a 3-real-arg call must fire naming
+/// the *rendered callee* — never the internal `@apply` sentinel. Cross-checked
+/// against Python `check_text(styles={'all'})` on the identical source.
+#[test]
+fn s_namedargs_member_computed_callee() {
+    // 2 real args — no longer fires (was an off-by-one that counted the callee).
+    assert_eq!(
+        style_count("widget = shape {\n  part body = radar.scanner(1, 2)\n}", "S-NAMEDARGS"),
+        0,
+    );
+    assert_eq!(
+        style_count(
+            "widget = shape {\n  let fns = [cube, cube]\n  part body = fns[0](1, 2)\n}",
+            "S-NAMEDARGS",
+        ),
+        0,
+    );
+    // 3 real args — fires, message names the rendered callee (not `@apply`).
+    let member = namedargs_msgs("widget = shape {\n  part body = radar.scanner(1, 2, 3)\n}");
+    assert_eq!(member.len(), 1);
+    assert!(
+        member[0].starts_with("'radar.scanner' is called with 3 positional args"),
+        "member callee message: {}",
+        member[0],
+    );
+    assert!(!member[0].contains("@apply"), "sentinel leaked: {}", member[0]);
+    let computed =
+        namedargs_msgs("widget = shape {\n  let fns = [cube, cube]\n  part body = fns[0](1, 2, 3)\n}");
+    assert_eq!(computed.len(), 1);
+    assert!(
+        computed[0].starts_with("'fns[0]' is called with 3 positional args"),
+        "computed callee message: {}",
+        computed[0],
+    );
+    assert!(!computed[0].contains("@apply"), "sentinel leaked: {}", computed[0]);
+}
+
 /// S-CONSTS — a literal within 5e-3 of a named constant (pi).
 #[test]
 fn s_consts_fires_on_pi_literal() {

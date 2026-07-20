@@ -1226,9 +1226,19 @@ class Checker:
                 self.err("S-SMOOTH",
                          "smoothmin (field blend) conflicts with the flat-shaded low-poly look — "
                          "prefer a hard boolean or a low-DOF primitive (DESIGN.md).", n)
-            if n.head not in POSITIONAL_OK and len(n.pos) >= 3:
+            if n.head == "@apply":
+                # a member/computed callee — `radar.scanner(…)` / `fns[0](…)` —
+                # folds the callee into pos[0]; it is NOT a nameable argument, so
+                # exclude it from the count and show the rendered callee (not the
+                # internal `@apply` sentinel).
+                name = self._render(n.pos[0]) if n.pos else n.head
+                count = len(n.pos) - 1 if n.pos else 0
+            else:
+                name = n.head
+                count = len(n.pos)
+            if n.head not in POSITIONAL_OK and count >= 3:
                 self.err("S-NAMEDARGS",
-                         f"'{n.head}' is called with {len(n.pos)} positional args — name them "
+                         f"'{name}' is called with {count} positional args — name them "
                          f"(`from:`/`via:`/…); argument-order slips are the #1 generation bug "
                          f"(§16.2).", n)
         if isinstance(n, A.Num):
@@ -1592,6 +1602,8 @@ class Checker:
             return f"{self._render(n.left)} {n.op} {self._render(n.right)}"
         if isinstance(n, A.FieldAcc):
             return f"{self._render(n.base)}.{n.name}"
+        if isinstance(n, A.Subscript):
+            return f"{self._render(n.base)}[{self._render(n.index)}]"
         if isinstance(n, A.Call):
             args = " ".join(self._render(p) for p in n.pos)
             return (n.head + (" " + args if args else "")).strip() or "…"
