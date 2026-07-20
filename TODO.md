@@ -64,3 +64,34 @@ agents reach for and get right cold. Keep whichever wins additive — don't remo
 
 **Why low priority.** Pure ergonomics; the current `deg()` is correct and
 understood. No correctness or port impact.
+
+## rust: port the top-level / `run` rows (outside `check_shape`)
+
+`check_shape` has full emission parity (the Python-vs-Rust `comm -23` diff is
+empty). The remaining un-ported reference rows are the top-level / `run`-statement
+checks — not part of `check_shape`. Audit the reference's top-level pass and port
+what's missing. (The reject-path top-level audit finding — an unclassified parse
+reject — is already closed; parse rejects now emit a located `E-PARSE`.)
+
+## test: add a Python↔Rust IMPORT differential to the gate battery
+
+`import_check.py` is currently py-vs-py (`parser` vs `parser_postfreeze`); Rust
+import parity rests on Rust unit tests + inspection only. The import layer itself
+is fully ported (deep `module_sigs`/`module_rigs`/export-typing all present), but
+there is no cross-language differential exercising it. Candidate next gate,
+alongside the existing `same_source` gate.
+
+## geometry (charted markings §9): topology and cone-development layers
+
+Two of the not-yet-built charted-markings sub-features are plain implementation
+work (no external blocker):
+- **topology layer** — `closed` / `stroke` / nonzero `fill` (needs a 2-D offsetter).
+- **cone sector-development** and doubly-curved decals.
+(The third, `text`, is BLOCKED on a font backend — see DEFERRED.md.)
+
+## visual: GPU/EEVEE confirmation pass for the travelling-trace glow
+
+The edge-swept travelling-emissive trace (`flow:`/`flow_width:`) is verified
+STRUCTURALLY only (node graph + keyframes). EEVEE hangs on this box's software GL,
+so the actual glow/scroll needs a GPU/EEVEE pass to visually confirm. Same
+constraint applies to any emission-strength visual check.

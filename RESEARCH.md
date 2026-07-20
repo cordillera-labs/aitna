@@ -89,3 +89,506 @@ are not, at the value layer.
 - The type-mixing guard means mixed bool/number sub-expressions fold to `None`
   (skipped), never to a wrong answer — keep that property when extending the
   folder's op table.
+
+---
+
+## Parser & Grammar
+
+### Codegen-fatal parser bugs are invisible to the type checker — the class, not just the two instances
+
+Two arg-gather bugs slipped past the checker and only surfaced at realize time
+(they produced a *different valid parse*, not a reject):
+
+1. `a - b` mis-parsed as the call `a(-b)` — `-` was missing from the arg-gather
+   **stop set**. A `-` spaced on BOTH sides is binary subtraction; a glued `-x`
+   is a negative argument. The stop set must distinguish them.
+2. `-deg(20)` parsed as `(-deg)(20)` — unary minus bound tighter than a glued
+   call. Fixed by having the `neg` operand parse `parse_postfix()`.
+
+The durable warning is the **class**: a juxtaposition/precedence bug yields a
+well-typed wrong tree, so the checker is green and only the geometry is wrong.
+The differential fuzzer + realize-vs-check divergence checks are what catch this
+family — a type-only test never will.
+
+### E-CALL: `height-wall` is a juxtaposed call `height(-wall)`, not subtraction
+
+Same family as above, promoted to a HARD error. Positional args applied to a
+**non-callable** binding are now `E-CALL` (the checker previously typed the
+binding silently and eval dropped the part). Named-only application stays legal
+for the selector-clause idiom. Spacing is load-bearing: write `height - wall`.
+
+### Rust `..` is an `Expr::Bin`, but the Python model has a distinct `A.Range` node
+
+Cross-port representation split that matters for CSG detection: in the Python
+reference `..` is a dedicated `A.Range` node; in the Rust AST a range is an
+`Expr::Bin`. Any code that pattern-matches on node kind (e.g. CSG-operand
+detection) must account for the difference — a Rust range WILL match a `Bin`
+arm.
+
+### Rust CLI `--json` encoding landmines (the schema is not the obvious one)
+
+When reading `aitna parse --json` / `check --json` output (e.g. from an oracle or
+the same-source equivalence tool):
+- the diagnostics key is **`diags`**, not `diagnostics`.
+- Rust `Let` uses **`value`**, not `expr`.
+- `Where`'s value IS the predicate expression.
+- `Emit` is `{List:[…]}`; `Finish`/`Relief` use **`subject`**, not `target`;
+  the enum is `Choice`, not `ChoiceSet`; the PEG `fn` tuple is 4-wide (no return
+  slot).
+- **`Expr::Range` and `Domain::Range` share the serde tag `"Range"`** — the only
+  discriminator is shape: a 2-element array = `Expr`; a single payload = the
+  `Domain` container (unwrapped).
+- `parse --json` reads source from `/dev/stdin` via `input=`.
+
+### Adding a field to a Rust struct variant breaks every positional destructure
+
+E.g. adding `Stmt::Let.ann` broke ~15 positional destructures across 5 Rust files
+plus 3 Python oracle tuple-readers (`t[2]` → `t[-1]`). Struct-variant fields are
+positional at every match site; budget for the fan-out or use named-field
+patterns.
+
+### Located parse errors: the peg failure `location` is a TOKEN index, not a byte offset
+
+The Rust parser now emits an `E-PARSE` located diagnostic (code + message +
+byte span) for editor squiggles / incremental reparse. Key mechanism: the peg
+grammar runs over a `[Tok]` slice, so its failure `location` is a **token
+index**. `from_peg` resolves it to a byte span via the lexer's parallel
+`spans` slice (in scope only inside `parse()`), falling back to a zero-width
+point at the last token's end for EOF. Message humanization wraps leaf
+terminals in `quiet!{…}` / `expected!("…")` — these touch ONLY the expected-set,
+never accept/reject or the AST, so no goldens change.
+
+### `E-DELIM` is a dead branch; parse rejects only ever emit `E-PARSE`
+
+The reference's only *reachable* reject code is `E-PARSE`. `E-DELIM` is dead (no
+lexer/parser message contains "delimiter" — only comments do), and
+`E-FINISH-NOWITH` / `E-RELIEF-NODEPTH` are caught at CHECK time (the parser is
+permissive → `parsed:true`), not on the reject path.
+
+---
+
+## Checker & Semantics
+
+### `res.errors` DROPS warnings — use `res.diagnostics` for any lint scan
+
+`res.errors` filters to `severity=="error"`. Warnings carry severity `"lint"`, so
+any W-/I-/N-/S- scan that reads `res.errors` silently sees nothing. Use
+`res.diagnostics`.
+
+### The I-row conformance blind spot — grepping the oracle MISSES advisory rows
+
+`gen_sem.py` freezes only W-/`SEM_CODES` rows into `W_EXPECT`/`SEM_EXPECT`, so
+I-/N- rows never appear there. Grepping the oracle for "is this code exercised by
+the corpus?" therefore MISSES them and can conclude an advisory lint is
+corpus-absent when it fires hundreds of times. To find an I-row's true footprint,
+RUN the reference over `aitna/**/*.aitna` (`gen_sem.check_text`); if present
+(I-MOUNT was 260 fires over 10 assets), freeze a per-slug COUNT oracle, not a bare
+cleanliness guard. This bit repeatedly.
+
+### Clause representation mismatch: Python folds clauses INTO the Call; Rust wraps them OUTSIDE
+
+The Python model folds a call's trailing clauses + `of {…}` blocks into the Call
+itself (`Call.clause_expr` / `.blocks` / `.head`), and a Call HEAD is a **string**
+(never a referenced name). The Rust AST instead keeps clauses as OUTER
+`Expr::Clause` wrappers over the base Call. The navigators
+`peel_clauses`/`base_call`/`clause_arg`/`of_blocks` recover the reference view —
+a recurring trap across the relation / animate / instance ports.
+
+### Parse-time desugars are corpus-invisible — only authored probes or the fuzzer catch a missing one
+
+Every corpus twin is stored PRE-desugared (spin→hinge+implicit-animate,
+travel DOF-default, etc.). So a Rust port that OMITS a desugar shows ZERO oracle
+drift over the corpus while being live-wrong. Two such bugs were found only via
+authored probes / the differential fuzzer. Never trust "corpus clean" alone for a
+desugar path.
+
+### The "canon hides divergence" trap in parser-equivalence testing
+
+The old `structural_equiv` oracle compared the PEG and RD parsers *through*
+`canon_ast`, whose normalization set had been tuned rule-by-rule to erase exactly
+the fields the parsers disagreed on. Every erased field is READ by a real
+consumer, so "structural_equiv green" did NOT imply the parsers emit the same
+tree — the canon spoke every dialect. The fix (`grammar_freeze/same_source_equiv.py`)
+feeds one source to all three parsers, encodes each into ONE lossless schema
+(union of all fields; a parser lacking a field fills `None` so the ABSENCE
+surfaces), and only keeps normalizations that are audit-justified "no consumer
+distinguishes this." Also note: `structural_equiv` is EXPRESSION-ONLY, so
+statement-level fields (`ReliefStmt.kind`, `AttachStmt.flip`) are never compared
+there — `same_source_equiv` is whole-statement and is the one that catches them.
+
+### New E-codes must be registered in `checker.HARD` or they are silently suppressible
+
+A hard error code that isn't in `checker.HARD` is treated as a suppressible lint
+(an `-- aitna-ignore` can turn it off, and it may not block validity). Register
+every new `E-*` there when you add it.
+
+### Binding-shadow lints run at EVERY binding site and stop at the import boundary
+
+`_flag_binding_shadows(name, node, kind)` (W-NAME-CONST / W-SHADOW-HEAD /
+W-RESULT-NAME / I-LABEL-NAME) runs recursively at top-level statements, fn &
+closure PARAMS, and block-local let/fn (recursion rides `_inf_Block`/
+`_inf_Closure`). It is gated on `self.library` so it **does not warn on imported
+code you didn't write**. Maintenance coupling: a new operator/combinator/selector
+head must ALSO be added to `_OPERATOR_HEADS`, or W-SHADOW-HEAD won't recognize it.
+
+### Imported-port sort resolution: use `module_defs`, not `self.modules`
+
+`anchor_type` must resolve declared PORT SORTS through instance reads (it was a
+name-heuristic once — which is exactly how a divergence hid). Imported ports
+resolve via `module_defs`, NOT `self.modules` (the type map). Wrong map = wrong
+sort = a silently-misrouted mate.
+
+---
+
+## Geometry & Realize
+
+### `box` takes two CORNER vectors — `box a b c` is a silent degenerate empty
+
+`box (xmin,ymin,zmin) (xmax,ymax,zmax)` — two corner points, not three scalar
+dimensions. `box a b c` parses as `min=a, max=b` (the third arg is dropped),
+giving a degenerate zero-volume solid that realizes to an empty part.
+**For a sized box use `cube(x, y, z)`.** This once produced a false "boxes render
+empty on SwiftShader" finding — there is no such bug, it was this misuse. Now
+caught at the type level (`_check_prim_arg_sorts` / `_PRIM_ARG_SORT`:
+scalar-in-corner or vec-in-radius is E-SORT).
+
+### Primitive conventions that bit twice: centring and generating axis
+
+- `cyl`/`cone`/`prism` are CENTRED on origin (±h/2 via `create_cone` depth) — to
+  place by base, use `centre = base_z + h/2`. `box` takes explicit corners.
+- Their generating axis is **+Z**. Use `roty` to lay one along +X. `rotz` does
+  NOT lay a cylinder down — it spins it about its own axis (a silent geometry
+  bug). `@axis` faithfully returns +Z regardless.
+- Cone signature is `cone r_base height [r_top]` (r_top optional & TRAILING,
+  default 0 = pointed). The old `cone r_base r_top height` had an optional MIDDLE
+  positional that shifted `height` between slots.
+
+### World transform must be BAKED INTO VERTS so exact booleans compose
+
+`realize.py` bakes each part's world transform into its vertices before boolean
+modifiers run, so EXACT-solver booleans compose correctly. A transform left on
+the object (not the verts) desyncs the boolean.
+
+### The stale-matrix landmine: run analyses AFTER `view_layer.update()`, not straight after `build()`
+
+`geo_review` / `connected_pieces` / `seat_advisories` read `matrix_world`.
+Without a `bpy.context.view_layer.update()` those are STALE (identity = the
+authored, UNDEFORMED positions). Symptom: travel followers analyzed as piled at
+the origin, spurious B-ZFIGHT/B-OVERLAP, wrong piece counts. FIX: one
+`view_layer.update()` at the END of `render.build()` so every caller (still/anim,
+ide_worker, fuzz_build) gets the posed world. NOTE: renders were ALWAYS correctly
+posed (rendering forces a depsgraph eval) — an earlier "still renders the
+rest pose" report was a DIAGNOSTIC ARTIFACT of a diag reading the same stale
+identity matrices, not a renderer defect. Regression: `test_rest_pose_analysis`.
+
+### `∪`-chain `|> move` binds the LAST OPERAND only — parenthesize
+
+`a ∪ b ∪ c |> move (…)` moves only `c`. Parenthesize the union to move the whole
+thing. (Caught by B-CLASH.)
+
+### Blender exact-boolean HANG on over-manifold (axis-straddling revolve) operands
+
+A `revolve θ` of an axis-STRADDLING profile (annulus/sector centred on the
+revolve axis) silently realizes an over-manifold self-intersecting solid (a
+tau-revolved annulus gives every edge >2 link faces). A later EXACT boolean
+against that soup can hang Blender 10+ minutes with heavy allocation, swap-storming
+an 11 GB box. The degenerate detector (non-finite / collapsed axes) does NOT catch
+over-manifold topology — it reports these "ok". Guards shipped: the evaluator folds
+the true soup class (centred disc/annulus → themselves, centred sector → grown
+swept sector) with a far-side-vertex discriminator so real off-axis band sweeps
+keep their Revolve; `fuzz_build` classifies edges-with->2-faces as DEGENERATE; and
+random fuzz never lands the exact-coincident configs (measure-zero under random
+floats), so manufactured adversarial generators (`gen_boolean_coplanar`,
+`gen_revolve_straddle`) lock the fixes. **Operational rule:** always run Blender
+fuzz sweeps via the isolating driver `fuzz_drive` (one Blender per seed, wall-clock
+killpg + `systemd-run … MemoryMax=3G MemorySwapMax=0` so it OOM-kills instead of
+swap-storming), not in-process — a stuck C call can't be interrupted from Python.
+
+### Charted markings / relief: exactness-by-construction beats post-hoc welding
+
+- **ε-sink transversality law:** a relief base must sink `2×sagitta + ε` past the
+  host's CHORDAL facets (realize meshes are chords; the analytic lift is not on
+  them), and an engrave cutter protrudes the same. No tangent boolean contact.
+- The REGION law realizes arbitrary mark overlap as an additive signed-depth
+  height field through the EXACT 2-D arrangement of footprint outlines
+  (order-independent). `_y_at` returns endpoint floats EXACTLY — corner welds
+  caused 1e-7 off-line hangers/hangs.
+- A boundary-corner fan DROPS collinear insertions → use an unconditional
+  **centroid** fan.
+- The lateral ε-shift of a CONCAVE cutter self-intersects (the exact solver then
+  subtracts everything) → removed; coincident mixed walls are fine.
+- Coincidence detection needs a positive-LENGTH collinear RUN (≥2 samples), not a
+  single `side==0` — a lone transversal crossing puts a point on both outlines by
+  definition and must fall through to `straddle`.
+- **Charts read the ORIGINAL analytic host** (pre-relief, from `env.cache`) so
+  multi-mark order is irrelevant; **seats RIDE the relief** (sampled after the
+  relief pass, offset onto the relieved surface). Single-source epsilon
+  `geo.COINCIDENCE_EPS_FRAC` feeds BOTH the seat lift and the relief sink floor.
+
+### Charts are HOST-LOCAL — never pre-rotate a charted host
+
+Chart a moved/rotated host in its LOCAL frame off the base centroid, then apply
+`.transformed(mat)` ONCE. Charting a world-space posed host double-translates
+(the original cylinder bug) or charts a rotated host as a world-AABB face —
+`planar on <tilted panel>` then returns a world-+Z frame instead of the tilted
+face. In examples, NEVER pre-rotate a charted host.
+
+### `planar on <solid>` charts a BBOX face — lands on a real face only for a CARDINAL normal
+
+The planar chart returns a bounding-box face; it coincides with a REAL face only
+when the normal is cardinal (exactly one nonzero component). A non-cardinal /
+oblique normal slides OFF the geometry → a loud E-CAP (model the slant as its own
+flat prim, or use `cap on X at:end`).
+
+### Periodic full-span layout is ENDPOINT-EXCLUSIVE (or you get a silent doubled copy)
+
+On a periodic axis (cyl wall / full-revolve θ / closed rail) coord 0 ≡ 1, so an
+endpoint-INCLUSIVE step `1/(n-1)` lands item n on top of item 0 — a silent doubled
+copy. Full `0..1` on a periodic axis must step `1/n`. A bounded axis or a proper
+sub-arc keeps posts at both ends (`1/(n-1)`).
+
+### Image-decal handedness is per-host; a decal on a rotated part tracks the part
+
+The flat-vs-cylinder-wall host charts have OPPOSITE handedness viewed from
+outside, so a single global u-flip mirrors one — the flip must be PER-HOST
+(`u_sign = +1 if axis else -1`). Also: a finish/decal on a rotated part paints the
+OWN-FRAME face (it tracks rotation), so a valid asset can look "unpainted" from one
+camera angle — not a bug.
+
+### Distributed decals are FLAT-ONLY
+
+Per-pixel object-space multimask needs per-vertex UVs a coarse cylinder face can't
+carry for N footprints (cyl → `B-DECAL-DIST-CYL`; the nearest-centre per-vertex UV
+smears on coarse faces). Relief is immune — it builds its own fine mesh.
+
+### A fuzzer only finds holes in what it EMITS
+
+`shell`/`loft` bugs stayed invisible until the generator emitted them.
+`aitna.fuzz --coverage N` asserts every `COVERAGE_OPS` member appears in ≥1 valid
+program, anchored to the checker's `DISTRIBUTIVE_UNARY` so adding a unary without
+teaching the fuzzer fails loudly. `fuzz_build → 0 "unsupported" drops` is the
+standing regression gate.
+
+---
+
+## Rig & Animation
+
+### The rig rides the VALUE and is keyed by part NAME — a fold structurally destroys it
+
+`eval_shape → [(name, geo)]`; `build_rig` keys empties / `part_owner` /
+`joints[].part`/`.parent` all by NAME, and the rig rides the value as a `Group`
+carrying a rig payload (joints + part_owner + namespaced geo), NOT flat
+JointStmts. So a fold (`weld`/boolean/`smin`/`hull`) yields a non-Group and the
+rig is structurally gone — that IS the real "drop," enforced at eval, not by a
+lint. `eval_rig` HARVESTS the rig by walking the final per-part values, never by
+re-scanning statements; nested instancing = fixpoint by recursion.
+
+### Rest-pose DOF baking: a constant/default DOF must be POSED into its empty at build
+
+A constant or default DOF (`el = 0.35`, or a mount `radar.scanner(el:0.4)`) must be
+posed into its empty in `build_rig` (hinge → rotation about axis, slide →
+translation along it — same mapping as `keyframe_joint`). Otherwise `build_rig`
+leaves empties at identity, the DOF reaches them only via keyframes (ANIMATED
+channels only), a STILL renders the zero-DOF pose, and the DOF param is inert as a
+static/optimizer target. Animation keyframes still override per frame.
+
+### Derived anchors co-vary; a LITERAL pivot silently desyncs from its geometry
+
+`@center` (bbox centroid), `@axis` (generating axis pushed through the transform
+stack), and `path/tube @ t` (oriented Frame at arc-length fraction t) all move WITH
+the geometry when a build param changes. A hard-coded literal pivot does not — the
+optimizer moves build params and the joint silently desyncs from the part it hinges.
+This is the prerequisite for forging rigs from a static reference: always hinge
+about a derived anchor.
+
+### Channel periods MUST be commensurate or the baked loop explodes
+
+A rig's animation clip loops over the LCM of its channel periods. Commensurate
+periods (1.2 / 2.4 / 4.8) give a short loop; incommensurate ones (1.1 / 3.4 / 5.1)
+give a 112 s clip = garbage temporal resolution. W-ANIM-LCM warns and suggests a
+divisor chain.
+
+### Reflected bakes ship geometry inside-out — the winding bug class
+
+All three `.transform` sites once shipped mirrored solids inside-out (fixed in
+`_bake`/`_xform_mesh`). Reflected poses stay `det<0` BY DESIGN (they are reflected
+stamps), guarded by a sentinel test against future quaternion use. Chart normals
+under a reflecting transform must transport as covectors (`M⁻ᵀ·v`), not plain
+vectors, or mount frames tilt off squashed hosts. These were found by FALSIFIED
+edge-case tests (each verified to FAIL with its fix reverted — two first drafts
+were tautological until then).
+
+### Red-team the FOLD, not just the design — transcription errors are a real class
+
+The composition mate law `mate(S) = mat(S)·diag(1,−1,−1)`,
+`M = mat(tgt)·inv(mate(src))` has ONE flip inside `_mate_frame`. A prior version
+of the *fold* doubled the mate flip (det +1, undetectable by a determinant check).
+Tests assert the seat MATRIX itself (subject symmetry can otherwise mask a wrong
+pin). When you re-derive a formula into an accumulating fold, re-verify the fold.
+
+### Whole-instance joint subjects must OWN their harvested meshes
+
+Otherwise a spin renders FROZEN — the joint animates an empty whose mesh is shared
+and never re-parented under the moving frame.
+
+---
+
+## Materials & Appearance
+
+### Inline base64 images must be UNWRAPPED to one line (lexer strings can't span newlines)
+
+`image:"data:image/png;base64,…"` lets a whole asset live in ONE shareable
+`.aitna` file, but the data URI must be a single unwrapped line — the lexer's
+strings cannot span newlines. The checker validates the data URI + MAGIC BYTES at
+check time so a truncated paste fails early. `String` is first-class and
+order-independent (hoist into `let x: String = …`). Raster only.
+
+### A failed image import renders MAGENTA/black missing-texture, not a silent flat colour
+
+EEVEE-only (Workbench flat still shows the base colour). Intentional — a broken
+texture path is loud.
+
+### `scale:` vs `pitch:` and the noise-scale silent no-op
+
+- `noise` pattern Scale was never being set — Blender's default 5.0 was silently in
+  charge, so `scale:` was a no-op for noise. It is now applied ONCE (was
+  mapping×node = s²).
+- `pitch:` = METRIC grain (repeat length in METERS, object/world coords + node scale
+  `1/pitch`) → the SAME physical grain on every part sharing a material, any bbox.
+  XOR with `scale:`; `pitch:` overrides `uv:` modes.
+- Bump amplitude is `range:(lo,hi)` on `normal:`. LAW: smooth patterns
+  (wave/voronoi/noise) need a much larger swing than stepped ones
+  (dots/grid/checker) — bump is a gradient, and steps get steep gradients for free.
+
+### Studio-render gotchas: EEVEE Next ignores legacy world.color; a featureless dome hides bump
+
+EEVEE Next reads the node Background, NOT the legacy `world.color`, and a
+featureless dome makes metal bump/roughness INVISIBLE — the studio rig uses a
+gradient dome + a tracked area panel. Camera distance floors at 0.3 m (small assets
+are rendered half-size). Patterns are honest two-tone via `colors:[base,accent]`;
+grid/dots no longer alias to checker.
+
+### `panel`/`inset` are ADDITIVE — give the base a different material via PROVENANCE
+
+`panel`/`inset` build `base ∪ raised cells` as ONE Group part. To finish the base
+differently from the raised cells, use provenance: `finish (faces from plate)
+with:…`, which flows through the additive union. Do NOT reach for `planar on deck
+normal:(0,0,1)` (it grabs cell tops AND the seam floor — same +Z normal), and don't
+split the deck into two parts (re-includes a copy → z-fights). Narrow with `faces
+from plate normal:(0,0,1)` (the grammar binds `normal:` to the from-operand).
+
+---
+
+## IR & Web IDE
+
+### The glTF exporter bakes +Y-up INTO VERTEX DATA
+
+The IDE rotates each loaded geometry back by `Rx(+90)` at load; the pose engine and
+`aitna` are Z-up. Anything consuming the exported GLB verts directly must undo the
+baked-in Y-up.
+
+### `dof_values`/`eval_assembly` speak FLAT `__` names; the IR speaks canonical `::`
+
+Bridge with `ir.flat_name`. A `channel_tracks` bug sampled instanced joints at 0
+because it crossed the two naming worlds without the bridge.
+
+### `to_track_quat` is implementation-defined near ±Z — `rigmath`'s f64 law is the definition
+
+`mathutils.to_track_quat` takes an f32 branch and stops tracking in a ~1e-4 cone
+around ±Z. `aitna/rigmath.py` (verbatim-ported, f64) is the canonical frame law
+now; parity is asserted OUTSIDE the cone, and travel tangents near vertical are
+already advised against.
+
+### `geo_hash` was material-blind — appearance edits didn't rebuild the GLB
+
+Material/finish edits looked frozen until a geometry edit because `AssetIR.finishes`
+holds only instanced sub-shape finishes — top-level `finish` statements apply to
+meshes in the realizer and never enter the IR. Fixed via `_appearance_key`:
+span-sliced substrings of every material/texture `let` + `finish` statement folded
+into `_geo_hash`. Substrings are CONTENT not line numbers, so editing above a
+`finish` doesn't churn the hash.
+
+### The worker protocol: `select()`+readline on a buffered pipe STARVES
+
+Use a reader thread + queue with `@@RESULT`-framed lines. A direct
+`select()`+readline on the buffered pipe starves.
+
+### `PUT /api/file` saves — it does NOT accept POST
+
+The frontend once POSTed → silent 404, edits never hit disk. Load is
+`GET /api/file?path=`; save is `PUT /api/file`.
+
+### `ast.py` Node span fields must be `kw_only` dataclass fields
+
+`end_line`/`end_col` must be `kw_only`, or every 3rd-positional-arg constructor
+silently shifts its arguments.
+
+### Direct-modelling rewrites are SPAN-EXACT — no regex/pattern-matching layer
+
+`aitna/rewrite.py`: parse → locate the statement by `SourceRef` → AST-walk to the
+literal → splice by node span; a non-literal target is a clean refusal. The old
+codex regex rewrite layer is DELETED — never reintroduce pattern-matching rewrites.
+`edit.py` is the source-mutation seam (`insert_statement`/`extract_to_let`/
+`delete_statement`) behind a diff-based checker gate, so comments/formatting survive
+a tool edit.
+
+### three.js r169 UI gotchas
+
+- `TransformControls` is NOT an `Object3D` — `scene.add(transform)` throws. Add
+  `transform.getHelper()` and drive `helper.visible` yourself. Never
+  `transform.setMode("select")` (three throws per-frame).
+- The `Raycaster` Line/Points pick threshold defaults to **1 WORLD UNIT** — clicks
+  anywhere selected an axis handle until it was set to ~0.02. Pick by NEAREST hit
+  across handle/mesh sets, never by categorical priority.
+
+### Provenance IDs are structural (source-span-derived), and remesh DROPS them
+
+Each geo node carries `_prov` = its AST expression's source span (innermost-wins);
+`geo.prov_id` is a nonzero 31-bit id that is a pure function of POSITION, so it is
+reparameterization-stable. The stamp writes an `aitna_prov` FACE INT attr
+(bottom-up, only-unset). EXACT boolean/join/bevel/solidify CARRY it; **remesh DROPS
+it** → a logged proximity fallback (`render.PROV_FALLBACKS`, never a silent cap).
+`export.py` sets `export_attributes=False` so the game GLB never carries it (avoids
+the meshopt position-quantization worry) — it is editor-realize only.
+
+---
+
+## Build & Environment
+
+### `grammar_freeze` is NOT a package (no `__init__.py`)
+
+Run its scripts as files with the repo root on the path:
+`PYTHONPATH=. python3 grammar_freeze/oracle.py` from the repo root.
+
+### `bpy` is not importable from a system `python3` — use Blender's bundled interpreter
+
+Blender runs the geometry (bpy) suites via `--python-expr`; the pure checker/parser
+and IR-compile suites (`python3 -m aitna.run_tests`, `python3 -m aitna.test_ir`) are
+bpy-free and run under system `python3`. Render one asset:
+`blender -b -P aitna/bpy/render.py -- <in>.aitna <out>.png --res 480`.
+
+### ≤1 concurrent headless Blender — this box OOMs above 2
+
+On an ~11 GB / 4-core box, >2 concurrent headless Blenders OOM-killed the whole
+session. Serialize Blender work, `nice -n 10`, and use Workbench (not
+`AITNA_SHADED`) for iteration renders. Write Blender output to a FILE, not a pipe
+(SIGTERM loses pipe buffers → looks like "no output"). A silently grinding box =
+check `ps` + `free` (full swap is the signature), not "too many instances."
+`ulimit -v` does NOT work (Blender fails to start under it) — cap memory with
+`systemd-run … MemoryMax`.
+
+### Rust crate gotchas
+
+- `serde_json`'s default float parser is off by up to 1 ULP — enable
+  `float_roundtrip` for a byte-exact IR wire.
+- The `peg` crate reserves the `'input` lifetime — use a different lifetime
+  (`<'a>`), and tokens must be `Copy` (borrow `&str`, don't own `String`).
+
+### The Rust corpus and the Python reference use DIFFERENT comment syntax
+
+The Python reference is pre-freeze (`--` comments); the Rust core is post-freeze
+(`#`). Python cannot parse the Rust corpus, so conformance is pinned by
+`gen_sem.py` writing per-asset verdicts the Rust `sem_parity.rs` reproduces over the
+post-freeze twins. Boundary fixtures must be COMMON-SUBSET (parse on both sides);
+parser-disjoint forms are unit-tested against reference twins instead. See
+TECH_DEBT.md for the split itself.

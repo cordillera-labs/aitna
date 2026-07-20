@@ -1,0 +1,191 @@
+# Aitna — Design Decisions
+
+Ratified "we decided to do X, because Y" records — the standing rationale behind
+choices that aren't obvious from the code. Decisions that are already fully
+specified in `spec/` are listed here only as one-line POINTERS (the spec is the
+authority; this file is the index + the WHY for everything the spec doesn't own).
+Decisions NOT to do something live in `DEFERRED.md`.
+
+---
+
+## Architecture
+
+### The Typed IR is THE contract; backends are mechanical lowerings
+
+Aitna's tooling is a pure core (`lex → parse → AST → check → Typed IR`), and the
+Typed IR is the backend-neutral, total, denotational contract. Backends (bpy /
+glTF / SDF, and the wasm realizer) are MECHANICAL lowerings that make zero semantic
+decisions — they are trusted + golden-tested, never in the proof. Litmus test: if a
+backend has to interpret or guess, semantics have leaked out of the core and belong
+back in it. "Parse, don't validate" — the Typed IR is a distinct type from the AST.
+WHY: it lets multiple backends (and a future wasm realizer) share one meaning, and
+lets a soundness theorem target `check(ast)=Ok(ir) ⇒ denote(ir) defined` without
+having to prove floating-point mesh equality (mesh == `denote(ir)` is tested within
+ε, not proved).
+
+### Rust core, optionally Lean-proved
+
+The production tooling is being reimplemented in Rust (`#![forbid(unsafe)]`) as a
+safe/fast core, with an OPTIONAL Lean-proved soundness theorem (Aeneas → Lean; Kani
+for parser no-panic). The IR is the contract; the proof is a bonus, not a
+precondition for shipping. Repo: `github.com/cordillera-labs/aitna`, dual-licensed
+MIT OR Apache-2.0, DCO (no CLA).
+
+### Deployment target: a self-contained web IDE (client compiles + realizes + renders)
+
+The browser does ALL compile + realize + render (core → wasm); the server is
+accounts/collab only. The one remaining interactive-path dependency on Blender is
+geometry realization (IR → mesh) — a second lowering of the SAME IR, still a
+tested-not-proved backend (load-bearing risk = the CSG kernel; candidate `manifold`,
+wasm). WHY client-side compile: determinism, which makes collaboration a
+CRDT-on-source-text problem rather than a shared-interpreter problem.
+
+### The core/server seam is server-calls-INTO-core — NOT a plugin framework
+
+The stable contract is (Typed IR + a small `/api`); the server calls into the core.
+Do NOT build an extension/plugin framework where the core calls out to plugins —
+freeze the contract and guard its two seams instead:
+- **The IR wire is golden-frozen, versioned MAJOR.minor** (glTF-style): `aitna_ir`
+  = MAJOR (a shape change bumps it + updates goldens), `aitna_ir_minor` for additive
+  fields; the reader rejects only a DIFFERENT MAJOR and ignores unknown fields
+  (forward-compat). `test_ir_wire.py` serializes the corpus to committed goldens so
+  the golden diff IS the contract change.
+- **One import choke point:** all `.aitna` resolution funnels through
+  `modules.resolve_path` + `modules.load`; `modules.import_root(root)` confines
+  resolution to a root (rejects `../` escapes), OFF by default (local dev unchanged),
+  flipped per-request by a multi-tenant server.
+
+### E-ANIM is the load-bearing invariant that makes a browser renderer feasible
+
+Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
+rebuild during animation. Consequence: static meshes + a rig manifest wire over
+once, and the client drives joints with ZERO Blender round-trips; only a
+geometry-hash change forces a rebuild. This is why the whole web-IDE pose loop can
+run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
+consumed by realize/render and JS-ported for the client — no longer Blender-defined.)
+
+### Animation lowers to node-TRS + morph weights; per-frame rebuild is offline-only
+
+The canonical animation IR is what a game engine runs: node-TRS channels
+(translation/rotation/scale) + skinning + morph-target weights + parent edges. The
+runtime target (GLB → three/threlte) is the definition, NOT the Blender realizer.
+Mapping: joints + isometric transform channels → node rotation/translation; scale
+animation → node SCALE channel (glTF-native, not a morph); stable-topology vertex
+morph → morph-target weights baked at export; carry → node parenting via a baked
+SEAT node, but ONLY for AFFINE host motion (a morphing host emits no node to parent
+to → carry-on-a-morph is `cinematic`, not realtime). Per-frame procedural rebuild
+(topology-changing morphs, n-gon side count, combinator copy count) has NO realtime
+form — it is authoring/preview + offline only.
+
+## Language decisions owned by spec/ (pointers)
+
+- Grammar-freeze batch — parenthesized expression calls (replace juxtaposition;
+  whitespace was load-bearing), `rest:` DOF clause (replaces the `=` default-vs-
+  coupling pun), the logical-line rule, the 3-tier namespace with **declared-wins**,
+  glued postfix `%` + prefix `√`/`sqrt`, and `|>` re-seated as the LOOSEST binary
+  (r7, above `..`) — see `spec/GRAMMAR_SPEC.md` (esp. §1 batch list, §"Precedence").
+- Reject-via-checker, not grammar (permissive parse + a single shared checker reject,
+  so the CFG stays unambiguous and RD ≡ generated parser) — see
+  `spec/GRAMMAR_SPEC.md` B1 (§663) and `GRAMMAR_SPEC_REDTEAM.md` B1.
+- Coordinate witnesses are build-time (capability rows static, coordinates
+  build-time) — see `spec/aitna_operational_semantics.md` §3.3 (§221). See also
+  DEFERRED.md "Coplanarity as a static type".
+- Transform-direction laws — vector / pseudovector (`det·M·v`) / covector (`M⁻ᵀ·v`),
+  an IR/backend contract authors never see — `spec/aitna_operational_semantics.md`
+  §3.2.1 (§153). (A grep gate keeps `pseudovector`/`covector` out of author-facing
+  docs.)
+- DOF units by sort (`ratio` = fraction of the rail/path, `distance`/`length` =
+  absolute) — `spec/aitna_operational_semantics.md` §"DOF units by sort" (§837).
+- Dimension by SORT not closedness (Path profile → Surface; Surface region → Solid) —
+  `spec/aitna_operational_semantics.md` §253/§270; guard `test_dimension_by_sort`.
+- Five diagnostic tiers (error > warn > improve > notice > style) —
+  `spec/aitna_operational_semantics.md` §1277.
+- `Group{Uniform}` is a functor (per-element shape ops distribute; transforms are
+  container ops; booleans MAP, never silently fold) —
+  `spec/aitna_operational_semantics.md` §387.
+- `offset`/`round` are NOT Field-gated (single-shape offset is native to B-rep / 2-D
+  contour / SDF — gating an op on one representation is a category error for a
+  multi-backend DSL); `smoothmin` IS Field-gated —
+  `spec/aitna_operational_semantics.md` §234–241.
+- Selectors name a feature by MEANING, must survive parameterization (no positional
+  `[k]`, no literal world coords) — `spec/aitna_operational_semantics.md` §287,
+  `spec/aitna_cheatsheet.md` §"Selecting faces & edges".
+- Backend-agnostic appearance: `Material`/`Texture` value sorts + a by-name `finish`
+  statement (geometry IR stays pure), per-copy cycling list not subscripting —
+  `spec/aitna_operational_semantics.md` §82, `spec/aitna_cheatsheet.md` §"finish".
+- Unicode spellings each have an easy-typed ASCII twin (agent-forward language;
+  symbols first-class, twins for human keyboards) —
+  `spec/aitna_operational_semantics.md` §1269, `spec/GRAMMAR_SPEC.md` §82.
+
+## Naming & vocabulary
+
+### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`
+
+`spin` desugars to `hinge`; `pivot` is a Frame CONSTRUCTOR, NOT a joint kind
+(renaming `hinge` to `pivot` would fuse the joint with the Frame it rotates about).
+Blind naming evals confirmed `hinge` (6/8). The `of`-on-joints alias is RETIRED —
+canonical is bare `<kind> <part> to:… -> …`, and `<kind> of` is now a hard E-PARSE.
+
+### Naming decisions on the language surface are eval-validated before shipping
+
+New spellings are validated by cold blind-author probes (a weaker model, on purpose,
+to gauge natural intuition) reading only the cheatsheet — e.g. `cap`/`caps`
+(unanimous), the head-style `cap on X at:end` matching `planar on`/`cylindrical on`,
+`facing:inward|outward` (unanimous), `clip walk: gait, bob`. Keep whichever wins
+ADDITIVE; don't remove the loser without a corpus migration.
+
+## Process & authoring conventions
+
+### Language-surface changes must be validated by a cold/blind/one-shot author eval
+
+Any change to the language surface (cheatsheet, a construct, a lint, an error
+message) isn't done until a round of the committed authoring eval validates it. The
+one thing that must be right: the AUTHOR subagent is cold, blind, and ONE-SHOT — it
+reads only the cheatsheet, writes the program ONCE, and runs no checker/render/tools.
+If the author iterates against the validator, the round measures persistence, not the
+cheatsheet — which is the exact signal-destroying mistake to avoid. The orchestrator
+grades afterward and Blender-builds every asset (`valid != correct`). Fixes must be
+GENERALIZED (would help an arbitrary asset), and every round is logged.
+
+### Agent-facing docs show ONLY correct positive syntax
+
+The cheatsheet (and any agent-facing reference) states only the correct way to do a
+thing — never "don't do X", never a "use this, NOT that" contrast, never invalid
+syntax in an example. WHY: showing an agent the wrong pattern (or telling it what to
+avoid) primes exactly that mistake — the wrong form is now in-context and gets
+pattern-matched. This is doc-surface only; NEG test cases and error-message text
+legitimately name the wrong thing.
+
+### IMPROVEMENT lints (I-tier) are "gold" — add one whenever a legal construction has a canonical equivalent
+
+An I-tier lint that steers an author from a degenerate-but-legal construction to its
+same-geometry canonical form (I-MIRROR, I-ARRAY, I-REVOLVE-BAND, I-PLANAR-CSG,
+I-HOLLOW, …) is high-value: it produces cleaner, cheaper, intent-revealing
+constructions and lifts corpus/asset quality at zero geometric cost. Prefer adding
+one whenever you find such a pair.
+
+### Fix bugs the Rust port surfaces in the PYTHON reference first
+
+When the port surfaces a genuine bug, fix it in the Python reference FIRST, then
+port the fix — so Python stays the authoritative source of conformance and the two
+implementations don't diverge through the fix.
+
+## Kept, don't re-litigate
+
+- **Both `annulus` AND `sector` stay.** `annulus` is reducible to `disc ∖ disc` but
+  is kept as the checker-recommended ergonomic profile; `sector` is IRREDUCIBLE (the
+  planar counterpart of `arc`).
+- **`weld`-`fillet:` and `smoothmin` are two distinct ops.** `weld g fillet:r` is a
+  ∪-fold to one Solid with a TRUE-radius rolling-ball morphological closing;
+  `smoothmin(a,b,k:…)` is a binary SDF smooth-minimum where the join BULGES (`k` is a
+  smoothness amount, not a radius, and it is Field-gated + prefix-only). Blender has no
+  native smin node — the SDF recipe is the hard-backend implementation; an SDF backend
+  gets it natively.
+- **Primitive/combinator args: one uniform rule.** A named arg ALWAYS uses a colon
+  (`cyl radius:0.3 height:1`); a bare word is positional (`cyl 0.3 1` ≡). The old
+  space-form labels are gone (they made `cyl radius 0.14` drop height).
+- **`move` vs `align` vs `attach` split by INTENT.** `move (frame)` translates and
+  DISCARDS orientation; `align (frame)` orients +Z→n̂ and translates but makes NO
+  parent edge (an independent resting pose); `attach P to:(frame)` seats AND makes P a
+  child (it rides the host). Use `align` for e.g. an animated arm resting on a dock but
+  not carried by it.

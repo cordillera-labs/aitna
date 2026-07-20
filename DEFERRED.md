@@ -1,0 +1,128 @@
+# Aitna — Deferred & Decided-Against
+
+Deliberate NON-decisions: things we chose NOT to build, side-conditions we
+decided to leave build-time rather than static, and work parked with a known
+trigger. Each entry records the *rationale* so a future contributor doesn't
+re-open a settled question (or re-opens it knowingly). Active planned work lives
+in `TODO.md`; surprising current behaviour lives in `RESEARCH.md`; ratified
+"do this" decisions live in `DECISIONS.md`.
+
+---
+
+## Coplanarity as a static type — DECIDED AGAINST (likely never)
+
+Lifting `Surface{Planar}`'s concrete plane (and by extension any coordinate-
+dependent geometric witness — planes, axes, positions) into the STATIC type was
+considered and decided against. Geometric witnesses that depend on evaluated
+coordinates are inherently build-time in a parametric DSL: the capability ROW
+(`Planar`) stays static and cheap, but the COORDINATES stay build-time.
+Coplanarity of `∪`/`∩`/`∖`/`weld` therefore stays a build-time realizer reject
+(`realize._weld_coplanar_ok`), not a static row. Same reasoning applies to the
+`Incident` facet (an edge fed to bevel/round must be an edge OF the solid — the
+checker confirms it's *a* solid edge, not *this* one). See op-sem §3.3 and
+GRAMMAR_SPEC.md §"Planar-weld coplanarity".
+
+## Rust parse-error message PRECISION — deferred (needs grammar error recovery)
+
+The Rust parser delivers a located `E-PARSE` (code + human message + byte span),
+which is enough for editor squiggles / incremental reparse. It does NOT yet
+pinpoint "expected an expression HERE": `peg` reports at its max-munch failure
+position and unions all expectations there, so a reject can point one token
+UPSTREAM of the intuitive error (a missing RHS reads "expected an operator or
+delimiter" AT the shape name) and the merged expected-set can be broad. Pinpoint
+messages need grammar-level error recovery / sync points (a `!` cut + per-context
+`expected!` labels) — a separate follow-up. NOT a Rust-vs-reference conformance
+gap: reject TEXT is not part of the conformance oracle.
+
+## `joint`/`spin`-desugar parser divergence — INTENTIONAL & PERMANENT
+
+In `same_source_equiv`, the one remaining un-reconciled class is
+`joint/spin-desugar`: the PEG prototype is a pure grammar with NO desugar phase,
+whereas the RD parser and the Rust parser both desugar `spin` → hinge + implicit
+`animate`. So it is RD == RUST (the two that matter — RD is render truth, Rust is
+the production/wasm target) and only the PEG prototype differs. Deferred by design
+(symmetric to the coplanarity checker-side deferral), tracked in `parser.rs`
+`desugar_spins` doc + the ALLOW list + `SAME_SOURCE_EQUIV.md` + `fuzz_sem` cases.
+Never to be reconciled.
+
+## `cinematic` (offline animation regime) — keyword decided, implementation deferred
+
+The offline/CGI animation regime is a dedicated keyword `cinematic` (chosen over
+morph/bake/render/animate-modifier — regime-explicit, no clash with the realtime
+`animate`, agent-readable). Per-channel, it permits arbitrary mesh-modifying
+animation via per-frame rebuild, marks the asset offline-only, and exports to an
+image sequence / geometry cache (Alembic/USD) rather than glTF. IMPLEMENTATION is
+deferred until a real CGI need arises; the per-frame procedural rebuild path is
+kept as its substrate. (`animate` stays restricted to the realtime surface and
+hard-errors on non-realtime properties, pointing at `cinematic`.)
+
+## Analytic boolean-wall chart — WANTED, deferred
+
+`cylindrical on (cyl ∖ cyl)` currently E-CAPs at build: a subtraction does NOT
+guarantee the minuend's outer wall survives (a same-OD cutter removes it, leaving
+a solid core of the cutter's inner radius), so a naive minuend-peel is unsound.
+Authors are steered to `annulus |> extrude` (a provably-real outer wall). A correct
+analytic boolean-wall chart (CSG-boundary reasoning over the op tree) is wanted but
+deferred — and explicitly NOT tier-3 mesh unwrap, which is unreliable for
+placement. The halfspace-cut case IS shipped (`faces from <halfspace cutter>`
+mounts on a genuine plane).
+
+## Structural / intrinsic surface-charting tiers (2 and 3) — parked
+
+Charting is a three-tier fallback ladder (ADR 0001). Tier 1 (analytic/provenance,
+per-kind branches) is shipped. Tier 2 (STRUCTURAL composition of charted unions
+sharing boundary loops) is planned. Tier 3 (INTRINSIC mesh unwrap — last resort,
+INVENTS coordinates) is only for the case where a fusing boolean loses provenance.
+"Charts all chartable surfaces" ≠ one canonical χ_S; periodicity is a build-time
+Chart property (per-axis domain ∈ {bounded, periodic, poles}), NOT a language
+facet.
+
+## `text` surface markings — BLOCKED on a font backend
+
+Text markings need a font backend (raster-vs-vector / a wasm call) and are the
+blocker for chart-party labels. Parked until that decision. (The other charted-
+markings gaps — topology layer, cone development — are unblocked implementation
+work in `TODO.md`.)
+
+## Path offset — deferred
+
+Single-shape solid/surface `offset` is native to every backend and shipped
+(NOT Field-gated — see DECISIONS.md). Path offset stays deferred: a 3-D space
+curve has no canonical offset normal.
+
+## `pow` / `^` operator — deferred
+
+No exponentiation operator yet. Deferred; no blocker recorded.
+
+## Measured-geometry `where` — deferred (design + groundwork exist)
+
+Predicates over measured rest/swept geometry (e.g. `bbox_min(part).z >= 0` at rest
+and under swept pose) have a design and groundwork map (point-component `.x/.y/.z`
+access is already in the evaluator, and `where` predicates are now folded at param
+defaults). Deferred pending two open calls: the spelling (bbox functions vs a
+`p @ bottom` anchor form) and advisory-vs-hard-fail-on-export semantics.
+
+## Pipe glyph `⧐` promotion to canonical — deferred (reversible)
+
+The pipe operator has three accepted spellings normalized to `|>` internally:
+`|>` (ASCII twin), `▷` U+25B7 (current canonical source form), and `⧐` U+29D0
+(reserved as a deliberate "attractor-basin" anchor — a rare glyph seeded into the
+corpus so a future tokenizer binds a dedicated single token to Aitna-pipe under
+training). Promoting `⧐` to canonical (formatter emits it, corpus reseeded) is
+deferred but fully reversible, because Aitna canonicalizes on write — the canonical
+glyph is just a formatter flag. Trigger: a real training run + a tokenizer
+single-token confirm. (An operator glyph MUST be Unicode class Sm, not Lo: the
+syllabics ᗌ/ᐈ were rejected as Lo + XID_Start — they'd collide with the identifier
+class; `⧐`/`▷` are Sm with no conflict.)
+
+## `clip` language construct — deferred (spelling recorded)
+
+Named animation clips are exported today via CLI flags (`--clip walk=stride,scan`).
+A first-class language `clip` construct is deferred; 4 cold blind-author probes were
+unanimous on the spelling `clip walk: gait, bob`, recorded here so the design isn't
+re-derived when it's picked up.
+
+## Auto `uv:chart` default — deferred
+
+Geometry-following texture UVs (`uv:chart`) are an explicit opt-in today. Making
+them the automatic default is deferred.
