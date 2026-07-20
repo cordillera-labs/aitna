@@ -1185,3 +1185,95 @@ fn n_material_count_fires_on_overlong_list() {
         finish bolts with:[steel, brass]\n}";
     assert_eq!(count_code(equal, "N-MATERIAL-COUNT"), 0);
 }
+
+// ===================== advisory-lint final batch =====================
+//
+// Focused positive/negative reproductions of the six advisory codes ported in
+// this batch (I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-UNIFORM / N-RAIL-SURFACE /
+// I-FILLET). Each positive source is confirmed to trigger the SAME code in the
+// Python reference. I-LABEL-NAME / I-COUPLE / I-TRAVEL / I-FILLET also have
+// common-subset `grammar_freeze/regressions/` fixtures (py == rust proven by
+// `check_regressions`); I-UNIFORM / N-RAIL-SURFACE cannot be common-subset (they
+// require a `map … of {…}` / `sweep … along …` CLAUSE, which the Python and Rust
+// front ends spell mutually-exclusively — Python paren-less, Rust glued-head), so
+// they are pinned here + by the corpus differential (both codes are corpus-absent,
+// so the corpus multiset agrees at zero on each side).
+
+#[test]
+fn advisory_i_label_name_fires_on_arg_label_binding() {
+    let src = "label_rig = shape {\n  \
+        param radius: distance in 1..2 = 1\n  \
+        part p = cyl(radius, 3)\n}";
+    assert_eq!(count_code(src, "I-LABEL-NAME"), 1);
+    // a non-label binding name is clean.
+    let ok = "ok_rig = shape {\n  \
+        param rad: distance in 1..2 = 1\n  \
+        part p = cyl(rad, 3)\n}";
+    assert_eq!(count_code(ok, "I-LABEL-NAME"), 0);
+}
+
+#[test]
+fn advisory_i_couple_fires_on_parallel_uncoupled_joints() {
+    let src = "couple_rig = shape {\n  \
+        part blade_a = box((-1,-1,-1), (1,1,1)) |> move((2,0,0))\n  \
+        part blade_b = box((-1,-1,-1), (1,1,1)) |> move((-2,0,0))\n  \
+        anchor ax = axis(segment((0,0,0), (0,0,1)))\n  \
+        joint fa = hinge blade_a to: ax -> a: angle in 0..1\n  \
+        joint fb = hinge blade_b to: ax -> b: angle in 0..1\n}";
+    assert_eq!(count_code(src, "I-COUPLE"), 1);
+    // coupled DOFs (each `-> x = drive`) already share a driver → no suggestion.
+    let coupled = "coupled_rig = shape {\n  \
+        param drive: angle in 0..1 = 0\n  \
+        part blade_a = box((-1,-1,-1), (1,1,1)) |> move((2,0,0))\n  \
+        part blade_b = box((-1,-1,-1), (1,1,1)) |> move((-2,0,0))\n  \
+        anchor ax = axis(segment((0,0,0), (0,0,1)))\n  \
+        joint fa = hinge blade_a to: ax -> a = drive\n  \
+        joint fb = hinge blade_b to: ax -> b = drive\n}";
+    assert_eq!(count_code(coupled, "I-COUPLE"), 0);
+}
+
+#[test]
+fn advisory_i_travel_fires_on_curved_slide_anchor() {
+    let src = "travel_rig = shape {\n  \
+        part car = box((-1,-1,-1), (1,1,1))\n  \
+        joint sl = slide car to: (arc((0,0,0), (1,1,0), (2,0,0))) -> d: distance in 0..1\n}";
+    assert_eq!(count_code(src, "I-TRAVEL"), 1);
+    // a straight segment rail is what a slide wants → no steer.
+    let straight = "travel_rig2 = shape {\n  \
+        part car = box((-1,-1,-1), (1,1,1))\n  \
+        joint sl = slide car to: (segment((0,0,0), (2,0,0))) -> d: distance in 0..1\n}";
+    assert_eq!(count_code(straight, "I-TRAVEL"), 0);
+}
+
+#[test]
+fn advisory_i_uniform_fires_on_index_ignoring_map() {
+    let src = "uniform_rig = shape {\n  \
+        part row = map(count: 4) of { i -> box((-1,-1,-1), (1,1,1)) }\n}";
+    assert_eq!(count_code(src, "I-UNIFORM"), 1);
+    // the closure USES its index → genuine per-instance variation, no suggestion.
+    let used = "uniform_rig2 = shape {\n  \
+        part row = map(count: 4) of { i -> box((-1,-1,-1), (1,1,1)) |> move((i, 0, 0)) }\n}";
+    assert_eq!(count_code(used, "I-UNIFORM"), 0);
+}
+
+#[test]
+fn advisory_n_rail_surface_fires_on_filled_sweep_rail() {
+    let src = "nrail_rig = shape {\n  \
+        part t = sweep(circle(0.2)) along disc(2)\n}";
+    assert_eq!(count_code(src, "N-RAIL-SURFACE"), 1);
+    // a Path rail (a segment) is exactly what the rail slot wants → clean.
+    let path_rail = "nrail_rig2 = shape {\n  \
+        part t = sweep(circle(0.2)) along segment((0,0,0), (2,0,0))\n}";
+    assert_eq!(count_code(path_rail, "N-RAIL-SURFACE"), 0);
+}
+
+#[test]
+fn advisory_i_fillet_fires_on_deprecated_k_alias() {
+    let src = "fillet_rig = shape {\n  \
+        part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), k: 0.1)\n}";
+    assert_eq!(count_code(src, "I-FILLET"), 1);
+    // the canonical `fillet:` spelling → no nudge.
+    let canonical = "fillet_rig2 = shape {\n  \
+        part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), fillet: 0.1)\n}";
+    assert_eq!(count_code(canonical, "I-FILLET"), 0);
+}

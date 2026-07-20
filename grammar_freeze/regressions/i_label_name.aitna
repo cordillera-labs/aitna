@@ -1,0 +1,4 @@
+label_rig = shape {
+  param radius: distance in 1..2 = 1
+  part p = cyl(radius, 3)
+}

@@ -629,10 +629,15 @@ impl Sem {
         // is a proven unit conflict. Runs after members are bound so a coupled
         // DOF's driver kind resolves.
         self.check_dof_units(body);
+        // I-COUPLE (`suggest_couplings`, checker.py 1785, call site 876): several
+        // joints driving structurally-parallel geometry with separate independent
+        // DOF params — suggest coupling them to one driver. Runs BEFORE
+        // `suggest_unused_params` (876 < 877), mirroring the reference order.
+        self.suggest_couplings(body);
         // I-UNUSED-PARAM (`suggest_unused_params`, checker.py 1741, call site
         // 877): a declared `param` referenced nowhere in the body is dead. Runs
-        // in the reference's slot — after `suggest_couplings` (876, I-COUPLE, not
-        // yet ported) and before `suggest_joint_mounts` (883).
+        // in the reference's slot — after `suggest_couplings` (876, I-COUPLE) and
+        // before `suggest_joint_mounts` (883).
         self.suggest_unused_params(body);
         // I-ARRAY / I-MIRROR / I-DOUBLE-SIDED / S-BEVEL / I-LET
         // (`suggest_structure`, checker.py 1255, call site 878): static
@@ -1393,6 +1398,94 @@ impl Sem {
     /// `referenced` set with a blanket walk over every body statement
     /// ([`collect_stmt_refs`]), then fire on every param whose name is absent — in
     /// body order (the reference iterates `params`, an insertion-ordered dict).
+    /// `suggest_couplings` (checker.py 1785) — **I-COUPLE** (INFO). If several
+    /// joints drive structurally-parallel geometry with separate independent DOF
+    /// params, suggest coupling them to one driver (§10). Many parallel mechanisms
+    /// legitimately stay independent, so this is only a suggestion — never a
+    /// warning — and is suppressible (improvements off).
+    ///
+    /// Faithful port: only SURVIVING joints (`analyze_shape_relations`) that are
+    /// UNCOUPLED (a `Dof::Param` with a domain — the reference's `dof_expr is None
+    /// AND dof_domain is not None`) and whose `of` is a bare part Name participate.
+    /// They group by `(jkind, dof_kind, domain_sig, part_sig)`; any group with ≥2
+    /// members fires once, on the first-seen member (body order).
+    fn suggest_couplings(&mut self, body: &[Stmt]) {
+        let rel = relations::analyze_shape_relations(body);
+        // part_sig: each part's RHS structural fingerprint (numbers/names abstracted).
+        let part_sig: HashMap<&str, String> = body
+            .iter()
+            .filter_map(|st| match st {
+                Stmt::Named { tag: NamedTag::Part, name, value } => {
+                    Some((name.as_str(), shape_sig(value)))
+                }
+                _ => None,
+            })
+            .collect();
+        // group joints by key, preserving first-seen order (mirrors the reference's
+        // insertion-ordered dict) so the emitted member set is deterministic.
+        let mut groups: Vec<(String, Vec<(&str, &str)>)> = Vec::new();
+        for st in body {
+            let Stmt::Joint { name, kind, of, dof, .. } = st else {
+                continue;
+            };
+            if !rel.surviving_joint_names.contains(name) {
+                continue;
+            }
+            // uncoupled param with a domain (already coupled, or no independent
+            // param to couple → skip).
+            let Some(Dof::Param { name: dof_name, kind: dof_kind, domain: Some(dom), .. }) = dof
+            else {
+                continue;
+            };
+            let Expr::Name(of_name) = of else {
+                continue;
+            };
+            let Some(psig) = part_sig.get(of_name.as_str()) else {
+                continue;
+            };
+            let dkind = dof_kind.as_deref().unwrap_or("");
+            let key = format!("{kind}\u{1}{dkind}\u{1}{}\u{1}{psig}", self.domain_sig(dom));
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, members)) => members.push((name.as_str(), dof_name.as_str())),
+                None => groups.push((key, vec![(name.as_str(), dof_name.as_str())])),
+            }
+        }
+        for (_, members) in &groups {
+            if members.len() >= 2 {
+                let names = members.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
+                let dof = members[0].1;
+                self.err(
+                    "I-COUPLE",
+                    format!(
+                        "joints {names} drive structurally-parallel geometry with separate DOF \
+                         params. If they should move together, you can COUPLE them to one driver: \
+                         `param drive: …` then each joint `-> {dof} = drive` (§10) — one rig knob, \
+                         fewer search DOF. (Independent is fine too; suppress with --no-improve.)"
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `_domain_sig` (checker.py 1816): a hashable fingerprint of a DOF domain — a
+    /// range's constant endpoints, or a choice set's sorted constant members.
+    fn domain_sig(&self, dom: &Domain) -> String {
+        match dom {
+            Domain::Range(e) => match self.range_bounds(e, 0) {
+                Some((lo, hi)) => format!("range\u{1}{}\u{1}{}", opt_num(lo), opt_num(hi)),
+                None => "?".into(),
+            },
+            Domain::Choice(items) => {
+                let mut v: Vec<String> = items
+                    .iter()
+                    .map(|i| self.const_fold(i).map_or_else(|| "None".into(), fmt_num))
+                    .collect();
+                v.sort();
+                format!("choice\u{1}{}", v.join("\u{2}"))
+            }
+        }
+    }
+
     fn suggest_unused_params(&mut self, body: &[Stmt]) {
         let params: Vec<&str> = body
             .iter()
@@ -3120,6 +3213,20 @@ impl Sem {
                     .into(),
             );
         }
+        // I-LABEL-NAME (`flag_label_name`, checker.py 797, call site 832): a binding
+        // named a conventional argument label reads as that label next to colon-named
+        // calls (`cyl radius:…`). A colon label sits in a different grammar slot, so
+        // it never collides in resolution — pure readability, hence info not warning.
+        if ARG_LABELS.contains(&name) {
+            self.err(
+                "I-LABEL-NAME",
+                format!(
+                    "'{name}' is a conventional argument label (e.g. `…{name}:…`) — using it \
+                     as a binding name reads as that label even where it's legal; rename it \
+                     (e.g. `{name}_value`, or name what it is)."
+                ),
+            );
+        }
     }
 
     fn prebind_member(&mut self, st: &Stmt) {
@@ -4336,6 +4443,22 @@ impl Sem {
                     }
                 }
             }
+        }
+        // I-TRAVEL (checker.py 3470): a slide is STRAIGHT (one axis) — if its anchor
+        // is an inherently curved path it silently won't follow it, so steer to
+        // `travel`. Fires after the anchor-sort law, before the freed-DOF accounting,
+        // exactly where the reference does. `to` is `st.to` (the raw anchor); a
+        // curved anchor named by reference isn't caught (matches the reference —
+        // `_curved_path_anchor` only inspects an inline Call).
+        if kind == "slide" && to.is_some_and(curved_path_anchor) {
+            self.err(
+                "I-TRAVEL",
+                format!(
+                    "joint '{name}': a slide moves along ONE straight axis, but its anchor is a \
+                     curve — it won't trace it. Use `travel` to ride the path (its DOF is an \
+                     arc-length fraction) (§10)."
+                ),
+            );
         }
         // freed-DOF accounting (3463): an independent `-> name: kind in domain` or
         // a derived (coupled) `-> name = expr` — one must account for the DOF. A
@@ -6110,6 +6233,19 @@ impl Sem {
                     let rt = self.infer(rail);
                     if rt.sort == PATH && !rt.has(FRAMED) {
                         self.err("E-CAP", "sweep rail (along …) must be a Framed Path".into());
+                    } else if rt.sort == SURFACE {
+                        // N-RAIL-SURFACE (checker.py 5144): the reverse of W-PATH-PART —
+                        // a filled Surface where a Path (rail) is wanted. It WORKS (only
+                        // the surface's rim/outline is sampled), so a notice steered to
+                        // the outline sibling (`disc`→`circle`, …).
+                        self.err(
+                            "N-RAIL-SURFACE",
+                            format!(
+                                "sweep rail (along …) is a filled Surface — only its rim \
+                                 (outline) is used as the path{}.",
+                                sibling_hint(rail, "Path")
+                            ),
+                        );
                     }
                 } else {
                     self.err("E-SORT", "sweep needs `along <path>`".into());
@@ -6216,6 +6352,10 @@ impl Sem {
             }
             "weld" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
+                // I-FILLET (`_suggest_fillet`, checker.py 5646, call site 5267): `k:`
+                // is a deprecated alias for the rounded-seam radius; the canonical
+                // name is `fillet:`. Fires at the same site the reference does.
+                self.suggest_fillet(h, named);
                 let rounded = named.iter().any(|(k, _)| k == "fillet" || k == "k");
                 let ops = self.weld_operand_types(pos);
                 let sorts: BTreeSet<String> = ops
@@ -6368,6 +6508,32 @@ impl Sem {
                     }
                 }
                 self.infer_call_args(pos, named, clauses, &[]);
+                // I-UNIFORM (checker.py 5406): `map` is the per-instance (non-uniform)
+                // tier — if its `of {…}` closure ignores the index, the copies are
+                // identical and a Uniform combinator (`radial`/`place`) is better.
+                // The reference reads the of-BLOCK (`e.blocks.get("of")`, a Closure);
+                // here that is the `of` clause whose arg is an `Expr::Closure`, and
+                // the index is `blk.params[0][0]`.
+                if h == "map" {
+                    if let Some(Expr::Closure { params, body }) = Self::clause(clauses, "of") {
+                        let idx = params.first().map(|(n, _)| n.as_str());
+                        let referenced = idx.is_some_and(|id| {
+                            let mut names = HashSet::new();
+                            names_in_block(body, &mut names);
+                            names.contains(id)
+                        });
+                        if !referenced {
+                            self.err(
+                                "I-UNIFORM",
+                                "map closure ignores its index — the copies are identical. Use \
+                                 `radial`/`place` for a Uniform group (one shared DOF, instanced). \
+                                 Use `map`'s index only for per-instance variation like \
+                                 `-> dof = f(driver, i)` (§10 joints-in-groups)."
+                                    .into(),
+                            );
+                        }
+                    }
+                }
                 group_of(Type::new(ANY), &[UNIFORM])
             }
             "ring" => {
@@ -6601,6 +6767,25 @@ impl Sem {
             return vec![t0];
         }
         pos.iter().map(|p| self.infer(p)).collect()
+    }
+
+    /// `_suggest_fillet` (checker.py 5646) — **I-FILLET** (INFO). `k:` is a
+    /// deprecated alias for the rounded-seam radius; the canonical name is
+    /// `fillet:` (the name `weld`/`elbow` use). Carries the exact rewrite.
+    fn suggest_fillet(&mut self, head: &str, named: &[(String, Expr)]) {
+        if let Some(k) = named_get(named, "k") {
+            if named_get(named, "fillet").is_none() {
+                let v = render_expr(k);
+                self.err(
+                    "I-FILLET",
+                    format!(
+                        "`{head}(… k:{v})` — `k` is the rounded-seam radius; prefer the \
+                         canonical `fillet:{v}` (the name `weld`/`elbow` use). \
+                         Rewrite `k:{v}` → `fillet:{v}`."
+                    ),
+                );
+            }
+        }
     }
 
     /// `_inf_material` (4411): material channels are colon-named; a colour channel
@@ -7161,6 +7346,15 @@ const CONSTS: &[&str] = &[
 ];
 /// Boolean literals also accepted as names (`vocab.BOOLS`).
 const BOOLS: &[&str] = &["true", "false"];
+/// Conventional argument-label words (`checker._ARG_LABELS`, checker.py 131):
+/// primitive/combinator/anchor param names. A binding named exactly one of these
+/// reads as the label even where it's legal — ambiguous next to colon-named calls
+/// (`cyl radius:…`) — so `I-LABEL-NAME` nudges a rename.
+const ARG_LABELS: &[&str] = &[
+    "radius", "height", "width", "depth", "size", "count", "sides", "rows", "cols", "gap",
+    "offset", "step", "seed", "start", "r_base", "r_top", "inner", "outer", "min", "max", "at",
+    "normal", "up", "origin", "fillet", "axis", "roll", "face_out",
+];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
 const EASING_FAMILIES: &[&str] = &[
     "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
@@ -8200,6 +8394,83 @@ fn clause_base(mut n: &Expr) -> &Expr {
     n
 }
 
+/// `_sibling_hint` (checker.py 1386) + `_SIBLINGS` (1382): if `expr` is built by
+/// a constructor producing the WRONG sort but with a sibling for the wanted sort
+/// (circle↔disc, rect↔quad), return an actionable hint, else `""`. `want_name` is
+/// the target string (`"Surface"` / `"Path"`). The head is read off the pipe base
+/// (a clause-wrapped call is peeled, mirroring the reference AST fold).
+fn sibling_hint(expr: &Expr, want_name: &str) -> String {
+    let (base, _) = peel_pipe(expr);
+    let head = call_head(clause_base(base));
+    let sib = match (head, want_name) {
+        (Some("circle"), "Surface") => "disc",
+        (Some("rect"), "Surface") => "quad",
+        (Some("disc"), "Path") => "circle",
+        (Some("ngon"), "Path") => "circle",
+        (Some("quad"), "Path") => "rect",
+        _ => return String::new(),
+    };
+    let head = head.unwrap_or_default();
+    match want_name {
+        "Surface" => format!(
+            " — `{head}` is an outline Path; use `{sib} …` for a filled Surface \
+             (or annotate `: Path`)"
+        ),
+        "Path" => format!(
+            " — `{head}` is a filled Surface; use `{sib} …` for an outline Path \
+             (or annotate `: Surface`)"
+        ),
+        _ => String::new(),
+    }
+}
+
+/// `_names_in` (checker.py 3974): collect every `Name` id reachable under `e`.
+/// [`expr_children`] descends the same fields the reference's dataclass walk does
+/// (pos/named/clause/list/vec + closure bodies), so the two agree.
+fn names_in(e: &Expr, out: &mut HashSet<String>) {
+    if let Expr::Name(id) = e {
+        out.insert(id.clone());
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        names_in(c, out);
+    }
+}
+
+/// `_names_in` over a closure/block body (`A.Block`, whose dataclass fields are
+/// `stmts` + `result`). Mirrors [`expr_children`]'s `Closure` arm: local
+/// `let`/`def` values, `fn` bodies, then the result expression.
+fn names_in_block(b: &Block, out: &mut HashSet<String>) {
+    for local in &b.locals {
+        match local {
+            Stmt::Let { value, .. } | Stmt::Def { value, .. } => names_in(value, out),
+            Stmt::Fn { body, .. } => names_in(body, out),
+            _ => {}
+        }
+    }
+    names_in(&b.result, out);
+}
+
+/// `_curved_path_anchor` (checker.py 3343): is this joint anchor an INHERENTLY
+/// curved path? — `arc`/`catmull`/`elbow` (curved by construction) or a
+/// `polyline` of >2 points. Conservative on purpose (a `.rail` may be straight);
+/// used only to STEER a slide toward `travel` (I-TRAVEL), never to hard-error.
+/// A clause-wrapped anchor is peeled to its base call to mirror the reference AST
+/// folding a call's clauses into the one `A.Call`.
+fn curved_path_anchor(e: &Expr) -> bool {
+    match clause_base(e) {
+        Expr::Call { head, pos, .. } => match head.as_ref() {
+            Expr::Name(h) if h == "arc" || h == "catmull" || h == "elbow" => true,
+            Expr::Name(h) if h == "polyline" => {
+                matches!(pos.first(), Some(Expr::List(items)) if items.len() > 2)
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// `_collect_dups` (checker.py 1718): index every "substantial" sub-expression
 /// (a pipe, or a call with positional args) that carries real content (a literal
 /// or 2+ referenced names) by its `exact_sig`, so a signature authored 2+ times
@@ -8294,6 +8565,53 @@ fn render_expr(e: &Expr) -> String {
 /// value keeps a trailing `.0` (Rust `{:?}` matches Python `repr` here).
 fn fmt_num(v: f64) -> String {
     format!("{v:?}")
+}
+
+/// A range endpoint (`Option<f64>`) rendered like Python `str(...)` — `"None"`
+/// for a non-constant endpoint, else the `repr(float)` form. Used by the I-COUPLE
+/// domain fingerprint.
+fn opt_num(v: Option<f64>) -> String {
+    v.map_or_else(|| "None".into(), fmt_num)
+}
+
+/// `_shape_sig` (checker.py 1824): a structural fingerprint of a part's RHS that
+/// KEEPS operator/primitive heads but ABSTRACTS numbers/vectors/names — so
+/// `box … |> move (−a)` and `box … |> move (a)` (a mirrored pair) share a
+/// signature. Unlike [`exact_sig`] (which keeps numbers/names). The reference
+/// signs a Call by `head` + positional args only (named/clause args ignored); a
+/// clause-wrapped call — the reference's folded `A.Call` — is peeled to its base.
+fn shape_sig(n: &Expr) -> String {
+    match n {
+        Expr::Num(_) => "#".into(),
+        Expr::Name(_) => "v".into(),
+        Expr::Vec(_) => "vec".into(),
+        Expr::List(items) => {
+            format!("[{}]", items.iter().map(shape_sig).collect::<Vec<_>>().join(","))
+        }
+        Expr::Call { head, pos, .. } => {
+            let h = match head.as_ref() {
+                Expr::Name(s) => s.clone(),
+                other => shape_sig(other),
+            };
+            format!("{h}({})", pos.iter().map(shape_sig).collect::<Vec<_>>().join(","))
+        }
+        Expr::Pipe(l, r) => format!("{}|>{}", shape_sig(l), shape_sig(r)),
+        Expr::Bin(op, l, r) => format!("({}{op}{})", shape_sig(l), shape_sig(r)),
+        Expr::Unary(op, x) => format!("{op}{}", shape_sig(x)),
+        Expr::At(b, _) => format!("{}@", shape_sig(b)),
+        Expr::Subscript(b, _) => format!("{}[]", shape_sig(b)),
+        Expr::Field(b, _) => format!("{}.f", shape_sig(b)),
+        // The reference folds a call's clauses into the one `A.Call` (which
+        // `_shape_sig` signs by head+pos, ignoring clause_expr) — peel to the base.
+        Expr::Clause { head, .. } => shape_sig(head),
+        // remaining variants: the reference's `type(n).__name__` default — a stable
+        // per-variant tag (structurally identical nodes still agree).
+        Expr::Range(..) => "Range".into(),
+        Expr::Str(_) => "Str".into(),
+        Expr::Sort(_) => "Sort".into(),
+        Expr::Empty(_) => "Empty".into(),
+        Expr::Closure { .. } => "Closure".into(),
+    }
 }
 
 /// `_exact_sig` (checker.py 1655): a structural fingerprint that KEEPS numbers

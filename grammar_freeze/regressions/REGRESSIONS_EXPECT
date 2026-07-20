@@ -1,11 +1,15 @@
 binding_cycle | py=E-CONSTR | rust=E-CONSTR
 clean_control | py= | rust=
 i_array | py=I-ARRAY | rust=I-ARRAY
+i_couple | py=I-COUPLE,I-LET,I-MIRROR,I-MOUNT | rust=I-COUPLE,I-LET,I-MIRROR,I-MOUNT
 i_double_sided | py=I-DOUBLE-SIDED | rust=I-DOUBLE-SIDED
+i_fillet | py=I-FILLET,I-LET | rust=I-FILLET,I-LET
 i_hollow | py=I-HOLLOW | rust=I-HOLLOW
+i_label_name | py=I-LABEL-NAME | rust=I-LABEL-NAME
 i_let | py=I-LET | rust=I-LET
 i_mirror | py=I-MIRROR | rust=I-MIRROR
 i_planar_csg | py=I-PLANAR-CSG | rust=I-PLANAR-CSG
+i_travel | py=I-TRAVEL | rust=I-TRAVEL
 let_ann_mismatch | py=E-SORT | rust=E-SORT
 n_finish_override | py=N-FINISH-OVERRIDE | rust=N-FINISH-OVERRIDE
 n_material_count | py=N-MATERIAL-COUNT | rust=N-MATERIAL-COUNT
