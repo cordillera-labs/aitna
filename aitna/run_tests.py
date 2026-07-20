@@ -931,6 +931,13 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG elbow rejects an unknown named arg"] = ("E-ARG", """
+asset = shape {
+  let r: Path = elbow from:(0,0,0) via:(0,0,1) to:(1,0,1) wibble:0.2
+  let prof: Surface = disc 0.05
+  part p = sweep prof along r
+}
+""")
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
 asset = shape {
   part m = grid rows:2 cols:2 spread:(0.3,0.3)
@@ -2094,6 +2101,13 @@ IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
   let blobs = radial count:3 radius:1 of { sphere 0.5 }
   part b = weld blobs k:0.2
+}
+""")
+IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
+thing = shape {
+  let r: Path = elbow from:(0,0,0) via:(0,0,1) to:(1,0,1) k:0.2
+  let prof: Surface = disc 0.05
+  part p = sweep prof along r
 }
 """)
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """

@@ -4891,6 +4891,18 @@ class Checker:
                             self.err("E-SORT",
                                      f"{h} points must be (x,y,z) vectors, got "
                                      f"{st.sort} (`{h} [(x,y,z), …]`)", it)
+            if h == "elbow":
+                # `elbow` shares the `fillet:` rounded-seam radius with `weld`
+                # (`k:` is the deprecated alias → I-FILLET, not a typo). Whitelist
+                # its named args so a mistyped knob is caught, not silently dropped
+                # by the evaluator. Order matters: `k:` yields I-FILLET (accepted
+                # below), an unknown key yields E-ARG.
+                self._suggest_fillet(e, "elbow")
+                for k in e.named:
+                    if k not in ("from", "via", "to", "fillet", "k"):
+                        self.err("E-ARG",
+                                 f"`elbow` has no argument `{k}:` "
+                                 f"(takes: from, via, to, fillet)", e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(PATH, FRAMED)

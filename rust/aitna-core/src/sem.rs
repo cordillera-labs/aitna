@@ -5979,6 +5979,22 @@ impl Sem {
                         }
                     }
                 }
+                if h == "elbow" {
+                    // `elbow` shares the `fillet:` rounded-seam radius with `weld`
+                    // (`k:` is the deprecated alias → I-FILLET, not a typo). Whitelist
+                    // its named args so a mistyped knob is caught, not silently dropped
+                    // by the evaluator. Order matters: `k:` yields I-FILLET (accepted
+                    // below), an unknown key yields E-ARG. (checker.py PATH_HEADS branch.)
+                    self.suggest_fillet("elbow", named);
+                    for (k, _) in named {
+                        if !matches!(k.as_str(), "from" | "via" | "to" | "fillet" | "k") {
+                            self.err(
+                                "E-ARG",
+                                format!("`elbow` has no argument `{k}:` (takes: from, via, to, fillet)"),
+                            );
+                        }
+                    }
+                }
                 for p in pos {
                     self.infer(p);
                 }

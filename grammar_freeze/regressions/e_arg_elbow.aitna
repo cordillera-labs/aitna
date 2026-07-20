@@ -1,0 +1,4 @@
+elbow_bad_arg_rig = shape {
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), wibble: 0.2)
+  part body = cyl(0.1, 1)
+}

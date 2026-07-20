@@ -1326,3 +1326,33 @@ fn advisory_i_fillet_fires_on_deprecated_k_alias() {
         part w = weld(box((-1,-1,-1), (1,1,1)), box((-1,-1,-1), (1,1,1)) |> move((0.5,0,0)), fillet: 0.1)\n}";
     assert_eq!(count_code(canonical, "I-FILLET"), 0);
 }
+
+#[test]
+fn advisory_i_fillet_fires_on_deprecated_k_alias_for_elbow() {
+    // `elbow` shares the `fillet:` seam radius with `weld`; `k:` → I-FILLET.
+    let k_src = "elbow_rig = shape {\n  \
+        let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), k:0.2)\n  \
+        part p = sweep(disc(0.05)) along r\n}";
+    assert_eq!(count_code(k_src, "I-FILLET"), 1);
+    assert_eq!(count_code(k_src, "E-ARG"), 0); // k: is I-FILLET, NOT an unknown arg
+    // canonical `fillet:` spelling → no nudge, no error.
+    let f_src = "elbow_rig2 = shape {\n  \
+        let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), fillet:0.2)\n  \
+        part p = sweep(disc(0.05)) along r\n}";
+    assert_eq!(count_code(f_src, "I-FILLET"), 0);
+    assert_eq!(count_code(f_src, "E-ARG"), 0);
+}
+
+#[test]
+fn e_arg_fires_on_unknown_elbow_named_arg() {
+    // an unknown named knob is silently dropped by the evaluator → E-ARG.
+    let bad = "elbow_bad = shape {\n  \
+        let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), wibble:0.2)\n  \
+        part p = sweep(disc(0.05)) along r\n}";
+    assert_eq!(count_code(bad, "E-ARG"), 1);
+    // the real arg set → clean.
+    let ok = "elbow_ok = shape {\n  \
+        let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1))\n  \
+        part p = sweep(disc(0.05)) along r\n}";
+    assert_eq!(count_code(ok, "E-ARG"), 0);
+}
