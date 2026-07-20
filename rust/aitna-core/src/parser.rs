@@ -15,7 +15,7 @@
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::lexer::{lex, LexError};
-use crate::token::{Op, Tok};
+use crate::token::{Op, Span, Tok};
 
 /// A parse failure: either a lexing error or a grammar reject.
 #[derive(Clone, Debug)]
@@ -64,7 +64,44 @@ fn split_args(args: Vec<Arg>) -> (Vec<Expr>, Vec<(String, Expr)>) {
     (pos, named)
 }
 
-fn apply_post(head: Expr, op: PostOp) -> Expr {
+/// Build a [`Span`] from a half-open TOKEN-index range `[lo, hi)` over the
+/// parallel byte-span slice: the start byte of the first token through the end
+/// byte of the last consumed token. `position!()` on a `[Tok]` input yields the
+/// current token index, so action blocks capture `lo`/`hi` around a match and
+/// call this. An EMPTY match (`hi <= lo`) collapses to a zero-width span at the
+/// start byte of `spans[lo]` (or, if that runs off the end, the last span's end
+/// byte); every index is clamped so this never panics on the empty slice.
+fn span_of(spans: &[(u32, u32)], lo: usize, hi: usize) -> Span {
+    if spans.is_empty() {
+        return Span::default();
+    }
+    let n = spans.len();
+    let lo = lo.min(n - 1);
+    let start = spans[lo].0;
+    if hi <= lo {
+        // zero-width: an empty match owns no bytes.
+        return Span { start, end: start };
+    }
+    let end = spans[(hi - 1).min(n - 1)].1;
+    Span { start, end }
+}
+
+/// Merge two operand spans into `[lhs.start, rhs.end)` — the natural span of an
+/// infix node whose operands already carry real spans (cleaner than a second
+/// `position!()` capture around the fold).
+fn merge(lhs: Span, rhs: Span) -> Span {
+    Span {
+        start: lhs.start,
+        end: rhs.end,
+    }
+}
+
+fn apply_post(spans: &[(u32, u32)], head: Expr, op: PostOp, hi: usize) -> Expr {
+    // Postfix spans the head's start through the last token this op consumed.
+    let sp = Span {
+        start: head.span.start,
+        end: span_of(spans, hi.saturating_sub(1), hi).end,
+    };
     match op {
         PostOp::Call { pos, named } => ExprKind::Call {
             head: Box::new(head),
@@ -79,42 +116,43 @@ fn apply_post(head: Expr, op: PostOp) -> Expr {
             arg: Box::new(arg),
         },
     }
-    .bare()
+    .spanned(sp)
 }
 
 /// Left-fold a `..` chain into nested first-class `Range` nodes: `a..b..c` →
 /// `Range(Range(a,b), c)` (mirrors the reference `parse_range`; the checker
 /// rejects a chained range via E-RANGE-CHAIN by inspecting the LEFT endpoint).
 fn fold_range(first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter()
-        .fold(first, |acc, r| {
-            ExprKind::Range(Box::new(acc), Box::new(r)).bare()
-        })
+    rest.into_iter().fold(first, |acc, r| {
+        let sp = merge(acc.span, r.span);
+        ExprKind::Range(Box::new(acc), Box::new(r)).spanned(sp)
+    })
 }
 
 fn fold_bin_ops(first: Expr, rest: Vec<(String, Expr)>) -> Expr {
     rest.into_iter().fold(first, |acc, (op, r)| {
-        ExprKind::Bin(op, Box::new(acc), Box::new(r)).bare()
+        let sp = merge(acc.span, r.span);
+        ExprKind::Bin(op, Box::new(acc), Box::new(r)).spanned(sp)
     })
 }
 
 fn fold_pipe(first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter()
-        .fold(first, |acc, r| {
-            ExprKind::Pipe(Box::new(acc), Box::new(r)).bare()
-        })
+    rest.into_iter().fold(first, |acc, r| {
+        let sp = merge(acc.span, r.span);
+        ExprKind::Pipe(Box::new(acc), Box::new(r)).spanned(sp)
+    })
 }
 
 fn fold_at(first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter()
-        .fold(first, |acc, r| {
-            ExprKind::At(Box::new(acc), Box::new(r)).bare()
-        })
+    rest.into_iter().fold(first, |acc, r| {
+        let sp = merge(acc.span, r.span);
+        ExprKind::At(Box::new(acc), Box::new(r)).spanned(sp)
+    })
 }
 
 peg::parser! {
     /// The frozen Aitna grammar over a resolved token slice.
-    pub grammar aitna<'a>() for [Tok<'a>] {
+    pub grammar aitna<'a>(spans: &'a [(u32, u32)]) for [Tok<'a>] {
 
         // ---- token matchers ----
         rule num_t()   -> &'a str = [Tok::Num(n)] { n }
@@ -156,7 +194,10 @@ peg::parser! {
         rule cmp() -> Expr =
             l:add() r:(o:cmp_op() rr:add() { (o, rr) })? {
                 match r {
-                    Some((o, rr)) => ExprKind::Bin(o, Box::new(l), Box::new(rr)).bare(),
+                    Some((o, rr)) => {
+                        let sp = merge(l.span, rr.span);
+                        ExprKind::Bin(o, Box::new(l), Box::new(rr)).spanned(sp)
+                    }
                     None => l,
                 }
             }
@@ -187,10 +228,10 @@ peg::parser! {
 
         // ---- unary / operand (prefix ops) ----
         rule unary() -> Expr =
-            o:prefix_op() e:unary() { ExprKind::Unary(o, Box::new(e)).bare() }
+            lo:position!() o:prefix_op() e:unary() hi:position!() { ExprKind::Unary(o, Box::new(e)).spanned(span_of(spans, lo, hi)) }
             / postfix()
         rule operand() -> Expr =
-            o:prefix_op() e:operand() { ExprKind::Unary(o, Box::new(e)).bare() }
+            lo:position!() o:prefix_op() e:operand() hi:position!() { ExprKind::Unary(o, Box::new(e)).spanned(span_of(spans, lo, hi)) }
             / postfix_nc()
         // Canonical unary-op spellings match the RD reference (parser_postfreeze):
         // `-` negates as "neg", and the `boundary` keyword is the ASCII twin of `∂`
@@ -207,9 +248,13 @@ peg::parser! {
 
         // ---- postfix (with / without trailing relation clauses) ----
         rule postfix() -> Expr =
-            a:atom() ops:post_op()* { ops.into_iter().fold(a, apply_post) }
+            a:atom() ops:(o:post_op() hi:position!() { (o, hi) })* {
+                ops.into_iter().fold(a, |head, (op, hi)| apply_post(spans, head, op, hi))
+            }
         rule postfix_nc() -> Expr =
-            a:atom() ops:post_op_nc()* { ops.into_iter().fold(a, apply_post) }
+            a:atom() ops:(o:post_op_nc() hi:position!() { (o, hi) })* {
+                ops.into_iter().fold(a, |head, (op, hi)| apply_post(spans, head, op, hi))
+            }
         rule post_op() -> PostOp = call_op() / subscript_op() / field_op() / clause_op()
         rule post_op_nc() -> PostOp = call_op() / subscript_op() / field_op()
 
@@ -246,10 +291,10 @@ peg::parser! {
 
         // ---- atoms ----
         rule atom() -> Expr =
-            n:num_t() { ExprKind::Num(n.to_string()).bare() }
-            / s:str_t() { ExprKind::Str(s.to_string()).bare() }
-            / s:sort_t() { ExprKind::Sort(s.to_string()).bare() }
-            / op(Op::Empty) { ExprKind::Empty(None).bare() }
+            lo:position!() n:num_t() hi:position!() { ExprKind::Num(n.to_string()).spanned(span_of(spans, lo, hi)) }
+            / lo:position!() s:str_t() hi:position!() { ExprKind::Str(s.to_string()).spanned(span_of(spans, lo, hi)) }
+            / lo:position!() s:sort_t() hi:position!() { ExprKind::Sort(s.to_string()).spanned(span_of(spans, lo, hi)) }
+            / lo:position!() op(Op::Empty) hi:position!() { ExprKind::Empty(None).spanned(span_of(spans, lo, hi)) }
             / name_or_empty()
             / paren()
             / list()
@@ -257,22 +302,22 @@ peg::parser! {
 
         // NAME 'empty' becomes the empty literal, optionally typed `empty(Sort)`.
         rule name_or_empty() -> Expr =
-            kw("empty") t:(gop(Op::LParen) s:sort_t() op(Op::RParen) { s })? {
-                ExprKind::Empty(t.map(|s| s.to_string())).bare()
+            lo:position!() kw("empty") t:(gop(Op::LParen) s:sort_t() op(Op::RParen) { s })? hi:position!() {
+                ExprKind::Empty(t.map(|s| s.to_string())).spanned(span_of(spans, lo, hi))
             }
-            / n:name_t() { ExprKind::Name(n.to_string()).bare() }
+            / lo:position!() n:name_t() hi:position!() { ExprKind::Name(n.to_string()).spanned(span_of(spans, lo, hi)) }
 
         // paren: grouping (1 item) or a vector tuple (2+); no trailing comma
         rule paren() -> Expr =
-            op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen) {
+            lo:position!() op(Op::LParen) first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::RParen) hi:position!() {
                 if rest.is_empty() {
                     first
                 } else {
-                    let mut v = vec![first]; v.extend(rest); ExprKind::Vec(v).bare()
+                    let mut v = vec![first]; v.extend(rest); ExprKind::Vec(v).spanned(span_of(spans, lo, hi))
                 }
             }
         rule list() -> Expr =
-            op(Op::LBrack) items:list_items() op(Op::RBrack) { ExprKind::List(items).bare() }
+            lo:position!() op(Op::LBrack) items:list_items() op(Op::RBrack) hi:position!() { ExprKind::List(items).spanned(span_of(spans, lo, hi)) }
         rule list_items() -> Vec<Expr> =
             first:expr() rest:(op(Op::Comma) e:expr() { e })* op(Op::Comma)? {
                 let mut v = vec![first]; v.extend(rest); v
@@ -281,10 +326,10 @@ peg::parser! {
 
         // ---- closures & blocks (§3.8) ----
         rule closure() -> Expr =
-            op(Op::LBrace) nls()
+            lo:position!() op(Op::LBrace) nls()
             params:(p:closure_params() op(Op::Arrow) { p })?
-            body:block_body() nls() op(Op::RBrace) {
-                ExprKind::Closure { params: params.unwrap_or_default(), body: Box::new(body) }.bare()
+            body:block_body() nls() op(Op::RBrace) hi:position!() {
+                ExprKind::Closure { params: params.unwrap_or_default(), body: Box::new(body) }.spanned(span_of(spans, lo, hi))
             }
         rule closure_params() -> Vec<(String, Option<String>)> =
             first:binding_ann() rest:(op(Op::Comma) p:binding_ann() { p })* op(Op::Comma)? {
@@ -322,13 +367,13 @@ peg::parser! {
 
         // ================= statements =================
         rule let_stmt() -> Stmt =
-            kw("let") b:binding_ann() op(Op::Eq) e:expr() { StmtKind::Let { name: b.0, ann: b.1, value: e }.bare() }
+            lo:position!() kw("let") b:binding_ann() op(Op::Eq) e:expr() hi:position!() { StmtKind::Let { name: b.0, ann: b.1, value: e }.spanned(span_of(spans, lo, hi)) }
 
         rule fn_stmt() -> Stmt =
-            kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
+            lo:position!() kw("fn") name:name_t() op(Op::LParen) params:fn_params() op(Op::RParen)
             ret:(op(Op::Colon) t:sort_or_name() { t.to_string() })?
-            op(Op::Eq) body:expr() {
-                StmtKind::Fn { name: name.to_string(), params, ret, body }.bare()
+            op(Op::Eq) body:expr() hi:position!() {
+                StmtKind::Fn { name: name.to_string(), params, ret, body }.spanned(span_of(spans, lo, hi))
             }
         rule fn_params() -> Vec<(String, Option<String>)> =
             first:binding_ann() rest:(op(Op::Comma) b:binding_ann() { b })* {
@@ -337,10 +382,10 @@ peg::parser! {
             / { vec![] }
 
         rule param_stmt() -> Stmt =
-            kw("param") b:binding_ann()
+            lo:position!() kw("param") b:binding_ann()
             domain:(kw("in") d:domain() { d })?
-            default:(op(Op::Eq) e:expr() { e })? {
-                StmtKind::Param { name: b.0, kind: b.1, domain, default }.bare()
+            default:(op(Op::Eq) e:expr() { e })? hi:position!() {
+                StmtKind::Param { name: b.0, kind: b.1, domain, default }.spanned(span_of(spans, lo, hi))
             }
 
         rule domain() -> Domain =
@@ -349,49 +394,49 @@ peg::parser! {
             }
             / e:range() { Domain::Range(e) }
 
-        rule where_stmt() -> Stmt = kw("where") e:expr() { StmtKind::Where(e).bare() }
+        rule where_stmt() -> Stmt = lo:position!() kw("where") e:expr() hi:position!() { StmtKind::Where(e).spanned(span_of(spans, lo, hi)) }
 
         rule part_stmt() -> Stmt =
-            kw("part") n:name_t() op(Op::Eq) e:expr() {
-                StmtKind::Named { tag: NamedTag::Part, name: n.to_string(), value: e }.bare()
+            lo:position!() kw("part") n:name_t() op(Op::Eq) e:expr() hi:position!() {
+                StmtKind::Named { tag: NamedTag::Part, name: n.to_string(), value: e }.spanned(span_of(spans, lo, hi))
             }
         rule anchor_stmt() -> Stmt =
-            kw("anchor") n:name_t() op(Op::Eq) e:expr() {
-                StmtKind::Named { tag: NamedTag::Anchor, name: n.to_string(), value: e }.bare()
+            lo:position!() kw("anchor") n:name_t() op(Op::Eq) e:expr() hi:position!() {
+                StmtKind::Named { tag: NamedTag::Anchor, name: n.to_string(), value: e }.spanned(span_of(spans, lo, hi))
             }
         rule surface_stmt() -> Stmt =
-            kw("surface") n:name_t() op(Op::Eq) e:expr() {
-                StmtKind::Named { tag: NamedTag::Surface, name: n.to_string(), value: e }.bare()
+            lo:position!() kw("surface") n:name_t() op(Op::Eq) e:expr() hi:position!() {
+                StmtKind::Named { tag: NamedTag::Surface, name: n.to_string(), value: e }.spanned(span_of(spans, lo, hi))
             }
 
         rule value_def() -> Stmt =
-            !kw("import") !kw("fn") !kw("let") n:name_t() op(Op::Eq) e:expr() {
-                StmtKind::Def { name: n.to_string(), value: e }.bare()
+            lo:position!() !kw("import") !kw("fn") !kw("let") n:name_t() op(Op::Eq) e:expr() hi:position!() {
+                StmtKind::Def { name: n.to_string(), value: e }.spanned(span_of(spans, lo, hi))
             }
 
-        rule emit_stmt() -> Stmt = kw("emit") e:expr() { StmtKind::Emit(e).bare() }
+        rule emit_stmt() -> Stmt = lo:position!() kw("emit") e:expr() hi:position!() { StmtKind::Emit(e).spanned(span_of(spans, lo, hi)) }
 
         rule finish_stmt() -> Stmt =
-            kw("finish") subj:operand() opts:finish_opt()* {
+            lo:position!() kw("finish") subj:operand() opts:finish_opt()* hi:position!() {
                 let mut material = None; let mut uv = None;
                 for o in opts { match o {
                     FinishOpt::With(e) => material = Some(e),
                     FinishOpt::Uv(s) => uv = Some(s),
                 }}
-                StmtKind::Finish { subject: subj, material, uv }.bare()
+                StmtKind::Finish { subject: subj, material, uv }.spanned(span_of(spans, lo, hi))
             }
         rule finish_opt() -> FinishOpt =
             lbl("with") e:operand() { FinishOpt::With(e) }
             / lbl("uv") n:name_t() { FinishOpt::Uv(n.to_string()) }
 
         rule relief_stmt() -> Stmt =
-            k:relief_kw() subj:operand() opts:relief_opt()* {
+            lo:position!() k:relief_kw() subj:operand() opts:relief_opt()* hi:position!() {
                 let mut depth = None; let mut material = None;
                 for o in opts { match o {
                     ReliefOpt::Depth(e) => depth = Some(e),
                     ReliefOpt::With(e) => material = Some(e),
                 }}
-                StmtKind::Relief { kind: k, subject: subj, depth, material }.bare()
+                StmtKind::Relief { kind: k, subject: subj, depth, material }.spanned(span_of(spans, lo, hi))
             }
         rule relief_kw() -> String =
             kw("emboss") { "emboss".into() } / kw("engrave") { "engrave".into() }
@@ -400,7 +445,7 @@ peg::parser! {
             / lbl("with") e:operand() { ReliefOpt::With(e) }
 
         rule attach_stmt() -> Stmt =
-            kw("attach") subj:operand() opts:attach_opt()* {
+            lo:position!() kw("attach") subj:operand() opts:attach_opt()* hi:position!() {
                 let mut to = None; let mut by = None; let mut at = None;
                 let mut roll = None; let mut flip = false;
                 for o in opts { match o {
@@ -410,7 +455,7 @@ peg::parser! {
                     AttachOpt::Roll(e) => roll = Some(e),
                     AttachOpt::Flip => flip = true,
                 }}
-                StmtKind::Attach { subject: subj, to, by, at, roll, flip }.bare()
+                StmtKind::Attach { subject: subj, to, by, at, roll, flip }.spanned(span_of(spans, lo, hi))
             }
         rule attach_opt() -> AttachOpt =
             lbl("to") e:operand() { AttachOpt::To(e) }
@@ -420,10 +465,10 @@ peg::parser! {
             / kw("flip") { AttachOpt::Flip }
 
         rule joint_stmt() -> Stmt =
-            kw("joint") name:name_t() op(Op::Eq) kind:joint_kind() of:operand()
+            lo:position!() kw("joint") name:name_t() op(Op::Eq) kind:joint_kind() of:operand()
             on:(kw("on") o:operand() { o })?
             opts:joint_opt()*
-            dof:(op(Op::Arrow) d:dof() { d })? {
+            dof:(op(Op::Arrow) d:dof() { d })? hi:position!() {
                 let mut to = None; let mut by = None; let mut reversed = false;
                 for o in opts { match o {
                     JointOpt::To(e) => to = Some(e),
@@ -433,7 +478,7 @@ peg::parser! {
                 // `travel` fills a missing DOF kind/domain at parse time (ratio in
                 // 0..1); `spin` is desugared later in `desugar_spins`.
                 let dof = if kind == "travel" { default_travel_dof(dof) } else { dof };
-                StmtKind::Joint { name: name.to_string(), kind, of, on, to, by, reversed, dof }.bare()
+                StmtKind::Joint { name: name.to_string(), kind, of, on, to, by, reversed, dof }.spanned(span_of(spans, lo, hi))
             }
         rule joint_kind() -> String =
             kw("hinge") { "hinge".into() } / kw("spin") { "spin".into() }
@@ -459,9 +504,9 @@ peg::parser! {
         rule dof_bare_kind() -> &'a str = !kw("in") t:sort_or_name() { t }
 
         rule animate_stmt() -> Stmt =
-            kw("animate") name:name_t()
+            lo:position!() kw("animate") name:name_t()
             domain0:animate_domain()?
-            opts:animate_opt()* {
+            opts:animate_opt()* hi:position!() {
                 let mut domain = domain0;
                 let mut mode = None; let mut period = None; let mut rate = None; let mut ease = None;
                 for o in opts { match o {
@@ -471,14 +516,15 @@ peg::parser! {
                     AnimOpt::Ease(e) => ease = Some(e),
                     AnimOpt::Over(e) => domain = Some(e),
                 }}
-                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease }.bare()
+                StmtKind::Animate { name: name.to_string(), domain, mode, period, rate, ease }.spanned(span_of(spans, lo, hi))
             }
         rule animate_domain() -> Expr =
             kw("over") r:range() { r }
             / bare_range()
         rule bare_range() -> Expr =
             &bare_start() lo:add() op(Op::Range) hi:add() {
-                ExprKind::Range(Box::new(lo), Box::new(hi)).bare()
+                let sp = merge(lo.span, hi.span);
+                ExprKind::Range(Box::new(lo), Box::new(hi)).spanned(sp)
             }
         rule bare_start() = [Tok::Num(_)] / op(Op::Sqrt) / op(Op::Minus)
         rule animate_opt() -> AnimOpt =
@@ -492,8 +538,8 @@ peg::parser! {
             / kw("once") { "once".into() }
 
         rule import_stmt() -> Stmt =
-            kw("import") path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? {
-                StmtKind::Import { path: path.to_string(), alias }.bare()
+            lo:position!() kw("import") path:str_t() alias:(kw("as") a:name_t() { a.to_string() })? hi:position!() {
+                StmtKind::Import { path: path.to_string(), alias }.spanned(span_of(spans, lo, hi))
             }
 
         // ================= dispatch =================
@@ -503,9 +549,9 @@ peg::parser! {
             / joint_stmt() / attach_stmt() / finish_stmt() / relief_stmt() / emit_stmt()
 
         rule shape_def() -> Stmt =
-            name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
-            body:(shape_stmt() ** nl1()) nls() op(Op::RBrace) {
-                StmtKind::Shape { name: name.to_string(), body: desugar_spins(body) }.bare()
+            lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()
+            body:(shape_stmt() ** nl1()) nls() op(Op::RBrace) hi:position!() {
+                StmtKind::Shape { name: name.to_string(), body: desugar_spins(body) }.spanned(span_of(spans, lo, hi))
             }
 
         rule toplevel() -> Stmt =
@@ -701,14 +747,14 @@ enum AnimOpt {
 
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
-    let (toks, _spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::program(&toks).map_err(ParseError::Parse)
+    let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    aitna::program(&toks, &spans).map_err(ParseError::Parse)
 }
 
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
-    let (toks, _spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::single_expr(&toks).map_err(ParseError::Parse)
+    let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
+    aitna::single_expr(&toks, &spans).map_err(ParseError::Parse)
 }
 
 #[cfg(test)]
@@ -720,6 +766,130 @@ mod tests {
             StmtKind::Shape { body, .. } => body,
             _ => panic!("not a shape"),
         }
+    }
+
+    // ---- real-span coverage (Stage 2) ----
+
+    /// The substring the span points at, for assertions against source text.
+    fn slice(src: &str, sp: Span) -> &str {
+        &src[sp.start as usize..sp.end as usize]
+    }
+
+    /// Parse a single expression and return it (panicking on failure).
+    fn one_expr(src: &str) -> Expr {
+        parse_expr(src).expect("parses as an expression")
+    }
+
+    #[test]
+    fn primary_ident_span_covers_the_name() {
+        let src = "cube";
+        let e = one_expr(src);
+        assert!(matches!(e.kind, ExprKind::Name(_)));
+        assert_eq!(slice(src, e.span), "cube");
+    }
+
+    #[test]
+    fn primary_number_span_covers_the_literal() {
+        let src = "0.36";
+        let e = one_expr(src);
+        assert!(matches!(e.kind, ExprKind::Num(_)));
+        assert_eq!(slice(src, e.span), "0.36");
+    }
+
+    #[test]
+    fn call_span_covers_head_through_closing_paren() {
+        let src = "cube(1, 2)";
+        let e = one_expr(src);
+        assert!(matches!(e.kind, ExprKind::Call { .. }));
+        assert_eq!(slice(src, e.span), "cube(1, 2)");
+        // the head sub-span is just the callee.
+        if let ExprKind::Call { head, pos, .. } = &e.kind {
+            assert_eq!(slice(src, head.span), "cube");
+            // the first argument's span is just its literal.
+            assert_eq!(slice(src, pos[0].span), "1");
+        }
+    }
+
+    #[test]
+    fn bin_span_covers_the_whole_expression() {
+        let src = "a + b";
+        let e = one_expr(src);
+        assert!(matches!(e.kind, ExprKind::Bin(..)));
+        assert_eq!(slice(src, e.span), "a + b");
+        if let ExprKind::Bin(_, l, r) = &e.kind {
+            assert_eq!(slice(src, l.span), "a");
+            assert_eq!(slice(src, r.span), "b");
+        }
+    }
+
+    #[test]
+    fn nested_expression_spans_each_subtree() {
+        // precedence: `a + b * c` → Bin(+, a, Bin(*, b, c)).
+        let src = "a + b * c";
+        let e = one_expr(src);
+        assert_eq!(slice(src, e.span), "a + b * c");
+        if let ExprKind::Bin(op, l, r) = &e.kind {
+            assert_eq!(op, "+");
+            assert_eq!(slice(src, l.span), "a");
+            // the RHS is the whole multiplicative sub-expression.
+            assert_eq!(slice(src, r.span), "b * c");
+            if let ExprKind::Bin(inner, il, ir) = &r.kind {
+                assert_eq!(inner, "*");
+                assert_eq!(slice(src, il.span), "b");
+                assert_eq!(slice(src, ir.span), "c");
+            } else {
+                panic!("expected a nested Bin on the RHS");
+            }
+        } else {
+            panic!("expected a top-level Bin");
+        }
+    }
+
+    #[test]
+    fn postfix_chain_span_covers_head_through_last_op() {
+        let src = "a.b[0]";
+        let e = one_expr(src);
+        // Subscript(Field(a, b), 0) — outermost span covers everything.
+        assert_eq!(slice(src, e.span), "a.b[0]");
+        if let ExprKind::Subscript(inner, idx) = &e.kind {
+            assert_eq!(slice(src, inner.span), "a.b");
+            assert_eq!(slice(src, idx.span), "0");
+        } else {
+            panic!("expected a Subscript");
+        }
+    }
+
+    #[test]
+    fn statement_span_covers_the_whole_statement() {
+        // A full program: one top-level value def whose RHS is a call.
+        let src = "p = cube(1)";
+        let stmts = parse(src).expect("parses");
+        assert_eq!(stmts.len(), 1);
+        let s = &stmts[0];
+        assert!(matches!(s.kind, StmtKind::Def { .. }));
+        assert_eq!(slice(src, s.span), "p = cube(1)");
+        if let StmtKind::Def { value, .. } = &s.kind {
+            assert_eq!(slice(src, value.span), "cube(1)");
+        }
+    }
+
+    #[test]
+    fn synthetic_desugared_animate_has_a_zero_span() {
+        // The `animate` channel the parser fabricates for a bare `spin` has no
+        // source text, so it keeps a default (zero-width, zero-offset) span —
+        // Stage 2 does not invent a span for synthetic nodes.
+        let b = body("s = shape {\n  joint twirl = spin drum to:ax\n}\n");
+        let synth = b
+            .iter()
+            .find(|s| matches!(&s.kind, StmtKind::Animate { .. }))
+            .expect("a synthesized animate");
+        assert_eq!(synth.span, Span::default());
+        // ...while the real joint statement carries a real, non-default span.
+        let joint = b
+            .iter()
+            .find(|s| matches!(&s.kind, StmtKind::Joint { .. }))
+            .expect("the joint");
+        assert_ne!(joint.span, Span::default());
     }
 
     #[test]
