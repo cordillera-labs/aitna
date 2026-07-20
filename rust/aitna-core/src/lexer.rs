@@ -15,12 +15,19 @@
 
 use crate::token::{Op, Tok};
 
+/// The resolved lexer output: the significant-newline token stream paired with
+/// a parallel `Vec` of byte spans `(start, end)`, one per resolved `Tok`.
+pub type Lexed<'a> = (Vec<Tok<'a>>, Vec<(u32, u32)>);
+
 /// A raw token plus the 1-based source line it started on (needed only by the
-/// logical-line layer; the line is dropped from the resolved stream).
+/// logical-line layer; the line is dropped from the resolved stream) and its
+/// half-open byte range `[start, end)` into the source.
 #[derive(Clone, Copy, Debug)]
 pub struct RawTok<'a> {
     pub tok: Tok<'a>,
     pub line: u32,
+    pub start: u32,
+    pub end: u32,
 }
 
 /// A lexing failure — an unexpected character.
@@ -103,13 +110,20 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
     // (re)computed from adjacency to the previous token.
     macro_rules! emit {
         ($start:expr, $end:expr, $tok:expr) => {{
-            let glued = byte($start) == last_end;
+            let s = byte($start);
+            let e = byte($end);
+            let glued = s == last_end;
             let tok = match $tok {
                 Tok::Op { op, .. } => Tok::Op { op, glued },
                 other => other,
             };
-            toks.push(RawTok { tok, line });
-            last_end = byte($end);
+            toks.push(RawTok {
+                tok,
+                line,
+                start: s as u32,
+                end: e as u32,
+            });
+            last_end = e;
         }};
     }
 
@@ -257,9 +271,13 @@ fn is_lead(t: &Tok) -> bool {
 }
 
 /// Layer 2: insert significant [`Tok::Newline`] tokens per the logical-line
-/// rule and drop line numbers.
-pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Vec<Tok<'a>> {
+/// rule and drop line numbers. Returns the resolved token stream and a
+/// parallel `Vec` of byte spans (one `(start, end)` per resolved `Tok`): a real
+/// token keeps its lexed byte range, a synthesized [`Tok::Newline`] gets a
+/// zero-width span `(prev_end, prev_end)` at the preceding token's end.
+pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Lexed<'a> {
     let mut out: Vec<Tok<'a>> = Vec::with_capacity(raw.len());
+    let mut spans: Vec<(u32, u32)> = Vec::with_capacity(raw.len());
     let mut stack: Vec<Op> = Vec::new();
     for idx in 0..raw.len() {
         let cur = raw[idx];
@@ -279,6 +297,7 @@ pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Vec<Tok<'a>> {
             };
             if !suppress {
                 out.push(Tok::Newline);
+                spans.push((prev.end, prev.end));
             }
         }
         if let Tok::Op { op, .. } = cur.tok {
@@ -291,11 +310,40 @@ pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Vec<Tok<'a>> {
             }
         }
         out.push(cur.tok);
+        spans.push((cur.start, cur.end));
     }
-    out
+    (out, spans)
 }
 
-/// Run both lexer layers.
-pub fn lex(src: &str) -> Result<Vec<Tok<'_>>, LexError> {
+/// Run both lexer layers. Returns the resolved token stream and its parallel
+/// byte-span vector (see [`resolve_logical_lines`]).
+pub fn lex(src: &str) -> Result<Lexed<'_>, LexError> {
     Ok(resolve_logical_lines(&lex_raw(src)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_spans_are_real() {
+        // `cube(1)` — bytes: cube=[0,4), (=[4,5), 1=[5,6), )=[6,7)
+        let (toks, spans) = lex("cube(1)").expect("lexes");
+        assert_eq!(toks.len(), spans.len());
+        assert_eq!(toks[0], Tok::Name("cube"));
+        assert_eq!(spans[0], (0, 4)); // the `cube` ident
+        assert_eq!(toks[2], Tok::Num("1"));
+        assert_eq!(spans[2], (5, 6)); // the `1` number
+        // spans must be non-zero-width for real tokens (offsets are real).
+        assert!(spans[0].1 > spans[0].0);
+    }
+
+    #[test]
+    fn newline_span_is_zero_width_at_prev_end() {
+        // Two statements on separate lines get a synthesized Newline whose span
+        // is zero-width at the end of the preceding token (`a` ends at byte 1).
+        let (toks, spans) = lex("a\nb").expect("lexes");
+        let nl = toks.iter().position(|t| *t == Tok::Newline).expect("newline");
+        assert_eq!(spans[nl], (1, 1)); // (prev_end, prev_end)
+    }
 }

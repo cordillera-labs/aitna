@@ -685,13 +685,13 @@ enum AnimOpt {
 
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
-    let toks = lex(src).map_err(ParseError::Lex)?;
+    let (toks, _spans) = lex(src).map_err(ParseError::Lex)?;
     aitna::program(&toks).map_err(ParseError::Parse)
 }
 
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
-    let toks = lex(src).map_err(ParseError::Lex)?;
+    let (toks, _spans) = lex(src).map_err(ParseError::Lex)?;
     aitna::single_expr(&toks).map_err(ParseError::Parse)
 }
 

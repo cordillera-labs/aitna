@@ -10,6 +10,16 @@
 //! for `(` / `[` (IMMEDIATE_LPAREN / IMMEDIATE_LBRACK — a glued paren/bracket
 //! is a call/subscript, a spaced one is a group/list).
 
+/// A half-open source range in BYTE offsets: `[start, end)` into the source
+/// string. Carried alongside the resolved token stream so later stages can
+/// attach source ranges to diagnostics. Stage 0 only plumbs these up to the
+/// parser entry (which discards them); the AST is unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
 /// A source operator or punctuation mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
