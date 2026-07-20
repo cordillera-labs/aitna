@@ -98,7 +98,9 @@ ALLOW = {
     'joint/spin-desugar':
         'PEG is a pure grammar (jkind stays "spin", no implicit animate); RD+RUST run the '
         'parse-time spin desugar (kind->hinge + synthesized Animate). INTENTIONAL phase '
-        'difference, not a bug — the PEG has no desugar phase.',
+        'difference, not a bug — the PEG has no desugar phase. This is the SOLE remaining '
+        'catalogued class and is PERMANENT by design (RD == RUST; only the PEG prototype '
+        'differs); see parser.rs desugar_spins + parser.py _desugar_spins. Never reconciled.',
     # RECONCILED (freeze amendment 'reconcile to neg'): unary/op-spelling — `-`
     # negation and the `boundary` keyword now emit the RD-canonical Unary.op names
     # ('neg' and '∂') from the PEG (p_unary/p_operand via _UNARY_OP) and the Rust

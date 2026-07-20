@@ -635,6 +635,16 @@ fn default_travel_dof(dof: Option<Dof>) -> Option<Dof> {
 /// `spin` desugaring — a faithful port of the reference parser's spin handling
 /// (`aitna/parser.py`: the `spin` block in `parse_joint` + `_desugar_spins`).
 ///
+/// TRACKED DIVERGENCE (intentional, permanent — `joint/spin-desugar`): this is
+/// the SOLE remaining catalogued class in the three-way `same_source_equiv`
+/// oracle, and it is NOT a Rust-vs-reference gap — RD (`parser_postfreeze`) and
+/// this Rust parser AGREE (both desugar here). The divergence is against the PEG
+/// prototype (`grammar_freeze/grammar_peg.py`), which is a PURE grammar with no
+/// desugar phase, so it leaves `spin` as-is. It is deferred *by design* (a
+/// grammar has no rewrite stage) and will never be reconciled; it is catalogued
+/// in `same_source_equiv.ALLOW['joint/spin-desugar']` (so `--strict` tolerates
+/// exactly it) and covered by the `spin-desugar-*` cases in `fuzz_sem.py`.
+///
 /// `spin` is a cyclic-axle `hinge`: downstream (the checker) only ever sees
 /// `hinge`/`slide`/`travel`. Two rewrites happen here, exactly as the reference
 /// does them at parse time so the semantic checker's verdict matches:

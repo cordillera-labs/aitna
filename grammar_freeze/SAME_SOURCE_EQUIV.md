@@ -48,18 +48,24 @@ surfaces.
 
 ## Catalogued divergences (ALLOW)
 
-Run over the full corpus (213 assets) + curated probes, these are the classes
-that exist today. `--strict` tolerates these and fails only on a NEW class.
+Run over the full corpus (213 assets) + curated probes, this is the **sole**
+class that exists today (`--strict` = 554 total, 0 novel, 1 class). `--strict`
+tolerates it and fails only on a NEW class.
 
 | class | count | kind | note |
 |---|---|---|---|
-| `joint/spin-desugar` | ~0.6k | intentional phase | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
+| `joint/spin-desugar` | ~0.6k | intentional phase — **PERMANENT** | PEG is a pure grammar (no desugar); RD+RUST desugar spin→hinge + implicit animate |
 
-Every remaining class is **benign** (a synonym / RD-only enrichment) or an
-**intentional** phase difference — none is load-bearing. A load-bearing class is
-one where a field a consumer READS is spelled differently by the three parsers;
-reconciling one is a freeze amendment (carry/agree the field in the PEG + Rust
-parser), after which its ALLOW entry is deleted and it becomes a hard gate.
+This one remaining class is **permanent by design** and will **never** be
+reconciled: it is NOT a Rust-vs-reference gap — RD (`parser.py`/`parser_postfreeze.py`
+`_desugar_spins`) and Rust (`parser.rs` `desugar_spins`) AGREE. The divergence is
+against the PEG prototype, which is a pure grammar with no rewrite stage, so it
+cannot run a desugar phase. It is load-bearing for nothing (the checker only ever
+sees `hinge`/`slide`/`travel`), so there is no field to reconcile. Every OTHER
+class has been RECONCILED (below): a load-bearing class is one where a field a
+consumer READS is spelled differently by the three parsers; reconciling one is a
+freeze amendment (carry/agree the field in the PEG + Rust parser), after which its
+ALLOW entry is deleted and it becomes a hard gate.
 
 **RECONCILED** — no longer in ALLOW, so `--strict` fails if any of them returns:
 
