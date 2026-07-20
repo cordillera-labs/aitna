@@ -10,7 +10,14 @@ let_ann_mismatch | py=E-SORT | rust=E-SORT
 param_default_choice | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_default_range | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_unused | py=I-UNUSED-PARAM | rust=I-UNUSED-PARAM
+s_annotate | py= | rust=
 s_bevel | py= | rust=
+s_consts | py= | rust=
+s_magic | py=I-ARRAY | rust=I-ARRAY
+s_namedargs | py=E-NAME | rust=E-NAME
+s_naming | py= | rust=
+s_smooth | py= | rust=
+s_sqrt | py= | rust=
 spin_desugar | py= | rust=
 travel_bare_dof | py= | rust=
 where_nonbool_predicate | py=E-CONSTR | rust=E-CONSTR

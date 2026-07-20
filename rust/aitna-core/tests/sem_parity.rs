@@ -1059,3 +1059,70 @@ fn s_bevel_is_style_gated() {
         0
     );
 }
+
+/// Count of a single S-* style code under `check_styled(&["all"])`.
+fn style_count(src: &str, code: &str) -> usize {
+    let prog = parse(src).expect("parse");
+    // style rules are off on the default path (parity with `styles=None`).
+    assert_eq!(
+        sem::check(&prog).iter().filter(|d| d.code == code).count(),
+        0,
+        "{code} leaked into the DEFAULT (style-off) path"
+    );
+    sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == code).count()
+}
+
+/// S-NAMING — a `part`/`let`/`param` with a single/double-letter name. Confirmed
+/// against `check_text(styles={'all'})`.
+#[test]
+fn s_naming_fires_on_short_binding() {
+    let src = "w = shape {\n  part b = cube(1)\n}";
+    assert_eq!(style_count(src, "S-NAMING"), 1);
+}
+
+/// S-ANNOTATE — an un-annotated `let` whose RHS head (a frame `@`) hides its sort.
+#[test]
+fn s_annotate_fires_on_nonobvious_let() {
+    let src = "widget = shape {\n  let corner = box_body @ center\n  part box_body = cube(1)\n}";
+    assert_eq!(style_count(src, "S-ANNOTATE"), 1);
+}
+
+/// S-SQRT — the spelled-out `sqrt(…)` call (the `√` glyph is a `Unary`, exempt).
+#[test]
+fn s_sqrt_fires_on_spelled_call() {
+    let src = "widget = shape {\n  let diagonal = sqrt(2.0)\n  part body = cube(diagonal)\n}";
+    assert_eq!(style_count(src, "S-SQRT"), 1);
+    // the √ glyph parses to Unary("√"), never a Call — so it never fires.
+    let glyph = "widget = shape {\n  let diagonal = √2.0\n  part body = cube(diagonal)\n}";
+    assert_eq!(style_count(glyph, "S-SQRT"), 0);
+}
+
+/// S-SMOOTH — a `smoothmin` field blend.
+#[test]
+fn s_smooth_fires_on_smoothmin() {
+    let src = "widget = shape {\n  part body = smoothmin(cube(1), sphere(1))\n}";
+    assert_eq!(style_count(src, "S-SMOOTH"), 1);
+}
+
+/// S-NAMEDARGS — a non-`POSITIONAL_OK` head with 3+ positional args.
+#[test]
+fn s_namedargs_fires_on_three_positional() {
+    let src = "widget = shape {\n  part body = greeble(cube(1), 3.5, 4.5)\n}";
+    assert_eq!(style_count(src, "S-NAMEDARGS"), 1);
+}
+
+/// S-CONSTS — a literal within 5e-3 of a named constant (pi).
+#[test]
+fn s_consts_fires_on_pi_literal() {
+    let src = "widget = shape {\n  part body = cube(1) |> rotz(3.14159)\n}";
+    assert_eq!(style_count(src, "S-CONSTS"), 1);
+}
+
+/// S-MAGIC — a non-trivial literal repeated 3+ times.
+#[test]
+fn s_magic_fires_on_repeated_literal() {
+    let src = "widget = shape {\n  part a = cube(1) |> move((7.3, 0, 0))\n  \
+               part bb = cube(1) |> move((0, 7.3, 0))\n  \
+               part cc = cube(1) |> move((0, 0, 7.3))\n}";
+    assert_eq!(style_count(src, "S-MAGIC"), 1);
+}

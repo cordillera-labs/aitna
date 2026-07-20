@@ -681,8 +681,193 @@ impl Sem {
         // travel joint whose path bends significantly within the part's own
         // along-travel footprint. Runs LAST, mirroring the reference (891).
         self.check_travel_seg(body);
+        // S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+        // S-MAGIC (`check_style`, checker.py 1182, call site 892): opt-in style
+        // conventions. Runs LAST in the driver, mirroring the reference. Every
+        // code is `S-*`, so `err()`'s opt-in gate suppresses it under the default
+        // `check` path (`check_text(styles=None)`); observable via `check_styled`.
+        self.check_style(body);
         self.pop();
         self.shape_body = prev;
+    }
+
+    /// `check_style` (checker.py 1182) — the opt-in style-convention pass
+    /// (S-NAMING / S-ANNOTATE / S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS /
+    /// S-MAGIC). Faithful port: bindings are checked for name length + missing
+    /// annotation, then a single AST walk over every statement's defining
+    /// expression (plus a coupled joint's `dof_expr`) fires the per-node style
+    /// lints and tallies literal frequencies for the deferred S-MAGIC report.
+    ///
+    /// S-SQRT deviation (faithful to intent): the reference fires on a
+    /// `Call(head="sqrt")` that is NOT `sugar` (the spelled-out `sqrt(x)`), and
+    /// the `√x` glyph parses to a sugared Call so it is exempt. This AST has no
+    /// `sugar` flag and parses `√x` as `Unary("√")` (never a `Call`), so firing
+    /// on EVERY `Call` with head `sqrt` reproduces the reference exactly — the
+    /// glyph form is inherently exempt (it is not a `Call`).
+    fn check_style(&mut self, body: &[Stmt]) {
+        // naming + annotation conventions on bindings (§16.1/§16.6)
+        for st in body {
+            let named = match st {
+                Stmt::Param { name, .. }
+                | Stmt::Let { name, .. }
+                | Stmt::Named { tag: NamedTag::Part, name, .. } => Some(name),
+                _ => None,
+            };
+            if let Some(name) = named {
+                if name.chars().count() <= 2 {
+                    self.err(
+                        "S-NAMING",
+                        format!(
+                            "'{name}' — params/lets/parts should be self-evident; avoid \
+                             single/double-letter names (`feet_radius` not `feet_r`) (§16.6)."
+                        ),
+                    );
+                }
+            }
+            if let Stmt::Let { name, ann: None, value } = st {
+                if nonobvious(value) {
+                    self.err(
+                        "S-ANNOTATE",
+                        format!(
+                            "let '{name}' — its sort isn't obvious from the RHS head; add \
+                             `: T` so the line reads in isolation (§16.1)."
+                        ),
+                    );
+                }
+            }
+        }
+        // AST walk (`_style_walk`): sqrt/smooth/named-args/math-constants + collect
+        // literal counts. Covers every statement's defining `.expr` plus a coupled
+        // joint's `dof_expr`, mirroring the reference's walk scope.
+        let mut lit: Vec<(f64, usize)> = Vec::new();
+        for st in body {
+            if let Some(ex) = stmt_expr(st) {
+                self.style_walk(ex, &mut lit);
+            }
+            if let Stmt::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } = st {
+                self.style_walk(expr, &mut lit);
+            }
+        }
+        // S-MAGIC: a non-trivial literal repeated 3+ times -> name it.
+        for (val, count) in lit {
+            if count >= 3
+                && val != 0.0
+                && val != 1.0
+                && !NAMED_VALUES.iter().any(|&(v, _)| (val - v).abs() < 5e-3)
+            {
+                self.err(
+                    "S-MAGIC",
+                    format!(
+                        "the literal {val} appears {count}× — extract a named `let`/`param` \
+                         (readable, and a `param` becomes an interface knob)."
+                    ),
+                );
+            }
+        }
+    }
+
+    /// `_style_walk` (checker.py 1219) — the recursive per-node half of the style
+    /// pass: fires S-SQRT / S-SMOOTH / S-NAMEDARGS / S-CONSTS and tallies literal
+    /// frequencies (`lit`) for the deferred S-MAGIC report. Recurses exactly like
+    /// the reference's dataclass walk (pos/named values, then every child Expr —
+    /// never a `Name` call head, which is a plain string in the reference model).
+    ///
+    /// The `@apply` representation trap: `a.b(args)` / `a.b args` parses in the
+    /// reference to a `Call(head="@apply", pos=[a.b] + args)` (`parser.py` 875 /
+    /// `parser_postfreeze.py` 964), so its POSITIONAL count includes the callable
+    /// and it is never `POSITIONAL_OK`. This AST keeps `a.b` as the (non-`Name`)
+    /// call HEAD with only the real args in `pos`, so a non-`Name`-headed call is
+    /// mapped to `@apply`: the S-NAMEDARGS count is `pos.len() + 1`, and the head
+    /// expression is walked as the reference's `pos[0]`.
+    fn style_walk(&mut self, n: &Expr, lit: &mut Vec<(f64, usize)>) {
+        match n {
+            Expr::Call { head, pos, named } => {
+                match head.as_ref() {
+                    // a direct `head(args)` — the reference's string head.
+                    Expr::Name(h) => {
+                        if h == "sqrt" {
+                            self.err(
+                                "S-SQRT",
+                                "use the √ shorthand for square root: `√x` or `√(…)` \
+                                 (must sit directly against a number or `(`)."
+                                    .to_string(),
+                            );
+                        }
+                        if h == "smoothmin" {
+                            self.err(
+                                "S-SMOOTH",
+                                "smoothmin (field blend) conflicts with the flat-shaded \
+                                 low-poly look — prefer a hard boolean or a low-DOF \
+                                 primitive (DESIGN.md)."
+                                    .to_string(),
+                            );
+                        }
+                        if !POSITIONAL_OK.contains(&h.as_str()) && pos.len() >= 3 {
+                            self.err(
+                                "S-NAMEDARGS",
+                                format!(
+                                    "'{h}' is called with {} positional args — name them \
+                                     (`from:`/`via:`/…); argument-order slips are the #1 \
+                                     generation bug (§16.2).",
+                                    pos.len()
+                                ),
+                            );
+                        }
+                    }
+                    // a `Field`/computed head — the reference's `@apply` node.
+                    other => {
+                        let eff = pos.len() + 1;
+                        if eff >= 3 {
+                            self.err(
+                                "S-NAMEDARGS",
+                                format!(
+                                    "'@apply' is called with {eff} positional args — name them \
+                                     (`from:`/`via:`/…); argument-order slips are the #1 \
+                                     generation bug (§16.2)."
+                                ),
+                            );
+                        }
+                        self.style_walk(other, lit);
+                    }
+                }
+                for p in pos {
+                    self.style_walk(p, lit);
+                }
+                for (_, v) in named {
+                    self.style_walk(v, lit);
+                }
+            }
+            Expr::Num(s) => {
+                if let Some(val) = const_num(s) {
+                    for &(v, name) in NAMED_VALUES {
+                        if (val - v).abs() < 5e-3 {
+                            self.err(
+                                "S-CONSTS",
+                                format!(
+                                    "{val} ≈ {name} — use the named constant `{name}` for \
+                                     readability (pi/tau/e/phi available)."
+                                ),
+                            );
+                            break;
+                        }
+                    }
+                    let key = (val * 1e6).round() / 1e6;
+                    match lit.iter_mut().find(|(k, _)| *k == key) {
+                        Some(e) => e.1 += 1,
+                        None => lit.push((key, 1)),
+                    }
+                }
+            }
+            // every other node: recurse into its child expressions (the reference's
+            // dataclass-field walk; `expr_children` already excludes a call head).
+            _ => {
+                let mut kids = Vec::new();
+                expr_children(n, &mut kids);
+                for k in kids {
+                    self.style_walk(k, lit);
+                }
+            }
+        }
     }
 
     /// `check_where_rest` (checker.py 2643) — W-WHERE-REST. A `where` constraint
@@ -6881,6 +7066,34 @@ const CONST_VALS: &[(&str, f64)] = &[
 /// `checker.TAU` — one full turn; the angle-domain lint threshold.
 const TAU: f64 = std::f64::consts::TAU;
 
+/// `NAMED_VALUES` (checker.py 293): numeric values worth suggesting a named form
+/// for (S-CONSTS readability), most-specific first — the FIRST entry within 5e-3
+/// wins. `euler` is the name for e; `varpi` for the lemniscate constant ϖ. The
+/// magnitudes mirror [`CONST_VALS`] (const float arithmetic, stable in Rust).
+const NAMED_VALUES: &[(f64, &str)] = &[
+    (std::f64::consts::TAU, "tau"),
+    (std::f64::consts::PI, "pi"),
+    (std::f64::consts::FRAC_PI_2, "pi/2"),
+    (3.0 * std::f64::consts::FRAC_PI_2, "3*pi/2"),
+    (std::f64::consts::FRAC_PI_3, "pi/3"),
+    (std::f64::consts::FRAC_PI_4, "pi/4"),
+    (std::f64::consts::FRAC_PI_6, "pi/6"),
+    (1.618_033_988_749_895, "phi"),
+    (std::f64::consts::E, "euler"),
+    (1.324_717_957_244_746, "plastic"),
+    (1.465_571_231_876_768, "supergolden"),
+    (2.622_057_554_292_119_6, "varpi"),
+];
+
+/// `POSITIONAL_OK` (checker.py 300): heads whose positional argument order is
+/// canonical/documented, so S-NAMEDARGS skips them even with 3+ positional args.
+const POSITIONAL_OK: &[&str] = &[
+    "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
+    "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
+    "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
+    "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
+];
+
 // ============ taint / refgraph infrastructure (checker.py + refgraph.py) ============
 //
 // A faithful port of the symbolic reference-graph + taint machinery the
@@ -7682,6 +7895,24 @@ fn has_head(e: &Expr, heads: &[&str]) -> bool {
         Expr::Pipe(_, r) => call_head(r).is_some_and(|h| heads.contains(&h)),
         _ => false,
     })
+}
+
+/// `_nonobvious` (checker.py 1209): does an expression's SORT fail to read off
+/// its RHS head, so a bare `let x = …` deserves a `: T` annotation (S-ANNOTATE)?
+/// True for a frame placement (`@`), a `∂` boundary unary, a call to one of the
+/// sort-shifting builders (hull/faces/edges/section/mesh/field/boundary), or a
+/// pipe whose right side is itself non-obvious (recurse).
+fn nonobvious(n: &Expr) -> bool {
+    match n {
+        Expr::At(..) => true,
+        Expr::Unary(op, _) if op == "∂" => true,
+        Expr::Call { .. } => matches!(
+            call_head(n),
+            Some("hull" | "faces" | "edges" | "section" | "mesh" | "field" | "boundary")
+        ),
+        Expr::Pipe(_, r) => nonobvious(r),
+        _ => false,
+    }
 }
 
 /// `_strip_move` (checker.py 1617): drop the outermost `|> move (…)` so two
