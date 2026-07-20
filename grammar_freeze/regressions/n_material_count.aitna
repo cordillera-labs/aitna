@@ -1,0 +1,8 @@
+material_count_rig = shape {
+  let steel = material(base_color:(0.60, 0.63, 0.68), roughness:0.35)
+  let brass = material(base_color:(0.80, 0.60, 0.20), roughness:0.5)
+  let copper = material(base_color:(0.70, 0.40, 0.20), roughness:0.4)
+  part bolt = cyl(0.1, 0.2)
+  part bolts = linear(bolt, count:2)
+  finish bolts with:[steel, brass, copper]
+}

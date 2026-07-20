@@ -646,6 +646,14 @@ impl Sem {
         // concentric same-kind boolean inset that should be a `shell`. Runs
         // before `suggest_joint_mounts` (883), mirroring the reference.
         self.suggest_hollow(body);
+        // N-FINISH-OVERRIDE (`suggest_finish_override`, checker.py 1451, call
+        // site 881): two `finish` statements with the identical target — the
+        // later wins, the earlier is dead. Runs after `suggest_hollow` (880)
+        // and before `suggest_joint_mounts` (883), mirroring the reference.
+        self.suggest_finish_override(body);
+        // N-SINGLETON-ARRAY (`suggest_singleton_array`, checker.py 1510, call
+        // site 882): a replication combinator with a literal `count:1`.
+        self.suggest_singleton_array(body);
         // I-MOUNT (`suggest_joint_mounts`, checker.py 2854) then I-CARRY
         // (`suggest_carry`, 2908): symbolic rig-connectivity suggestions — two
         // joints that share a coordinate dependency but sit in separate subtrees,
@@ -1651,6 +1659,161 @@ impl Sem {
                      boolean inset is uneven if it differs per axis). (A placed/off-centre \
                      cut is a genuine notch — this only fires on a concentric same-shape \
                      inset; --no-improve to silence.)"
+                ),
+            );
+        }
+    }
+
+    /// `suggest_finish_override` (checker.py 1451) — **N-FINISH-OVERRIDE**
+    /// (NOTICE). Two `finish` statements with the IDENTICAL target: the later
+    /// silently wins, so the earlier has NO effect. Not a defect (you may have
+    /// meant to override) and no fix to prescribe — reconcile against intent.
+    ///
+    /// Faithful port. FinishStmts are grouped by `exact_sig(target)`, preserving
+    /// first-seen group order (the reference's py3.7 dict insertion order), and
+    /// every stmt EXCEPT the last of each group (`sts[:-1]`) is reported.
+    fn suggest_finish_override(&mut self, body: &[Stmt]) {
+        let mut order: Vec<String> = Vec::new();
+        let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+        for st in body {
+            if let Stmt::Finish { subject, .. } = st {
+                let sig = exact_sig(subject);
+                if !groups.contains_key(&sig) {
+                    order.push(sig.clone());
+                }
+                groups.entry(sig).or_default().push(render_expr(subject));
+            }
+        }
+        let mut msgs: Vec<String> = Vec::new();
+        for sig in &order {
+            let renders = &groups[sig];
+            for dead in &renders[..renders.len().saturating_sub(1)] {
+                msgs.push(dead.clone());
+            }
+        }
+        for r in msgs {
+            self.err(
+                "N-FINISH-OVERRIDE",
+                format!(
+                    "`finish {r}` is overridden by a later finish on the same target — \
+                     this one has no effect. Did you mean to target two different regions, \
+                     or to drop one?"
+                ),
+            );
+        }
+    }
+
+    /// `_count_lit` (checker.py 1469): the literal element count of a replication
+    /// `Call` — named `count:` if present, else the first positional — folded to
+    /// a constant, or `None`.
+    fn count_lit(&self, n: &Expr) -> Option<f64> {
+        let Expr::Call { pos, named, .. } = n else {
+            return None;
+        };
+        let cn = named_get(named, "count").or_else(|| pos.first());
+        cn.and_then(|e| self.const_fold(e))
+    }
+
+    /// `_count_of_expr` (checker.py 1475): the literal element count an
+    /// expression replicates (a combinator's count, a `place`'d frameset's
+    /// count, `grid` rows×cols), following names and peeling pipes; else `None`.
+    fn count_of_expr(&self, expr: Option<&Expr>, dm: &HashMap<&str, &Expr>, depth: u32) -> Option<i64> {
+        let expr = expr?;
+        if depth > 6 {
+            return None;
+        }
+        let (base, _) = peel_pipe(expr);
+        if let Expr::Name(id) = base {
+            if let Some(d) = dm.get(id.as_str()) {
+                return self.count_of_expr(Some(d), dm, depth + 1);
+            }
+        }
+        if let Some(h) = call_head(base) {
+            if COUNT_HEADS.contains(&h) {
+                return self.count_lit(base).map(|c| c as i64);
+            }
+            if let Expr::Call { pos, named, .. } = base {
+                if h == "place" && !pos.is_empty() {
+                    return self.count_of_expr(Some(&pos[0]), dm, depth + 1);
+                }
+                if h == "grid" {
+                    let r = named_get(named, "rows").and_then(|e| self.const_fold(e));
+                    let c = named_get(named, "cols").and_then(|e| self.const_fold(e));
+                    return match (r, c) {
+                        (Some(r), Some(c)) => Some((r as i64) * (c as i64)),
+                        _ => None,
+                    };
+                }
+            }
+        }
+        None
+    }
+
+    /// `_finish_count_notice` (checker.py 1494) — **N-MATERIAL-COUNT** (NOTICE).
+    /// A `finish X with:[…]` list LONGER than X's array (more materials than
+    /// copies): the trailing materials are unused. A shorter list cycles
+    /// (intentional); equal names each element exactly. Fires only when the
+    /// array's count is a literal we can read, and only for a bare-Name target.
+    /// Invoked from the `Stmt::Finish` List branch of [`Self::walk_member`],
+    /// mirroring the reference's `check_finish` call site (checker.py 4578).
+    fn finish_count_notice(&mut self, target: &Expr, n_materials: usize) {
+        let Expr::Name(id) = target else {
+            return;
+        };
+        let Some(body) = self.shape_body.clone() else {
+            return;
+        };
+        let dm = defmap(&body);
+        let def = dm.get(id.as_str()).copied();
+        let Some(count) = self.count_of_expr(def, &dm, 0) else {
+            return;
+        };
+        let n = n_materials as i64;
+        if n > count {
+            let unused = n - count;
+            self.err(
+                "N-MATERIAL-COUNT",
+                format!(
+                    "`finish {id} with:[…]` lists {n} materials but the array has {count} \
+                     element(s) — the last {unused} are unused. Did the array shrink, or \
+                     the list grow?"
+                ),
+            );
+        }
+    }
+
+    /// `suggest_singleton_array` (checker.py 1510) — **N-SINGLETON-ARRAY**
+    /// (NOTICE). A replication combinator with a LITERAL `count:1` makes an
+    /// 'array' of one — probably a leftover from a parameter sweep or a
+    /// copy-paste. A parametric `count:n` is fine; only a literal 1 fires.
+    ///
+    /// Faithful port: walks every `.expr`-bearing body statement's node tree
+    /// (`_walk_nodes`), firing on each `COUNT_HEADS` call whose `_count_lit` is 1.
+    fn suggest_singleton_array(&mut self, body: &[Stmt]) {
+        let mut hits: Vec<String> = Vec::new();
+        for st in body {
+            let Some(ex) = stmt_expr(st) else { continue };
+            let mut nodes: Vec<&Expr> = Vec::new();
+            all_nodes(ex, &mut nodes);
+            for n in nodes {
+                let Some(h) = call_head(n) else { continue };
+                if !COUNT_HEADS.contains(&h) {
+                    continue;
+                }
+                if let Some(c) = self.count_lit(n) {
+                    if (c - 1.0).abs() < 1e-9 {
+                        hits.push(h.to_string());
+                    }
+                }
+            }
+        }
+        for h in hits {
+            self.err(
+                "N-SINGLETON-ARRAY",
+                format!(
+                    "`{h} count:1` replicates ONE copy — an array of one. Drop the `{h}` \
+                     and use the element directly, or make the count a param if it's meant \
+                     to vary."
                 ),
             );
         }
@@ -3217,6 +3380,10 @@ impl Sem {
                                     );
                                 }
                             }
+                            // N-MATERIAL-COUNT (`_finish_count_notice`, checker.py
+                            // 1494, call site 4578): a `with:[…]` list longer than
+                            // the target array's literal count.
+                            self.finish_count_notice(subject, items.len());
                         }
                         other => {
                             let mt = self.infer(other);
@@ -7836,6 +8003,16 @@ const HOLLOW_PRIMS: &[&str] = &["cube", "box", "cyl", "prism", "sphere", "cone"]
 /// `_PLACE_OPS` (checker.py 1353): pipe ops that POSITION a value — a placed
 /// subtrahend is a notch, not a concentric hollow.
 const PLACE_OPS: &[&str] = &["move", "rotate", "rotx", "roty", "rotz", "scale", "place"];
+
+/// `_COUNT_HEADS` (checker.py 1467): replication combinators whose literal
+/// element count is readable — the array-count vocabulary shared by
+/// N-SINGLETON-ARRAY, N-MATERIAL-COUNT, and `_count_of_expr`.
+const COUNT_HEADS: &[&str] = &["ring", "radial", "linear", "map"];
+
+/// The value of a call's named argument `key`, or `None` (`A.Call.named.get`).
+fn named_get<'a>(named: &'a [(String, Expr)], key: &str) -> Option<&'a Expr> {
+    named.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
 
 /// The head NAME of a call (`A.Call.head`, a string in the reference), or `None`
 /// when the node isn't a call / its head isn't a bare name.

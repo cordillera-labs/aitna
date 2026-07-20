@@ -1,0 +1,4 @@
+singleton_rig = shape {
+  part bolt = cyl(0.1, 0.2)
+  part bolts = linear(bolt, count:1)
+}

@@ -7,6 +7,9 @@ i_let | py=I-LET | rust=I-LET
 i_mirror | py=I-MIRROR | rust=I-MIRROR
 i_planar_csg | py=I-PLANAR-CSG | rust=I-PLANAR-CSG
 let_ann_mismatch | py=E-SORT | rust=E-SORT
+n_finish_override | py=N-FINISH-OVERRIDE | rust=N-FINISH-OVERRIDE
+n_material_count | py=N-MATERIAL-COUNT | rust=N-MATERIAL-COUNT
+n_singleton_array | py=N-SINGLETON-ARRAY | rust=N-SINGLETON-ARRAY
 param_default_choice | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_default_range | py=E-CONSTR,I-UNUSED-PARAM | rust=E-CONSTR,I-UNUSED-PARAM
 param_unused | py=I-UNUSED-PARAM | rust=I-UNUSED-PARAM
