@@ -140,6 +140,25 @@ the same-source equivalence tool):
   `Domain` container (unwrapped).
 - `parse --json` reads source from `/dev/stdin` via `input=`.
 
+### `module-info --json` is a LOAD-BEARING envelope (like `check --json`)
+
+`aitna module-info --json <file|dir>` dumps a module's importer-facing surface:
+`{"parsed": true, "exports": {member: "<Type>"}, "sigs": {shape: [key,…]},
+"diags": […]}` (a dir → NDJSON, one line per `*.aitna`, each with a `"path"` key).
+The cross-language `grammar_freeze/import_equiv.py` gate subprocesses it and keys
+on this exact shape, so — exactly like the `check --json` envelope the fuzzer
+consumes — **changing the field names / nesting silently breaks the gate**. Pinned
+by `rust/aitna-cli/tests/module_info_cmd.rs`. Contract points that bite:
+- `exports`/`sigs` keys are emitted SORTED and each `sigs` list is SORTED (the
+  surface is a `BTreeMap`/`BTreeSet`) — the harness relies on determinism; do not
+  swap the emit to a `HashMap`.
+- `base_dir` is the file's own parent (so `import "lib/x"` resolves like the
+  reference's `modules.load`), including in batch mode where each file keeps its
+  own parent — NOT the walked-dir root.
+- `exports` is the INFERRED type per member (not the annotation), captured only
+  because `sem::module_surface` runs in module mode (`mod_ctx = Some`), the same
+  `export_types` gate the reference uses.
+
 ### Adding a field to a Rust struct variant breaks every positional destructure
 
 E.g. adding `Stmt::Let.ann` broke ~15 positional destructures across 5 Rust files
@@ -238,6 +257,20 @@ itself (`Call.clause_expr` / `.blocks` / `.head`), and a Call HEAD is a **string
 `Expr::Clause` wrappers over the base Call. The navigators
 `peel_clauses`/`base_call`/`clause_arg`/`of_blocks` recover the reference view —
 a recurring trap across the relation / animate / instance ports.
+
+### The flattened Rust `tests/corpus` twin CANNOT resolve imports — use a real-dir tree
+
+`rust/aitna-core/tests/corpus/` stores every corpus file FLATTENED with `__`
+separators (`assets__lib__u_joint.aitna`, `eval__programs__lib__radar.aitna`) — no
+`lib/` subdirectories. So `import "lib/sensor"` **cannot resolve there**: the path
+`lib/sensor` has no counterpart in the flat layout. Every existing corpus gate
+sidesteps this by running `sem::check` (static, `base_dir = None`), where imports
+degrade to `Any` and are never resolved — so NO corpus gate exercises the real
+import graph cross-language (that is the gap `import_equiv` fills). Anything that
+must actually RESOLVE imports (like the import differential) needs a REAL directory
+tree: either the original `aitna/**` (pre-freeze, for the reference) or a
+materialized post-freeze twin with subdirs preserved (what `import_equiv.py`
+builds on the fly). Do not point an import-resolving check at the flat twin.
 
 ### Parse-time desugars are corpus-invisible — only authored probes or the fuzzer catch a missing one
 

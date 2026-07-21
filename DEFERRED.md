@@ -94,6 +94,19 @@ curve has no canonical offset normal.
 
 No exponentiation operator yet. Deferred; no blocker recorded.
 
+## Rig-manifest cross-language comparison — deferred (needs RigHandle manifest-serialization parity first)
+
+The `import_equiv` gate compares two importer-facing surfaces (export types +
+drivable signatures) but NOT the rig-interface manifest (`module_rigs` /
+`res.rigs`). The reference's rig handle carries `{name, kind, coupled, cyclic}`
+plus the rigged sub-shape `instances`; the Rust port models ONLY the `coupled` bit
+(`RigHandle { coupled }`) because that is all `check_instances` consumes, and there
+is no manifest-serialization parity gate. So a cross-language rig comparison would
+compare a strict subset and give false confidence. Deferred until the Rust
+`RigHandle` gains full manifest fidelity (name/kind/cyclic/instances) with a
+`module-info`-style emit; then the gate can add a third surface. Until then rig
+correctness rests on the `rig_golden` + `sem_modules` tests.
+
 ## Measured-geometry `where` — deferred (design + groundwork exist)
 
 Predicates over measured rest/swept geometry (e.g. `bbox_min(part).z >= 0` at rest

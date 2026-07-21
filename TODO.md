@@ -89,13 +89,35 @@ arms all had parity. Two reference rows in `run`'s dispatch were NOT genuine gap
 The reject-path top-level finding (unclassified parse reject) was already closed —
 parse rejects emit a located `E-PARSE`; re-verified during this audit.
 
-## test: add a Python↔Rust IMPORT differential to the gate battery
+## test: add a Python↔Rust IMPORT differential to the gate battery — DONE (2026-07-21)
 
-`import_check.py` is currently py-vs-py (`parser` vs `parser_postfreeze`); Rust
-import parity rests on Rust unit tests + inspection only. The import layer itself
-is fully ported (deep `module_sigs`/`module_rigs`/export-typing all present), but
-there is no cross-language differential exercising it. Candidate next gate,
-alongside the existing `same_source` gate.
+Built `grammar_freeze/import_equiv.py` + the Rust-side subprocess gate
+`rust/aitna-cli/tests/import_equiv_gate.rs` (clones `same_source_gate.rs`, skips
+when python3/grammar_freeze is unavailable). For EVERY corpus file it compares the
+importer-facing SURFACE the Python reference computes against the new
+`aitna module-info --json` emit: the TYPED export map (`export_types`, member →
+canonical Type) and the drivable authoring signatures (`shape_sigs` = params +
+INDEPENDENT joint DOFs of SURVIVING joints). The reference reads the original tree;
+the Rust CLI reads a post-freeze twin the harness MATERIALIZES ON THE FLY into a
+tempdir (real subdirs preserved so `import "lib/x"` resolves) — it does NOT depend
+on `corpus_postfreeze/`. Whole-corpus, one batch subprocess, ~3 s, always-on. An
+empty allow-list ledger (à la `fuzz_sem.UNPORTED_CODES`) means a real divergence
+turns it red.
+
+It caught THREE real pre-existing divergences on first run, all now fixed in
+`sem.rs` (faithful to the reference): (1) `shape_drivable` included COUPLED DOFs
+(`-> a = rock`) and non-surviving joints — so an imported/local instance could
+drive a coupled DOF where the reference reports E-NAME; (2) member-access easing
+presets (`sine.inOut`, `quad.out`) inferred `Any` not `Ease` (`infer_field`
+missing the §9 variant view); (3) a non-uniform `scale` did not drop the `Field`
+facet. See `RESEARCH.md` (module-info envelope is load-bearing; flattened corpus
+twin can't resolve imports) and `DEFERRED.md` (rig-manifest comparison).
+
+Housekeeping (NOT part of this task): `corpus_postfreeze/` is stale — it has 2
+false `import_check.py` mismatches (`harbor_crane` + one more) because a codemod
+wasn't re-applied. Regenerate it with `python3 grammar_freeze/apply_codemod.py` so
+`import_check.py` is green again. (The new `import_equiv` gate is unaffected — it
+materializes its own twin.)
 
 ## geometry (charted markings §9): topology and cone-development layers
 
