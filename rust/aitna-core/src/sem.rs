@@ -503,7 +503,9 @@ impl Sem {
                         self.module_sigs.insert(a, sigs);
                     }
                 }
-                StmtKind::Fn { name, .. } => self.bind(name, "fn", Type::new(ANY)),
+                StmtKind::Fn { name, ret, .. } => {
+                    self.bind(name, "fn", ann_type(ret.as_deref()))
+                }
                 StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                     self.bind(name, "let", Type::new(ANY))
                 }
@@ -3322,7 +3324,7 @@ impl Sem {
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
             }
-            StmtKind::Fn { name, .. } => self.bind(name, "fn", Type::new(ANY)),
+            StmtKind::Fn { name, ret, .. } => self.bind(name, "fn", ann_type(ret.as_deref())),
             StmtKind::Named { tag, name, .. } => {
                 let ty = if matches!(tag, NamedTag::Surface) {
                     t(SURFACE, &[])
@@ -3518,8 +3520,12 @@ impl Sem {
                 self.check_param_const(name, domain.as_ref());
                 self.bind(name, "param", Type::new(SCALAR));
             }
-            StmtKind::Fn { name, params, body, .. } => {
-                self.bind(name, "fn", Type::new(ANY));
+            StmtKind::Fn { name, params, body, ret } => {
+                // Re-bind to the annotated return sort (not `Any`), matching the
+                // prebind pass and the reference: `check_fn` never rebinds the fn
+                // name, so a fn referenced as a value keeps its declared sort
+                // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
+                self.bind(name, "fn", ann_type(ret.as_deref()));
                 self.check_fn(params, body);
             }
             StmtKind::Where(e) => {
@@ -7803,6 +7809,42 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
         "Index" => INDEX,
         _ => return None,
     })
+}
+
+/// `ann_type` (checker.py 716): the OPTIMISTIC full capability row an annotation
+/// erases to. An annotation hides the precise facet row, so a value typed only by
+/// its declared sort must not trigger false capability errors downstream — hence
+/// the full row for the geometry sorts. `None` / an unresolvable or non-geometry-
+/// non-numeric annotation (Material, Texture, String, Anchor, Ease, Shape) →
+/// `Any`. Used to type a fn's NAME when it is REFERENCED AS A VALUE (not called):
+/// `fn mk(): Solid = …` then `let s: Path = mk` is an E-SORT via `check_let_ann`,
+/// exactly as the reference reports; a `ret`-less fn stays `Any` (no regression).
+fn ann_type(ann: Option<&str>) -> Type {
+    use crate::types::*;
+    let Some(srt) = ann.and_then(ann_sort) else {
+        return Type::new(ANY);
+    };
+    if srt == SOLID {
+        t(SOLID, &[FIELD, FACES, EDGES])
+    } else if srt == SURFACE {
+        t(SURFACE, &[PLANAR, ONESIDED, EDGES, CLOSED])
+    } else if srt == PATH {
+        t(PATH, &[CLOSED, PLANAR, FRAMED])
+    } else if srt == POINT
+        || srt == FRAME
+        || srt == FRAMESET
+        || srt == GROUP
+        || srt == VEC
+        || srt == BOOL
+        || is_numeric(srt)
+    {
+        // The remaining annotatable sorts carry no optimistic facet row (the
+        // reference returns a bare `T(srt)`). Everything else — Material,
+        // Texture, String, Anchor, Ease, Shape — erases to `Any`.
+        t(srt, &[])
+    } else {
+        Type::new(ANY)
+    }
 }
 
 /// `instancing.call_args` (instancing.py 74): the `(named, pos)` arg-expression

@@ -167,6 +167,51 @@ permissive → `parsed:true`), not on the reject path.
 
 ---
 
+### A bare top-level expression is a frozen-grammar REJECT — the Python reference parser is a pre-freeze outlier; do NOT "fix" Rust toward it
+
+The **frozen grammar** (`grammar_freeze/grammar_peg.py`'s `p_toplevel`) accepts
+only five top-level forms — `import`, `fn`, `let`, a `shape_def`, and a value def
+`NAME = expr`. A **naked top-level expression** (`cube(1)`, `foo`, `1 + 2`) matches
+none of them, so it is a parse **REJECT** → a located `E-PARSE`. The Rust parser
+(`parser.rs` `toplevel` rule) implements exactly this contract.
+
+The **pre-freeze Python reference parser** (`aitna/parser.py` `parse_toplevel`,
+~line 132) still has a fallback that wraps a bare top-level expression as an
+`ExprStmt` and lets `run` infer it (so `check_bare` + `infer(st.expr)`, checker.py
+~667, fire). This is the OUTLIER: the freeze deliberately dropped the bare-expr
+toplevel. So `cube(1)` alone is *accepted* by the reference but *rejected* by the
+frozen grammar and Rust — a real verdict split, but the frozen side is the contract.
+
+Landmine: an audit of `run`'s dispatch will show `check_bare` + top-level `infer`
+as "un-ported." **Do not port them, and do not add a bare-expr production to the
+Rust/PEG toplevel to chase the reference** — that would re-introduce the pre-freeze
+permissiveness the freeze exists to remove. (`check_bare`'s only real action, the
+`bare=` E-BIND, is a *shape-body* parser construct, `parser.py` ~210, never
+produced at top level anyway.) Pinned by the oracle NEGATIVE `bare top-level expr`
+(`grammar_freeze/oracle.py`).
+
+---
+
+### fn REFERENCED AS A VALUE carries its annotated return sort (`ann_type(ret)`), not `Any` — at three bind sites
+
+A `fn` used by NAME without calling it (`let s: Path = mk`, where `fn mk(): Solid
+= …`) types as its declared return sort, so a mismatched receiving annotation is
+`E-SORT`. The reference does this by binding the fn name to `ann_type(st.ret)` — an
+OPTIMISTIC full capability row (`Solid → Solid{Field,Faces,Edges}`, etc.; checker.py
+`ann_type`, ~716) so an annotated value never trips a *false* capability error. A
+`ret`-less fn (or a non-geometry/non-numeric ret like `Material`) stays `Any`.
+
+In the Rust port this binding happens at **three** sites that must stay in sync —
+miss one and a fn-as-value silently loses its sort: the top-level `run` pre-bind
+(`sem.rs`), the shape-body `prebind_member`, AND the shape-body `walk_member` fn arm
+(which RE-binds the fn after prebind — `check_fn` itself never rebinds the name, so
+whatever `walk_member` binds is what a later `let` sees). All three now call the
+ported `ann_type`. This is corpus-invisible (real assets always *call* fns), so it
+has no gate coverage beyond the dedicated `sem_cases/fn_value_ret_sort_*` fixtures —
+if you touch fn binding, keep those green.
+
+---
+
 ## Checker & Semantics
 
 ### `res.errors` DROPS warnings — use `res.diagnostics` for any lint scan

@@ -65,13 +65,29 @@ agents reach for and get right cold. Keep whichever wins additive — don't remo
 **Why low priority.** Pure ergonomics; the current `deg()` is correct and
 understood. No correctness or port impact.
 
-## rust: port the top-level / `run` rows (outside `check_shape`)
+## rust: port the top-level / `run` rows (outside `check_shape`) — DONE (audited 2026-07-21)
 
-`check_shape` has full emission parity (the Python-vs-Rust `comm -23` diff is
-empty). The remaining un-ported reference rows are the top-level / `run`-statement
-checks — not part of `check_shape`. Audit the reference's top-level pass and port
-what's missing. (The reject-path top-level audit finding — an unclassified parse
-reject — is already closed; parse rejects now emit a located `E-PARSE`.)
+Audit outcome: the top-level `run` dispatch was **already ported** — order-independence
+pre-bind, `_reserved_bind`, `_walk_range_chains`, import resolution + recursion +
+export-surface/rig-manifest recording, and the ShapeDef/FnStmt/LetStmt/ImportStmt
+arms all had parity. Two reference rows in `run`'s dispatch were NOT genuine gaps:
+
+- **Bare top-level `ExprStmt` (`check_bare` + `infer`)** — a deliberate frozen-grammar
+  REJECT, not a port gap. `grammar_peg.py`'s `p_toplevel` accepts only
+  import/fn/let/shape/`NAME=expr`; a naked top-level expression parses to a located
+  `E-PARSE`, matching the Rust parser. The pre-freeze Python reference parser still
+  accepts it as an `ExprStmt` (an outlier the freeze dropped). Do NOT port it. Pinned
+  by an oracle NEGATIVE (`bare top-level expr`) and documented in `RESEARCH.md`.
+
+- **fn bound-as-value carried `Any` instead of `ann_type(ret)`** — the one real gap
+  (reachable but corpus-invisible: a fn referenced by NAME, not called). Fixed at all
+  three bind sites in `sem.rs` (top-level `run` pre-bind, shape `prebind_member`, and
+  the `walk_member` fn re-bind) via a faithful `ann_type` port, so `fn mk(): Solid = …`
+  then `let s: Path = mk` is `E-SORT` at both scopes, exactly as the reference reports.
+  Pinned by `sem_cases/fn_value_ret_sort_{toplevel,inshape}`.
+
+The reject-path top-level finding (unclassified parse reject) was already closed —
+parse rejects emit a located `E-PARSE`; re-verified during this audit.
 
 ## test: add a Python↔Rust IMPORT differential to the gate battery
 

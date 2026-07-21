@@ -41,6 +41,13 @@ NEGATIVES = [
     ('juxtaposed call',        'p = cyl 0.3 0.2'),             # juxtaposition retired
     ('dof default =',          'joint k = hinge a -> t: angle in 0..1 = 0.2'),  # rest: not =
     ('cross-line absorb',      'part p = cyl(0.05)\nstub = 2'),  # must be 2 stmts, not absorbed
+    # A bare top-level expression: the frozen grammar has NO top-level ExprStmt
+    # (p_toplevel accepts only import/fn/let/shape_def/`NAME = expr`), so a naked
+    # expression is a parse REJECT. The PRE-FREEZE Python reference parser still
+    # ACCEPTS it as an ExprStmt and infers it — a deliberate outlier the freeze
+    # dropped. Do NOT "restore" a bare-expr toplevel in the Rust/PEG front end to
+    # chase the reference; this negative pins the frozen contract.
+    ('bare top-level expr',    'cube(1)'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND

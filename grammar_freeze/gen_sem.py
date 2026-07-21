@@ -82,6 +82,15 @@ BOUNDARY = [
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),
     ("range_bound_nonnum", "d = cube(1)..2\n", "E-SORT"),
+    # A fn REFERENCED AS A VALUE (not called) types as its annotated return sort
+    # (`ann_type(ret)`), so a mismatched annotation on the receiving `let` is
+    # E-SORT — at top level (`run` pre-bind) and inside a shape (`prebind_member`
+    # / `check_member`) alike. Guards the fn-as-value sort-binding gap.
+    ("fn_value_ret_sort_toplevel",
+     "fn mk(): Solid = box((0,0,0),(1,1,1))\nlet s: Path = mk\n", "E-SORT"),
+    ("fn_value_ret_sort_inshape",
+     "s = shape {\n  fn mk(): Solid = box((0,0,0),(1,1,1))\n"
+     "  let edge: Path = mk\n  part b = cube(1)\n}\n", "E-SORT"),
     # E-DOF (dof-unit consistency + relational)
     ("hinge_distance_dof",
      "s = shape {\n  param len: distance in 0..1 = 0.2\n  part b = cyl(1, 2)\n"
