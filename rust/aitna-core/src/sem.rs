@@ -114,7 +114,7 @@
 //! entry program reproducing the reference's module verdict via `check_in`.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -213,6 +213,71 @@ pub fn check_in_with(
     let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
     s.run(program);
     s.diags
+}
+
+/// The importer-facing SURFACE a module presents once checked as an import entry
+/// — the two things that actually cross the import boundary and that an importer
+/// types its qualified accesses / validates its imported instance driver-keys
+/// against: the TYPED export surface (`Checker.export_types`, member → canonical
+/// [`Type`]) and the drivable authoring signatures (`Checker.shape_sigs`, shape →
+/// its params + independent joint DOFs). `diags` rides along so an importing
+/// program's `E-IMPORT` verdict is observable through the same envelope.
+///
+/// Deterministic by construction: both maps are `BTreeMap`/`BTreeSet`, so the
+/// serialized surface is stably ordered regardless of the checker's internal
+/// `HashMap` iteration — the cross-language `import_equiv` gate compares it as-is.
+///
+/// This is the emission path behind `aitna module-info --json`. It is the
+/// `Type`-level analogue of what `_resolve_import` captures for a sub-module
+/// (`sub.export_types` / `sub.shape_sigs`); running it here surfaces those for the
+/// entry file itself. Rig-manifest fidelity (name/kind/cyclic/instances) is NOT
+/// exposed — the port models only the `coupled` bit, so a cross-language rig
+/// comparison is deferred (see DEFERRED.md).
+#[derive(Clone, Debug)]
+pub struct ModuleSurface {
+    /// `{exported member → its canonical [`Type`]}`. Every top-level
+    /// `let`/`def`/`fn`/`shape` this file exports, with the type the checker
+    /// inferred (the same surface an importer would consult).
+    pub exports: BTreeMap<String, Type>,
+    /// `{shape → its sorted drivable keys}` (params + independent joint DOFs) —
+    /// the keys an imported instance call binds (`r.scanner(az:…)`).
+    pub sigs: BTreeMap<String, BTreeSet<String>>,
+    /// The diagnostics the module itself carries (notably `E-IMPORT` on a bad
+    /// import), so an entry program's import verdict is visible here too.
+    pub diags: Vec<SemDiag>,
+}
+
+/// Compute a file's [`ModuleSurface`] with `base_dir` as the import root (the
+/// default disk-only resolver). Imports resolve, load, and recursively check
+/// exactly as under [`check_in`]; the export surface + drivable signatures are
+/// then captured. Use this to inspect what a module presents to importers.
+pub fn module_surface(program: &[Stmt], base_dir: &Path) -> ModuleSurface {
+    module_surface_with(program, base_dir, modules::Resolver::default())
+}
+
+/// Like [`module_surface`], but with an explicit [`modules::Resolver`]
+/// (import-root confinement / in-memory overlays), mirroring [`check_in_with`].
+pub fn module_surface_with(
+    program: &[Stmt],
+    base_dir: &Path,
+    resolver: modules::Resolver,
+) -> ModuleSurface {
+    let ctx = Rc::new(RefCell::new(ModuleCtx {
+        resolver,
+        ..ModuleCtx::default()
+    }));
+    let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
+    s.run(program);
+    // `export_types` is populated by `run` only when `mod_ctx.is_some()` (this
+    // path always is), matching the reference recording its export surface. The
+    // drivable `shape_sigs` are populated unconditionally in the pre-bind pass.
+    let exports: BTreeMap<String, Type> = s.export_types.iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let sigs: BTreeMap<String, BTreeSet<String>> = s.shape_sigs.iter()
+        .map(|(k, v)| (k.clone(), v.iter().cloned().collect()))
+        .collect();
+    ModuleSurface { exports, sigs, diags: s.diags }
 }
 
 /// The `{member-name → export Type}` surface an imported module presents to its

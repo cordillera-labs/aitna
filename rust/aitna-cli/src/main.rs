@@ -84,6 +84,7 @@ fn usage() -> ExitCode {
         "usage:\n  \
          aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
          aitna check [--json] <file>...   parse + semantic-check (--json: envelope per file)\n  \
+         aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n"
     );
     ExitCode::from(2)
@@ -99,6 +100,7 @@ fn main() -> ExitCode {
     match cmd {
         "parse" => cmd_parse(rest),
         "check" => cmd_check(rest),
+        "module-info" => cmd_module_info(rest),
         "ir" => cmd_ir(rest),
         "-h" | "--help" | "help" => {
             usage();
@@ -173,6 +175,146 @@ fn cmd_ir(args: &[String]) -> ExitCode {
 /// The `parsed` flag is the Python↔Rust differential fuzzer's key; a reject's
 /// `diags` carry the located `E-PARSE` (code + msg + line/col span) so editors /
 /// IDE highlights get the same shape a parsed-with-diagnostics result gives.
+/// `aitna module-info --json <file|dir>...` — resolve each file as an import
+/// ENTRY (base_dir = its parent, so `import "lib/x"` resolves exactly as the
+/// reference's `modules.load`) and emit its importer-facing SURFACE: the typed
+/// export map + the drivable authoring signatures. This is the emission the
+/// cross-language `grammar_freeze/import_equiv.py` gate consumes, so — like the
+/// `check --json` envelope — the shape below is LOAD-BEARING (pinned by
+/// `tests/module_info_cmd.rs`).
+///
+/// One envelope per file:
+///   `{"parsed": true, "exports": {member: "<Type>"}, "sigs": {shape: [key,…]},
+///     "diags": [{code, msg, span}]}`
+/// or a parse reject `{"parsed": false, "parse_error": …, "diags": [E-PARSE]}`.
+/// `exports`/`sigs` keys are SORTED and each `sigs` list is SORTED (the surface is
+/// a `BTreeMap`/`BTreeSet`), so the output is deterministic across runs.
+///
+/// A DIRECTORY argument is walked recursively for `*.aitna` and emitted as
+/// **NDJSON** — one envelope per line, each carrying a `"path"` key with the
+/// file's path RELATIVE to the walked directory — so the whole-corpus gate is a
+/// single subprocess. `base_dir` is still each file's own parent, so imports
+/// resolve identically to the single-file form.
+fn cmd_module_info(args: &[String]) -> ExitCode {
+    // `--json` is required (there is no human-readable form) but accepted as a
+    // flag for symmetry with the other subcommands.
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            // Batch: walk the tree, emit NDJSON keyed by relative path (sorted
+            // for a stable, diffable stream).
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                let env = module_info_envelope(&file, Some(&rel.to_string_lossy()));
+                println!("{env}");
+            }
+        } else {
+            let env = module_info_envelope(p, None);
+            println!("{env}");
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Recursively collect `*.aitna` files under `dir` into `out`.
+fn collect_aitna(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_aitna(&path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("aitna") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Build the one-file module-info JSON envelope. `rel` (when set) adds the
+/// `"path"` key for the batch NDJSON stream.
+fn module_info_envelope(path: &Path, rel: Option<&str>) -> serde_json::Value {
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            let mut env = serde_json::json!({
+                "parsed": false,
+                "parse_error": format!("{e}"),
+                "diags": [],
+            });
+            if let Some(r) = rel {
+                env["path"] = serde_json::json!(r);
+            }
+            return env;
+        }
+    };
+    let li = LineIndex::new(&src);
+    let mut env = match aitna_core::parse(&src) {
+        Ok(prog) => {
+            let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+            let surface = aitna_core::sem::module_surface(&prog, base_dir);
+            let exports: serde_json::Map<String, serde_json::Value> = surface
+                .exports
+                .iter()
+                .map(|(k, ty)| (k.clone(), serde_json::json!(ty.to_string())))
+                .collect();
+            let sigs: serde_json::Map<String, serde_json::Value> = surface
+                .sigs
+                .iter()
+                .map(|(k, keys)| {
+                    let arr: Vec<&str> = keys.iter().map(String::as_str).collect();
+                    (k.clone(), serde_json::json!(arr))
+                })
+                .collect();
+            let diags: Vec<serde_json::Value> = surface
+                .diags
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "code": d.code,
+                        "msg": d.msg,
+                        "span": li.span_json(d.span),
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "parsed": true,
+                "exports": exports,
+                "sigs": sigs,
+                "diags": diags,
+            })
+        }
+        Err(e) => serde_json::json!({
+            "parsed": false,
+            "parse_error": format!("{e}"),
+            "diags": [{
+                "code": e.code(),
+                "msg": e.message(),
+                "span": li.span_json(e.span()),
+            }],
+        }),
+    };
+    if let Some(r) = rel {
+        env["path"] = serde_json::json!(r);
+    }
+    env
+}
+
 fn cmd_check(args: &[String]) -> ExitCode {
     let as_json = args.iter().any(|a| a == "--json");
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
