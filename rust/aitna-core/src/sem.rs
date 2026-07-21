@@ -5713,8 +5713,16 @@ impl Sem {
                 return Type::new(ANY); // degraded import (static-only mode)
             }
         }
-        self.infer(base);
-        let _ = name;
+        let base_ty = self.infer(base);
+        // Easing variant view (`checker.py` 4131, §9): a mode member (`in`/`out`/
+        // `inOut`) off an `Ease` base (`sine.inOut`, `quad.out`) is itself an
+        // `Ease` curve. Without this the member-access easing presets export as
+        // `Any` where the reference exports `Ease` (the import_equiv gate caught
+        // it on `lib/idles`). The bare family name is already `Ease` via
+        // `infer_name`; the call forms (`bezier(…)`, `steps(…)`) already are too.
+        if base_ty.sort == EASE && EASE_VARIANTS.contains(&name) {
+            return Type::new(EASE);
+        }
         Type::new(ANY)
     }
 
@@ -6252,10 +6260,20 @@ impl Sem {
             "scale" => {
                 let subj = self.parg(pos, 0);
                 self.no_named_esort(h, named, clauses);
+                let uniform = scale_uniform(pos);
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
-                subj
+                // A NON-UNIFORM scale breaks the exact signed-distance field, so
+                // the reference drops the `Field` facet (`checker.py` 4969-4974,
+                // `t if uniform else t.drop(FIELD)`). Keeping it made a scaled
+                // sphere export `Solid{Field}` where the reference has bare
+                // `Solid` (the import_equiv gate caught it on `debris_field`).
+                if uniform {
+                    subj
+                } else {
+                    subj.drop([FIELD])
+                }
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
@@ -7558,6 +7576,9 @@ const EASING_FAMILIES: &[&str] = &[
     "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
     "bounce", "spring",
 ];
+/// Easing VARIANT members — a mode member off an `Ease` family
+/// (`sine.in`/`quad.out`/`back.inOut`) is itself an `Ease` (`easing.VARIANTS`).
+const EASE_VARIANTS: &[&str] = &["in", "out", "inOut"];
 /// Per-element unary ops that functor-map over a `Group{Uniform}`
 /// (`checker.DISTRIBUTIVE_UNARY`).
 const DISTRIBUTIVE_UNARY: &[&str] = &[
@@ -9916,18 +9937,71 @@ fn member_kind(st: &Stmt) -> &'static str {
 /// the per-instance E-NAME on a bad `leg(hip:…)` key. (Approximates the
 /// reference's `relation_resolution` filter — it includes all jointed DOF names;
 /// over-inclusion only *misses* an E-NAME, never invents one.)
+/// `_scale_uniform` (checker.py): is a `scale` factor ISOTROPIC? A vec-literal
+/// factor whose components are all EQUAL numeric literals — or a scalar factor
+/// (`scale 2`) — is uniform; a vec with unequal or non-literal components is not.
+/// `pos[0]` is the piped subject, so the factor is a `Vec` literal among the args
+/// (`scale (x,y,z)`), or the bare numeric positionals of the glued form
+/// `scale(x,y,z)`. Conservative: a non-literal component (a name, an expression,
+/// or a negation) reads as NON-uniform, exactly as the reference's `all(isinstance
+/// i A.Num)` gate does (a `-0.5` is an `A.Unary`, not an `A.Num`).
+fn scale_uniform(pos: &[Expr]) -> bool {
+    let items: Vec<&Expr> = if let Some(xs) = pos.iter().find_map(|p| match &p.kind {
+        ExprKind::Vec(xs) => Some(xs),
+        _ => None,
+    }) {
+        xs.iter().collect()
+    } else {
+        let nums: Vec<&Expr> = pos
+            .iter()
+            .skip(1)
+            .filter(|p| matches!(&p.kind, ExprKind::Num(_) | ExprKind::Unary(..)))
+            .collect();
+        if nums.len() >= 2 {
+            nums
+        } else {
+            Vec::new()
+        }
+    };
+    if items.is_empty() {
+        return true; // scalar uniform scale (or no readable factor)
+    }
+    let vals: Option<Vec<f64>> = items
+        .iter()
+        .map(|e| match &e.kind {
+            ExprKind::Num(s) => const_num(s),
+            _ => None,
+        })
+        .collect();
+    match vals {
+        Some(vs) => vs.iter().all(|v| (v - vs[0]).abs() < 1e-12),
+        None => false, // a non-literal (or negated) component → non-uniform
+    }
+}
+
 fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
+    // Faithful to the reference's drivable set (`checker.py` `run` 641-649 /
+    // `shape_sigs`): a shape's params PLUS the INDEPENDENT joint DOFs of its
+    // SURVIVING joints — i.e. `m.name in surviving_joint_names and m.dof_name
+    // and m.dof_domain is not None`. A COUPLED DOF (`-> a = expr`, a
+    // `Dof::Coupled`, whose `dof_domain is None`) is driven by an expression, not
+    // an authoring knob, so it is NOT drivable; nor is a DOF of a joint that
+    // relation resolution killed. (An earlier port added every joint DOF
+    // unconditionally, so `cardan(a:…)` — driving a coupled DOF — was wrongly
+    // accepted where the reference reports E-NAME; the import_equiv gate caught
+    // it.)
+    let rel = relations::analyze_shape_relations(body);
     let mut set: BTreeSet<String> = BTreeSet::new();
     for m in body {
         match &m.kind {
             StmtKind::Param { name, .. } => {
                 set.insert(name.clone());
             }
-            StmtKind::Joint { dof: Some(d), .. } => {
-                let dof_name = match d {
-                    Dof::Coupled { name, .. } => name,
-                    Dof::Param { name, .. } => name,
-                };
+            StmtKind::Joint {
+                name,
+                dof: Some(Dof::Param { name: dof_name, domain: Some(_), .. }),
+                ..
+            } if rel.surviving_joint_names.contains(name) => {
                 set.insert(dof_name.clone());
             }
             _ => {}
