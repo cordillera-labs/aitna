@@ -31,9 +31,15 @@ evaluator's output splits, and the split is NOT where you'd first guess:
 - **Placement baking is still floats+transforms** → stays byte-exact portable.
   `chart.py`'s *analytic* `surface_chart`/`sample`/arc-length, and on-mount
   combinators (`grid/ring … on S of {…}` → `PartNode` `Xf` transforms). No mesh
-  kernel is touched. Determinism risks are the known ones: `neumaier_sum` on arc
-  lengths, plus new `atan2`/`hypot` for the curved chart tier (both UNPROVEN for
-  byte-exactness — see RESEARCH.md).
+  kernel is touched. Determinism risks: (1) SUMMATION — **match the reference's
+  ACTUAL construct, do not blanket-apply anything.** CPython 3.12's builtin `sum()`
+  IS Neumaier-compensated (verified: `sum([1,1e16,1,-1e16]) == 2.0`, not `0.0`), and
+  every `chart.py` arc-length is a builtin `sum(seglen)` / `sum(per)` — so those
+  MUST use `neumaier_sum` to byte-match; use a naive fold ONLY where the reference
+  uses an explicit `acc += x` running-total loop. (2) new `atan2` / `hypot`, and
+  CPython's SCALED `math.dist` algorithm — all bit-exactness-UNPROVEN, curved tier
+  only (the flat tier is trig-free and sum-free: `sqrt` on a dot, already proven).
+  See RESEARCH.md.
 - **Mesh baking crosses the line** → byte-exact dies here, ε-equivalence begins.
   emboss/engrave → `MeshData` + `Op(diff …)` booleans, and curve→mesh tessellation
   (sweep/loft/revolve). Different CSG algorithm ⇒ different vertex order,
