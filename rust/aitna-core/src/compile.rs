@@ -3022,6 +3022,9 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
     if chart_mount_of(head).is_none() {
         match call_head_name(head) {
             Some("mirror") => {}
+            // chart-free `linear count offset` (offset*k frames) and `map count`
+            // (identity count frames); an `on S` host routes through chart_mount_of.
+            Some("linear") | Some("map") => {}
             Some("place") => {
                 let frame = place_frame_call(head)?;
                 if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
@@ -3069,12 +3072,37 @@ fn combinator_stamps(
     }
     match call_head_name(head) {
         Some("mirror") => mirror_stamps(head),
+        Some("linear") => linear_stamps(head, env),
+        Some("map") => map_stamps(head, env),
         Some("place") => {
             let frame = place_frame_call(head).ok_or("place needs a frame set")?;
             radial_stamps(frame, env)
         }
         other => Err(format!("unsupported combinator {other:?}")),
     }
+}
+
+/// The per-copy stamp maps for a chart-free `linear count:n offset:v` — a faithful
+/// port of `evaluator.py::_frames_linear`: `Frame((offset*k), Mat4())` for k in
+/// 0..count, whose `Frame.mat()` = `translate(offset*k)` (identity basis). `count`
+/// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
+fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let count = call_arg(head, 0, "count", 0.0, env)?.round() as i64;
+    let offset = call_arg_v3(head, 1, "offset", [0.0, 0.0, 0.0], env)?;
+    let mut mats = Vec::with_capacity(count.max(0) as usize);
+    for k in 0..count.max(0) {
+        let kf = k as f64;
+        mats.push(Mat4::translate([offset[0] * kf, offset[1] * kf, offset[2] * kf]));
+    }
+    Ok(mats)
+}
+
+/// The per-copy stamp maps for a chart-free `map count:n` — a faithful port of the
+/// `evaluator.py::_frames_for` `map` branch: `count` IDENTITY frames (every copy at
+/// the origin; the body varies by the closure's copy index only).
+fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let count = call_arg(head, 0, "count", 0.0, env)?.round() as i64;
+    Ok(vec![Mat4::IDENT; count.max(0) as usize])
 }
 
 /// The per-copy stamp maps for a `mirror(axis:x|y|z)`: copy 0 identity, copy 1
@@ -3106,6 +3134,27 @@ fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> R
     }
     if let Some((_, e)) = named.iter().find(|(n, _)| n == name) {
         return val_num(env.eval(e)?);
+    }
+    Ok(default)
+}
+
+/// A primitive arg by position OR colon-name as a 3-vector (`_v3` of `_parg`: a
+/// scalar broadcasts to all three lanes), else the default vector.
+fn call_arg_v3(
+    call: &Expr,
+    i: usize,
+    name: &str,
+    default: [f64; 3],
+    env: &mut Env,
+) -> Result<[f64; 3], String> {
+    let ExprKind::Call { pos, named, .. } = &call.kind else {
+        return Ok(default);
+    };
+    if i < pos.len() {
+        return eval_v3(&pos[i], env);
+    }
+    if let Some((_, e)) = named.iter().find(|(n, _)| n == name) {
+        return eval_v3(e, env);
     }
     Ok(default)
 }

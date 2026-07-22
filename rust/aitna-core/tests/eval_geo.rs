@@ -1049,7 +1049,6 @@ fn mirror_geo_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// chart-free `linear` is not a recognized instance-expansion, so the part is left
 /// as an un-evaluated combinator call.
 #[test]
-#[ignore = "needs chart-free `linear` instance-expansion port — combinator_of (compile.rs) accepts `linear ON S` + chart-free mirror/place only, not chart-free linear"]
 fn linear_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__linear_probe.aitna",
@@ -1062,7 +1061,6 @@ fn linear_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// frames) baking `stack::N__bar` instance parts. `combinator_of` returns None for
 /// `map` (no chart mount, not mirror/place), so the instance harvest never fires.
 #[test]
-#[ignore = "needs `map` instance-expansion port — combinator_of (compile.rs) returns None for map (identity-frame indexed replicator)"]
 fn map_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__map_probe.aitna",
