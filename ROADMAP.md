@@ -96,9 +96,19 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   anchors ×20, instance/joint edge order+count ×21, finish-target component dropped ×8,
   joint axis/rest ×6+, relief-span probe artifacts ×2, singletons. The port emits PARTIAL
   output (not an error) on these, so they hid as green. Triage (real-bug vs unported-cascade
-  vs probe-artifact) → `IR_DIFFERENTIAL_TRIAGE.md`; fixes pending. `ir_equiv` is now a
-  permanent gate so this can't recur. (Textures, by contrast, ARE byte-exact — full
-  pattern/channel/uv/param coverage minted green, `5048ff9`.)
+  vs probe-artifact) → `IR_DIFFERENTIAL_TRIAGE.md`. **Fixes landed (`dacc3c1`→`ccd8470`):
+  FAIL 60→20** — RC1 anchors (@-derived face), RC2 part-owner edge order, RC4 finish
+  targets, RC5 frame-member axis, RC6 `@axis` mount, each with permanent gates. Two
+  findings reshaped the count: (a) RC3 instance-joint-membership edges were fixed
+  byte-exact but revealed the ~11 instance/composite assets' real blocker is **C4
+  seat-baking** (seated-instance `Xf(world_seat)` + `to:<inst>.<port>` in the seated
+  frame — a large deferred slice); (b) RC7 was a MISDIAGNOSIS — the relief arrangement
+  was always byte-exact; `strip_prov` just wasn't stripping per-face `spans` source
+  positions (fixed in `ir_equiv.py`), which reclassified ~40 provenance-only diffs
+  FAIL→PROV-ONLY. Current: 5 PASS / 100 PROV-ONLY / 150 SKIP / **20 FAIL** / 29 ref-fail
+  = **105/125 compilable assets structurally byte-exact**. The remaining 20 FAILs =
+  ~11 C4-seat-baking + ~7 `rect`/`deg`/`fn` cascades + a couple. `ir_equiv` is a
+  permanent gate. (Textures ARE byte-exact — full coverage minted green, `5048ff9`.)
 - Residual unported tail (the 152 SKIPs): `fn`/`where`, `annulus`/`circle`/`polygon`/`sector`,
   `attach`, `weld`/`fracture`/`bridge`/`group`, `catmull`, `∂`/`√`/`deg` unary, `extrude`/
   `shell`, `edges`, scatter `dist:poisson/voronoi` — each an asset-by-asset port.
