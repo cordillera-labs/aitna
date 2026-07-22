@@ -1,0 +1,142 @@
+# Aitna — Roadmap (execution sequencing)
+
+The **ordered plan** from where the port is today to the ratified end state: the
+whole `.aitna → interactive in-browser model` pipeline running client-side in wasm,
+with interactive editing. This file owns SEQUENCING and STATUS; the *why* behind the
+destination lives in `DECISIONS.md` (see "Deployment target: a self-contained web
+IDE", "The Typed IR is THE contract", "E-ANIM is the load-bearing invariant",
+"Animation lowers to node-TRS + morph weights"). When a phase's rationale isn't
+obvious, it points back there — this file does not re-litigate ratified decisions.
+
+## The spine
+
+```
+.aitna ─▶ parse ─▶ check ─▶ compile_ir ─▶ AssetIR ─▶ evaluate ─▶ mesh/scene ─▶ GLB / three.js
+         └─────────── Rust, byte-exact vs Python goldens ──────────┘  └── ε-equivalence gates ──┘
+                                            AssetIR is the frozen handoff (IDE material targeting
+                                            already reads it; interactive editing taps this seam)
+```
+
+`AssetIR` is the backend-neutral contract. Everything LEFT of `evaluate` is
+deterministic descriptor/float data → gated **byte-exact** against the Python
+goldens. Everything from mesh baking RIGHT cannot reproduce Blender's CSG/bmesh
+output bit-for-bit → gated by **geometric ε-equivalence**, per the ratified
+`mesh == denote(ir)` within-ε principle (DECISIONS: "The Typed IR is THE contract").
+
+## The verification-regime boundary (the load-bearing fork)
+
+The byte-exact regime survives PAST the compile/eval boundary — because the
+evaluator's output splits, and the split is NOT where you'd first guess:
+
+- **Placement baking is still floats+transforms** → stays byte-exact portable.
+  `chart.py`'s *analytic* `surface_chart`/`sample`/arc-length, and on-mount
+  combinators (`grid/ring … on S of {…}` → `PartNode` `Xf` transforms). No mesh
+  kernel is touched. Determinism risks are the known ones: `neumaier_sum` on arc
+  lengths, plus new `atan2`/`hypot` for the curved chart tier (both UNPROVEN for
+  byte-exactness — see RESEARCH.md).
+- **Mesh baking crosses the line** → byte-exact dies here, ε-equivalence begins.
+  emboss/engrave → `MeshData` + `Op(diff …)` booleans, and curve→mesh tessellation
+  (sweep/loft/revolve). Different CSG algorithm ⇒ different vertex order,
+  triangulation, and boolean topology than Blender. The gate becomes
+  volume/bbox/topology invariants + sampled surface distance under tolerance, and
+  eventually golden *renders*.
+
+**Design intent: push byte-exact as far as placement transforms (Phase 2) before
+crossing into mesh baking (Phase 3).** It's free rigor we still have on that side of
+the line; crossing early throws it away. Adopting the ε regime + picking the CSG
+kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
+
+## Status (2026-07-22)
+
+- **Phases 0–1 essentially complete.** parse → check → `compile_ir` → byte-exact
+  `ir_wire` is ported and green. Materials/finishes are unified into the IR (v2).
+  The only remaining `compile_ir` gap is **region/selector finish targets** — in
+  flight on `ir-finish-targets` (clears the two `#[ignore]`d hazard_bollard gates,
+  the last ignored tests in `rust/`). When it merges, the IR/wire port's charting
+  layer is done and the byte-exact IR port is feature-complete.
+
+---
+
+## Phase 1 — finish the IR/wire port  ·  byte-exact  ·  IN FLIGHT
+
+**Goal:** zero Python `ir_wire` bytes the Rust port can't reproduce.
+- Region/selector **finish targets** in `compile.rs::finish_target` (lateral
+  cyl/cone/sphere + planarplane + named-surface resolution). No trig, no mesh.
+- **Exit:** both hazard_bollard gates un-ignored + green; no golden regresses;
+  strict-superset invariant holds both style modes.
+
+## Phase 2 — chart analytic + placement baking  ·  byte-exact  ·  NEXT
+
+**Goal:** port the part of the evaluator that stays float-deterministic, so it's
+gated the cheap way before we cross the mesh line.
+- Port `chart.py`'s analytic layer: `Chart` + `surface_chart` dispatch (flat tier
+  first: `_flat_chart`, `_planar_on_solid`, `_axis_basis`, `_subrange`, `_side`,
+  `Xf/Bevel` peel), then the curved tier (`_cylindrical/_conical/_spherical`,
+  `_sweep_ribbon`, `_revolve_shell`, `_loft_ribbon`, `_section_frames`).
+- Port the evaluator's **placement** baking: `_chart_frames`/`_chart_layout`/
+  `_axis_positions`/`_layout_overflow` → `grid/linear/ring/radial … on S of {…}`
+  bakes `PartNode` `Xf` transforms (the 12 keypad keys, etc.). Transforms only —
+  NOT the relief mesh.
+- Also port `@`-sample placement metadata (`ir.py::_sample_mount_basis`) already
+  scoped as a small compile_ir slice.
+- **New primitives required:** `atan2`, `hypot` in the Rust math layer; route every
+  arc-length/centroid sum through `neumaier_sum`. Prove trig byte-exactness on a
+  curved probe EARLY (this is the phase's chief risk).
+- **Gate:** byte-exact `ir_wire`/postfreeze goldens — mint post-freeze twins for the
+  on-mount fixtures (airlock_keypad grid is trig-free, do it first; then a
+  `ring_on_face_probe`, then curved probes). Normative-first: goldens land in the
+  Python reference + spec §3.8 BEFORE the Rust port, per DECISIONS.
+- **Exit:** on-mount placements (flat + curved) byte-exact; keypad's `grid on
+  keypad_zone` gated from source.
+
+## Phase 3 — mesh kernel + relief/CSG baking  ·  ε-equivalence  ·  the pivot
+
+**Goal:** produce real mesh geometry in Rust. This is where the verification regime
+changes and the CSG kernel is chosen.
+- **Decision at phase entry (do NOT defer into a slice):** the CSG/mesh kernel.
+  DECISIONS names `manifold` (C++/wasm) as the candidate for the load-bearing risk;
+  Rust-native CSG crates (e.g. mesh-tools and peers) are the alternative. Pick on:
+  wasm size/perf, boolean robustness, determinism across platforms, and
+  build/glue cost. Record the choice back into DECISIONS.
+- Stand up the **ε-equivalence gate** BEFORE porting geometry: volume, AABB, genus/
+  component count, and sampled nearest-surface distance vs the Blender-baked golden
+  mesh, under a documented tolerance. This replaces byte-exact for everything
+  downstream.
+- Port emboss/engrave relief (`_relief_mesh`, `_disc/_quad_grid`, `_resolve_relief`/
+  `_apply_reliefs`, `arrange.region_meshes`) and curve→mesh tessellation for
+  sweep/loft/revolve. Close the checker's relief host-must-be-SOLID E-CAP gap.
+- **Risk:** boolean robustness on real assets (co-planar faces, near-degenerate
+  cuts). RESEARCH.md warns 1e-7 off-line welds hung the reference arrangement —
+  the Rust kernel must be at least as robust.
+- **Exit:** the gallery corpus realizes to mesh in Rust within ε of the Blender
+  goldens; no Blender in the interactive path for geometry.
+
+## Phase 4 — browser backend: GLB / three.js emit  ·  render-golden  ·  the payoff
+
+**Goal:** the mesh/scene reaches the browser and animates client-side.
+- Emit the ratified animation IR (DECISIONS: "Animation lowers to node-TRS + morph
+  weights"): static meshes + rig manifest wire once; joints drive node-TRS with
+  zero round-trips (E-ANIM makes this sound). Target GLB → three/threlte, and/or a
+  wasm GLB producer.
+- Wire the interactive-editing loop through `AssetIR` (the IDE's material targeting
+  already lives here) — edit source → re-compile in wasm → re-realize only on a
+  geometry-hash change, re-pose otherwise.
+- **Gate:** golden renders + the pose loop running client-side; GPU/EEVEE parity
+  spot-checks where a headless-GL limitation blocked earlier visual confirmation
+  (TODO.md: travelling-trace glow).
+- **Exit:** `.aitna` → interactive model in the browser, end to end.
+
+---
+
+## Cross-cutting invariants (hold in every phase)
+
+- **Normative-first.** Any behavior/shape change lands in the Python reference +
+  `spec/` + goldens BEFORE the Rust port. New fixtures are post-freeze twins.
+- **Strict-superset checker.** `python_codes ⊆ rust_codes`, styles OFF and ON, stays
+  green through all phases (DECISIONS: "The Rust checker is a STRICT SUPERSET").
+- **IR wire is frozen + versioned.** A shape change bumps MAJOR + re-golds; additive
+  fields bump minor and stay forward-compatible.
+- **The regime boundary is a contract, not a convenience.** Byte-exact through
+  Phase 2; ε-equivalence from Phase 3. Do not smuggle mesh-derived floats into a
+  byte-exact gate, and do not relax a placement-transform gate to ε to dodge a
+  determinism bug — fix the determinism (Neumaier / bit-exact trig) instead.
