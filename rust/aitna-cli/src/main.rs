@@ -83,7 +83,7 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
          aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
-         aitna check [--json] <file>...   parse + semantic-check (--json: envelope per file)\n  \
+         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n"
     );
@@ -317,6 +317,17 @@ fn module_info_envelope(path: &Path, rel: Option<&str>) -> serde_json::Value {
 
 fn cmd_check(args: &[String]) -> ExitCode {
     let as_json = args.iter().any(|a| a == "--json");
+    // Opt-in STYLE tier (default OFF — the check contract is unchanged). `--styles`
+    // alone enables ALL rules; `--styles=house,bevel` enables a comma-list of rule
+    // slugs / profiles (`checker.py` `styles`). `None` = the styles-off default.
+    let styles: Option<Vec<String>> = args.iter().find_map(|a| {
+        if a == "--styles" {
+            Some(vec!["all".to_string()])
+        } else {
+            a.strip_prefix("--styles=")
+                .map(|spec| spec.split(',').map(|s| s.trim().to_string()).collect())
+        }
+    });
     let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if files.is_empty() {
         return usage();
@@ -341,7 +352,18 @@ fn cmd_check(args: &[String]) -> ExitCode {
                 // owns the four AST-shape codes; sem::check_in never emits those,
                 // so a plain concatenation matches without double-counting.
                 let shape = aitna_core::checker::check(&prog);
-                let sem = aitna_core::sem::check_in(&prog, base_dir);
+                let sem = match &styles {
+                    Some(rules) => {
+                        let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
+                        aitna_core::sem::check_in_with_styles(
+                            &prog,
+                            base_dir,
+                            aitna_core::modules::Resolver::default(),
+                            &slugs,
+                        )
+                    }
+                    None => aitna_core::sem::check_in(&prog, base_dir),
+                };
                 if as_json {
                     // Byte offset → (line, col) index over this file's source,
                     // built once and shared by every diagnostic's span.

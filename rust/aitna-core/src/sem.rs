@@ -123,7 +123,7 @@ use crate::modules;
 use crate::token::Span;
 use crate::relations::{self, ReplacedKind};
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
-                   FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
+                   EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
                    PATH, PLANAR, POINT, RANGE, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE,
                    TEXTURE, TWOSIDED, UNIFORM, VEC};
 
@@ -171,15 +171,46 @@ pub fn check(program: &[Stmt]) -> Vec<SemDiag> {
     s.diags
 }
 
+/// Expand a style selector into the concrete set of enabled rule slugs — the
+/// faithful port of `checker.py`'s `styles` expansion (`Checker.__init__`,
+/// 363-371) + `STYLE_PROFILES` (327). Each entry is `"all"`, a PROFILE name
+/// (`"art"` → bevel+smooth, `"house"` → the six authoring-hygiene rules), or an
+/// individual rule slug (`code[2:].lower()`, e.g. `S-BEVEL` → `"bevel"`).
+/// Unknown entries pass through lowercased (a no-op selector — matches nothing).
+pub fn expand_styles(styles: &[&str]) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for r in styles {
+        match r.to_ascii_lowercase().as_str() {
+            "all" => {
+                out.insert("all".to_string());
+            }
+            "art" => {
+                out.insert("bevel".to_string());
+                out.insert("smooth".to_string());
+            }
+            "house" => {
+                for s in ["namedargs", "consts", "annotate", "naming", "magic", "sqrt"] {
+                    out.insert(s.to_string());
+                }
+            }
+            other => {
+                out.insert(other.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// Like [`check`], but with the named STYLE rules enabled (the reference's
 /// `check_text(..., styles=…)`). Style diagnostics (`S-*`, e.g. `S-BEVEL`) are
 /// opt-in per rule and stay suppressed under the default [`check`]; pass rule
-/// slugs (lowercased, e.g. `"bevel"`) or `"all"` to surface them. The default
-/// gate paths (CLI `check`, `check_regressions`) never enable styles, so this is
-/// exercised only where a caller explicitly asks for the style pass.
+/// slugs (lowercased, e.g. `"bevel"`), a profile (`"art"`/`"house"`), or `"all"`
+/// to surface them. The default gate paths (CLI `check` with no `--styles`,
+/// `check_regressions`) never enable styles, so this is exercised only where a
+/// caller explicitly asks for the style pass.
 pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
     let mut s = Sem::new();
-    s.styles_on = styles.iter().map(|r| r.to_ascii_lowercase()).collect();
+    s.styles_on = expand_styles(styles);
     s.run(program);
     s.diags
 }
@@ -244,6 +275,27 @@ pub fn check_in_with(
         ..ModuleCtx::default()
     }));
     let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
+    s.run(program);
+    s.diags
+}
+
+/// Like [`check_in_with`], but with the named STYLE rules enabled (see
+/// [`check_styled`] / [`expand_styles`] for the selector grammar). This is the
+/// import-resolving styled path behind the CLI's `check --json --styles=…` and
+/// the wasm `check` styles selector — the only way to surface the `S-*` tier on
+/// the differential oracle. `styles = &[]` is identical to [`check_in_with`].
+pub fn check_in_with_styles(
+    program: &[Stmt],
+    base_dir: &Path,
+    resolver: modules::Resolver,
+    styles: &[&str],
+) -> Vec<SemDiag> {
+    let ctx = Rc::new(RefCell::new(ModuleCtx {
+        resolver,
+        ..ModuleCtx::default()
+    }));
+    let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
+    s.styles_on = expand_styles(styles);
     s.run(program);
     s.diags
 }
@@ -417,6 +469,11 @@ struct Sem {
     /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
     /// `None` at top level.
     shape_body: Option<Vec<Stmt>>,
+    /// The names of ALL joints declared in the current shape body (`checker.py`
+    /// `_joint_names`, 842) — the set a `joint … on <j>` "rides" clause must name.
+    /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
+    /// param may clobber the joint binding, but riding it must still resolve).
+    shape_joint_names: HashSet<String>,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
     /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
@@ -486,6 +543,7 @@ impl Sem {
             imports: HashSet::new(),
             shape_defs: HashMap::new(),
             shape_body: None,
+            shape_joint_names: HashSet::new(),
             elem_override: HashMap::new(),
             base_dir: None,
             mod_ctx: None,
@@ -633,7 +691,7 @@ impl Sem {
         for st in stmts {
             match &st.kind {
                 StmtKind::Shape { body, .. } => self.check_shape(body),
-                StmtKind::Fn { params, body, .. } => self.check_fn(params, body),
+                StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     let ty = self.infer(value);
                     if let StmtKind::Let { ann, .. } = &st.kind {
@@ -766,6 +824,15 @@ impl Sem {
     /// reference, which pre-binds before `check_member`.
     fn check_shape(&mut self, body: &[Stmt]) {
         let prev = self.shape_body.replace(body.to_vec());
+        let prev_jn = std::mem::replace(
+            &mut self.shape_joint_names,
+            body.iter()
+                .filter_map(|st| match &st.kind {
+                    StmtKind::Joint { name, .. } => Some(name.clone()),
+                    _ => None,
+                })
+                .collect(),
+        );
         self.push();
         for st in body {
             self.prebind_member(st);
@@ -857,6 +924,7 @@ impl Sem {
         self.check_style(body);
         self.pop();
         self.shape_body = prev;
+        self.shape_joint_names = prev_jn;
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
@@ -3431,28 +3499,100 @@ impl Sem {
                 };
                 self.bind(name, named_form(*tag), ty);
             }
-            StmtKind::Joint { name, dof, .. } => {
+            StmtKind::Joint { name, .. } => {
+                // Prebind the joint NAME (order-independent, like the reference's
+                // `_joint_names`), but NOT its DOF name: the reference binds a
+                // joint's DOF only while WALKING that joint (`check_joint_dof`,
+                // after `infer(of)`), so the joint's own `of`/`on` — and any
+                // earlier member — must NOT see the DOF name (a `slide (-v0) …
+                // -> v0 = …` self-reference is E-NAME in the reference). `walk_dof`
+                // binds it during the joint's walk, so LATER members still resolve.
                 self.bind(name, "joint", Type::new(ANY));
-                if let Some(d) = dof {
-                    let dof_name = match d {
-                        Dof::Coupled { name, .. } | Dof::Param { name, .. } => name,
-                    };
-                    self.bind(dof_name, "dof", Type::new(SCALAR));
-                }
             }
             _ => {}
         }
     }
 
     /// Check a function: params bind in a fresh scope, then the body is inferred.
-    fn check_fn(&mut self, params: &[(String, Option<String>)], body: &Expr) {
+    fn check_fn(&mut self, name: &str, params: &[(String, Option<String>)], body: &Expr) {
         self.push();
-        for (p, _sort) in params {
+        for (p, sort) in params {
+            // `check_fn` (checker.py 762): every fn param MUST be annotated
+            // (§16.1) — an unannotated one is E-BIND — and is bound in the body
+            // scope with its ANNOTATED sort (not `Any`), so a param used in a
+            // sort-checked position (`cube(1) ∪ v0` with `v0: Ratio`) is flagged.
+            if sort.is_none() {
+                self.err(
+                    "E-BIND",
+                    format!("fn '{name}' parameter '{p}' must be annotated (§16.1)"),
+                );
+            }
             self.flag_binding_shadows(p, "fn arg");
-            self.bind(p, "param", Type::new(ANY));
+            self.bind(p, "arg", ann_type(sort.as_deref()));
         }
         self.infer(body);
         self.pop();
+    }
+
+    /// Faithful port of `_charted_binding` (checker.py 4611): is `name` bound to a
+    /// charted-mark construction — a SINGLE `<disc/quad> on <face>` (optionally
+    /// `@ (u,v)`), or a DISTRIBUTED `<grid/linear/ring/radial> on <face> of
+    /// { <disc/quad> }` / `of [<disc/quad>, …]`? The CHARTED type facet alone is
+    /// insufficient (a distributed mark does not carry it), so this inspects the
+    /// DEFINING EXPRESSION structurally through the AST's `At`/`Clause` wrappers.
+    /// `prim_kind ∈ {disc, quad}` covers the heads disc/quad + circle/rect/square/
+    /// plane (their `PRIM_HEAD_ALIASES`).
+    fn is_charted_binding(&self, name: &str) -> bool {
+        let is_dq =
+            |k: &str| matches!(k, "disc" | "quad" | "circle" | "rect" | "square" | "plane");
+        let Some(body) = self.shape_body.as_ref() else {
+            return false;
+        };
+        // The defining expr (last binding wins — the order-independent defmap).
+        let mut def: Option<&Expr> = None;
+        for st in body {
+            match &st.kind {
+                StmtKind::Named { name: n, value, .. } if n == name => def = Some(value),
+                StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value }
+                    if n == name =>
+                {
+                    def = Some(value)
+                }
+                _ => {}
+            }
+        }
+        let Some(mut e) = def else {
+            return false;
+        };
+        // `<mark> @ (u,v)` → the mark itself.
+        if let ExprKind::At(base, _) = &e.kind {
+            e = base;
+        }
+        let (_, _, _, clauses) = peel_clauses(e);
+        if !clauses.iter().any(|(w, _)| w == "on") {
+            return false;
+        }
+        let Some(h) = ref_call_head(e) else {
+            return false;
+        };
+        if is_dq(h) {
+            return true; // single charted mark
+        }
+        if matches!(h, "grid" | "linear" | "ring" | "radial") {
+            // distributed mark: `of { <disc/quad> }`
+            if of_block_result(e).and_then(ref_call_head).is_some_and(is_dq) {
+                return true;
+            }
+            // distributed mark cycle: `of [<disc/quad>, …]`
+            if let Some((_, of_arg)) = clauses.iter().find(|(w, _)| w == "of") {
+                if let ExprKind::List(items) = &of_arg.kind {
+                    if items.first().and_then(ref_call_head).is_some_and(is_dq) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// `check_let_ann` (checker.py 742): a `let name: Sort = rhs` whose declared
@@ -3624,7 +3764,7 @@ impl Sem {
                 // name, so a fn referenced as a value keeps its declared sort
                 // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
                 self.bind(name, "fn", ann_type(ret.as_deref()));
-                self.check_fn(params, body);
+                self.check_fn(name, params, body);
             }
             StmtKind::Where(e) => {
                 // `check_member` WhereStmt (checker.py 2042): a `where` predicate
@@ -3695,22 +3835,47 @@ impl Sem {
             }
             StmtKind::Relief { kind, subject, depth, material } => {
                 // `check_relief` (4611): depth None → E-RELIEF-NODEPTH (other row).
-                // A non-NAMED target is E-SORT; the depth must be numeric; a present
-                // `with:` must be a Material/Texture. (The charted-binding target
-                // check needs the def graph and is left to a later increment.)
+                // A non-NAMED target is E-SORT; a bound-but-not-charted target is
+                // E-SORT and returns; else the depth must be numeric and a present
+                // `with:` must be a Material/Texture.
                 if depth.is_none() {
                     self.infer(subject);
                     return;
                 }
-                if !matches!(&subject.kind, ExprKind::Name(_)) {
-                    self.err(
-                        "E-SORT",
-                        format!("{kind} takes a NAMED charted mark — bind it first"),
-                    );
-                    self.infer(subject);
+                let name = match &subject.kind {
+                    ExprKind::Name(id) => id.clone(),
+                    _ => {
+                        self.err(
+                            "E-SORT",
+                            format!("{kind} takes a NAMED charted mark — bind it first"),
+                        );
+                        self.infer(subject);
+                        return;
+                    }
+                };
+                // `check_relief` (4655-4662): the target must resolve to a charted
+                // mark — a single `surface m = <disc/quad> on <face> @ (u,v)` OR a
+                // distributed `<grid/linear/ring/radial> on <face> of {<disc/quad>}`
+                // — detected STRUCTURALLY by `is_charted_binding` (the CHARTED type
+                // facet alone misses distributed marks). A bound name that is NOT a
+                // charted mark (and not Any/Empty) is E-SORT, and — like the
+                // reference — we return WITHOUT the depth/material checks (those
+                // apply only to a real charted target). The host-must-be-SOLID E-CAP
+                // check (4665-4671) needs `_relief_host_part` and is still deferred.
+                if !self.is_charted_binding(&name) {
+                    let tt = self.infer(subject);
+                    if tt.sort != ANY && tt.sort != EMPTY {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "{kind} '{name}' — the target must be a charted mark \
+                                 (`surface {name} = disc r on <face> @ (u%,v%)`); got a {} (§3.9)",
+                                tt.sort
+                            ),
+                        );
+                    }
                     return;
                 }
-                self.infer(subject);
                 if let Some(d) = depth {
                     let dt = self.infer(d);
                     if dt.sort != ANY && !is_numeric(&dt.sort) {
@@ -3846,13 +4011,52 @@ impl Sem {
                             );
                         }
                     } else {
+                        // `on <joint>` validation (`check_joint`, checker.py 3406):
+                        // the ride-parent must NAME a declared joint (resolved
+                        // against every joint in the shape, not just the surviving
+                        // ones) and not be the joint itself. Runs after the port-
+                        // spelling gate did NOT short-circuit, before the DOF tail.
+                        if let Some(on_e) = on {
+                            let on_name = match &on_e.kind {
+                                ExprKind::Name(id) => Some(id.as_str()),
+                                _ => None,
+                            };
+                            match on_name {
+                                None => self.err_at(
+                                    on_e.span,
+                                    "E-NAME",
+                                    format!(
+                                        "joint '{name}': `on …` must name a declared joint it rides"
+                                    ),
+                                ),
+                                Some(on_name) if !self.shape_joint_names.contains(on_name) => self
+                                    .err_at(
+                                        on_e.span,
+                                        "E-NAME",
+                                        format!(
+                                            "joint '{name}': `on {on_name}` must name a declared \
+                                             joint it rides"
+                                        ),
+                                    ),
+                                Some(on_name) if on_name == name => self.err(
+                                    "E-NAME",
+                                    format!("joint '{name}' cannot ride itself"),
+                                ),
+                                _ => {}
+                            }
+                        }
                         // the joint-kind ↔ anchor-sort law (E-DOF / E-SORT) + freed-DOF
                         // accounting (includes gate 4 for the non-short-circuit path).
                         self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
                     }
                 }
-                // bind the joint name and its DOF name so later members resolve.
-                self.bind(name, "joint", Type::new(ANY));
+                // Bind the joint's DOF name so later members resolve it (the
+                // joint NAME itself was already prebound). We deliberately do NOT
+                // re-bind the joint name here: the reference keeps joint names in a
+                // SEPARATE namespace (`_joint_names`) from the value table, so a
+                // same-named value binding (`surface cc` over a `joint cc`) must
+                // survive — else a boolean on the shadowed surface (`… ∪ cc`)
+                // mis-resolves to the joint's `Any` and skips its E-CAP/E-SORT.
                 if let Some(d) = dof {
                     self.walk_dof(d);
                 }
