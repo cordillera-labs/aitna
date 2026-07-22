@@ -716,9 +716,20 @@ check `ps` + `free` (full swap is the signature), not "too many instances."
   chart tier (ROADMAP Phase 2 Slices 4-5, which use `hypot`/`math.dist` for
   cone/meridian extents + arc-length segments): to stay byte-exact, PORT CPython's
   `math_hypot` algorithm (Modules/mathmodule.c) rather than calling `f64::hypot`.
-  If that proves intractable, `hypot`/`dist` is exactly where analytic byte-exact
-  parity ends and the ε-equivalence regime begins. The FLAT tier (Slices 1-3) uses
-  neither, so it stays byte-exact via plain `sqrt`.
+  The FLAT tier (Slices 1-3) uses neither, so it stays byte-exact via plain `sqrt`.
+  **RESOLVED — the port IS bit-exact.** A faithful port of CPython 3.12's
+  `vector_norm` (Modules/mathmodule.c) reproduces `math.hypot`/`math.dist` to 0 ULP
+  over 15000 geometry-range inputs AND 724 pathological inputs. The load-bearing
+  details a naive attempt gets wrong: the scale is a POWER OF TWO from `frexp(max)`
+  (lossless), NOT `max`; `dl_mul` is an fma error-free product (`f64::mul_add`); there
+  are TWO separate lossy `frac` accumulators; the result is `h / scale`; and there's
+  a final differential-correction Newton step. Naive `sqrt(Σx²)` diverges on ~19% of
+  3-arg dists (1 ULP) and `f64::hypot` on ~0.6% — both fail the byte-exact gate. So
+  the analytic tier does NOT hit the byte-exact limit; the ε-regime pivot is at MESH
+  baking (Phase 3 CSG/tessellation), not the sweep/revolve arc-length. `atan2` needs
+  no port (already 0-ULP). Proven reference impl kept in the session scratchpad
+  (`vector_norm_proven.rs`); reproduce it in the Slice-5 port gated by a dist/hypot
+  micro-probe.
 
 ### The Rust corpus and the Python reference use DIFFERENT comment syntax
 
