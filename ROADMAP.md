@@ -88,9 +88,20 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   the `Geo::Group` "stamp-as-value" variant were all unported. `scatter` turned out to
   be IN the IR (a `Group` of hash-placed `Xf`), not the normative gap earlier believed —
   a straight port. ZERO `#[ignore]`d gates remain.
-- **Now the byte-exact tier is genuinely near-exhausted.** Residual: scattered GATING of
-  already-working code (`of[list]` cycling kits, imported-sub-shape instancing — handled
-  via `cycle`/`instance_of`, just ungated) — asset-by-asset mint, low priority.
+- **CORRECTION — byte-exact parity is NOT confirmed (whole-corpus differential, `00f08d9`).**
+  Earlier "exhausted / confirmed" claims were true ONLY for the ~36 curated goldens, which
+  gave a FALSE all-clear. The new `grammar_freeze/ir_equiv.py` (reference `compile_ir` vs
+  Rust `aitna compile` across all 232 corpus files) found: 5 PASS, 57 PROV-ONLY, 152 SKIP
+  (unported tail), **60 structural FAIL**, 23 ref-fail. The 60 FAILs cluster: dropped
+  anchors ×20, instance/joint edge order+count ×21, finish-target component dropped ×8,
+  joint axis/rest ×6+, relief-span probe artifacts ×2, singletons. The port emits PARTIAL
+  output (not an error) on these, so they hid as green. Triage (real-bug vs unported-cascade
+  vs probe-artifact) → `IR_DIFFERENTIAL_TRIAGE.md`; fixes pending. `ir_equiv` is now a
+  permanent gate so this can't recur. (Textures, by contrast, ARE byte-exact — full
+  pattern/channel/uv/param coverage minted green, `5048ff9`.)
+- Residual unported tail (the 152 SKIPs): `fn`/`where`, `annulus`/`circle`/`polygon`/`sector`,
+  `attach`, `weld`/`fracture`/`bridge`/`group`, `catmull`, `∂`/`√`/`deg` unary, `extrude`/
+  `shell`, `edges`, scatter `dist:poisson/voronoi` — each an asset-by-asset port.
 - **Phase 3b is the real frontier — BLOCKED, needs you.** Boolean EXECUTION →
   render mesh is the ε-regime and is (a) toolchain-blocked (cmake/clang/emscripten/
   wasm-pack absent — see Phase 3 below) and (b) needs a DESIGN call on the ε-gate. The
