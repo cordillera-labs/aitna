@@ -608,8 +608,13 @@ already anchored — `at:` is **ignored on a ranged axis** (it applies only to s
 axes; mixing range-u with scalar+`at:` v is fine). Lowering of `grid rows:R cols:C`: a
 scalar gap gives node `(i,j)` the centre-symmetric chart pitch `δ` (`gap`'s length over
 `E`, or `spread`'s ratio directly); a range `[a,b]` gives pitch `(b−a)/(C−1)` (`C=1` ⇒
-centre, `C=0` ⇒ empty `Group` + `W-RANGE`). The chart `FrameSet` maps to world by `χ_S`
-and stamps exactly as §3.5.
+centre, `C=0` ⇒ empty `Group` + `W-RANGE`). **Periodic seam-closing:** on a **periodic**
+axis (a cylinder/cone/sphere angular `u`), a *full-span* fill — a bare axis, or the exact
+range `[0,1]` — closes the loop with pitch `1/C` rather than `1/(C−1)`, placing `C` posts
+at `0, 1/C, …, (C−1)/C`; the seam position `1≡0` is **not** re-emitted, so `C` items tile
+the whole ring with **no doubled copy** at the seam. A *proper* sub-span of a periodic axis
+(and every axis of a bounded chart) keeps the `(b−a)/(C−1)` end-to-end pitch. The chart
+`FrameSet` maps to world by `χ_S` and stamps exactly as §3.5.
 
 **Diagnostics.** Overflow is checked on **frame centres** — the child's realized footprint
 is not statically known (chart mounting is geometry-free), so the lint reasons about where

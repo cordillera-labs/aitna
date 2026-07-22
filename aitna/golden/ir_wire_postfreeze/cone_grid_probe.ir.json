@@ -1,0 +1,2119 @@
+{
+  "aitna_ir": 2,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "studs::0__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::0__stud"
+    },
+    {
+      "child": "studs::1__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::1__stud"
+    },
+    {
+      "child": "studs::2__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::2__stud"
+    },
+    {
+      "child": "studs::3__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::3__stud"
+    },
+    {
+      "child": "studs::4__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::4__stud"
+    },
+    {
+      "child": "studs::5__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::5__stud"
+    },
+    {
+      "child": "studs::6__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::6__stud"
+    },
+    {
+      "child": "studs::7__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::7__stud"
+    },
+    {
+      "child": "studs::8__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::8__stud"
+    },
+    {
+      "child": "studs::9__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::9__stud"
+    },
+    {
+      "child": "studs::10__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::10__stud"
+    },
+    {
+      "child": "studs::11__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::11__stud"
+    },
+    {
+      "child": "studs::12__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::12__stud"
+    },
+    {
+      "child": "studs::13__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::13__stud"
+    },
+    {
+      "child": "studs::14__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::14__stud"
+    },
+    {
+      "child": "studs::15__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::15__stud"
+    },
+    {
+      "child": "studs::16__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::16__stud"
+    },
+    {
+      "child": "studs::17__stud",
+      "host_part": "studs",
+      "kind": "instance-part",
+      "parent": "studs",
+      "part": "studs::17__stud"
+    }
+  ],
+  "finishes": [],
+  "instances": [
+    {
+      "id": "studs",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    }
+  ],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Prim",
+        "kind": "cone",
+        "params": {
+          "h": 1.0,
+          "r0": 0.5,
+          "r1": 0.2
+        }
+      },
+      "id": "horn",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 14,
+        "kind": "part",
+        "line": 14,
+        "name": "horn",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.2246467991473532e-16,
+            0.2873478855663454,
+            -0.9578262852211513,
+            -0.5,
+            -1.0,
+            3.518996683005848e-17,
+            -1.1729988943352828e-16,
+            -6.123233995736766e-17,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::0__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.2500000000000001,
+            -0.5000000000000002,
+            0.24885056862419888,
+            -0.8295018954139965,
+            -0.43301270189221924,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::1__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844387,
+            -0.14367394278317266,
+            0.47891314261057555,
+            0.24999999999999994,
+            0.4999999999999999,
+            0.24885056862419896,
+            -0.8295018954139965,
+            -0.43301270189221935,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::2__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.0,
+            -0.2873478855663454,
+            0.9578262852211513,
+            0.5,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::3__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            -0.1436739427831728,
+            0.478913142610576,
+            0.25000000000000017,
+            0.5000000000000003,
+            -0.24885056862419888,
+            0.8295018954139963,
+            0.43301270189221924,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::4__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.2500000000000001,
+            -0.5000000000000002,
+            -0.24885056862419888,
+            0.8295018954139965,
+            0.43301270189221924,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            -0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::5__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.2246467991473532e-16,
+            0.2873478855663454,
+            -0.9578262852211513,
+            -0.35,
+            -1.0,
+            3.518996683005848e-17,
+            -1.1729988943352828e-16,
+            -4.286263797015736e-17,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::6__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.17500000000000007,
+            -0.5000000000000002,
+            0.24885056862419888,
+            -0.8295018954139965,
+            -0.30310889132455343,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::7__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844387,
+            -0.14367394278317266,
+            0.47891314261057555,
+            0.17499999999999996,
+            0.4999999999999999,
+            0.24885056862419896,
+            -0.8295018954139965,
+            -0.30310889132455354,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::8__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.0,
+            -0.2873478855663454,
+            0.9578262852211513,
+            0.35,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::9__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            -0.1436739427831728,
+            0.478913142610576,
+            0.1750000000000001,
+            0.5000000000000003,
+            -0.24885056862419888,
+            0.8295018954139963,
+            0.30310889132455343,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::10__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.17500000000000007,
+            -0.5000000000000002,
+            -0.24885056862419888,
+            0.8295018954139965,
+            0.30310889132455343,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::11__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.2246467991473532e-16,
+            0.2873478855663454,
+            -0.9578262852211513,
+            -0.2,
+            -1.0,
+            3.518996683005848e-17,
+            -1.1729988943352828e-16,
+            -2.4492935982947065e-17,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::12__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.10000000000000005,
+            -0.5000000000000002,
+            0.24885056862419888,
+            -0.8295018954139965,
+            -0.1732050807568877,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::13__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.8660254037844387,
+            -0.14367394278317266,
+            0.47891314261057555,
+            0.09999999999999998,
+            0.4999999999999999,
+            0.24885056862419896,
+            -0.8295018954139965,
+            -0.17320508075688776,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::14__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            0.0,
+            -0.2873478855663454,
+            0.9578262852211513,
+            0.2,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::15__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            -0.1436739427831728,
+            0.478913142610576,
+            0.10000000000000007,
+            0.5000000000000003,
+            -0.24885056862419888,
+            0.8295018954139963,
+            0.1732050807568877,
+            0.0,
+            0.9578262852211513,
+            0.2873478855663454,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::16__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.05,
+                0.05,
+                0.06
+              ],
+              "min": [
+                -0.05,
+                -0.05,
+                -0.06
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.06,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8660254037844385,
+            0.14367394278317275,
+            -0.478913142610576,
+            -0.10000000000000005,
+            -0.5000000000000002,
+            -0.24885056862419888,
+            0.8295018954139965,
+            0.1732050807568877,
+            0.0,
+            0.9578262852211513,
+            0.28734788556634544,
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "studs::17__stud",
+      "instance": "studs",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 59,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "studs",
+        "path": "aitna/eval/programs/cone_grid_probe.aitna"
+      }
+    }
+  ],
+  "shape": "cone_grid_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/cone_grid_probe.aitna"
+}

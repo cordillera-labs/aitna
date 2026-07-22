@@ -696,3 +696,65 @@ fn ring_on_face_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/ring_on_face_probe.aitna",
     );
 }
+
+/// P2S4 curved-HOST chart — a CYLINDER wall: `grid`/`ring` on `cylindrical on cyl`.
+/// The bare `grid`'s 6 columns FILL the full PERIODIC u-span → the seam closes at
+/// the `1/n` step (6 posts at 0,1/6,…,5/6, NO doubled copy at u=1≡0); the `ring`
+/// lays 8 polar copies on the wall (E_u=τr, E_v=h analytic). Exercises
+/// `cylindrical_on_solid` (cos/sin, metric-rectangular, periodic-u) + `Shell`-free
+/// peel. Covers the baked `band::N__stud` / `ring_band::N__stud` children.
+#[test]
+fn cyl_band_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__cyl_band_probe.aitna", "cyl_band_probe");
+}
+/// The go/no-go: the cylinder wall is cos/sin + `norm`(sqrt) only, its E analytic
+/// (τr / h, never a summation) — so byte-exact provenance holds regardless of libm.
+#[test]
+fn cyl_band_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__cyl_band_probe.aitna",
+        "cyl_band_probe",
+        "aitna/eval/programs/cyl_band_probe.aitna",
+    );
+}
+
+/// P2S4 curved-HOST chart — a SPHERE face: `grid`/`ring` on `spherical on sphere`.
+/// The `grid` runs u PERIODIC (0,1/4,1/2,3/4) and v over POLES (0,0.5,1 — the two
+/// poles collapse to a point, the middle row is the equator ring); the `ring` lays
+/// 6 polar copies (E_u=τr, E_v=πr analytic). Exercises `spherical_on_solid` (sin/cos,
+/// metric=false, periodic-u / POLES-v). Covers the baked `grid_studs`/`ring_studs`.
+#[test]
+fn sphere_grid_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sphere_grid_probe.aitna", "sphere_grid_probe");
+}
+/// The go/no-go: sphere positions are sin/cos + `norm`(sqrt) only, E analytic — no
+/// hypot/dist/sum reaches a frame, so byte-exact provenance holds.
+#[test]
+fn sphere_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sphere_grid_probe.aitna",
+        "sphere_grid_probe",
+        "aitna/eval/programs/sphere_grid_probe.aitna",
+    );
+}
+
+/// P2S4 curved-HOST chart — a CONE flank: a `grid`-ONLY mount on `conical on cone`.
+/// The cone stores `E_v = hypot(h, dr)` but `metric=false` BLOCKS the sole metric-
+/// `gap` path that reads `E_v`, and the fixture carries NO `ring`/`radial` (which
+/// WOULD divide a position by `E_v`) — so hypot never reaches a baked frame byte.
+/// `smp` is cos/sin + `norm`(sqrt) only. Covers the baked `studs::N__stud` children.
+#[test]
+fn cone_grid_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__cone_grid_probe.aitna", "cone_grid_probe");
+}
+/// The go/no-go: because the fixture is hypot-free (grid/@-only, no metric gap), the
+/// cone's positions are cos/sin + sqrt only — byte-exact provenance holds. (Routing a
+/// position through `E_v=hypot` is Slice 5 arc-length territory, deliberately absent.)
+#[test]
+fn cone_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__cone_grid_probe.aitna",
+        "cone_grid_probe",
+        "aitna/eval/programs/cone_grid_probe.aitna",
+    );
+}

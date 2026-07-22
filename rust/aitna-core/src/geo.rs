@@ -73,6 +73,17 @@ pub enum Geo {
         rail: Option<Box<Geo>>,
     },
 
+    /// Hollow a Solid to a wall (Solidify, offset inward): the OUTER wall stays,
+    /// a real INNER wall appears at `outer − thickness`. Mirrors `geo.py:312`
+    /// (`child`/`thickness`). Only reached as a `cylindrical`-selector host (a
+    /// `cyl |> shell` bore), never realized directly in the ported subset, so —
+    /// like `SurfaceSel` — its serialization exists for round-trip completeness.
+    Shell {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        thickness: f64,
+    },
+
     /// An explicit watertight mesh (a charted-mark relief conformed to a host).
     MeshData {
         verts: Value,

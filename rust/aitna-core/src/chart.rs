@@ -5,13 +5,15 @@
 //! basis) plus the extent `(E_u, E_v)`. `χ_S` is reused by `surf @ (u,v)` (a single
 //! seated Frame, via [`eval`](crate::eval)) and — later — by `C … on S`.
 //!
-//! SCOPE (Phase 2 Slice 1): the trig-free / sum-free FLAT arms only —
-//! `_flat_chart` (a bare planar prim), `_planar_on_solid` (a cardinal bbox face),
-//! and their `_subrange` / `_side` / `_peel_xf` wrappers, with `_axis_basis`. The
-//! CURVED arms (cylindrical / conical / spherical / cap / sweep / revolve / loft /
-//! faces) are explicit not-yet-ported stubs that return an `_uncharted` chart —
-//! reaching one raises the same build-time E-CAP the reference does (loud, never a
-//! silently-wrong mount), and marks the trig/sum boundary for Slices 3-5.
+//! SCOPE (through Phase 2 Slice 4): the FLAT arms — `_flat_chart` (a bare planar
+//! prim), `_planar_on_solid` (a cardinal bbox face) — plus the CURVED-HOST arms
+//! `_cylindrical/_conical/_spherical_on_solid` (cyl/cone/sphere walls: cos/sin +
+//! `_norm`(sqrt) only, `Shell` bore peel, periodic-u / POLES-v domains), and their
+//! `_subrange` / `_side` / `_peel_xf` wrappers with `_axis_basis`. The cone stores
+//! `E_v = hypot(h, dr)` faithfully but `metric=false` keeps it off the frame bytes.
+//! Still stubbed (Slice 5, arc-length): `cap`/`caps`, `tubular`, and the `Sweep` /
+//! `Revolve` / `Loft` / `Faces` surface VALUES — reaching one raises the reference
+//! E-CAP (loud, never a silently-wrong mount).
 
 use serde_json::Value;
 
@@ -109,8 +111,9 @@ impl Chart {
     }
 
     /// Sample the chart; a PERIODIC axis folds its coordinate into [0,1) first
-    /// (matches the reference `Chart.sample`). The flat tier is always BOUNDED, so
-    /// the fold is inert here but ported for faithfulness.
+    /// (matches the reference `Chart.sample`) — so a curved-host layout that runs
+    /// symmetrically about its anchor, or past the seam, re-enters the ring instead
+    /// of piling up at u=0. Inert on the flat (BOUNDED) tier.
     pub fn sample(&self, u: f64, v: f64) -> Frame4 {
         let u = if self.domain_u == Domain::Periodic {
             u - u.floor()
@@ -328,6 +331,32 @@ fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
     params.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
+/// `ev._geo_centroid` (`evaluator.py:1403`): the AABB midpoint of a geo value —
+/// pure arithmetic (`(lo+hi)/2` per axis; NO `dist`/summation), so it stays
+/// byte-exact. `(0,0,0)` for an unmeasurable geo, matching the reference.
+fn geo_centroid(geo: &Geo) -> V3 {
+    match geom::geo_aabb(geo) {
+        Some((lo, hi)) => [
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        ],
+        None => [0.0, 0.0, 0.0],
+    }
+}
+
+/// The selector's own `facing:` word (built into `SurfaceSel.params` at eval),
+/// defaulting to `"outward"` — matching `geo.params.get("facing", facing)` in the
+/// reference (a selector `facing:` WINS over the combinator's).
+fn facing_of(params: &Value) -> &str {
+    params.get("facing").and_then(Value::as_str).unwrap_or("outward")
+}
+
+/// 2π as the reference spells it (`TAU = 2 * math.pi`). The `std` constant is the
+/// correctly-rounded 2π, which equals CPython's `2*math.pi` (an exact exponent
+/// bump of the correctly-rounded π) bit-for-bit.
+const TAU: f64 = std::f64::consts::TAU;
+
 /// Two in-plane unit axes (t_u, t_v) for a face whose outward normal is N,
 /// right-handed so N = t_u × t_v (`_axis_basis`, `chart.py:218`).
 fn axis_basis(n: V3) -> (V3, V3) {
@@ -384,6 +413,173 @@ fn planar_on_solid(host: &Geo, n: V3) -> Chart {
         (o, n, t_u, t_v)
     });
     let ch = Chart::new(sample_fn, e_u, e_v);
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Curved-host charts (cyl / cone / sphere) — Phase 2 Slice 4                 //
+// --------------------------------------------------------------------------- //
+
+/// `cylindrical on <cyl|prism | disc/annulus |> extrude | any of those |> shell>`
+/// (`_cylindrical_on_solid`, `chart.py:518`). The wall develops to a metric
+/// rectangle (E_u = τr, E_v = h, periodic u). `smp` is cos/sin only — the arc-
+/// length τr is analytic (a multiply), never a summation. `facing:inward` charts
+/// a real bore (`annulus` inner / a `shell`ed wall's `r − t`); a solid cylinder
+/// has only an outer wall → E-CAP.
+fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
+    const REASON: &str = "cylindrical needs a cylinder/prism host (a `cyl`/`prism`, a \
+        `disc`/`annulus` extruded into a band, or any of those `|> shell`ed); a \
+        boolean-hollowed or otherwise-derived solid has no recognized wall";
+    let (mut base, mut mat) = peel_xf(host);
+    // `cyl |> shell t` hollows the solid to a wall: the OUTER wall stays at r, a
+    // real INNER wall appears at r − t. Peel the Shell to its solid, remember t.
+    let mut shell_t: Option<f64> = None;
+    if let Geo::Shell { child: Some(c), thickness } = base {
+        shell_t = Some(*thickness);
+        let (b2, m2) = peel_xf(c);
+        base = b2;
+        mat = mat.matmul(&m2);
+    }
+    // (outer radius, height, inner-bore radius) from a cyl/prism prim, or a
+    // disc/annulus extruded into a band (whose outer radius IS the wall).
+    let (r_out, h, mut inner) = match base {
+        Geo::Prim { kind, params } if kind == "cyl" || kind == "prism" => {
+            (geom_param(params, "r", 0.5), geom_param(params, "h", 1.0), None)
+        }
+        Geo::Extrude { profile: Some(p), height } => match p.as_ref() {
+            Geo::Prim { kind, params } if kind == "disc" || kind == "annulus" => {
+                let r = params
+                    .get("outer")
+                    .and_then(Value::as_f64)
+                    .unwrap_or_else(|| geom_param(params, "r", 0.5));
+                (r, *height, params.get("inner").and_then(Value::as_f64))
+            }
+            _ => return uncharted(REASON),
+        },
+        _ => return uncharted(REASON),
+    };
+    if let Some(t) = shell_t {
+        inner = Some(r_out - t); // the `shell`ed wall's inner face is a real bore
+    }
+    let mut r = r_out;
+    if facing == "inward" {
+        match inner {
+            Some(ri) => r = ri,
+            None => {
+                return uncharted(
+                    "`facing:inward` needs a HOLLOW host with a bore — this is a solid \
+                     cylinder (only an outer wall); hollow it with `|> shell t` or build \
+                     it as `annulus … |> extrude` so the inner wall is real",
+                )
+            }
+        }
+    }
+    let flip = if facing == "inward" { -1.0 } else { 1.0 };
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let z0 = c[2] - h / 2.0;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = TAU * (u - 0.5);
+        let (cs, sn) = (th.cos(), th.sin());
+        let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
+        let n = [flip * cs, flip * sn, 0.0]; // inner wall faces the axis
+        let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
+        let t_v = [0.0, 0.0, 1.0];
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, TAU * r, h);
+    ch.domain_u = Domain::Periodic;
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+/// `conical on <cone>` (`_conical_on_solid`, `chart.py:571`). `metric=false` (a
+/// cone develops to a wedge). `smp` is cos/sin + `_norm` (sqrt) only. `E_v =
+/// hypot(h, dr)` is stored FAITHFULLY but, because `metric=false`, is never read
+/// for a position (only the metric `gap` path divides by `E_v`, and it is blocked
+/// here) — so its bits never reach a baked frame. `facing:inward` → E-CAP.
+fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let (r0, r1, h) = match base {
+        Geo::Prim { kind, params } if kind == "cone" => (
+            geom_param(params, "r0", 0.5),
+            geom_param(params, "r1", 0.0),
+            geom_param(params, "h", 1.0),
+        ),
+        _ => return uncharted("conical needs a cone host"),
+    };
+    if facing == "inward" {
+        return uncharted(
+            "`facing:inward` has no chartable inner wall on a cone — a hollow cone is a \
+             boolean (not charted). Mount on the outer wall (default)",
+        );
+    }
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let z0 = c[2] - h / 2.0;
+    let dr = r1 - r0;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = TAU * (u - 0.5);
+        let (cs, sn) = (th.cos(), th.sin());
+        let r = r0 + dr * v;
+        let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
+        let n = norm([h * cs, h * sn, -dr]);
+        let t_u = [-sn, cs, 0.0];
+        let t_v = norm([dr * cs, dr * sn, h]);
+        (o, n, t_u, t_v)
+    });
+    // E_v = hypot(h, dr): ported faithfully, but metric=false keeps it off the frame.
+    let mut ch = Chart::new(sample_fn, TAU * (r0 + r1) / 2.0, h.hypot(dr));
+    ch.metric = false;
+    ch.metric_reason =
+        "a cone develops to a wedge — circumference varies with height; use `spread`".into();
+    ch.domain_u = Domain::Periodic;
+    if mat_is_identity(&mat) {
+        ch
+    } else {
+        ch.transformed(mat)
+    }
+}
+
+/// `spherical on <sphere>` (`_spherical_on_solid`, `chart.py:601`). `metric=false`
+/// (doubly curved), periodic u, POLES v (degenerate at ψ=0 and ψ=π). `smp` is
+/// sin/cos only; `E_u = τr`, `E_v = πr` are analytic multiplies (no summation).
+/// `facing:inward` → E-CAP.
+fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let r = match base {
+        Geo::Prim { kind, params } if kind == "sphere" => geom_param(params, "r", 0.5),
+        _ => return uncharted("spherical needs a sphere host"),
+    };
+    if facing == "inward" {
+        return uncharted(
+            "`facing:inward` has no chartable inner wall on a sphere — a hollow sphere is \
+             a boolean (not charted). Mount on the outer face (default)",
+        );
+    }
+    let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
+    let pi = std::f64::consts::PI;
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let phi = TAU * (u - 0.5);
+        let psi = pi * v;
+        let (sp, cp) = (psi.sin(), psi.cos());
+        let (cs, sn) = (phi.cos(), phi.sin());
+        let dir = [sp * cs, sp * sn, cp];
+        let o = add(c, mul(dir, r));
+        let t_u = [-sn, cs, 0.0];
+        let t_v = [cp * cs, cp * sn, -sp];
+        (o, dir, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, TAU * r, pi * r);
+    ch.metric = false;
+    ch.metric_reason = "a sphere is doubly-curved — no metric chart; use `spread`".into();
+    ch.domain_u = Domain::Periodic;
+    ch.domain_v = Domain::Poles;
     if mat_is_identity(&mat) {
         ch
     } else {
@@ -513,16 +709,22 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                         .unwrap_or([0.0, 0.0, 1.0]);
                     planar_on_solid(host, n)
                 }
-                // CURVED / cap arms — not ported in Slice 1 (they need trig / summation
-                // / an end-cap profile chart). Reaching one raises the reference E-CAP.
+                // Curved-host arms (Phase 2 Slice 4). The SurfaceSel carries its own
+                // `facing:` (built at eval); the reference `surface_chart` lets that
+                // selector `facing:` WIN over the combinator's, so read it here.
+                "cylindrical" => cylindrical_on_solid(host, facing_of(params)),
+                "conical" => conical_on_solid(host, facing_of(params)),
+                "spherical" => spherical_on_solid(host, facing_of(params)),
+                // `cap`/`caps` (end-cap profile chart) and `tubular` (swept tube) stay
+                // Slice 5 stubs — reaching one raises the reference E-CAP.
                 "cap" | "caps" => uncharted(
-                    "`cap`/`caps` charts are not ported yet (Phase 2 Slice 3+): an end-cap \
+                    "`cap`/`caps` charts are not ported yet (Phase 2 Slice 5): an end-cap \
                      needs the profile-along-an-axis chart",
                 ),
-                "cylindrical" | "conical" | "spherical" | "tubular" => uncharted(format!(
-                    "`{kind}` charts are not ported yet (Phase 2 Slice 3+): a curved wall \
-                     needs the trig chart tier"
-                )),
+                "tubular" => uncharted(
+                    "`tubular` charts are not ported yet (Phase 2 Slice 5): a swept tube \
+                     wall needs the arc-length section-frame tier",
+                ),
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }

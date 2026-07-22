@@ -144,6 +144,27 @@ ASSETS = [
         "aitna/eval/programs/ring_on_face_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__ring_on_face_probe.aitna",
     ),
+    # P2S4 curved-HOST charts: `grid`/`ring` on a `cylindrical|spherical|conical on
+    # <prim>` selector — the surface_chart CURVED tier (cos/sin + norm(sqrt) only).
+    # `cyl_band_probe`: a bare `grid` whose columns FILL the full PERIODIC u-span
+    # (the 1/n seam-closing step — 6 cols at 0,1/6,…,5/6, no doubled copy) + a `ring`
+    # (cyl E_u=τr/E_v=h analytic). `sphere_grid_probe`: `grid` (periodic u, POLES v —
+    # v=0/1 poles, v=0.5 equator) + `ring` (E_u=τr, E_v=πr analytic). `cone_grid_probe`:
+    # `grid`/@-only (metric=false blocks the sole E_v=hypot(h,dr) read → hypot never
+    # reaches a frame byte; ring/radial on a cone are deliberately ABSENT). Every part
+    # is Prim/Xf → in-scope.
+    (
+        "aitna/eval/programs/cyl_band_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__cyl_band_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/sphere_grid_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sphere_grid_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/cone_grid_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__cone_grid_probe.aitna",
+    ),
 ]
 
 
