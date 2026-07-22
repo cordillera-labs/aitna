@@ -139,3 +139,24 @@ re-derived when it's picked up.
 
 Geometry-following texture UVs (`uv:chart`) are an explicit opt-in today. Making
 them the automatic default is deferred.
+
+## IR provenance (`source_ref`/`source`) — static subset landed; later layers deferred
+
+The Rust port now emits byte-exact provenance for the STATIC let/part/anchor subset
+(`compile_static`): a codepoint byte→line/col mapper (`compile.rs::byte_to_linecol`,
+1-based, CODEPOINT-counted col, exclusive end, only `\n` resets) reproduces
+`aitna/lexer.py` + `parser.py::_tok_end` exactly. Gated byte-exact (WITH provenance,
+NOT `strip_prov`) against a PARALLEL post-freeze golden set
+(`aitna/golden/ir_wire_postfreeze/`, minted by `aitna/test_ir_wire_postfreeze.py`
+from the same post-freeze twin bytes the Rust test parses). The pre-freeze
+`golden/ir_wire/` set + its `strip_prov` structural gate are UNTOUCHED — pre-freeze
+line/col reflect source the frozen grammar rejects, so the two golden sets run in
+parallel until the atomic cutover.
+
+Deferred (the harder layers reuse the SAME mapper + `source_ref_value`):
+per-axis sub-expression refs (`placement_origin_*`, `rotate_*`, `scale_*`, the
+anchor `origin_*`/`axis_*`/`up_*` component refs), which need expr-level spans
+(already threaded on `Expr.span`) fed through `_resolved_vec_component_refs`; and
+joint/instance `source_ref`/`mount_source_ref`. Only the literal-`vec` placement
+case fills `placement_source_ref` today (= the statement ref, per
+`_classify_part_placement` default_ref). See RESEARCH/DECISIONS for reconciliation.
