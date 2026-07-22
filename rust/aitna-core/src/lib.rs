@@ -43,6 +43,7 @@ pub mod rigmath;
 pub mod sem;
 pub mod token;
 pub mod types;
+pub mod units;
 
 pub use checker::{check, Code, Diagnostic};
 pub use mat4::Mat4;
