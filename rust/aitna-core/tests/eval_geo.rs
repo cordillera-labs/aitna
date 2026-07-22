@@ -256,7 +256,9 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
         })
         .unwrap();
 
-    let ir = compile_static("beacon_tower", body).expect("compile");
+    // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
+    // `None` source here — this is the PRE-FREEZE structural gate.
+    let ir = compile_static("beacon_tower", body, &src, None).expect("compile");
     let got = serde_json::to_value(&ir).unwrap();
 
     let want_stripped = strip_prov(&golden);
@@ -265,4 +267,60 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
         got_stripped, want_stripped,
         "static IR diverged from golden (modulo provenance)"
     );
+}
+
+/// The PROVENANCE-EXACT gate: the static port's IR — WITH `source` and every
+/// `source_ref` — must byte-match the POST-FREEZE golden (minted by
+/// `aitna.test_ir_wire_postfreeze` via the reference `compile_ir` on the SAME
+/// post-freeze twin bytes this test parses). This is stricter than the
+/// `strip_prov` structural gate above: it proves the codepoint byte→line/col
+/// mapper and the `source_ref`/`source` emission reproduce the reference exactly.
+///
+/// NOTE the pre-freeze `golden/ir_wire/` set is gated `strip_prov` (its line/col
+/// reflect source the frozen grammar rejects); this gate targets the parallel
+/// `golden/ir_wire_postfreeze/` set. The two run side by side until cutover.
+#[test]
+fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
+    use aitna_core::compile::compile_static;
+
+    // Repo-relative path the wire's `source` + every `source_ref.path` carry.
+    let rel = "aitna/eval/programs/beacon_tower.aitna";
+    let golden = fs::read_to_string(
+        root().join("aitna/golden/ir_wire_postfreeze/beacon_tower.ir.json"),
+    )
+    .expect("post-freeze golden (run `python3 -m aitna.test_ir_wire_postfreeze --update`)");
+
+    // The SAME post-freeze twin bytes the golden was minted from, so codepoint
+    // line/col agree by construction.
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/corpus/eval__programs__beacon_tower.aitna"),
+    )
+    .unwrap();
+    let prog = aitna_core::parse(&src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "beacon_tower" => Some(body),
+            _ => None,
+        })
+        .unwrap();
+
+    let ir = compile_static("beacon_tower", body, &src, Some(rel)).expect("compile");
+    let got = ir.to_wire();
+
+    if got != golden {
+        let (a, b): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), got.lines().collect());
+        let first = (0..a.len().max(b.len()))
+            .find(|&i| a.get(i) != b.get(i))
+            .unwrap_or(0);
+        panic!(
+            "provenance byte-exact diverged at line {} (golden {} lines, rust {} lines)\n  golden: {:?}\n  rust:   {:?}",
+            first + 1,
+            a.len(),
+            b.len(),
+            a.get(first),
+            b.get(first)
+        );
+    }
 }

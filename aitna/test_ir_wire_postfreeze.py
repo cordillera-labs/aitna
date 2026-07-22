@@ -1,0 +1,125 @@
+"""POST-FREEZE IR wire golden conformance — the PROVENANCE-EXACT contract.
+
+Sibling of `test_ir_wire.py`. That module mints goldens from PRE-FREEZE source
+via the pre-freeze `aitna.parser`; those goldens' `source_ref` line/col numbers
+reflect pre-freeze source text (`--` comments, space-separated `cube (…)` calls,
+blank lines) that the FROZEN grammar rejects. The Rust port reads POST-FREEZE
+twins with different line numbers, so it can only be gated byte-exact (WITH
+provenance) against a golden minted the SAME way it compiles:
+
+    compile_ir(parser_postfreeze.parse(twin_source), source=repo_rel_path)
+
+This module mints that parallel golden set into `golden/ir_wire_postfreeze/`.
+The twin source is taken from the EXACT bytes the Rust byte-exact gate parses
+(`rust/aitna-core/tests/corpus/…`), so the golden's codepoint line/col and the
+Rust mapper's output agree by construction. `source`/`source_ref.path` are the
+repo-relative path (portable, exactly like `test_ir_wire.py::_wire`).
+
+The pre-freeze `golden/ir_wire/` set and its `strip_prov` structural gate are
+LEFT UNTOUCHED — the two sets run in parallel until the atomic cutover.
+
+Run:  python3 -m aitna.test_ir_wire_postfreeze            # verify against goldens
+      python3 -m aitna.test_ir_wire_postfreeze --update   # regenerate goldens
+"""
+from __future__ import annotations
+import json
+import os
+import sys
+
+from . import ast as A
+from . import ir
+from . import parser_postfreeze as PP
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+GOLDEN = os.path.join(HERE, "golden", "ir_wire_postfreeze")
+
+# Each entry: (repo-relative source path used for the wire's `source`/paths,
+#              path to the POST-FREEZE twin whose BYTES are compiled).
+# The twin is the committed post-freeze corpus copy the Rust gate parses, so the
+# golden's line/col match the Rust codepoint mapper by construction. Keep this
+# list STABLE (adding is fine, churning defeats the freeze). Only the static
+# let/part/anchor subset (what `compile_static` handles today) is gated
+# byte-exact in Rust; the rest is groundwork for the later layers.
+ASSETS = [
+    (
+        "aitna/eval/programs/beacon_tower.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__beacon_tower.aitna",
+    ),
+]
+
+
+def _wire(rel_path: str, twin_path: str):
+    """Serialize the LAST shape of the POST-FREEZE twin to canonical IR JSON.
+    `source=rel_path` (repo-relative) keeps the golden portable; the twin BYTES
+    at `twin_path` are what actually gets parsed + compiled."""
+    src = open(os.path.join(ROOT, twin_path)).read()
+    nodes = PP.parse(src)
+    bdir = os.path.dirname(os.path.abspath(os.path.join(ROOT, rel_path)))
+    shape = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+    obj = ir.asset_to_json(ir.compile_ir(shape, {}, program=nodes, base_dir=bdir,
+                                         source=rel_path, source_root=None))
+    return obj, json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
+
+def _golden_path(rel_path: str) -> str:
+    return os.path.join(GOLDEN, os.path.basename(rel_path)[:-6] + ".ir.json")
+
+
+def _first_diff(a: str, b: str) -> str:
+    al, bl = a.splitlines(), b.splitlines()
+    for i in range(max(len(al), len(bl))):
+        x = al[i] if i < len(al) else "<eof>"
+        y = bl[i] if i < len(bl) else "<eof>"
+        if x != y:
+            return f"line {i + 1}:\n      golden: {x.strip()[:80]}\n      now:    {y.strip()[:80]}"
+    return "(whitespace only)"
+
+
+def update() -> int:
+    os.makedirs(GOLDEN, exist_ok=True)
+    for rel, twin in ASSETS:
+        _, text = _wire(rel, twin)
+        with open(_golden_path(rel), "w") as f:
+            f.write(text)
+        print(f"  wrote {os.path.relpath(_golden_path(rel), ROOT)}")
+    return 0
+
+
+def main(argv=None) -> int:
+    argv = argv if argv is not None else sys.argv[1:]
+    if "--update" in argv:
+        return update()
+    fails = 0
+    for rel, twin in ASSETS:
+        gp = _golden_path(rel)
+        try:
+            obj, text = _wire(rel, twin)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  FAIL  {rel}  serialize error: {type(ex).__name__}: {ex}")
+            fails += 1
+            continue
+        if obj.get("aitna_ir") != ir.IR_MAJOR or obj.get("aitna_ir_minor") != ir.IR_MINOR:
+            print(f"  FAIL  {rel}  wire version {obj.get('aitna_ir')}.{obj.get('aitna_ir_minor')} "
+                  f"!= {ir.IR_MAJOR}.{ir.IR_MINOR}")
+            fails += 1
+            continue
+        if not os.path.exists(gp):
+            print(f"  FAIL  {rel}  no golden ({os.path.relpath(gp, ROOT)}); run --update")
+            fails += 1
+            continue
+        golden = open(gp).read()
+        if golden != text:
+            print(f"  FAIL  {rel}  post-freeze IR wire drifted — {_first_diff(golden, text)}")
+            fails += 1
+            continue
+        print(f"  ok    {rel}")
+    if fails:
+        print(f"{fails} post-freeze golden(s) failed")
+        return 1
+    print(f"all {len(ASSETS)} post-freeze golden(s) match")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
