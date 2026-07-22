@@ -1997,4 +1997,42 @@ mod tests {
         assert_eq!(d["rotate_z_source_ref"]["name"], "sc");
         assert_eq!(d["rotate_z_source_ref"]["kind"], "let");
     }
+
+    /// `ease_label` branches no gated fixture exercises (channel_probe has no
+    /// ease): a bare Name, a dotted Field (`sine.inOut`), and a Call head
+    /// (`bezier(…)` → `bezier`). Verified against the reference `_ease_label`.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn channel_ease_label_name_field_and_call() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let compile_ease = |ease: &str| -> Option<String> {
+            let src = format!(
+                "s = shape {{\n  param w: ratio in 0..1 = 0.5\n  \
+                 part b = cube((1, 1, 1))\n  animate w loop period: 1 ease: {ease}\n}}\n"
+            );
+            let prog = crate::parse(&src).unwrap();
+            let body = prog
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Shape { name, body } if name == "s" => Some(body),
+                    _ => None,
+                })
+                .unwrap();
+            let ir = compile_static(
+                "s",
+                body,
+                &src,
+                None,
+                &std::collections::BTreeMap::new(),
+            )
+            .unwrap();
+            ir.channels[0].ease.clone()
+        };
+
+        assert_eq!(compile_ease("sine").as_deref(), Some("sine"));
+        assert_eq!(compile_ease("sine.inOut").as_deref(), Some("sine.inOut"));
+        assert_eq!(compile_ease("bezier(0.4, 0.0, 0.6, 1.0)").as_deref(), Some("bezier"));
+    }
 }
