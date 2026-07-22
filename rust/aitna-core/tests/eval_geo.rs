@@ -258,7 +258,7 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
 
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
-    let ir = compile_static("beacon_tower", body, &src, None).expect("compile");
+    let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new()).expect("compile");
     let got = serde_json::to_value(&ir).unwrap();
 
     let want_stripped = strip_prov(&golden);
@@ -306,7 +306,7 @@ fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
         })
         .unwrap();
 
-    let ir = compile_static("beacon_tower", body, &src, Some(rel)).expect("compile");
+    let ir = compile_static("beacon_tower", body, &src, Some(rel), &std::collections::BTreeMap::new()).expect("compile");
     let got = ir.to_wire();
 
     if got != golden {
@@ -316,6 +316,121 @@ fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
             .unwrap_or(0);
         panic!(
             "provenance byte-exact diverged at line {} (golden {} lines, rust {} lines)\n  golden: {:?}\n  rust:   {:?}",
+            first + 1,
+            a.len(),
+            b.len(),
+            a.get(first),
+            b.get(first)
+        );
+    }
+}
+
+/// Compile the LAST shape of a post-freeze corpus twin through `compile_static`
+/// with the given repo-relative `source` and (empty) param binding.
+#[cfg(test)]
+fn compile_twin(fixture: &str, shape: &str, source: Option<&str>) -> aitna_core::ir::AssetIR {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::compile::compile_static;
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/corpus")
+            .join(fixture),
+    )
+    .unwrap();
+    let prog = aitna_core::parse(&src).expect("parse");
+    let body = prog
+        .iter()
+        .rev()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == shape => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    compile_static(shape, body, &src, source, &std::collections::BTreeMap::new()).expect("compile")
+}
+
+/// E1/C2 structural gate: `hazard_bollard` (2 params + bevel/prim geo, a
+/// literal-vec scale, a param-driven move that stays unclassified) matches the
+/// PRE-FREEZE golden modulo provenance — params, param_values, geo, ownership.
+#[test]
+fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(root().join("aitna/golden/ir_wire/hazard_bollard.ir.json")).unwrap(),
+    )
+    .unwrap();
+    let ir = compile_twin("gallery__hazard_bollard.aitna", "hazard_bollard", None);
+    let got = serde_json::to_value(&ir).unwrap();
+    assert_eq!(
+        strip_prov(&got),
+        strip_prov(&golden),
+        "hazard_bollard static IR diverged from golden (modulo provenance)"
+    );
+}
+
+/// E1/C2 provenance gate: `hazard_bollard` WITH provenance byte-matches the
+/// post-freeze golden — exercises the `params` map (E1), the scale-vec
+/// classification + `scale_source_ref` (C2), and the multi-line `source_ref`
+/// span of `dome`.
+#[test]
+fn hazard_bollard_provenance_matches_postfreeze_golden_byte_exact() {
+    let rel = "aitna/gallery/hazard_bollard.aitna";
+    let golden =
+        fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/hazard_bollard.ir.json"))
+            .expect("post-freeze golden (run the postfreeze --update)");
+    let ir = compile_twin("gallery__hazard_bollard.aitna", "hazard_bollard", Some(rel));
+    let got = ir.to_wire();
+    if got != golden {
+        let (a, b): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), got.lines().collect());
+        let first = (0..a.len().max(b.len()))
+            .find(|&i| a.get(i) != b.get(i))
+            .unwrap_or(0);
+        panic!(
+            "hazard_bollard provenance diverged at line {} (golden {} lines, rust {} lines)\n  golden: {:?}\n  rust:   {:?}",
+            first + 1,
+            a.len(),
+            b.len(),
+            a.get(first),
+            b.get(first)
+        );
+    }
+}
+
+/// C1 structural gate: `anchor_probe` (a static shape with point / axis(segment)
+/// / frame anchors) matches the PRE-FREEZE golden modulo provenance — anchor
+/// kinds, origins, and the frame's derived up/right basis.
+#[test]
+fn anchor_probe_full_ir_matches_golden_modulo_provenance() {
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(root().join("aitna/golden/ir_wire/anchor_probe.ir.json")).unwrap(),
+    )
+    .unwrap();
+    let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", None);
+    let got = serde_json::to_value(&ir).unwrap();
+    assert_eq!(
+        strip_prov(&got),
+        strip_prov(&golden),
+        "anchor_probe static IR diverged from golden (modulo provenance)"
+    );
+}
+
+/// C1 provenance gate: `anchor_probe` WITH provenance byte-matches the
+/// post-freeze golden — locks the axis/frame anchor evaluation, the anchor wire
+/// key set, and each anchor's statement `source_ref`.
+#[test]
+fn anchor_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    let rel = "aitna/eval/programs/anchor_probe.aitna";
+    let golden =
+        fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/anchor_probe.ir.json"))
+            .expect("post-freeze golden (run the postfreeze --update)");
+    let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", Some(rel));
+    let got = ir.to_wire();
+    if got != golden {
+        let (a, b): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), got.lines().collect());
+        let first = (0..a.len().max(b.len()))
+            .find(|&i| a.get(i) != b.get(i))
+            .unwrap_or(0);
+        panic!(
+            "anchor_probe provenance diverged at line {} (golden {} lines, rust {} lines)\n  golden: {:?}\n  rust:   {:?}",
             first + 1,
             a.len(),
             b.len(),

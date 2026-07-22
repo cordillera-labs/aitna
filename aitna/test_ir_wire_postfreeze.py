@@ -46,6 +46,19 @@ ASSETS = [
         "aitna/eval/programs/beacon_tower.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__beacon_tower.aitna",
     ),
+    # E1 live gate: 2 params (distance, range domain) + bevel/prim geo, 0
+    # joints/instances. `surface`/`finish` statements produce no finish records.
+    (
+        "aitna/gallery/hazard_bollard.aitna",
+        "rust/aitna-core/tests/corpus/gallery__hazard_bollard.aitna",
+    ),
+    # C1 gate: static point / axis(segment) / frame anchors with their component
+    # source_refs (all null here — literal vecs — so this locks the anchor
+    # evaluation + key set + statement source_ref).
+    (
+        "aitna/eval/programs/anchor_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__anchor_probe.aitna",
+    ),
 ]
 
 
