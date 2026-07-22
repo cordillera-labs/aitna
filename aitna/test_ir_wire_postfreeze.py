@@ -201,6 +201,28 @@ ASSETS = [
         "aitna/eval/programs/loft_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loft_probe.aitna",
     ),
+    # P2S5c CAP + PLANAR-CUT(faces) charts + region-finish closure. `cap_probe`:
+    # the END cap of each profile-along-an-axis solid (cyl/extrude/sweep/loft/
+    # revolve-sector) via `_cap_on_solid`->`_cap_chart`->`_cap_chart_from`
+    # (`_profile_extent` recursive flat chart / `_geo_aabb`; trig only via the
+    # sector cap). `planar_cut_probe`: `faces from <halfspace>` -> `_faces_cut_plane`
+    # (`_find_cut_host` scans the `∖` it feeds) -> `_planar_cut_chart` (plane clipped
+    # to the AABB's 12 edges, `neumaier_sum` centroid, `_axis_basis` extent).
+    # `region_finish_probe`: a `planar`/`tubular` FINISH subject charted the same way
+    # the mount is -> `{kind:planarplane, point, normal}` (`_planar_plane`+`_seat_plane`)
+    # / `{kind:tubular, caps, facing, rail}` (`_tube_caps`/`_tube_rail`).
+    (
+        "aitna/eval/programs/cap_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__cap_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/planar_cut_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__planar_cut_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/region_finish_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__region_finish_probe.aitna",
+    ),
 ]
 
 

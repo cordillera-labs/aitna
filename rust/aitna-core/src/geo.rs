@@ -192,4 +192,22 @@ pub enum Geo {
         base: Option<Box<Geo>>,
         side: String,
     },
+
+    /// `faces X` / `faces from X` — a solid's faces as mountable Surfaces, in a
+    /// canonical order (`geo.py:375` — `child`/`index`/`normal`/`cut`). Like
+    /// `SurfaceSel` this is a surface VALUE consumed by `@`/`on`, never realized as
+    /// geometry on the wire, so its serialization exists for round-trip
+    /// completeness. `cut` carries the `faces from <halfspace>` analytic planar-cut
+    /// data `(N_out, P, aabb)` (or a string E-CAP reason), charted by
+    /// `chart::surface_chart` (`_planar_cut_chart`).
+    Faces {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        #[serde(default)]
+        index: Value,
+        #[serde(default)]
+        normal: Value,
+        #[serde(default)]
+        cut: Value,
+    },
 }

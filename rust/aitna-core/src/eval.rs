@@ -84,6 +84,9 @@ fn vec_json(v: [f64; 3]) -> Value {
 /// scopes, with on-demand resolution and memoization (mirrors `Env`).
 pub struct Env<'a> {
     defs: HashMap<&'a str, &'a Expr>,
+    /// The shape body statements, in source order — scanned by `find_cut_host`
+    /// (`faces from <halfspace>`) for the `solid ∩|∖ cutter` a halfspace feeds.
+    body: &'a [Stmt],
     /// param name → its declared default expression (None = no default → 0).
     params: HashMap<&'a str, Option<&'a Expr>>,
     /// compile-time param binding (empty = every param takes its default).
@@ -120,6 +123,7 @@ impl<'a> Env<'a> {
         }
         Env {
             defs,
+            body,
             params,
             binding,
             cache: HashMap::new(),
@@ -357,7 +361,34 @@ impl<'a> Env<'a> {
             }
             return Err("`along` clause expects a `sweep(...)` head".into());
         }
+        // `faces from <halfspace>` → a `Faces` planar-cut surface value
+        // (`_call_faces`). The `from` operand feeds `_faces_cut_plane`.
+        if word == "from" && matches!(clause_head_name(head), Some("faces")) {
+            return self.eval_faces_from(arg);
+        }
         if word == "on" {
+            // `cap on <solid> at:start|end` / `caps on <solid>` → an END-cap
+            // SurfaceSel (`_call_cap` / `_call_caps`), charted by `_cap_on_solid`.
+            match clause_head_name(head) {
+                Some("cap") => {
+                    let host = self.eval(arg)?.geo()?;
+                    let end = self.cap_end(clause_head_named(head))?;
+                    return Ok(Val::Geo(Box::new(Geo::SurfaceSel {
+                        kind: "cap".into(),
+                        host: Some(Box::new(host)),
+                        params: json!({ "end": end }),
+                    })));
+                }
+                Some("caps") => {
+                    let host = self.eval(arg)?.geo()?;
+                    return Ok(Val::Geo(Box::new(Geo::SurfaceSel {
+                        kind: "caps".into(),
+                        host: Some(Box::new(host)),
+                        params: json!({}),
+                    })));
+                }
+                _ => {}
+            }
             if let Some(kind) = selector_head(head) {
                 let host = self.eval(arg)?.geo()?;
                 let named: &[(String, Expr)] = match &head.kind {
@@ -389,6 +420,120 @@ impl<'a> Env<'a> {
             }
         }
         Err(format!("unsupported clause `{word}` in the static geo subset"))
+    }
+
+    /// `_cap_end` (`evaluator.py:945`): which end a `cap … at:` names — `start`/
+    /// `begin`/`0` → "start", else "end" (the default). `at:` is an enum word (or
+    /// 0/1), never a variable reference.
+    fn cap_end(&mut self, named: &[(String, Expr)]) -> Result<String, String> {
+        let at = named.iter().find(|(k, _)| k == "at").map(|(_, e)| e);
+        Ok(match at {
+            Some(Expr { kind: ExprKind::Name(id), .. }) => {
+                if id == "start" || id == "begin" {
+                    "start".into()
+                } else {
+                    "end".into()
+                }
+            }
+            Some(e) => match self.eval(e).and_then(|v| v.as_f64()) {
+                Ok(x) if x < 0.5 => "start".into(),
+                _ => "end".into(),
+            },
+            None => "end".into(),
+        })
+    }
+
+    /// `_call_faces` (`evaluator.py:2216`) for the `faces from <halfspace>` form: a
+    /// `Faces` surface value whose `cut` carries the analytic planar-cut data so the
+    /// SAME selector both finishes AND mounts (§10). `child = eval(operand)` rides
+    /// for round-trip completeness (never serialized / charted).
+    fn eval_faces_from(&mut self, from_expr: &Expr) -> Result<Val, String> {
+        let cut = self.faces_cut_plane(from_expr)?;
+        let child = self.eval(from_expr)?.geo()?;
+        Ok(Val::Geo(Box::new(Geo::Faces {
+            child: Some(Box::new(child)),
+            index: Value::Null,
+            normal: Value::Null,
+            cut,
+        })))
+    }
+
+    /// `_faces_cut_plane` (`evaluator.py:2232`): `(N_out, P, aabb)` (as a JSON array)
+    /// for `faces from <halfspace>` — else a string E-CAP reason, or Null. Reads the
+    /// halfspace's `normal:`/`at:` from its binding + scans the body for the `∩`/`∖`
+    /// it feeds (`find_cut_host`), sign-correcting the outward normal (∩ keeps +N →
+    /// outward −N; ∖ keeps −N → outward +N).
+    fn faces_cut_plane(&mut self, frm: &Expr) -> Result<Value, String> {
+        // an INLINE halfspace has no name to key provenance on → steer to a `let`
+        if let ExprKind::Call { head, .. } = &frm.kind {
+            if matches!(&head.kind, ExprKind::Name(n) if n == "halfspace") {
+                return Ok(json!(
+                    "mounting on `faces from <halfspace>` needs the halfspace bound to a \
+                     NAME used in BOTH the cut and the selector — `let cutter = halfspace \
+                     …`, `part w = solid ∩ cutter`, then `faces from cutter`; an inline \
+                     halfspace can't be tracked to its cut face"
+                ));
+            }
+        }
+        let ExprKind::Name(cname) = &frm.kind else {
+            return Ok(Value::Null);
+        };
+        let Some(expr) = self.defs.get(cname.as_str()).copied() else {
+            return Ok(Value::Null);
+        };
+        // the binding must be `halfspace(normal:…, at:…)`
+        let (is_halfspace, hnamed): (bool, &[(String, Expr)]) = match &expr.kind {
+            ExprKind::Call { head, named, .. } => (
+                matches!(&head.kind, ExprKind::Name(n) if n == "halfspace"),
+                named,
+            ),
+            _ => (false, &[]),
+        };
+        let normal_e = hnamed.iter().find(|(k, _)| k == "normal").map(|(_, e)| e);
+        let Some(normal_e) = (if is_halfspace { normal_e } else { None }) else {
+            return Ok(Value::Null);
+        };
+        let n = self.eval(normal_e)?.v3()?;
+        let p = match hnamed.iter().find(|(k, _)| k == "at").map(|(_, e)| e) {
+            Some(e) => self.eval(e)?.v3()?,
+            None => [0.0, 0.0, 0.0],
+        };
+        let (host, intersect) = self.find_cut_host(cname);
+        let Some(host) = host else {
+            return Ok(json!(format!(
+                "`faces from {cname}` found no `solid ∩ {cname}` / `solid ∖ {cname}` cut \
+                 to mount on — the selector reads the cut face of the boolean this \
+                 halfspace feeds"
+            )));
+        };
+        let host_geo = self.eval(host)?.geo()?;
+        let Some((bmin, bmax)) = crate::geom::geo_aabb(&host_geo) else {
+            return Ok(Value::Null);
+        };
+        let n_out = if intersect { [-n[0], -n[1], -n[2]] } else { n };
+        Ok(json!([
+            [n_out[0], n_out[1], n_out[2]],
+            [p[0], p[1], p[2]],
+            [
+                [bmin[0], bmin[1], bmin[2]],
+                [bmax[0], bmax[1], bmax[2]]
+            ]
+        ]))
+    }
+
+    /// `_find_cut_host` (`evaluator.py:2267`): the host solid a halfspace `cname`
+    /// cuts + whether it's an INTERSECT. Scan the body's let/part exprs for
+    /// `A ∩ cname` / `cname ∩ A` (host = the other operand) or `A ∖ cname` (host on
+    /// the left), first match in source order.
+    fn find_cut_host(&self, cname: &str) -> (Option<&'a Expr>, bool) {
+        for st in self.body {
+            if let Some(e) = stmt_expr(st) {
+                if let Some(got) = scan_cut(e, cname) {
+                    return got;
+                }
+            }
+        }
+        (None, false)
     }
 
     fn eval_bin(&mut self, op: &str, l: &Expr, r: &Expr) -> Result<Val, String> {
@@ -644,6 +789,67 @@ impl<'a> Env<'a> {
                     json!({"sides": sides.round() as i64, "r": r, "h": h}),
                 )
             }
+            // `halfspace` (`_call_halfspace`): the Solid filling the side the plane's
+            // normal points INTO, realized as a big bounded slab (±L box rotated so +Z
+            // → the normal). Only reached as a `faces from <halfspace>` operand in the
+            // charted subset — its exact geometry never reaches the wire (a `Faces`
+            // surface value is not serialized), so it need only evaluate.
+            "halfspace" => {
+                use std::f64::consts::PI;
+                let mut point = [0.0, 0.0, 0.0];
+                let mut normal = [0.0, 0.0, 1.0];
+                if let Some(pl) = pos.first() {
+                    match &pl.kind {
+                        ExprKind::Call { head, named: pn, .. }
+                            if matches!(&head.kind, ExprKind::Name(n) if n == "plane") =>
+                        {
+                            if let Some(e) = pn.iter().find(|(k, _)| k == "normal").map(|(_, e)| e) {
+                                normal = self.eval(e)?.v3()?;
+                            }
+                            if let Some(e) = pn.iter().find(|(k, _)| k == "at").map(|(_, e)| e) {
+                                point = self.eval(e)?.v3()?;
+                            }
+                        }
+                        // a Frame/axis anchor → origin + normal
+                        _ => {
+                            if let Ok(Val::Frame { origin, normal: nrm, .. }) = self.eval(pl) {
+                                point = origin;
+                                normal = nrm;
+                            }
+                        }
+                    }
+                }
+                if let Some(e) = named.iter().find(|(k, _)| k == "normal").map(|(_, e)| e) {
+                    normal = self.eval(e)?.v3()?;
+                }
+                if let Some(e) = named.iter().find(|(k, _)| k == "at").map(|(_, e)| e) {
+                    point = self.eval(e)?.v3()?;
+                }
+                let l = 8.0;
+                let slab = Geo::Prim {
+                    kind: "box".into(),
+                    params: json!({
+                        "min": vec_json([-l / 2.0, -l / 2.0, 0.0]),
+                        "max": vec_json([l / 2.0, l / 2.0, l / 2.0]),
+                    }),
+                };
+                let (nx, ny, nz) = (normal[0], normal[1], normal[2]);
+                let nn = {
+                    let m = (nx * nx + ny * ny + nz * nz).sqrt();
+                    if m == 0.0 { 1.0 } else { m }
+                };
+                let (nx, ny, nz) = (nx / nn, ny / nn, nz / nn);
+                let d = nz.clamp(-1.0, 1.0);
+                let rot = if d > 1.0 - 1e-9 {
+                    Mat4::IDENT
+                } else if d < -1.0 + 1e-9 {
+                    Mat4::rot('x', PI)
+                } else {
+                    Mat4::axis_angle([-ny, nx, 0.0], d.acos())
+                };
+                let xf = Mat4::translate(point).matmul(&rot);
+                Ok(apply_mat(Val::Geo(Box::new(slab)), xf))
+            }
             // Scalar math builtins (a coupled DOF like `sin(swing) * 0.4`).
             "sin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sin())),
             "cos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.cos())),
@@ -801,7 +1007,8 @@ fn is_surface_value(g: &Geo) -> bool {
         | Geo::SideRef { .. }
         | Geo::Sweep { .. }
         | Geo::Revolve { .. }
-        | Geo::Loft { .. } => true,
+        | Geo::Loft { .. }
+        | Geo::Faces { .. } => true,
         Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
         Geo::Xf { child: Some(c), .. } => is_surface_value(c),
         _ => false,
@@ -827,6 +1034,77 @@ fn selector_head(head: &Expr) -> Option<&'static str> {
         "tubular" => Some("tubular"),
         _ => None,
     }
+}
+
+/// The bare name of a CLAUSE head — a `Name` (`faces`) or a `Call` on a `Name`
+/// (`cap(at:end)` / `cylindrical(axis:…)`), else `None`.
+fn clause_head_name(head: &Expr) -> Option<&str> {
+    match &head.kind {
+        ExprKind::Name(id) => Some(id.as_str()),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(id) => Some(id.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The named args of a clause head call (`cap(at:end)` → `[(at, end)]`), else `&[]`.
+fn clause_head_named(head: &Expr) -> &[(String, Expr)] {
+    match &head.kind {
+        ExprKind::Call { named, .. } => named,
+        _ => &[],
+    }
+}
+
+/// The value expression of a value-binding statement (`let`/`part`/`surface`/…/`def`).
+fn stmt_expr(st: &Stmt) -> Option<&Expr> {
+    match &st.kind {
+        StmtKind::Let { value, .. }
+        | StmtKind::Named { value, .. }
+        | StmtKind::Def { value, .. } => Some(value),
+        _ => None,
+    }
+}
+
+/// `_find_cut_host.scan` (`evaluator.py:2271`): find `A ∩ cname` / `cname ∩ A`
+/// (host = the OTHER operand, INTERSECT) or `A ∖ cname` (host = left, DIFF) under
+/// `e`, first match in a pre-order walk. Returns `(host, intersect)`.
+fn scan_cut<'a>(e: &'a Expr, cname: &str) -> Option<(Option<&'a Expr>, bool)> {
+    if let ExprKind::Bin(op, l, r) = &e.kind {
+        if op == "∩" || op == "intersect" {
+            for (host, other) in [(l.as_ref(), r.as_ref()), (r.as_ref(), l.as_ref())] {
+                if matches!(&other.kind, ExprKind::Name(id) if id == cname) {
+                    return Some((Some(host), true));
+                }
+            }
+        } else if (op == "∖" || op == "difference")
+            && matches!(&r.kind, ExprKind::Name(id) if id == cname)
+        {
+            return Some((Some(l.as_ref()), false)); // host ∖ cutter only
+        }
+    }
+    let kids: Vec<&Expr> = match &e.kind {
+        ExprKind::Unary(_, x) => vec![x],
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r) | ExprKind::Subscript(l, r) => vec![l, r],
+        ExprKind::Field(b, _) => vec![b],
+        ExprKind::Call { head, pos, named } => {
+            let mut v = vec![head.as_ref()];
+            v.extend(pos.iter());
+            v.extend(named.iter().map(|(_, e)| e));
+            v
+        }
+        ExprKind::Clause { head, arg, .. } => vec![head.as_ref(), arg.as_ref()],
+        ExprKind::Vec(items) | ExprKind::List(items) => items.iter().collect(),
+        _ => vec![],
+    };
+    for k in kids {
+        if let Some(got) = scan_cut(k, cname) {
+            return Some(got);
+        }
+    }
+    None
 }
 
 /// The builtin/transform name of a call head (the static subset only calls bare

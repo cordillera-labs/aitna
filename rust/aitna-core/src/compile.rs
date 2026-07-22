@@ -2161,11 +2161,16 @@ fn selector_region(
     subject: &Expr,
     env: &mut Env,
 ) -> Option<(Value, i64)> {
-    let ExprKind::Call { head, named, .. } = &call.kind else {
-        return None;
-    };
-    let ExprKind::Name(h) = &head.kind else {
-        return None;
+    // The selector head is either a `Call` (`cylindrical(axis:…)`, `planar(normal:…)`)
+    // or a bare `Name` (`tubular`, `cylindrical`) with no args — `_finish_target`
+    // reads `node.head` in both cases.
+    let (h, named): (&str, &[(String, Expr)]) = match &call.kind {
+        ExprKind::Call { head, named, .. } => match &head.kind {
+            ExprKind::Name(h) => (h.as_str(), named.as_slice()),
+            _ => return None,
+        },
+        ExprKind::Name(h) => (h.as_str(), &[]),
+        _ => return None,
     };
     let region = surface_region(h)?;
     let owner = on_host
@@ -2189,10 +2194,110 @@ fn selector_region(
             });
             Some((json!(["region", owner, sel]), 3))
         }
-        // planar (needs the analytic face plane via the chart kernel) and tubular
-        // (needs the swept-tube cap/rail geometry) are deferred to the C0 evaluator
-        // epic — fall back to a whole-part region.
+        // `planar on <solid> normal:N` → chart the face the SAME way the mount does
+        // (`_planar_plane`: chart the LOCAL face, push through the host transform,
+        // sample the centre → a WORLD plane), so a finish + a mount hit the identical
+        // face even on a rotated / scaled host. No normal → whole; no host / an
+        // uncharted face → the world-normal family match. Slice 5c (was deferred).
+        "normal" => {
+            let Some(normal_e) = named_get("normal") else {
+                return Some((json!(["region", owner, { "kind": "whole" }]), 3));
+            };
+            let n = sel_vec(normal_e, env);
+            if let Some(host_expr) = on_host {
+                if let Some((pt, nrm)) = planar_plane(host_expr, n, env) {
+                    // `_seat_plane` composes an `attach` seat; the static subset has no
+                    // attach seats to compose, so an un-attached owner passes through.
+                    return Some((
+                        json!(["region", owner, {
+                            "kind": "planarplane",
+                            "point": [pt[0], pt[1], pt[2]],
+                            "normal": [nrm[0], nrm[1], nrm[2]],
+                        }]),
+                        3,
+                    ));
+                }
+            }
+            let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": false });
+            Some((json!(["region", owner, sel]), 3))
+        }
+        // `tubular on <sweep>` → the swept-tube WALL: the two rail-end cap planes to
+        // EXCLUDE (`_tube_caps`; a closed rail has none) + the rail centreline
+        // (`_tube_rail`) so `facing:inward` tells bore from outer. Slice 5c.
+        "tubular" => {
+            let facing = match named_get("facing") {
+                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
+                _ => "outward",
+            };
+            let caps = on_host.map(|h| tube_caps(h, env)).unwrap_or_else(|| json!([]));
+            let rail = on_host.map(|h| tube_rail(h, env)).unwrap_or(Value::Null);
+            let sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
+            Some((json!(["region", owner, sel]), 3))
+        }
         _ => None,
+    }
+}
+
+/// `_planar_plane` (`evaluator.py:4856`): (point, outward-normal) in WORLD of a
+/// `planar on X normal:N` face — via the SAME chart the mount uses. `None` if the
+/// host can't be evaluated or charted.
+fn planar_plane(host_expr: &Expr, n: [f64; 3], env: &mut Env) -> Option<([f64; 3], [f64; 3])> {
+    let host = env.eval(host_expr).ok()?.geo().ok()?;
+    let sel = Geo::SurfaceSel {
+        kind: "planar".into(),
+        host: Some(Box::new(host)),
+        params: json!({ "normal": [n[0], n[1], n[2]] }),
+    };
+    let ch = chart::surface_chart(&sel);
+    if !ch.charted {
+        return None;
+    }
+    let (o, nrm, _tu, _tv) = ch.sample(0.5, 0.5);
+    Some((o, nrm))
+}
+
+/// `_tube_caps` (`evaluator.py:4804`): the end-cap planes `[(point, normal)]` of a
+/// swept tube, for `tubular` to EXCLUDE. A closed rail (torus) → `[]`. The cap
+/// normal is the NAIVE unit of the end segment (matches the reference `_unit`).
+fn tube_caps(host_expr: &Expr, env: &mut Env) -> Value {
+    let Ok(g) = env.eval(host_expr).and_then(|v| v.geo()) else {
+        return json!([]);
+    };
+    let Some(pts) = chart::geo_path_pts(&g) else {
+        return json!([]);
+    };
+    // `math.dist` (vector_norm) closure test — a threshold, never reaches the wire.
+    if pts.len() < 2 || crate::vecnorm::dist3(pts[0], pts[pts.len() - 1]) < 1e-6 {
+        return json!([]);
+    }
+    let unit = |a: [f64; 3], b: [f64; 3]| -> [f64; 3] {
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let m = {
+            let mm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            if mm == 0.0 { 1.0 } else { mm }
+        };
+        [d[0] / m, d[1] / m, d[2] / m]
+    };
+    let n = pts.len();
+    let c0 = unit(pts[1], pts[0]);
+    let c1 = unit(pts[n - 2], pts[n - 1]);
+    json!([
+        [[pts[0][0], pts[0][1], pts[0][2]], [c0[0], c0[1], c0[2]]],
+        [[pts[n - 1][0], pts[n - 1][1], pts[n - 1][2]], [c1[0], c1[1], c1[2]]]
+    ])
+}
+
+/// `_tube_rail` (`evaluator.py:4827`): the rail centreline points of a swept tube,
+/// or `Null` if not a rail.
+fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
+    let Ok(g) = env.eval(host_expr).and_then(|v| v.geo()) else {
+        return Value::Null;
+    };
+    match chart::geo_path_pts(&g) {
+        Some(pts) if pts.len() >= 2 => {
+            json!(pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect::<Vec<_>>())
+        }
+        _ => Value::Null,
     }
 }
 

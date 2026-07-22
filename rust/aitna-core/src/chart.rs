@@ -19,9 +19,14 @@
 //! `math.hypot`/`math.dist` = `vecnorm`, meridian arc-length `mer_at` + Neumaier;
 //! θ=ang·u cos/sin, naive `_norm`/`_cross` frame) and the `Loft` ribbon
 //! (`_loft_ribbon` + `_path_sample_at`/`sample_polyline`: `math.dist` = `vecnorm`
-//! seglens + Neumaier total, lerp + finite-diff frame). Still stubbed (Slice 5c):
-//! `cap`/`caps` and the `Faces` surface VALUE — reaching one raises the reference
-//! E-CAP (loud, never a silently-wrong mount).
+//! seglens + Neumaier total, lerp + finite-diff frame). Slice 5c completes the
+//! analytic tier: the CAP family (`cap on X at:start|end` → `_cap_on_solid` →
+//! `_cap_chart` dispatch over loft/sweep/revolve-sector/extrude/prim end caps +
+//! `_cap_chart_from`/`_profile_extent`) and the `Faces` planar-cut face
+//! (`_planar_cut_chart`: plane clipped to the host AABB's 12 edges, `neumaier_sum`
+//! centroid). No analytic surface kind remains a "not-ported" stub — reaching an
+//! `uncharted` now always means a genuine geometric E-CAP reason (loud, never a
+//! silently-wrong mount).
 
 use serde_json::{json, Value};
 
@@ -1306,11 +1311,348 @@ fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
 }
 
 // --------------------------------------------------------------------------- //
+//  Cap family + planar-cut (faces) charts — Phase 2 Slice 5c                   //
+// --------------------------------------------------------------------------- //
+//
+// A "profile-along-an-axis" solid (loft / sweep / sector-revolve / extrude / cyl·
+// cone·prism) has END caps that ARE its profile posed at the two ends of the axis.
+// `cap on X at:start|end` charts one exactly from that profile — centre, plane,
+// extent — beating the bbox face (which mis-centres a drooped/tapered/rail-posed
+// cap). All builders share `cap_chart_from`. `_geo_centroid`/`_geo_aabb`/
+// `_path_sample_at`/`_meridian_pts` reuse the already-ported measurers.
+
+/// A V3 from a JSON array (`[x,y,z]`) — `None` if not a 3-number array.
+fn v3_of(v: &Value) -> Option<V3> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+}
+
+/// `_cap_chart_from` (`chart.py:252`): a planar Chart for one end cap — origin `o`,
+/// outward unit normal `n_out`, in-plane tangents `t_u`/`t_v`, profile extents.
+/// `metric=true`, `simply=true` (the `Chart::new` defaults).
+fn cap_chart_from(o: V3, n_out: V3, e_u: f64, e_v: f64, t_u: V3, t_v: V3) -> Chart {
+    let (c, n, tu, tv, eu, ev) = (o, n_out, t_u, t_v, e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let oo = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
+        (oo, n, tu, tv)
+    });
+    Chart::new(sample_fn, e_u, e_v)
+}
+
+/// `_profile_extent` (`chart.py:261`): (E_u, E_v) of a cap profile — its flat chart
+/// when it has one, else its `_geo_aabb`'s two broad spans (a hollow annulus/sector
+/// has no flat chart but a real ring cap face). `None` only if it has no extent.
+fn profile_extent(prof: &Geo) -> Option<(f64, f64)> {
+    let pch = surface_chart(prof);
+    if pch.charted && (pch.e_u != 0.0 || pch.e_v != 0.0) {
+        return Some((pch.e_u, pch.e_v));
+    }
+    let (lo, hi) = geom::geo_aabb(prof)?;
+    let mut spans = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    // sorted(..., reverse=True): the two broad axes (the profile is ~flat in the 3rd)
+    spans.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    Some((spans[0], spans[1]))
+}
+
+/// `_prim_end_cap` (`chart.py:317`): a cyl/cone/prism's ±Z caps (start = bottom
+/// face −Z, end = top +Z). A pointed cone (r≤0 at the queried end) has no cap.
+/// The bottom swaps tangents to stay right-handed.
+fn prim_end_cap(kind: &str, params: &Value, which: &str) -> Option<Chart> {
+    let r = if kind == "cone" {
+        if which == "start" {
+            geom_param(params, "r0", 0.5)
+        } else {
+            geom_param(params, "r1", 0.0)
+        }
+    } else {
+        geom_param(params, "r", 0.5)
+    };
+    if r <= 1e-9 {
+        return None;
+    }
+    let h = geom_param(params, "h", 1.0);
+    let e = 2.0 * r;
+    if which == "start" {
+        Some(cap_chart_from(
+            [0.0, 0.0, -h / 2.0],
+            [0.0, 0.0, -1.0],
+            e,
+            e,
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ))
+    } else {
+        Some(cap_chart_from(
+            [0.0, 0.0, h / 2.0],
+            [0.0, 0.0, 1.0],
+            e,
+            e,
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ))
+    }
+}
+
+/// `_loft_end_cap` (`chart.py:335`): a loft's caps ARE its two profiles (start = a,
+/// end = b), oriented OUTWARD (away from the other). A charted profile gives the
+/// exact plane; a hollow (annulus) profile falls back to its centroid + the
+/// profile-to-profile axis.
+fn loft_end_cap(a: Option<&Geo>, b: Option<&Geo>, which: &str) -> Option<Chart> {
+    let (prof, other) = if which == "start" { (a, b) } else { (b, a) };
+    let prof = prof?;
+    let other_c = other.map(geo_centroid).unwrap_or([0.0, 0.0, 0.0]);
+    let pch = surface_chart(prof);
+    if pch.charted {
+        let (o, pn, mut t_u, mut t_v) = pch.sample(0.5, 0.5);
+        if dot(pn, pn) >= 1e-12 {
+            let mut pn = norm(pn);
+            if dot(pn, sub(o, other_c)) < 0.0 {
+                pn = mul(pn, -1.0);
+                std::mem::swap(&mut t_u, &mut t_v);
+            }
+            return Some(cap_chart_from(o, pn, pch.e_u, pch.e_v, t_u, t_v));
+        }
+    }
+    let ext = profile_extent(prof)?;
+    let o_c = geo_centroid(prof);
+    let n_out = sub(o_c, other_c);
+    if dot(n_out, n_out) < 1e-12 {
+        return None;
+    }
+    let n_out = norm(n_out);
+    let (t_u, t_v) = axis_basis(n_out);
+    Some(cap_chart_from(o_c, n_out, ext.0, ext.1, t_u, t_v))
+}
+
+/// `_sweep_end_cap` (`chart.py:362`): the profile posed at the rail ends (start =
+/// t=0 faces −tangent, end = t=1 faces +tangent). A CLOSED rail (a torus) has no
+/// caps. Origin+normal come from the RAIL, so a hollow (annulus) pipe caps fine.
+fn sweep_end_cap(rail: Option<&Geo>, profile: Option<&Geo>, which: &str) -> Option<Chart> {
+    let pts = rail.and_then(geo_path_pts)?;
+    if pts.len() < 2 {
+        return None;
+    }
+    let dlast = sub(pts[0], pts[pts.len() - 1]);
+    if dot(dlast, dlast) < 1e-9 {
+        return None; // closed loop → no caps
+    }
+    let ext = profile.and_then(profile_extent)?;
+    let (t, sgn) = if which == "start" { (0.0, -1.0) } else { (1.0, 1.0) };
+    let (o, tan) = sample_polyline(&pts, t)?;
+    if dot(tan, tan) < 1e-12 {
+        return None;
+    }
+    let n_out = norm(mul(tan, sgn));
+    let (t_u, t_v) = axis_basis(n_out);
+    Some(cap_chart_from(o, n_out, ext.0, ext.1, t_u, t_v))
+}
+
+/// `_revolve_end_cap` (`chart.py:386`): a PARTIAL revolve (a sector, angle < τ) has
+/// two flat caps — the meridian profile in its radial/Z plane at θ=0 (start) and
+/// θ=angle (end); the normal is the ∓θ̂. A full revolution is closed → None.
+fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Chart> {
+    let ang = if angle == 0.0 { TAU } else { angle };
+    if ang >= TAU - 1e-6 {
+        return None;
+    }
+    let mer: Vec<[f64; 2]> = profile.map(meridian_pts).unwrap_or_default();
+    if mer.len() < 2 {
+        return None;
+    }
+    let (rmin, rmax) = mer
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+            (lo.min(m[0]), hi.max(m[0]))
+        });
+    let (zmin, zmax) = mer
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+            (lo.min(m[1]), hi.max(m[1]))
+        });
+    let r_c = (rmin + rmax) / 2.0;
+    let z_c = (zmin + zmax) / 2.0;
+    let e_u = rmax - rmin;
+    let e_v = zmax - zmin;
+    let th = if which == "start" { 0.0 } else { ang }; // SCREW lathes θ: 0 → angle
+    let (cs, sn) = (th.cos(), th.sin());
+    let radial: V3 = [cs, sn, 0.0];
+    let zc: V3 = [0.0, 0.0, 1.0];
+    let o: V3 = [r_c * cs, r_c * sn, z_c];
+    let (n_out, t_u, t_v) = if which == "start" {
+        ([sn, -cs, 0.0], radial, zc) // −θ̂(0) = radial × Z
+    } else {
+        ([-sn, cs, 0.0], zc, radial) // +θ̂(angle) = Z × radial
+    };
+    Some(cap_chart_from(o, n_out, e_u, e_v, t_u, t_v))
+}
+
+/// `_extrude_end_cap` (`chart.py:412`): the profile at the base (start, −axis) and
+/// top (end, +axis·height). A hollow (annulus) profile falls back to centroid +
+/// local ±Z + bbox extent.
+fn extrude_end_cap(profile: Option<&Geo>, h: f64, which: &str) -> Option<Chart> {
+    let profile = profile?;
+    let pch = surface_chart(profile);
+    if pch.charted {
+        let (o, pn, t_u, t_v) = pch.sample(0.5, 0.5);
+        if dot(pn, pn) >= 1e-12 {
+            let pn = norm(pn); // profile plane normal = extrude axis
+            if which == "start" {
+                return Some(cap_chart_from(o, mul(pn, -1.0), pch.e_u, pch.e_v, t_v, t_u)); // swap → RH
+            }
+            return Some(cap_chart_from(add(o, mul(pn, h)), pn, pch.e_u, pch.e_v, t_u, t_v));
+        }
+    }
+    let e = profile_extent(profile)?;
+    let c = geo_centroid(profile);
+    if which == "start" {
+        Some(cap_chart_from(
+            c,
+            [0.0, 0.0, -1.0],
+            e.0,
+            e.1,
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+        ))
+    } else {
+        Some(cap_chart_from(
+            add(c, [0.0, 0.0, h]),
+            [0.0, 0.0, 1.0],
+            e.0,
+            e.1,
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ))
+    }
+}
+
+/// `_cap_chart` (`chart.py:301`): the local (un-transformed) Chart of `base`'s
+/// start|end cap, or `None` if `base` has no such cap. Dispatch over the
+/// profile-along-an-axis family. (No `G.Group` arm — an instance host is not a
+/// modeled `Geo` node in the Rust subset, so it can never reach here.)
+fn cap_chart(base: &Geo, which: &str) -> Option<Chart> {
+    match base {
+        Geo::Loft { a, b } => loft_end_cap(a.as_deref(), b.as_deref(), which),
+        Geo::Sweep { profile, rail } => sweep_end_cap(rail.as_deref(), profile.as_deref(), which),
+        Geo::Revolve { profile, angle, .. } => revolve_end_cap(profile.as_deref(), *angle, which),
+        Geo::Extrude { profile, height } => extrude_end_cap(profile.as_deref(), *height, which),
+        Geo::Prim { kind, params } if matches!(kind.as_str(), "cyl" | "cone" | "prism") => {
+            prim_end_cap(kind, params, which)
+        }
+        _ => None,
+    }
+}
+
+/// `_cap_on_solid` (`chart.py:277`): `cap on <profile-along-axis solid> at:start|end`
+/// — chart the START/END cap in the host's own (peeled) frame, then push through
+/// the host transform. A cap-less host is `_uncharted` → the evaluator's E-CAP.
+fn cap_on_solid(host: &Geo, which: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    match cap_chart(base, which) {
+        Some(ch) => {
+            if mat_is_identity(&mat) {
+                ch
+            } else {
+                ch.transformed(mat)
+            }
+        }
+        None => uncharted(
+            "`cap` needs a profile-along-an-axis solid with an end cap — a loft, an \
+             open-rail sweep, a partial `revolve` (a sector), an extrude, or a \
+             cyl/cone/prism. A full revolution / closed-rail sweep is end-less; a \
+             pointed cone's apex is a point (only `at:start` has a cap); a cube / \
+             sphere / boolean has no construction cap (select its face with \
+             `planar` / `cylindrical`).",
+        ),
+    }
+}
+
+/// `_planar_cut_chart` (`chart.py:479`): the PLANAR face a plane cut into an
+/// axis-aligned box — the analytic mount face of `A ∩|∖ halfspace` (§10). Clip the
+/// plane to the box's 12 edges, take the crossing polygon's centroid (`sum()` =
+/// [`neumaier_sum`]) + extent in the `axis_basis` tangent frame. `_uncharted` if
+/// the plane misses the box (< 3 crossings). The single `t = da/(da−db)` per edge
+/// and the tangent-frame dots are exact; only the centroid is Neumaier.
+fn planar_cut_chart(bmin: V3, bmax: V3, n_out: V3, p: V3) -> Chart {
+    let n_out = norm(n_out);
+    let d = dot(n_out, p); // plane: N·x = d
+    let xs = [bmin[0], bmax[0]];
+    let ys = [bmin[1], bmax[1]];
+    let zs = [bmin[2], bmax[2]];
+    let mut corners: Vec<V3> = Vec::with_capacity(8);
+    for &x in &xs {
+        for &y in &ys {
+            for &z in &zs {
+                corners.push([x, y, z]);
+            }
+        }
+    }
+    let mut pts: Vec<V3> = Vec::new();
+    for i in 0..corners.len() {
+        let a = corners[i];
+        for b in &corners[i + 1..] {
+            let b = *b;
+            // a box edge differs in exactly ONE axis
+            if (0..3).filter(|&k| (a[k] - b[k]).abs() > 1e-12).count() != 1 {
+                continue;
+            }
+            let da = dot(n_out, a) - d;
+            let db = dot(n_out, b) - d;
+            if (da > 0.0) != (db > 0.0) && (da - db).abs() > 1e-12 {
+                let t = da / (da - db);
+                pts.push([
+                    a[0] + t * (b[0] - a[0]),
+                    a[1] + t * (b[1] - a[1]),
+                    a[2] + t * (b[2] - a[2]),
+                ]);
+            }
+        }
+    }
+    if pts.len() < 3 {
+        return uncharted(
+            "the cut plane does not cross the host solid — no cut face to mount on",
+        );
+    }
+    let n = pts.len() as f64;
+    let o0: V3 = [
+        neumaier_sum(pts.iter().map(|q| q[0])) / n,
+        neumaier_sum(pts.iter().map(|q| q[1])) / n,
+        neumaier_sum(pts.iter().map(|q| q[2])) / n,
+    ];
+    let (t_u, t_v) = axis_basis(n_out);
+    let us: Vec<f64> = pts.iter().map(|q| dot(sub(*q, o0), t_u)).collect();
+    let vs: Vec<f64> = pts.iter().map(|q| dot(sub(*q, o0), t_v)).collect();
+    let umin = us.iter().cloned().fold(f64::INFINITY, f64::min);
+    let umax = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let vmin = vs.iter().cloned().fold(f64::INFINITY, f64::min);
+    let vmax = vs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let e_u = umax - umin;
+    let e_v = vmax - vmin;
+    // recentre the origin on the extent box (the chart's (0.5,0.5) = face centre)
+    let face_c = add(
+        o0,
+        add(mul(t_u, (umax + umin) / 2.0), mul(t_v, (vmax + vmin) / 2.0)),
+    );
+    let (c, nn, tu, tv, eu, ev) = (face_c, n_out, t_u, t_v, e_u, e_v);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let o = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
+        (o, nn, tu, tv)
+    });
+    Chart::new(sample_fn, e_u, e_v)
+}
+
+// --------------------------------------------------------------------------- //
 //  Dispatch                                                                   //
 // --------------------------------------------------------------------------- //
 
-/// Resolve a surface value to its Chart (opsem §3.8). FLAT tier only — the curved
-/// arms are explicit `uncharted` stubs (see the module header).
+/// The `cap`/`caps` selector's `end:` word (built at eval), defaulting to `"end"`.
+fn cap_end_of(params: &Value) -> &str {
+    params.get("end").and_then(Value::as_str).unwrap_or("end")
+}
+
+/// Resolve a surface value to its Chart (opsem §3.8). The analytic tier is
+/// complete: flat, curved-host (cyl/cone/sphere), sweep/revolve/loft, cap, and the
+/// planar-cut (`Faces`) face all chart. No analytic surface kind remains a
+/// "not-ported" stub — only genuine geometric `_uncharted` reasons remain.
 pub fn surface_chart(geo: &Geo) -> Chart {
     match geo {
         Geo::SubSurf { base, u0, u1, v0, v1 } => {
@@ -1359,11 +1701,12 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                 "cylindrical" => cylindrical_on_solid(host, facing_of(params)),
                 "conical" => conical_on_solid(host, facing_of(params)),
                 "spherical" => spherical_on_solid(host, facing_of(params)),
-                // `cap`/`caps` (end-cap profile chart) and `tubular` (swept tube) stay
-                // Slice 5 stubs — reaching one raises the reference E-CAP.
-                "cap" | "caps" => uncharted(
-                    "`cap`/`caps` charts are not ported yet (Phase 2 Slice 5): an end-cap \
-                     needs the profile-along-an-axis chart",
+                // `cap on X at:start|end` charts one END cap from its profile;
+                // `caps` names BOTH ends (finish-only — mounting on it E-CAPs).
+                "cap" => cap_on_solid(host, cap_end_of(params)),
+                "caps" => uncharted(
+                    "`caps` names BOTH end caps — mount a single seat with \
+                     `cap on X at:start|end`; `caps` is for finishing both ends at once",
                 ),
                 "tubular" => tubular_on_sweep(host, facing_of(params)),
                 other => uncharted(format!("unknown surface selector {other}")),
@@ -1379,18 +1722,44 @@ pub fn surface_chart(geo: &Geo) -> Chart {
         // A `Sweep` surface VALUE (an open profile → ruled ribbon; a closed section
         // → tube). `facing:` on a DIRECT sweep mount is not threaded (matches the
         // reference default when no combinator `facing:` is given); the `tubular`
-        // selector carries its own. Revolve/Loft/Faces stay Slice-5b/5c stubs.
+        // selector carries its own.
         Geo::Sweep { profile, rail } => {
             sweep_ribbon(profile.as_deref(), rail.as_deref(), "outward")
         }
         // A `Revolve` surface VALUE (an open meridian → a surface of revolution).
         // `facing:` on a DIRECT revolve mount is not threaded (matches the reference
         // default when no combinator `facing:` is given). Loft charts a ruled band
-        // between two open profiles. `Faces`/cap stay Slice-5c stubs.
+        // between two open profiles.
         Geo::Revolve { profile, angle, .. } => {
             revolve_shell(profile.as_deref(), *angle, "outward")
         }
         Geo::Loft { a, b } => loft_ribbon(a.as_deref(), b.as_deref()),
+        // `faces from <halfspace>` — the single PLANAR cut face charts analytically
+        // (plane clipped to the host bbox). `cut` carries `(N_out, P, aabb)` (a
+        // tuple → JSON array), or a string E-CAP reason, or null (a general cutter).
+        Geo::Faces { cut, .. } => match cut {
+            Value::String(s) => uncharted(s.clone()),
+            Value::Array(a) => {
+                let parsed = (|| {
+                    let n_out = v3_of(a.first()?)?;
+                    let p = v3_of(a.get(1)?)?;
+                    let aabb = a.get(2)?.as_array()?;
+                    let bmin = v3_of(aabb.first()?)?;
+                    let bmax = v3_of(aabb.get(1)?)?;
+                    Some((n_out, p, bmin, bmax))
+                })();
+                match parsed {
+                    Some((n_out, p, bmin, bmax)) => planar_cut_chart(bmin, bmax, n_out, p),
+                    None => uncharted("malformed `faces from` cut data"),
+                }
+            }
+            _ => uncharted(
+                "mounting on `faces from X` needs X to be a HALFSPACE (a plane) — its one \
+                 planar cut face charts analytically. A general cutter (a cyl/box/…) makes \
+                 non-planar or several faces with no single chart: cut with a `halfspace` \
+                 to mount on the cut face, or mount on the cutter's own primitive face",
+            ),
+        },
         Geo::Op { op, .. } if op == "diff" => uncharted(
             "a holed / boolean face has no single chart — mount a world-space `ring`, or \
              a hole-free sub-range",

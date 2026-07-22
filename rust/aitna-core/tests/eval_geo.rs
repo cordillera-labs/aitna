@@ -845,3 +845,65 @@ fn loft_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/loft_probe.aitna",
     );
 }
+
+/// P2S5c CAP charts: `cap_probe` — the END cap of each profile-along-an-axis solid
+/// (cyl/extrude/sweep/loft/revolve-sector) via `_cap_on_solid`->`_cap_chart`
+/// dispatch->`_cap_chart_from`, `_profile_extent` (recursive flat chart / `_geo_aabb`
+/// spans). `@ (0.5,0.5)` on each + a `grid` on the cyl cap. Hand-checked: `cap(at:end)
+/// on post` (cyl h=0.6) -> centre (0,0,0.3); `cap(at:start) on sector` -> (0.4,0,0).
+#[test]
+fn cap_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__cap_probe.aitna", "cap_probe");
+}
+/// Byte-exact: the cap centres are arithmetic + a `sqrt` axis basis; the sector cap
+/// alone rides θ=angle cos/sin (0-ULP) — a transcendental miss would fail here.
+#[test]
+fn cap_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__cap_probe.aitna",
+        "cap_probe",
+        "aitna/eval/programs/cap_probe.aitna",
+    );
+}
+
+/// P2S5c PLANAR-CUT (faces) chart: `planar_cut_probe` — `faces from <halfspace>`
+/// (`box ∖ cutter`) -> `_faces_cut_plane` (`_find_cut_host` scans the body for the
+/// `∖` the halfspace feeds; outward normal +N for `∖`) -> `_planar_cut_chart` (plane
+/// clipped to the AABB's 12 edges, `neumaier_sum` centroid, `_axis_basis` extent).
+/// Hand-checked: `cut_face @ (0.5,0.5)` -> (0.1,0,0.3) on the cut plane x=0.1;
+/// `@ (0,0)` -> the (0.1,−0.4,0) corner. Exercises the `Geo::Faces` chart arm.
+#[test]
+fn planar_cut_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__planar_cut_probe.aitna", "planar_cut_probe");
+}
+/// Byte-exact: the cut-face centroid rides `neumaier_sum`; the per-edge crossing
+/// `t = da/(da−db)` + tangent-frame dots are exact — no trig/hypot on the wire path.
+#[test]
+fn planar_cut_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__planar_cut_probe.aitna",
+        "planar_cut_probe",
+        "aitna/eval/programs/planar_cut_probe.aitna",
+    );
+}
+
+/// P2S5c REGION-FINISH closure: `region_finish_probe` — a `planar`/`tubular` FINISH
+/// subject resolves through the chart kernel to a `{kind:planarplane, point, normal}`
+/// (`selector_region` normal arm -> `planar_plane`: chart + sample the face centre)
+/// / `{kind:tubular, caps, facing, rail}` (`tube_caps`/`tube_rail`) region — closing
+/// the Slice-1 `selector_region` planar/tubular deferrals. Hand-checked: planarplane
+/// point (0,0,0.2) (slab +Z face); tubular caps [((0,0,0),(0,0,−1)),…], rail 3 pts.
+#[test]
+fn region_finish_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__region_finish_probe.aitna", "region_finish_probe");
+}
+/// Byte-exact: the planarplane centre is arithmetic (cardinal bbox face); the tubular
+/// cap normals ride the NAIVE `_unit` (sqrt of a dot) — a `vector_norm` here diverges.
+#[test]
+fn region_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__region_finish_probe.aitna",
+        "region_finish_probe",
+        "aitna/eval/programs/region_finish_probe.aitna",
+    );
+}
