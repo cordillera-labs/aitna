@@ -1,0 +1,5 @@
+channel_probe = shape {
+  param wave: ratio in 0..1 = 0.5
+  part bar = cube((0.3, 0.1, 0.1)) |> move((wave, 0, 0))
+  animate wave loop period: 1
+}

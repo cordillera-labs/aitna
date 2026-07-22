@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::ir::{EdgeRec, JointNode};
+use crate::ir::{ChannelRec, EdgeRec, JointNode};
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
@@ -816,9 +816,9 @@ pub fn compile_static(
             }
             | StmtKind::Finish { .. }
             | StmtKind::Relief { .. } => {}
-            // Joints are resolved in a second pass below (they need every part +
-            // the relation graph in hand).
-            StmtKind::Joint { .. } => {}
+            // Joints + animation channels are resolved in second passes below
+            // (they need every part + the relation graph in hand).
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
             _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",
@@ -844,6 +844,8 @@ pub fn compile_static(
             drivers.entry(d.clone()).or_default().push(j.id.clone());
         }
     }
+    // ---- animation channels (S8) ----
+    let channels = shape_channels(body, &rel);
 
     Ok(AssetIR {
         aitna_ir: IR_MAJOR,
@@ -852,7 +854,7 @@ pub fn compile_static(
         source: source.map(|s| s.replace('\\', "/")),
         param_values: param_values.clone(),
         params,
-        channels: Vec::new(),
+        channels,
         drivers,
         parts,
         anchors,
@@ -1280,6 +1282,107 @@ fn domain_range(dom: &Option<Domain>, env: &mut Env) -> Option<(f64, f64)> {
         },
         _ => None,
     }
+}
+
+/// `_domain_range(env, node)` on a bare expr (an `animate … over lo..hi` range,
+/// or a name bound to one): evaluates to `(lo, hi)`, else None. Relies on the S2
+/// `Env::eval(Range)` → 2-vec.
+fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f64, f64)> {
+    match node {
+        Some(e) => match env.eval(e) {
+            Ok(Val::Vec(t)) if t.len() == 2 => Some((t[0], t[1])),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+/// `_ease_label(node)` (`evaluator.py:5426–5438`): a serializable identity for an
+/// ease expr — a `Name` (`sine`), a dotted `Field` (`sine.inOut`), or a `Call`
+/// head (`bezier(…)` → `bezier`).
+fn ease_label(node: &Expr) -> Option<String> {
+    match &node.kind {
+        ExprKind::Name(id) => Some(id.clone()),
+        ExprKind::Field(base, name) => Some(match ease_label(base) {
+            Some(b) => format!("{b}.{name}"),
+            None => name.clone(),
+        }),
+        _ => call_head_name(node).map(str::to_string),
+    }
+}
+
+/// `shape_animations` + the `ChannelRec` emit (`evaluator.py:5353–5398`,
+/// `ir.py:1116–1125`): one channel per `animate` statement. `domain` comes from
+/// the animate line's own `over` range, else backfills from a (non-dead) joint's
+/// DOF domain keyed by joint name OR dof name — a bare param channel keeps its
+/// domain null (the param's declared domain merges in at a higher layer). `mode`
+/// defaults to `""`; `period` = the period (or `1/rate`); `ease` = the label.
+fn shape_channels(body: &[Stmt], rel: &relations::RelationAnalysis) -> Vec<ChannelRec> {
+    // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
+    let mut env = Env::from_body(body);
+    // joint DOF domains, keyed by BOTH joint name and its DOF name.
+    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
+    for st in body {
+        if let StmtKind::Joint { name, dof, .. } = &st.kind {
+            if rel.dead_joint_names.contains(name) {
+                continue;
+            }
+            let (dof_name, dof_domain) = match dof {
+                Some(Dof::Param { name, domain, .. }) => (Some(name.clone()), domain.as_ref()),
+                Some(Dof::Coupled { name, .. }) => (Some(name.clone()), None),
+                None => (None, None),
+            };
+            let d = domain_range(&dof_domain.cloned(), &mut env);
+            if let Some(d) = d {
+                jdom.insert(name.clone(), d);
+                if let Some(dn) = dof_name {
+                    jdom.insert(dn, d);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Animate {
+            name,
+            domain,
+            mode,
+            period,
+            rate,
+            ease,
+        } = &st.kind
+        else {
+            continue;
+        };
+        let dom = domain_range_expr(domain.as_ref(), &mut env).or_else(|| jdom.get(name).copied());
+        // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
+        let period_v = if let Some(p) = period {
+            env.eval(p).ok().and_then(|v| match v {
+                Val::Num(n) => Some(n),
+                _ => None,
+            })
+        } else if let Some(r) = rate {
+            match env.eval(r).ok() {
+                Some(Val::Num(r)) if r != 0.0 => Some(1.0 / r),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
+        let ease_v = ease
+            .as_ref()
+            .and_then(ease_label)
+            .filter(|s| !s.is_empty());
+        out.push(ChannelRec {
+            name: name.clone(),
+            mode: mode.clone().unwrap_or_default(),
+            domain: dom.map(|(lo, hi)| vec![lo, hi]),
+            period: period_v,
+            ease: ease_v,
+        });
+    }
+    out
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).

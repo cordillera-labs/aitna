@@ -74,6 +74,12 @@ ASSETS = [
         "aitna/eval/programs/travel_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__travel_probe.aitna",
     ),
+    # S8 animation channel: `animate <param> loop period:` → a non-empty
+    # channels array (name/mode/period; param domains are NOT backfilled here).
+    (
+        "aitna/eval/programs/channel_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__channel_probe.aitna",
+    ),
 ]
 
 

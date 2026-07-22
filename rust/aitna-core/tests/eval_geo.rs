@@ -525,3 +525,19 @@ fn travel_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/travel_probe.aitna",
     );
 }
+
+/// S8 channels: `channel_probe` (one `animate <param> loop period:1`) structural
+/// gate against the post-freeze golden — a non-empty `channels` array.
+#[test]
+fn channel_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__channel_probe.aitna", "channel_probe");
+}
+/// S8 channels byte-exact provenance gate.
+#[test]
+fn channel_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__channel_probe.aitna",
+        "channel_probe",
+        "aitna/eval/programs/channel_probe.aitna",
+    );
+}

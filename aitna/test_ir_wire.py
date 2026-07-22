@@ -43,6 +43,7 @@ ASSETS = [
     "aitna/assets/lib/rail_carrier.aitna",   # moving-parent mount: slide/travel carrying an arm unit
     "aitna/eval/programs/beacon_tower.aitna",
     "aitna/eval/programs/anchor_probe.aitna",  # static point/axis/frame anchors (C1)
+    "aitna/eval/programs/channel_probe.aitna",  # animate channel on a param (S8)
     # NOTE: the C3 joint fixtures (joint_probe/slide_probe/travel_probe) are
     # POST-FREEZE ONLY — the pre-freeze parser juxtaposes `0..tau rest: 0` into a
     # `tau(rest:0)` call, so they can't mint a pre-freeze golden. They live in the
