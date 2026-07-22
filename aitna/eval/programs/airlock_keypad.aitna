@@ -11,7 +11,10 @@ airlock_keypad = shape {
   param panel_thickness: distance in 0.03..0.06 = 0.04
 
   let steel:           Material = material base_color:(0.58,0.6,0.63) metallic:0.85 roughness:0.35
-  let key_face:        Material = material base_color:(0.86,0.87,0.89) metallic:0.15 roughness:0.3
+  -- three lit button faces, cycled per grid copy (the keypad's colour code)
+  let key_red:         Material = material base_color:(0.86,0.28,0.30) metallic:0.15 roughness:0.3
+  let key_amber:       Material = material base_color:(0.92,0.72,0.26) metallic:0.15 roughness:0.3
+  let key_green:       Material = material base_color:(0.36,0.78,0.46) metallic:0.15 roughness:0.3
   let viewport_glass:  Material = material base_color:(0.25,0.55,0.65) roughness:0.05
     transmission:0.85 ior:1.45 alpha:0.35
 
@@ -25,6 +28,6 @@ airlock_keypad = shape {
   surface viewport = disc 0.14 on panel_face @ (33%, 50%)        -- centred in the blank left 2/3
 
   finish panel     with:steel
-  finish keys.pad  with:key_face
+  finish keys.pad  with:[key_red, key_amber, key_green]
   engrave viewport depth:0.006 with:viewport_glass
 }
