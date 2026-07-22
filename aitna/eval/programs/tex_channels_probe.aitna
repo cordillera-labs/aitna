@@ -1,0 +1,17 @@
+# TEXTURE channel coverage: ONE material carrying a `texture(...)` on EVERY
+# texturable MaterialDef channel — base_color + emission (color chans), metallic
+# + roughness (scalar-tex chans, grayscale drives the channel), and normal
+# (texture-only normal map). One direct-part finish, so the wire's single
+# MaterialDef holds five TextureDef sub-values (one per channel).
+tex_channels_probe = shape {
+  let multi: Material = material(
+    base_color: texture(pattern: checker, scale: 4, colors: [(0.9, 0.2, 0.2), (0.1, 0.1, 0.12)]),
+    metallic: texture(pattern: dots, scale: 6),
+    roughness: texture(pattern: noise, scale: 8, range: (0.3, 0.6)),
+    emission: texture(pattern: gradient, scale: 2, colors: [(1, 0.4, 0.05), (0.05, 0.1, 0.4)]),
+    emission_strength: 3,
+    normal: texture(pattern: wave, scale: 5))
+
+  part block = box((-0.15, -0.15, 0), (0.15, 0.15, 0.1)) |> bevel(0.01)
+  finish block with:multi
+}

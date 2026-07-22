@@ -1158,3 +1158,113 @@ fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/scatter_probe.aitna",
     );
 }
+
+// ============================================================================
+// TEXTURE feature-surface gate battery — a recent feature the corpus barely
+// drove. One probe per axis of the texture surface: all 7 TEXTURE_PATTERNS, all
+// 4 UV_MODES, a texture on every texturable MaterialDef channel, scale-vs-pitch
+// metric grain, colors/range, image-backed, and flow/flow_width. Direct-part
+// finishes now reach the wire (the RATIFIED materials-in-IR change), so each
+// bare `finish <part> with:<tex|mat>` emits a Finish record whose `material`
+// (MaterialDef) / TextureDef must byte-match the reference. The TextureDef +
+// MaterialDef wire is already ported (hazard_bollard is byte-exact), so these
+// are expected GREEN; any RED is a genuine texture gap (a param/pattern/uv/
+// channel Rust mis-handles) and gets #[ignore]d with a precise reason.
+// ============================================================================
+
+/// GREEN — all 7 TEXTURE_PATTERNS (checker/grid/noise/gradient/dots/voronoi/
+/// wave), one bare `texture` finish each, so each `pattern:` enum word round-
+/// trips into a base_color TextureDef. Both struct + byte-exact prov gates.
+#[test]
+fn tex_patterns_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_patterns_probe.aitna", "tex_patterns_probe");
+}
+#[test]
+fn tex_patterns_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_patterns_probe.aitna",
+        "tex_patterns_probe",
+        "aitna/eval/programs/tex_patterns_probe.aitna",
+    );
+}
+
+/// GREEN — ONE material with a `texture(...)` on EVERY texturable channel
+/// (base_color/emission color chans, metallic/roughness scalar-tex chans, normal
+/// texture-only), so the single MaterialDef wire holds 5 TextureDef sub-values
+/// (each a distinct pattern + params). Both struct + byte-exact prov gates.
+#[test]
+fn tex_channels_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_channels_probe.aitna", "tex_channels_probe");
+}
+#[test]
+fn tex_channels_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_channels_probe.aitna",
+        "tex_channels_probe",
+        "aitna/eval/programs/tex_channels_probe.aitna",
+    );
+}
+
+/// GREEN — the 4 UV_MODES: box/triplanar/generated on direct parts (world-space
+/// projections), chart on a `surface` region (its own parameterization → a
+/// `region` target). Each round-trips into the Finish `uv` field. Both gates.
+#[test]
+fn tex_uv_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_uv_probe.aitna", "tex_uv_probe");
+}
+#[test]
+fn tex_uv_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_uv_probe.aitna",
+        "tex_uv_probe",
+        "aitna/eval/programs/tex_uv_probe.aitna",
+    );
+}
+
+/// GREEN — `scale` (repeat count) vs `pitch` (metric world grain, mutually
+/// exclusive) on separate textures, plus `colors:` palette + `range:` output
+/// remap, so every non-image TextureDef param lands on the wire. Both gates.
+#[test]
+fn tex_grain_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_grain_probe.aitna", "tex_grain_probe");
+}
+#[test]
+fn tex_grain_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_grain_probe.aitna",
+        "tex_grain_probe",
+        "aitna/eval/programs/tex_grain_probe.aitna",
+    );
+}
+
+/// GREEN — an `image:"path.png"` image-backed texture (image XOR pattern; the
+/// path is DATA on the TextureDef `image` field, need not exist) + an image with
+/// a `scale:` repeat, so the image+scale pairing round-trips. Both gates.
+#[test]
+fn tex_image_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_image_probe.aitna", "tex_image_probe");
+}
+#[test]
+fn tex_image_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_image_probe.aitna",
+        "tex_image_probe",
+        "aitna/eval/programs/tex_image_probe.aitna",
+    );
+}
+
+/// GREEN — `flow` + `flow_width`, the travelling-emissive trace: SCALAR
+/// MaterialDef channels (a unit ratio + an absolute width), NOT texture
+/// channels, carried as plain numbers on the MaterialDef wire. Both gates.
+#[test]
+fn tex_flow_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_flow_probe.aitna", "tex_flow_probe");
+}
+#[test]
+fn tex_flow_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_flow_probe.aitna",
+        "tex_flow_probe",
+        "aitna/eval/programs/tex_flow_probe.aitna",
+    );
+}

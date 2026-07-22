@@ -1,0 +1,30 @@
+# TEXTURE pattern coverage: one bare `texture` finish per procedural pattern in
+# TEXTURE_PATTERNS (checker, grid, noise, gradient, dots, voronoi, wave). Each
+# `pattern:` enum word must round-trip into a `TextureDef` on the finish's
+# base_color channel (a bare `texture` finish paints base_color). Seven tiny box
+# parts, one direct-part finish each, so seven TextureDef records reach the wire.
+tex_patterns_probe = shape {
+  let t_checker:  Texture = texture(pattern: checker, scale: 4)
+  let t_grid:     Texture = texture(pattern: grid, scale: 6)
+  let t_noise:    Texture = texture(pattern: noise, scale: 8)
+  let t_gradient: Texture = texture(pattern: gradient, scale: 2)
+  let t_dots:     Texture = texture(pattern: dots, scale: 5)
+  let t_voronoi:  Texture = texture(pattern: voronoi, scale: 7)
+  let t_wave:     Texture = texture(pattern: wave, scale: 3)
+
+  part p_checker  = box((0.0, 0, 0), (0.1, 0.1, 0.1))
+  part p_grid     = box((0.2, 0, 0), (0.3, 0.1, 0.1))
+  part p_noise    = box((0.4, 0, 0), (0.5, 0.1, 0.1))
+  part p_gradient = box((0.6, 0, 0), (0.7, 0.1, 0.1))
+  part p_dots     = box((0.8, 0, 0), (0.9, 0.1, 0.1))
+  part p_voronoi  = box((1.0, 0, 0), (1.1, 0.1, 0.1))
+  part p_wave     = box((1.2, 0, 0), (1.3, 0.1, 0.1))
+
+  finish p_checker  with:t_checker
+  finish p_grid     with:t_grid
+  finish p_noise    with:t_noise
+  finish p_gradient with:t_gradient
+  finish p_dots     with:t_dots
+  finish p_voronoi  with:t_voronoi
+  finish p_wave     with:t_wave
+}

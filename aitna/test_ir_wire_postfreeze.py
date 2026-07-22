@@ -323,6 +323,50 @@ ASSETS = [
         "aitna/eval/programs/scatter_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__scatter_probe.aitna",
     ),
+    # TEXTURE feature-surface coverage battery (a recent feature the corpus barely
+    # drove). Each probe pins one axis of the texture surface into the wire's
+    # `finishes[].material` (MaterialDef) / TextureDef so the Rust finish/texture
+    # port is byte-exact gated on it. Direct-part finishes now reach the wire (the
+    # RATIFIED materials-in-IR change), so a bare `finish <part> with:<tex|mat>`
+    # emits a Finish record — no instancing needed to exercise a TextureDef.
+    #
+    # `tex_patterns_probe`: all 7 TEXTURE_PATTERNS (checker/grid/noise/gradient/
+    # dots/voronoi/wave), one bare `texture` finish each → 7 base_color TextureDefs.
+    (
+        "aitna/eval/programs/tex_patterns_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_patterns_probe.aitna",
+    ),
+    # `tex_channels_probe`: ONE material with a texture on EVERY texturable channel
+    # (base_color/emission color chans, metallic/roughness scalar-tex chans, normal
+    # texture-only) → a single MaterialDef holding 5 TextureDef sub-values.
+    (
+        "aitna/eval/programs/tex_channels_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_channels_probe.aitna",
+    ),
+    # `tex_uv_probe`: the 4 UV_MODES (box/triplanar/generated on direct parts,
+    # chart on a `surface` region) → the Finish `uv` field per projection word.
+    (
+        "aitna/eval/programs/tex_uv_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_uv_probe.aitna",
+    ),
+    # `tex_grain_probe`: `scale` (repeat count) vs `pitch` (metric world grain,
+    # mutually exclusive) on separate textures + `colors:` + `range:` remap.
+    (
+        "aitna/eval/programs/tex_grain_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_grain_probe.aitna",
+    ),
+    # `tex_image_probe`: `image:"path.png"` image-backed texture (image XOR
+    # pattern; the path is data on the TextureDef `image` field, need not exist).
+    (
+        "aitna/eval/programs/tex_image_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_image_probe.aitna",
+    ),
+    # `tex_flow_probe`: `flow` + `flow_width` — the travelling-emissive trace,
+    # SCALAR MaterialDef channels (not texture channels) carried as plain numbers.
+    (
+        "aitna/eval/programs/tex_flow_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_flow_probe.aitna",
+    ),
 ]
 
 
