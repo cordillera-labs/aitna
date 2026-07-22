@@ -701,6 +701,13 @@ check `ps` + `free` (full swap is the signature), not "too many instances."
 
 - `serde_json`'s default float parser is off by up to 1 ULP — enable
   `float_roundtrip` for a byte-exact IR wire.
+- Any reference `sum()` over many floats needs a NEUMAIER compensated-summation
+  port — CPython 3.12's built-in `sum()` uses Neumaier, so a naive running total
+  drifts ~1 ULP and breaks the byte-exact IR wire. `neumaier_sum` backs
+  `compile.rs::poly_len` (drives the wire `rest`) and `pathmath.rs::sample_polyline`
+  (drives the pivot); watch for it in EVERY future float-summing port. (Found via
+  `travel_probe`: the arc `cos/sin` reproduced bit-exactly — the divergence was the
+  SUM, not the trig.)
 - The `peg` crate reserves the `'input` lifetime — use a different lifetime
   (`<'a>`), and tokens must be `Copy` (borrow `&str`, don't own `String`).
 

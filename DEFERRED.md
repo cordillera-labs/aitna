@@ -198,12 +198,9 @@ joint-target spine. Standalone-correct because `world_attach_mats` is empty, so
 Live-gated byte-exact (post-freeze goldens): `joint_probe` / `slide_probe` /
 `travel_probe`.
 
-Two float-determinism landmines found + fixed (NOT trig ULP — the arc cos/sin
-reproduces bit-exactly): CPython 3.12's built-in `sum()` uses NEUMAIER
-compensated summation, which the reference relies on for `plen = sum(math.dist…)`
-(wire `rest`) and `sample_polyline`'s `total` (pivot). `neumaier_sum` now backs
-both `compile.rs::poly_len` and `pathmath.rs::sample_polyline`. Any other
-reference `sum()` over many floats will need the same treatment.
+Two float-determinism landmines were found + fixed here (Neumaier `sum()`); that
+is a recurring port gotcha, recorded in RESEARCH.md ("Rust crate gotchas"), not a
+deferral.
 
 Deferred follow-ons (out of C3 by design): C4 seat-matrix baking
 (`world_attach_mats` → non-identity `_pose_anchor`), C5 instance joints
