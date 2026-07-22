@@ -48,16 +48,19 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
 
 ## Status (2026-07-22)
 
-- **Phases 0–1 essentially complete.** parse → check → `compile_ir` → byte-exact
-  `ir_wire` is ported and green. Materials/finishes are unified into the IR (v2).
-  The only remaining `compile_ir` gap is **region/selector finish targets** — in
-  flight on `ir-finish-targets` (clears the two `#[ignore]`d hazard_bollard gates,
-  the last ignored tests in `rust/`). When it merges, the IR/wire port's charting
-  layer is done and the byte-exact IR port is feature-complete.
+- **Phase 1 COMPLETE (`e4e3d7e`).** parse → check → `compile_ir` → byte-exact
+  `ir_wire` is ported and green; materials/finishes unified into the IR (v2); and
+  region/selector finish targets have landed — both hazard_bollard gates are
+  un-ignored + byte-exact, and ZERO `#[ignore]`d tests remain in `rust/`. The
+  byte-exact IR/wire port (everything LEFT of `evaluate`) is feature-complete.
+- **Phase 2 is next** — chart analytic + placement baking, still byte-exact.
+- Geometry-backend kernel choice is ratified in `DECISIONS.md` ("Geometry backend:
+  a MESH kernel (`manifold`) …"); the `manifold` wasm/determinism spike is the
+  Phase-3-entry gate.
 
 ---
 
-## Phase 1 — finish the IR/wire port  ·  byte-exact  ·  IN FLIGHT
+## Phase 1 — finish the IR/wire port  ·  byte-exact  ·  DONE (`e4e3d7e`)
 
 **Goal:** zero Python `ir_wire` bytes the Rust port can't reproduce.
 - Region/selector **finish targets** in `compile.rs::finish_target` (lateral

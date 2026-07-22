@@ -40,6 +40,42 @@ tested-not-proved backend (load-bearing risk = the CSG kernel; candidate `manifo
 wasm). WHY client-side compile: determinism, which makes collaboration a
 CRDT-on-source-text problem rather than a shared-interpreter problem.
 
+### Geometry backend: a MESH kernel (`manifold`) + our sampler + `gltf-json` — NOT a B-Rep CAD kernel
+
+Aitna's geometry MEANING is mesh-boolean, fixed by the reference: primitives → mesh,
+`Op(diff/union)` booleans, reliefs as tessellated `MeshData` cut into host geo,
+sweep/loft/revolve as OUR OWN curve sampling → mesh. The contract is `mesh ==
+denote(ir)` within ε. So any kernel must MATCH that meaning within ε — never redefine
+it. Ratified 2026-07-22 (execution ordering in `ROADMAP.md` Phase 3):
+
+- **CSG kernel = `manifold`** (elalish, Apache-2.0, wasm). Robust, deterministic,
+  manifold-GUARANTEED triangle booleans — exactly `Op(diff/union)` + relief, and a
+  strict upgrade over Blender for the web target (watertight output; robust on the
+  co-planar / near-degenerate inputs that hung the reference — RESEARCH.md's 1e-7
+  off-line weld). We are NOT bug-for-bug matching Blender's triangulation; the ε-gate
+  matches the intended SOLID (volume / topology / sampled surface-distance). That is
+  WHY the byte-exact→ε boundary sits precisely at mesh baking.
+- **B-Rep/NURBS kernels (Truck, Fornjot) = REJECTED for the port.** Adopting one
+  re-founds aitna on exact surfaces; the reference emits meshes, so there'd be nothing
+  to ε-compare against the corpus — that is redefining the language, not porting it.
+  (Exact fillet/chamfer as first-class SEMANTICS is a separate language-design
+  question, not a backend swap — don't conflate them.)
+- **Curve→mesh sampling = our OWN ported sampler**, not a NURBS lib. Parity means
+  porting the existing sampler (Neumaier + bit-exact trig, ROADMAP Phase 2); a
+  substitute evaluator would move every sampled point and break ε.
+- **Export = `gltf-json`** (low-level), for the precise node-TRS + morph-weight +
+  skin + rig-manifest control the animation IR needs (see "Animation lowers to
+  node-TRS"). `mesh-tools`' opinionated builder is at most a static-mesh bootstrap.
+- **Math = `glam`/`nalgebra`; `pars3d` = a testing aid** (export OBJ/STL to
+  diff-render against the Blender goldens).
+
+WHY provisional-until-spiked: the ONE open gate before this is irreversible is a
+Phase-3-ENTRY spike proving `manifold`'s Rust binding + wasm build hold up AND its
+booleans are DETERMINISTIC across platforms (CI vs browser) — the ε-gate needs a
+stable golden. A determinism wobble there is the only thing that reopens the kernel
+choice; pure-Rust robust mesh booleans are scarce (most Rust CSG crates fail on
+exactly aitna's degenerate inputs).
+
 ### The core/server seam is server-calls-INTO-core — NOT a plugin framework
 
 The stable contract is (Typed IR + a small `/api`); the server calls into the core.
