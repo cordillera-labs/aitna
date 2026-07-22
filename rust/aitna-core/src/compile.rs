@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
 use crate::geo::Geo;
+use crate::geom::Aabb;
 use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::mat4::{DirLaw, Mat4};
 use crate::{relations, sem, units};
@@ -934,9 +935,18 @@ pub fn compile_static<'a>(
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
                 let harvest = if let Some(comb) = combinator_of(value, program) {
-                    Some(harvest_combinator(
-                        name, value, &comb, program, src, source, &mut env, body, &cls,
-                    )?)
+                    // `chain` is a SEQUENTIAL fold (placement i depends on copy
+                    // i−1's measured extent), so its stamps can't be pre-computed
+                    // like the parallel stampers — it owns a dedicated harvest.
+                    if call_head_name(comb.head) == Some("chain") {
+                        Some(harvest_chain(
+                            name, value, &comb, program, src, source, &mut env, body, &cls,
+                        )?)
+                    } else {
+                        Some(harvest_combinator(
+                            name, value, &comb, program, src, source, &mut env, body, &cls,
+                        )?)
+                    }
                 } else if let Some(inst) = instance_of(value, program) {
                     Some(harvest_instance(
                         name, &inst, program, src, source, &mut env, body, &cls,
@@ -3030,6 +3040,10 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
             // forms with no `on S` host (those route through chart_mount_of) and
             // no `place(...)` wrapper.
             Some("grid") | Some("ring") | Some("radial") => {}
+            // chart-free BARE `chain count:n gap:g` — the SEQUENTIAL tip-to-tail
+            // fold (per-copy AABB stacking + cross-copy leaf-joint auto-wire), a
+            // stateful left-fold with no `on S`/`place(...)` form.
+            Some("chain") => {}
             Some("place") => {
                 let frame = place_frame_call(head)?;
                 if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
@@ -3711,6 +3725,205 @@ fn harvest_combinator(
         finishes,
         instance: instance_node(st_name, cls),
         skips,
+    })
+}
+
+/// `_leaf_joint` (`evaluator.py:3180`): the DEEPEST joint in a copy's OWN tree
+/// (`parent==None` is a root; depth = the number of ancestors reachable within
+/// THIS copy's joint set). Ties resolve to the FIRST max (Python's `max` is
+/// stable). For a single-joint segment it is that joint — the link the NEXT chain
+/// copy rides via the cross-copy `on`-wire.
+fn leaf_joint(joints: &[JointNode]) -> Option<String> {
+    if joints.is_empty() {
+        return None;
+    }
+    let by: HashMap<&str, &JointNode> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let depth = |name: &str| -> usize {
+        let mut d = 0usize;
+        let mut seen: Vec<&str> = Vec::new();
+        let mut cur = by.get(name).and_then(|j| j.parent.as_deref());
+        while let Some(c) = cur {
+            if !by.contains_key(c) || seen.contains(&c) {
+                break;
+            }
+            seen.push(c);
+            d += 1;
+            cur = by.get(c).and_then(|j| j.parent.as_deref());
+        }
+        d
+    };
+    let mut best = &joints[0];
+    let mut best_d = depth(&best.id);
+    for j in &joints[1..] {
+        let d = depth(&j.id);
+        if d > best_d {
+            best_d = d;
+            best = j;
+        }
+    }
+    Some(best.id.clone())
+}
+
+/// Evaluate ONE chain copy's body geometry (sub-shape args + pipe transforms bound,
+/// with the closure index in scope) and measure its axis-aligned bounds — the `bb =
+/// _geo_aabb(val)` step of `_call_chain` (`evaluator.py:3225`). The chain STAMP is
+/// NOT applied here (it is computed FROM this measurement); only the body's own
+/// transforms are, matching the reference's `val = eval(closure.body)`. Unions
+/// `_geo_aabb` over every part of the sub-shape (the `_geo_aabb(G.Group)` fold).
+fn measure_copy_aabb(
+    inst: &InstanceRef,
+    index: Option<(&str, f64)>,
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+) -> Result<Option<Aabb>, String> {
+    if let Some((iname, ival)) = index {
+        parent_env.push_local(iname, Val::Num(ival));
+    }
+    // bind the sub-shape's params from the args (eval in the PARENT scope, index
+    // bound) — the same arg resolution `harvest_copy` uses.
+    let mut bind: BTreeMap<String, f64> = BTreeMap::new();
+    let sub_params: Vec<(&str, Option<&Expr>)> = inst
+        .sub_body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
+            _ => None,
+        })
+        .collect();
+    for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
+        let ae: Option<&Expr> = inst
+            .named
+            .iter()
+            .find(|(n, _)| n == pname)
+            .map(|(_, e)| e)
+            .or_else(|| inst.pos.get(i))
+            .or(*pdefault);
+        let v = match ae {
+            Some(e) => val_num(parent_env.eval(e)?)?,
+            None => 0.0,
+        };
+        bind.insert((*pname).to_string(), v);
+    }
+    // the body's OWN pipe transforms (index still bound), NOT the chain stamp.
+    let mut mats = Vec::new();
+    for t in &inst.transforms {
+        if let Some(m) = transform_mat(t, parent_env)? {
+            mats.push(m);
+        }
+    }
+    if index.is_some() {
+        parent_env.pop_local();
+    }
+    let sub = compile_static(inst.sub_name, inst.sub_body, src, source, &bind, program)?;
+    let mut bb: Option<Aabb> = None;
+    for sp in &sub.parts {
+        let posed = pose_geo(&mats, sp.geo.clone());
+        let geo: Geo = serde_json::from_value(posed).map_err(|e| e.to_string())?;
+        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
+    }
+    Ok(bb)
+}
+
+/// A chart-free SEQUENTIAL chain `st_name = chain(count:n, gap:g) of { i -> sub(…) }`
+/// — the accumulating tip-to-tail left-fold (`_call_chain`, `evaluator.py:3193`),
+/// distinct from the parallel stampers (`grid`/`mirror`/…). Each copy is laid along
+/// +Z with its base seated at the running top of the stack (stamp = `translate(0, 0,
+/// acc_z − zmin)`, `zmin`/`zmax` from the copy's MEASURED extent), then `acc_z +=
+/// (zmax − zmin) + gap` — a NAIVE `+=` accumulator (no Neumaier). Copy i's ROOT
+/// joints are re-parented onto copy i−1's LEAF joint (`leaf_joint`), yielding the
+/// cross-copy `instance-joint-parent` edges. Otherwise the harvest (per-copy
+/// namespacing, pose, provenance, edge kinds) is exactly `harvest_combinator`.
+#[allow(clippy::too_many_arguments)]
+fn harvest_chain(
+    st_name: &str,
+    value: &Expr,
+    comb: &CombinatorRef,
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+    parent_body: &[Stmt],
+    cls: &Classifier,
+) -> Result<Harvest, String> {
+    let inst = instance_of(comb.body, program)
+        .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
+    let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round() as i64;
+    let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
+    let mut parts = Vec::new();
+    let mut joints = Vec::new();
+    let mut finishes = Vec::new();
+    let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
+    let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
+    for idx in 0..count.max(0) {
+        let idxf = idx as f64;
+        // 1. measure this copy's extent, then seat its base at acc_z.
+        let bb = measure_copy_aabb(
+            &inst,
+            comb.index_name.map(|n| (n, idxf)),
+            program,
+            src,
+            source,
+            parent_env,
+        )?;
+        let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
+        let stamp = Mat4::translate([0.0, 0.0, acc_z - zmin]);
+        // 2. harvest the copy posed by that stamp.
+        let prefix = format!("{st_name}::{idx}__");
+        let mut c = harvest_copy(
+            st_name,
+            &prefix,
+            inst.sub_name,
+            inst.sub_body,
+            inst.named,
+            inst.pos,
+            &inst.transforms,
+            std::slice::from_ref(&stamp),
+            comb.index_name.map(|n| (n, idxf)),
+            program,
+            src,
+            source,
+            parent_env,
+            parent_body,
+        )?;
+        // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
+        //    re-parent, so it reflects the copy's own tree), then re-seat this
+        //    copy's ROOT joints onto the previous copy's leaf. Copy 0 keeps roots.
+        let leaf = leaf_joint(&c.joints);
+        if let Some(pl) = &prev_leaf {
+            for j in c.joints.iter_mut() {
+                if j.parent.is_none() {
+                    j.parent = Some(pl.clone());
+                }
+            }
+        }
+        prev_leaf = leaf;
+        parts.extend(c.parts);
+        joints.extend(c.joints);
+        finishes.extend(c.finishes);
+        // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
+        acc_z += (zmax - zmin) + gap;
+    }
+    // combinator provenance: members inherit the instancing part decl.
+    let part_extra = cls.part_extra(value, st_name, parent_env);
+    let jextra = combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
+    for p in &mut parts {
+        p.extra = part_extra.clone();
+    }
+    for j in &mut joints {
+        j.extra = jextra.clone();
+        j.mount = None;
+    }
+    let edges = instance_edges(st_name, &parts, &joints);
+    Ok(Harvest {
+        parts,
+        joints,
+        anchors: Vec::new(),
+        edges,
+        finishes,
+        instance: instance_node(st_name, cls),
+        skips: Vec::new(),
     })
 }
 

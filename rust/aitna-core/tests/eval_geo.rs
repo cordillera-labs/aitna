@@ -1121,13 +1121,17 @@ fn ring_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// RED — `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }`: the sequential
+/// GREEN — `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }`: the sequential
 /// tip-to-tail fold baking `spine::N__bar` parts + `spine::N__flex` joints, each
 /// copy's hinge riding the prior copy's leaf via cross-copy `instance-joint-parent`
-/// edges. `combinator_of` returns None for `chain`, and the fold's measured-extent
-/// stacking + leaf-joint auto-wiring is unported.
+/// edges. Ported via `harvest_chain` (`_call_chain`): per-copy `_geo_aabb` measure +
+/// `translate(0,0,acc_z−zmin)` stack (`acc_z += (zmax−zmin)+gap`) + `leaf_joint`
+/// (deepest-joint) cross-copy re-parenting. Both struct + byte-exact prov gates.
 #[test]
-#[ignore = "needs `chain` fold instance-expansion port — combinator_of (compile.rs) returns None for chain (measured tip-to-tail stack + leaf-joint auto-wire)"]
+fn chain_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__chain_probe.aitna", "chain_probe");
+}
+#[test]
 fn chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__chain_probe.aitna",
