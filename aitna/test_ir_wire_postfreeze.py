@@ -401,24 +401,62 @@ ASSETS = [
         "aitna/eval/programs/glowing_bore_bushing.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__glowing_bore_bushing.aitna",
     ),
+    # RC5 regression gate — a joint axis read from a `let`-bound Frame MEMBER.
+    # `chain_tentacle::segment`: `joint flex = hinge link to:pf.normal` where
+    # `let pf: Frame = pivot (0,0,0) about:(1,0,0)`. The `.normal` selector must
+    # resolve to the frame's axis `(1,0,0)` (not the default `(0,0,1)`). Gated at
+    # the `segment` sub-shape — the file's last shape (`tentacle`) uses `fn`/`chain`.
+    (
+        "aitna/eval/programs/chain_tentacle.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__chain_tentacle.aitna",
+        "segment",
+    ),
+    # RC6 regression gate — a joint mounted on a DERIVED axis `part @ axis`.
+    # `semaphore_signal`: `joint pivot = hinge arm to:(pin @ axis)` attributes the
+    # source part `pin` as the joint `mount` (kind `derived-axis`) and seats the
+    # pivot at the pin's measured cylinder-axis origin `(0,0,2.0)`.
+    (
+        "aitna/eval/programs/semaphore_signal.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__semaphore_signal.aitna",
+    ),
+    # RC7 regression gate — the §3.9 relief OVERLAP arrangement, whole-IR
+    # byte-exact. `traction_plate`: two `emboss` pads + one `engrave` channel whose
+    # charted footprints overlap at a shared corner, driving the raised/cut region
+    # meshes (330 raised + 40 cut faces). Guards the `relief.rs` arrangement.
+    (
+        "aitna/eval/programs/traction_plate.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__traction_plate.aitna",
+    ),
 ]
 
 
-def _wire(rel_path: str, twin_path: str):
-    """Serialize the LAST shape of the POST-FREEZE twin to canonical IR JSON.
+def _entry(e):
+    """An ASSETS row is `(rel, twin)` — gate the LAST shape of the twin, golden
+    named after the source file — OR `(rel, twin, shape)` to gate a SPECIFIC
+    sub-shape (golden named after the shape). The shape form gates a portable
+    sub-shape whose file's LAST shape carries an unported construct (e.g.
+    `chain_tentacle::segment`, whose parent uses `fn`/`chain`)."""
+    return (e[0], e[1], e[2] if len(e) > 2 else None)
+
+
+def _wire(rel_path: str, twin_path: str, shape_name: str | None = None):
+    """Serialize the selected shape of the POST-FREEZE twin to canonical IR JSON.
     `source=rel_path` (repo-relative) keeps the golden portable; the twin BYTES
     at `twin_path` are what actually gets parsed + compiled."""
     src = open(os.path.join(ROOT, twin_path)).read()
     nodes = PP.parse(src)
     bdir = os.path.dirname(os.path.abspath(os.path.join(ROOT, rel_path)))
-    shape = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+    shapes = [n for n in nodes if isinstance(n, A.ShapeDef)]
+    shape = (next(n for n in shapes if n.name == shape_name)
+             if shape_name is not None else shapes[-1])
     obj = ir.asset_to_json(ir.compile_ir(shape, {}, program=nodes, base_dir=bdir,
                                          source=rel_path, source_root=None))
     return obj, json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def _golden_path(rel_path: str) -> str:
-    return os.path.join(GOLDEN, os.path.basename(rel_path)[:-6] + ".ir.json")
+def _golden_path(rel_path: str, shape_name: str | None = None) -> str:
+    base = shape_name if shape_name is not None else os.path.basename(rel_path)[:-6]
+    return os.path.join(GOLDEN, base + ".ir.json")
 
 
 def _first_diff(a: str, b: str) -> str:
@@ -433,11 +471,12 @@ def _first_diff(a: str, b: str) -> str:
 
 def update() -> int:
     os.makedirs(GOLDEN, exist_ok=True)
-    for rel, twin in ASSETS:
-        _, text = _wire(rel, twin)
-        with open(_golden_path(rel), "w") as f:
+    for e in ASSETS:
+        rel, twin, shape = _entry(e)
+        _, text = _wire(rel, twin, shape)
+        with open(_golden_path(rel, shape), "w") as f:
             f.write(text)
-        print(f"  wrote {os.path.relpath(_golden_path(rel), ROOT)}")
+        print(f"  wrote {os.path.relpath(_golden_path(rel, shape), ROOT)}")
     return 0
 
 
@@ -446,10 +485,11 @@ def main(argv=None) -> int:
     if "--update" in argv:
         return update()
     fails = 0
-    for rel, twin in ASSETS:
-        gp = _golden_path(rel)
+    for e in ASSETS:
+        rel, twin, shape = _entry(e)
+        gp = _golden_path(rel, shape)
         try:
-            obj, text = _wire(rel, twin)
+            obj, text = _wire(rel, twin, shape)
         except Exception as ex:  # noqa: BLE001
             print(f"  FAIL  {rel}  serialize error: {type(ex).__name__}: {ex}")
             fails += 1

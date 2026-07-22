@@ -174,6 +174,22 @@ fn literal_mount_value(at_expr: &Expr) -> Option<MountVal> {
     }
 }
 
+/// `_derived_mount_kind` (`ir.py:422`): a `<base> @ axis|center|centre|centroid`
+/// target measures the base geometry — `@ axis` yields a `derived-axis` mount,
+/// the centre forms a `derived-center` mount.
+fn derived_mount_kind(at_expr: &Expr) -> Option<&'static str> {
+    let ExprKind::At(_, coord) = &at_expr.kind else {
+        return None;
+    };
+    match &coord.kind {
+        ExprKind::Name(id) if id == "axis" => Some("derived-axis"),
+        ExprKind::Name(id) if matches!(id.as_str(), "center" | "centre" | "centroid") => {
+            Some("derived-center")
+        }
+        _ => None,
+    }
+}
+
 /// Parse a numeric literal the same way the evaluator does (`%` → ratio).
 fn parse_num_lit(s: &str) -> Option<f64> {
     if let Some(stripped) = s.strip_suffix('%') {
@@ -1565,6 +1581,33 @@ fn eval_joint_target<'a>(
     dm: &HashMap<&'a str, &'a Expr>,
 ) -> Result<JointTarget, String> {
     let e = resolve_to_expr(to, dm);
+    // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
+    // `.right` on a `let`-bound Frame (`_ev_FieldAcc`, `evaluator.py:264–275`):
+    // the member yields `("axis", origin, <basis vector>)` (`.origin`/`.pos`
+    // yields the point). The base resolves through name bindings to its Frame
+    // constructor (`pivot`/`frame`), mirroring the reference `env.eval(pf.normal)`.
+    if let ExprKind::Field(base, member) = &e.kind {
+        if matches!(
+            member.as_str(),
+            "normal" | "axis" | "up" | "right" | "origin" | "pos"
+        ) {
+            let base_e = resolve_to_expr(base, dm);
+            if let Ok(AnchorGeom::Frame {
+                origin,
+                normal,
+                up,
+                right,
+            }) = eval_anchor(base_e, env)
+            {
+                return Ok(match member.as_str() {
+                    "origin" | "pos" => JointTarget::Anchor(AnchorGeom::Point(origin)),
+                    "up" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: up }),
+                    "right" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: right }),
+                    _ => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: normal }),
+                });
+            }
+        }
+    }
     match call_head_name(e) {
         Some("segment") => {
             let ExprKind::Call { pos, .. } = &e.kind else {
@@ -2140,7 +2183,7 @@ fn resolve_joint_membership(
 
 /// Emit a `JointNode` from a resolved row (`ir.py:1006–1109`, the non-instance
 /// branch). Mount classification reuses the C2 `Classifier`.
-fn emit_joint(cls: &Classifier, j: &JointRow) -> JointNode {
+fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
     let mut mount: Option<String> = None;
     let mut mount_kind: Option<String> = None;
     let mut mount_ref: Value = Value::Null;
@@ -2212,6 +2255,22 @@ fn emit_joint(cls: &Classifier, j: &JointRow) -> JointNode {
                     let (o, a) = cls.pivot_component_refs(to);
                     origin_refs = o;
                     axis_refs = a;
+                }
+            }
+            // `to:(<base> @ axis|center)` — a DERIVED mount target
+            // (`ir.py:1084–1090`): attribute the base part as the joint `mount`
+            // (RC6: `hinge arm to:(pin @ axis)` → mount `pin`, `derived-axis`).
+            // (`@ (u,v)`/`@ t` surface/path-sample joint mounts are not modeled in
+            // the ported subset — those assets carry other unported constructs.)
+            ExprKind::At(..) if literal_mount_value(to).is_none() => {
+                if let (Some(dkind), Some(bname)) =
+                    (derived_mount_kind(to), cls.resolve_base_name(to, &mut Vec::new()))
+                {
+                    mount_kind = Some(dkind.to_string());
+                    mount = Some(bname.to_string());
+                    mount_ref = cls
+                        .resolve_name_ref(bname, &mut Vec::new())
+                        .unwrap_or(Value::Null);
                 }
             }
             _ => {}

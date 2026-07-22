@@ -11,7 +11,7 @@
 use serde_json::Value;
 
 use crate::geo::Geo;
-use crate::mat4::Mat4;
+use crate::mat4::{Mat4, Vec3};
 
 /// An axis-aligned box: `(min, max)`.
 pub type Aabb = ([f64; 3], [f64; 3]);
@@ -219,6 +219,60 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             _ => None,
         },
         Geo::Path { pts } => pts_aabb(pts),
+        _ => None,
+    }
+}
+
+/// `_geo_centroid` (`evaluator.py:1403`): the centre of a geo's AABB, or the
+/// origin when it is unmeasurable.
+pub fn geo_centroid(geo: &Geo) -> Vec3 {
+    match geo_aabb(geo) {
+        Some((lo, hi)) => [
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        ],
+        None => [0.0, 0.0, 0.0],
+    }
+}
+
+/// Radial prims whose generating axis is local +Z (`vocab.AXIS_PRIM_KINDS`).
+const AXIS_PRIM_KINDS: &[&str] = &["cyl", "cone", "prism", "disc", "annulus", "sector", "ngon"];
+
+/// `_geo_axis` (`evaluator.py:1461`): the `(origin, direction)` of a geo's
+/// generating axis (local +Z of a cyl/cone/prism/disc/…), pushed through the
+/// transform stack. `None` when the value has no such axis.
+pub fn geo_axis(geo: &Geo) -> Option<(Vec3, Vec3)> {
+    match geo {
+        Geo::Prim { kind, .. } => {
+            if AXIS_PRIM_KINDS.contains(&kind.as_str()) {
+                Some(([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]))
+            } else {
+                None
+            }
+        }
+        Geo::Xf { mat, child } => {
+            let (o0, d0) = geo_axis(child.as_deref()?)?;
+            let m = as_mat4(mat);
+            let o = m.xform_point(o0);
+            let z = m.xform_point([0.0, 0.0, 0.0]);
+            let t = m.xform_point(d0);
+            Some((o, [t[0] - z[0], t[1] - z[1], t[2] - z[2]]))
+        }
+        Geo::Bevel { child, .. } => child.as_deref().and_then(geo_axis),
+        Geo::Revolve { axis, .. } => {
+            let d = match axis.as_str() {
+                "x" => [1.0, 0.0, 0.0],
+                "y" => [0.0, 1.0, 0.0],
+                _ => [0.0, 0.0, 1.0],
+            };
+            Some(([0.0, 0.0, 0.0], d))
+        }
+        Geo::Group { items, .. } => items.iter().find_map(geo_axis),
+        Geo::Op { a, b, .. } => a
+            .as_deref()
+            .and_then(geo_axis)
+            .or_else(|| b.as_deref().and_then(geo_axis)),
         _ => None,
     }
 }

@@ -395,9 +395,21 @@ impl<'a> Env<'a> {
                         }
                     }
                 }
+                // `@ axis` — the geo's generating axis (local +Z of a cyl/cone/…)
+                // measured through the transform stack, as a Frame seated at the
+                // axis origin. `@ centroid`/`@ center` on a non-surface geo, and an
+                // `@ axis` with no measurable axis, fall back to the AABB-centroid
+                // frame (`_ev_At`, evaluator.py:401–405).
+                if let Val::Geo(g) = &baseval {
+                    if id.as_str() == "axis" {
+                        if let Some((o, d)) = crate::geom::geo_axis(g) {
+                            return Ok(make_frame_val(o, d));
+                        }
+                    }
+                    return Ok(make_frame_val(crate::geom::geo_centroid(g), [0.0, 0.0, 1.0]));
+                }
                 return Err(
-                    "`@ centroid`/`@ axis` derived anchors are not in the flat-chart slice"
-                        .into(),
+                    "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
                 );
             }
         }
@@ -2013,6 +2025,40 @@ fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
         (Val::Num(x), Val::Num(y)) => Val::Num(f(*x, *y)),
         _ => Val::Num(f64::NAN), // non-numeric arithmetic: unreachable in the static subset
     }
+}
+
+/// `_make_frame` (`evaluator.py:1011`): orthonormal basis from origin + normal,
+/// as a `Val::Frame` (up = default reference transverse to n, right completes RH).
+/// Mirrors `compile::make_frame` but yields the eval-level frame value.
+fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
+    let n = fnorm3(normal);
+    let reference = if n[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let right = fnorm3(fcross3(reference, n));
+    let up = fcross3(n, right);
+    Val::Frame {
+        origin,
+        normal: n,
+        up,
+        right,
+    }
+}
+
+fn fnorm3(v: [f64; 3]) -> [f64; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let l = if l == 0.0 { 1.0 } else { l };
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn fcross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// The 4×4 of a `Geo::Mat4` node (identity for anything else) — the fold's

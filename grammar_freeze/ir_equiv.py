@@ -77,13 +77,33 @@ def wire_str(obj: dict) -> str:
     return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
+def _canon_spans(spans):
+    """A `MeshData.spans` list is per-face source POSITIONS
+    `(line, col, end_line, end_col)` — the relief statement each face came from.
+    Absolute line/col are PROVENANCE: the reference compiles pre-freeze source
+    while the Rust side compiles the codemod's twin, so comment-stripping /
+    spacing shifts every position (e.g. `emboss` at L33→L24, end-col 43→42).
+    Canonicalize to each span's FIRST-APPEARANCE index within the list — this
+    keeps the structural check (face count + face→statement PARTITION order)
+    while dropping the shifting positions, so a real span-count / mis-attribution
+    bug still diverges but a pure line/col shift is PROV-ONLY."""
+    seen: dict = {}
+    out = []
+    for sp in spans:
+        key = tuple(sp) if isinstance(sp, list) else sp
+        out.append(seen.setdefault(key, len(seen)))
+    return out
+
+
 def strip_prov(v):
     """Drop provenance for a structural compare: recursively remove object keys
-    equal to `source` or ending in `source_ref` (mirrors the Rust test's
-    `strip_prov` exactly)."""
+    equal to `source` or ending in `source_ref`, and canonicalize `spans`
+    source-position lists (mirrors the Rust test's `strip_prov`, plus the span
+    provenance normalization the cross-freeze differential needs)."""
     if isinstance(v, dict):
         return {
-            k: strip_prov(val)
+            k: (_canon_spans(val) if k == "spans" and isinstance(val, list)
+                else strip_prov(val))
             for k, val in v.items()
             if k != "source" and not k.endswith("source_ref")
         }

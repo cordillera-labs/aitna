@@ -1219,6 +1219,61 @@ fn chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// RC5 — a joint axis read from a `let`-bound Frame MEMBER. `chain_tentacle::segment`:
+/// `joint flex = hinge link to:pf.normal` where `let pf: Frame = pivot (0,0,0)
+/// about:(1,0,0)`. `pf.normal` must resolve to the frame axis `(1,0,0)`, not the
+/// default `(0,0,1)`. Gated at the `segment` sub-shape (the file's last shape,
+/// `tentacle`, uses unported `fn`/`chain`). Linear (no trig) → byte-exact prov gate.
+#[test]
+fn segment_frame_member_axis_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__chain_tentacle.aitna", "segment");
+}
+#[test]
+fn segment_frame_member_axis_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__chain_tentacle.aitna",
+        "segment",
+        "aitna/eval/programs/chain_tentacle.aitna",
+    );
+}
+
+/// RC6 — a joint mounted on a DERIVED axis `part @ axis`. `semaphore_signal`:
+/// `joint pivot = hinge arm to:(pin @ axis)` attributes the source part `pin` as
+/// the joint `mount` (kind `derived-axis`) and seats the pivot at the pin's
+/// measured cylinder-axis origin `(0,0,2.0)` via `geo_axis`. Byte-exact prov gate.
+#[test]
+fn semaphore_at_axis_mount_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__semaphore_signal.aitna", "semaphore_signal");
+}
+#[test]
+fn semaphore_at_axis_mount_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__semaphore_signal.aitna",
+        "semaphore_signal",
+        "aitna/eval/programs/semaphore_signal.aitna",
+    );
+}
+
+/// RC7 — the §3.9 relief OVERLAP arrangement, whole-IR. `traction_plate`: two
+/// `emboss` pads + one `engrave` channel whose charted footprints overlap at a
+/// shared corner, driving the raised/cut region meshes (330 raised + 40 cut
+/// faces). Guards the `relief.rs` arrangement (a real-asset overlap-corner golden
+/// beyond the single-overlap probe). Struct gate; the byte-exact prov gate carries
+/// the canonical-rotation trig, so it is kept SEPARATE (a libm last-ULP mismatch
+/// there can't mask an arrangement bug the struct gate catches).
+#[test]
+fn traction_plate_relief_overlap_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__traction_plate.aitna", "traction_plate");
+}
+#[test]
+fn traction_plate_relief_overlap_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__traction_plate.aitna",
+        "traction_plate",
+        "aitna/eval/programs/traction_plate.aitna",
+    );
+}
+
 /// GREEN — `scatter(count:4, seed:1, dist:jittered) on top of { <raw geo> }`: the
 /// `specks` part geo is a rig-less `Group` of 4 `Xf(box, Mat4)` posed copies. Ported
 /// via `Geo::Group` + `eval_scatter` (`_call_scatter`): `_hash01` (FNV-1a u32-wrap +
