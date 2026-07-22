@@ -247,6 +247,58 @@ ASSETS = [
         "aitna/eval/programs/overlap_relief_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__overlap_relief_probe.aitna",
     ),
+    # C7 STAMP_HEADS combinator gate battery (one probe per combinator lacking a
+    # byte-exact ir_wire gate). The wire representation splits by BODY: a SHAPE body
+    # harvests as instance `::`-PartNodes; a RAW-GEO body bakes a `G.Group` geo VALUE
+    # (and scatter is ALWAYS a Group — its seeded placements are not in the IR).
+    #
+    # `mirror_probe`: `mirror(axis:x) of { leaf }` — chart-free reflection replicator,
+    # `wings::0__blade` + `wings::1__blade` instance parts (copy 1 the x-reflection,
+    # det -1). The `mirror_stamps` harvest path is PORTED (hinge_walker), so this is a
+    # GREEN byte-exact gate.
+    (
+        "aitna/eval/programs/mirror_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mirror_probe.aitna",
+    ),
+    # `mirror_geo_probe`: `mirror(axis:x) of { <raw geo> }` — no sub-shape, so the one
+    # `fin` part's geo is a `Group` node (two posed geos, no rig). RED: `geo.rs` has no
+    # `Group` variant. Gate #[ignore]d pending a Group port.
+    (
+        "aitna/eval/programs/mirror_geo_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mirror_geo_probe.aitna",
+    ),
+    # `linear_probe`: `linear(count:3, offset:(0,0,0.3)) of { seg }` — a CHART-FREE
+    # linear replicator, `row::N__bar` instance parts. RED: Rust `combinator_of`
+    # harvests only `linear ON S` charts + chart-free `mirror`/`place(radial|ring)`,
+    # NOT chart-free `linear`. Gate #[ignore]d pending that instance-expansion port.
+    (
+        "aitna/eval/programs/linear_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__linear_probe.aitna",
+    ),
+    # `map_probe`: `map(count:2) of { i: index -> seg }` — indexed replicator (identity
+    # frames), `stack::N__bar` instance parts. RED: `combinator_of` returns None for
+    # `map`. Gate #[ignore]d pending the `map` instance-expansion port.
+    (
+        "aitna/eval/programs/map_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__map_probe.aitna",
+    ),
+    # `chain_probe`: `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }` — the
+    # sequential tip-to-tail fold, `spine::N__bar` parts + `spine::N__flex` joints, each
+    # copy riding the prior copy's leaf hinge (cross-copy instance-joint-parent edges).
+    # RED: `combinator_of` returns None for `chain`. Gate #[ignore]d pending the port.
+    (
+        "aitna/eval/programs/chain_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__chain_probe.aitna",
+    ),
+    # `scatter_probe`: `scatter(count:4, seed:1, dist:jittered) on top of { <raw geo> }`
+    # — seeded arrangement on a flat chart. Scatter ALWAYS evaluates to a `Group` (rig
+    # dropped) and its placements are NOT in the IR (ROADMAP known gap). The `specks`
+    # part geo is a `Group` node. RED on both counts: `geo.rs` has no `Group` variant
+    # AND `_call_scatter` is realizer-only. Gate #[ignore]d pending both.
+    (
+        "aitna/eval/programs/scatter_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__scatter_probe.aitna",
+    ),
 ]
 
 

@@ -1000,3 +1000,104 @@ fn overlap_relief_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/overlap_relief_probe.aitna",
     );
 }
+
+// ============================================================================
+// C7 STAMP_HEADS combinator gate battery — one probe per combinator that lacked
+// a byte-exact ir_wire gate (linear/map/chain/scatter/mirror). Triage: GREEN
+// gates are ACTIVE; RED gates are #[ignore]d with the precise port TODO so the
+// branch stays fully green and the follow-up port just un-ignores them.
+//
+// The wire form splits by the combinator BODY: a SHAPE body harvests as instance
+// `::`-PartNodes (Rust `combinator_of`, compile.rs — supports `grid|linear|ring|
+// radial ON S` charts + chart-free `mirror` / `place(radial|ring)` ONLY); a
+// RAW-GEO body bakes a `G.Group` geo VALUE, and `geo.rs` has NO `Group` variant.
+// ============================================================================
+
+/// GREEN — `mirror(axis:x) of { leaf }`: a chart-free reflection replicator baking
+/// `wings::0__blade` (identity) + `wings::1__blade` (x-reflection, det -1) instance
+/// parts via the ported `mirror_stamps` path (the same hinge_walker exercises). Both
+/// part geos are `Xf` (instance path), fully in scope.
+#[test]
+fn mirror_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__mirror_probe.aitna", "mirror_probe");
+}
+#[test]
+fn mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__mirror_probe.aitna",
+        "mirror_probe",
+        "aitna/eval/programs/mirror_probe.aitna",
+    );
+}
+
+/// RED — `mirror(axis:x) of { <raw geo> }`: a raw-geo mirror body evaluates to a
+/// `G.Group` (two posed geos, no rig), so the single `fin` part's geo is a `Group`
+/// node. `aitna_core::geo::Geo` has no `Group` variant, so eval cannot reproduce it.
+#[test]
+#[ignore = "needs geo.rs Group variant — raw-geo mirror body bakes a `Group` geo node (compile.rs harvests only rigged mirror bodies as instances)"]
+fn mirror_geo_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__mirror_geo_probe.aitna",
+        "mirror_geo_probe",
+        "aitna/eval/programs/mirror_geo_probe.aitna",
+    );
+}
+
+/// RED — `linear(count:3, offset:(0,0,0.3)) of { seg }`: a CHART-FREE linear
+/// replicator baking `row::N__bar` instance parts. Rust `combinator_of` harvests
+/// only `linear ON S` flat charts plus chart-free `mirror`/`place(radial|ring)`;
+/// chart-free `linear` is not a recognized instance-expansion, so the part is left
+/// as an un-evaluated combinator call.
+#[test]
+#[ignore = "needs chart-free `linear` instance-expansion port — combinator_of (compile.rs) accepts `linear ON S` + chart-free mirror/place only, not chart-free linear"]
+fn linear_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__linear_probe.aitna",
+        "linear_probe",
+        "aitna/eval/programs/linear_probe.aitna",
+    );
+}
+
+/// RED — `map(count:2) of { i: index -> seg }`: the indexed replicator (identity
+/// frames) baking `stack::N__bar` instance parts. `combinator_of` returns None for
+/// `map` (no chart mount, not mirror/place), so the instance harvest never fires.
+#[test]
+#[ignore = "needs `map` instance-expansion port — combinator_of (compile.rs) returns None for map (identity-frame indexed replicator)"]
+fn map_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__map_probe.aitna",
+        "map_probe",
+        "aitna/eval/programs/map_probe.aitna",
+    );
+}
+
+/// RED — `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }`: the sequential
+/// tip-to-tail fold baking `spine::N__bar` parts + `spine::N__flex` joints, each
+/// copy's hinge riding the prior copy's leaf via cross-copy `instance-joint-parent`
+/// edges. `combinator_of` returns None for `chain`, and the fold's measured-extent
+/// stacking + leaf-joint auto-wiring is unported.
+#[test]
+#[ignore = "needs `chain` fold instance-expansion port — combinator_of (compile.rs) returns None for chain (measured tip-to-tail stack + leaf-joint auto-wire)"]
+fn chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__chain_probe.aitna",
+        "chain_probe",
+        "aitna/eval/programs/chain_probe.aitna",
+    );
+}
+
+/// RED — `scatter(count:4, seed:1, dist:jittered) on top of { <raw geo> }`: the
+/// `specks` part geo is a `Group` node. Scatter is RED on TWO counts: `geo.rs` has
+/// no `Group` variant, AND scatter's seeded placements are realizer-only
+/// (`_call_scatter`), never lowered into the IR (ROADMAP known gap). Porting needs
+/// a Group variant + `_scatter_coords`/`_hash01`/`_jittered_coords` + a
+/// scatter-into-IR normative slice.
+#[test]
+#[ignore = "needs geo.rs Group variant + scatter-into-IR port — _call_scatter (_scatter_coords/_hash01) is realizer-only, its Group placements never reach the IR"]
+fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__scatter_probe.aitna",
+        "scatter_probe",
+        "aitna/eval/programs/scatter_probe.aitna",
+    );
+}

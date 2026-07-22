@@ -1,0 +1,11 @@
+# `map count:2 of { i: index -> seg }` — the indexed replicator: `count` identity
+# frames (all at origin), body parameterized by the copy index. Bakes `stack::N__bar`
+# instance PartNodes. The `map` harvest is NOT ported (Rust `combinator_of` returns
+# None for `map`). Gated #[ignore] pending the `map` instance-expansion port.
+seg = shape {
+  part bar = cube((0.1, 0.1, 0.2)) |> move((0, 0, 0.1))
+}
+
+map_probe = shape {
+  part stack = map(count:2) of { i: index -> seg }
+}
