@@ -160,3 +160,27 @@ anchor `origin_*`/`axis_*`/`up_*` component refs), which need expr-level spans
 joint/instance `source_ref`/`mount_source_ref`. Only the literal-`vec` placement
 case fills `placement_source_ref` today (= the statement ref, per
 `_classify_part_placement` default_ref). See RESEARCH/DECISIONS for reconciliation.
+
+### IR provenance layer 2 — E1 params + C2 classification + C1 axis/frame anchors
+
+`compile_static` now also: threads `param_values` and emits the `params` meta
+map (`kind`/`domain`/`default`; `%` + `a..b` range + choice-set domains) per
+`evaluator.py::shape_params`/`_domain_range` (E1); classifies part
+placement/scale/rotation and fills the per-axis `*_source_ref` component refs via
+a ported resolver chain (`Classifier` — `_classify_part_placement` /
+`_classify_part_scale` / `_rotation_targets` / `_vec_component_refs` /
+`_resolve_name_*`) (C2); and evaluates `point`/`axis(segment)`/`frame`/`pivot`
+anchors with their bases + component refs (C1). Live-gated in BOTH golden sets:
+`beacon_tower` (vec placement), `hazard_bollard` (2 params + scale-vec +
+param-driven-unclassified move), `anchor_probe` (authored static point/axis/frame
+anchors). Component-ref/scalar-scale/rotation resolver branches no static golden
+exercises yet are unit-tested (`classifier_resolves_component_scale_and_rotation_refs`)
+and will gate live once C3/C5 land the joint/instance assets that use them.
+
+Still deferred: joints/instances (`JointNode`/`InstanceNode` +
+`mount_*`/`*_source_ref`) — C3/C5; and animation CHANNELS (`ChannelRec` from
+`shape_animations`) — deferred WITH the joint layer, because a channel references
+a joint DOF, so it can't be emitted (or point its ref anywhere) until joints
+exist. `surface`/`finish` produce `finishes: []` today; the finish layer is
+separate. `@`-sample placements (`surface-sample`/`path-sample`) need geometry
+sampling (`_sample_mount_basis`) and are deferred (kind stays None).
