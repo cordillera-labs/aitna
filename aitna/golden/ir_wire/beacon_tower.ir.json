@@ -1,6 +1,6 @@
 {
   "aitna_ir": 2,
-  "aitna_ir_minor": 0,
+  "aitna_ir_minor": 1,
   "anchors": [
     {
       "axis": null,
@@ -68,6 +68,7 @@
             ]
           }
         },
+        "segments": 1,
         "sel": null,
         "width": 0.06
       },
@@ -133,6 +134,7 @@
               ]
             }
           },
+          "segments": 1,
           "sel": null,
           "width": 0.03
         },
@@ -434,6 +436,7 @@
                       ]
                     }
                   },
+                  "segments": 1,
                   "sel": null,
                   "width": 0.01
                 },
@@ -479,6 +482,7 @@
                       ]
                     }
                   },
+                  "segments": 1,
                   "sel": null,
                   "width": 0.01
                 },
@@ -528,6 +532,7 @@
                       ]
                     }
                   },
+                  "segments": 1,
                   "sel": null,
                   "width": 0.01
                 },
@@ -573,6 +578,7 @@
                       ]
                     }
                   },
+                  "segments": 1,
                   "sel": null,
                   "width": 0.01
                 },
@@ -624,6 +630,7 @@
                     ]
                   }
                 },
+                "segments": 1,
                 "sel": null,
                 "width": 0.01
               },
@@ -669,6 +676,7 @@
                     ]
                   }
                 },
+                "segments": 1,
                 "sel": null,
                 "width": 0.01
               },
@@ -720,6 +728,7 @@
                   ]
                 }
               },
+              "segments": 1,
               "sel": null,
               "width": 0.01
             },
@@ -765,6 +774,7 @@
                   ]
                 }
               },
+              "segments": 1,
               "sel": null,
               "width": 0.01
             },
@@ -856,6 +866,7 @@
               ]
             }
           },
+          "segments": 1,
           "sel": null,
           "width": 0.02
         },
@@ -957,6 +968,7 @@
                 ]
               }
             },
+            "segments": 1,
             "sel": null,
             "width": 0.05
           },

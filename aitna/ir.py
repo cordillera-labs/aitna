@@ -43,7 +43,9 @@ from .bpy import geo as G
 # re-derives the shape's own finishes from source (the old realizer/IDE) would
 # double-count against a v2 wire; it must reject, not mis-render.
 IR_MAJOR = 2
-IR_MINOR = 0
+IR_MINOR = 1   # 2.1: additive — geo Bevel nodes now carry a `segments` field
+#              (author-set cut count; default 1). Forward-compatible: older
+#              readers ignore the new field.
 
 # ---------------------------------------------------------------------------
 #  Stable ids

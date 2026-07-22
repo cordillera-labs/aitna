@@ -291,6 +291,10 @@ ribbon.left_rail                  a named boundary edge of a swept/lofted/revolv
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel SEL radius:r           chamfer just SEL (Path|Group); bevel r alone = all edges
 s |> round SEL radius:r corner:mitre   fillet SEL; corner:/taper: = how bevels meet/feather
+s |> bevel r segments:n           cut count across the edge (alias `cuts:`): 1 = single flat
+                                  45° chamfer (sharp — the `bevel` default), higher = rounder.
+                                  `round` defaults to a multi-segment fillet. Applies to the
+                                  global and selective forms: `bevel r segments:3`, `round r cuts:6`.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for

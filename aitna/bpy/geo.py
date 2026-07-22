@@ -218,6 +218,10 @@ class Bevel:
     sel: "GeoNode" = None            # None → GLOBAL bevel (all edges); an `Edges`
     #                                  selector → bevel ONLY its edges (resolved against
     #                                  this solid's bmesh by exact position match).
+    segments: int = 1                # cut count across the edge: 1 = a single flat 45°
+    #                                  chamfer (sharp, the `bevel` default); higher =
+    #                                  more facets → a rounded edge (the `round` default).
+    #                                  Author-set via `segments:`/`cuts:`.
 
 
 @dataclass

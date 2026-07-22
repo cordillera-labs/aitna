@@ -2034,7 +2034,13 @@ class Env:
                 w = float(p0)
         else:
             w = float(self.named(call, "radius", 0.02))
-        return G.Bevel(w, subj, sel=sel)
+        # Cut count across the edge. `bevel` is a chamfer → 1 flat cut by default;
+        # `round` is a fillet → multi-segment by default. `segments:` (alias `cuts:`)
+        # overrides either, e.g. `bevel 0.02 segments:3` for a rounded chamfer.
+        default_seg = 1 if call.head == "bevel" else 4
+        segs = int(round(float(self.named(call, "segments",
+                                          self.named(call, "cuts", default_seg)))))
+        return G.Bevel(w, subj, sel=sel, segments=max(1, segs))
     _xf_round = _xf_bevel
 
     def _xf_shell(self, subj, call):

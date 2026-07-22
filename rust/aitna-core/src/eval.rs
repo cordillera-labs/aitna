@@ -567,9 +567,9 @@ impl<'a> Env<'a> {
     }
 
     fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
-        let (head, pos): (&str, &[Expr]) = match &right.kind {
-            ExprKind::Name(id) => (id.as_str(), &[]),
-            ExprKind::Call { head, pos, .. } => (head_name(head)?, pos),
+        let (head, pos, named): (&str, &[Expr], &[(String, Expr)]) = match &right.kind {
+            ExprKind::Name(id) => (id.as_str(), &[], &[]),
+            ExprKind::Call { head, pos, named } => (head_name(head)?, pos, named),
             _ => return Err("pipe rhs must be a transform call".into()),
         };
         match head {
@@ -602,10 +602,22 @@ impl<'a> Env<'a> {
                 } else {
                     self.eval(&pos[0])?.as_f64()?
                 };
+                // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
+                // fillet (multi-segment). `segments:`/`cuts:` overrides either.
+                let default_seg: i64 = if head == "bevel" { 1 } else { 4 };
+                let segments = match named
+                    .iter()
+                    .find(|(k, _)| k == "segments" || k == "cuts")
+                    .map(|(_, e)| e)
+                {
+                    Some(e) => (self.eval(e)?.as_f64()?.round() as i64).max(1),
+                    None => default_seg,
+                };
                 Ok(Val::Geo(Box::new(Geo::Bevel {
                     width: w,
                     child: Some(Box::new(subj.geo()?)),
                     sel: None,
+                    segments,
                 })))
             }
             "extrude" | "thicken" => {

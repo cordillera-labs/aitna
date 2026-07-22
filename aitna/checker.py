@@ -131,7 +131,8 @@ _PRIM_ARG_SORT = {
 _ARG_LABELS = {"radius", "height", "width", "depth", "size", "count", "sides",
                "rows", "cols", "gap", "offset", "step", "seed", "start",
                "r_base", "r_top", "inner", "outer", "min", "max",
-               "at", "normal", "up", "origin", "fillet", "axis", "roll", "face_out"}
+               "at", "normal", "up", "origin", "fillet", "axis", "roll", "face_out",
+               "segments", "cuts"}
 
 import re as _re
 _CODE_RE = _re.compile(r"[A-Z]-[A-Z0-9-]+")   # E-/W-/I-/S-/B-… tier prefixes

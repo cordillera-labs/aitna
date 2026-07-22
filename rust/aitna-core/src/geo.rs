@@ -18,6 +18,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Default cut count for a `Bevel` whose wire omits `segments` (pre-2.1 IR):
+/// a single flat chamfer, matching the `bevel` op default.
+fn bevel_segments_default() -> i64 {
+    1
+}
+
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,12 +44,17 @@ pub enum Geo {
     },
 
     /// A bevel/round. `sel` (an edge selector) is `None` for a global bevel.
+    /// `segments` is the author-set cut count across the edge (1 = a single flat
+    /// chamfer; higher = a rounded edge). Additive in `aitna_ir` 2.1 — older wire
+    /// without it defaults to 1.
     Bevel {
         width: f64,
         #[serde(default)]
         child: Option<Box<Geo>>,
         #[serde(default)]
         sel: Option<Box<Geo>>,
+        #[serde(default = "bevel_segments_default")]
+        segments: i64,
     },
 
     /// A boolean (`union` / `diff` / `intersect`).

@@ -587,7 +587,7 @@ def _boolean(a, b, op):
     return a
 
 
-def _bevel_selective(obj, width, sel, mat):
+def _bevel_selective(obj, width, sel, mat, segments=1):
     """Bevel/round ONLY the edges named by the selector `sel` (an `Edges` value),
     resolved against this solid's bmesh by EXACT position match — robust because both the
     solid and the selector come from the same deterministic solid expression, so endpoints
@@ -607,17 +607,20 @@ def _bevel_selective(obj, width, sel, mat):
     if not chosen:
         bm.free(); return obj
     bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
-                    segments=2, profile=0.5, affect="EDGES", clamp_overlap=True)
+                    segments=max(1, int(segments)), profile=0.5, affect="EDGES",
+                    clamp_overlap=True)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     bm.to_mesh(obj.data); bm.free()
     return obj
 
 
-def _bevel(obj, width):
+def _bevel(obj, width, segments=1):
+    # segments = author-chosen cut count (Bevel.segments): 1 = single flat 45° chamfer
+    # (sharp, low-poly — the `bevel` default); higher = rounded edge (the `round` default).
     mod = obj.modifiers.new("bevel", "BEVEL")
     mod.width = max(1e-4, width)
-    mod.segments = 2
+    mod.segments = max(1, int(segments))
     mod.limit_method = "ANGLE"
     mod.angle_limit = math.radians(40)
     _apply_mod(obj, mod)
@@ -1479,9 +1482,10 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         obj = realize(g.child, mat)
         if obj is None:
             return None
+        segs = getattr(g, "segments", 1)
         if getattr(g, "sel", None) is None:
-            return _bevel(obj, g.width)          # global — all edges
-        return _bevel_selective(obj, g.width, g.sel, mat)
+            return _bevel(obj, g.width, segs)    # global — all edges
+        return _bevel_selective(obj, g.width, g.sel, mat, segs)
 
     if t == "Op":
         a = realize(g.a, mat)
