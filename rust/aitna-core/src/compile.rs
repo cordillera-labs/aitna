@@ -878,11 +878,19 @@ pub fn compile_static<'a>(
 
     // Merge harvested nodes AFTER the direct ones (the reference order): direct
     // joints/anchors/edges first, then the `::`-namespaced instance members.
-    // Direct-shape finishes never reach the wire, so `finishes` = harvested only.
     joints.extend(h_joints);
     anchors.extend(h_anchors);
     edges.extend(h_edges);
-    let finishes = h_finishes;
+    // MATERIALS UNIFIED INTO THE IR (DECISIONS 8c88f54): `finishes` carries the
+    // harvested/instanced finishes FIRST (base-priority) then the top shape's OWN
+    // direct/composition-site finishes LAST (override order) — mirrors
+    // `_assembly_graph_with_instances`'s `assembly_finishes + eval_materials(sd)`.
+    // (part/side/subpart targets only; selector `region`/provenance targets need
+    // the C0 charting layer — see the ignored gates.)
+    let mut finishes = h_finishes;
+    for f in shape_finishes(body, &mut env)? {
+        finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
+    }
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
     let mut drivers: BTreeMap<String, Vec<String>> = BTreeMap::new();

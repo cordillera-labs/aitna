@@ -24,7 +24,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Wire major — a breaking change (renamed/removed/re-typed field) bumps this.
-pub const IR_MAJOR: u32 = 1;
+// v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
+// direct/composition-site finishes plus the propagated instanced ones — so a v1
+// decoder that re-derived direct finishes must reject a v2 wire.
+pub const IR_MAJOR: u32 = 2;
 /// Wire minor — an additive optional field bumps this.
 pub const IR_MINOR: u32 = 0;
 
