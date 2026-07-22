@@ -113,6 +113,16 @@ gated the cheap way before we cross the mesh line.
 
 ## Phase 3 — mesh kernel + relief/CSG baking  ·  ε-equivalence  ·  the pivot
 
+**⚠ BLOCKED at entry — toolchain (2026-07-22).** The ratified `manifold` kernel
+builds via CMake C++ (`manifold3d`/`manifold-csg-sys`): a bounded build attempt
+here panics at `cmake configure: No such file or directory`. This box has `g++` +
+the `wasm32-unknown-unknown` target but is MISSING `cmake`, `clang`, and
+`emscripten`/`wasm-pack` — the last is needed for the cross-platform
+(native-vs-wasm) determinism half of the spike, the actual entry gate. Provision
+`cmake` + `clang` + `emscripten` + `wasm-pack` (via the VM bootstrap, not ad-hoc) —
+or decide on a pure-Rust CSG — before Phase 3 code. Also needs a DESIGN call: what
+the ε-gate measures (volume / AABB / genus / sampled-surface-distance) + tolerance.
+
 **Goal:** produce real mesh geometry in Rust. This is where the verification regime
 changes and the CSG kernel is chosen.
 - **Decision at phase entry (do NOT defer into a slice):** the CSG/mesh kernel.
