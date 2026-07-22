@@ -1136,14 +1136,17 @@ fn chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// RED — `scatter(count:4, seed:1, dist:jittered) on top of { <raw geo> }`: the
-/// `specks` part geo is a `Group` node. Scatter is RED on TWO counts: `geo.rs` has
-/// no `Group` variant, AND scatter's seeded placements are realizer-only
-/// (`_call_scatter`), never lowered into the IR (ROADMAP known gap). Porting needs
-/// a Group variant + `_scatter_coords`/`_hash01`/`_jittered_coords` + a
-/// scatter-into-IR normative slice.
+/// GREEN — `scatter(count:4, seed:1, dist:jittered) on top of { <raw geo> }`: the
+/// `specks` part geo is a rig-less `Group` of 4 `Xf(box, Mat4)` posed copies. Ported
+/// via `Geo::Group` + `eval_scatter` (`_call_scatter`): `_hash01` (FNV-1a u32-wrap +
+/// banker's-round quantization), `_jittered_coords`, the chart sample + `quarter`-yaw
+/// tangent basis, `translate(o) @ rot`. Both struct + byte-exact prov gates. (poisson/
+/// voronoi dists stay unported — they error loudly; no golden exercises them.)
 #[test]
-#[ignore = "needs geo.rs Group variant + scatter-into-IR port — _call_scatter (_scatter_coords/_hash01) is realizer-only, its Group placements never reach the IR"]
+fn scatter_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__scatter_probe.aitna", "scatter_probe");
+}
+#[test]
 fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__scatter_probe.aitna",

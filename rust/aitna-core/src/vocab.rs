@@ -22,3 +22,43 @@ pub fn is_flat_surface_kind(kind: &str) -> bool {
 pub fn is_chartable_flat_kind(kind: &str) -> bool {
     matches!(kind, "disc" | "quad" | "ngon" | "polygon")
 }
+
+/// `_hash01` (`vocab.py:64`): a DETERMINISTIC pseudo-random float in `[0,1)` from
+/// its args — FNV-1a mix + an avalanche finalizer, the seeded RNG scatter/`_rand`
+/// build on. Every op is u32 modular (`wrapping_*`), matching Python's `& 0xFFFFFFFF`.
+///
+/// The quantization `int(round(a*1000.0))` is Python's builtin `round` — round-half-
+/// to-EVEN (banker's), NOT `f64::round` (half-away). A single wrong bit here changes
+/// EVERY placement, so `round_ties_even` is load-bearing (RESEARCH.md; precedent
+/// `relief::py_round_i64`). The `as i64 as u32` cast wraps negatives the two's-
+/// complement way Python's `& 0xFFFFFFFF` does.
+pub fn hash01(args: &[f64]) -> f64 {
+    let mut h: u32 = 2166136261;
+    for &a in args {
+        let x = (a * 1000.0).round_ties_even() as i64 as u32;
+        h = (h ^ x).wrapping_mul(16777619);
+    }
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 16;
+    (h as f64) / 4294967296.0
+}
+
+#[cfg(test)]
+mod hash_tests {
+    use super::hash01;
+    /// Locks `hash01` against the reference `_vocab._hash01` (hand-computed via
+    /// CPython): the exact values scatter's `jittered` coords + `quarter` yaw read
+    /// for `seed=1`. A drift here means a u32-wrap or banker's-round divergence.
+    #[test]
+    fn hash01_matches_reference() {
+        // _hash01(0, 8) — jittered ju at idx 0, seed*7+1 for seed=1.
+        assert_eq!(hash01(&[0.0, 8.0]), 0.42104746820405126);
+        // _hash01(0, 10) — density cull key (seed*7+3); ≤ 1.0 always.
+        assert_eq!(hash01(&[0.0, 10.0]), 0.018799907062202692);
+        // _hash01(3, 6) — yaw key at i=3 (seed+5): int(0.5366*4)=2 → θ=π.
+        assert_eq!(hash01(&[3.0, 6.0]), 0.5366103239357471);
+    }
+}

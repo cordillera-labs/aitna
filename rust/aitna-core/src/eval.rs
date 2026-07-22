@@ -897,6 +897,22 @@ impl<'a> Env<'a> {
         if word == "of" && matches!(clause_head_name(head), Some("mirror")) {
             return self.eval_mirror_geo(head, arg);
         }
+        // `scatter(count:… seed:…) on <surface> of { <raw geo> }` — a seeded random
+        // arrangement of a raw-geo element kit over a surface chart, baking a rig-less
+        // `G.Group` of posed `Xf(elem, mat)` items (`_call_scatter`, evaluator.py:2796).
+        // The AST nests as `Clause{of, head: Clause{on, head: Call{scatter}, arg: S},
+        // arg: closure}`, so the `of` head is itself an `on`-clause on a scatter call.
+        if word == "of" {
+            if let ExprKind::Clause { word: iw, head: ihead, arg: surf } = &head.kind {
+                if iw == "on" {
+                    if let ExprKind::Call { head: sh, named, .. } = &ihead.kind {
+                        if matches!(&sh.kind, ExprKind::Name(n) if n == "scatter") {
+                            return self.eval_scatter(named, surf, arg);
+                        }
+                    }
+                }
+            }
+        }
         // `faces from <halfspace>` → a `Faces` planar-cut surface value
         // (`_call_faces`). The `from` operand feeds `_faces_cut_plane`.
         if word == "from" && matches!(clause_head_name(head), Some("faces")) {
@@ -1020,6 +1036,100 @@ impl<'a> Env<'a> {
             rig: None,
             stamps: vec![],
         })))
+    }
+
+    /// `_call_scatter` (`evaluator.py:2796`): a seeded random arrangement of a raw-geo
+    /// element kit over a surface chart. For each `(u,v)` in `_scatter_coords`, sample
+    /// the chart, build a tangent-rotated basis (`yaw`: `free`|`quarter`|else 0), pose
+    /// `translate(o) @ rot` (× an optional `scale` band), pick an element by hash, and
+    /// wrap `Xf(elem, mat)`. Returns a rig-less, non-stamped `Group` (the realizer
+    /// drops any rig; scatter geo is always a flat Group). `_relieved` is a no-op here
+    /// (a part-expr eval carries no relief footprints).
+    fn eval_scatter(
+        &mut self,
+        named: &[(String, Expr)],
+        surf_expr: &Expr,
+        of_arg: &Expr,
+    ) -> Result<Val, String> {
+        use std::f64::consts::{PI, TAU};
+        let surf = self.eval(surf_expr)?.geo()?;
+        let ch = chart::surface_chart(&surf);
+        if !ch.charted {
+            return Err(format!("E-CAP: cannot scatter on this surface — {}", ch.reason));
+        }
+        // count:int(round(12)); density clamped [0,1]; seed is a FLOAT (hash arg).
+        let count = self.named_num(named, "count", 12.0)?.round_ties_even() as i64;
+        let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
+        let seed = self.named_num(named, "seed", 0.0)?;
+        let yaw = enum_word(named, "yaw", "quarter");
+        let dist = enum_word(named, "dist", "jittered");
+        // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
+        let (slo, shi) = match named.iter().find(|(k, _)| k == "scale").map(|(_, e)| e) {
+            Some(e) => match self.eval(e)? {
+                Val::Vec(t) if t.len() >= 2 => (t[0], t[1]),
+                Val::Num(x) => (x, x),
+                _ => (1.0, 1.0),
+            },
+            None => (1.0, 1.0),
+        };
+        let elems = scatter_elements(of_arg)?;
+        if elems.is_empty() {
+            return Err("scatter needs an element: `of { e }` or `of [a, b, …]`".into());
+        }
+        let coords = scatter_coords(count, density, seed, &dist)?;
+        let mut items = Vec::with_capacity(coords.len());
+        for (i, (u, v)) in coords.iter().enumerate() {
+            let (o, nrm, tu, tv) = ch.sample(*u, *v);
+            let ih = i as f64;
+            let th = match yaw.as_str() {
+                "free" => vocab::hash01(&[ih, seed + 5.0]) * TAU,
+                "quarter" => ((vocab::hash01(&[ih, seed + 5.0]) * 4.0) as i64) as f64 * (PI / 2.0),
+                _ => 0.0,
+            };
+            let (c_, s_) = (th.cos(), th.sin());
+            // au = tu·cos + tv·sin ; av = −tu·sin + tv·cos (in-plane rotate by θ).
+            let au = [
+                tu[0] * c_ + tv[0] * s_,
+                tu[1] * c_ + tv[1] * s_,
+                tu[2] * c_ + tv[2] * s_,
+            ];
+            let av = [
+                -tu[0] * s_ + tv[0] * c_,
+                -tu[1] * s_ + tv[1] * c_,
+                -tu[2] * s_ + tv[2] * c_,
+            ];
+            // rot columns au | av | nrm (row-major, translation-free).
+            let rot = Mat4 {
+                m: [
+                    au[0], av[0], nrm[0], 0.0, //
+                    au[1], av[1], nrm[1], 0.0, //
+                    au[2], av[2], nrm[2], 0.0, //
+                    0.0, 0.0, 0.0, 1.0,
+                ],
+            };
+            let mut mat = Mat4::translate(o).matmul(&rot);
+            if slo != 1.0 || shi != 1.0 {
+                let s = slo + (shi - slo) * vocab::hash01(&[ih, seed + 4.0]);
+                mat = mat.matmul(&Mat4::scale([s, s, s]));
+            }
+            let pick = ((vocab::hash01(&[ih, seed + 9.0]) * elems.len() as f64) as i64) as usize
+                % elems.len();
+            let picked = self.eval(elems[pick])?;
+            items.push(apply_mat(picked, mat).geo()?);
+        }
+        Ok(Val::Geo(Box::new(Geo::Group {
+            items,
+            rig: None,
+            stamps: vec![],
+        })))
+    }
+
+    /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
+    fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
+        match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
+            Some(e) => self.eval(e)?.as_f64(),
+            None => Ok(default),
+        }
     }
 
     /// `_mirror_scale` (`evaluator.py:3309`): the reflect scale vector for
@@ -1744,6 +1854,73 @@ fn scan_cut<'a>(e: &'a Expr, cname: &str) -> Option<(Option<&'a Expr>, bool)> {
         }
     }
     None
+}
+
+/// `_enum_word` (`evaluator.py`): a named arg whose value is an enum WORD (a `Name`
+/// node read literally, never resolved as a binding) → its id, else `default`.
+fn enum_word(named: &[(String, Expr)], key: &str, default: &str) -> String {
+    match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
+        Some(Expr { kind: ExprKind::Name(id), .. }) => id.clone(),
+        _ => default.to_string(),
+    }
+}
+
+/// `_scatter_elements` (`evaluator.py:2782`): the element AST node(s) of a scatter —
+/// a single `of { e }` closure body, or the items of `of [a, b, …]`. A bare `of <e>`
+/// (non-closure, non-list) is the single element.
+fn scatter_elements(of_arg: &Expr) -> Result<Vec<&Expr>, String> {
+    match &of_arg.kind {
+        ExprKind::Closure { body, .. } => Ok(vec![&body.result]),
+        ExprKind::List(items) => Ok(items.iter().collect()),
+        _ => Ok(vec![of_arg]),
+    }
+}
+
+/// `_clamp01` (`evaluator.py:2718`): clamp into the chart-safe band `[0.02, 0.98]`
+/// (keeps scattered points off the exact face edge). NOTE order — `min(max(x,lo),hi)`.
+fn clamp01(x: f64) -> f64 {
+    x.max(0.02).min(0.98)
+}
+
+/// `_scatter_coords` (`evaluator.py:2721`): chart `[0,1]²` samples by distribution.
+/// Only `jittered` (the default) is byte-verified + ported; `poisson`/`voronoi` are
+/// unported (their dart-throw / Lloyd-relaxation loops reach no golden) and error
+/// loudly rather than silently mis-scatter. Any other word falls to `jittered`
+/// (matching the reference's `else` arm).
+fn scatter_coords(count: i64, density: f64, seed: f64, dist: &str) -> Result<Vec<(f64, f64)>, String> {
+    match dist {
+        "poisson" | "voronoi" => Err(format!(
+            "scatter dist:{dist} is not yet ported to the Rust IR — only `jittered` is \
+             byte-verified against the reference (TODO: port _{dist}_coords, evaluator.py)"
+        )),
+        _ => Ok(jittered_coords(count, density, seed)),
+    }
+}
+
+/// `_jittered_coords` (`evaluator.py:2734`): a `⌈√count⌉` grid, each cell
+/// density-culled + jittered by hash — even, sparse, deterministic. Returns the
+/// first `count` kept samples.
+fn jittered_coords(count: i64, density: f64, seed: f64) -> Vec<(f64, f64)> {
+    let g = ((count.max(1) as f64).sqrt().ceil() as i64).max(1);
+    let cell = 1.0 / g as f64;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut idx: i64 = 0;
+    for r in 0..g {
+        for c in 0..g {
+            let ifx = idx as f64;
+            if vocab::hash01(&[ifx, seed * 7.0 + 3.0]) <= density {
+                let ju = (vocab::hash01(&[ifx, seed * 7.0 + 1.0]) - 0.5) * cell * 0.8;
+                let jv = (vocab::hash01(&[ifx, seed * 7.0 + 2.0]) - 0.5) * cell * 0.8;
+                out.push((
+                    clamp01((c as f64 + 0.5) * cell + ju),
+                    clamp01((r as f64 + 0.5) * cell + jv),
+                ));
+            }
+            idx += 1;
+        }
+    }
+    out.truncate(count.max(0) as usize);
+    out
 }
 
 /// The builtin/transform name of a call head (the static subset only calls bare
