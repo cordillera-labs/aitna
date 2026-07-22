@@ -8,7 +8,11 @@
 use serde_json::Value;
 
 fn check(src: &str) -> Value {
-    serde_json::from_str(&aitna_wasm::check(src).unwrap()).unwrap()
+    serde_json::from_str(&aitna_wasm::check(src, "").unwrap()).unwrap()
+}
+
+fn check_styled(src: &str, styles: &str) -> Value {
+    serde_json::from_str(&aitna_wasm::check(src, styles).unwrap()).unwrap()
 }
 
 fn codes(env: &Value) -> Vec<(String, String)> {
@@ -93,8 +97,30 @@ fn style_tier_stays_suppressed_matching_the_service_default() {
     );
 }
 
+#[test]
+fn styles_opt_in_surfaces_the_style_tier() {
+    // The SAME buffer, checked with `styles="all"`, now surfaces the S- tier
+    // (a 2-letter binding → S-NAMING, style severity). Opt-in per rule works too:
+    // `styles="naming"` yields S-NAMING but not S-BEVEL.
+    let src = "mk = shape {\n  let bb = 1.5\n  part p = cube(bb)\n}\n";
+    let all = check_styled(src, "all");
+    assert_eq!(all["valid"], true, "style lints never invalidate");
+    let cs = codes(&all);
+    assert!(
+        cs.iter().any(|(c, s)| c == "S-NAMING" && s == "style"),
+        "styles=all surfaces S-NAMING(style), got {cs:?}"
+    );
+    // per-rule opt-in: naming only
+    let just_naming = codes(&check_styled(src, "naming"));
+    assert!(just_naming.iter().any(|(c, _)| c == "S-NAMING"));
+    assert!(
+        !just_naming.iter().any(|(c, _)| c == "S-BEVEL"),
+        "opting in `naming` must not surface `bevel`, got {just_naming:?}"
+    );
+}
+
 fn check_module(src: &str, path: &str, overlays: &str) -> Value {
-    serde_json::from_str(&aitna_wasm::check_module(src, path, overlays).unwrap()).unwrap()
+    serde_json::from_str(&aitna_wasm::check_module(src, path, overlays, "").unwrap()).unwrap()
 }
 
 #[test]

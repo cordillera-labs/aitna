@@ -118,6 +118,19 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Parse the opt-in STYLE selector the IDE passes to `check`/`check_module`: a
+/// comma-separated list of rule slugs (`"naming"`), profiles (`"art"`/`"house"`),
+/// or `"all"`. Empty / whitespace = styles OFF (the default — the S-* tier stays
+/// suppressed, matching `service.py`'s `styles=None`).
+fn parse_styles(styles: &str) -> Vec<String> {
+    styles
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// Parse Aitna source; return the AST as JSON (serde form), or the parse error
 /// as a JS exception.
 #[wasm_bindgen]
@@ -138,11 +151,19 @@ pub fn parse(src: &str) -> Result<String, JsError> {
 /// statically with no resolver ([`aitna_core::sem::check`]), matching what the
 /// IDE POSTs today (one buffer, no workspace). For an in-memory multi-file
 /// workspace, use [`check_module`].
+///
+/// `styles` opts in the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
 #[wasm_bindgen]
-pub fn check(src: &str) -> Result<String, JsError> {
+pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
+    let rules = parse_styles(styles);
     let env = match aitna_core::parse(src) {
         Ok(prog) => {
-            let sem = aitna_core::sem::check(&prog);
+            let sem = if rules.is_empty() {
+                aitna_core::sem::check(&prog)
+            } else {
+                let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
+                aitna_core::sem::check_styled(&prog, &slugs)
+            };
             check_envelope(src, &prog, &sem)
         }
         Err(e) => parse_reject_json(src, &e),
@@ -156,11 +177,18 @@ pub fn check(src: &str) -> Result<String, JsError> {
 /// `overlays_json` is `{ "<workspace-rel path>": "<source>", … }` — every file
 /// the workspace can resolve, INCLUDING the buffer itself. Resolution is
 /// confined to a virtual root and served purely from the overlay map (no disk),
-/// so a missing import is `E-IMPORT` exactly as on the server.
+/// so a missing import is `E-IMPORT` exactly as on the server. `styles` opts in
+/// the STYLE tier (see [`parse_styles`]); `""` = OFF (default).
 #[wasm_bindgen]
-pub fn check_module(src: &str, path: &str, overlays_json: &str) -> Result<String, JsError> {
+pub fn check_module(
+    src: &str,
+    path: &str,
+    overlays_json: &str,
+    styles: &str,
+) -> Result<String, JsError> {
     let overlays: HashMap<String, String> =
         serde_json::from_str(overlays_json).map_err(|e| JsError::new(&e.to_string()))?;
+    let rules = parse_styles(styles);
     // A virtual workspace root; every overlay path is taken relative to it. The
     // buffer's own directory is its base_dir so relative imports resolve like on
     // disk.
@@ -173,7 +201,12 @@ pub fn check_module(src: &str, path: &str, overlays_json: &str) -> Result<String
     let base_dir = base_dir.parent().unwrap_or(root);
     let env = match aitna_core::parse(src) {
         Ok(prog) => {
-            let sem = aitna_core::sem::check_in_with(&prog, base_dir, resolver);
+            let sem = if rules.is_empty() {
+                aitna_core::sem::check_in_with(&prog, base_dir, resolver)
+            } else {
+                let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
+                aitna_core::sem::check_in_with_styles(&prog, base_dir, resolver, &slugs)
+            };
             check_envelope(src, &prog, &sem)
         }
         Err(e) => parse_reject_json(src, &e),
