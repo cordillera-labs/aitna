@@ -226,3 +226,34 @@ Still deferred (unchanged): C4 seat-matrix baking, C5 instance joints
 (`_inst_joint_meta`), and `@`-sample mounts. Instanced channels (e.g.
 hinge_walker's `animate stride`) ride the C5 instance layer, so a channel on an
 instanced DOF is C5-blocked; the standalone `channel_probe` is the S8 gate.
+
+### IR instancing (C5 Phase A) — unseated single-level landed; combinators/finishes deferred
+
+`compile_static` harvests an unseated instance part `p = sub(args) |> …` into
+`::`-keyed nodes: a recursive sub-shape compile (the sub's own AssetIR is the
+rig, giving byte-exact provenance inheritance per spec invariant 6), posed +
+namespaced at harvest. Ports A2 (`instance_of`/sibling resolution), A3 (arg bind
+in parent scope + driver remap via `ref_closure & parent_params`), A1 (pose:
+pivots=points, hinge axes PSEUDOVECTORS `det·M·axis`, slide vector+rescale, geo
+one `Xf` per pipe), A4 (`_finalize_assembly_graph` `::` re-keying + the four C5
+edge kinds), A6 (source_ref inheritance, `dof`/`mount` namespacing, InstanceNode).
+UNSEATED ONLY: host_part/host_owner None, no instance-parent edge, root joints
+parent to None. Gated byte-exact by `instance_probe`. The pseudovector det-flip
+is unit-asserted under an x-mirror (instance_probe's translation pose has det=1).
+
+Deliberate architecture note: NO live `Val::Group{rig}` value (A0) — the
+recursive-compile path gates the single-level unseated case without it. A live
+Group value becomes necessary for A5.
+
+Deferred (A5 + follow-ons — each a large chunk):
+- **A5 combinators**: `mirror(axis:)/ring/of[list]` over a `{ i: index -> … }`
+  closure — needs closure eval + index binding, `_namespace_rig` (`<idx>__`
+  INSIDE one `::` segment → `legs::0__hip`), `_stamp_frames` (per-copy pose,
+  mirror det-flip). Gate: `hinge_walker` (2 mirrored legs, driver fan-out
+  `stride`→both knees, nested `on` joints, all 5 edge kinds).
+- **Finish layer**: `hinge_walker`/`leg` carry `finish … with:<mat>` → 6
+  namespaced finishes in the wire; `compile_static` still emits `finishes: []`
+  (deferred since C1). Needs `eval_materials` + `_propagated_finishes` +
+  `_ns_finish` + the Finish wire model. Required for the hinge_walker gate.
+- C4 seat-baking, C5 seated integration (`instance-parent`/root-seat provenance,
+  non-identity `_pose_anchor`), imported sub-shapes (only local siblings today).
