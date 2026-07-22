@@ -42,6 +42,7 @@ ASSETS = [
     "aitna/assets/lib/hinge_walker.aitna",   # mirror-instanced nested-hinge rig + animation
     "aitna/assets/lib/rail_carrier.aitna",   # moving-parent mount: slide/travel carrying an arm unit
     "aitna/eval/programs/beacon_tower.aitna",
+    "aitna/eval/programs/anchor_probe.aitna",  # static point/axis/frame anchors (C1)
     "aitna/eval/showcase/corkscrew.aitna",
     "aitna/gallery/spectrum_ring.aitna",
     "aitna/gallery/hazard_bollard.aitna",
