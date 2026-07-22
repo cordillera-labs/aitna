@@ -56,9 +56,11 @@ The `harbor_crane` asset has an unbound `slew` driver; it is a pre-existing brok
 rig, now LOUD rather than silent. Left in the corpus as-is; either bind the driver or
 retire the asset.
 
-## `"rust-more-exhaustive"` — an intentional but tracked divergence
+## `"rust-more-exhaustive"` — RATIFIED, no longer tech debt (see DECISIONS.md)
 
 The Rust checker descends into unknown-call subtrees that the Python reference's
-error recovery stops at, so Rust can emit MORE diagnostics on malformed input. This
-is a deliberate kept divergence (a design call), not a bug — but it is a real
-Rust-vs-reference behavioural difference worth remembering when reconciling output.
+error recovery stops at, so Rust can emit MORE diagnostics on malformed input.
+This is now a RATIFIED permanent divergence (DECISIONS.md → "Differential parity"):
+the `fuzz_sem` gate enforces a strict SUPERSET (`python_codes ⊆ rust_codes`), so
+extra Rust codes are allowed by design and there is nothing to reconcile. Kept
+here only as a pointer; the entry is no longer debt.

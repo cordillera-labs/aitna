@@ -170,6 +170,44 @@ When the port surfaces a genuine bug, fix it in the Python reference FIRST, then
 port the fix — so Python stays the authoritative source of conformance and the two
 implementations don't diverge through the fix.
 
+## Differential parity (Python reference ↔ Rust port)
+
+### The Rust checker is a STRICT SUPERSET of the reference — not multiset-equal
+
+The `fuzz_sem` differential gate asserts, for every program, `python_codes ⊆
+rust_codes` by PER-CODE PRESENCE (a set relation, not a multiset equality). Every
+distinct diagnostic code the reference emits MUST also be emitted by Rust — zero
+Python-only codes — but Rust may emit MORE (extra codes, or a higher count of a
+shared code) and that is *correct by decision*, not a bug to chase. Rationale: the
+two are compared on the SAME generated source but through DIFFERENT front ends
+(pre-freeze reference parser vs the frozen-PEG Rust parser), and Rust's checker
+deliberately descends further into malformed input. Making the gate demand exact
+multiset equality would force us to replicate the reference's incidental
+error-recovery *stopping points* — behavior the freeze did not bless. The superset
+is the honest, enforceable contract: Rust never says LESS than the reference.
+
+### `rust-more-exhaustive` is a KEPT, permanent divergence
+
+Rust descends into an unknown call's arg/named/pipe subtrees that the reference's
+error-recovery stops short of, so on undefined-name-heavy input Rust emits MORE
+`E-NAME`/`E-SORT`/`E-CONSTR`/… of the same family. This was previously "tracked
+tech debt"; it is now a RATIFIED divergence — Rust is the more exhaustive spec.
+The superset gate (above) makes it a non-issue by construction (extra Rust codes
+are allowed), so there is nothing left to reconcile. Do not add machinery to
+suppress it or to make Rust emit fewer codes.
+
+### The `check` STYLE tier is opt-in, per rule or profile; default OFF
+
+The `S-*` (style/taste) tier stays suppressed by default on every check surface —
+`sem::check` / `sem::check_in`, `service.py` (`styles=None`), the CLI (`aitna
+check` with no `--styles`), and the wasm `check`/`check_module` (`styles=""`). It
+is opted in explicitly: a comma-list of rule slugs (`naming`), profiles (`art` =
+bevel+smooth, `house` = the six authoring-hygiene rules), or `all`. This keeps the
+IDE's default diagnostics quiet (a valid rig alone trips dozens of style lints)
+while letting an author (or the differential gate, run styles-ON on both sides)
+surface the tier deliberately. `sem::expand_styles` is the single expansion site,
+faithful to `checker.py`'s `STYLE_PROFILES`.
+
 ## Kept, don't re-litigate
 
 - **Both `annulus` AND `sector` stay.** `annulus` is reducible to `disc ∖ disc` but
