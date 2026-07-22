@@ -951,7 +951,14 @@ impl Sem {
             };
             if let Some(name) = named {
                 if name.chars().count() <= 2 {
-                    self.err(
+                    // Anchor on the BINDING STATEMENT's own span (`err_at`, not the
+                    // bare `err` that stamps the stale `cur_span` left by the last
+                    // walk). The reference passes the statement node to `err`
+                    // (checker.py 1186), so the squiggle lands on the binding — and
+                    // two same-named bindings (`let bb` … `let bb`) get distinct
+                    // dedup keys and both survive, matching the reference's count.
+                    self.err_at(
+                        st.span,
                         "S-NAMING",
                         format!(
                             "'{name}' — params/lets/parts should be self-evident; avoid \
@@ -962,7 +969,10 @@ impl Sem {
             }
             if let StmtKind::Let { name, ann: None, value } = &st.kind {
                 if nonobvious(value) {
-                    self.err(
+                    // Same anchoring as S-NAMING — the binding statement's span
+                    // (reference: `err(..., st)`, checker.py 1190).
+                    self.err_at(
+                        st.span,
                         "S-ANNOTATE",
                         format!(
                             "let '{name}' — its sort isn't obvious from the RHS head; add \
