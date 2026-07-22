@@ -115,6 +115,32 @@ impl<'a> Env<'a> {
         }
     }
 
+    /// Register the program's TOP-LEVEL `let`/`def` bindings as a file scope (the
+    /// reference `_file_scope`), so a shape body can reference a top-level
+    /// `let steel = material(…)`. Body bindings keep priority (only fills names
+    /// not already defined).
+    pub fn add_file_lets(&mut self, program: &'a [Stmt]) {
+        for st in program {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
+                    self.defs.entry(name.as_str()).or_insert(value);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Bind a single local (`push`/`pop` a one-name scope) — used to bind a
+    /// combinator closure's copy-index `i` while evaluating a copy's args.
+    pub fn push_local(&mut self, name: &str, v: Val) {
+        let mut sc = HashMap::new();
+        sc.insert(name.to_string(), v);
+        self.locals.push(sc);
+    }
+    pub fn pop_local(&mut self) {
+        self.locals.pop();
+    }
+
     fn lookup(&mut self, name: &str) -> Result<Val, String> {
         for sc in self.locals.iter().rev() {
             if let Some(v) = sc.get(name) {
@@ -366,6 +392,12 @@ impl<'a> Env<'a> {
                     json!({"sides": sides.round() as i64, "r": r, "h": h}),
                 )
             }
+            // Scalar math builtins (a coupled DOF like `sin(swing) * 0.4`).
+            "sin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sin())),
+            "cos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.cos())),
+            "tan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.tan())),
+            "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
+            "sqrt" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sqrt())),
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
             // channels broadcast a scalar / hold a vec (or a Texture); scalar
             // channels hold a float (or a grayscale Texture); `name` is a string.

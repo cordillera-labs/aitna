@@ -588,3 +588,19 @@ fn inst_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/inst_finish_probe.aitna",
     );
 }
+
+/// C5 combinator gate: `hinge_walker` — the full chart-free integration. A
+/// mirror-instanced leg with `<idx>__` copies (mirror det-flip on the hinge
+/// axes), nested `on` joints, driver fan-out, 6 namespaced finishes, channels.
+#[test]
+fn hinge_walker_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("assets__lib__hinge_walker.aitna", "hinge_walker");
+}
+#[test]
+fn hinge_walker_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "assets__lib__hinge_walker.aitna",
+        "hinge_walker",
+        "aitna/assets/lib/hinge_walker.aitna",
+    );
+}

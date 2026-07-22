@@ -98,6 +98,13 @@ ASSETS = [
         "aitna/eval/programs/inst_finish_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__inst_finish_probe.aitna",
     ),
+    # C5 combinator: the full chart-free integration — a mirror-instanced `leg`
+    # (`<idx>__` copies, mirror det-flip on hinge axes, nested `on` joints,
+    # driver fan-out, 6 `::`-namespaced finishes, animate channels, all 5 edges).
+    (
+        "aitna/assets/lib/hinge_walker.aitna",
+        "rust/aitna-core/tests/corpus/assets__lib__hinge_walker.aitna",
+    ),
 ]
 
 

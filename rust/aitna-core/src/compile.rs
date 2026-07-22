@@ -759,23 +759,29 @@ fn shape_params(body: &[Stmt]) -> Result<Value, String> {
 /// Compile a static shape body to its `AssetIR`. Errors if a construct outside
 /// the static subset is encountered (a joint/instance/finish/param statement, or
 /// an expression the evaluator does not yet handle).
-pub fn compile_static(
+pub fn compile_static<'a>(
     shape: &str,
-    body: &[Stmt],
+    body: &'a [Stmt],
     src: &str,
     source: Option<&str>,
     param_values: &BTreeMap<String, f64>,
-    program: &[Stmt],
+    program: &'a [Stmt],
 ) -> Result<AssetIR, String> {
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding);
+    env.add_file_lets(program);
     let params = shape_params(body)?;
     let cls = Classifier::new(body, src, source);
     let mut parts = Vec::new();
     let mut anchors = Vec::new();
-    // instance parts (`p = sub(args) |> …`) are harvested after the direct
-    // parts + joints are in hand, in declaration order.
-    let mut instance_stmts: Vec<(&str, InstanceRef)> = Vec::new();
+    // Harvested instance/combinator nodes are collected as the parts are visited
+    // (so parts stay in DECLARATION order) but merged AFTER the direct joints /
+    // anchors — the reference orders direct nodes before harvested ones.
+    let mut h_joints: Vec<JointNode> = Vec::new();
+    let mut h_anchors: Vec<AnchorNode> = Vec::new();
+    let mut h_edges: Vec<EdgeRec> = Vec::new();
+    let mut h_finishes: Vec<Value> = Vec::new();
+    let mut instances: Vec<InstanceNode> = Vec::new();
 
     for st in body {
         match &st.kind {
@@ -786,8 +792,27 @@ pub fn compile_static(
                 name,
                 value,
             } => {
-                if let Some(inst) = instance_of(value, program) {
-                    instance_stmts.push((name, inst));
+                // A combinator (`mirror(…) of {closure}`) or a direct instance
+                // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
+                // inline (declaration order), the rest is stashed for the merge.
+                let harvest = if let Some(comb) = combinator_of(value, program) {
+                    Some(harvest_combinator(
+                        name, value, &comb, program, src, source, &mut env, body, &cls,
+                    )?)
+                } else if let Some(inst) = instance_of(value, program) {
+                    Some(harvest_instance(
+                        name, &inst, program, src, source, &mut env, body, &cls,
+                    )?)
+                } else {
+                    None
+                };
+                if let Some(h) = harvest {
+                    parts.extend(h.parts);
+                    h_joints.extend(h.joints);
+                    h_anchors.extend(h.anchors);
+                    h_edges.extend(h.edges);
+                    h_finishes.extend(h.finishes);
+                    instances.push(h.instance);
                     continue;
                 }
                 let geo = env.eval(value)?.geo()?;
@@ -842,29 +867,22 @@ pub fn compile_static(
     let rel = relations::analyze_shape_relations(body);
     let mut rows = eval_direct_joints(body, &mut env, &rel);
     let (part_owner, mut edges) = resolve_joint_membership(body, &mut rows, &rel.attach_parent);
-    // parts carry their deepest owning joint.
+    // DIRECT parts carry their deepest owning joint (harvested parts already
+    // carry their namespaced owner — don't clobber it).
     for p in parts.iter_mut() {
-        p.owner = part_owner.get(&p.id).cloned();
+        if p.instance.is_none() {
+            p.owner = part_owner.get(&p.id).cloned();
+        }
     }
     let mut joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
 
-    // ---- instancing value-flow (C5, unseated) ----
-    let mut instances: Vec<InstanceNode> = Vec::new();
-    // Direct-shape finishes never reach the wire (the reference's
-    // `graph.assembly_finishes` is seeded ONLY from harvested instances) — so
-    // finishes populate purely from the `::`-namespaced sub-shape finishes.
-    let mut finishes: Vec<Value> = Vec::new();
-    for (st_name, inst) in &instance_stmts {
-        let h = harvest_instance(
-            st_name, inst, program, src, source, &mut env, body, &cls,
-        )?;
-        parts.extend(h.parts);
-        joints.extend(h.joints);
-        anchors.extend(h.anchors);
-        edges.extend(h.edges);
-        instances.push(h.instance);
-        finishes.extend(h.finishes);
-    }
+    // Merge harvested nodes AFTER the direct ones (the reference order): direct
+    // joints/anchors/edges first, then the `::`-namespaced instance members.
+    // Direct-shape finishes never reach the wire, so `finishes` = harvested only.
+    joints.extend(h_joints);
+    anchors.extend(h_anchors);
+    edges.extend(h_edges);
+    let finishes = h_finishes;
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
     let mut drivers: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -2206,24 +2224,103 @@ struct Harvest {
     finishes: Vec<Value>,
 }
 
-/// Harvest one unseated instance part `st_name = sub(args) |> …` into `::`-keyed
-/// nodes. Ports `_eval_subshape_value` (arg bind + driver remap), the sub-shape
-/// compile (`_instance_asset`, so members inherit the sub's provenance), the
-/// `_pose_rig` pose, and the `_finalize_assembly_graph` `::` re-keying + the four
-/// C5 edge kinds. UNSEATED only: `host_part`/`host_owner` are `None`.
+/// The per-copy harvest output (a combinator accumulates several; a direct
+/// instance is one). No `InstanceNode` — the caller mints exactly one.
+struct HarvestCopy {
+    parts: Vec<PartNode>,
+    joints: Vec<JointNode>,
+    anchors: Vec<AnchorNode>,
+    finishes: Vec<Value>,
+}
+
+/// The C5 edges for a whole instance boundary, GROUPED by kind across all copies
+/// (`_finalize_assembly_graph` iterates the accumulated rig: every instance-part,
+/// then every joint-parent + instance-root/joint-parent, then every part-owner).
+fn instance_edges(instance_id: &str, parts: &[PartNode], joints: &[JointNode]) -> Vec<EdgeRec> {
+    let host = || Some(instance_id.to_string());
+    let mut edges = Vec::new();
+    for p in parts {
+        edges.push(EdgeRec {
+            kind: "instance-part".into(),
+            child: p.id.clone(),
+            parent: host(),
+            part: Some(p.id.clone()),
+            host_part: host(),
+        });
+    }
+    for j in joints {
+        edges.push(EdgeRec {
+            kind: "joint-parent".into(),
+            child: j.id.clone(),
+            parent: j.parent.clone(),
+            part: j.part.clone(),
+            host_part: host(),
+        });
+        edges.push(if j.parent.is_some() {
+            EdgeRec {
+                kind: "instance-joint-parent".into(),
+                child: j.id.clone(),
+                parent: j.parent.clone(),
+                part: j.part.clone(),
+                host_part: host(),
+            }
+        } else {
+            EdgeRec {
+                kind: "instance-root-joint".into(),
+                child: j.id.clone(),
+                parent: host(),
+                part: j.part.clone(),
+                host_part: host(),
+            }
+        });
+    }
+    for p in parts {
+        if let Some(o) = &p.owner {
+            edges.push(EdgeRec {
+                kind: "part-owner".into(),
+                child: p.id.clone(),
+                parent: Some(o.clone()),
+                part: Some(p.id.clone()),
+                host_part: host(),
+            });
+        }
+    }
+    edges
+}
+
+/// Harvest ONE copy of a sub-shape into namespaced nodes. Ports
+/// `_eval_subshape_value` (arg bind in the parent scope + driver remap), the
+/// sub-shape compile (`_instance_asset`, so members inherit the sub's
+/// provenance), the `_pose_rig` pose, and the `_finalize_assembly_graph` `::`
+/// re-keying + the C5 edge kinds. `prefix` is the full member prefix
+/// (`rotor::` for a direct instance, `legs::0__` for combinator copy 0);
+/// `instance_id` is the boundary node the edges parent to. `pose` = pipe
+/// `transforms` (eval'd with the copy `index` bound) then `extra_mats` (a
+/// combinator stamp). UNSEATED only: host_part/host_owner None.
 #[allow(clippy::too_many_arguments)]
-fn harvest_instance(
-    st_name: &str,
-    inst: &InstanceRef,
+fn harvest_copy(
+    instance_id: &str,
+    prefix: &str,
+    sub_name: &str,
+    sub_body: &[Stmt],
+    named: &[(String, Expr)],
+    pos: &[Expr],
+    transforms: &[&Expr],
+    extra_mats: &[Mat4],
+    index: Option<(&str, f64)>,
     program: &[Stmt],
     src: &str,
     source: Option<&str>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
-    cls: &Classifier,
-) -> Result<Harvest, String> {
-    let pfx = format!("{st_name}::");
-    let ns = |s: &str| format!("{pfx}{s}");
+) -> Result<HarvestCopy, String> {
+    let ns = |s: &str| format!("{prefix}{s}");
+
+    // A combinator copy binds its closure index (`i`) while evaluating the args
+    // and pose (so `leg(swing: stride + (1 - i) * 2.3)` differs per copy).
+    if let Some((iname, ival)) = index {
+        parent_env.push_local(iname, Val::Num(ival));
+    }
 
     // 1. bind the sub-shape's params from the args (eval in the PARENT scope),
     //    and record which PARENT params each arg references (driver remap).
@@ -2236,8 +2333,7 @@ fn harvest_instance(
         .collect();
     let mut bind: BTreeMap<String, f64> = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
-    let sub_params: Vec<(&str, Option<&Expr>)> = inst
-        .sub_body
+    let sub_params: Vec<(&str, Option<&Expr>)> = sub_body
         .iter()
         .filter_map(|s| match &s.kind {
             StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
@@ -2245,12 +2341,11 @@ fn harvest_instance(
         })
         .collect();
     for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
-        let ae: Option<&Expr> = inst
-            .named
+        let ae: Option<&Expr> = named
             .iter()
             .find(|(n, _)| n == pname)
             .map(|(_, e)| e)
-            .or_else(|| inst.pos.get(i))
+            .or_else(|| pos.get(i))
             .or(*pdefault);
         let v = match ae {
             Some(e) => val_num(parent_env.eval(e)?)?,
@@ -2267,16 +2362,21 @@ fn harvest_instance(
         parent_refs.insert((*pname).to_string(), refs);
     }
 
-    // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
-    let sub = compile_static(inst.sub_name, inst.sub_body, src, source, &bind, program)?;
-
-    // 3. the pose = the pipe transforms (eval order), evaluated in the parent scope.
+    // 2. the pose = the pipe transforms (with the index bound) then `extra_mats`.
     let mut mats = Vec::new();
-    for t in &inst.transforms {
+    for t in transforms {
         if let Some(m) = transform_mat(t, parent_env)? {
             mats.push(m);
         }
     }
+    mats.extend_from_slice(extra_mats);
+    if index.is_some() {
+        parent_env.pop_local();
+    }
+
+    // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
+    let sub = compile_static(sub_name, sub_body, src, source, &bind, program)?;
+    let st_name = instance_id;
 
     let anchor_ids: HashSet<&str> = sub.anchors.iter().map(|a| a.id.as_str()).collect();
     let part_ids: HashSet<&str> = sub.parts.iter().map(|p| p.id.as_str()).collect();
@@ -2284,7 +2384,6 @@ fn harvest_instance(
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut anchors = Vec::new();
-    let mut edges = Vec::new();
 
     // 4. parts: geo posed, everything else (placement + source_ref) inherited.
     for sp in &sub.parts {
@@ -2297,13 +2396,6 @@ fn harvest_instance(
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
             extra: sp.extra.clone(),
-        });
-        edges.push(EdgeRec {
-            kind: "instance-part".into(),
-            child: local.clone(),
-            parent: Some(st_name.to_string()),
-            part: Some(local),
-            host_part: Some(st_name.to_string()),
         });
     }
 
@@ -2369,45 +2461,8 @@ fn harvest_instance(
             path,
             extra: sj.extra.clone(), // mount_* + source_ref/mount_source_ref inherited
         });
-        edges.push(EdgeRec {
-            kind: "joint-parent".into(),
-            child: local_name.clone(),
-            parent: local_parent.clone(),
-            part: local_part.clone(),
-            host_part: Some(st_name.to_string()),
-        });
-        edges.push(if local_parent.is_some() {
-            EdgeRec {
-                kind: "instance-joint-parent".into(),
-                child: local_name,
-                parent: local_parent,
-                part: local_part,
-                host_part: Some(st_name.to_string()),
-            }
-        } else {
-            EdgeRec {
-                kind: "instance-root-joint".into(),
-                child: local_name,
-                parent: Some(st_name.to_string()),
-                part: local_part,
-                host_part: Some(st_name.to_string()),
-            }
-        });
     }
-
-    // 6. part-owner edges for the namespaced owner map.
-    for sp in &sub.parts {
-        if let Some(o) = &sp.owner {
-            let (p, o) = (ns(&sp.id), ns(o));
-            edges.push(EdgeRec {
-                kind: "part-owner".into(),
-                child: p.clone(),
-                parent: Some(o),
-                part: Some(p),
-                host_part: Some(st_name.to_string()),
-            });
-        }
-    }
+    let _ = st_name; // edges (incl. part-owner) are built once per boundary by the caller.
 
     // 7. anchors ride the rig namespaced but UN-POSED (their fields come straight
     //    from the sub asset; only the id is namespaced — `ir.py:843–864`).
@@ -2417,7 +2472,29 @@ fn harvest_instance(
         anchors.push(a);
     }
 
-    let instance = InstanceNode {
+    // finishes: the sub-shape's OWN `finish` statements ride into the assembly as
+    // BASE-priority (specificity − 100) entries, namespaced per copy
+    // (`_eval_subshape_value:2582` + the harvest `_ns_finish`).
+    let mut sub_env = Env::from_body_with_params(sub_body, bind.clone().into_iter().collect());
+    sub_env.add_file_lets(program);
+    let sub_fin = shape_finishes(sub_body, &mut sub_env)?;
+    let finishes = propagated_finishes(&sub_fin, sub_body)
+        .iter()
+        .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(HarvestCopy {
+        parts,
+        joints,
+        anchors,
+        finishes,
+    })
+}
+
+/// The `InstanceNode` for a boundary `st_name` (source_ref = the instancing part
+/// decl; unseated → parent_part/joint None).
+fn instance_node(st_name: &str, cls: &Classifier) -> InstanceNode {
+    InstanceNode {
         id: st_name.to_string(),
         parent_part: None,
         parent_joint: None,
@@ -2425,28 +2502,195 @@ fn harvest_instance(
             .part_src
             .get(st_name)
             .and_then(|v| serde_json::from_value::<SourceRef>(v.clone()).ok()),
+    }
+}
+
+/// A direct unseated instance `st_name = sub(args) |> …`.
+#[allow(clippy::too_many_arguments)]
+fn harvest_instance(
+    st_name: &str,
+    inst: &InstanceRef,
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+    parent_body: &[Stmt],
+    cls: &Classifier,
+) -> Result<Harvest, String> {
+    let prefix = format!("{st_name}::");
+    let c = harvest_copy(
+        st_name,
+        &prefix,
+        inst.sub_name,
+        inst.sub_body,
+        inst.named,
+        inst.pos,
+        &inst.transforms,
+        &[],
+        None,
+        program,
+        src,
+        source,
+        parent_env,
+        parent_body,
+    )?;
+    let edges = instance_edges(st_name, &c.parts, &c.joints);
+    Ok(Harvest {
+        parts: c.parts,
+        joints: c.joints,
+        anchors: c.anchors,
+        edges,
+        finishes: c.finishes,
+        instance: instance_node(st_name, cls),
+    })
+}
+
+/// A combinator part value: `<mirror(…)> of { closure }` whose closure body
+/// instances a sibling shape. Chart-free replicators only (`mirror`); `of` on a
+/// surface host (`grid/ring … on S`) needs charting — left to C0.
+struct CombinatorRef<'a> {
+    head: &'a Expr,
+    index_name: Option<&'a str>,
+    body: &'a Expr,
+}
+
+fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorRef<'a>> {
+    let ExprKind::Clause { word, head, arg } = &value.kind else {
+        return None;
     };
+    if word != "of" || call_head_name(head) != Some("mirror") {
+        return None;
+    }
+    let ExprKind::Closure { params, body } = &arg.kind else {
+        return None;
+    };
+    // the closure body must itself instance a sibling shape.
+    instance_of(&body.result, program)?;
+    Some(CombinatorRef {
+        head,
+        index_name: params.first().map(|(n, _)| n.as_str()),
+        body: &body.result,
+    })
+}
 
-    // 8. finishes: the sub-shape's OWN `finish` statements ride into the assembly
-    //    as BASE-priority (specificity − 100) entries, namespaced per copy
-    //    (`_eval_subshape_value:2582` + the harvest `_ns_finish`). (A sub-shape's
-    //    OWN sub-instance finishes — the grandchild layer — need nested harvest;
-    //    single-level only here.)
-    let mut sub_env =
-        Env::from_body_with_params(inst.sub_body, bind.clone().into_iter().collect());
-    let sub_fin = shape_finishes(inst.sub_body, &mut sub_env)?;
-    let finishes = propagated_finishes(&sub_fin, inst.sub_body)
-        .iter()
-        .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
-        .collect::<Result<Vec<_>, _>>()?;
+/// The per-copy stamp maps for a `mirror(axis:x|y|z)`: copy 0 identity, copy 1
+/// the reflection (det = −1, which fires the pseudovector hinge-axis law).
+fn mirror_stamps(head: &Expr) -> Result<Vec<Mat4>, String> {
+    let ExprKind::Call { named, .. } = &head.kind else {
+        return Err("mirror is not a call".into());
+    };
+    let axis = named.iter().find(|(n, _)| n == "axis").map(|(_, e)| e);
+    let scale = match axis.map(|e| &e.kind) {
+        Some(ExprKind::Name(a)) => match a.as_str() {
+            "x" => [-1.0, 1.0, 1.0],
+            "y" => [1.0, -1.0, 1.0],
+            "z" => [1.0, 1.0, -1.0],
+            _ => return Err("mirror axis must be x/y/z".into()),
+        },
+        _ => return Err("mirror needs a named axis: x|y|z (normal: is chart-adjacent)".into()),
+    };
+    Ok(vec![Mat4::IDENT, Mat4::scale(scale)])
+}
 
+/// The `JointNode.extra` for a COMBINATOR member joint: unlike a direct instance
+/// (whose members ride the sub-shape's compiled IR), a combinator's expr is not a
+/// resolvable sub-shape call, so its joints take the reference's DIRECT-joint
+/// path with no joint statement — mount + all mount provenance null, `source_ref`
+/// = the instancing part decl (`ir.py:1006–1109`, `st is None` branch).
+fn combinator_joint_extra(src: Value) -> BTreeMap<String, Value> {
+    let mut e: BTreeMap<String, Value> = [
+        "mount_kind",
+        "mount_value",
+        "mount_basis_u",
+        "mount_basis_v",
+        "mount_origin_x_source_ref",
+        "mount_origin_y_source_ref",
+        "mount_origin_z_source_ref",
+        "mount_normal_x_source_ref",
+        "mount_normal_y_source_ref",
+        "mount_normal_z_source_ref",
+        "mount_up_x_source_ref",
+        "mount_up_y_source_ref",
+        "mount_up_z_source_ref",
+        "mount_axis_x_source_ref",
+        "mount_axis_y_source_ref",
+        "mount_axis_z_source_ref",
+        "mount_source_ref",
+    ]
+    .iter()
+    .map(|k| (k.to_string(), Value::Null))
+    .collect();
+    e.insert("source_ref".into(), src);
+    e
+}
+
+/// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
+/// per copy, namespace `<idx>__` (`_namespace_rig`) and pose by the copy's stamp
+/// map (`_stamp_frames`) — the mirror's det = −1 flips hinge axes (pseudovector).
+/// One `InstanceNode`; edges grouped across copies. UNLIKE a direct instance, the
+/// combinator expr resolves to no `instance_asset`, so members' PROVENANCE comes
+/// from the instancing part decl (source_ref), placement/mount are null, and NO
+/// anchors surface — the geometric fields (pivot/axis/rest/dof/drivers) still
+/// come from the posed rig.
+#[allow(clippy::too_many_arguments)]
+fn harvest_combinator(
+    st_name: &str,
+    value: &Expr,
+    comb: &CombinatorRef,
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+    parent_body: &[Stmt],
+    cls: &Classifier,
+) -> Result<Harvest, String> {
+    let stamps = mirror_stamps(comb.head)?;
+    let inst = instance_of(comb.body, program)
+        .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+    let mut parts = Vec::new();
+    let mut joints = Vec::new();
+    let mut finishes = Vec::new();
+    for (idx, stamp) in stamps.iter().enumerate() {
+        let prefix = format!("{st_name}::{idx}__");
+        let c = harvest_copy(
+            st_name,
+            &prefix,
+            inst.sub_name,
+            inst.sub_body,
+            inst.named,
+            inst.pos,
+            &inst.transforms,
+            std::slice::from_ref(stamp),
+            comb.index_name.map(|n| (n, idx as f64)),
+            program,
+            src,
+            source,
+            parent_env,
+            parent_body,
+        )?;
+        parts.extend(c.parts);
+        joints.extend(c.joints);
+        finishes.extend(c.finishes);
+        // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
+    }
+    // combinator provenance: members inherit the instancing part decl.
+    let part_extra = cls.part_extra(value, st_name);
+    let jextra = combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
+    for p in &mut parts {
+        p.extra = part_extra.clone();
+    }
+    for j in &mut joints {
+        j.extra = jextra.clone();
+        j.mount = None;
+    }
+    let edges = instance_edges(st_name, &parts, &joints);
     Ok(Harvest {
         parts,
         joints,
-        anchors,
+        anchors: Vec::new(),
         edges,
-        instance,
         finishes,
+        instance: instance_node(st_name, cls),
     })
 }
 
