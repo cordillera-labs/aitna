@@ -223,6 +223,17 @@ ASSETS = [
         "aitna/eval/programs/region_finish_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_finish_probe.aitna",
     ),
+    # P3a charted-mark RELIEF (emboss/engrave, §3.9): `tread_plate` — 4 disjoint
+    # `quad` grip pips embossed + a `quad` drain slot engraved into a flat
+    # `planar on plate` chart. Each mark grafts a symbolic `MeshData` (8 verts /
+    # 6 faces, `_relief_mesh`→`_quad_grid`, conform-lifted through `chart.sample`)
+    # onto the plate with `Op(union|diff, host, mesh)`; `with:` → a region/
+    # provenance finish. The disjoint path is pure arithmetic (no summation /
+    # `vector_norm`); the boolean EXECUTION stays Phase 3b (manifold).
+    (
+        "aitna/gallery/tread_plate.aitna",
+        "rust/aitna-core/tests/corpus/gallery__tread_plate.aitna",
+    ),
 ]
 
 

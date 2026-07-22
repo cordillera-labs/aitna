@@ -104,7 +104,7 @@ fn beacon_tower_part_geo_matches_golden() {
 /// uses only these is IN SCOPE (must reproduce exactly); one using anything else
 /// (MeshData reliefs, Path/Sweep, …) is a not-yet-ported feature and is skipped
 /// even if the base expression happens to evaluate.
-const SUPPORTED_TAGS: &[&str] = &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4"];
+const SUPPORTED_TAGS: &[&str] = &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4", "MeshData"];
 
 fn geo_in_scope(v: &Value) -> bool {
     match v {
@@ -176,6 +176,25 @@ fn evaluator_never_produces_wrong_geo() {
         let Some(body) = body else { continue };
         let mut env = Env::from_body(body);
 
+        // §3.9 relief graft: `emboss`/`engrave` wrap a host part in `Op(union|diff,
+        // host, MeshData)` in a SEPARATE assembly pass (not the part expression). To
+        // gate the relief part geo from source, apply the same wraps the compiler does.
+        let part_names: Vec<String> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        let mut relief_map: HashMap<String, Vec<(String, Value)>> = HashMap::new();
+        if body.iter().any(|s| matches!(&s.kind, StmtKind::Relief { .. })) {
+            let wraps = env.eval_reliefs(&part_names).expect("relief pass");
+            for w in wraps {
+                let mesh = serde_json::to_value(&w.mesh).unwrap();
+                relief_map.entry(w.owner).or_default().push((w.op, mesh));
+            }
+        }
+
         for st in body {
             if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
                 // only DIRECT parts (instanced `::` ids come from a later layer)
@@ -190,7 +209,15 @@ fn evaluator_never_produces_wrong_geo() {
                 match env.eval(value).and_then(|v| v.geo()) {
                     Ok(g) => {
                         handled += 1;
-                        let got = serde_json::to_value(&g).unwrap();
+                        let mut got = serde_json::to_value(&g).unwrap();
+                        // graft the part's reliefs (source order → nested Ops)
+                        if let Some(ws) = relief_map.get(name) {
+                            for (op, mesh) in ws {
+                                got = serde_json::json!({
+                                    "$": "Op", "op": op, "a": got, "b": mesh
+                                });
+                            }
+                        }
                         if &got != w {
                             wrong.push(format!("{shape}:{name}"));
                         }
@@ -905,5 +932,42 @@ fn region_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__region_finish_probe.aitna",
         "region_finish_probe",
         "aitna/eval/programs/region_finish_probe.aitna",
+    );
+}
+
+/// P3a RELIEF MeshData (emboss/engrave, §3.9): `tread_plate` — 4 disjoint `quad`
+/// grip pips EMBOSSED + a `quad` drain slot ENGRAVED into a flat `planar on plate`
+/// chart. Each mark grafts a symbolic `MeshData` (8 verts / 6 faces via
+/// `_relief_mesh`→`_quad_grid`, conform-lifted through the chart) onto the plate
+/// with an `Op(union|diff, host, mesh)`; the `with:` material becomes a
+/// `region`/`provenance` finish. Reproduces the plate part's
+/// `Op(diff, union(union(union(union(bevel,pip),pip2),pip3),pip4), drain)` tree +
+/// 5 relief `MeshData` + 6 finishes byte-exact. The booleans are NOT executed here
+/// (that is Phase 3b / manifold). Disjoint slice only.
+#[test]
+fn tread_plate_full_ir_matches_golden_modulo_provenance() {
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(root().join("aitna/golden/ir_wire/tread_plate.ir.json")).unwrap(),
+    )
+    .unwrap();
+    let ir = compile_twin("gallery__tread_plate.aitna", "tread_plate", None);
+    let got = serde_json::to_value(&ir).unwrap();
+    assert_eq!(
+        strip_prov(&got),
+        strip_prov(&golden),
+        "tread_plate static IR diverged from golden (modulo provenance)"
+    );
+}
+/// P3a byte-exact provenance gate: `tread_plate` WITH provenance byte-matches the
+/// post-freeze golden — the relief `MeshData` verts (chart `sample` + naive
+/// arithmetic, no summation/`vector_norm` on the disjoint path) print with the
+/// reference's exact float repr, and the region-provenance finish targets carry the
+/// empty `MeshData` (the `_prov` span is not serialized).
+#[test]
+fn tread_plate_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "gallery__tread_plate.aitna",
+        "tread_plate",
+        "aitna/gallery/tread_plate.aitna",
     );
 }

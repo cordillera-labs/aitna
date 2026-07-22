@@ -43,6 +43,7 @@ pub mod modules;
 pub mod parser;
 pub mod pathmath;
 pub mod relations;
+pub mod relief;
 pub mod rigmath;
 pub mod sem;
 pub mod token;

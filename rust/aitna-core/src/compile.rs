@@ -1002,6 +1002,29 @@ pub fn compile_static<'a>(
         }
     }
 
+    // ---- charted-mark relief pass (§3.9, Phase 3a) ----
+    // `emboss`/`engrave` graft a symbolic relief `MeshData` onto the host part with
+    // an `Op(union|diff, host, mesh)`. Applied AFTER every part is built (the relief
+    // charts the ORIGINAL analytic host). DISJOINT marks only; interacting groups
+    // error (the exact region arrangement is deferred). Reliefs target DIRECT parts.
+    let direct_names: Vec<String> = parts
+        .iter()
+        .filter(|p| p.instance.is_none())
+        .map(|p| p.id.clone())
+        .collect();
+    if body.iter().any(|st| matches!(&st.kind, StmtKind::Relief { .. })) {
+        for w in env.eval_reliefs(&direct_names)? {
+            let mesh_v = serde_json::to_value(&w.mesh).map_err(|e| e.to_string())?;
+            if let Some(p) = parts
+                .iter_mut()
+                .find(|p| p.instance.is_none() && p.id == w.owner)
+            {
+                let host = std::mem::replace(&mut p.geo, Value::Null);
+                p.geo = json!({ "$": "Op", "op": w.op, "a": host, "b": mesh_v });
+            }
+        }
+    }
+
     // ---- joint layer (C3) ----
     let rel = relations::analyze_shape_relations(body);
     let mut rows = eval_direct_joints(body, &mut env, &rel);
@@ -2355,6 +2378,29 @@ fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
         .collect();
     let mut out = Vec::new();
     for st in body {
+        // `emboss <mark> depth:… with:<m>` sugar (`eval_materials`, evaluator.py:5191):
+        // finish the relief's OWN faces — a `region`/`provenance` target keyed on an
+        // empty `MeshData` (the reference stamps its `_prov` span, which is NOT
+        // serialized, so the wire target is a bare empty mesh). Interleaved with
+        // `finish` statements in SOURCE order so the finish list order matches.
+        if let StmtKind::Relief { material, .. } = &st.kind {
+            let Some(mat_expr) = material else { continue };
+            let Some(mat) = eval_material_geo(mat_expr, env)? else {
+                continue;
+            };
+            out.push(Geo::Finish {
+                target: json!([
+                    "region",
+                    null,
+                    { "kind": "provenance", "geo": { "$": "MeshData", "verts": [], "faces": [], "spans": [] } }
+                ]),
+                material: Some(Box::new(mat)),
+                uv: String::new(),
+                specificity: 3, // SPEC["region"]
+                cycle: Vec::new(),
+            });
+            continue;
+        }
         let StmtKind::Finish {
             subject,
             material,

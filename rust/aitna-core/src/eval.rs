@@ -24,7 +24,33 @@ use crate::ast::{Expr, ExprKind, Stmt, StmtKind};
 use crate::chart;
 use crate::geo::Geo;
 use crate::mat4::Mat4;
+use crate::relief::{self, MarkGeom};
 use crate::vocab;
+
+/// One `emboss`/`engrave` graft: wrap the owner part's geo in `Op(op, host, mesh)`
+/// (`_apply_single_relief`). `op` is `"union"` (emboss) or `"diff"` (engrave).
+#[derive(Clone, Debug)]
+pub struct ReliefWrap {
+    pub owner: String,
+    pub op: String,
+    pub mesh: Geo,
+}
+
+/// A charted mark (`disc r on <face> [@ (u%,v%)]`, §3.9) — a profile embedded in a
+/// host face's chart. Not a Geo node: `emboss`/`engrave` consume it (`Val::Mark`).
+/// Mirrors the reference `ChartedMark` (the byte-exact-relevant fields).
+#[derive(Clone, Debug)]
+pub struct Mark {
+    pub kind: String, // "disc" | "quad"
+    pub w: f64,
+    pub h: f64,
+    pub r: f64,
+    /// The evaluated host surface value (charted by `surface_chart`).
+    pub host: Box<Geo>,
+    pub u: f64,
+    pub v: f64,
+    pub theta: f64,
+}
 
 /// An evaluated value.
 #[derive(Clone, Debug)]
@@ -34,6 +60,9 @@ pub enum Val {
     Vec(Vec<f64>),
     Str(String),
     Geo(Box<Geo>),
+    /// A charted mark (`disc`/`quad … on <face>`, §3.9) — the value `emboss`/
+    /// `engrave` consume. Carries no free-standing geometry.
+    Mark(Box<Mark>),
     /// A seated Frame `("frame", origin, normal, up, right)` — a point of
     /// attachment plus an orthonormal basis (a `surf @ (u,v)` seat). `move(frame)`
     /// reads its ORIGIN (`_v3`); orientation rides through `align`/`attach` (later).
@@ -266,6 +295,20 @@ impl<'a> Env<'a> {
             }
         }
         let baseval = self.eval(base)?;
+        // `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9). A
+        // LAYOUT distribution (`@ (linear/grid/…)`) is deferred (the profile-first
+        // form is retired in the reference anyway; layout-first is the live path).
+        if let Val::Mark(m) = &baseval {
+            if let Some((u, v)) = self.mark_anchor(coord)? {
+                let mut nm = m.clone();
+                nm.u = u;
+                nm.v = v;
+                return Ok(Val::Mark(nm));
+            }
+            return Err(
+                "a charted mark anchors at a POINT — `@ (u%,v%)` or `@ center` (§3.9)".into(),
+            );
+        }
         if let Val::Geo(g) = &baseval {
             if is_surface_value(g) {
                 if let Some(f) = self.surface_at(g, coord)? {
@@ -330,6 +373,185 @@ impl<'a> Env<'a> {
         Err("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`".into())
     }
 
+    /// `_mark_anchor` (`evaluator.py:821`): `(u,v)` if `coord` is a mark anchor — a
+    /// 2-point `(u,v)` (percents/floats, no range) or the word `center` — else None.
+    fn mark_anchor(&mut self, coord: &Expr) -> Result<Option<(f64, f64)>, String> {
+        if let ExprKind::Name(id) = &coord.kind {
+            if id == "center" || id == "centre" {
+                return Ok(Some((0.5, 0.5)));
+            }
+        }
+        if let ExprKind::Vec(items) = &coord.kind {
+            if items.len() == 2 && !items.iter().any(|i| matches!(i.kind, ExprKind::Range(..))) {
+                let u = self.eval(&items[0])?.as_f64()?;
+                let v = self.eval(&items[1])?.as_f64()?;
+                return Ok(Some((u, v)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `_relief_owner` (`evaluator.py:3736`): the PART a mark's host chain lands on.
+    /// Walk `subject` → its mark defn → the mark's `on <face>` host → chase name
+    /// bindings + `on`-clause hosts to a declared part (max 16 hops).
+    fn relief_owner(&self, subject: &Expr, part_names: &std::collections::HashSet<&str>) -> Option<String> {
+        let mut node = subject;
+        for _ in 0..16 {
+            match &node.kind {
+                ExprKind::At(base, _) => node = base,
+                ExprKind::Pipe(base, _) => node = base,
+                // `<sel> on <host>` — descend to the host (unwrap an inner `@`).
+                ExprKind::Clause { word, arg, .. } if word == "on" => {
+                    node = match &arg.kind {
+                        ExprKind::At(b, _) => b,
+                        _ => arg,
+                    };
+                }
+                ExprKind::Name(id) => {
+                    if part_names.contains(id.as_str()) {
+                        return Some(id.clone());
+                    }
+                    node = self.defs.get(id.as_str())?;
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    /// The §3.9 relief pass (`_apply_reliefs`), DISJOINT slice: each `emboss`/
+    /// `engrave` whose footprint is disjoint from every other is grafted as an
+    /// `Op(union|diff, host, MeshData)` via `_relief_mesh`. Interacting/overlapping
+    /// groups (the exact 2-D region arrangement, `arrange.region_meshes`) are
+    /// DEFERRED — a group of >1 non-disjoint marks returns an error rather than a
+    /// silently-wrong mesh. Wraps are returned in group order (source order for the
+    /// all-disjoint case), so the caller nests the `Op`s deterministically.
+    pub fn eval_reliefs(&mut self, part_names: &[String]) -> Result<Vec<ReliefWrap>, String> {
+        let names: std::collections::HashSet<&str> =
+            part_names.iter().map(String::as_str).collect();
+        struct Rec {
+            kind: String,
+            owner: String,
+            ch: crate::chart::Chart,
+            mg: MarkGeom,
+            depth: f64,
+            fp: relief::Footprint,
+        }
+        let mut recs: Vec<Rec> = Vec::new();
+        // reborrow: iterate a snapshot of the relief statements (self.body is 'a).
+        let reliefs: Vec<(&str, &Expr, Option<&Expr>)> = self
+            .body
+            .iter()
+            .filter_map(|st| match &st.kind {
+                StmtKind::Relief {
+                    kind,
+                    subject,
+                    depth,
+                    ..
+                } => Some((kind.as_str(), subject, depth.as_ref())),
+                _ => None,
+            })
+            .collect();
+        for (kind, subject, depth_expr) in reliefs {
+            let mark = match self.eval(subject)? {
+                Val::Mark(m) => *m,
+                _ => {
+                    return Err(format!(
+                        "{kind} target must be a charted mark (`surface m = disc r on <face> @ (u%,v%)`)"
+                    ))
+                }
+            };
+            let owner = self.relief_owner(subject, &names).ok_or_else(|| {
+                format!("{kind}: the mark's `on <face>` selector must reference a declared part")
+            })?;
+            let ch = relief::chart_host(&mark.host);
+            if !ch.charted {
+                return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
+            }
+            if !ch.metric {
+                return Err(format!(
+                    "E-CAP: a mark needs a METRIC chart (a flat face/cap or a cylinder wall) — {}",
+                    ch.metric_reason
+                ));
+            }
+            let depth = self
+                .eval(depth_expr.ok_or_else(|| format!("{kind} needs depth:"))?)?
+                .as_f64()?;
+            if depth <= 0.0 {
+                return Err(format!("{kind} depth must be positive"));
+            }
+            let mg = MarkGeom {
+                kind: mark.kind.clone(),
+                w: mark.w,
+                h: mark.h,
+                r: mark.r,
+                u: mark.u,
+                v: mark.v,
+                theta: mark.theta,
+            };
+            let fp = relief::relief_footprint(&ch, &mg, depth, kind);
+            recs.push(Rec {
+                kind: kind.to_string(),
+                owner,
+                ch,
+                mg,
+                depth,
+                fp,
+            });
+        }
+
+        // Interaction groups: transitive closure of "not disjoint" per host part
+        // (`_apply_reliefs`). A single-member group is the fast conform-grid path;
+        // a multi-member group is the DEFERRED region arrangement.
+        let n = recs.len();
+        let mut group_of = vec![usize::MAX; n];
+        let mut groups: Vec<Vec<usize>> = Vec::new();
+        for i in 0..n {
+            let gi = if group_of[i] == usize::MAX {
+                let gi = groups.len();
+                groups.push(vec![i]);
+                group_of[i] = gi;
+                gi
+            } else {
+                group_of[i]
+            };
+            for j in (i + 1)..n {
+                if recs[j].owner != recs[i].owner || group_of[j] != usize::MAX {
+                    continue;
+                }
+                if relief::fp_relation(&recs[i].fp, &recs[j].fp) != relief::Relation::Disjoint {
+                    groups[gi].push(j);
+                    group_of[j] = gi;
+                }
+            }
+        }
+
+        let mut wraps = Vec::new();
+        for g in &groups {
+            if g.len() != 1 {
+                let who = g
+                    .iter()
+                    .map(|&i| recs[i].owner.as_str())
+                    .collect::<Vec<_>>()
+                    .join("+");
+                return Err(format!(
+                    "interacting/overlapping charted marks on '{who}' are not yet ported \
+                     (Phase 3a covers the DISJOINT slice; the exact 2-D region \
+                     arrangement `arrange.region_meshes` is deferred)"
+                ));
+            }
+            let r = &recs[g[0]];
+            let mesh = relief::relief_mesh(&r.ch, &r.mg, r.depth, &r.kind, 0.0);
+            let op = if r.kind == "emboss" { "union" } else { "diff" };
+            wraps.push(ReliefWrap {
+                owner: r.owner.clone(),
+                op: op.to_string(),
+                mesh,
+            });
+        }
+        Ok(wraps)
+    }
+
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, word: &str, head: &Expr, arg: &Expr) -> Result<Val, String> {
@@ -385,6 +607,35 @@ impl<'a> Env<'a> {
                         kind: "caps".into(),
                         host: Some(Box::new(host)),
                         params: json!({}),
+                    })));
+                }
+                // `disc r on <face>` / `quad w h on <face>` (§3.9) → a charted MARK
+                // (`_charted_mark`): the profile embedded in the host chart, anchored
+                // at the chart centre (an outer `@ (u,v)` moves it — see `eval_at`).
+                Some(mk @ ("disc" | "quad")) => {
+                    let prim = self.eval(head)?.geo()?;
+                    let (w, h, r) = match &prim {
+                        Geo::Prim { params, .. } if mk == "disc" => {
+                            let r = params.get("r").and_then(Value::as_f64).unwrap_or(0.0);
+                            (2.0 * r, 2.0 * r, r)
+                        }
+                        Geo::Prim { params, .. } => {
+                            let w = params.get("w").and_then(Value::as_f64).unwrap_or(0.0);
+                            let h = params.get("h").and_then(Value::as_f64).unwrap_or(w);
+                            (w, h, 0.0)
+                        }
+                        _ => return Err(format!("{mk} mark head did not evaluate to a prim")),
+                    };
+                    let host = self.eval(arg)?.geo()?;
+                    return Ok(Val::Mark(Box::new(Mark {
+                        kind: mk.to_string(),
+                        w,
+                        h,
+                        r,
+                        host: Box::new(host),
+                        u: 0.5,
+                        v: 0.5,
+                        theta: 0.0,
                     })));
                 }
                 _ => {}
