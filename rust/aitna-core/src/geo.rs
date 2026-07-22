@@ -98,6 +98,24 @@ pub enum Geo {
         name: Value,
     },
 
+    /// An image- or procedure-backed map a material channel can carry
+    /// (`_call_texture` → `G.TextureDef`). `image` XOR `pattern` names the source;
+    /// `colors`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
+    /// `MaterialDef` base_color / roughness / … may hold this instead of a scalar).
+    TextureDef {
+        #[serde(default)]
+        image: Value,
+        #[serde(default)]
+        pattern: Value,
+        scale: f64,
+        #[serde(default)]
+        colors: Vec<Value>,
+        #[serde(default)]
+        range: Value,
+        #[serde(default)]
+        pitch: Value,
+    },
+
     /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
     /// (`("part", name)` / `("side", part, side)` / `("region", geo)`).
     Finish {

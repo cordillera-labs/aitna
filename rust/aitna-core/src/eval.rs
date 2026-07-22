@@ -440,6 +440,58 @@ impl<'a> Env<'a> {
                     name,
                 })))
             }
+            // A texture map (`_call_texture`): an image- or pattern-backed
+            // `TextureDef`. `pattern` is an ENUM word read literally from the AST
+            // (never resolved as a binding). `colors` is a list of rgb triples;
+            // `range` an output remap (lo,hi); `pitch` a metric repeat.
+            "texture" => {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let pattern = match g("pattern") {
+                    Some(Expr { kind: ExprKind::Name(id), .. }) => json!(id),
+                    _ => Value::Null,
+                };
+                let image = match g("image") {
+                    Some(e) => match self.eval(e)? {
+                        Val::Str(s) => json!(s),
+                        _ => Value::Null,
+                    },
+                    None => Value::Null,
+                };
+                let scale = match g("scale") {
+                    Some(e) => self.eval(e)?.as_f64()?,
+                    None => 1.0,
+                };
+                let pitch = match g("pitch") {
+                    Some(e) => json!(self.eval(e)?.as_f64()?),
+                    None => Value::Null,
+                };
+                let colors = match g("colors") {
+                    Some(Expr { kind: ExprKind::List(items), .. }) => {
+                        let mut out = Vec::with_capacity(items.len());
+                        for it in items {
+                            let c = self.eval(it)?.v3()?;
+                            out.push(json!([c[0], c[1], c[2]]));
+                        }
+                        out
+                    }
+                    _ => Vec::new(),
+                };
+                let range = match g("range") {
+                    Some(e) => match self.eval(e)? {
+                        Val::Vec(t) if t.len() >= 2 => json!([t[0], t[1]]),
+                        _ => Value::Null,
+                    },
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                    image,
+                    pattern,
+                    scale,
+                    colors,
+                    range,
+                    pitch,
+                })))
+            }
             other => Err(format!("unsupported builtin '{other}'")),
         }
     }

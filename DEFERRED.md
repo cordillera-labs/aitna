@@ -279,17 +279,24 @@ own finishes into the shared graph, so `AssetIR.finishes` carries EVERY finish
 finish_probe 0→2, hazard_bollard 0→3, tread_plate 0→6, hinge_walker 6→9,
 spectrum_ring 18→19. Rust ports the seed (part/side/subpart targets).
 
-Deferred: selector-`Call` finish targets (planar/faces/cap/cylindrical → charting,
-C0). Now LIVE-GATED in the goldens but NOT yet in the Rust port — the
-`hazard_bollard` Rust gates are `#[ignore]`d (its `finish wall with:hazard` is a
-`region` cylindrical selector) until the C0 charting layer lands the selector
-resolution. Also deferred: the Texture model (`TextureDef`) — the Rust geo tree
-has no `Texture` variant, so a texture-valued channel / a `with:<texture>` sugar
-is unmodelled; grandchild (nested-instance) finish propagation (single-level
-only); and embedded evaluated geo for a top-level `faces from <solid>` provenance
-target (none of the current fixtures hit it — tread_plate's are `_prov` stubs
-with no verts). (The `hinge_walker` 6 `<idx>__`-namespaced finishes landed with
-the combinator slice.)
+LANDED (`ir-finish-targets`): the LATERAL selector finish target + the Texture
+model. `finish_target` now resolves a `surface X = <selector>` handle and
+classifies a cylindrical/conical/spherical selector → a `("region", owner,
+{kind:lateral, axis, shape, facing})` target (axis vector only — NO chart
+geometry), and the `texture` builtin evaluates to `Geo::TextureDef` with the
+`with:<texture>` → `MaterialDef(base_color=…)` sugar. The two `hazard_bollard`
+Rust gates are un-ignored and pass byte-exact. compile_ir charting is now
+complete.
+
+Still deferred (the C0 chart.py evaluator epic, needs real face geometry):
+selector-`Call` targets whose region resolves through the chart kernel —
+`planar`→`planarplane` (analytic face plane via `_planar_plane`/`surface_chart`),
+`tubular` (swept-tube caps + rail), `cap`/`caps` (`capplanes`), and `faces
+from <solid>` provenance (embedded evaluated geo — none of the current fixtures
+gate it; tread_plate's are `_prov` stubs with no verts). These fall back to a
+whole-part `region` in the Rust port. Also deferred: grandchild (nested-instance)
+finish propagation (single-level only). (The `hinge_walker` 6 `<idx>__`-namespaced
+finishes landed with the combinator slice.)
 
 ### IR chart-free combinators (C5) — landed; Phase A (C5) COMPLETE
 

@@ -353,12 +353,10 @@ fn compile_twin(fixture: &str, shape: &str, source: Option<&str>) -> aitna_core:
 /// literal-vec scale, a param-driven move that stays unclassified) matches the
 /// PRE-FREEZE golden modulo provenance — params, param_values, geo, ownership.
 ///
-/// IGNORED since the v2 materials-into-IR change (DECISIONS 8c88f54): the golden
-/// now carries hazard_bollard's `finish wall with:hazard` as a `region`
-/// (cylindrical lateral SELECTOR) target, which needs the unported C0 charting
-/// layer — the Rust port emits only its part-target finishes, so it diverges by
-/// design. Re-enable once selector finish targets land. See DEFERRED.md.
-#[ignore = "region/selector finish targets need C0 charting — see DEFERRED.md"]
+/// Also the selector-finish gate: the golden carries `finish wall with:hazard`
+/// (a `surface wall = cylindrical on body` handle) as a `region` LATERAL target
+/// plus the `texture`→material sugar. Un-ignored once selector finish targets
+/// (compile.rs::finish_target) + the texture builtin landed.
 #[test]
 fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
     let golden: Value = serde_json::from_str(
@@ -377,11 +375,8 @@ fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
 /// E1/C2 provenance gate: `hazard_bollard` WITH provenance byte-matches the
 /// post-freeze golden — exercises the `params` map (E1), the scale-vec
 /// classification + `scale_source_ref` (C2), and the multi-line `source_ref`
-/// span of `dome`.
-///
-/// IGNORED since v2 (DECISIONS 8c88f54): the golden now carries a `region`
-/// (cylindrical selector) finish that needs the unported C0 charting layer.
-#[ignore = "region/selector finish targets need C0 charting — see DEFERRED.md"]
+/// span of `dome`, plus the `region` cylindrical-lateral selector finish
+/// (byte-exact incl. the `texture`→material base_color sugar).
 #[test]
 fn hazard_bollard_provenance_matches_postfreeze_golden_byte_exact() {
     let rel = "aitna/gallery/hazard_bollard.aitna";

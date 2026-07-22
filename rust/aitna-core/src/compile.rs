@@ -1952,35 +1952,139 @@ fn first_name(e: &Expr) -> Option<&str> {
     }
 }
 
-/// `_finish_target` for the chart-free subset: `all`, a bare part `Name`,
-/// `part.front|back` (side), `part.sub` (subpart). Selector `Call`s (planar /
-/// faces / cap …) need charting — deferred; treated as a whole-part region.
-/// Returns `(target-tuple JSON, specificity kind)`.
-fn finish_target(subject: &Expr) -> (Value, i64) {
-    // SPEC: all -1, part 0, subpart 1, side 2, region 3.
+/// The region kind a surface-selector head maps to (`vocab.SURFACE_SELECTORS`,
+/// the ONE registry shared with mounting). `None` if `head` is not a selector.
+fn surface_region(head: &str) -> Option<&'static str> {
+    match head {
+        "planar" => Some("normal"),
+        "cylindrical" | "conical" | "spherical" => Some("lateral"),
+        "tubular" => Some("tubular"),
+        _ => None,
+    }
+}
+
+/// `_sel_vec`: evaluate a selector's `axis:`/`normal:` argument to a concrete
+/// 3-vector, falling back to `default` (the +Z axis) if it can't.
+fn sel_vec(expr: &Expr, env: &mut Env) -> [f64; 3] {
+    eval_v3(expr, env).unwrap_or([0.0, 0.0, 1.0])
+}
+
+/// `_finish_target`: classify a `finish` target AST into a region descriptor.
+/// Chart-free targets: `all`, a bare part `Name`, `part.front|back` (side),
+/// `part.sub` (subpart). A `surface X = <selector>` handle resolves to its own
+/// selector. Surface SELECTOR calls are classified by `vocab.SURFACE_SELECTORS`:
+/// a cylindrical/conical/spherical wall → a `lateral` region (axis + shape +
+/// facing, NO chart geometry). The `planar`/`tubular`/`faces`/`cap` selectors
+/// resolve real faces through the C0 chart kernel (a separate evaluator epic) —
+/// deferred; treated as a whole-part region. Returns `(target-tuple, specificity)`.
+///
+/// SPEC specificity: all -1, part 0, subpart 1, side 2, region 3.
+fn finish_target(subject: &Expr, surfaces: &HashMap<&str, &Expr>, env: &mut Env) -> (Value, i64) {
+    let whole = |node: &Expr| (json!(["region", first_name(node), { "kind": "whole" }]), 3);
     match &subject.kind {
         ExprKind::Name(id) if id == "all" => (json!(["all", Value::Null]), -1),
-        ExprKind::Name(id) => (json!(["part", id]), 0),
+        // a `surface X = <selector>` binding → resolve X to its selector expr and
+        // re-classify (marks/reliefs are not in this static subset).
+        ExprKind::Name(id) => match surfaces.get(id.as_str()) {
+            Some(sel) => finish_target(sel, surfaces, env),
+            None => (json!(["part", id]), 0),
+        },
         ExprKind::Field(base, name) => match &base.kind {
             ExprKind::Name(b) if name == "front" || name == "back" => {
                 (json!(["side", b, name]), 2)
             }
             ExprKind::Name(b) => (json!(["subpart", b, name]), 1),
-            _ => (json!(["region", first_name(subject), { "kind": "whole" }]), 3),
+            _ => whole(subject),
         },
-        _ => (json!(["region", first_name(subject), { "kind": "whole" }]), 3),
+        // A surface-selector call, optionally with an `on <host>` clause. The
+        // clause carries the selector `Call` on `head` and the host on `arg`.
+        ExprKind::Clause { word, head, arg } if word == "on" => {
+            match selector_region(head, Some(arg), subject, env) {
+                Some(t) => t,
+                None => whole(subject),
+            }
+        }
+        ExprKind::Call { .. } => match selector_region(subject, None, subject, env) {
+            Some(t) => t,
+            None => whole(subject),
+        },
+        _ => whole(subject),
     }
 }
 
-/// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). `None` if
-/// it isn't a material. (Texture→material sugar is deferred with the texture
-/// model, which the Rust geo tree does not yet carry.)
+/// Classify a surface-selector `Call` (`call`) with an optional `on` host
+/// (`on_host`) into a region target. `subject` is the full selector AST (for the
+/// owner fallback). Returns `None` for a non-selector or a selector whose region
+/// needs the C0 chart kernel (planar/tubular) — the caller falls back to whole.
+fn selector_region(
+    call: &Expr,
+    on_host: Option<&Expr>,
+    subject: &Expr,
+    env: &mut Env,
+) -> Option<(Value, i64)> {
+    let ExprKind::Call { head, named, .. } = &call.kind else {
+        return None;
+    };
+    let ExprKind::Name(h) = &head.kind else {
+        return None;
+    };
+    let region = surface_region(h)?;
+    let owner = on_host
+        .and_then(first_name)
+        .or_else(|| first_name(subject));
+    let named_get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+    match region {
+        "lateral" => {
+            let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);
+            // `facing:inward|outward` filters realized wall faces by axis-relative
+            // normal; default outward.
+            let facing = match named_get("facing") {
+                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
+                _ => "outward",
+            };
+            let sel = json!({
+                "kind": "lateral",
+                "axis": [ax[0], ax[1], ax[2]],
+                "shape": h,
+                "facing": facing,
+            });
+            Some((json!(["region", owner, sel]), 3))
+        }
+        // planar (needs the analytic face plane via the chart kernel) and tubular
+        // (needs the swept-tube cap/rail geometry) are deferred to the C0 evaluator
+        // epic — fall back to a whole-part region.
+        _ => None,
+    }
+}
+
+/// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). A bare
+/// `Texture` is sugar for `material base_color:<texture>` (a painted map with
+/// otherwise-default PBR channels). `None` if it isn't a material or texture.
 fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
     match env.eval(expr)? {
         Val::Geo(g) => {
             let g = *g;
-            Ok(match &g {
+            Ok(match g {
                 Geo::MaterialDef { .. } => Some(g),
+                // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`,
+                // every other channel its default.
+                Geo::TextureDef { .. } => {
+                    let tex = serde_json::to_value(&g).map_err(|e| e.to_string())?;
+                    Some(Geo::MaterialDef {
+                        base_color: tex,
+                        metallic: json!(0.0),
+                        roughness: json!(0.5),
+                        emission: Value::Null,
+                        emission_strength: 1.0,
+                        transmission: 0.0,
+                        ior: 1.45,
+                        alpha: 1.0,
+                        normal: Value::Null,
+                        flow: Value::Null,
+                        flow_width: 0.18,
+                        name: Value::Null,
+                    })
+                }
                 _ => None,
             })
         }
@@ -1992,6 +2096,19 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
 fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
+    // `surface X = <selector>` handles — a finish subject naming one resolves to
+    // its selector expr (`_finish_target`).
+    let surfaces: HashMap<&str, &Expr> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named {
+                tag: NamedTag::Surface,
+                name,
+                value,
+            } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect();
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Finish {
@@ -2026,7 +2143,7 @@ fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
                 None => continue,
             },
         };
-        let (target, specificity) = finish_target(subject);
+        let (target, specificity) = finish_target(subject, &surfaces, env);
         out.push(Geo::Finish {
             target,
             material: Some(Box::new(mat)),
