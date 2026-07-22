@@ -708,8 +708,17 @@ check `ps` + `free` (full swap is the signature), not "too many instances."
   (drives the pivot); watch for it in EVERY future float-summing port. (Found via
   `travel_probe`: the arc `cos/sin` reproduced bit-exactly — the divergence was the
   SUM, not the trig.)
-- The `peg` crate reserves the `'input` lifetime — use a different lifetime
-  (`<'a>`), and tokens must be `Copy` (borrow `&str`, don't own `String`).
+- **`f64::hypot` / `math.dist` are NOT bit-identical to CPython; `atan2` IS.**
+  Measured on this platform over 724 mixed inputs (scratch harness, `f64::to_bits`
+  vs CPython `struct.pack`): `atan2` matched 0-ULP on every case, but `f64::hypot`
+  diverged on 5/724 by 1 ULP — Rust's libm `hypot` isn't correctly-rounded, CPython
+  3.12's IS (scaled Borwein algorithm + correction). Consequence for the curved
+  chart tier (ROADMAP Phase 2 Slices 4-5, which use `hypot`/`math.dist` for
+  cone/meridian extents + arc-length segments): to stay byte-exact, PORT CPython's
+  `math_hypot` algorithm (Modules/mathmodule.c) rather than calling `f64::hypot`.
+  If that proves intractable, `hypot`/`dist` is exactly where analytic byte-exact
+  parity ends and the ε-equivalence regime begins. The FLAT tier (Slices 1-3) uses
+  neither, so it stays byte-exact via plain `sqrt`.
 
 ### The Rust corpus and the Python reference use DIFFERENT comment syntax
 
