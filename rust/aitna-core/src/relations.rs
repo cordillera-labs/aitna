@@ -10,12 +10,15 @@
 //! **W-REL-OVERRIDE**, **E-RESEAT**, and **E-REL-OVERRIDE** (see
 //! `sem::Sem::check_relation_resolution`).
 //!
-//! Deferred by design (a later slice): the host-tracing helpers
-//! (`_attach_host_parts`, `_traces_to_csg`, `_csg_clause_hosts`, …), the
-//! `attach_parent`/cycle/multi-seat/stamp passes (reference lines 55–198 +
-//! 313–386), and the codes they feed (E-REL-CYCLE, E-REL-AMBIG, E-REL-CSG,
-//! W-REL-OPAQUE, W-REL-STAMP). The core ported here reaches into NONE of that
-//! machinery — it needs no defmap and no `refgraph`.
+//! Also implemented here (landed for the checker's E-REL codes + reused by the
+//! IR joint layer): the `attach_parent`/cycle/multi-seat/stamp passes (reference
+//! lines 55–198 + 313–386) — `attach_parent` (`part → surviving-seat host`),
+//! `attach_cycles`, `multi_seat_joint_errors`, `stamped_attach_warnings`, and
+//! the ambiguous/opaque/CSG-host diagnostics — all exposed on `RelationAnalysis`.
+//!
+//! Deferred by design (a later slice): the deepest host-tracing helpers behind a
+//! few edge diagnostics (`_traces_to_csg` fine detail, some `_csg_clause_hosts`
+//! shapes).
 //!
 //! Identity: the Python reference keys its dead/surviving sets and the
 //! subject-name map on `id(node)` (object identity). Rust has no object id, so
@@ -82,8 +85,8 @@ pub struct BlockedAttach {
 
 /// The result of the resolution core — the fields the checker emits from now,
 /// plus the surviving/dead sets a later W-ANIM-DEAD / W-DETACH slice will read.
-/// (The deferred `by_part`/`attach_parent`/cycle/csg/opaque/stamp fields of the
-/// Python `RelationAnalysis` are intentionally not exposed.)
+/// (`attach_parent`/cycle/multi-seat/stamp/ambiguous/opaque/CSG-host are all
+/// exposed below; only the Python `by_part` scratch map stays internal.)
 #[derive(Clone, Debug, Default)]
 pub struct RelationAnalysis {
     pub override_warnings: Vec<OverrideWarning>,
@@ -164,7 +167,7 @@ fn call_head(e: &Expr) -> Option<&str> {
 /// order, skipping every declared member name). A bare `Name` subject stays as
 /// its id (the bare-shape-name mint needs a `shape_names` table, which the core
 /// never passes, so that branch is inert here).
-fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
+pub(crate) fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
     let declared: std::collections::HashSet<String> =
         body.iter().filter_map(declared_name).map(str::to_string).collect();
     let mut taken = declared;

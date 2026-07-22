@@ -8471,7 +8471,7 @@ pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
 
 /// `refgraph.ref_closure` — all names transitively referenced by `e`, following
 /// `let`/`part`/`anchor`/`surface` definitions (the symbolic dependency closure).
-fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
+pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
     let dm = defmap(body);
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<String> = {
@@ -10270,6 +10270,43 @@ mod tests {
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    #[test]
+    fn ref_closure_follows_let_part_anchor_chain() {
+        // `refgraph.ref_closure`: the transitive name closure follows
+        // let/part/anchor defs. `pin`'s expr is the bare name `arm`; the closure
+        // reaches arm → lifted → {base, d} (geo carries no names of its own).
+        let prog = parse(concat!(
+            "s = shape {\n",
+            "  let base = cube((1, 1, 1))\n",
+            "  let d = 2\n",
+            "  let lifted = base |> move((0, 0, d))\n",
+            "  part arm = lifted\n",
+            "  anchor pin = arm\n",
+            "}\n",
+        ))
+        .unwrap();
+        let body = match &prog
+            .iter()
+            .find(|s| matches!(s.kind, StmtKind::Shape { .. }))
+            .unwrap()
+            .kind
+        {
+            StmtKind::Shape { body, .. } => body,
+            _ => unreachable!(),
+        };
+        let pin_expr = body
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Named { name, value, .. } if name == "pin" => Some(value),
+                _ => None,
+            })
+            .unwrap();
+        let clo = ref_closure(body, pin_expr);
+        let mut got: Vec<&str> = clo.iter().map(String::as_str).collect();
+        got.sort_unstable();
+        assert_eq!(got, vec!["arm", "base", "d", "lifted"]);
     }
 
     #[test]
