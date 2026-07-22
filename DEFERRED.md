@@ -210,3 +210,19 @@ point at, so it is unblocked but was scoped out of this slice. `@`-sample mounts
 (`surface-sample`/`path-sample`, `_sample_mount_basis`) still need geometry
 sampling. Joint fixtures are POST-FREEZE ONLY (pre-freeze parser juxtaposes
 `0..tau rest:0`), so their strip_prov gate runs against the post-freeze golden.
+
+### IR animation channels (S8) — landed
+
+`compile_static` now emits `AssetIR.channels` via `shape_channels` (port of
+`shape_animations` + the `ChannelRec` emit) and `ease_label`. One channel per
+`animate` statement: `mode` (default `""`), `domain` (the line's `over` range or
+a non-dead joint's DOF domain by joint/dof name — a bare PARAM channel stays
+`null`, its declared domain merges a layer up), `period` (or `1/rate`), and the
+ease LABEL. `ChannelRec` carries no `source_ref` — no channel-level provenance.
+Gated byte-exact + strip_prov in BOTH golden sets by `channel_probe`
+(`animate wave loop period: 1`), which parses under both parsers.
+
+Still deferred (unchanged): C4 seat-matrix baking, C5 instance joints
+(`_inst_joint_meta`), and `@`-sample mounts. Instanced channels (e.g.
+hinge_walker's `animate stride`) ride the C5 instance layer, so a channel on an
+instanced DOF is C5-blocked; the standalone `channel_probe` is the S8 gate.
