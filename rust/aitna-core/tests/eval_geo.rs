@@ -104,7 +104,8 @@ fn beacon_tower_part_geo_matches_golden() {
 /// uses only these is IN SCOPE (must reproduce exactly); one using anything else
 /// (MeshData reliefs, Path/Sweep, …) is a not-yet-ported feature and is skipped
 /// even if the base expression happens to evaluate.
-const SUPPORTED_TAGS: &[&str] = &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4", "MeshData"];
+const SUPPORTED_TAGS: &[&str] =
+    &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4", "MeshData", "Group"];
 
 fn geo_in_scope(v: &Value) -> bool {
     match v {
@@ -1030,11 +1031,11 @@ fn mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// RED — `mirror(axis:x) of { <raw geo> }`: a raw-geo mirror body evaluates to a
+/// GREEN — `mirror(axis:x) of { <raw geo> }`: a raw-geo mirror body evaluates to a
 /// `G.Group` (two posed geos, no rig), so the single `fin` part's geo is a `Group`
-/// node. `aitna_core::geo::Geo` has no `Group` variant, so eval cannot reproduce it.
+/// node — `[subj, Xf(scale(-1,1,1), subj)]`. Ported via `Geo::Group` + the raw-geo
+/// tier of `eval_mirror_geo` (`_call_mirror` uniform path). Byte-exact.
 #[test]
-#[ignore = "needs geo.rs Group variant — raw-geo mirror body bakes a `Group` geo node (compile.rs harvests only rigged mirror bodies as instances)"]
 fn mirror_geo_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__mirror_geo_probe.aitna",

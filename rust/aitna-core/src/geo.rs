@@ -43,6 +43,25 @@ pub enum Geo {
         child: Option<Box<Geo>>,
     },
 
+    /// A group VALUE (`geo.py:269`): the raw-geo body of a combinator (`mirror`/
+    /// `scatter`/… `of { <raw geo> }`) bakes a `G.Group` of the posed `items`
+    /// rather than instance `::`-PartNodes. `rig` carries a value-level Rig when the
+    /// Group is a stamp of a JOINTED sub-shape — `None` for a raw-geo group (the
+    /// `mirror_geo`/`scatter` case, the only Group that reaches the IR today); it
+    /// rides as a raw `Value` so a populated rig (future rigged-stamp slices)
+    /// round-trips losslessly without modeling the whole `Rig` payload here.
+    /// `stamps` holds per-copy stamp maps when the Group is a stamp (empty
+    /// otherwise). `geo_to_json` emits ALL three fields even when null/empty (it
+    /// walks every dataclass field), so they serialize unconditionally to byte-match.
+    Group {
+        #[serde(default)]
+        items: Vec<Geo>,
+        #[serde(default)]
+        rig: Option<Value>,
+        #[serde(default)]
+        stamps: Vec<Geo>,
+    },
+
     /// A bevel/round. `sel` (an edge selector) is `None` for a global bevel.
     /// `segments` is the author-set cut count across the edge (1 = a single flat
     /// chamfer; higher = a rounded edge). Additive in `aitna_ir` 2.1 — older wire

@@ -889,6 +889,14 @@ impl<'a> Env<'a> {
             }
             return Err("`along` clause expects a `sweep(...)` head".into());
         }
+        // `mirror(axis:…) of { <raw geo> }` — a raw-geo mirror body evaluates to a
+        // `Group` of the original + its reflection, NO rig (the UNIFORM tier of
+        // `_call_mirror`). A SUB-SHAPE mirror body is the instance path (compile.rs
+        // `combinator_of` → `mirror_stamps` → `::`-PartNodes) and is intercepted
+        // before this eval fallthrough, so only a raw-geo body reaches here.
+        if word == "of" && matches!(clause_head_name(head), Some("mirror")) {
+            return self.eval_mirror_geo(head, arg);
+        }
         // `faces from <halfspace>` → a `Faces` planar-cut surface value
         // (`_call_faces`). The `from` operand feeds `_faces_cut_plane`.
         if word == "from" && matches!(clause_head_name(head), Some("faces")) {
@@ -977,6 +985,68 @@ impl<'a> Env<'a> {
             }
         }
         Err(format!("unsupported clause `{word}` in the static geo subset"))
+    }
+
+    /// `_call_mirror` (`evaluator.py:3260`), the non-rigged (raw-geo) tier: a
+    /// `mirror(axis:…) of { … }` body evaluates to `sides = [subj, subj]` (UNIFORM,
+    /// no `i:` binder) or per-side (`i = 0` original, `1` reflected, when a binder
+    /// is present), then `reflect = Mat4.scale(_mirror_scale)` and the Group is
+    /// `[sides[0], Xf(reflect, sides[1])]` (original, then reflected). The rigged
+    /// branch (a jointed sub-shape body) is handled by the instance harvest, not
+    /// here, so this always emits a rig-less, non-stamped `Group`.
+    fn eval_mirror_geo(&mut self, head: &Expr, arg: &Expr) -> Result<Val, String> {
+        let ExprKind::Closure { params, body } = &arg.kind else {
+            return Err("mirror `of` expects a `{ … }` body".into());
+        };
+        let (side0, side1) = if let Some((name, _)) = params.first() {
+            self.push_local(name, Val::Num(0.0));
+            let s0 = self.eval(&body.result);
+            self.pop_local();
+            let s0 = s0?;
+            self.push_local(name, Val::Num(1.0));
+            let s1 = self.eval(&body.result);
+            self.pop_local();
+            (s0, s1?)
+        } else {
+            let subj = self.eval(&body.result)?;
+            (subj.clone(), subj)
+        };
+        let reflect = Mat4::scale(self.mirror_scale(head)?);
+        // `_apply_mat(sides[1], reflect)`: a plain geo reflects by wrapping in one
+        // outer `Xf(reflect, subj)` — item order is original, then reflected.
+        let mirrored = apply_mat(side1, reflect);
+        Ok(Val::Geo(Box::new(Geo::Group {
+            items: vec![side0.geo()?, mirrored.geo()?],
+            rig: None,
+            stamps: vec![],
+        })))
+    }
+
+    /// `_mirror_scale` (`evaluator.py:3309`): the reflect scale vector for
+    /// `mirror(axis:x|y|z)` (a named principal axis) or `mirror(normal:(v))` (−1 on
+    /// each non-zero component). A missing/unrecognized axis falls through to the
+    /// default x-reflection (matching the reference — it does NOT error here).
+    fn mirror_scale(&mut self, head: &Expr) -> Result<[f64; 3], String> {
+        let named = clause_head_named(head);
+        if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
+            if let ExprKind::Name(a) = &e.kind {
+                match a.as_str() {
+                    "x" => return Ok([-1.0, 1.0, 1.0]),
+                    "y" => return Ok([1.0, -1.0, 1.0]),
+                    "z" => return Ok([1.0, 1.0, -1.0]),
+                    _ => {}
+                }
+            }
+        }
+        if let Some((_, e)) = named.iter().find(|(k, _)| k == "normal") {
+            let v = self.eval(e)?.v3()?;
+            return Ok([
+                if v[0].abs() > 1e-6 { -1.0 } else { 1.0 },
+                if v[1].abs() > 1e-6 { -1.0 } else { 1.0 },
+                if v[2].abs() > 1e-6 { -1.0 } else { 1.0 },
+            ]);
+        }
+        Ok([-1.0, 1.0, 1.0])
     }
 
     /// `_cap_end` (`evaluator.py:945`): which end a `cap … at:` names — `start`/
