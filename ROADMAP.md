@@ -113,15 +113,24 @@ gated the cheap way before we cross the mesh line.
 
 ## Phase 3 — mesh kernel + relief/CSG baking  ·  ε-equivalence  ·  the pivot
 
-**⚠ BLOCKED at entry — toolchain (2026-07-22).** The ratified `manifold` kernel
-builds via CMake C++ (`manifold3d`/`manifold-csg-sys`): a bounded build attempt
-here panics at `cmake configure: No such file or directory`. This box has `g++` +
-the `wasm32-unknown-unknown` target but is MISSING `cmake`, `clang`, and
-`emscripten`/`wasm-pack` — the last is needed for the cross-platform
-(native-vs-wasm) determinism half of the spike, the actual entry gate. Provision
-`cmake` + `clang` + `emscripten` + `wasm-pack` (via the VM bootstrap, not ad-hoc) —
-or decide on a pure-Rust CSG — before Phase 3 code. Also needs a DESIGN call: what
-the ε-gate measures (volume / AABB / genus / sampled-surface-distance) + tolerance.
+**The phase splits 3a (byte-exact, NON-blocked) / 3b (ε, blocked).** The relief
+`MeshData` in the `ir_wire` golden is a SYMBOLIC `Op(diff, host, MeshData)` tree —
+the booleans are NOT executed in the IR. So:
+- **Phase 3a — relief MeshData GENERATION.** `arrange.region_meshes` (§3.9, pure
+  arithmetic, zero bmesh) + the evaluator's `MeshData`/`Op` relief wrapping →
+  byte-exact symbolic geo, gated against the EXISTING `tread_plate` ir_wire golden
+  (extend `eval_geo`'s `SUPPORTED_TAGS` to `MeshData`). NO manifold, NO cmake — this
+  is still the byte-exact tier. Determinism watch: neumaier region sums + endpoint-
+  exact welds (RESEARCH.md 1e-7 off-line hang). Do the disjoint-mark case first
+  (tread_plate), then interacting/overlapping marks.
+- **Phase 3b — boolean EXECUTION + tessellation → final render mesh.** This is the
+  ε-regime and the ONLY part blocked: the ratified `manifold` kernel builds via CMake
+  C++ (`manifold3d`/`manifold-csg-sys`) and a bounded build here panics at `cmake
+  configure: not found`. Box has `g++` + `wasm32` target but lacks `cmake`, `clang`,
+  `emscripten`, `wasm-pack` (the last needed for the native-vs-wasm determinism spike,
+  the true entry gate). Provision those (via the VM bootstrap, not ad-hoc) — or pick a
+  pure-Rust CSG — and DESIGN the ε-gate (volume / AABB / genus / sampled-surface-
+  distance + tolerance) before 3b code.
 
 **Goal:** produce real mesh geometry in Rust. This is where the verification regime
 changes and the CSG kernel is chosen.
