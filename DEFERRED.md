@@ -268,20 +268,24 @@ wired into the C5 harvest so an instanced sub-shape's OWN finishes ride in
 `inst_finish_probe` (finished widget → `rotor::hub`/`rotor::vane` incl. a
 2-material cycle) and `finish_probe` (direct finishes → `[]`).
 
-FINISH-DROP DIAGNOSIS (closed): DIRECT / composition-site finishes never reach
-the wire — the reference seeds `graph.assembly_finishes` ONLY from harvested
-instances, so `finish X with:m` on a direct part compiles to `finishes: []`.
-Confirmed for the airlock_keypad too (`finish panel`/`finish keys.pad` → 0
-finishes; its `key` grid element carries none to propagate). The finish EVAL was
-not the missing piece — direct finishes are architecturally unemitted; only
-instanced sub-shape finishes are. Byte-exact parity therefore KEEPS direct
-finishes empty (changing this would diverge from the reference).
+FINISH-DROP DIAGNOSIS (corrected): DIRECT / composition-site finishes don't reach
+the compile_ir WIRE `finishes` field — the reference seeds `graph.assembly_finishes`
+only from harvested instances, so `finish X with:m` on a direct part gives
+`finishes: []` in the wire (confirmed for airlock_keypad: `finish panel` /
+`finish keys.pad` → 0). They are NOT inert, though — direct finishes DO render,
+applied by the realizer's SEPARATE appearance pass (`service.py::_appearance_key`
+→ `bpy/realize.py`, which re-scans source). Today's Rust `finishes: []` matches the
+reference WIRE byte-exact. RATIFIED DIRECTION (2026-07-21): materials/finishes are
+being UNIFIED into the IR — an IR must be self-contained for every backend (esp. the
+wasm/three.js viewer), so the appearance-out-of-IR split is removed and direct
+finishes WILL populate the wire. This is a reference+spec change (IR version bump +
+re-gold), port follows; see DECISIONS.md. This note is superseded once it lands.
 
 Deferred: selector-`Call` finish targets (planar/faces/cap/cylindrical → charting,
 C0); the Texture model (`TextureDef`) — the Rust geo tree has no `Texture`
 variant, so a texture-valued channel / a `with:<texture>` sugar is unmodelled;
-grandchild (nested-instance) finish propagation (single-level only). The
-`hinge_walker` finishes (6, `<idx>__`-namespaced) still need the combinator slice.
+grandchild (nested-instance) finish propagation (single-level only). (The
+`hinge_walker` 6 `<idx>__`-namespaced finishes landed with the combinator slice.)
 
 ### IR chart-free combinators (C5) — landed; Phase A (C5) COMPLETE
 

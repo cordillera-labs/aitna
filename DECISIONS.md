@@ -227,3 +227,24 @@ faithful to `checker.py`'s `STYLE_PROFILES`.
   parent edge (an independent resting pose); `attach P to:(frame)` seats AND makes P a
   child (it rides the host). Use `align` for e.g. an animated arm resting on a dock but
   not carried by it.
+
+## Materials/finishes belong IN the asset IR (RATIFIED 2026-07-21)
+
+The asset IR must be SELF-CONTAINED — everything a backend needs to realize an asset
+is in the IR — so materials/finishes are being UNIFIED into it. Today only
+instance-harvested finishes reach `AssetIR.finishes`; DIRECT / top-level part finishes
+and per-part material assignment are NOT in the IR, so each backend re-derives them by
+re-scanning source (`service.py::_appearance_key` → `bpy/realize.py`). That split is
+accretion, not a considered design (no prior rationale recorded; the spec already
+frames `finishes` as "material targets"), and it forces every backend — including the
+whole point of the Rust port, the wasm/three.js browser viewer — to re-implement
+appearance resolution, duplicating logic an IR exists to eliminate.
+
+Decision: complete the IR so it carries ALL finishes/materials (direct + instanced).
+The incremental-rebuild win that motivated the split (a material edit invalidates the
+baked GLB without rerunning the geometry/pose path) is PRESERVED by STRUCTURING the
+wire hash — hash the material/finish sub-tree separately — NOT by keeping materials out
+of the IR. This is a NORMATIVE change: it lands in `spec/aitna_asset_ir.md` + the Python
+reference `compile_ir` + conformance goldens first (IR version bump + re-gold), and the
+Rust port follows (it already has the C6 finish machinery). See DEFERRED.md's superseded
+finish-drop note.
