@@ -559,3 +559,32 @@ fn instance_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/instance_probe.aitna",
     );
 }
+
+/// C6 direct finishes DROP: `finish_probe` (direct-part finishes) → `finishes: []`
+/// byte-exact, matching the reference (direct finishes never reach the wire).
+#[test]
+fn finish_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__finish_probe.aitna", "finish_probe");
+}
+#[test]
+fn finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__finish_probe.aitna",
+        "finish_probe",
+        "aitna/eval/programs/finish_probe.aitna",
+    );
+}
+/// C6 instance finishes: `inst_finish_probe` — a finished widget instanced once
+/// → `rotor::hub`/`rotor::vane` finishes (material eval + propagate + `_ns_finish`).
+#[test]
+fn inst_finish_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__inst_finish_probe.aitna", "inst_finish_probe");
+}
+#[test]
+fn inst_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__inst_finish_probe.aitna",
+        "inst_finish_probe",
+        "aitna/eval/programs/inst_finish_probe.aitna",
+    );
+}

@@ -366,7 +366,91 @@ impl<'a> Env<'a> {
                     json!({"sides": sides.round() as i64, "r": r, "h": h}),
                 )
             }
+            // A PBR material (`_call_material`): a MaterialDef geo node. Colour
+            // channels broadcast a scalar / hold a vec (or a Texture); scalar
+            // channels hold a float (or a grayscale Texture); `name` is a string.
+            "material" => {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let base_color = self.mat_col(g("base_color"), json!([0.72, 0.55, 0.40]))?;
+                let metallic = self.mat_scal(g("metallic"), 0.0)?;
+                let roughness = self.mat_scal(g("roughness"), 0.5)?;
+                let emission = self.mat_col(g("emission"), Value::Null)?;
+                let emission_strength = self.mat_num(g("emission_strength"), 1.0)?;
+                let transmission = self.mat_num(g("transmission"), 0.0)?;
+                let ior = self.mat_num(g("ior"), 1.45)?;
+                let alpha = self.mat_num(g("alpha"), 1.0)?;
+                let normal = self.mat_tex(g("normal"))?;
+                // `flow` is None unless authored (a plain glow); default 0.0 when set.
+                let flow = match g("flow") {
+                    Some(e) => json!(self.eval(e)?.as_f64()?),
+                    None => Value::Null,
+                };
+                let flow_width = self.mat_num(g("flow_width"), 0.18)?;
+                let name = match g("name") {
+                    Some(e) => match self.eval(e)? {
+                        Val::Str(s) => json!(s),
+                        _ => Value::Null,
+                    },
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::MaterialDef {
+                    base_color,
+                    metallic,
+                    roughness,
+                    emission,
+                    emission_strength,
+                    transmission,
+                    ior,
+                    alpha,
+                    normal,
+                    flow,
+                    flow_width,
+                    name,
+                })))
+            }
             other => Err(format!("unsupported builtin '{other}'")),
+        }
+    }
+
+    /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its
+    /// geo Value, a scalar/vec broadcasts to a 3-vec; absent → `default`.
+    fn mat_col(&mut self, e: Option<&Expr>, default: Value) -> Result<Value, String> {
+        match e {
+            None => Ok(default),
+            Some(e) => match self.eval(e)? {
+                Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
+                v => {
+                    let a = v.v3()?;
+                    Ok(json!([a[0], a[1], a[2]]))
+                }
+            },
+        }
+    }
+    /// A material SCALAR channel (`::scal`): a float, or a grayscale `Texture`.
+    fn mat_scal(&mut self, e: Option<&Expr>, default: f64) -> Result<Value, String> {
+        match e {
+            None => Ok(json!(default)),
+            Some(e) => match self.eval(e)? {
+                Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
+                v => Ok(json!(v.as_f64()?)),
+            },
+        }
+    }
+    /// A material float channel (`::num`).
+    fn mat_num(&mut self, e: Option<&Expr>, default: f64) -> Result<f64, String> {
+        match e {
+            None => Ok(default),
+            Some(e) => self.eval(e)?.as_f64(),
+        }
+    }
+    /// A material TEXTURE channel (`::tex`): a `Texture` geo Value, else null.
+    fn mat_tex(&mut self, e: Option<&Expr>) -> Result<Value, String> {
+        match e {
+            None => Ok(Value::Null),
+            Some(e) => match self.eval(e)? {
+                Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
+                _ => Ok(Value::Null),
+            },
         }
     }
 }

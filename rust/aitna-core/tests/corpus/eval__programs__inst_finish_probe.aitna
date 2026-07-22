@@ -1,0 +1,16 @@
+widget = shape {
+  param spin: angle in 0..tau = 0
+  let steel: Material = material(name: "Steel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+  let accent: Material = material(base_color: (0.9, 0.5, 0.1), emission: (0.9, 0.5, 0.1), emission_strength: 3)
+  part hub = cyl(0.1, 0.05)
+  part vane = box((-0.02, -0.15, 0), (0.02, 0.15, 0.04)) |> move((0, 0, 0.05))
+  anchor hub_ax = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  joint turn = hinge vane to:hub_ax -> a = spin
+  finish hub with:steel
+  finish vane with:[accent, steel]
+}
+inst_finish_probe = shape {
+  param drive: angle in 0..tau = 0
+  part deck = cube((0.6, 0.6, 0.05))
+  part rotor = widget(spin: drive) |> move((0, 0, 0.05))
+}

@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::geo::Geo;
 use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::mat4::{DirLaw, Mat4};
 use crate::{relations, sem, units};
@@ -849,6 +850,10 @@ pub fn compile_static(
 
     // ---- instancing value-flow (C5, unseated) ----
     let mut instances: Vec<InstanceNode> = Vec::new();
+    // Direct-shape finishes never reach the wire (the reference's
+    // `graph.assembly_finishes` is seeded ONLY from harvested instances) — so
+    // finishes populate purely from the `::`-namespaced sub-shape finishes.
+    let mut finishes: Vec<Value> = Vec::new();
     for (st_name, inst) in &instance_stmts {
         let h = harvest_instance(
             st_name, inst, program, src, source, &mut env, body, &cls,
@@ -858,6 +863,7 @@ pub fn compile_static(
         anchors.extend(h.anchors);
         edges.extend(h.edges);
         instances.push(h.instance);
+        finishes.extend(h.finishes);
     }
 
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
@@ -884,7 +890,7 @@ pub fn compile_static(
         joints,
         instances,
         edges,
-        finishes: Vec::new(),
+        finishes,
         skips: Vec::new(),
     })
 }
@@ -1905,6 +1911,194 @@ fn emit_joint(cls: &Classifier, j: &JointRow) -> JointNode {
     }
 }
 
+// ========================== finish layer (C6) ==========================
+
+/// The first `Name` under an expr (`_first_name`) — the region-owner fallback.
+fn first_name(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        ExprKind::Name(id) => Some(id),
+        ExprKind::Call { head, pos, .. } => match &head.kind {
+            ExprKind::Name(n) => Some(n),
+            _ => pos.first().and_then(first_name),
+        },
+        ExprKind::Field(b, _) | ExprKind::At(b, _) | ExprKind::Pipe(b, _) => first_name(b),
+        _ => None,
+    }
+}
+
+/// `_finish_target` for the chart-free subset: `all`, a bare part `Name`,
+/// `part.front|back` (side), `part.sub` (subpart). Selector `Call`s (planar /
+/// faces / cap …) need charting — deferred; treated as a whole-part region.
+/// Returns `(target-tuple JSON, specificity kind)`.
+fn finish_target(subject: &Expr) -> (Value, i64) {
+    // SPEC: all -1, part 0, subpart 1, side 2, region 3.
+    match &subject.kind {
+        ExprKind::Name(id) if id == "all" => (json!(["all", Value::Null]), -1),
+        ExprKind::Name(id) => (json!(["part", id]), 0),
+        ExprKind::Field(base, name) => match &base.kind {
+            ExprKind::Name(b) if name == "front" || name == "back" => {
+                (json!(["side", b, name]), 2)
+            }
+            ExprKind::Name(b) => (json!(["subpart", b, name]), 1),
+            _ => (json!(["region", first_name(subject), { "kind": "whole" }]), 3),
+        },
+        _ => (json!(["region", first_name(subject), { "kind": "whole" }]), 3),
+    }
+}
+
+/// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). `None` if
+/// it isn't a material. (Texture→material sugar is deferred with the texture
+/// model, which the Rust geo tree does not yet carry.)
+fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
+    match env.eval(expr)? {
+        Val::Geo(g) => {
+            let g = *g;
+            Ok(match &g {
+                Geo::MaterialDef { .. } => Some(g),
+                _ => None,
+            })
+        }
+        _ => Ok(None),
+    }
+}
+
+/// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
+/// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
+/// per-copy `cycle` (material = its first entry).
+fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Finish {
+            subject,
+            material,
+            uv,
+        } = &st.kind
+        else {
+            continue;
+        };
+        let Some(mat_expr) = material else { continue };
+        let (mat, cycle): (Geo, Vec<Value>) = match &mat_expr.kind {
+            ExprKind::List(items) => {
+                let mut mats = Vec::new();
+                for it in items {
+                    if let Some(m) = eval_material_geo(it, env)? {
+                        mats.push(m);
+                    }
+                }
+                if mats.is_empty() {
+                    continue;
+                }
+                let cyc = mats
+                    .iter()
+                    .map(serde_json::to_value)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| e.to_string())?;
+                (mats[0].clone(), cyc)
+            }
+            _ => match eval_material_geo(mat_expr, env)? {
+                Some(m) => (m, Vec::new()),
+                None => continue,
+            },
+        };
+        let (target, specificity) = finish_target(subject);
+        out.push(Geo::Finish {
+            target,
+            material: Some(Box::new(mat)),
+            uv: uv.clone().unwrap_or_default(),
+            specificity,
+            cycle,
+        });
+    }
+    Ok(out)
+}
+
+/// `_propagated_finishes`: a sub-shape's finishes → BASE-priority assembly
+/// entries (specificity − 100 so a composition-site finish always overrides).
+/// An `all` target expands to one finish per part so it namespaces per copy.
+fn propagated_finishes(finishes: &[Geo], body: &[Stmt]) -> Vec<Geo> {
+    let part_names: Vec<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out = Vec::new();
+    for f in finishes {
+        let Geo::Finish {
+            target,
+            material,
+            uv,
+            specificity,
+            cycle,
+        } = f
+        else {
+            continue;
+        };
+        let is_all = target.get(0).and_then(Value::as_str) == Some("all");
+        if is_all {
+            for pn in &part_names {
+                out.push(Geo::Finish {
+                    target: json!(["part", pn]),
+                    material: material.clone(),
+                    uv: uv.clone(),
+                    specificity: specificity - 100,
+                    cycle: cycle.clone(),
+                });
+            }
+        } else {
+            out.push(Geo::Finish {
+                target: target.clone(),
+                material: material.clone(),
+                uv: uv.clone(),
+                specificity: specificity - 100,
+                cycle: cycle.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// `_ns_finish`: prefix a finish target's owner part name(s) with `ns` so a
+/// propagated finish tracks its namespaced parts.
+fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
+    let Geo::Finish {
+        target,
+        material,
+        uv,
+        specificity,
+        cycle,
+    } = f
+    else {
+        return f.clone();
+    };
+    let arr = target.as_array().cloned().unwrap_or_default();
+    let kind = arr.first().and_then(Value::as_str).unwrap_or("");
+    let nsv = |v: &Value| v.as_str().map(ns).map(Value::from).unwrap_or(Value::Null);
+    let nt = match kind {
+        "part" => json!(["part", nsv(&arr[1])]),
+        "side" => json!(["side", nsv(&arr[1]), arr[2]]),
+        "subpart" => json!(["subpart", nsv(&arr[1]), arr[2]]),
+        "region" => json!([
+            "region",
+            if arr[1].is_null() { Value::Null } else { nsv(&arr[1]) },
+            arr[2]
+        ]),
+        _ => target.clone(),
+    };
+    Geo::Finish {
+        target: nt,
+        material: material.clone(),
+        uv: uv.clone(),
+        specificity: *specificity,
+        cycle: cycle.clone(),
+    }
+}
+
 // ==================== instancing value-flow (C5, unseated) ====================
 
 /// A part value that instances a sibling shape: `sub(args) |> t1 |> t2 …`.
@@ -2009,6 +2203,7 @@ struct Harvest {
     anchors: Vec<AnchorNode>,
     edges: Vec<EdgeRec>,
     instance: InstanceNode,
+    finishes: Vec<Value>,
 }
 
 /// Harvest one unseated instance part `st_name = sub(args) |> …` into `::`-keyed
@@ -2232,12 +2427,26 @@ fn harvest_instance(
             .and_then(|v| serde_json::from_value::<SourceRef>(v.clone()).ok()),
     };
 
+    // 8. finishes: the sub-shape's OWN `finish` statements ride into the assembly
+    //    as BASE-priority (specificity − 100) entries, namespaced per copy
+    //    (`_eval_subshape_value:2582` + the harvest `_ns_finish`). (A sub-shape's
+    //    OWN sub-instance finishes — the grandchild layer — need nested harvest;
+    //    single-level only here.)
+    let mut sub_env =
+        Env::from_body_with_params(inst.sub_body, bind.clone().into_iter().collect());
+    let sub_fin = shape_finishes(inst.sub_body, &mut sub_env)?;
+    let finishes = propagated_finishes(&sub_fin, inst.sub_body)
+        .iter()
+        .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+
     Ok(Harvest {
         parts,
         joints,
         anchors,
         edges,
         instance,
+        finishes,
     })
 }
 

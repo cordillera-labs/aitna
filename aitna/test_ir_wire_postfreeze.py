@@ -87,6 +87,17 @@ ASSETS = [
         "aitna/eval/programs/instance_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__instance_probe.aitna",
     ),
+    # C6 finish layer: direct-part finishes DROP (reference emits `finishes: []`);
+    # only an instanced sub-shape's finishes reach the wire, `::`-namespaced +
+    # base-priority (specificity -100).
+    (
+        "aitna/eval/programs/finish_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__finish_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/inst_finish_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__inst_finish_probe.aitna",
+    ),
 ]
 
 
