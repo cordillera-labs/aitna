@@ -383,6 +383,24 @@ ASSETS = [
         "aitna/eval/programs/loader_arm.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__loader_arm.aitna",
     ),
+    # RC4a regression gate — CHARTED-MARK DECAL FINISH. `bullseye_target` finishes
+    # two un-raised `disc … on <planar face> @ center` marks: each resolves to the
+    # HOST face's `planarplane` region (owner `plate`, NOT None) carrying a `decal`
+    # record (per-mark analytic footprint via `_relief_footprint`, depth 0). The old
+    # port left `finish_target` at the `{kind:whole}` owner-None fallback.
+    (
+        "aitna/eval/programs/bullseye_target.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__bullseye_target.aitna",
+    ),
+    # RC4b regression gate — `faces from <halfspace>` PROVENANCE FINISH.
+    # `glowing_bore_bushing` finishes `faces from bore` (the boolean-cut interior
+    # wall): the operand's evaluated geo (`Prim cyl`) rides as `{kind:provenance,
+    # geo:…}`, not the `{kind:whole}` fallback (`selector_region` had no `faces`
+    # branch).
+    (
+        "aitna/eval/programs/glowing_bore_bushing.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__glowing_bore_bushing.aitna",
+    ),
 ]
 
 

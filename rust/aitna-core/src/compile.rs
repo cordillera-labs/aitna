@@ -2202,14 +2202,28 @@ fn sel_vec(expr: &Expr, env: &mut Env) -> [f64; 3] {
 /// deferred; treated as a whole-part region. Returns `(target-tuple, specificity)`.
 ///
 /// SPEC specificity: all -1, part 0, subpart 1, side 2, region 3.
-fn finish_target(subject: &Expr, surfaces: &HashMap<&str, &Expr>, env: &mut Env) -> (Value, i64) {
+fn finish_target(
+    subject: &Expr,
+    surfaces: &HashMap<&str, &Expr>,
+    env: &mut Env,
+    reliefs: &[&Stmt],
+) -> (Value, i64) {
     let whole = |node: &Expr| (json!(["region", first_name(node), { "kind": "whole" }]), 3);
     match &subject.kind {
         ExprKind::Name(id) if id == "all" => (json!(["all", Value::Null]), -1),
         // a `surface X = <selector>` binding → resolve X to its selector expr and
-        // re-classify (marks/reliefs are not in this static subset).
+        // re-classify. A binding that is a CHARTED MARK (`disc/quad on <face> [@ …]`)
+        // is not a bare selector: a RAISED mark (`emboss`/`engrave` targets it) paints
+        // its relief faces' boolean provenance; an UN-raised mark paints a flush DECAL
+        // (its analytic footprint over the host face). `_finish_target`.
         ExprKind::Name(id) => match surfaces.get(id.as_str()) {
-            Some(sel) => finish_target(sel, surfaces, env),
+            Some(sel) => match mark_host(sel) {
+                Some(host_on) => match mark_relief_region(id, reliefs) {
+                    Some(t) => t,
+                    None => mark_decal_region(sel, host_on, surfaces, env, reliefs),
+                },
+                None => finish_target(sel, surfaces, env, reliefs),
+            },
             None => (json!(["part", id]), 0),
         },
         ExprKind::Field(base, name) => match &base.kind {
@@ -2227,12 +2241,191 @@ fn finish_target(subject: &Expr, surfaces: &HashMap<&str, &Expr>, env: &mut Env)
                 None => whole(subject),
             }
         }
+        // `faces from <operand>` — the BOOLEAN-PROVENANCE selector: the operand's
+        // evaluated geometry names the cut faces (a bore wall, a countersink cone,
+        // …) it carved into whichever part absorbed it. Owner is None ("search every
+        // part"). `_finish_target`'s `faces … from` branch.
+        ExprKind::Clause { word, head, arg } if word == "from" && is_faces_head(head) => {
+            faces_from_region(arg, env)
+        }
         ExprKind::Call { .. } => match selector_region(subject, None, subject, env) {
             Some(t) => t,
             None => whole(subject),
         },
         _ => whole(subject),
     }
+}
+
+/// `_mark_expr`: if surface binding `sel` is a CHARTED MARK (`disc/quad on <face>
+/// [@ (u,v)]`), return its `on`-host Expr. Sees through the outer anchor `@`.
+/// `None` for a bare surface selector. (The distributed-layout spelling is not
+/// modeled as a Rust `Val::Mark`, so only the single disc/quad mark is detected.)
+fn mark_host(sel: &Expr) -> Option<&Expr> {
+    let base = match &sel.kind {
+        ExprKind::At(b, _) => b.as_ref(),
+        _ => sel,
+    };
+    let ExprKind::Clause { word, head, arg } = &base.kind else {
+        return None;
+    };
+    if word != "on" {
+        return None;
+    }
+    let hname = match &head.kind {
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(n) => n.as_str(),
+            _ => return None,
+        },
+        ExprKind::Name(n) => n.as_str(),
+        _ => return None,
+    };
+    if hname == "disc" || hname == "quad" {
+        Some(arg)
+    } else {
+        None
+    }
+}
+
+/// `_mark_relief_region`: a `finish <mark>` on a RAISED mark targets the mark's
+/// relief faces — the `emboss`/`engrave` solid's boolean provenance. A stub
+/// `MeshData` per relief statement targeting `name` (the reference stamps its
+/// span as `_prov`, which is NOT serialized, so a bare empty mesh matches). One
+/// stub → `MeshData`; several (embossed AND engraved) → a `Group`. `None` if the
+/// mark was never raised (→ the caller paints a flush DECAL instead).
+fn mark_relief_region(name: &str, reliefs: &[&Stmt]) -> Option<(Value, i64)> {
+    let n = reliefs
+        .iter()
+        .filter(|st| match &st.kind {
+            StmtKind::Relief { subject, .. } => {
+                matches!(&subject.kind, ExprKind::Name(id) if id == name)
+            }
+            _ => false,
+        })
+        .count();
+    if n == 0 {
+        return None;
+    }
+    let stub = || json!({ "$": "MeshData", "verts": [], "faces": [], "spans": [] });
+    let geo = if n == 1 {
+        stub()
+    } else {
+        json!({
+            "$": "Group",
+            "items": (0..n).map(|_| stub()).collect::<Vec<_>>(),
+            "rig": Value::Null,
+            "stamps": [],
+        })
+    };
+    Some((json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]), 3))
+}
+
+/// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
+/// flush painted DECAL. The region descriptor is the HOST face's own selector
+/// (so the realizer picks the same faces a whole-face finish would) PLUS a
+/// `decal` record carrying each instance's analytic footprint (frame + extents),
+/// computed EXACTLY as the relief pass does (`relief_footprint`, depth 0). A
+/// non-metric / uncharted host paints nothing (an empty provenance), never whole.
+fn mark_decal_region(
+    sel: &Expr,
+    host_on: &Expr,
+    surfaces: &HashMap<&str, &Expr>,
+    env: &mut Env,
+    reliefs: &[&Stmt],
+) -> (Value, i64) {
+    let empty = || (json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]), 3);
+    // the host face's own finish region (`planar` → planarplane, `cylindrical` →
+    // lateral, …); its owner becomes the decal region's host part.
+    let (host_tgt, _spec) = finish_target(host_on, surfaces, env, reliefs);
+    let Value::Array(ht) = &host_tgt else {
+        return empty();
+    };
+    if ht.len() != 3 || ht[0] != json!("region") || !ht[2].is_object() {
+        return empty();
+    }
+    let host_owner = ht[1].clone();
+    let mut host_sel = ht[2].as_object().unwrap().clone();
+    // evaluate the mark + chart its host EXACTLY as the relief pass does.
+    let mark = match env.eval(sel) {
+        Ok(Val::Mark(m)) => *m,
+        _ => return empty(),
+    };
+    let ch = crate::relief::chart_host(&mark.host);
+    if !ch.charted || !ch.metric {
+        return empty();
+    }
+    // ONE footprint per instance (a Rust `Val::Mark` is single-anchor).
+    let mg = crate::relief::MarkGeom {
+        kind: mark.kind.clone(),
+        w: mark.w,
+        h: mark.h,
+        r: mark.r,
+        u: mark.u,
+        v: mark.v,
+        theta: mark.theta,
+    };
+    let fp = crate::relief::relief_footprint(&ch, &mg, 0.0, "emboss");
+    let mark_rec = json!({
+        "kind": fp.kind,
+        "o": [fp.o[0], fp.o[1], fp.o[2]],
+        "n": [fp.n[0], fp.n[1], fp.n[2]],
+        "tu": [fp.tu[0], fp.tu[1], fp.tu[2]],
+        "tv": [fp.tv[0], fp.tv[1], fp.tv[2]],
+        "hw": fp.hw,
+        "hh": fp.hh,
+        "ztol": fp.ztol,
+    });
+    // a cylinder-wall host develops to ARC-LENGTH coords, so the decal carries the
+    // wall axis (`sel["axis"]` on a lateral host); a flat host has no axis.
+    let axis = if host_sel.get("kind") == Some(&json!("lateral")) {
+        host_sel.get("axis").cloned().unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    host_sel.insert(
+        "decal".to_string(),
+        json!({ "marks": [mark_rec], "axis": axis }),
+    );
+    (json!(["region", host_owner, Value::Object(host_sel)]), 3)
+}
+
+/// True if `head` is the `faces` selector word (bare `Name` or a `Call` head).
+fn is_faces_head(head: &Expr) -> bool {
+    match &head.kind {
+        ExprKind::Name(n) => n == "faces",
+        ExprKind::Call { head, .. } => matches!(&head.kind, ExprKind::Name(n) if n == "faces"),
+        _ => false,
+    }
+}
+
+/// `_finish_target`'s `faces … from` branch: the operand's evaluated geometry is
+/// the boolean-PROVENANCE geo (the cut faces it carved). `faces from X normal:N`
+/// NARROWS to X's faces facing N — the grammar binds `normal:`/`axis:` to the
+/// operand call, so peel it off (bare operand = geo, arg = narrow family). Owner
+/// is None ("search every part").
+fn faces_from_region(from_expr: &Expr, env: &mut Env) -> (Value, i64) {
+    let mut narrow: Option<[f64; 3]> = None;
+    let operand: &Expr = match &from_expr.kind {
+        ExprKind::Call { head, named, .. } => {
+            let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            match get("normal").or_else(|| get("axis")) {
+                Some(e) => {
+                    narrow = Some(sel_vec(e, env));
+                    head.as_ref()
+                }
+                None => from_expr,
+            }
+        }
+        _ => from_expr,
+    };
+    let geo = match env.eval(operand).ok().and_then(|v| v.geo().ok()) {
+        Some(g) => serde_json::to_value(&g).unwrap_or(Value::Null),
+        None => Value::Null,
+    };
+    let mut sel = json!({ "kind": "provenance", "geo": geo });
+    if let Some(nn) = narrow {
+        sel["normal"] = json!([nn[0], nn[1], nn[2]]);
+    }
+    (json!(["region", Value::Null, sel]), 3)
 }
 
 /// Classify a surface-selector `Call` (`call`) with an optional `on` host
@@ -2437,6 +2630,13 @@ fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
             _ => None,
         })
         .collect();
+    // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
+    // mark targets the relief faces' boolean provenance, so `_finish_target` needs
+    // to know which marks were raised.
+    let reliefs: Vec<&Stmt> = body
+        .iter()
+        .filter(|s| matches!(&s.kind, StmtKind::Relief { .. }))
+        .collect();
     let mut out = Vec::new();
     for st in body {
         // `emboss <mark> depth:… with:<m>` sugar (`eval_materials`, evaluator.py:5191):
@@ -2494,7 +2694,7 @@ fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
                 None => continue,
             },
         };
-        let (target, specificity) = finish_target(subject, &surfaces, env);
+        let (target, specificity) = finish_target(subject, &surfaces, env, &reliefs);
         out.push(Geo::Finish {
             target,
             material: Some(Box::new(mat)),
