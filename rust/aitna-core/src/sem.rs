@@ -184,6 +184,39 @@ pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
     s.diags
 }
 
+/// The severity tier of a diagnostic code, faithful to `checker.py`
+/// `Diagnostic.severity`: the HARD set is `error`; then by prefix `S-`→`style`,
+/// `I-`→`improve`, `N-`→`notice`, and everything else (`W-`, plus any `E-` not
+/// in HARD) → `lint`. The IDE / service consumes this per-diagnostic so it can
+/// gutter-mark by tier; `valid` = parsed AND no `error`-tier diagnostic.
+///
+/// The HARD list here is the full `checker.py` set (line 32) — it includes
+/// `E-RANGE-CHAIN`, which the module-aggregation [`HARD`] const above omits
+/// because that code is emitted by the AST-shape layer, never the sem layer, so
+/// it never reaches the import-aggregation path. Severity spans BOTH layers, so
+/// it must classify `E-RANGE-CHAIN` as an error.
+pub fn severity(code: &str) -> &'static str {
+    const HARD_SEV: &[&str] = &[
+        "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
+        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
+        "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
+        "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN",
+    ];
+    if HARD_SEV.contains(&code) {
+        "error"
+    } else if code.starts_with("S-") {
+        "style"
+    } else if code.starts_with("I-") {
+        "improve"
+    } else if code.starts_with("N-") {
+        "notice"
+    } else {
+        "lint"
+    }
+}
+
 /// Run the semantic checker with `base_dir` as the import root, so `import`
 /// statements resolve, load, and recursively check real files on disk
 /// (`checker.py` `run` + `_resolve_import`, `modules.py`). Emits `E-IMPORT` for
@@ -10023,6 +10056,22 @@ mod tests {
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    #[test]
+    fn severity_tiers_match_reference() {
+        // Faithful to `checker.py` `Diagnostic.severity`: HARD → error, then by
+        // prefix S-/I-/N-, everything else (incl. W-) → lint.
+        assert_eq!(severity("E-ARG"), "error");
+        assert_eq!(severity("E-REL-SUBJECT"), "error");
+        assert_eq!(severity("E-PORT-DEFAULT"), "error");
+        // E-RANGE-CHAIN is HARD in the reference but omitted from the module-
+        // aggregation `HARD` const — severity must still classify it as error.
+        assert_eq!(severity("E-RANGE-CHAIN"), "error");
+        assert_eq!(severity("S-NAMING"), "style");
+        assert_eq!(severity("I-ARRAY"), "improve");
+        assert_eq!(severity("N-FINISH-OVERRIDE"), "notice");
+        assert_eq!(severity("W-RANGE"), "lint");
     }
 
     #[test]
