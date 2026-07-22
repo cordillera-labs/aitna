@@ -133,6 +133,17 @@ ASSETS = [
         "aitna/eval/programs/keypad_grid_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__keypad_grid_probe.aitna",
     ),
+    # P2S3 on-mount ring/radial on a flat chart (FIRST placement trig): `ring
+    # count:6 radius:0.6 on deck of { tile }` bakes 6 `ring_studs::N__stud` child
+    # parts whose frames ROLL by their polar angle θ=phi (`_chart_frames` cos/sin
+    # roll), and `radial count:4 radius:0.6 …` bakes 4 `radial_studs::N__stud` that
+    # go polar in POSITION but keep θ=0 (axis-aligned frames). Exercises
+    # `_chart_layout` (ring/radial polar branch, cos/sin) + `_flat_chart` (bare
+    # `quad`). cos/sin only — no hypot/atan2/summation.
+    (
+        "aitna/eval/programs/ring_on_face_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__ring_on_face_probe.aitna",
+    ),
 ]
 
 

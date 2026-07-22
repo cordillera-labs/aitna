@@ -1,0 +1,16 @@
+# On-mount ring/radial on a FLAT chart (Phase 2 Slice 3) — the first placement
+# trig (cos/sin). A small `stud` tile is laid in two polar arrangements on a bare
+# `quad` face (exercises `_flat_chart`): a `ring` (each frame ROLLS by its polar
+# angle θ=phi) and a `radial` (positions go polar, frames stay axis-aligned θ=0).
+# No engrave/relief — every part is Prim/Xf, so the baked `::` children are
+# in-scope. quad(2,2) → E_u=E_v=2, centre origin, t_u=+X, t_v=+Y, n=+Z: with
+# radius 0.6 the copies land on a true 0.6-radius circle (the E factors cancel).
+tile = shape {
+  part stud = cube((0.12, 0.12, 0.16)) |> move((0, 0, 0.08))
+}
+
+ring_on_face_probe = shape {
+  let deck: Surface = quad(2, 2)
+  part ring_studs = ring(count: 6, radius: 0.6) on deck of { tile }
+  part radial_studs = radial(count: 4, radius: 0.6) on deck of { tile }
+}

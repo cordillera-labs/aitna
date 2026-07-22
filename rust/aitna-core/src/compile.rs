@@ -2838,10 +2838,11 @@ struct CombinatorRef<'a> {
     body: &'a Expr,
 }
 
-/// A charted on-mount head `<grid|linear …> on S` → `(layout name, surface expr,
-/// the combinator Call)`. Only `grid`/`linear` are in Slice-2 scope: they lay
-/// θ=0 frames (identity in-face roll), so the layout is trig-free. `ring`/`radial
-/// on S` roll each frame by its polar angle → deferred to Slice 3.
+/// A charted on-mount head `<grid|linear|ring|radial …> on S` → `(layout name,
+/// surface expr, the combinator Call)`. `grid`/`linear` lay θ=0 (identity in-face
+/// roll) Cartesian frames (Slice 2); `ring`/`radial` lay polar frames (Slice 3) —
+/// `ring` rolls each by its polar angle φ, `radial` keeps θ=0. Curved HOST charts
+/// (cyl/cone/sphere/sweep) stay `uncharted` for now — this tier is FLAT faces only.
 fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     let ExprKind::Clause { word, head: inner, arg } = &head.kind else {
         return None;
@@ -2850,7 +2851,7 @@ fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
         return None;
     }
     let name = call_head_name(inner)?;
-    if !matches!(name, "grid" | "linear") {
+    if !matches!(name, "grid" | "linear" | "ring" | "radial") {
         return None;
     }
     Some((name, arg.as_ref(), inner.as_ref()))
@@ -3197,6 +3198,47 @@ fn chart_layout_linear(
     Ok(us.into_iter().map(|u| (u, av, 0.0)).collect())
 }
 
+/// `_chart_layout` RING/RADIAL branch (`evaluator.py:2882`) → polar (u, v, θ)
+/// coords. `count` frames equally spaced on a circle of chart arc-length `radius`
+/// about the anchor: `phi = TAU·k/max(1,count) + start`, `u = au + radius·cos φ /
+/// E_u`, `v = av + radius·sin φ / E_v` (the `E_u or 1.0` guard folds a degenerate
+/// zero extent to 1). θ = φ for a `ring` (each frame ROLLS by its polar angle),
+/// 0 for a `radial` (positions go polar, frames stay axis-aligned). The FIRST
+/// placement trig — cos/sin only, no hypot/atan2/summation.
+fn chart_layout_ring_radial(
+    head_name: &str,
+    comb: &Expr,
+    ch: &chart::Chart,
+    env: &mut Env,
+) -> Result<Vec<(f64, f64, f64)>, String> {
+    let (au, av) = chart_anchor(comb, env)?;
+    let count = chart_count(comb, env)?;
+    // radius: named `radius` wins over positional[1], else 0.0 (`named(radius,
+    // _parg(1,radius,0.0))`).
+    let radius = match named_expr(comb, "radius") {
+        Some(e) => val_num(env.eval(e)?)?,
+        None => call_arg(comb, 1, "radius", 0.0, env)?,
+    };
+    let start = match named_expr(comb, "start") {
+        Some(e) => val_num(env.eval(e)?)?,
+        None => 0.0,
+    };
+    let tau = 2.0 * std::f64::consts::PI;
+    // `ch.E_u or 1.0`: a falsy (zero) extent folds to 1.
+    let eu = if ch.e_u == 0.0 { 1.0 } else { ch.e_u };
+    let ev = if ch.e_v == 0.0 { 1.0 } else { ch.e_v };
+    let is_ring = head_name == "ring";
+    let denom = count.max(1) as f64;
+    let mut out = Vec::with_capacity(count.max(0) as usize);
+    for k in 0..count.max(0) {
+        let phi = tau * (k as f64) / denom + start;
+        let u = au + (radius * phi.cos()) / eu;
+        let v = av + (radius * phi.sin()) / ev;
+        out.push((u, v, if is_ring { phi } else { 0.0 }));
+    }
+    Ok(out)
+}
+
 /// `_layout_overflow` (W-LAYOUT): a note when mounted frames land off the chart
 /// (past a bounded edge, or outside a round/holed footprint). A periodic axis
 /// wraps instead of overflowing. Non-fatal — returns the skip string (already
@@ -3243,10 +3285,11 @@ fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f
     ))
 }
 
-/// `_chart_frames` (θ=0): eval the `on` surface → chart → layout → per-coord
-/// tangent-basis stamp `translate(o) @ [t_u|t_v|n]`. `_relieved` is a
-/// pass-through here (no relief footprints during part-expr eval). Trig-free:
-/// grid/linear frames carry θ=0, so the `cos/sin` roll branch is SKIPPED.
+/// `_chart_frames`: eval the `on` surface → chart → layout → per-coord
+/// tangent-basis stamp `translate(o) @ [t_u|t_v|n]`, rolling the basis by θ when
+/// the layout carries one (`ring`). `_relieved` is a pass-through here (no relief
+/// footprints during part-expr eval). grid/linear/radial carry θ=0 and skip the
+/// roll; only `ring` reaches the cos/sin tier.
 fn chart_stamps(
     head_name: &str,
     surf_expr: &Expr,
@@ -3262,20 +3305,34 @@ fn chart_stamps(
     let coords = match head_name {
         "grid" => chart_layout_grid(comb_call, &ch, env)?,
         "linear" => chart_layout_linear(comb_call, &ch, env)?,
-        // ring/radial on-chart roll each frame by its polar angle → Slice 3.
-        other => {
-            return Err(format!(
-                "`{other} on S` chart layout is not ported yet (Phase 2 Slice 3): its \
-                 per-frame θ-roll needs the trig tier"
-            ))
-        }
+        "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, &ch, env)?,
+        other => return Err(format!("`{other} on S` chart layout is not ported")),
     };
     if let Some(msg) = layout_overflow(head_name, comb_call, &ch, &coords) {
         skips.push(msg);
     }
     let mut mats = Vec::with_capacity(coords.len());
-    for (u, v, _th) in coords {
-        let (o, n, tu, tv) = ch.sample(u, v);
+    for (u, v, th) in coords {
+        let (o, n, mut tu, mut tv) = ch.sample(u, v);
+        // `_chart_frames` θ-roll (`evaluator.py:2698`): when θ≠0 rotate the in-face
+        // tangent basis by θ about the normal (ring rolls by its polar angle;
+        // radial/grid/linear carry θ=0 and SKIP this — leaving the basis untouched,
+        // byte-for-byte, rather than multiplying through cos0/sin0).
+        if th != 0.0 {
+            let (c, s) = (th.cos(), th.sin());
+            let ntu = [
+                tu[0] * c + tv[0] * s,
+                tu[1] * c + tv[1] * s,
+                tu[2] * c + tv[2] * s,
+            ];
+            let ntv = [
+                -tu[0] * s + tv[0] * c,
+                -tu[1] * s + tv[1] * c,
+                -tu[2] * s + tv[2] * c,
+            ];
+            tu = ntu;
+            tv = ntv;
+        }
         let rot = Mat4 {
             m: [
                 tu[0], tv[0], n[0], 0.0, //

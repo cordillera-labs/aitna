@@ -584,7 +584,11 @@ true circle on a flat face, a circle in the developed *patch* on a cylinder (cur
 3-D), carried isometrically by the chart. On a cone `radius:` is normalized (the chart is
 not metric, above). `radius:` keeps its length (metric surfaces) / ratio (normalized to
 `min(E_u,E_v)/2`) / range forms. A circle that exceeds the chart **overflows** — valid but
-`W-LAYOUT` (below).
+`W-LAYOUT` (below). `ring` and `radial` differ ONLY in **frame roll**: `ring` rolls each
+frame by its own polar angle φ (the in-face tangent basis turns with the position, so the
+local `u`-tangent points radially — a spoke pattern), while `radial` keeps every frame
+**axis-aligned** with the chart (roll θ=0; only the *positions* go polar). Both centre the
+block on `S @ (½,½)`.
 
 **Wrapping is legal, but usually the wrong tool.** A chart-mounted layout normally sits on
 a *region* of a face — a badge of rivets, a button bank. On a cylinder/cone the angular

@@ -672,3 +672,27 @@ fn keypad_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/keypad_grid_probe.aitna",
     );
 }
+
+/// P2S3 on-mount ring/radial on a flat chart (FIRST placement trig): `ring
+/// count:6 radius:0.6 on deck of { tile }` bakes 6 `ring_studs::N__stud` children
+/// whose in-face basis ROLLS by its polar angle φ (`chart_stamps` cos/sin roll),
+/// and `radial count:4 …` bakes 4 `radial_studs::N__stud` that go polar in
+/// POSITION but keep an axis-aligned (θ=0) basis. Exercises
+/// `chart_layout_ring_radial` (polar cos/sin) + `_flat_chart` (bare `quad`). These
+/// full-IR gates COVER the baked `::` children (the direct-part sweep skips them).
+#[test]
+fn ring_on_face_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__ring_on_face_probe.aitna", "ring_on_face_probe");
+}
+/// The trig go/no-go: cos/sin are the ONLY transcendentals (no hypot/atan2/sum),
+/// proven bit-exact vs CPython on this platform — so byte-exact provenance must
+/// hold. A byte mismatch here is a determinism obligation (match Python's exact
+/// expression order), never a licence to relax the gate to ε.
+#[test]
+fn ring_on_face_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__ring_on_face_probe.aitna",
+        "ring_on_face_probe",
+        "aitna/eval/programs/ring_on_face_probe.aitna",
+    );
+}
