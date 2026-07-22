@@ -282,6 +282,30 @@ ASSETS = [
         "aitna/eval/programs/map_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__map_probe.aitna",
     ),
+    # `grid_bare_probe`: `grid(rows:2, cols:2, gap:(0.2,0.2)) of { seg }` — a chart-free
+    # BARE grid (no `on S`, no `place(...)`): a CENTERED 2x2 grid, `g::N__bar` instance
+    # parts (identity roll; `x=(c-(cols-1)/2)*gx`, `y=(r-(rows-1)/2)*gy`). GREEN — the
+    # `grid_stamps` harvest is PORTED (this pass).
+    (
+        "aitna/eval/programs/grid_bare_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__grid_bare_probe.aitna",
+    ),
+    # `radial_bare_probe`: `radial(count:4, radius:0.5) of { seg }` — a chart-free BARE
+    # radial (no `on S`, no `place(...)`): 4 copies on a 0.5 circle, `r::N__bar` instance
+    # parts (rot_z(th) roll, face_out). GREEN — the `_frames_ring` harvest is PORTED.
+    # Chart-free radial produces the SAME wire as chart-free ring (same dispatch).
+    (
+        "aitna/eval/programs/radial_bare_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__radial_bare_probe.aitna",
+    ),
+    # `ring_bare_probe`: `ring(count:4, radius:0.5) of { seg }` — a chart-free BARE ring
+    # (no `on S`, no `place(...)`): 4 copies on a 0.5 circle, `r::N__bar` instance parts
+    # (rot_z(th) roll, face_out). GREEN — the `_frames_ring` harvest is PORTED. Byte-for-
+    # byte identical wire to `radial_bare_probe` (both bare forms → `_frames_ring`).
+    (
+        "aitna/eval/programs/ring_bare_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__ring_bare_probe.aitna",
+    ),
     # `chain_probe`: `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }` — the
     # sequential tip-to-tail fold, `spine::N__bar` parts + `spine::N__flex` joints, each
     # copy riding the prior copy's leaf hinge (cross-copy instance-joint-parent edges).

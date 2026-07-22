@@ -1,0 +1,486 @@
+{
+  "aitna_ir": 2,
+  "aitna_ir_minor": 1,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "r::0__bar",
+      "host_part": "r",
+      "kind": "instance-part",
+      "parent": "r",
+      "part": "r::0__bar"
+    },
+    {
+      "child": "r::1__bar",
+      "host_part": "r",
+      "kind": "instance-part",
+      "parent": "r",
+      "part": "r::1__bar"
+    },
+    {
+      "child": "r::2__bar",
+      "host_part": "r",
+      "kind": "instance-part",
+      "parent": "r",
+      "part": "r::2__bar"
+    },
+    {
+      "child": "r::3__bar",
+      "host_part": "r",
+      "kind": "instance-part",
+      "parent": "r",
+      "part": "r::3__bar"
+    }
+  ],
+  "finishes": [],
+  "instances": [
+    {
+      "id": "r",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "r",
+        "path": "aitna/eval/programs/ring_bare_probe.aitna"
+      }
+    }
+  ],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.04,
+                0.04,
+                0.1
+              ],
+              "min": [
+                -0.04,
+                -0.04,
+                -0.1
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.1,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.5,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "r::0__bar",
+      "instance": "r",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "r",
+        "path": "aitna/eval/programs/ring_bare_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.04,
+                0.04,
+                0.1
+              ],
+              "min": [
+                -0.04,
+                -0.04,
+                -0.1
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.1,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            6.123233995736766e-17,
+            -1.0,
+            0.0,
+            3.061616997868383e-17,
+            1.0,
+            6.123233995736766e-17,
+            0.0,
+            0.5,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "r::1__bar",
+      "instance": "r",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "r",
+        "path": "aitna/eval/programs/ring_bare_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.04,
+                0.04,
+                0.1
+              ],
+              "min": [
+                -0.04,
+                -0.04,
+                -0.1
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.1,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -1.0,
+            -1.2246467991473532e-16,
+            0.0,
+            -0.5,
+            1.2246467991473532e-16,
+            -1.0,
+            0.0,
+            6.123233995736766e-17,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "r::2__bar",
+      "instance": "r",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "r",
+        "path": "aitna/eval/programs/ring_bare_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                0.04,
+                0.04,
+                0.1
+              ],
+              "min": [
+                -0.04,
+                -0.04,
+                -0.1
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "m": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.1,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -1.8369701987210297e-16,
+            1.0,
+            0.0,
+            -9.184850993605148e-17,
+            -1.0,
+            -1.8369701987210297e-16,
+            0.0,
+            -0.5,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "r::3__bar",
+      "instance": "r",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 48,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "r",
+        "path": "aitna/eval/programs/ring_bare_probe.aitna"
+      }
+    }
+  ],
+  "shape": "ring_bare_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/ring_bare_probe.aitna"
+}

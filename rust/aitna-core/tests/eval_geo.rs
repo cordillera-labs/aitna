@@ -1070,6 +1070,57 @@ fn map_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// GREEN — `grid(rows:2, cols:2, gap:(0.2,0.2)) of { seg }`: a chart-free BARE grid
+/// replicator (no `on S`, no `place(...)`) baking a CENTERED 2x2 of `g::N__bar`
+/// instance parts via the ported `grid_stamps` path (`x=(c-(cols-1)/2)*gx`,
+/// `y=(r-(rows-1)/2)*gy`, z=0, identity roll). Both struct + byte-exact prov gates.
+#[test]
+fn grid_bare_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__grid_bare_probe.aitna", "grid_bare_probe");
+}
+#[test]
+fn grid_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__grid_bare_probe.aitna",
+        "grid_bare_probe",
+        "aitna/eval/programs/grid_bare_probe.aitna",
+    );
+}
+
+/// GREEN — `radial(count:4, radius:0.5) of { seg }`: a chart-free BARE radial
+/// replicator (no `on S`, no `place(...)`) baking 4 `r::N__bar` instance parts on a
+/// 0.5 circle (`_frames_ring`, rot_z(th) roll, face_out). Both struct + prov gates.
+#[test]
+fn radial_bare_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__radial_bare_probe.aitna", "radial_bare_probe");
+}
+#[test]
+fn radial_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__radial_bare_probe.aitna",
+        "radial_bare_probe",
+        "aitna/eval/programs/radial_bare_probe.aitna",
+    );
+}
+
+/// GREEN — `ring(count:4, radius:0.5) of { seg }`: a chart-free BARE ring replicator
+/// (no `on S`, no `place(...)`) baking 4 `r::N__bar` instance parts on a 0.5 circle
+/// (`_frames_ring`, rot_z(th) roll, face_out). Its geometry wire is byte-for-byte
+/// identical to `radial_bare_probe` (both bare forms dispatch to `_frames_ring`);
+/// only provenance (source path, cols) differs. Both struct + prov gates.
+#[test]
+fn ring_bare_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__ring_bare_probe.aitna", "ring_bare_probe");
+}
+#[test]
+fn ring_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__ring_bare_probe.aitna",
+        "ring_bare_probe",
+        "aitna/eval/programs/ring_bare_probe.aitna",
+    );
+}
+
 /// RED — `chain(count:3) of { i: index -> link_seg(bend: i*0.2) }`: the sequential
 /// tip-to-tail fold baking `spine::N__bar` parts + `spine::N__flex` joints, each
 /// copy's hinge riding the prior copy's leaf via cross-copy `instance-joint-parent`

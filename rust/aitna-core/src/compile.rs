@@ -3025,6 +3025,11 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
             // chart-free `linear count offset` (offset*k frames) and `map count`
             // (identity count frames); an `on S` host routes through chart_mount_of.
             Some("linear") | Some("map") => {}
+            // chart-free BARE `grid rows cols gap` (centered Cartesian) and
+            // `ring/radial count radius` (polar, rot_z roll) — the standalone
+            // forms with no `on S` host (those route through chart_mount_of) and
+            // no `place(...)` wrapper.
+            Some("grid") | Some("ring") | Some("radial") => {}
             Some("place") => {
                 let frame = place_frame_call(head)?;
                 if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
@@ -3078,6 +3083,11 @@ fn combinator_stamps(
             let frame = place_frame_call(head).ok_or("place needs a frame set")?;
             radial_stamps(frame, env)
         }
+        // bare `grid` (centered Cartesian, identity roll) and bare `ring`/`radial`
+        // (polar, rot_z roll) — the `_frames_for` bare dispatch. Chart-free ring
+        // and radial produce IDENTICAL frames (both → `_frames_ring`, face_out).
+        Some("grid") => grid_stamps(head, env),
+        Some("ring") | Some("radial") => radial_stamps(head, env),
         other => Err(format!("unsupported combinator {other:?}")),
     }
 }
@@ -3103,6 +3113,58 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_arg(head, 0, "count", 0.0, env)?.round() as i64;
     Ok(vec![Mat4::IDENT; count.max(0) as usize])
+}
+
+/// The per-copy stamp maps for a chart-free BARE `grid rows:r cols:c gap:g` — a
+/// faithful port of `evaluator.py::_frames_grid` (+ the `_frames_for` grid branch):
+/// a CENTERED grid, `x=(c-(cols-1)/2)*gx`, `y=(r-(rows-1)/2)*gy`, `z=0`, IDENTITY
+/// rot (so `Frame.mat()` = `translate(x,y,0)`). Iterate `r` outer, `c` inner.
+/// `rows`/`cols` are slot0/slot1 (default 1); `gap` is slot2/`gap:`, scalar-or-tuple.
+fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let rows = call_arg(head, 0, "rows", 1.0, env)?.round() as i64;
+    let cols = call_arg(head, 1, "cols", 1.0, env)?.round() as i64;
+    // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
+    // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
+    let gap = grid_gap(head, env)?;
+    let (gx, gy) = (gap[0], gap[1]);
+    let (rows, cols) = (rows.max(0), cols.max(0));
+    let mut mats = Vec::with_capacity((rows * cols) as usize);
+    for r in 0..rows {
+        for c in 0..cols {
+            let x = (c as f64 - (cols as f64 - 1.0) / 2.0) * gx;
+            let y = (r as f64 - (rows as f64 - 1.0) / 2.0) * gy;
+            mats.push(Mat4::translate([x, y, 0.0]));
+        }
+    }
+    Ok(mats)
+}
+
+/// The grid `gap` arg (slot2 / `gap:`, default scalar 1.0), lowered exactly like
+/// the `_frames_for` grid branch: a scalar → `(g, g, 0)`; a tuple → `_v3` fill to
+/// 3 with 0.0. Only lanes 0/1 (gx, gy) are consumed by `_frames_grid`.
+fn grid_gap(head: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
+    let raw = match &head.kind {
+        ExprKind::Call { pos, named, .. } => {
+            if 2 < pos.len() {
+                Some(env.eval(&pos[2])?)
+            } else if let Some((_, e)) = named.iter().find(|(n, _)| n == "gap") {
+                Some(env.eval(e)?)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    Ok(match raw {
+        None => [1.0, 1.0, 0.0],
+        Some(Val::Num(g)) => [g, g, 0.0],
+        Some(Val::Vec(t)) => [
+            t.first().copied().unwrap_or(0.0),
+            t.get(1).copied().unwrap_or(0.0),
+            t.get(2).copied().unwrap_or(0.0),
+        ],
+        Some(other) => return Err(format!("grid gap must be a scalar or tuple, got {other:?}")),
+    })
 }
 
 /// The per-copy stamp maps for a `mirror(axis:x|y|z)`: copy 0 identity, copy 1
