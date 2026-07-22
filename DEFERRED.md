@@ -282,3 +282,38 @@ C0); the Texture model (`TextureDef`) — the Rust geo tree has no `Texture`
 variant, so a texture-valued channel / a `with:<texture>` sugar is unmodelled;
 grandchild (nested-instance) finish propagation (single-level only). The
 `hinge_walker` finishes (6, `<idx>__`-namespaced) still need the combinator slice.
+
+### IR chart-free combinators (C5) — landed; Phase A (C5) COMPLETE
+
+`compile_static` harvests replicating combinator parts:
+`mirror(axis:x|y|z) of {closure}` and `place (radial/ring count:n radius:r …) of
+{closure}`. Ports `_stamp_frames`/`_call_mirror` (per-copy stamp maps — mirror
+[identity, reflect]; radial `translate(pos) @ rot_z(th)` frames), `_namespace_rig`
+(`<idx>__` copy-index prefix inside the name → `legs::0__hip`), the closure
+copy-index binding (`i`), and `_call_material`/file-scope lets. Reuses
+`harvest_copy` per copy; edges grouped by kind across copies. The mirror's
+det = −1 fires the A1 pseudovector hinge-axis law LIVE (byte-exact axis flip).
+Combinator members take the reference's direct-node provenance (source_ref = the
+instancing PART decl; placement/mount null; no anchors) — the geometric fields
+come from the posed rig. Added scalar `sin`/`cos`/`tan`/`abs`/`sqrt`.
+
+Gated byte-exact: `hinge_walker` (mirror; nested joints, driver fan-out, 6
+finishes, channels, all 5 edge kinds, `sin(2.3)*0.4`) and `spectrum_ring`
+(radial; 18 posed copies + 18 finishes, 36 trig frame ops) — no trig-ULP
+divergence in either. No `Val::Group` needed (recursive-compile per copy).
+
+Phase A (C5 chart-free instancing) is now COMPLETE: unseated single-level
+instances (instance_probe), the finish layer (inst_finish_probe), and
+mirror/radial combinators (hinge_walker/spectrum_ring) all gate byte-exact.
+
+Remaining for the roadmap (separate epics):
+- **C4 seat-baking** — `world_attach_mats` non-empty → `_pose_anchor` non-identity;
+  seated integration (`instance-parent`/root-seat provenance, `attach … to:(… on
+  body …)`). All instancing today is UNSEATED (host_part/host_owner None).
+- **C0 charting** — surface-mounted combinators (`grid/ring/radial … on S`),
+  selector finish targets (`planar/faces/cap … normal:/axis:`), `@`-sample
+  placements/mounts, and the keypad's `grid on keypad_zone`.
+- The Texture model (`TextureDef`) — texture-valued material channels; the Rust
+  geo tree has no `Texture` variant.
+- `of [list]` cycling, `linear/grid` chart-free layouts, imported sub-shapes
+  (only local siblings today), grandchild (nested-instance) finish propagation.
