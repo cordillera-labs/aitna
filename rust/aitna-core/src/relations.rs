@@ -107,6 +107,11 @@ pub struct RelationAnalysis {
     /// seat's target derives from zero or several hosts). The parenting graph the
     /// cycle/stamp passes walk; a key exists for every part with a surviving seat.
     pub attach_parent: HashMap<String, Option<String>>,
+    /// `attach_parent` keys in INSERTION order (attach seats in decl order, then
+    /// `by:`-joint seats in decl order) — the reference iterates the dict in this
+    /// order when it emits the top-level `attach` assembly edges
+    /// (`evaluator.py:4268`). A `HashMap` loses that, so record it explicitly.
+    pub attach_parent_order: Vec<String>,
     /// `(part, attach-stmt index, host names)` — a surviving attach whose target is a
     /// rebuilt frame derived from >1 host part (no clear parent). Feeds
     /// **E-REL-AMBIG**.
@@ -385,6 +390,9 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     out.ambiguous_attach_errors
                         .push((part.clone(), rec.index, hosts.clone()));
                 }
+                if !out.attach_parent.contains_key(part) {
+                    out.attach_parent_order.push(part.clone());
+                }
                 out.attach_parent.insert(
                     part.clone(),
                     if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },
@@ -443,6 +451,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                 out.ambiguous_attach_errors
                     .push((part.clone(), rec.index, hosts.clone()));
             }
+            out.attach_parent_order.push(part.clone());
             out.attach_parent.insert(
                 part.clone(),
                 if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },

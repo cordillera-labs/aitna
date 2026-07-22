@@ -616,6 +616,85 @@ fn instance_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// RC3 instance joint-membership — the assembly-graph EDGES for a joint whose
+/// SUBJECT is an instance seated on ANOTHER instance. Locks the three things the
+/// Rust port previously dropped: the leading top-level `attach` mate seat, the
+/// per-instance `instance-parent` mate edge, and the joint-owner PROPAGATION onto
+/// every harvested sub-part (`rod_assy::collar/rod → extend`, `drawer::* → pull`).
+/// Whole-IR still diverges on the deferred C4 seat-baking geometry (the seated
+/// sub-parts' `Xf`), so this gates the EDGE SET specifically — byte-exact against
+/// the Python reference's edge order.
+#[cfg(test)]
+fn edge_tuples(ir: &aitna_core::ir::AssetIR) -> Vec<(String, String, String, String, String)> {
+    let s = |o: &Option<String>| o.clone().unwrap_or_default();
+    ir.edges
+        .iter()
+        .map(|e| (e.kind.clone(), e.child.clone(), s(&e.parent), s(&e.part), s(&e.host_part)))
+        .collect()
+}
+
+#[cfg(test)]
+fn assert_edges(ir: &aitna_core::ir::AssetIR, want: &[(&str, &str, &str, &str, &str)]) {
+    let want: Vec<_> = want
+        .iter()
+        .map(|(k, c, p, pt, h)| {
+            (
+                k.to_string(),
+                c.to_string(),
+                p.to_string(),
+                pt.to_string(),
+                h.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(edge_tuples(ir), want, "instance joint-membership edges diverged");
+}
+
+/// `part`-declared-instance flavour: `hydraulic_ram` — `slide rod_assy to:body.bore
+/// by:spine`, both subject and target instances.
+#[test]
+fn hydraulic_ram_instance_mate_edges() {
+    let ir = compile_twin("eval__programs__hydraulic_ram.aitna", "hydraulic_ram", None);
+    assert_edges(
+        &ir,
+        &[
+            ("attach", "rod_assy", "body", "", ""),
+            ("joint-parent", "extend", "", "rod_assy", ""),
+            ("part-owner", "rod_assy", "extend", "rod_assy", ""),
+            ("instance-part", "body::body", "body", "body::body", "body"),
+            ("instance-parent", "rod_assy", "body", "", "rod_assy"),
+            ("instance-part", "rod_assy::collar", "rod_assy", "rod_assy::collar", "rod_assy"),
+            ("instance-part", "rod_assy::rod", "rod_assy", "rod_assy::rod", "rod_assy"),
+            ("part-owner", "rod_assy::collar", "extend", "rod_assy::collar", "rod_assy"),
+            ("part-owner", "rod_assy::rod", "extend", "rod_assy::rod", "rod_assy"),
+        ],
+    );
+}
+
+/// INLINE-instance flavour: `parts_drawer` — `slide drawer(…) to:chest.track
+/// by:runner`, the subject is an instance declared inline in the joint (no
+/// `part drawer = …`), harvested like a declared instance.
+#[test]
+fn parts_drawer_inline_instance_mate_edges() {
+    let ir = compile_twin("eval__programs__parts_drawer_v2.aitna", "parts_drawer", None);
+    assert_edges(
+        &ir,
+        &[
+            ("attach", "drawer", "chest", "", ""),
+            ("joint-parent", "pull", "", "drawer", ""),
+            ("part-owner", "drawer", "pull", "drawer", ""),
+            ("instance-part", "chest::carcass", "chest", "chest::carcass", "chest"),
+            ("instance-parent", "drawer", "chest", "", "drawer"),
+            ("instance-part", "drawer::body", "drawer", "drawer::body", "drawer"),
+            ("instance-part", "drawer::face", "drawer", "drawer::face", "drawer"),
+            ("instance-part", "drawer::handle", "drawer", "drawer::handle", "drawer"),
+            ("part-owner", "drawer::body", "pull", "drawer::body", "drawer"),
+            ("part-owner", "drawer::face", "pull", "drawer::face", "drawer"),
+            ("part-owner", "drawer::handle", "pull", "drawer::handle", "drawer"),
+        ],
+    );
+}
+
 /// `finish_probe` (direct-part finishes: `finish plate with:steel`,
 /// `finish knob with:[steel, brass]`) → 2 finishes byte-exact. NOTE this FLIPPED
 /// from `finishes: []` at v2 (DECISIONS 8c88f54): direct/composition-site finishes

@@ -917,7 +917,10 @@ pub fn compile_static<'a>(
     // anchors — the reference orders direct nodes before harvested ones.
     let mut h_joints: Vec<JointNode> = Vec::new();
     let mut h_anchors: Vec<AnchorNode> = Vec::new();
-    let mut h_edges: Vec<EdgeRec> = Vec::new();
+    // One `InstanceBlock` per harvested instance (declaration order, then inline
+    // mount subjects appended below) — the C5 edges are built AFTER the joint
+    // layer resolves `part_owner`/`attach_parent`.
+    let mut blocks: Vec<InstanceBlock> = Vec::new();
     let mut h_finishes: Vec<Value> = Vec::new();
     let mut instances: Vec<InstanceNode> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
@@ -958,7 +961,7 @@ pub fn compile_static<'a>(
                     parts.extend(h.parts);
                     h_joints.extend(h.joints);
                     h_anchors.extend(h.anchors);
-                    h_edges.extend(h.edges);
+                    blocks.push(h.block);
                     h_finishes.extend(h.finishes);
                     skips.extend(h.skips);
                     instances.push(h.instance);
@@ -1039,7 +1042,49 @@ pub fn compile_static<'a>(
     // ---- joint layer (C3) ----
     let rel = relations::analyze_shape_relations(body);
     let mut rows = eval_direct_joints(body, &mut env, &rel);
-    let (part_owner, mut edges) = resolve_joint_membership(body, &mut rows, &rel.attach_parent);
+
+    // INLINE-INSTANCE joint subjects (`slide drawer(…) to:… by:runner`, `spin
+    // searchlight_head to:… by:foot`): the subject is an instance that is NOT a
+    // declared `part`, so the body loop above never harvested it. The reference
+    // appends these anonymous mount subjects to `raw_parts` AFTER the declared
+    // parts (`evaluator.py:4112–4134`) and finalizes them identically — harvest
+    // them the same way (declaration/joint order, so their blocks follow the
+    // declared-instance ones).
+    let declared_parts: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut inline_done: HashSet<String> = HashSet::new();
+    for i in 0..rows.len() {
+        let Some(pname) = rows[i].part.clone() else { continue };
+        if declared_parts.contains(pname.as_str()) || inline_done.contains(&pname) {
+            continue;
+        }
+        let StmtKind::Joint { of, .. } = &rows[i].stmt.kind else { continue };
+        let Some(inst) = instance_of(of, program) else { continue };
+        let h = harvest_instance(&pname, &inst, program, src, source, &mut env, body, &cls)?;
+        parts.extend(h.parts);
+        h_joints.extend(h.joints);
+        // Inline mount subjects harvest their parts/joints/finishes but NOT their
+        // anchors: the reference's anchor harvest (`ir.py:_instance_asset`) keys off
+        // `part_stmt`, which an anonymous subject has no entry in, so its ports never
+        // reach the IR (`h.anchors` dropped here).
+        h_finishes.extend(h.finishes);
+        skips.extend(h.skips);
+        instances.push(h.instance);
+        blocks.push(h.block);
+        inline_done.insert(pname);
+    }
+
+    let (part_owner, mut edges) = resolve_joint_membership(
+        body,
+        &mut rows,
+        &rel.attach_parent,
+        &rel.attach_parent_order,
+    );
     // DIRECT parts carry their deepest owning joint (harvested parts already
     // carry their namespaced owner — don't clobber it).
     for p in parts.iter_mut() {
@@ -1047,13 +1092,46 @@ pub fn compile_static<'a>(
             p.owner = part_owner.get(&p.id).cloned();
         }
     }
+    // Per-instance C5 edges + ownership propagation (`_finalize_assembly_graph`):
+    // now that `part_owner`/`attach_parent` are resolved, build each harvested
+    // block's edges and stamp the propagated owner onto its live sub-parts.
+    for block in &blocks {
+        // `_AssemblyInstance` parentage: the host part this instance is seated on
+        // and that host's owning joint (`evaluator.py:4365–4372`).
+        let host_part = rel.attach_parent.get(&block.st_name).and_then(Clone::clone);
+        let host_owner = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
+        if let Some(inst) = instances.iter_mut().find(|i| i.id == block.st_name) {
+            inst.parent_part = host_part.clone();
+            inst.parent_joint = host_owner;
+        }
+        let (block_edges, propagated) =
+            instance_block_edges(block, &part_owner, &rel.attach_parent);
+        for (pid, own) in propagated {
+            if let Some(p) = parts.iter_mut().find(|p| p.id == pid) {
+                p.owner = Some(own);
+            }
+        }
+        edges.extend(block_edges);
+        // ROOT-SEAT provenance (`evaluator.py:4463–4473`): when the whole instance
+        // is seated onto a host, each copy's ROOT sub-part (one with no INTERNAL
+        // seat to a sibling) rides that host directly — record it so the flat IR
+        // shows each sub-part parented to the host part, not just the instance edge.
+        if let Some(hp) = &host_part {
+            for (pid, _) in &block.parts {
+                if let Some(p) = parts.iter_mut().find(|p| &p.id == pid) {
+                    if p.attach_parent.is_none() {
+                        p.attach_parent = Some(hp.clone());
+                    }
+                }
+            }
+        }
+    }
     let mut joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
 
     // Merge harvested nodes AFTER the direct ones (the reference order): direct
-    // joints/anchors/edges first, then the `::`-namespaced instance members.
+    // joints/anchors first, then the `::`-namespaced instance members.
     joints.extend(h_joints);
     anchors.extend(h_anchors);
-    edges.extend(h_edges);
     // MATERIALS UNIFIED INTO THE IR (DECISIONS 8c88f54): `finishes` carries the
     // harvested/instanced finishes FIRST (base-priority) then the top shape's OWN
     // direct/composition-site finishes LAST (override order) — mirrors
@@ -1876,6 +1954,7 @@ fn resolve_joint_membership(
     body: &[Stmt],
     joints: &mut [JointRow],
     attach_parent: &HashMap<String, Option<String>>,
+    attach_parent_order: &[String],
 ) -> (HashMap<String, String>, Vec<EdgeRec>) {
     let dm = sem::defmap(body);
     let closures: HashMap<String, HashSet<String>> = joints
@@ -1972,9 +2051,44 @@ fn resolve_joint_membership(
             part_owner.insert(name.clone(), best.name.clone());
         }
     }
+    // ANONYMOUS mount subjects (`slide drawer(…) to:… by:runner`, `spin turret(…)
+    // by:foot`) have no `PartStmt`, so the closure loop never owns them. The
+    // reference (`evaluator.py:4327–4331`) gives each such subject its OWN mount
+    // joint as owner — so the harvested meshes parent to the spinning empty
+    // instead of rendering frozen. First joint (declaration order) wins.
+    let declared: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    for j in joints.iter() {
+        if let Some(pt) = &j.part {
+            if !declared.contains(pt.as_str()) && !part_owner.contains_key(pt) {
+                part_owner.insert(pt.clone(), j.name.clone());
+            }
+        }
+    }
 
-    // edges: one joint-parent edge per joint, one part-owner edge per owned part.
+    // edges — the reference order (`_finalize_assembly_graph` seeds `edges` with
+    // `graph.assembly_edges` = the top-level `attach` seats, then the direct
+    // `joint-parent`s, then the top-level `part-owner`s):
     let mut edges = Vec::new();
+    // (a) attach seats — one per `attach_parent` entry with a host, in insertion
+    //     order (`evaluator.py:4268`).
+    for part in attach_parent_order {
+        if let Some(Some(host)) = attach_parent.get(part) {
+            edges.push(EdgeRec {
+                kind: "attach".into(),
+                child: part.clone(),
+                parent: Some(host.clone()),
+                part: None,
+                host_part: None,
+            });
+        }
+    }
+    // (b) one joint-parent edge per direct joint.
     for j in joints.iter() {
         edges.push(EdgeRec {
             kind: "joint-parent".into(),
@@ -1984,23 +2098,17 @@ fn resolve_joint_membership(
             host_part: None,
         });
     }
-    // Emit one part-owner edge per owned part in PART-DECLARATION order, matching
-    // the reference (`_finalize_assembly_graph`: `for p,o in owner.items()`, where
-    // `owner` = `graph.part_owner` is an insertion-ordered dict populated by
-    // iterating `sd.body` PartStmts in source order). `part_owner` here is a
-    // HashMap (order lost), so reconstruct declaration order from `body`.
-    let mut emitted: HashSet<&str> = HashSet::new();
+    // (c) one part-owner edge per owned part in `part_owner` INSERTION order:
+    //     declared PartStmts (declaration order) first, then the anonymous mount
+    //     subjects appended above (joint order). `part_owner` is a HashMap (order
+    //     lost), so replay both passes to reconstruct it.
+    let mut emitted: HashSet<String> = HashSet::new();
     for st in body {
-        let StmtKind::Named {
-            tag: NamedTag::Part,
-            name,
-            ..
-        } = &st.kind
-        else {
+        let StmtKind::Named { tag: NamedTag::Part, name, .. } = &st.kind else {
             continue;
         };
         if let Some(o) = part_owner.get(name) {
-            emitted.insert(name.as_str());
+            emitted.insert(name.clone());
             edges.push(EdgeRec {
                 kind: "part-owner".into(),
                 child: name.clone(),
@@ -2010,22 +2118,22 @@ fn resolve_joint_membership(
             });
         }
     }
-    // Defensive: any owned part not backed by a declared PartStmt (e.g. anonymous
-    // mount subjects the reference appends after the declared run). None arise
-    // today, but keep them deterministic if they ever do.
-    let mut rest: Vec<(&String, &String)> = part_owner
-        .iter()
-        .filter(|(p, _)| !emitted.contains(p.as_str()))
-        .collect();
-    rest.sort();
-    for (p, o) in rest {
-        edges.push(EdgeRec {
-            kind: "part-owner".into(),
-            child: p.clone(),
-            parent: Some(o.clone()),
-            part: Some(p.clone()),
-            host_part: None,
-        });
+    for j in joints.iter() {
+        if let Some(pt) = &j.part {
+            if declared.contains(pt.as_str()) || emitted.contains(pt.as_str()) {
+                continue;
+            }
+            if let Some(o) = part_owner.get(pt) {
+                emitted.insert(pt.clone());
+                edges.push(EdgeRec {
+                    kind: "part-owner".into(),
+                    child: pt.clone(),
+                    parent: Some(o.clone()),
+                    part: Some(pt.clone()),
+                    host_part: None,
+                });
+            }
+        }
     }
     (part_owner, edges)
 }
@@ -2909,7 +3017,7 @@ struct Harvest {
     parts: Vec<PartNode>,
     joints: Vec<JointNode>,
     anchors: Vec<AnchorNode>,
-    edges: Vec<EdgeRec>,
+    block: InstanceBlock,
     instance: InstanceNode,
     finishes: Vec<Value>,
     /// W-LAYOUT (and future) diagnostics from a charted on-mount layout; empty
@@ -2926,59 +3034,130 @@ struct HarvestCopy {
     finishes: Vec<Value>,
 }
 
-/// The C5 edges for a whole instance boundary, GROUPED by kind across all copies
-/// (`_finalize_assembly_graph` iterates the accumulated rig: every instance-part,
-/// then every joint-parent + instance-root/joint-parent, then every part-owner).
-fn instance_edges(instance_id: &str, parts: &[PartNode], joints: &[JointNode]) -> Vec<EdgeRec> {
-    let host = || Some(instance_id.to_string());
+/// One harvested instance boundary's data, captured at harvest time and turned
+/// into C5 edges AFTER joint membership is resolved (`instance_block_edges`).
+/// Deferring is required so the ownership propagation + the instance-parent mate
+/// edge can read the top-level `part_owner` / `attach_parent` the joint layer
+/// fills in (`_finalize_assembly_graph` runs after `_resolve_joint_membership`).
+struct InstanceBlock {
+    /// The boundary node id (the instancing part / inline mount subject).
+    st_name: String,
+    /// `(sub-part id, its INTERNAL rig owner)` in declaration order.
+    parts: Vec<(String, Option<String>)>,
+    /// `(joint id, parent, part)` in declaration order.
+    joints: Vec<(String, Option<String>, Option<String>)>,
+}
+
+/// Snapshot a harvested copy's parts + joints into an `InstanceBlock`.
+fn make_block(instance_id: &str, parts: &[PartNode], joints: &[JointNode]) -> InstanceBlock {
+    InstanceBlock {
+        st_name: instance_id.to_string(),
+        parts: parts.iter().map(|p| (p.id.clone(), p.owner.clone())).collect(),
+        joints: joints
+            .iter()
+            .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
+            .collect(),
+    }
+}
+
+/// The C5 edges for a whole instance boundary (`_finalize_assembly_graph`'s
+/// per-`raw_parts` block): the `instance-parent` mate edge when the instance is
+/// seated on a host, every `instance-part`, then each joint's `joint-parent` +
+/// `instance-root/joint-parent`, then the `part-owner` edges — INTERNAL rig
+/// owners first, then the propagated owner (`self_owner` = this instance's own
+/// mount joint, else `host_owner`) `setdefault` onto each un-owned sub-part.
+/// Also returns the `(sub-part, propagated owner)` pairs so the caller stamps the
+/// live `PartNode.owner` (the reference's `owner.update(local_owner)`).
+fn instance_block_edges(
+    block: &InstanceBlock,
+    part_owner: &HashMap<String, String>,
+    attach_parent: &HashMap<String, Option<String>>,
+) -> (Vec<EdgeRec>, Vec<(String, String)>) {
+    let st = &block.st_name;
+    let host = || Some(st.clone());
+    let host_part: Option<String> = attach_parent.get(st).and_then(Clone::clone);
+    let host_owner: Option<String> = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
+    let self_owner: Option<String> = part_owner.get(st).cloned();
+    let own: Option<String> = self_owner.or(host_owner);
+
     let mut edges = Vec::new();
-    for p in parts {
+    let mut propagated: Vec<(String, String)> = Vec::new();
+
+    // instance-parent (mate) edge — the instance seated onto another part/instance.
+    if let Some(hp) = &host_part {
         edges.push(EdgeRec {
-            kind: "instance-part".into(),
-            child: p.id.clone(),
-            parent: host(),
-            part: Some(p.id.clone()),
+            kind: "instance-parent".into(),
+            child: st.clone(),
+            parent: Some(hp.clone()),
+            part: None,
             host_part: host(),
         });
     }
-    for j in joints {
+    for (pid, _) in &block.parts {
         edges.push(EdgeRec {
-            kind: "joint-parent".into(),
-            child: j.id.clone(),
-            parent: j.parent.clone(),
-            part: j.part.clone(),
+            kind: "instance-part".into(),
+            child: pid.clone(),
+            parent: host(),
+            part: Some(pid.clone()),
             host_part: host(),
         });
-        edges.push(if j.parent.is_some() {
+    }
+    for (jid, parent, part) in &block.joints {
+        edges.push(EdgeRec {
+            kind: "joint-parent".into(),
+            child: jid.clone(),
+            parent: parent.clone(),
+            part: part.clone(),
+            host_part: host(),
+        });
+        edges.push(if parent.is_some() {
             EdgeRec {
                 kind: "instance-joint-parent".into(),
-                child: j.id.clone(),
-                parent: j.parent.clone(),
-                part: j.part.clone(),
+                child: jid.clone(),
+                parent: parent.clone(),
+                part: part.clone(),
                 host_part: host(),
             }
         } else {
             EdgeRec {
                 kind: "instance-root-joint".into(),
-                child: j.id.clone(),
+                child: jid.clone(),
                 parent: host(),
-                part: j.part.clone(),
+                part: part.clone(),
                 host_part: host(),
             }
         });
     }
-    for p in parts {
-        if let Some(o) = &p.owner {
+    // part-owner: internal owners first (rig `part_owner` order), then the
+    // propagated `own` for every sub-part still lacking one (dict `setdefault`).
+    let mut owned: HashSet<&str> = HashSet::new();
+    for (pid, iowner) in &block.parts {
+        if let Some(o) = iowner {
+            owned.insert(pid.as_str());
             edges.push(EdgeRec {
                 kind: "part-owner".into(),
-                child: p.id.clone(),
+                child: pid.clone(),
                 parent: Some(o.clone()),
-                part: Some(p.id.clone()),
+                part: Some(pid.clone()),
                 host_part: host(),
             });
         }
     }
-    edges
+    if let Some(own) = &own {
+        for (pid, _) in &block.parts {
+            if owned.insert(pid.as_str()) {
+                edges.push(EdgeRec {
+                    kind: "part-owner".into(),
+                    child: pid.clone(),
+                    parent: Some(own.clone()),
+                    part: Some(pid.clone()),
+                    host_part: host(),
+                });
+                propagated.push((pid.clone(), own.clone()));
+            }
+        }
+    }
+    (edges, propagated)
 }
 
 /// Harvest ONE copy of a sub-shape into namespaced nodes. Ports
@@ -3227,12 +3406,12 @@ fn harvest_instance(
         parent_env,
         parent_body,
     )?;
-    let edges = instance_edges(st_name, &c.parts, &c.joints);
+    let block = make_block(st_name, &c.parts, &c.joints);
     Ok(Harvest {
         parts: c.parts,
         joints: c.joints,
         anchors: c.anchors,
-        edges,
+        block,
         finishes: c.finishes,
         instance: instance_node(st_name, cls),
         skips: Vec::new(),
@@ -3966,12 +4145,12 @@ fn harvest_combinator(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let edges = instance_edges(st_name, &parts, &joints);
+    let block = make_block(st_name, &parts, &joints);
     Ok(Harvest {
         parts,
         joints,
         anchors: Vec::new(),
-        edges,
+        block,
         finishes,
         instance: instance_node(st_name, cls),
         skips,
@@ -4165,12 +4344,12 @@ fn harvest_chain(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let edges = instance_edges(st_name, &parts, &joints);
+    let block = make_block(st_name, &parts, &joints);
     Ok(Harvest {
         parts,
         joints,
         anchors: Vec::new(),
-        edges,
+        block,
         finishes,
         instance: instance_node(st_name, cls),
         skips: Vec::new(),
