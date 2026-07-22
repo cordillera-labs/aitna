@@ -79,13 +79,18 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   arrangement was a byte-exact-limit CANDIDATE and HELD — the crux was Python
   banker's `round()` (`round_ties_even`) + dtoa correct-rounding for the weld/sort
   keys. The eval_geo evaluator-reach sweep reproduces all direct golden parts.
-- **The systematic byte-exact tier is now EXHAUSTED.** Charting (Phase 2) + relief
-  (Phase 3a) + finish targets (Phase 1) are all ported byte-exact. What remains in the
-  byte-exact tier is scattered GATING of already-working code (`of[list]` cycling kits
-  and imported-sub-shape instancing appear handled in the Rust harvest — `cycle`/
-  `instance_of` — but lack ir_wire goldens; promoting corpus assets to byte-exact gates
-  is asset-by-asset mint work, low priority). The `scatter`-into-IR gap is a normative
-  DESIGN call (like old materials-into-IR), not a straight port.
+- **All stamp COMBINATORS ported byte-exact (`cdb3ec5`).** `STAMP_HEADS` (place/map/
+  ring/radial/linear/grid/chain/scatter) + `mirror`, across chart-free-bare, on-surface,
+  `place()`, and raw-geo→`Group` forms, each gated by a probe. This closed a real gap
+  the earlier "exhausted" note missed: only the on-surface/`place` forms were gated;
+  chart-free BARE `grid`/`radial`/`ring`/`linear`/`map`, `chain` (sequential AABB fold +
+  cross-copy leaf-joint wiring), `scatter` (`_hash01` FNV-1a + `round_ties_even`), and
+  the `Geo::Group` "stamp-as-value" variant were all unported. `scatter` turned out to
+  be IN the IR (a `Group` of hash-placed `Xf`), not the normative gap earlier believed —
+  a straight port. ZERO `#[ignore]`d gates remain.
+- **Now the byte-exact tier is genuinely near-exhausted.** Residual: scattered GATING of
+  already-working code (`of[list]` cycling kits, imported-sub-shape instancing — handled
+  via `cycle`/`instance_of`, just ungated) — asset-by-asset mint, low priority.
 - **Phase 3b is the real frontier — BLOCKED, needs you.** Boolean EXECUTION →
   render mesh is the ε-regime and is (a) toolchain-blocked (cmake/clang/emscripten/
   wasm-pack absent — see Phase 3 below) and (b) needs a DESIGN call on the ε-gate. The
