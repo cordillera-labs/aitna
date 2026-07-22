@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::ir::{ChannelRec, EdgeRec, JointNode};
+use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
+use crate::mat4::{DirLaw, Mat4};
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
@@ -763,6 +764,7 @@ pub fn compile_static(
     src: &str,
     source: Option<&str>,
     param_values: &BTreeMap<String, f64>,
+    program: &[Stmt],
 ) -> Result<AssetIR, String> {
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding);
@@ -770,6 +772,9 @@ pub fn compile_static(
     let cls = Classifier::new(body, src, source);
     let mut parts = Vec::new();
     let mut anchors = Vec::new();
+    // instance parts (`p = sub(args) |> …`) are harvested after the direct
+    // parts + joints are in hand, in declaration order.
+    let mut instance_stmts: Vec<(&str, InstanceRef)> = Vec::new();
 
     for st in body {
         match &st.kind {
@@ -780,6 +785,10 @@ pub fn compile_static(
                 name,
                 value,
             } => {
+                if let Some(inst) = instance_of(value, program) {
+                    instance_stmts.push((name, inst));
+                    continue;
+                }
                 let geo = env.eval(value)?.geo()?;
                 parts.push(PartNode {
                     id: name.clone(),
@@ -831,12 +840,26 @@ pub fn compile_static(
     // ---- joint layer (C3) ----
     let rel = relations::analyze_shape_relations(body);
     let mut rows = eval_direct_joints(body, &mut env, &rel);
-    let (part_owner, edges) = resolve_joint_membership(body, &mut rows, &rel.attach_parent);
+    let (part_owner, mut edges) = resolve_joint_membership(body, &mut rows, &rel.attach_parent);
     // parts carry their deepest owning joint.
     for p in parts.iter_mut() {
         p.owner = part_owner.get(&p.id).cloned();
     }
-    let joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
+    let mut joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
+
+    // ---- instancing value-flow (C5, unseated) ----
+    let mut instances: Vec<InstanceNode> = Vec::new();
+    for (st_name, inst) in &instance_stmts {
+        let h = harvest_instance(
+            st_name, inst, program, src, source, &mut env, body, &cls,
+        )?;
+        parts.extend(h.parts);
+        joints.extend(h.joints);
+        anchors.extend(h.anchors);
+        edges.extend(h.edges);
+        instances.push(h.instance);
+    }
+
     // drivers: invert joint→drivers into param→[joint ids] (sorted).
     let mut drivers: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for j in &joints {
@@ -859,7 +882,7 @@ pub fn compile_static(
         parts,
         anchors,
         joints,
-        instances: Vec::new(),
+        instances,
         edges,
         finishes: Vec::new(),
         skips: Vec::new(),
@@ -1882,6 +1905,342 @@ fn emit_joint(cls: &Classifier, j: &JointRow) -> JointNode {
     }
 }
 
+// ==================== instancing value-flow (C5, unseated) ====================
+
+/// A part value that instances a sibling shape: `sub(args) |> t1 |> t2 …`.
+struct InstanceRef<'a> {
+    sub_name: &'a str,
+    sub_body: &'a [Stmt],
+    named: &'a [(String, Expr)],
+    pos: &'a [Expr],
+    /// pipe transforms in EVAL order (innermost first).
+    transforms: Vec<&'a Expr>,
+}
+
+/// The shape body of a top-level sibling `ShapeDef` named `name`.
+fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
+    program.iter().find_map(|s| match &s.kind {
+        StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
+        _ => None,
+    })
+}
+
+/// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
+/// (`_resolved_instance_expr` for the direct case). Returns the sub-shape + args
+/// + the pipe transforms to pose it by. `None` for a plain-geometry part.
+fn instance_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<InstanceRef<'a>> {
+    let mut transforms = Vec::new();
+    let mut cur = value;
+    while let ExprKind::Pipe(l, r) = &cur.kind {
+        transforms.push(r.as_ref());
+        cur = l;
+    }
+    transforms.reverse(); // eval order: innermost (nearest the base) first
+    if let ExprKind::Call { head, pos, named } = &cur.kind {
+        if let ExprKind::Name(n) = &head.kind {
+            if let Some(sub_body) = sibling_shape(program, n) {
+                return Some(InstanceRef {
+                    sub_name: n,
+                    sub_body,
+                    named,
+                    pos,
+                    transforms,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// The `Mat4` for one pipe transform (`move`/`scale`/`rot{x,y,z}`/`rotate`), or
+/// `None` if it is not an affine transform (a fold like `bevel` drops the rig —
+/// out of the unseated subset).
+fn transform_mat(t: &Expr, env: &mut Env) -> Result<Option<Mat4>, String> {
+    let (head, pos): (&str, &[Expr]) = match &t.kind {
+        ExprKind::Name(id) => (id.as_str(), &[]),
+        ExprKind::Call { head, pos, .. } => match &head.kind {
+            ExprKind::Name(h) => (h.as_str(), pos.as_slice()),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    Ok(Some(match head {
+        "move" => Mat4::translate(eval_v3(&pos[0], env)?),
+        "rotx" | "roty" | "rotz" => {
+            Mat4::rot(head.chars().last().unwrap(), val_num(env.eval(&pos[0])?)?)
+        }
+        "rotate" => Mat4::axis_angle(eval_v3(&pos[1], env)?, val_num(env.eval(&pos[0])?)?),
+        "scale" => match env.eval(&pos[0])? {
+            Val::Vec(t) if t.len() == 3 => Mat4::scale([t[0], t[1], t[2]]),
+            Val::Num(n) => Mat4::scale_uniform(n),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    }))
+}
+
+/// Push a point through the pose transforms in order (`_pose_rig` pivot law:
+/// full transform, applied per pipe so the numerics match the reference exactly).
+fn pose_point(mats: &[Mat4], p: [f64; 3]) -> [f64; 3] {
+    mats.iter().fold(p, |acc, m| m.xform_point(acc))
+}
+/// Push a direction through the pose transforms by its law (hinge axis =
+/// pseudovector `det·M·axis`, slide/travel direction = plain vector).
+fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
+    mats.iter().fold(v, |acc, m| m.xform_dir(acc, law))
+}
+/// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
+/// outermost transform is the outer `Xf` — matching the reference's per-pipe
+/// `_apply_mat` nesting exactly, NOT a single composed matrix).
+fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
+    mats.iter().fold(geo, |child, m| {
+        json!({ "$": "Xf", "mat": { "$": "Mat4", "m": m.m.to_vec() }, "child": child })
+    })
+}
+fn norm(v: &[f64]) -> f64 {
+    v.iter().map(|c| c * c).sum::<f64>().sqrt()
+}
+
+/// The harvested nodes of one unseated instance (`_finalize_assembly_graph` +
+/// the `_inst_*_meta` inheritance in `ir.py`).
+struct Harvest {
+    parts: Vec<PartNode>,
+    joints: Vec<JointNode>,
+    anchors: Vec<AnchorNode>,
+    edges: Vec<EdgeRec>,
+    instance: InstanceNode,
+}
+
+/// Harvest one unseated instance part `st_name = sub(args) |> …` into `::`-keyed
+/// nodes. Ports `_eval_subshape_value` (arg bind + driver remap), the sub-shape
+/// compile (`_instance_asset`, so members inherit the sub's provenance), the
+/// `_pose_rig` pose, and the `_finalize_assembly_graph` `::` re-keying + the four
+/// C5 edge kinds. UNSEATED only: `host_part`/`host_owner` are `None`.
+#[allow(clippy::too_many_arguments)]
+fn harvest_instance(
+    st_name: &str,
+    inst: &InstanceRef,
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+    parent_body: &[Stmt],
+    cls: &Classifier,
+) -> Result<Harvest, String> {
+    let pfx = format!("{st_name}::");
+    let ns = |s: &str| format!("{pfx}{s}");
+
+    // 1. bind the sub-shape's params from the args (eval in the PARENT scope),
+    //    and record which PARENT params each arg references (driver remap).
+    let parent_pnames: HashSet<&str> = parent_body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut bind: BTreeMap<String, f64> = BTreeMap::new();
+    let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let sub_params: Vec<(&str, Option<&Expr>)> = inst
+        .sub_body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
+            _ => None,
+        })
+        .collect();
+    for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
+        let ae: Option<&Expr> = inst
+            .named
+            .iter()
+            .find(|(n, _)| n == pname)
+            .map(|(_, e)| e)
+            .or_else(|| inst.pos.get(i))
+            .or(*pdefault);
+        let v = match ae {
+            Some(e) => val_num(parent_env.eval(e)?)?,
+            None => 0.0,
+        };
+        bind.insert((*pname).to_string(), v);
+        let refs: BTreeSet<String> = match ae {
+            Some(e) => sem::ref_closure(parent_body, e)
+                .into_iter()
+                .filter(|n| parent_pnames.contains(n.as_str()))
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        parent_refs.insert((*pname).to_string(), refs);
+    }
+
+    // 2. compile the sub-shape to its OWN asset (un-posed, full provenance).
+    let sub = compile_static(inst.sub_name, inst.sub_body, src, source, &bind, program)?;
+
+    // 3. the pose = the pipe transforms (eval order), evaluated in the parent scope.
+    let mut mats = Vec::new();
+    for t in &inst.transforms {
+        if let Some(m) = transform_mat(t, parent_env)? {
+            mats.push(m);
+        }
+    }
+
+    let anchor_ids: HashSet<&str> = sub.anchors.iter().map(|a| a.id.as_str()).collect();
+    let part_ids: HashSet<&str> = sub.parts.iter().map(|p| p.id.as_str()).collect();
+
+    let mut parts = Vec::new();
+    let mut joints = Vec::new();
+    let mut anchors = Vec::new();
+    let mut edges = Vec::new();
+
+    // 4. parts: geo posed, everything else (placement + source_ref) inherited.
+    for sp in &sub.parts {
+        let local = ns(&sp.id);
+        let owner_j = sp.owner.as_ref().map(|o| ns(o));
+        parts.push(PartNode {
+            id: local.clone(),
+            geo: pose_geo(&mats, sp.geo.clone()),
+            owner: owner_j.clone(),
+            attach_parent: None, // unseated: no host seat
+            instance: Some(st_name.to_string()),
+            extra: sp.extra.clone(),
+        });
+        edges.push(EdgeRec {
+            kind: "instance-part".into(),
+            child: local.clone(),
+            parent: Some(st_name.to_string()),
+            part: Some(local),
+            host_part: Some(st_name.to_string()),
+        });
+    }
+
+    // 5. joints: pivot/axis posed (per-kind law), names namespaced, drivers
+    //    remapped to the parent params; mount provenance inherited from `sub`.
+    for sj in &sub.joints {
+        let local_name = ns(&sj.id);
+        let local_part = sj.part.as_ref().map(|p| ns(p));
+        // unseated root (parent None) → parent stays None (host_owner is None).
+        let local_parent = sj.parent.as_ref().map(|p| ns(p));
+        let law = if sj.kind == "hinge" {
+            DirLaw::Pseudovector
+        } else {
+            DirLaw::Vector
+        };
+        let a0 = [sj.axis[0], sj.axis[1], sj.axis[2]];
+        let pivot = pose_point(&mats, [sj.pivot[0], sj.pivot[1], sj.pivot[2]]);
+        let axis = pose_dir(&mats, a0, law);
+        let mut rest = sj.rest;
+        let mut domain = sj.domain.clone();
+        if sj.kind == "slide" {
+            let (ol, nl) = (norm(&sj.axis), norm(&axis));
+            if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
+                let k = nl / ol;
+                rest = sj.rest * k;
+                if let Some(d) = &domain {
+                    domain = Some(vec![d[0] * k, d[1] * k]);
+                }
+            }
+        }
+        let path = sj.path.as_ref().map(|pts| {
+            pts.iter()
+                .map(|p| pose_point(&mats, [p[0], p[1], p[2]]).to_vec())
+                .collect()
+        });
+        let mut drivers: BTreeSet<String> = BTreeSet::new();
+        for d in &sj.drivers {
+            if let Some(refs) = parent_refs.get(d) {
+                drivers.extend(refs.iter().cloned());
+            }
+        }
+        let mount = sj.mount.as_ref().map(|m| {
+            if anchor_ids.contains(m.as_str()) || part_ids.contains(m.as_str()) {
+                ns(m)
+            } else {
+                m.clone()
+            }
+        });
+        joints.push(JointNode {
+            id: local_name.clone(),
+            kind: sj.kind.clone(),
+            part: local_part.clone(),
+            parent: local_parent.clone(),
+            mount,
+            pivot: pivot.to_vec(),
+            axis: axis.to_vec(),
+            rest,
+            dof: sj.dof.as_ref().map(|d| ns(d)),
+            dof_kind: sj.dof_kind.clone(),
+            domain,
+            cyclic: sj.cyclic,
+            drivers: drivers.into_iter().collect(),
+            path,
+            extra: sj.extra.clone(), // mount_* + source_ref/mount_source_ref inherited
+        });
+        edges.push(EdgeRec {
+            kind: "joint-parent".into(),
+            child: local_name.clone(),
+            parent: local_parent.clone(),
+            part: local_part.clone(),
+            host_part: Some(st_name.to_string()),
+        });
+        edges.push(if local_parent.is_some() {
+            EdgeRec {
+                kind: "instance-joint-parent".into(),
+                child: local_name,
+                parent: local_parent,
+                part: local_part,
+                host_part: Some(st_name.to_string()),
+            }
+        } else {
+            EdgeRec {
+                kind: "instance-root-joint".into(),
+                child: local_name,
+                parent: Some(st_name.to_string()),
+                part: local_part,
+                host_part: Some(st_name.to_string()),
+            }
+        });
+    }
+
+    // 6. part-owner edges for the namespaced owner map.
+    for sp in &sub.parts {
+        if let Some(o) = &sp.owner {
+            let (p, o) = (ns(&sp.id), ns(o));
+            edges.push(EdgeRec {
+                kind: "part-owner".into(),
+                child: p.clone(),
+                parent: Some(o),
+                part: Some(p),
+                host_part: Some(st_name.to_string()),
+            });
+        }
+    }
+
+    // 7. anchors ride the rig namespaced but UN-POSED (their fields come straight
+    //    from the sub asset; only the id is namespaced — `ir.py:843–864`).
+    for sa in &sub.anchors {
+        let mut a = sa.clone();
+        a.id = ns(&sa.id);
+        anchors.push(a);
+    }
+
+    let instance = InstanceNode {
+        id: st_name.to_string(),
+        parent_part: None,
+        parent_joint: None,
+        source_ref: cls
+            .part_src
+            .get(st_name)
+            .and_then(|v| serde_json::from_value::<SourceRef>(v.clone()).ok()),
+    };
+
+    Ok(Harvest {
+        parts,
+        joints,
+        anchors,
+        edges,
+        instance,
+    })
+}
+
 fn stmt_kind(s: &Stmt) -> &'static str {
     match &s.kind {
         StmtKind::Let { .. } => "let",
@@ -1957,6 +2316,7 @@ mod tests {
             src,
             Some("t.aitna"),
             &std::collections::BTreeMap::new(),
+            &prog,
         )
         .unwrap();
         let v = serde_json::to_value(&ir).unwrap();
@@ -2026,6 +2386,7 @@ mod tests {
                 &src,
                 None,
                 &std::collections::BTreeMap::new(),
+                &prog,
             )
             .unwrap();
             ir.channels[0].ease.clone()
@@ -2034,5 +2395,34 @@ mod tests {
         assert_eq!(compile_ease("sine").as_deref(), Some("sine"));
         assert_eq!(compile_ease("sine.inOut").as_deref(), Some("sine.inOut"));
         assert_eq!(compile_ease("bezier(0.4, 0.0, 0.6, 1.0)").as_deref(), Some("bezier"));
+    }
+
+    /// LANDMINE (RESEARCH "Red-team the FOLD"): a hinge axis is a PSEUDOVECTOR —
+    /// under a reflection it gets `det·M·axis`, not a plain `M·axis`. instance_probe
+    /// poses by a pure translation (det=1), so the flip isn't gated live; assert
+    /// the matrix law directly under an x-mirror (`scale(-1,1,1)`, det = -1).
+    #[test]
+    fn pose_hinge_axis_is_pseudovector_under_mirror() {
+        use super::{pose_dir, pose_point};
+        use crate::mat4::{DirLaw, Mat4};
+        let mirror = Mat4::scale([-1.0, 1.0, 1.0]);
+        assert_eq!(mirror.linear_det(), -1.0);
+        // x-aligned rotation axis stays +x (mirrored wheel still rolls forward),
+        // where a plain vector would flip to -x (the anti-mirror bug).
+        assert_eq!(
+            pose_dir(&[mirror], [1.0, 0.0, 0.0], DirLaw::Pseudovector),
+            [1.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            pose_dir(&[mirror], [1.0, 0.0, 0.0], DirLaw::Vector),
+            [-1.0, 0.0, 0.0]
+        );
+        // a transverse axis DOES flip under the pseudovector law (det·M).
+        assert_eq!(
+            pose_dir(&[mirror], [0.0, 1.0, 0.0], DirLaw::Pseudovector),
+            [0.0, -1.0, 0.0]
+        );
+        // pivots are points — full transform, no det factor.
+        assert_eq!(pose_point(&[mirror], [2.0, 3.0, 0.0]), [-2.0, 3.0, 0.0]);
     }
 }

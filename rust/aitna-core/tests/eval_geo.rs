@@ -258,7 +258,7 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
 
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
-    let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new()).expect("compile");
+    let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new(), &prog).expect("compile");
     let got = serde_json::to_value(&ir).unwrap();
 
     let want_stripped = strip_prov(&golden);
@@ -306,7 +306,7 @@ fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
         })
         .unwrap();
 
-    let ir = compile_static("beacon_tower", body, &src, Some(rel), &std::collections::BTreeMap::new()).expect("compile");
+    let ir = compile_static("beacon_tower", body, &src, Some(rel), &std::collections::BTreeMap::new(), &prog).expect("compile");
     let got = ir.to_wire();
 
     if got != golden {
@@ -346,7 +346,7 @@ fn compile_twin(fixture: &str, shape: &str, source: Option<&str>) -> aitna_core:
             _ => None,
         })
         .expect("shape");
-    compile_static(shape, body, &src, source, &std::collections::BTreeMap::new()).expect("compile")
+    compile_static(shape, body, &src, source, &std::collections::BTreeMap::new(), &prog).expect("compile")
 }
 
 /// E1/C2 structural gate: `hazard_bollard` (2 params + bevel/prim geo, a
@@ -539,5 +539,23 @@ fn channel_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__channel_probe.aitna",
         "channel_probe",
         "aitna/eval/programs/channel_probe.aitna",
+    );
+}
+
+/// C5 unseated instancing: `instance_probe` structural gate against the
+/// post-freeze golden — harvested `::` parts/joints/anchors, instance node,
+/// driver remap, and the four instance edge kinds.
+#[test]
+fn instance_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__instance_probe.aitna", "instance_probe");
+}
+/// C5 instancing byte-exact provenance gate: harvested members inherit the
+/// sub-shape's `source_ref`s (spec invariant 6).
+#[test]
+fn instance_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__instance_probe.aitna",
+        "instance_probe",
+        "aitna/eval/programs/instance_probe.aitna",
     );
 }

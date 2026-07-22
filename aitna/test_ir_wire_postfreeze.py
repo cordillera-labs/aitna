@@ -80,6 +80,13 @@ ASSETS = [
         "aitna/eval/programs/channel_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__channel_probe.aitna",
     ),
+    # C5 unseated instancing: `part rotor = widget(spin: drive) |> move(…)`
+    # harvests `rotor::hub`/`rotor::vane`/`rotor::turn` with driver remap +
+    # `::`-keyed provenance inheritance + the four instance edge kinds.
+    (
+        "aitna/eval/programs/instance_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__instance_probe.aitna",
+    ),
 ]
 
 
