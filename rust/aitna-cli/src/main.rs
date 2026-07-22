@@ -85,6 +85,7 @@ fn usage() -> ExitCode {
          aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
          aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
+         aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n"
     );
     ExitCode::from(2)
@@ -102,6 +103,7 @@ fn main() -> ExitCode {
         "check" => cmd_check(rest),
         "module-info" => cmd_module_info(rest),
         "ir" => cmd_ir(rest),
+        "compile" => cmd_compile(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -155,6 +157,148 @@ fn cmd_ir(args: &[String]) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// `aitna compile [--json] <file|dir>...` — parse + compile each source file's
+/// top-level shapes to the canonical IR wire and print them. This exposes the
+/// `parse → compile_static → to_wire()` path (the same the `eval_geo` byte-exact
+/// goldens exercise) to the whole-corpus Python↔Rust differential
+/// (`grammar_freeze/ir_equiv.py`), where `aitna ir` only ROUND-TRIPS an existing
+/// wire.
+///
+/// A FILE argument prints each shape's wire (human form: `path::shape → N lines`);
+/// a DIRECTORY is walked recursively for `*.aitna` and emitted as **NDJSON** — one
+/// line per top-level shape, in (relpath, source-order) — so the whole corpus is a
+/// single subprocess (mirrors `module-info`'s batch shape). Each line carries the
+/// path RELATIVE to the walked directory (which the differential arranges to be the
+/// repo-relative path, so the wire's `source`/`source_ref.path` provenance matches
+/// the reference by construction).
+///
+/// Each shape line is one of:
+///   `{"path", "shape", "wire": "<canonical wire string>"}`            — compiled
+///   `{"path", "shape", "error": "<message>"}`                         — SKIP: a
+///       construct outside the ported static subset (joint/instance-only tail,
+///       texture, import, Weld/Smin/… — the compile returns Err or panics; either
+///       way the batch continues, never aborts).
+/// A file that will not PARSE emits a single `{"path", "parse_error": "<message>"}`.
+/// Provenance (`source` + every `*_source_ref`) is emitted (source = the relpath),
+/// so the differential can gate byte-exact and separate a provenance-only delta.
+fn cmd_compile(args: &[String]) -> ExitCode {
+    let as_json = args.iter().any(|a| a == "--json");
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                compile_file_emit(&file, &rel.to_string_lossy(), as_json);
+            }
+        } else {
+            compile_file_emit(p, path, as_json);
+        }
+    }
+    // A per-shape compile error (an unported construct) is an expected SKIP, NOT a
+    // process failure — only an I/O / dir-walk fault flips the exit code, so the
+    // batch differential reads a full stream even when the tail is unported.
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Compile every top-level shape in one source file and emit its wire (or a
+/// structured SKIP line) under the relative key `rel`. Never aborts the batch: a
+/// compile `Err` OR a panic in an unported code path becomes an `error` line.
+fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
+    use aitna_core::ast::StmtKind;
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            emit_parse_error(rel, &format!("{e}"), as_json);
+            return;
+        }
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => {
+            emit_parse_error(rel, &e.message(), as_json);
+            return;
+        }
+    };
+    for st in &prog {
+        let (name, body) = match &st.kind {
+            StmtKind::Shape { name, body } => (name.as_str(), body.as_slice()),
+            _ => continue,
+        };
+        // Guard the compile: an unported construct may `return Err(..)` OR panic
+        // (an `unreachable!`/`todo!` on a not-yet-ported path). Either is a SKIP —
+        // catch the panic so one shape can't kill the whole-corpus batch.
+        let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::compile::compile_static(
+                name,
+                body,
+                &src,
+                Some(rel),
+                &std::collections::BTreeMap::new(),
+                &prog,
+            )
+        }));
+        match compiled {
+            Ok(Ok(ir)) => {
+                let wire = ir.to_wire();
+                if as_json {
+                    let env = serde_json::json!({
+                        "path": rel,
+                        "shape": name,
+                        "wire": wire,
+                    });
+                    println!("{env}");
+                } else {
+                    println!("{rel}::{name} → {} wire lines", wire.lines().count());
+                }
+            }
+            Ok(Err(msg)) => emit_shape_error(rel, name, &msg, as_json),
+            Err(panic) => {
+                let msg = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "panic".to_string());
+                emit_shape_error(rel, name, &format!("panic: {msg}"), as_json);
+            }
+        }
+    }
+}
+
+fn emit_parse_error(rel: &str, msg: &str, as_json: bool) {
+    if as_json {
+        let env = serde_json::json!({ "path": rel, "parse_error": msg });
+        println!("{env}");
+    } else {
+        println!("{rel}: PARSE REJECT — {msg}");
+    }
+}
+
+fn emit_shape_error(rel: &str, name: &str, msg: &str, as_json: bool) {
+    if as_json {
+        let env = serde_json::json!({ "path": rel, "shape": name, "error": msg });
+        println!("{env}");
+    } else {
+        println!("{rel}::{name} → SKIP: {msg}");
     }
 }
 

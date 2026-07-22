@@ -375,3 +375,26 @@ for the vertex oracle.
   from parse-reject to permissive-parse + real checker rules on the `None` field
   (replacing the old parse-error-string classification — the exact "parse, don't
   validate" refactor the classification prescribes).
+
+## Cross-language differentials (Python reference ↔ Rust port)
+
+Two whole-corpus gates diff the Python reference against the Rust `aitna` CLI by
+materializing post-freeze twins on the fly and batch-running one subprocess:
+
+- **`import_equiv.py`** — the IMPORT SURFACE (`aitna module-info --json`): every
+  corpus file's typed export map + drivable signatures must agree.
+
+      PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
+          python3 -m grammar_freeze.import_equiv
+
+- **`ir_equiv.py`** — the IR WIRE (`aitna compile --json`, new): for every asset
+  under `aitna/eval/programs/` + `aitna/gallery/` (~226 files), each top-level
+  shape's `compile_ir` wire is compared PASS (byte-exact) / PROV-ONLY (strip_prov
+  identical — the reference compiles pre-freeze source, so `source_ref` line/col
+  legitimately shift) / SKIP (Rust errored on an unported construct, grouped) /
+  FAIL (Rust wire differs structurally — a real byte-exact bug the ~36 curated
+  goldens missed, reported with the first differing JSON path). FAIL count is the
+  parity-confidence metric.
+
+      PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
+          python3 -m grammar_freeze.ir_equiv [--verbose]
