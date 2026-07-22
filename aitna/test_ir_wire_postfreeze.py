@@ -367,6 +367,22 @@ ASSETS = [
         "aitna/eval/programs/tex_flow_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_flow_probe.aitna",
     ),
+    # RC1 regression gate — `@`-DERIVED FACE ANCHORS. `anchor_center_probe` declares
+    # both dropped forms: `(cap on … at:end) @ center` and `planar on … @ center`.
+    # These frames reach the wire ONLY because `eval_anchor` now ports the `@ center`-
+    # on-surface case (it previously hit the `_` fallback, `compile_anchor` returned
+    # `Err`, and `compile_static` silently swallowed it → every `@`-anchor dropped).
+    (
+        "aitna/eval/programs/anchor_center_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__anchor_center_probe.aitna",
+    ),
+    # RC2 regression gate — PART-OWNER EDGE ORDER. `loader_arm`'s part-owner edges
+    # must follow PART-DECLARATION order (shoulder_boom, forearm, finger_left…), not
+    # the old alphabetical `owned.sort()`.
+    (
+        "aitna/eval/programs/loader_arm.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loader_arm.aitna",
+    ),
 ]
 
 

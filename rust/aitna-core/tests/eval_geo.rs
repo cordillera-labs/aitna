@@ -1268,3 +1268,40 @@ fn tex_flow_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/tex_flow_probe.aitna",
     );
 }
+
+/// RC1 regression gate — `@`-DERIVED FACE ANCHORS. `anchor_center_probe` declares
+/// BOTH dropped forms: `(cap on drum at:end) @ center` and `(planar on slab
+/// normal:…) @ center`. Each face-selector frame reaches the wire ONLY because
+/// `eval_anchor` now ports the `@ center`-on-surface case (previously it hit the `_`
+/// fallback, `compile_anchor` returned `Err`, and `compile_static` silently swallowed
+/// it → every `@`-anchor dropped). The chart sample is finite-difference (`sqrt` on a
+/// dot product) — byte-exact regardless of libm.
+#[test]
+fn anchor_center_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__anchor_center_probe.aitna", "anchor_center_probe");
+}
+#[test]
+fn anchor_center_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__anchor_center_probe.aitna",
+        "anchor_center_probe",
+        "aitna/eval/programs/anchor_center_probe.aitna",
+    );
+}
+
+/// RC2 regression gate — PART-OWNER EDGE ORDER. `loader_arm`'s three part-owner
+/// edges must follow PART-DECLARATION order (shoulder_boom → forearm →
+/// finger_left…), NOT the old alphabetical `owned.sort()` permutation. Pure
+/// reordering, no geometry — byte-exact locks the emission order.
+#[test]
+fn loader_arm_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loader_arm.aitna", "loader_arm");
+}
+#[test]
+fn loader_arm_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loader_arm.aitna",
+        "loader_arm",
+        "aitna/eval/programs/loader_arm.aitna",
+    );
+}

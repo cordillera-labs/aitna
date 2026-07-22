@@ -1,0 +1,12 @@
+-- RC1 regression probe: `@`-DERIVED FACE ANCHORS. Both forms the Rust port used to
+-- silently drop — `(cap on <solid> at:…) @ center` (a cap-face centre frame) and
+-- `(planar on <solid> normal:…) @ center` (a face-plane centre frame). Each promotes
+-- a face SELECTOR to an anchor Frame via the `@ center` operator; `eval_anchor` must
+-- chart the face and seat the frame at its (0.5,0.5) sample. Pure parts + anchors, so
+-- it stays inside `compile_static`'s subset (no attach / joints / `of`).
+anchor_center_probe = shape {
+  part drum = cyl 0.3 0.5
+  part slab = box (-0.2, -0.2, 0) (0.2, 0.2, 0.1)
+  anchor cap_top = (cap on drum at:end) @ center
+  anchor face_mid = (planar on slab normal:(0,0,1)) @ center
+}

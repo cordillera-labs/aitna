@@ -1277,8 +1277,26 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
             make_frame(origin, normal, None)
         }
         _ => {
-            // A bare 3-vector (VecLit or a name resolving to one) is a point.
-            Ok(AnchorGeom::Point(eval_v3(expr, env)?))
+            // A `@`-derived surface/mark anchor (`cap on P @ center`, `planar on P @
+            // center`, `surf @ (u,v)`) evaluates to a seated Frame — the reference
+            // dispatches on the `("frame", o, n, up, right)` 5-tuple shape
+            // (`ir.py:579`). Everything else is a bare 3-vector point.
+            match env.eval(expr)? {
+                Val::Frame {
+                    origin,
+                    normal,
+                    up,
+                    right,
+                } => Ok(AnchorGeom::Frame {
+                    origin,
+                    normal,
+                    up,
+                    right,
+                }),
+                Val::Vec(t) if t.len() == 3 => Ok(AnchorGeom::Point([t[0], t[1], t[2]])),
+                Val::Num(n) => Ok(AnchorGeom::Point([n, n, n])),
+                other => Err(format!("anchor value is not a point or frame: {other:?}")),
+            }
         }
     }
 }
@@ -1966,9 +1984,41 @@ fn resolve_joint_membership(
             host_part: None,
         });
     }
-    let mut owned: Vec<(&String, &String)> = part_owner.iter().collect();
-    owned.sort();
-    for (p, o) in owned {
+    // Emit one part-owner edge per owned part in PART-DECLARATION order, matching
+    // the reference (`_finalize_assembly_graph`: `for p,o in owner.items()`, where
+    // `owner` = `graph.part_owner` is an insertion-ordered dict populated by
+    // iterating `sd.body` PartStmts in source order). `part_owner` here is a
+    // HashMap (order lost), so reconstruct declaration order from `body`.
+    let mut emitted: HashSet<&str> = HashSet::new();
+    for st in body {
+        let StmtKind::Named {
+            tag: NamedTag::Part,
+            name,
+            ..
+        } = &st.kind
+        else {
+            continue;
+        };
+        if let Some(o) = part_owner.get(name) {
+            emitted.insert(name.as_str());
+            edges.push(EdgeRec {
+                kind: "part-owner".into(),
+                child: name.clone(),
+                parent: Some(o.clone()),
+                part: Some(name.clone()),
+                host_part: None,
+            });
+        }
+    }
+    // Defensive: any owned part not backed by a declared PartStmt (e.g. anonymous
+    // mount subjects the reference appends after the declared run). None arise
+    // today, but keep them deterministic if they ever do.
+    let mut rest: Vec<(&String, &String)> = part_owner
+        .iter()
+        .filter(|(p, _)| !emitted.contains(p.as_str()))
+        .collect();
+    rest.sort();
+    for (p, o) in rest {
         edges.push(EdgeRec {
             kind: "part-owner".into(),
             child: p.clone(),

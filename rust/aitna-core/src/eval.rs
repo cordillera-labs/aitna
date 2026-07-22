@@ -352,10 +352,51 @@ impl<'a> Env<'a> {
     /// (or a SubSurf for a range coord). Derived `@ center`/`@ axis` anchors and
     /// `path @ t` are outside this slice.
     fn eval_at(&mut self, base: &Expr, coord: &Expr) -> Result<Val, String> {
+        // Derived anchors: `<base> @ center|centre|centroid|axis` MEASURE the geometry
+        // → a Frame (`_ev_At`, evaluator.py:373). Ported slice: `@ center|centre` on a
+        // charted surface (the face-centre seat — IDENTICAL to `surf @ (0.5,0.5)`) and a
+        // charted mark's centre. `@ centroid`/`@ axis` (the flattened-centroid / geo-axis
+        // frames) stay outside the flat-chart slice.
         if let ExprKind::Name(id) = &coord.kind {
             if matches!(id.as_str(), "center" | "centre" | "centroid" | "axis") {
+                let baseval = self.eval(base)?;
+                // `<mark> @ center` — anchor a charted mark at its chart centre.
+                if let Val::Mark(m) = &baseval {
+                    let mut nm = m.clone();
+                    nm.u = 0.5;
+                    nm.v = 0.5;
+                    return Ok(Val::Mark(nm));
+                }
+                // A surface's `center` = its chart (0.5,0.5) seat: real face normal +
+                // in-plane tangents (up = t_v, right = t_u), matching the reference
+                // 5-tuple `("frame", o, nrm, tv, tu)`. A degenerate zero-normal sample
+                // falls through to the un-ported centroid frame (→ Err).
+                if matches!(id.as_str(), "center" | "centre") {
+                    if let Val::Geo(g) = &baseval {
+                        if is_surface_value(g) {
+                            let ch = chart::surface_chart(g);
+                            if !ch.charted {
+                                return Err(format!(
+                                    "E-CAP: surface is not charted — {}",
+                                    ch.reason
+                                ));
+                            }
+                            let (o, n, tu, tv) = ch.sample(0.5, 0.5);
+                            if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 1e-12 {
+                                // (`_relieved` is a no-op absent relief footprints, which
+                                // part-expression evaluation never carries.)
+                                return Ok(Val::Frame {
+                                    origin: o,
+                                    normal: n,
+                                    up: tv,
+                                    right: tu,
+                                });
+                            }
+                        }
+                    }
+                }
                 return Err(
-                    "`@ center`/`@ axis` derived anchors are not in the flat-chart slice"
+                    "`@ centroid`/`@ axis` derived anchors are not in the flat-chart slice"
                         .into(),
                 );
             }
