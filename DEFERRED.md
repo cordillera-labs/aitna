@@ -184,3 +184,32 @@ a joint DOF, so it can't be emitted (or point its ref anywhere) until joints
 exist. `surface`/`finish` produce `finishes: []` today; the finish layer is
 separate. `@`-sample placements (`surface-sample`/`path-sample`) need geometry
 sampling (`_sample_mount_basis`) and are deferred (kind stays None).
+
+### IR joint layer (C3) — landed standalone; seat baking / instances / channels deferred
+
+`compile_static` now emits joints, `part-owner`/`joint-parent` edges, part
+`owner`, and the `drivers` map. Ports: `_eval_direct_joints` (pivot/axis from the
+`to:` target, units-by-sort dof scaling, driver closure, dof_kind/domain
+backfill, cyclic), `_resolve_joint_membership` (membership closure + parentage +
+ownership), joint emit with mount classification, `units.rs` (units-by-sort),
+`refgraph::ref_closure` (exposed), a range-node `Env::eval`, and the arc/segment
+joint-target spine. Standalone-correct because `world_attach_mats` is empty, so
+`_pose_anchor` is identity for every non-attach-seated joint (all gated cases).
+Live-gated byte-exact (post-freeze goldens): `joint_probe` / `slide_probe` /
+`travel_probe`.
+
+Two float-determinism landmines found + fixed (NOT trig ULP — the arc cos/sin
+reproduces bit-exactly): CPython 3.12's built-in `sum()` uses NEUMAIER
+compensated summation, which the reference relies on for `plen = sum(math.dist…)`
+(wire `rest`) and `sample_polyline`'s `total` (pivot). `neumaier_sum` now backs
+both `compile.rs::poly_len` and `pathmath.rs::sample_polyline`. Any other
+reference `sum()` over many floats will need the same treatment.
+
+Deferred follow-ons (out of C3 by design): C4 seat-matrix baking
+(`world_attach_mats` → non-identity `_pose_anchor`), C5 instance joints
+(`_inst_joint_meta`, `ir.py:970–1005`), and animation CHANNELS (`ChannelRec` from
+`shape_animations`) — a channel references a joint DOF and now HAS joints to
+point at, so it is unblocked but was scoped out of this slice. `@`-sample mounts
+(`surface-sample`/`path-sample`, `_sample_mount_basis`) still need geometry
+sampling. Joint fixtures are POST-FREEZE ONLY (pre-freeze parser juxtaposes
+`0..tau rest:0`), so their strip_prov gate runs against the post-freeze golden.
