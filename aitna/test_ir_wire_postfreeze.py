@@ -105,6 +105,12 @@ ASSETS = [
         "aitna/assets/lib/hinge_walker.aitna",
         "rust/aitna-core/tests/corpus/assets__lib__hinge_walker.aitna",
     ),
+    # C5 combinator (radial): a `place (radial count:18 …) of {…}` ring — 18
+    # posed bar copies + 18 finishes + 1 channel, chart-free (no joints).
+    (
+        "aitna/gallery/spectrum_ring.aitna",
+        "rust/aitna-core/tests/corpus/gallery__spectrum_ring.aitna",
+    ),
 ]
 
 

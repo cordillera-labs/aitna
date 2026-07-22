@@ -604,3 +604,18 @@ fn hinge_walker_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/assets/lib/hinge_walker.aitna",
     );
 }
+
+/// C5 combinator (radial): `spectrum_ring` — a `place (radial …) of {…}` ring of
+/// 18 posed copies + 18 finishes + 1 channel (chart-free, joint-free).
+#[test]
+fn spectrum_ring_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("gallery__spectrum_ring.aitna", "spectrum_ring");
+}
+#[test]
+fn spectrum_ring_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "gallery__spectrum_ring.aitna",
+        "spectrum_ring",
+        "aitna/gallery/spectrum_ring.aitna",
+    );
+}

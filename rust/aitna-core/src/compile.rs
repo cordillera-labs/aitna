@@ -2558,8 +2558,24 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
-    if word != "of" || call_head_name(head) != Some("mirror") {
+    if word != "of" {
         return None;
+    }
+    // Chart-free replicators only: `mirror(axis:…)` or `place (radial/ring …)`
+    // without an `on S` host (which is charting). Others → None (not this pass).
+    match call_head_name(head) {
+        Some("mirror") => {}
+        Some("place") => {
+            let frame = place_frame_call(head)?;
+            if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
+                return None;
+            }
+            // an `on S` host makes it a chart layout — out of scope.
+            if let ExprKind::Clause { .. } = &frame.kind {
+                return None;
+            }
+        }
+        _ => return None,
     }
     let ExprKind::Closure { params, body } = &arg.kind else {
         return None;
@@ -2571,6 +2587,26 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
         index_name: params.first().map(|(n, _)| n.as_str()),
         body: &body.result,
     })
+}
+
+/// The frame-generating call inside a `place (<frames>)`.
+fn place_frame_call(place: &Expr) -> Option<&Expr> {
+    if let ExprKind::Call { pos, .. } = &place.kind {
+        return pos.first();
+    }
+    None
+}
+
+/// The per-copy stamp maps for a combinator layout (`mirror`/`place radial|ring`).
+fn combinator_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    match call_head_name(head) {
+        Some("mirror") => mirror_stamps(head),
+        Some("place") => {
+            let frame = place_frame_call(head).ok_or("place needs a frame set")?;
+            radial_stamps(frame, env)
+        }
+        other => Err(format!("unsupported combinator {other:?}")),
+    }
 }
 
 /// The per-copy stamp maps for a `mirror(axis:x|y|z)`: copy 0 identity, copy 1
@@ -2590,6 +2626,49 @@ fn mirror_stamps(head: &Expr) -> Result<Vec<Mat4>, String> {
         _ => return Err("mirror needs a named axis: x|y|z (normal: is chart-adjacent)".into()),
     };
     Ok(vec![Mat4::IDENT, Mat4::scale(scale)])
+}
+
+/// A primitive arg by position OR colon-name (`_parg`) as a scalar, else default.
+fn call_arg(call: &Expr, i: usize, name: &str, default: f64, env: &mut Env) -> Result<f64, String> {
+    let ExprKind::Call { pos, named, .. } = &call.kind else {
+        return Ok(default);
+    };
+    if i < pos.len() {
+        return val_num(env.eval(&pos[i])?);
+    }
+    if let Some((_, e)) = named.iter().find(|(n, _)| n == name) {
+        return val_num(env.eval(e)?);
+    }
+    Ok(default)
+}
+
+/// The per-copy stamp maps for `radial/ring count:n radius:r [at:v] [start:s]`
+/// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
+fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    let count = call_arg(frame, 0, "count", 0.0, env)?.round() as i64;
+    let radius = call_arg(frame, 1, "radius", 0.0, env)?;
+    let start = call_arg(frame, usize::MAX, "start", 0.0, env)?;
+    // `at:` centre — a 3-vector named arg (default origin).
+    let at = match &frame.kind {
+        ExprKind::Call { named, .. } => match named.iter().find(|(n, _)| n == "at") {
+            Some((_, e)) => eval_v3(e, env)?,
+            None => [0.0, 0.0, 0.0],
+        },
+        _ => [0.0, 0.0, 0.0],
+    };
+    let tau = 2.0 * std::f64::consts::PI;
+    let mut mats = Vec::with_capacity(count.max(0) as usize);
+    for k in 0..count.max(0) {
+        let th = tau * (k as f64) / (count as f64) + start;
+        let pos = [
+            at[0] + radius * th.cos(),
+            at[1] + radius * th.sin(),
+            at[2],
+        ];
+        // Frame.mat() = translate(pos) @ rot_z(th).
+        mats.push(Mat4::translate(pos).matmul(&Mat4::rot('z', th)));
+    }
+    Ok(mats)
 }
 
 /// The `JointNode.extra` for a COMBINATOR member joint: unlike a direct instance
@@ -2644,7 +2723,7 @@ fn harvest_combinator(
     parent_body: &[Stmt],
     cls: &Classifier,
 ) -> Result<Harvest, String> {
-    let stamps = mirror_stamps(comb.head)?;
+    let stamps = combinator_stamps(comb.head, parent_env)?;
     let inst = instance_of(comb.body, program)
         .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
     let mut parts = Vec::new();
