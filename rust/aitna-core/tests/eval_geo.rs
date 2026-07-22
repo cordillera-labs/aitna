@@ -439,3 +439,74 @@ fn anchor_probe_provenance_matches_postfreeze_golden_byte_exact() {
         );
     }
 }
+
+/// C3 strip_prov structural gate against the POST-FREEZE golden (the joint
+/// fixtures are post-freeze-only — the pre-freeze parser juxtaposes `0..tau
+/// rest: 0`). Validates joints/edges/drivers/owner structure sans provenance.
+#[cfg(test)]
+fn joint_struct_gate(fixture: &str, shape: &str) {
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root().join(format!("aitna/golden/ir_wire_postfreeze/{shape}.ir.json")),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let ir = compile_twin(fixture, shape, None);
+    let got = serde_json::to_value(&ir).unwrap();
+    assert_eq!(
+        strip_prov(&got),
+        strip_prov(&golden),
+        "{shape} static IR diverged from golden (modulo provenance)"
+    );
+}
+
+/// C3 byte-exact provenance gate against the post-freeze golden.
+#[cfg(test)]
+fn joint_prov_gate(fixture: &str, shape: &str, rel: &str) {
+    let golden =
+        fs::read_to_string(root().join(format!("aitna/golden/ir_wire_postfreeze/{shape}.ir.json")))
+            .expect("post-freeze golden");
+    let ir = compile_twin(fixture, shape, Some(rel));
+    let got = ir.to_wire();
+    if got != golden {
+        let (a, b): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), got.lines().collect());
+        let first = (0..a.len().max(b.len()))
+            .find(|&i| a.get(i) != b.get(i))
+            .unwrap_or(0);
+        panic!(
+            "{shape} provenance diverged at line {} (golden {} lines, rust {} lines)\n  golden: {:?}\n  rust:   {:?}",
+            first + 1,
+            a.len(),
+            b.len(),
+            a.get(first),
+            b.get(first)
+        );
+    }
+}
+
+#[test]
+fn joint_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__joint_probe.aitna", "joint_probe");
+}
+#[test]
+fn joint_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__joint_probe.aitna",
+        "joint_probe",
+        "aitna/eval/programs/joint_probe.aitna",
+    );
+}
+#[test]
+fn slide_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__slide_probe.aitna", "slide_probe");
+}
+/// slide_probe is LINEAR (no trig) — byte-exact must pass regardless of libm.
+#[test]
+fn slide_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__slide_probe.aitna",
+        "slide_probe",
+        "aitna/eval/programs/slide_probe.aitna",
+    );
+}

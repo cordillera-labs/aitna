@@ -13,11 +13,13 @@
 //! to a literal. `param` metas + `param_values` populate the envelope.
 //! Joints/instances/charts/channels are later layers.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use crate::ast::{Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::ir::{EdgeRec, JointNode};
+use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
 use crate::token::Span;
@@ -184,6 +186,7 @@ struct Classifier<'a> {
     part_src: HashMap<&'a str, Value>,
     anchor_src: HashMap<&'a str, Value>,
     let_src: HashMap<&'a str, Value>,
+    joint_src: HashMap<&'a str, Value>,
     anchor_kind: HashMap<&'a str, &'static str>,
 }
 
@@ -193,6 +196,7 @@ impl<'a> Classifier<'a> {
         let mut part_src = HashMap::new();
         let mut anchor_src = HashMap::new();
         let mut let_src = HashMap::new();
+        let mut joint_src = HashMap::new();
         let mut anchor_kind = HashMap::new();
         for st in body {
             match &st.kind {
@@ -224,6 +228,12 @@ impl<'a> Classifier<'a> {
                     );
                     anchor_kind.insert(name.as_str(), anchor_kind_of(value));
                 }
+                StmtKind::Joint { name, .. } => {
+                    joint_src.insert(
+                        name.as_str(),
+                        source_ref_value(src, source, st.span, "joint", name),
+                    );
+                }
                 _ => {}
             }
         }
@@ -232,6 +242,7 @@ impl<'a> Classifier<'a> {
             part_src,
             anchor_src,
             let_src,
+            joint_src,
             anchor_kind,
         }
     }
@@ -628,6 +639,21 @@ impl<'a> Classifier<'a> {
         }
         None
     }
+
+    /// `_pivot_component_refs`: origin refs (`pivot(p)`) + axis refs (`about:`) of
+    /// a `pivot(...)` mount.
+    fn pivot_component_refs(&self, expr: &'a Expr) -> (Trip, Trip) {
+        if call_head_name(expr) == Some("pivot") {
+            if let ExprKind::Call { pos, named, .. } = &expr.kind {
+                let about = named.iter().find(|(n, _)| n == "about").map(|(_, e)| e);
+                return (
+                    self.resolved_vec_component_refs(pos.first()),
+                    self.resolved_vec_component_refs(about),
+                );
+            }
+        }
+        (None, None)
+    }
 }
 
 /// A `Some(s)` → JSON string, `None` → null.
@@ -780,12 +806,32 @@ pub fn compile_static(
             }
             | StmtKind::Finish { .. }
             | StmtKind::Relief { .. } => {}
+            // Joints are resolved in a second pass below (they need every part +
+            // the relation graph in hand).
+            StmtKind::Joint { .. } => {}
             _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",
                     stmt_kind(st)
                 ))
             }
+        }
+    }
+
+    // ---- joint layer (C3) ----
+    let rel = relations::analyze_shape_relations(body);
+    let mut rows = eval_direct_joints(body, &mut env, &rel);
+    let (part_owner, edges) = resolve_joint_membership(body, &mut rows, &rel.attach_parent);
+    // parts carry their deepest owning joint.
+    for p in parts.iter_mut() {
+        p.owner = part_owner.get(&p.id).cloned();
+    }
+    let joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
+    // drivers: invert joint→drivers into param→[joint ids] (sorted).
+    let mut drivers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for j in &joints {
+        for d in &j.drivers {
+            drivers.entry(d.clone()).or_default().push(j.id.clone());
         }
     }
 
@@ -797,12 +843,12 @@ pub fn compile_static(
         param_values: param_values.clone(),
         params,
         channels: Vec::new(),
-        drivers: BTreeMap::new(),
+        drivers,
         parts,
         anchors,
-        joints: Vec::new(),
+        joints,
         instances: Vec::new(),
-        edges: Vec::new(),
+        edges,
         finishes: Vec::new(),
         skips: Vec::new(),
     })
@@ -1042,6 +1088,665 @@ fn make_frame(origin: [f64; 3], normal: [f64; 3], up: Option<[f64; 3]>) -> Resul
         up: u,
         right,
     })
+}
+
+// ============================ joint layer (C3) ============================
+
+/// One resolved direct joint — a `_eval_direct_joints` row (`evaluator.py:4538`)
+/// plus the `parent` filled by `_resolve_joint_membership`.
+struct JointRow<'a> {
+    stmt: &'a Stmt,
+    name: String,
+    dof_name: Option<String>,
+    kind: String,
+    part: Option<String>,
+    pivot: [f64; 3],
+    axis: [f64; 3],
+    dof_value: f64,
+    drivers: BTreeSet<String>,
+    dof_kind: Option<String>,
+    domain: Option<(f64, f64)>,
+    cyclic: bool,
+    path: Option<Vec<[f64; 3]>>,
+    parent: Option<String>,
+}
+
+/// A joint `to:` target evaluated to the geometry the pivot/axis read from.
+enum JointTarget {
+    Anchor(AnchorGeom),
+    Segment { a: [f64; 3], b: [f64; 3] },
+    Path(Vec<[f64; 3]>),
+}
+
+fn mid3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        (a[0] + b[0]) / 2.0,
+        (a[1] + b[1]) / 2.0,
+        (a[2] + b[2]) / 2.0,
+    ]
+}
+fn chord3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+}
+fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    chord3(a, b).iter().map(|c| c * c).sum::<f64>().sqrt()
+}
+fn poly_len(pts: &[[f64; 3]]) -> f64 {
+    pts.windows(2).map(|w| dist3(w[0], w[1])).sum()
+}
+
+/// Resolve a `to:` expr through `let`/anchor name bindings to its underlying
+/// constructor expr (`env.eval` in the reference resolves names transitively;
+/// eval.rs can't eval `axis`/`frame`, so we resolve first, then `eval_anchor`).
+fn resolve_to_expr<'a>(to: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> &'a Expr {
+    let mut cur = to;
+    let mut seen = HashSet::new();
+    while let ExprKind::Name(id) = &cur.kind {
+        if !seen.insert(id.clone()) {
+            break;
+        }
+        match dm.get(id.as_str()) {
+            Some(e) => cur = e,
+            None => break,
+        }
+    }
+    cur
+}
+
+/// A primitive arg by position OR colon-name (`_parg`): positional wins.
+fn parg(
+    pos: &[Expr],
+    named: &[(String, Expr)],
+    i: usize,
+    name: &str,
+    env: &mut Env,
+) -> Result<f64, String> {
+    if i < pos.len() {
+        return val_num(env.eval(&pos[i])?);
+    }
+    if let Some((_, e)) = named.iter().find(|(n, _)| n == name) {
+        return val_num(env.eval(e)?);
+    }
+    Err(format!("missing arg '{name}'"))
+}
+
+/// The 1-D spine of a path constructor, in world coords — the joint-relevant
+/// slice of `_geo_path_pts` + `_call_arc` (`evaluator.py:1417`/`1524`). Only the
+/// forms a static joint target uses (arc, segment) are handled; other path geo
+/// (sweeps, prim rims) is deferred.
+fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<Vec<[f64; 3]>, String> {
+    match call_head_name(expr) {
+        Some("arc") => {
+            let ExprKind::Call { pos, named, .. } = &expr.kind else {
+                unreachable!()
+            };
+            let c = eval_v3(&pos[0], env)?;
+            let r = parg(pos, named, 1, "radius", env)?;
+            let a0 = parg(pos, named, 2, "a0", env)?;
+            let a1 = parg(pos, named, 3, "a1", env)?;
+            let steps = 24;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);
+                pts.push([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]]);
+            }
+            Ok(pts)
+        }
+        Some("segment") => {
+            let ExprKind::Call { pos, .. } = &expr.kind else {
+                unreachable!()
+            };
+            Ok(vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?])
+        }
+        _ => Err(format!("path spine unsupported for {:?}", call_head_name(expr))),
+    }
+}
+
+/// Evaluate a joint `to:` target to the geometry its pivot/axis read from.
+fn eval_joint_target<'a>(
+    to: &'a Expr,
+    env: &mut Env,
+    dm: &HashMap<&'a str, &'a Expr>,
+) -> Result<JointTarget, String> {
+    let e = resolve_to_expr(to, dm);
+    match call_head_name(e) {
+        Some("segment") => {
+            let ExprKind::Call { pos, .. } = &e.kind else {
+                unreachable!()
+            };
+            if pos.len() >= 2 {
+                return Ok(JointTarget::Segment {
+                    a: eval_v3(&pos[0], env)?,
+                    b: eval_v3(&pos[1], env)?,
+                });
+            }
+            Err("segment(): needs 2 points".into())
+        }
+        Some("arc") => Ok(JointTarget::Path(eval_path_pts(e, env)?)),
+        _ => Ok(JointTarget::Anchor(eval_anchor(e, env)?)),
+    }
+}
+
+/// A param's `(kind, domain)` for the coupled-name dof backfill.
+fn find_param(body: &[Stmt], id: &str) -> Option<(Option<String>, Option<Domain>)> {
+    body.iter().find_map(|s| match &s.kind {
+        StmtKind::Param {
+            name,
+            kind,
+            domain,
+            ..
+        } if name == id => Some((kind.clone(), domain.clone())),
+        _ => None,
+    })
+}
+
+/// `_domain_range(env, dom)` on a `Domain`: a range domain evaluates to `(lo, hi)`;
+/// a choice set is not a range → None.
+fn domain_range(dom: &Option<Domain>, env: &mut Env) -> Option<(f64, f64)> {
+    match dom {
+        Some(Domain::Range(e)) => match env.eval(e) {
+            Ok(Val::Vec(t)) if t.len() == 2 => Some((t[0], t[1])),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The `cyclic` predicate (`evaluator.py:4679–4684`).
+fn cyclic_flag(
+    jkind: &str,
+    dof_kind: Option<&str>,
+    domain: Option<(f64, f64)>,
+    travel: bool,
+    closed: bool,
+) -> bool {
+    let Some((lo, hi)) = domain else {
+        return false;
+    };
+    let w = hi - lo;
+    let tau = 2.0 * std::f64::consts::PI;
+    let ratio = dof_kind.is_some_and(|k| units::RATIO_KINDS.contains(&k));
+    (jkind == "hinge" && dof_kind == Some("angle") && (w - tau).abs() < 1e-6)
+        || (jkind == "hinge" && ratio && (w - 1.0).abs() < 1e-6)
+        || (travel && closed && (w - 1.0).abs() < 1e-6)
+}
+
+/// `_eval_direct_joints` core (`evaluator.py:4538–4693`) for the standalone joint
+/// layer: `world_attach_mats` is empty, so `_pose_anchor` is identity for every
+/// joint whose actuated part isn't attach-seated (all C3-gated cases). Instance
+/// joints, seat baking (C4), and channels are separate follow-ons.
+fn eval_direct_joints<'a>(
+    body: &'a [Stmt],
+    env: &mut Env,
+    rel: &relations::RelationAnalysis,
+) -> Vec<JointRow<'a>> {
+    let dm = sem::defmap(body);
+    let subj = relations::attach_subject_names(body);
+    let pnames: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (idx, st) in body.iter().enumerate() {
+        let StmtKind::Joint {
+            name,
+            kind: jkind,
+            of,
+            to,
+            reversed,
+            dof,
+            ..
+        } = &st.kind
+        else {
+            continue;
+        };
+        if rel.dead_joint_names.contains(name) {
+            continue;
+        }
+        let part = match &of.kind {
+            ExprKind::Name(id) => Some(id.clone()),
+            _ => subj.get(&idx).cloned(),
+        };
+        let travel = jkind == "travel";
+        let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
+            Some(Dof::Coupled { name, expr }) => (Some(name.clone()), Some(expr), None, None, None),
+            Some(Dof::Param {
+                name,
+                kind,
+                domain,
+                rest,
+            }) => (
+                Some(name.clone()),
+                None,
+                kind.clone(),
+                domain.as_ref(),
+                rest.as_ref(),
+            ),
+            None => (None, None, None, None, None),
+        };
+
+        // pivot/axis from the target (non-travel); seats empty → pose = identity.
+        let mut pivot = [0.0, 0.0, 0.0];
+        let mut axis = [0.0, 0.0, 1.0];
+        if to.is_some() && !travel {
+            if let Ok(t) = eval_joint_target(to.as_ref().unwrap(), env, &dm) {
+                match t {
+                    JointTarget::Anchor(AnchorGeom::Axis { origin, dir }) => {
+                        pivot = origin;
+                        axis = dir;
+                    }
+                    JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
+                        pivot = origin;
+                        axis = normal;
+                    }
+                    JointTarget::Anchor(AnchorGeom::Point(_)) => {}
+                    JointTarget::Segment { a, b } => {
+                        pivot = mid3(a, b);
+                        axis = chord3(a, b);
+                    }
+                    JointTarget::Path(pts) => {
+                        if pts.len() >= 2 {
+                            let last = pts[pts.len() - 1];
+                            pivot = mid3(pts[0], last);
+                            axis = chord3(pts[0], last);
+                        }
+                    }
+                }
+            }
+        }
+        if *reversed {
+            axis = [-axis[0], -axis[1], -axis[2]];
+        }
+
+        let mut dof_value = 0.0;
+        if let Some(node) = dof_expr.or(dof_default) {
+            if let Ok(Val::Num(n)) = env.eval(node) {
+                dof_value = n;
+            }
+        }
+
+        // UNITS BY SORT (uses the RAW dof_kind + dof_expr, before backfill).
+        let mut dof_units: Option<&str> = None;
+        if travel || jkind == "slide" {
+            let (u, _) = units::decide_units(jkind, dof_kind_raw.as_deref(), dof_expr, body);
+            dof_units = Some(u);
+            if jkind == "slide" && u == "fraction" {
+                dof_value *= (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+            }
+        }
+
+        // travel: sample the path spine (distance-typed → arc-length fraction).
+        let mut path: Option<Vec<[f64; 3]>> = None;
+        if travel && to.is_some() {
+            if let Ok(JointTarget::Path(pts)) = eval_joint_target(to.as_ref().unwrap(), env, &dm) {
+                if dof_units == Some("absolute") {
+                    let plen = poly_len(&pts);
+                    if plen > 1e-12 {
+                        dof_value /= plen;
+                    }
+                }
+                if let Some((p, a)) = crate::pathmath::sample_polyline(&pts, dof_value) {
+                    pivot = p;
+                    axis = a;
+                }
+                path = Some(pts);
+            }
+        }
+
+        // drivers: params in the coupled dof-expr's ref closure.
+        let mut drivers = BTreeSet::new();
+        if let Some(e) = dof_expr {
+            for n in sem::ref_closure(body, e) {
+                if pnames.contains(n.as_str()) {
+                    drivers.insert(n);
+                }
+            }
+        }
+
+        // dof_kind + domain, backfilled from a param when the dof is a bare name.
+        let mut dof_kind = dof_kind_raw.clone();
+        let mut dom: Option<Domain> = dof_domain.cloned();
+        if let Some(e) = dof_expr {
+            if let ExprKind::Name(id) = &e.kind {
+                if let Some((pk, pd)) = find_param(body, id) {
+                    if dof_kind.is_none() {
+                        dof_kind = pk;
+                    }
+                    if dom.is_none() {
+                        dom = pd;
+                    }
+                }
+            }
+        }
+
+        // hinge ratio → radians (a `ratio` hinge is a fraction of a full turn).
+        if jkind == "hinge" && dof_kind.as_deref().is_some_and(|k| units::RATIO_KINDS.contains(&k))
+        {
+            dof_value *= 2.0 * std::f64::consts::PI;
+        }
+
+        let domain = domain_range(&dom, env);
+        let closed = path
+            .as_ref()
+            .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
+        let cyclic = cyclic_flag(jkind, dof_kind.as_deref(), domain, travel, closed);
+
+        out.push(JointRow {
+            stmt: st,
+            name: name.clone(),
+            dof_name,
+            kind: jkind.clone(),
+            part,
+            pivot,
+            axis,
+            dof_value,
+            drivers,
+            dof_kind,
+            domain,
+            cyclic,
+            path,
+            parent: None,
+        });
+    }
+    out
+}
+
+/// `_attach_ancestors`: the ancestry chain over `attach_parent`.
+fn attach_ancestors(attach_parent: &HashMap<String, Option<String>>, part: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut cur = attach_parent.get(part).and_then(Clone::clone);
+    while let Some(c) = cur {
+        if !out.insert(c.clone()) {
+            break;
+        }
+        cur = attach_parent.get(&c).and_then(Clone::clone);
+    }
+    out
+}
+
+/// `_membership_closure`: the part's own ref closure (+ itself) plus its
+/// surviving-attach ancestry.
+fn membership_closure(
+    body: &[Stmt],
+    dm: &HashMap<&str, &Expr>,
+    attach_parent: &HashMap<String, Option<String>>,
+    part: Option<&str>,
+) -> HashSet<String> {
+    let Some(part) = part else {
+        return HashSet::new();
+    };
+    let mut base = match dm.get(part) {
+        Some(def) => {
+            let mut c = sem::ref_closure(body, def);
+            c.insert(part.to_string());
+            c
+        }
+        None => HashSet::from([part.to_string()]),
+    };
+    base.extend(attach_ancestors(attach_parent, part));
+    base
+}
+
+/// `_resolve_joint_membership` (`evaluator.py:4268–4336`): articulated parentage
+/// (`on:` / deepest-owning-joint) + part ownership, and the `joint-parent` /
+/// `part-owner` assembly edges. Returns `(part_owner, edges)`.
+fn resolve_joint_membership(
+    body: &[Stmt],
+    joints: &mut [JointRow],
+    attach_parent: &HashMap<String, Option<String>>,
+) -> (HashMap<String, String>, Vec<EdgeRec>) {
+    let dm = sem::defmap(body);
+    let closures: HashMap<String, HashSet<String>> = joints
+        .iter()
+        .map(|j| {
+            (
+                j.name.clone(),
+                membership_closure(body, &dm, attach_parent, j.part.as_deref()),
+            )
+        })
+        .collect();
+    let jnames: HashSet<String> = joints.iter().map(|j| j.name.clone()).collect();
+    // explicit `on:` parent (a joint mounted on another joint).
+    let onp: HashMap<String, String> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Joint {
+                name,
+                on: Some(on),
+                ..
+            } => match &on.kind {
+                ExprKind::Name(id) => Some((name.clone(), id.clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+
+    // parent assignment.
+    let parts: Vec<(String, Option<String>)> =
+        joints.iter().map(|j| (j.name.clone(), j.part.clone())).collect();
+    for j in joints.iter_mut() {
+        if let Some(explicit) = onp.get(&j.name) {
+            if jnames.contains(explicit.as_str()) && *explicit != j.name {
+                j.parent = Some(explicit.clone());
+                continue;
+            }
+        }
+        let jclo = &closures[&j.name];
+        let cand: Vec<&(String, Option<String>)> = parts
+            .iter()
+            .filter(|(kn, kp)| {
+                kn != &j.name
+                    && kp.as_ref().is_some_and(|p| jclo.contains(p))
+                    && !j
+                        .part
+                        .as_ref()
+                        .is_some_and(|jp| closures[kn].contains(jp))
+            })
+            .collect();
+        j.parent = cand
+            .iter()
+            .max_by_key(|(kn, _)| closures[kn].len())
+            .map(|(kn, _)| kn.clone());
+    }
+
+    // tree depth over the joint-parent forest.
+    let joint_parent: HashMap<String, Option<String>> =
+        joints.iter().map(|j| (j.name.clone(), j.parent.clone())).collect();
+    let tree_depth = |name: &str| -> usize {
+        let mut d = 0;
+        let mut seen = HashSet::new();
+        let mut cur = joint_parent.get(name).and_then(Clone::clone);
+        while let Some(c) = cur {
+            if !seen.insert(c.clone()) {
+                break;
+            }
+            d += 1;
+            cur = joint_parent.get(&c).and_then(Clone::clone);
+        }
+        d
+    };
+
+    // part ownership: deepest joint by (closure-size, tree-depth).
+    let mut part_owner: HashMap<String, String> = HashMap::new();
+    for st in body {
+        let StmtKind::Named {
+            tag: NamedTag::Part,
+            name,
+            ..
+        } = &st.kind
+        else {
+            continue;
+        };
+        let qclo = membership_closure(body, &dm, attach_parent, Some(name));
+        let owners: Vec<&JointRow> = joints
+            .iter()
+            .filter(|k| k.part.as_ref().is_some_and(|p| qclo.contains(p)))
+            .collect();
+        if let Some(best) = owners
+            .iter()
+            .max_by_key(|k| (closures[&k.name].len(), tree_depth(&k.name)))
+        {
+            part_owner.insert(name.clone(), best.name.clone());
+        }
+    }
+
+    // edges: one joint-parent edge per joint, one part-owner edge per owned part.
+    let mut edges = Vec::new();
+    for j in joints.iter() {
+        edges.push(EdgeRec {
+            kind: "joint-parent".into(),
+            child: j.name.clone(),
+            parent: j.parent.clone(),
+            part: j.part.clone(),
+            host_part: None,
+        });
+    }
+    let mut owned: Vec<(&String, &String)> = part_owner.iter().collect();
+    owned.sort();
+    for (p, o) in owned {
+        edges.push(EdgeRec {
+            kind: "part-owner".into(),
+            child: p.clone(),
+            parent: Some(o.clone()),
+            part: Some(p.clone()),
+            host_part: None,
+        });
+    }
+    (part_owner, edges)
+}
+
+/// Emit a `JointNode` from a resolved row (`ir.py:1006–1109`, the non-instance
+/// branch). Mount classification reuses the C2 `Classifier`.
+fn emit_joint(cls: &Classifier, j: &JointRow) -> JointNode {
+    let mut mount: Option<String> = None;
+    let mut mount_kind: Option<String> = None;
+    let mut mount_ref: Value = Value::Null;
+    let mut origin_refs: Trip = None;
+    let mut normal_refs: Trip = None;
+    let mut up_refs: Trip = None;
+    let mut axis_refs: Trip = None;
+
+    let joint_ref = cls
+        .joint_src
+        .get(j.name.as_str())
+        .or_else(|| cls.part_src.get(j.name.as_str()))
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    let to = match &j.stmt.kind {
+        StmtKind::Joint { to, .. } => to.as_ref(),
+        _ => None,
+    };
+    if let Some(to) = to {
+        match &to.kind {
+            ExprKind::Name(name) => {
+                mount = Some(name.clone());
+                if let Some(r) = cls.anchor_src.get(name.as_str()) {
+                    mount_kind = Some("anchor".into());
+                    mount_ref = r.clone();
+                } else if let Some(letv) = cls.let_stmt.get(name.as_str()).copied() {
+                    // a `let` alias for an anchor / pivot / frame mount.
+                    let (resolved, rref) = cls.resolve_name_expr_ref(name, &mut Vec::new());
+                    let rref = rref.or_else(|| cls.let_src.get(name.as_str()).cloned());
+                    let resolved_expr = match &resolved {
+                        Some(Resolved::Expr(e)) => *e,
+                        _ => letv,
+                    };
+                    if let ExprKind::Name(inner) = &resolved_expr.kind {
+                        if let Some(r) = cls.anchor_src.get(inner.as_str()) {
+                            mount = Some(inner.clone());
+                            mount_kind = Some("anchor".into());
+                            mount_ref = r.clone();
+                        }
+                    } else if let Some(head) =
+                        call_head_name(resolved_expr).filter(|h| *h == "pivot" || *h == "frame")
+                    {
+                        mount_kind = Some(head.to_string());
+                        mount_ref = rref.unwrap_or(Value::Null);
+                        if head == "frame" {
+                            let (o, n, u) = cls.frame_component_refs(resolved_expr);
+                            origin_refs = o;
+                            normal_refs = n;
+                            up_refs = u;
+                        } else {
+                            let (o, a) = cls.pivot_component_refs(resolved_expr);
+                            origin_refs = o;
+                            axis_refs = a;
+                        }
+                    }
+                }
+            }
+            _ if call_head_name(to) == Some("pivot") || call_head_name(to) == Some("frame") => {
+                let head = call_head_name(to).unwrap();
+                mount_kind = Some(head.to_string());
+                mount_ref = joint_ref.clone();
+                if head == "frame" {
+                    let (o, n, u) = cls.frame_component_refs(to);
+                    origin_refs = o;
+                    normal_refs = n;
+                    up_refs = u;
+                } else {
+                    let (o, a) = cls.pivot_component_refs(to);
+                    origin_refs = o;
+                    axis_refs = a;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let trip = |refs: Trip| refs.unwrap_or([Value::Null, Value::Null, Value::Null]);
+    let mut extra: BTreeMap<String, Value> = BTreeMap::new();
+    let mut put = |k: &str, v: Value| {
+        extra.insert(k.to_string(), v);
+    };
+    put("mount_kind", opt_str(mount_kind));
+    put("mount_value", Value::Null);
+    put("mount_basis_u", Value::Null);
+    put("mount_basis_v", Value::Null);
+    let [mox, moy, moz] = trip(origin_refs);
+    put("mount_origin_x_source_ref", mox);
+    put("mount_origin_y_source_ref", moy);
+    put("mount_origin_z_source_ref", moz);
+    let [mnx, mny, mnz] = trip(normal_refs);
+    put("mount_normal_x_source_ref", mnx);
+    put("mount_normal_y_source_ref", mny);
+    put("mount_normal_z_source_ref", mnz);
+    let [mux, muy, muz] = trip(up_refs);
+    put("mount_up_x_source_ref", mux);
+    put("mount_up_y_source_ref", muy);
+    put("mount_up_z_source_ref", muz);
+    let [max_, may, maz] = trip(axis_refs);
+    put("mount_axis_x_source_ref", max_);
+    put("mount_axis_y_source_ref", may);
+    put("mount_axis_z_source_ref", maz);
+    put("source_ref", joint_ref);
+    put("mount_source_ref", mount_ref);
+
+    JointNode {
+        id: j.name.clone(),
+        kind: j.kind.clone(),
+        part: j.part.clone(),
+        parent: j.parent.clone(),
+        mount,
+        pivot: j.pivot.to_vec(),
+        axis: j.axis.to_vec(),
+        rest: j.dof_value,
+        dof: j.dof_name.clone(),
+        dof_kind: j.dof_kind.clone(),
+        domain: j.domain.map(|(lo, hi)| vec![lo, hi]),
+        cyclic: j.cyclic,
+        drivers: j.drivers.iter().cloned().collect(),
+        path: j
+            .path
+            .as_ref()
+            .map(|pts| pts.iter().map(|p| p.to_vec()).collect()),
+        extra,
+    }
 }
 
 fn stmt_kind(s: &Stmt) -> &'static str {

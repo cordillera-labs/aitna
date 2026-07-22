@@ -59,6 +59,21 @@ ASSETS = [
         "aitna/eval/programs/anchor_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__anchor_probe.aitna",
     ),
+    # C3 joint layer: hinge on an axis anchor (pivot/axis/dof_kind/domain/cyclic),
+    # slide with a ratio driver (fraction→distance rest, drivers map), travel on
+    # an arc path (f64 trig — gated SEPARATELY for the trig-ULP stop-condition).
+    (
+        "aitna/eval/programs/joint_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__joint_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/slide_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__slide_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/travel_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__travel_probe.aitna",
+    ),
 ]
 
 
