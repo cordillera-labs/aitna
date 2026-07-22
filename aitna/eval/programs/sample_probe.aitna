@@ -1,0 +1,9 @@
+sample_probe = shape {
+  part body = cube((1, 1, 1))
+  let face: Surface = planar(normal: (0, 0, 1)) on body
+  let seat: Frame = face @ (0.2, 0.8)
+  part cap = sphere(0.2) |> move(seat)
+  let panel: Surface = quad(1, 0.5)
+  let spot: Frame = panel @ (0.3, 0.7)
+  part chip = sphere(0.1) |> move(spot)
+}

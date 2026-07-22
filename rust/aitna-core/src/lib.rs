@@ -24,6 +24,8 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+#[cfg(feature = "serde")]
+pub mod chart;
 pub mod checker;
 #[cfg(feature = "serde")]
 pub mod compile;
@@ -31,6 +33,8 @@ pub mod compile;
 pub mod eval;
 #[cfg(feature = "serde")]
 pub mod geo;
+#[cfg(feature = "serde")]
+pub mod geom;
 #[cfg(feature = "serde")]
 pub mod ir;
 pub mod lexer;
@@ -44,6 +48,7 @@ pub mod sem;
 pub mod token;
 pub mod types;
 pub mod units;
+pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};
 pub use mat4::Mat4;

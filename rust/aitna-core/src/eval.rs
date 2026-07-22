@@ -21,8 +21,10 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use crate::ast::{Expr, ExprKind, Stmt, StmtKind};
+use crate::chart;
 use crate::geo::Geo;
 use crate::mat4::Mat4;
+use crate::vocab;
 
 /// An evaluated value.
 #[derive(Clone, Debug)]
@@ -32,6 +34,15 @@ pub enum Val {
     Vec(Vec<f64>),
     Str(String),
     Geo(Box<Geo>),
+    /// A seated Frame `("frame", origin, normal, up, right)` — a point of
+    /// attachment plus an orthonormal basis (a `surf @ (u,v)` seat). `move(frame)`
+    /// reads its ORIGIN (`_v3`); orientation rides through `align`/`attach` (later).
+    Frame {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        up: [f64; 3],
+        right: [f64; 3],
+    },
 }
 
 impl Val {
@@ -42,7 +53,8 @@ impl Val {
             _ => Err(format!("expected a number, got {self:?}")),
         }
     }
-    /// `_v3`: a tuple → padded/truncated to 3; a scalar → broadcast to 3.
+    /// `_v3`: a tuple → padded/truncated to 3; a scalar → broadcast to 3; a Frame
+    /// (used where a POINT is wanted, e.g. `move(seat)`) → its origin.
     fn v3(&self) -> Result<[f64; 3], String> {
         match self {
             Val::Num(n) => Ok([*n, *n, *n]),
@@ -50,6 +62,7 @@ impl Val {
                 let g = |i: usize| t.get(i).copied().unwrap_or(0.0);
                 Ok([g(0), g(1), g(2)])
             }
+            Val::Frame { origin, .. } => Ok(*origin),
             _ => Err(format!("expected a vector, got {self:?}")),
         }
     }
@@ -226,8 +239,128 @@ impl<'a> Env<'a> {
                 let name = head_name(head)?;
                 self.eval_call(name, pos, named)
             }
+            // `subject @ coord` (opsem §3.8/§3.9): a `surf @ (u,v)` seats a Frame via
+            // the surface's chart; `surf @ (a..b,c..d)` restricts to a SubSurf.
+            ExprKind::At(base, coord) => self.eval_at(base, coord),
+            // A trailing relation clause. The static geo subset only consumes
+            // `<selector> on <solid>` → a `SurfaceSel` mount value.
+            ExprKind::Clause { word, head, arg } => self.eval_clause(word, head, arg),
             other => Err(format!("cannot evaluate {other:?}")),
         }
+    }
+
+    /// `_ev_At` (`evaluator.py:373`), flat slice: `surf @ (u,v)` → a seated Frame
+    /// (or a SubSurf for a range coord). Derived `@ center`/`@ axis` anchors and
+    /// `path @ t` are outside this slice.
+    fn eval_at(&mut self, base: &Expr, coord: &Expr) -> Result<Val, String> {
+        if let ExprKind::Name(id) = &coord.kind {
+            if matches!(id.as_str(), "center" | "centre" | "centroid" | "axis") {
+                return Err(
+                    "`@ center`/`@ axis` derived anchors are not in the flat-chart slice"
+                        .into(),
+                );
+            }
+        }
+        let baseval = self.eval(base)?;
+        if let Val::Geo(g) = &baseval {
+            if is_surface_value(g) {
+                if let Some(f) = self.surface_at(g, coord)? {
+                    return Ok(f);
+                }
+            }
+        }
+        Err(format!(
+            "`@` on this value is outside the flat-chart slice: {baseval:?}"
+        ))
+    }
+
+    /// `_surface_at` (`evaluator.py:491`): `surf @ (u,v)` → Frame; `surf @ (a..b,c..d)`
+    /// → SubSurf. `None` if the coord is not a 2-tuple (let the caller fall through).
+    fn surface_at(&mut self, surf: &Geo, coord: &Expr) -> Result<Option<Val>, String> {
+        let ExprKind::Vec(items) = &coord.kind else {
+            return Ok(None);
+        };
+        if items.len() != 2 {
+            return Ok(None);
+        }
+        let vals: Vec<Val> = items
+            .iter()
+            .map(|it| self.eval(it))
+            .collect::<Result<_, _>>()?;
+        let is_range = |v: &Val| matches!(v, Val::Vec(t) if t.len() == 2);
+        let ranges: Vec<bool> = vals.iter().map(is_range).collect();
+        if ranges.iter().all(|&r| r) {
+            let (u0, u1) = match &vals[0] {
+                Val::Vec(t) => (t[0], t[1]),
+                _ => unreachable!(),
+            };
+            let (v0, v1) = match &vals[1] {
+                Val::Vec(t) => (t[0], t[1]),
+                _ => unreachable!(),
+            };
+            return Ok(Some(Val::Geo(Box::new(Geo::SubSurf {
+                base: Some(Box::new(surf.clone())),
+                u0,
+                u1,
+                v0,
+                v1,
+            }))));
+        }
+        if !ranges.iter().any(|&r| r) {
+            let u = vals[0].as_f64()?;
+            let v = vals[1].as_f64()?;
+            let ch = chart::surface_chart(surf);
+            if !ch.charted {
+                return Err(format!("E-CAP: surface is not charted — {}", ch.reason));
+            }
+            let (o, n, tu, tv) = ch.sample(u, v);
+            // reference `("frame", o, nrm, tv, tu)`: up = t_v, right = t_u. (`_relieved`
+            // is a no-op absent relief footprints, which part-expr eval never has.)
+            return Ok(Some(Val::Frame {
+                origin: o,
+                normal: n,
+                up: tv,
+                right: tu,
+            }));
+        }
+        Err("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`".into())
+    }
+
+    /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
+    /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
+    fn eval_clause(&mut self, word: &str, head: &Expr, arg: &Expr) -> Result<Val, String> {
+        if word == "on" {
+            if let Some(kind) = selector_head(head) {
+                let host = self.eval(arg)?.geo()?;
+                let named: &[(String, Expr)] = match &head.kind {
+                    ExprKind::Call { named, .. } => named,
+                    _ => &[],
+                };
+                let mut params = serde_json::Map::new();
+                if let Some(e) = named.iter().find(|(k, _)| k == "normal").map(|(_, e)| e) {
+                    let v = self.eval(e)?.v3()?;
+                    params.insert("normal".into(), vec_json(v));
+                }
+                if let Some(e) = named.iter().find(|(k, _)| k == "axis").map(|(_, e)| e) {
+                    let v = self.eval(e)?.v3()?;
+                    params.insert("axis".into(), vec_json(v));
+                }
+                // `facing:` is an enum word read literally from the AST.
+                if let Some(Expr {
+                    kind: ExprKind::Name(w),
+                    ..
+                }) = named.iter().find(|(k, _)| k == "facing").map(|(_, e)| e)
+                {
+                    params.insert("facing".into(), Value::String(w.clone()));
+                }
+                return Ok(Val::Geo(Box::new(Geo::SurfaceSel {
+                    kind: kind.to_string(),
+                    host: Some(Box::new(host)),
+                    params: Value::Object(params),
+                })));
+            }
+        }
+        Err(format!("unsupported clause `{word}` in the static geo subset"))
     }
 
     fn eval_bin(&mut self, op: &str, l: &Expr, r: &Expr) -> Result<Val, String> {
@@ -377,6 +510,24 @@ impl<'a> Env<'a> {
             "disc" => {
                 let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
                 prim("disc", json!({"r": r}))
+            }
+            // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
+            // to `w`. A mountable flat Surface prim.
+            "quad" => {
+                let w = self.parg(pos, named, 0, "w")?.as_f64()?;
+                let h = match self.parg(pos, named, 1, "h") {
+                    Ok(v) => v.as_f64()?,
+                    Err(_) => w,
+                };
+                prim("quad", json!({"w": w, "h": h}))
+            }
+            // `plane s` — a `s×s` filled quad (`_call_plane`).
+            "plane" => {
+                let s = match pos.first() {
+                    Some(e) => self.eval(e)?.as_f64()?,
+                    None => 1.0,
+                };
+                prim("quad", json!({"w": s, "h": s}))
             }
             "point" => {
                 // an anchor point value — a bare 3-vector (`_call_point` = `_v3`).
@@ -536,6 +687,41 @@ impl<'a> Env<'a> {
                 _ => Ok(Value::Null),
             },
         }
+    }
+}
+
+/// `_is_surface_value` (`evaluator.py:476`): a Geo value usable as a 2-param mount
+/// domain — the modeled surface kinds (a selector, a sub-patch/side, a bare planar
+/// surface prim, a sweep ribbon), or an `Xf` over one.
+fn is_surface_value(g: &Geo) -> bool {
+    match g {
+        Geo::SurfaceSel { .. } | Geo::SubSurf { .. } | Geo::SideRef { .. } | Geo::Sweep { .. } => {
+            true
+        }
+        Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
+        Geo::Xf { child: Some(c), .. } => is_surface_value(c),
+        _ => false,
+    }
+}
+
+/// The surface-selector name of a clause head (`planar(…)` / bare `cylindrical`),
+/// or `None` if the head is not one of the `on <solid>` selectors.
+fn selector_head(head: &Expr) -> Option<&'static str> {
+    let name = match &head.kind {
+        ExprKind::Name(id) => id.as_str(),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(id) => id.as_str(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match name {
+        "planar" => Some("planar"),
+        "cylindrical" => Some("cylindrical"),
+        "conical" => Some("conical"),
+        "spherical" => Some("spherical"),
+        "tubular" => Some("tubular"),
+        _ => None,
     }
 }
 

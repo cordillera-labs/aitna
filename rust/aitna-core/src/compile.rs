@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::chart;
 use crate::geo::Geo;
 use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::mat4::{DirLaw, Mat4};
@@ -142,6 +143,36 @@ fn literal_vec3(expr: &Expr) -> Option<[f64; 3]> {
     None
 }
 
+/// The literal mount coordinate of an `@`-expr (`_literal_mount_value`, `ir.py:398`):
+/// a bare `Num` coord → a path fraction `t`; a 2-`VecLit` of bare `Num`s → a
+/// surface `(u, v)`. Plain `Num` components only (a name / negation does NOT
+/// qualify), matching the reference's `isinstance(it, A.Num)` guard.
+enum MountVal {
+    Scalar(f64),
+    Pair(f64, f64),
+}
+
+fn literal_mount_value(at_expr: &Expr) -> Option<MountVal> {
+    let ExprKind::At(_, coord) = &at_expr.kind else {
+        return None;
+    };
+    match &coord.kind {
+        ExprKind::Num(s) => parse_num_lit(s).map(MountVal::Scalar),
+        ExprKind::Vec(items) if items.len() == 2 => {
+            let a = match &items[0].kind {
+                ExprKind::Num(s) => parse_num_lit(s)?,
+                _ => return None,
+            };
+            let b = match &items[1].kind {
+                ExprKind::Num(s) => parse_num_lit(s)?,
+                _ => return None,
+            };
+            Some(MountVal::Pair(a, b))
+        }
+        _ => None,
+    }
+}
+
 /// Parse a numeric literal the same way the evaluator does (`%` → ratio).
 fn parse_num_lit(s: &str) -> Option<f64> {
     if let Some(stripped) = s.strip_suffix('%') {
@@ -174,6 +205,10 @@ struct Placement {
     normal_component_refs: Option<[Value; 3]>,
     up_component_refs: Option<[Value; 3]>,
     component_refs: Option<[Value; 3]>,
+    /// Finite-difference span vectors of a `surface-sample` / `path-sample` mount
+    /// (`_sample_mount_basis`, `ir.py:446`) — `placement_basis_u/v` on the wire.
+    basis_u: Option<[f64; 3]>,
+    basis_v: Option<[f64; 3]>,
 }
 
 /// Ports the `compile_ir` classification + per-axis `*_source_ref` resolver chain
@@ -441,7 +476,12 @@ impl<'a> Classifier<'a> {
     /// `_classify_part_placement` for the static subset (Name / frame|point Call /
     /// literal VecLit). `@`-sample placements need geometry sampling and are
     /// deferred (kind stays None — no static asset uses one yet).
-    fn classify_part_placement(&self, expr: &'a Expr, default_ref: &Value) -> Placement {
+    fn classify_part_placement(
+        &self,
+        expr: &'a Expr,
+        default_ref: &Value,
+        env: &mut Env,
+    ) -> Placement {
         let mut p = Placement::default();
         match &expr.kind {
             ExprKind::Name(id) => {
@@ -478,6 +518,10 @@ impl<'a> Classifier<'a> {
                         p.kind = Some("vec".into());
                         p.source_ref = resolved_ref;
                         p.value = Some(json!([v[0], v[1], v[2]]));
+                    } else if matches!(e.kind, ExprKind::At(..)) {
+                        // `move(seat)` where `seat = surf @ (u,v)` (or `path @ t`) — a
+                        // surface-sample / path-sample mount (`ir.py:712`).
+                        self.fill_sample_placement(&mut p, e, resolved_ref, env);
                     } else if let Some(refs) = self.vec_component_refs(e) {
                         p.kind = Some("vec".into());
                         p.component_refs = Some(refs);
@@ -496,9 +540,92 @@ impl<'a> Classifier<'a> {
                 p.source_ref = Some(default_ref.clone());
                 p.value = Some(json!([v[0], v[1], v[2]]));
             }
+            // A bare `move(surf @ (u,v))` at the composition site (`ir.py:741`).
+            ExprKind::At(..) => {
+                self.fill_sample_placement(&mut p, expr, Some(default_ref.clone()), env);
+            }
             _ => {}
         }
         p
+    }
+
+    /// Set a `surface-sample` / `path-sample` placement from an `@`-mount expr —
+    /// its literal (u,v)/t VALUE + a finite-difference `basis_u/v` (`ir.py:713-723`).
+    fn fill_sample_placement(
+        &self,
+        p: &mut Placement,
+        at_expr: &'a Expr,
+        ref_: Option<Value>,
+        env: &mut Env,
+    ) {
+        match literal_mount_value(at_expr) {
+            Some(MountVal::Pair(a, b)) => {
+                p.kind = Some("surface-sample".into());
+                p.source_ref = ref_;
+                p.value = Some(json!([a, b]));
+                let (bu, bv) = self.sample_mount_basis(at_expr, env);
+                p.basis_u = bu;
+                p.basis_v = bv;
+            }
+            Some(MountVal::Scalar(s)) => {
+                p.kind = Some("path-sample".into());
+                p.source_ref = ref_;
+                p.value = Some(json!(s));
+                let (bu, bv) = self.sample_mount_basis(at_expr, env);
+                p.basis_u = bu;
+                p.basis_v = bv;
+            }
+            None => {}
+        }
+    }
+
+    /// `_sample_mount_basis` (`ir.py:446`): the finite-difference span vectors of an
+    /// `@`-mount. The FLAT (surface) branch evaluates the base surface, charts it,
+    /// and central-differences the chart origin in u and v. The path (scalar) branch
+    /// is deferred (no static path-sample asset exists yet) — it returns `(None, None)`.
+    fn sample_mount_basis(
+        &self,
+        at_expr: &'a Expr,
+        env: &mut Env,
+    ) -> (Option<[f64; 3]>, Option<[f64; 3]>) {
+        let ExprKind::At(base, _) = &at_expr.kind else {
+            return (None, None);
+        };
+        match literal_mount_value(at_expr) {
+            Some(MountVal::Pair(u, v)) => {
+                let Ok(geo) = env.eval(base).and_then(Val::geo) else {
+                    return (None, None);
+                };
+                let ch = chart::surface_chart(&geo);
+                if !ch.charted {
+                    return (None, None);
+                }
+                let (du, dv) = (1e-3, 1e-3);
+                let u0 = (u - du).max(0.0);
+                let u1 = (u + du).min(1.0);
+                let v0 = (v - dv).max(0.0);
+                let v1 = (v + dv).min(1.0);
+                let pu0 = ch.sample(u0, v).0;
+                let pu1 = ch.sample(u1, v).0;
+                let pv0 = ch.sample(u, v0).0;
+                let pv1 = ch.sample(u, v1).0;
+                let denu = (u1 - u0).max(1e-9);
+                let denv = (v1 - v0).max(1e-9);
+                let bu = [
+                    (pu1[0] - pu0[0]) / denu,
+                    (pu1[1] - pu0[1]) / denu,
+                    (pu1[2] - pu0[2]) / denu,
+                ];
+                let bv = [
+                    (pv1[0] - pv0[0]) / denv,
+                    (pv1[1] - pv0[1]) / denv,
+                    (pv1[2] - pv0[2]) / denv,
+                ];
+                (Some(bu), Some(bv))
+            }
+            // path-sample (scalar `@ t`): deferred (no static asset uses one).
+            _ => (None, None),
+        }
     }
 
     /// Fill the frame/point component refs on a placement.
@@ -519,7 +646,12 @@ impl<'a> Classifier<'a> {
     /// The full `PartNode` extra map for a DIRECT static part (owner/instance/
     /// attach are all None here), mirroring the `PartNode(...)` construction at
     /// `ir.py:924–965`.
-    fn part_extra(&self, value_expr: &'a Expr, name: &str) -> BTreeMap<String, Value> {
+    fn part_extra(
+        &self,
+        value_expr: &'a Expr,
+        name: &str,
+        env: &mut Env,
+    ) -> BTreeMap<String, Value> {
         let ps = self.part_src.get(name).cloned().unwrap_or(Value::Null);
         // `_resolved_part_expr_ref(st.expr, ps)`: a bare-Name part resolves; any
         // other expr (a pipe chain here) stays as-is with default_ref = ps.
@@ -539,9 +671,10 @@ impl<'a> Classifier<'a> {
         };
         let move_expr = last_pipe_call_arg(part_expr, "move");
         let scale_expr = last_pipe_call_arg(part_expr, "scale");
-        let placement = move_expr
-            .map(|m| self.classify_part_placement(m, &part_expr_ref))
-            .unwrap_or_default();
+        let placement = match move_expr {
+            Some(m) => self.classify_part_placement(m, &part_expr_ref, env),
+            None => Placement::default(),
+        };
         let rot = self.rotation_targets(part_expr, &part_expr_ref);
         let (scale_kind, scale_ref, scale_comp) =
             self.classify_part_scale(scale_expr, &part_expr_ref);
@@ -554,8 +687,12 @@ impl<'a> Classifier<'a> {
         put("placement_kind", opt_str(placement.kind));
         put("placement_anchor_kind", opt_str(placement.anchor_kind));
         put("placement_value", placement.value.unwrap_or(Value::Null));
-        put("placement_basis_u", Value::Null);
-        put("placement_basis_v", Value::Null);
+        let basis_json = |b: Option<[f64; 3]>| match b {
+            Some(v) => json!([v[0], v[1], v[2]]),
+            None => Value::Null,
+        };
+        put("placement_basis_u", basis_json(placement.basis_u));
+        put("placement_basis_v", basis_json(placement.basis_v));
         put("scale_kind", opt_str(scale_kind.map(|s| s.to_string())));
 
         let trip = |refs: Option<[Value; 3]>| refs.unwrap_or([Value::Null, Value::Null, Value::Null]);
@@ -822,7 +959,7 @@ pub fn compile_static<'a>(
                     owner: None,
                     attach_parent: None,
                     instance: None,
-                    extra: cls.part_extra(value, name),
+                    extra: cls.part_extra(value, name, &mut env),
                 });
             }
             StmtKind::Named {
@@ -2878,7 +3015,7 @@ fn harvest_combinator(
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
     }
     // combinator provenance: members inherit the instancing part decl.
-    let part_extra = cls.part_extra(value, st_name);
+    let part_extra = cls.part_extra(value, st_name, parent_env);
     let jextra = combinator_joint_extra(cls.part_src.get(st_name).cloned().unwrap_or(Value::Null));
     for p in &mut parts {
         p.extra = part_extra.clone();

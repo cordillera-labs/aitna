@@ -127,4 +127,37 @@ pub enum Geo {
         #[serde(default)]
         cycle: Vec<Value>,
     },
+
+    /// A surface-placement VALUE (opsem §3.8): `planar|cylindrical|conical|
+    /// spherical|tubular on <solid>`. NOT realized geometry on its own — consumed
+    /// by `surf @ (u,v)` / `C … on S` to lay frames via the surface's chart
+    /// (`chart.rs`). Never appears on the IR wire (`geo_to_json` has no arm for it),
+    /// so its serialization exists only for round-trip completeness. Mirrors
+    /// `geo.py:394-398` (`kind`/`host`/`params`).
+    SurfaceSel {
+        kind: String,
+        #[serde(default)]
+        host: Option<Box<Geo>>,
+        #[serde(default)]
+        params: Value,
+    },
+
+    /// `S @ (a..b, c..d)` — a restricted+rescaled sub-patch of a surface value.
+    /// Mirrors `geo.py:401-407` (`base`/`u0`/`u1`/`v0`/`v1`).
+    SubSurf {
+        #[serde(default)]
+        base: Option<Box<Geo>>,
+        u0: f64,
+        u1: f64,
+        v0: f64,
+        v1: f64,
+    },
+
+    /// `S.front` / `S.back` — a named side of a surface value. Mirrors
+    /// `geo.py:410-413` (`base`/`side`).
+    SideRef {
+        #[serde(default)]
+        base: Option<Box<Geo>>,
+        side: String,
+    },
 }

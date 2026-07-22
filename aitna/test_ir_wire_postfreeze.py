@@ -111,6 +111,16 @@ ASSETS = [
         "aitna/gallery/spectrum_ring.aitna",
         "rust/aitna-core/tests/corpus/gallery__spectrum_ring.aitna",
     ),
+    # P2S1 flat chart + @-sample placement basis: two `part … |> move(S @ (u,v))`
+    # placements whose surface value is a FLAT chart — `planar(normal:) on <cube>`
+    # (exercises `_planar_on_solid` + `_axis_basis` + `_geo_aabb`/`_prim_aabb`) and
+    # a bare `quad` prim (exercises `_flat_chart`). Each emits
+    # `placement_kind:"surface-sample"` + a finite-difference `placement_basis_u/v`
+    # (the first golden to carry a non-null placement basis). Trig-free, sum-free.
+    (
+        "aitna/eval/programs/sample_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sample_probe.aitna",
+    ),
 ]
 
 

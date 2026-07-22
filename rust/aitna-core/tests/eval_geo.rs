@@ -491,6 +491,28 @@ fn joint_prov_gate(fixture: &str, shape: &str, rel: &str) {
     }
 }
 
+/// P2S1 flat chart + @-sample placement: `sample_probe` — two `part … |> move(S @
+/// (u,v))` mounts whose surface value is a FLAT chart. `cap` on `planar(normal:) on
+/// <cube>` (exercises `_planar_on_solid` + `_axis_basis` + `_geo_aabb`/`_prim_aabb`);
+/// `chip` on a bare `quad` prim (exercises `_flat_chart`). Each emits
+/// `placement_kind:"surface-sample"` + the FIRST non-null `placement_basis_u/v`
+/// (a central-difference span). The seated Frame origin rides the GEO tree (the
+/// `Xf` translation), so this also locks the `@`-in-`Env::eval` path. Trig/sum-free.
+#[test]
+fn sample_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sample_probe.aitna", "sample_probe");
+}
+/// sample_probe's chart math is finite-difference (only `sqrt` on a dot product) —
+/// byte-exact must pass regardless of libm (no trig / summation in the flat tier).
+#[test]
+fn sample_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sample_probe.aitna",
+        "sample_probe",
+        "aitna/eval/programs/sample_probe.aitna",
+    );
+}
+
 #[test]
 fn joint_probe_full_ir_matches_golden_modulo_provenance() {
     joint_struct_gate("eval__programs__joint_probe.aitna", "joint_probe");
