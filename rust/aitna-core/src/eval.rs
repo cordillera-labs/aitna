@@ -186,6 +186,12 @@ impl<'a> Env<'a> {
                 }
             }
             ExprKind::Bin(op, l, r) => self.eval_bin(op, l, r),
+            // A range `lo..hi` evaluates to its 2-tuple of bounds (mirrors
+            // `evaluator.py::_domain_range` for a literal `A.Range`), so a domain
+            // node — a bare `lo..hi` or a name bound to one — reads as `(lo, hi)`.
+            ExprKind::Range(lo, hi) => {
+                Ok(Val::Vec(vec![self.eval(lo)?.as_f64()?, self.eval(hi)?.as_f64()?]))
+            }
             ExprKind::Pipe(l, r) => {
                 let subj = self.eval(l)?;
                 self.apply_transform(subj, r)
