@@ -73,45 +73,39 @@ CHECKER_PY = os.path.join(REPO, "aitna", "checker.py")
 RUST_SRC = os.path.join(REPO, "rust", "aitna-core", "src")
 
 # ------------------------------------------------------------ the coverage ledger
-# Codes the Python reference emits for which the Rust port has NO emission yet
-# (empirically = {codes emitted in aitna/checker.py} - {codes emitted in
-# rust/aitna-core/src/*.rs}, excluding E-PARSE which is reconciled via the
-# parse-accept bool, not a diag code). Comparison FILTERS these — a Python-only
-# occurrence is differential-blind, logged, never a failure. `_derive_unported()`
-# recomputes this from source each run and asserts it still matches; the printed
-# banner makes the ledger impossible to miss. Phase 2 of the port strikes codes
-# from here as `sem.rs` learns to emit them.
+# The differential-blind FILTER (`_filter`): codes whose Python-only occurrence
+# is EXPECTED, logged, never a failure. Phase 1 seeded this with the 30 codes the
+# Rust port had no emission for; the port has since landed EVERY one — `sem.rs`
+# now emits all 30. The 16 soft I-/N- codes and the 6 hard E-PORT/E-REL codes are
+# STRUCK from this filter: they emit and agree with the reference (over 3k seeds:
+# 0 disagreement; E-REL-SUBJECT 534/534, E-PORT-MISSING 10/10), so the
+# differential enforces them directly now — the I-/N- ones through `_filter` (no
+# short-circuit), the E- ones through the blind-SKIP path below (they short-
+# circuit, so a whole-program skip, not a code filter, is the right handling).
 #
-# NOTE vs the task brief's stated 26-code ledger: this empirically-derived set is
-# 30 codes. The extra four — E-PORT-DEFAULT, E-PORT-MISSING, E-PORT-SUBJECT,
-# E-REL-SUBJECT — appear in `sem.rs` ONLY inside the `HARD` reference set (the
-# import-aggregation list), never in an `.err(...)` emission, so the Rust checker
-# does not actually emit them today. They are genuinely unported and must be
-# filtered, or a generated program that trips one would be a false `missing`.
+# What remains here is exactly the STYLE tier. The differential's Rust oracle is
+# `aitna check --json` = `sem::check_in`, which runs STYLES OFF, so it emits no
+# `S-*`, while the reference here runs `styles=["all"]`. Every Python `S-*` is
+# thus a filtered Python-only occurrence. Un-blinding them needs a decision on
+# whether `check --json` should surface the style tier — AND two (S-NAMING,
+# S-ANNOTATE) still diverge per-program even when the CLI IS styled (RESEARCH.md).
 UNPORTED_CODES = frozenset({
-    # E- (6): ports + one relation subject the semantic layer doesn't emit yet
-    "E-PORT-DEFAULT", "E-PORT-MISSING", "E-PORT-PLACED", "E-PORT-SUBJECT",
-    "E-PORT-VARIANT", "E-REL-SUBJECT",
-    # I- (12)
-    "I-ARRAY", "I-COUPLE", "I-DOUBLE-SIDED", "I-FILLET", "I-HOLLOW",
-    "I-LABEL-NAME", "I-LET", "I-MIRROR", "I-PLANAR-CSG", "I-TRAVEL",
-    "I-UNIFORM", "I-UNUSED-PARAM",
-    # N- (4)
-    "N-FINISH-OVERRIDE", "N-MATERIAL-COUNT", "N-RAIL-SURFACE",
-    "N-SINGLETON-ARRAY",
-    # S- (8)
+    # S- (8): ported, but the default CLI oracle runs styles OFF, never emits them.
     "S-ANNOTATE", "S-BEVEL", "S-CONSTS", "S-MAGIC", "S-NAMEDARGS", "S-NAMING",
     "S-SMOOTH", "S-SQRT",
 })
 
-# The unported codes that are also HARD errors in the reference (all six unported
-# E- codes are HARD). A HARD diagnostic SHORT-CIRCUITS the reference's analysis of
-# that construct, so when the reference emits one, the program's *downstream*
-# diagnostics are no longer comparable (Rust, lacking the code, keeps analysing
-# and emits different follow-on codes — e.g. `attach empty at:empty` gives Python
-# E-REL-SUBJECT and stops, Rust E-DOF). Such a program is DIFFERENTIAL-BLIND as a
-# whole and is skipped, not scored. (Unported SOFT codes — I-/N-/S- — do not
-# short-circuit, so those are merely code-filtered, never a whole-program skip.)
+# Whole-program blind-SKIP set: hard codes that SHORT-CIRCUIT the reference, so a
+# program tripping one has downstream diagnostics that are no longer comparable —
+# it is skipped, not scored. Unlike the Phase-1 rationale (Rust LACKED the code,
+# kept analysing, and diverged downstream), the 6 E-PORT/E-REL codes here ARE now
+# ported and short-circuit in BOTH checkers; they agree per-code. They stay
+# blind-skipped only because their programs ALSO trip the pre-existing
+# E-NAME/E-SORT descent-cascade divergence (the kept `rust-more-exhaustive` gap +
+# its reverse) — un-skipping them surfaces THAT separate divergence, not a port
+# gap. Retire this set once the cascade is reconciled. NOTE: this is deliberately
+# NOT a subset of UNPORTED_CODES (those codes emit + agree, so `_filter` need not
+# drop them; the skip happens first regardless).
 UNPORTED_HARD = frozenset({
     "E-PORT-DEFAULT", "E-PORT-MISSING", "E-PORT-PLACED", "E-PORT-SUBJECT",
     "E-PORT-VARIANT", "E-REL-SUBJECT",
@@ -141,12 +135,19 @@ def _rust_emitted_codes() -> set:
     chk = open(os.path.join(RUST_SRC, "checker.rs"), encoding="utf-8").read()
     # `Code::Foo => "E-...",` — the wire labels the AST-shape layer emits.
     codes |= set(re.findall(r'=>\s*"([EINSW]-[A-Z0-9-]+)"', chk))
-    return codes
+    # The `S-*` (style) tier has emission sites in `sem.rs`, but the DIFFERENTIAL
+    # ORACLE — `aitna check --json` = `sem::check_in` — runs styles OFF, so the
+    # CLI never actually emits an `S-*`. The oracle-emitted set therefore EXCLUDES
+    # them: they are differential-blind (the reference runs `styles=["all"]`).
+    return {c for c in codes if not c.startswith("S-")}
 
 
 def _derive_unported() -> set:
     """Re-derive the differential-blind ledger from source: reference-emitted
-    minus Rust-emitted, minus E-PARSE (reconciled via the parse bool)."""
+    minus (what the Rust ORACLE emits), minus E-PARSE (reconciled via the parse
+    bool). With every non-style code ported and every `S-*` gated off in the CLI
+    oracle, this now resolves to exactly the style tier — matching UNPORTED_CODES
+    (the 6 hard E-PORT/E-REL codes live in UNPORTED_HARD, not here)."""
     return (_py_emitted_codes() - _rust_emitted_codes()) - {"E-PARSE"}
 
 
@@ -440,11 +441,15 @@ def _print_ledger_banner():
     derived = _derive_unported()
     committed = set(UNPORTED_CODES)
     print("=" * 70)
-    print(f"DIFFERENTIAL-BLIND LEDGER — {len(committed)} unported code(s) filtered:")
+    print(f"DIFFERENTIAL-BLIND LEDGER — {len(committed)} style-tier code(s) "
+          f"filtered (CLI oracle runs styles OFF); "
+          f"{len(UNPORTED_HARD)} hard code(s) blind-SKIPPED:")
     for tier in ("E", "I", "N", "S", "W"):
         row = sorted(c for c in committed if c.startswith(tier + "-"))
         if row:
             print(f"  {tier}-: {', '.join(row)}")
+    if UNPORTED_HARD:
+        print(f"  skip: {', '.join(sorted(UNPORTED_HARD))}")
     if derived != committed:
         print("  !! LEDGER DRIFT — source-derived set differs from the constant:")
         print(f"     only in source : {sorted(derived - committed)}")

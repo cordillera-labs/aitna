@@ -6,6 +6,34 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
+## fuzz_sem: finish the ledger burndown — 2 decisions gate the last 14 codes
+
+The `UNPORTED_CODES` ledger was reconciled 2026-07-21 (30 → 8 style codes + a
+6-code `UNPORTED_HARD` blind-skip; see `RESEARCH.md`). Every non-style code is
+ported and enforced by the differential now. Emptying the ledger + deleting the
+filter (the Phase-2 end state) needs two calls, neither a "faithful port" chore:
+
+1. **Style tier in the CLI oracle (S-*, 8 codes).** `aitna check --json` runs
+   `sem::check_in` = styles OFF, so it never emits `S-*` while the reference runs
+   `styles=["all"]`. Decision: should `check --json` gain a styled mode (e.g. a
+   `--styles` flag, or always-on) so the differential can compare the tier?
+   Prototyped: styling the CLI makes S-MAGIC + the 5 never-generated S- agree, but
+   **S-NAMING (72/3000) and S-ANNOTATE (11) still diverge per-program** — those two
+   ports need a real trigger/dedup fix first. A styled CLI also changes what the
+   IDE/service surface would show (they run styles off today), so it is a check-
+   CONTRACT decision, not just a flag.
+
+2. **The E-NAME/E-SORT descent cascade (blocks the 6 E-PORT/E-REL codes).** Those
+   6 emit + agree per-code but their programs also trip the pre-existing cascade
+   (RESEARCH.md), so they stay blind-skipped. Un-skipping them (retiring
+   `UNPORTED_HARD`) is blocked on reconciling that cascade — matching Python's
+   per-use-site error-recovery recursion, partly the DECIDED `rust-more-exhaustive`
+   divergence. Decide: close the reverse direction, or formalize it as accepted
+   (bucket the Python-more cascade like `rust-more-exhaustive` is bucketed).
+
+Neither was guessed; both surfaced with measurements (per-code agreement over 3k
+seeds). Pick a direction on each and the ledger empties.
+
 ## checker: statically-constant domain error → a loud diagnostic (not a silent skip)
 
 **Today.** The rest-environment scalar folder (`_scalar_folder`, checker.py 2352;

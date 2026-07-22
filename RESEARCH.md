@@ -447,6 +447,44 @@ program, anchored to the checker's `DISTRIBUTIVE_UNARY` so adding a unary withou
 teaching the fuzzer fails loudly. `fuzz_build → 0 "unsupported" drops` is the
 standing regression gate.
 
+### `fuzz_sem` is RED at HEAD on a pre-existing E-NAME/E-SORT descent cascade — NOT the ledger
+
+Running `python3 -m grammar_freeze.fuzz_sem` exits **1** at HEAD (~170 fatal
+divergences over 5000 seeds; `by category: {count, missing, extra}`), all in the
+`E-NAME`/`E-SORT`/`E-CONSTR` family on undefined-name-heavy generated programs.
+This is the SAME error-recovery descent divergence that `TECH_DEBT.md` tracks as
+`rust-more-exhaustive` (Rust descends into unknown-call subtrees Python's recovery
+stops at) — but here in BOTH directions, so the reverse cases (Python emits MORE)
+are NOT caught by that non-fatal bucket. It is a CORE-checker divergence,
+independent of any single code, and the prior session deliberately KEPT the
+Rust-more direction as a design call. Do **not** mistake this red for a
+regression, and do **not** chase it as part of a ledger task: reconciling it means
+matching Python's exact per-use-site error-recovery recursion (large, and
+partly a decided divergence). The green gates are `run_tests`, `oracle.py`,
+`cargo test`, `clippy`, and `import_equiv`; `fuzz_sem`'s VALUE is its per-run
+delta (regression seeds = 0, and no NEW category), not a zero exit.
+
+### The `fuzz_sem` UNPORTED_CODES ledger went STALE — all 30 codes were already ported
+
+`UNPORTED_CODES` was seeded in Phase 1 (`b0747d4`) with 30 codes and never
+updated, though later commits ported every one — `_derive_unported()` (static
+reference-emitted − Rust-emitted regex) had silently gone EMPTY, so the banner
+screamed permanent "LEDGER DRIFT." Reconciled 2026-07-21: the ledger now holds
+exactly the **8 style codes** (`S-*`) plus a separate `UNPORTED_HARD` blind-skip
+of the **6 E-PORT/E-REL** codes. Two runtime facts the STATIC derivation cannot
+see keep those 14 filtered:
+- **`S-*` are gated OFF in the differential oracle.** `aitna check --json` =
+  `sem::check_in`, which runs styles off, so the CLI never emits an `S-*`, while
+  the reference runs `styles=["all"]`. `_rust_emitted_codes()` now EXCLUDES `S-*`
+  for that reason, so the derivation matches the ledger (no more drift). Surfacing
+  them needs a decision on whether `check --json` should emit the style tier — and
+  even styled, **S-NAMING (72/3000 programs) and S-ANNOTATE (11)** still diverge
+  per-program; S-MAGIC + the 5 never-generated S- agree once styled.
+- **The 6 E-PORT/E-REL codes emit + agree** (0 disagreement over 3k seeds;
+  E-REL-SUBJECT 534/534) but SHORT-CIRCUIT, and their programs also trip the
+  E-NAME cascade above — so un-blind-skipping them surfaces THAT, not a port gap.
+  Retire `UNPORTED_HARD` only once the cascade is reconciled.
+
 ---
 
 ## Rig & Animation
