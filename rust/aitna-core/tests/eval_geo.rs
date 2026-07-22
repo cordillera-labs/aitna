@@ -650,3 +650,25 @@ fn spectrum_ring_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/gallery/spectrum_ring.aitna",
     );
 }
+
+/// P2S2 on-mount grid on a flat chart: `keypad_grid_probe` — `grid rows:2 cols:2
+/// spread:(a..b,c..d) on keypad_zone of { key }` bakes 4 `keys::N__pad` child
+/// parts (+ their slide DOF `keys::N__depress`) over a SubSurf of a `planar on
+/// <bevelled cube>` face. Exercises `chart_stamps` → `_chart_layout` (grid) +
+/// `_axis_positions` (range fill) + `_chart_frames` (θ=0, identity in-face
+/// basis). These full-IR gates COVER the baked `::` children (the
+/// `evaluator_never_produces_wrong_geo` direct-part sweep skips instance parts).
+#[test]
+fn keypad_grid_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__keypad_grid_probe.aitna", "keypad_grid_probe");
+}
+/// The chart layout is trig-free / sum-free (arithmetic axis posts + a `sqrt`
+/// tangent basis, θ=0) — byte-exact must pass regardless of libm.
+#[test]
+fn keypad_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__keypad_grid_probe.aitna",
+        "keypad_grid_probe",
+        "aitna/eval/programs/keypad_grid_probe.aitna",
+    );
+}

@@ -121,6 +121,18 @@ ASSETS = [
         "aitna/eval/programs/sample_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__sample_probe.aitna",
     ),
+    # P2S2 on-mount grid on a flat chart: `grid rows:2 cols:2 spread:(a..b,c..d) on
+    # keypad_zone of { key }` bakes 4 `keys::N__pad` child parts (+ their slide DOF
+    # `keys::N__depress`). Reduced airlock_keypad — no engrave/viewport/finishes, so
+    # every child part is Prim/Xf/Bevel and in-scope. Exercises `_chart_layout`
+    # (grid) + `_axis_positions` (range fill) + `_chart_frames` (θ=0, identity basis)
+    # over a SubSurf of a `planar on <bevelled cube>` face. Trig-free, sum-free — the
+    # FULL-IR gate that actually covers the baked `::` children (the direct-part
+    # sweep skips instance parts).
+    (
+        "aitna/eval/programs/keypad_grid_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__keypad_grid_probe.aitna",
+    ),
 ]
 
 

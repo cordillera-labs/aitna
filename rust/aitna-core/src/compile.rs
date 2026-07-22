@@ -919,6 +919,7 @@ pub fn compile_static<'a>(
     let mut h_edges: Vec<EdgeRec> = Vec::new();
     let mut h_finishes: Vec<Value> = Vec::new();
     let mut instances: Vec<InstanceNode> = Vec::new();
+    let mut skips: Vec<String> = Vec::new();
 
     for st in body {
         match &st.kind {
@@ -949,6 +950,7 @@ pub fn compile_static<'a>(
                     h_anchors.extend(h.anchors);
                     h_edges.extend(h.edges);
                     h_finishes.extend(h.finishes);
+                    skips.extend(h.skips);
                     instances.push(h.instance);
                     continue;
                 }
@@ -1054,7 +1056,7 @@ pub fn compile_static<'a>(
         instances,
         edges,
         finishes,
-        skips: Vec::new(),
+        skips,
     })
 }
 
@@ -2423,6 +2425,20 @@ fn instance_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<InstanceRef<'
             }
         }
     }
+    // A BARE sibling-shape name is a zero-arg instance (`of { key }`, `part x =
+    // widget`) — the reference value-instances a plain shape reference to its
+    // Group{rig}. No args → empty named/pos (params fall to their defaults).
+    if let ExprKind::Name(n) = &cur.kind {
+        if let Some(sub_body) = sibling_shape(program, n) {
+            return Some(InstanceRef {
+                sub_name: n,
+                sub_body,
+                named: &[],
+                pos: &[],
+                transforms,
+            });
+        }
+    }
     None
 }
 
@@ -2484,6 +2500,9 @@ struct Harvest {
     edges: Vec<EdgeRec>,
     instance: InstanceNode,
     finishes: Vec<Value>,
+    /// W-LAYOUT (and future) diagnostics from a charted on-mount layout; empty
+    /// for chart-free instances/combinators.
+    skips: Vec<String>,
 }
 
 /// The per-copy harvest output (a combinator accumulates several; a direct
@@ -2804,16 +2823,37 @@ fn harvest_instance(
         edges,
         finishes: c.finishes,
         instance: instance_node(st_name, cls),
+        skips: Vec::new(),
     })
 }
 
-/// A combinator part value: `<mirror(…)> of { closure }` whose closure body
-/// instances a sibling shape. Chart-free replicators only (`mirror`); `of` on a
-/// surface host (`grid/ring … on S`) needs charting — left to C0.
+/// A combinator part value: `<combinator> of { closure }` whose closure body
+/// instances a sibling shape. Chart-free replicators (`mirror`, `place
+/// (radial/ring …)` with NO host) PLUS on-mount `grid/linear … on S` flat-chart
+/// layouts (Phase 2 Slice 2). `ring/radial … on S` on-chart layouts stay out of
+/// this pass (Slice 3 — they need the θ-roll trig branch).
 struct CombinatorRef<'a> {
     head: &'a Expr,
     index_name: Option<&'a str>,
     body: &'a Expr,
+}
+
+/// A charted on-mount head `<grid|linear …> on S` → `(layout name, surface expr,
+/// the combinator Call)`. Only `grid`/`linear` are in Slice-2 scope: they lay
+/// θ=0 frames (identity in-face roll), so the layout is trig-free. `ring`/`radial
+/// on S` roll each frame by its polar angle → deferred to Slice 3.
+fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
+    let ExprKind::Clause { word, head: inner, arg } = &head.kind else {
+        return None;
+    };
+    if word != "on" {
+        return None;
+    }
+    let name = call_head_name(inner)?;
+    if !matches!(name, "grid" | "linear") {
+        return None;
+    }
+    Some((name, arg.as_ref(), inner.as_ref()))
 }
 
 fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorRef<'a>> {
@@ -2823,21 +2863,25 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
     if word != "of" {
         return None;
     }
-    // Chart-free replicators only: `mirror(axis:…)` or `place (radial/ring …)`
-    // without an `on S` host (which is charting). Others → None (not this pass).
-    match call_head_name(head) {
-        Some("mirror") => {}
-        Some("place") => {
-            let frame = place_frame_call(head)?;
-            if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
-                return None;
+    // Accept EITHER a charted on-mount `grid/linear … on S` (Slice 2) OR a
+    // chart-free replicator: `mirror(axis:…)` / `place (radial/ring …)` with no
+    // `on S` host. Everything else → None (not this pass).
+    if chart_mount_of(head).is_none() {
+        match call_head_name(head) {
+            Some("mirror") => {}
+            Some("place") => {
+                let frame = place_frame_call(head)?;
+                if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
+                    return None;
+                }
+                // an `on S` host makes it a chart layout — radial/ring on-chart is
+                // Slice 3, so still out of scope.
+                if let ExprKind::Clause { .. } = &frame.kind {
+                    return None;
+                }
             }
-            // an `on S` host makes it a chart layout — out of scope.
-            if let ExprKind::Clause { .. } = &frame.kind {
-                return None;
-            }
+            _ => return None,
         }
-        _ => return None,
     }
     let ExprKind::Closure { params, body } = &arg.kind else {
         return None;
@@ -2859,8 +2903,17 @@ fn place_frame_call(place: &Expr) -> Option<&Expr> {
     None
 }
 
-/// The per-copy stamp maps for a combinator layout (`mirror`/`place radial|ring`).
-fn combinator_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+/// The per-copy stamp maps for a combinator layout (`mirror`/`place radial|ring`
+/// chart-free, or `grid/linear … on S` on a flat chart). `skips` accumulates
+/// W-LAYOUT overflow notes (charted layouts only).
+fn combinator_stamps(
+    head: &Expr,
+    env: &mut Env,
+    skips: &mut Vec<String>,
+) -> Result<Vec<Mat4>, String> {
+    if let Some((name, surf, comb_call)) = chart_mount_of(head) {
+        return chart_stamps(name, surf, comb_call, env, skips);
+    }
     match call_head_name(head) {
         Some("mirror") => mirror_stamps(head),
         Some("place") => {
@@ -2933,6 +2986,310 @@ fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     Ok(mats)
 }
 
+// --------------------------------------------------------------------------- //
+//  On-mount chart layouts (Phase 2 Slice 2): `grid/linear … on S of {…}`        //
+//  Faithful port of `evaluator.py::_chart_frames`/`_chart_layout`/              //
+//  `_axis_positions`/`_layout_overflow` (grid + linear branches, θ=0). The      //
+//  ring/radial branch of `_chart_layout` is Slice 3 (its θ-roll needs trig).    //
+// --------------------------------------------------------------------------- //
+
+/// One axis's spacing spec, read STRUCTURALLY from a `spread`/`gap`/`offset`
+/// arg: `env.eval` can't hold a nested range tuple, so a `(a..b, c..d)` spread
+/// is split at the AST. `None` (the caller's `Option`) == a bare fill; a range
+/// == an absolute `lo..hi` fill; a scalar == metric gap / normalized pitch.
+#[derive(Clone, Copy)]
+enum AxisSpec {
+    Range(f64, f64),
+    Scalar(f64),
+}
+
+/// The named-arg expr of a Call, if present.
+fn named_expr<'a>(call: &'a Expr, key: &str) -> Option<&'a Expr> {
+    if let ExprKind::Call { named, .. } = &call.kind {
+        return named.iter().find(|(n, _)| n == key).map(|(_, e)| e);
+    }
+    None
+}
+
+fn has_named(call: &Expr, key: &str) -> bool {
+    named_expr(call, key).is_some()
+}
+
+/// One spread/gap item → an `AxisSpec` (`isinstance(spec, tuple)` ⇒ range fill,
+/// else scalar). A `lo..hi` node reads as a range; anything else as a scalar.
+fn axis_item(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
+    if let ExprKind::Range(lo, hi) = &expr.kind {
+        return Ok(AxisSpec::Range(
+            val_num(env.eval(lo)?)?,
+            val_num(env.eval(hi)?)?,
+        ));
+    }
+    Ok(AxisSpec::Scalar(val_num(env.eval(expr)?)?))
+}
+
+/// `_split2` over a grid spread/gap EXPR → the (u, v) axis specs. A `(a, b)`
+/// tuple splits into its two items (each a range or scalar); a bare `lo..hi`
+/// splits into its two ENDPOINTS as scalars (Python `_split2` of a 2-tuple); a
+/// scalar broadcasts to both axes.
+fn split2_axis(expr: &Expr, env: &mut Env) -> Result<(Option<AxisSpec>, Option<AxisSpec>), String> {
+    if let ExprKind::Vec(items) = &expr.kind {
+        if items.len() >= 2 {
+            return Ok((Some(axis_item(&items[0], env)?), Some(axis_item(&items[1], env)?)));
+        }
+    }
+    if let ExprKind::Range(lo, hi) = &expr.kind {
+        // a bare range is a 2-tuple → _split2 hands back its endpoints (scalars).
+        return Ok((
+            Some(AxisSpec::Scalar(val_num(env.eval(lo)?)?)),
+            Some(AxisSpec::Scalar(val_num(env.eval(hi)?)?)),
+        ));
+    }
+    let s = AxisSpec::Scalar(val_num(env.eval(expr)?)?);
+    Ok((Some(s), Some(s)))
+}
+
+/// The FIRST axis spec of a linear `offset`/`gap`/`spread` EXPR (`_split2(o)[0]
+/// if tuple else o`): the first item of a tuple, the low endpoint of a bare
+/// range, or the scalar itself.
+fn first_axis(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
+    if let ExprKind::Vec(items) = &expr.kind {
+        if !items.is_empty() {
+            return axis_item(&items[0], env);
+        }
+    }
+    if let ExprKind::Range(lo, _hi) = &expr.kind {
+        return Ok(AxisSpec::Scalar(val_num(env.eval(lo)?)?));
+    }
+    Ok(AxisSpec::Scalar(val_num(env.eval(expr)?)?))
+}
+
+/// `_axis_positions` (`evaluator.py:2851`): normalized chart coords of `count`
+/// posts on one axis. A bare/range spec fills the span (posts at both ends,
+/// step `1/(count-1)`; a full periodic span closes the loop at `1/count`); a
+/// scalar spec is a per-element pitch about the anchor (metric gap ÷ E, else
+/// normalized). Pure arithmetic — no trig, no summation.
+fn axis_positions(
+    spec: Option<AxisSpec>,
+    count: i64,
+    e: f64,
+    metric: bool,
+    anchor: f64,
+    periodic: bool,
+) -> Vec<f64> {
+    if count <= 1 {
+        return vec![anchor];
+    }
+    let fill = |lo: f64, hi: f64| -> Vec<f64> {
+        let full = periodic && lo.abs() < 1e-9 && (hi - 1.0).abs() < 1e-9;
+        let div = if full { count } else { count - 1 } as f64;
+        (0..count)
+            .map(|j| lo + (hi - lo) * (j as f64) / div)
+            .collect()
+    };
+    match spec {
+        None => fill(0.0, 1.0),
+        Some(AxisSpec::Range(lo, hi)) => fill(lo, hi),
+        Some(AxisSpec::Scalar(s)) => {
+            let sigma = if metric { s / e } else { s };
+            (0..count)
+                .map(|j| anchor + ((j as f64) - (count as f64 - 1.0) / 2.0) * sigma)
+                .collect()
+        }
+    }
+}
+
+/// The `at:` anchor of a combinator (`_v3(named("at", (0.5,0.5,0)))`).
+fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
+    let at = match named_expr(comb, "at") {
+        Some(e) => eval_v3(e, env)?,
+        None => [0.5, 0.5, 0.0],
+    };
+    Ok((at[0], at[1]))
+}
+
+/// The metric E-CAP shared by grid/linear (`_chart_layout`): a metric `gap`/
+/// `offset` needs a metric-rectangular surface.
+fn metric_guard(ch: &chart::Chart) -> Result<(), String> {
+    if !ch.metric {
+        let why = if ch.metric_reason.is_empty() {
+            "use `spread`".to_string()
+        } else {
+            ch.metric_reason.clone()
+        };
+        return Err(format!(
+            "E-CAP: metric `gap` needs a metric-rectangular surface — {why}"
+        ));
+    }
+    Ok(())
+}
+
+fn is_periodic(d: chart::Domain) -> bool {
+    d == chart::Domain::Periodic
+}
+
+/// `_chart_layout` GRID branch → (u, v, θ=0) coords. `rows`/`cols` are positional
+/// (0/1) or colon-named; spacing is `gap` (metric) else `spread` (normalized).
+fn chart_layout_grid(
+    comb: &Expr,
+    ch: &chart::Chart,
+    env: &mut Env,
+) -> Result<Vec<(f64, f64, f64)>, String> {
+    let (au, av) = chart_anchor(comb, env)?;
+    let metric = has_named(comb, "gap");
+    if metric {
+        metric_guard(ch)?;
+    }
+    let rows = call_arg(comb, 0, "rows", 1.0, env)?.round() as i64;
+    let cols = call_arg(comb, 1, "cols", 1.0, env)?.round() as i64;
+    let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
+        Some(e) => split2_axis(e, env)?,
+        None => (None, None),
+    };
+    let ucs = axis_positions(su, cols, ch.e_u, metric, au, is_periodic(ch.domain_u));
+    let vrs = axis_positions(sv, rows, ch.e_v, metric, av, is_periodic(ch.domain_v));
+    let mut out = Vec::with_capacity(ucs.len() * vrs.len());
+    for &v in &vrs {
+        for &u in &ucs {
+            out.push((u, v, 0.0));
+        }
+    }
+    Ok(out)
+}
+
+/// The combinator `count:` (`_count`): named `count` wins, else the first
+/// positional arg.
+fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
+    if let Some(e) = named_expr(comb, "count") {
+        return Ok(val_num(env.eval(e)?)?.round() as i64);
+    }
+    if let ExprKind::Call { pos, .. } = &comb.kind {
+        if let Some(p) = pos.first() {
+            return Ok(val_num(env.eval(p)?)?.round() as i64);
+        }
+    }
+    Err(format!("'{}' needs a count", call_head_name(comb).unwrap_or("linear")))
+}
+
+/// `_chart_layout` LINEAR branch → a single row of (u, av, θ=0) coords. Spacing
+/// precedence: `offset`|`gap` (metric arc-length) then `spread` (normalized
+/// pitch); a bare `count` fills the whole u span.
+fn chart_layout_linear(
+    comb: &Expr,
+    ch: &chart::Chart,
+    env: &mut Env,
+) -> Result<Vec<(f64, f64, f64)>, String> {
+    let (au, av) = chart_anchor(comb, env)?;
+    let metric = has_named(comb, "gap") || has_named(comb, "offset");
+    if metric {
+        metric_guard(ch)?;
+    }
+    let count = chart_count(comb, env)?;
+    let mut ospec = None;
+    let mut u_metric = metric;
+    for key in ["offset", "gap", "spread"] {
+        if let Some(e) = named_expr(comb, key) {
+            ospec = Some(first_axis(e, env)?);
+            u_metric = key != "spread";
+            break;
+        }
+    }
+    let us = axis_positions(ospec, count, ch.e_u, u_metric, au, is_periodic(ch.domain_u));
+    Ok(us.into_iter().map(|u| (u, av, 0.0)).collect())
+}
+
+/// `_layout_overflow` (W-LAYOUT): a note when mounted frames land off the chart
+/// (past a bounded edge, or outside a round/holed footprint). A periodic axis
+/// wraps instead of overflowing. Non-fatal — returns the skip string (already
+/// in the `ir.py` `":{head}: {msg}"` wire form) so `chart_stamps` can record it.
+fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f64, f64)]) -> Option<String> {
+    const EPS: f64 = 1e-6;
+    let axis = |c: f64, dom: chart::Domain| -> (f64, bool) {
+        if dom == chart::Domain::Periodic {
+            (c - c.floor(), true)
+        } else {
+            (c, (-EPS..=1.0 + EPS).contains(&c))
+        }
+    };
+    let mut off = 0usize;
+    for (u, v, _th) in coords {
+        let (cu, u_ok) = axis(*u, ch.domain_u);
+        let (cv, v_ok) = axis(*v, ch.domain_v);
+        if !(u_ok && v_ok) {
+            off += 1;
+            continue;
+        }
+        if !ch.contains(cu, cv) {
+            off += 1;
+        }
+    }
+    if off == 0 {
+        return None;
+    }
+    let base_hint = "tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range";
+    let hint = if has_named(comb, "spread") || has_named(comb, "gap") {
+        format!(
+            "a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the \
+             face) — to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop \
+             the keyword for a bare fill; {base_hint}"
+        )
+    } else {
+        base_hint.to_string()
+    };
+    // `ir.py` wraps EVAL_SKIPS `("", head, msg)` as `f"{shape}:{part}: {msg}"`.
+    Some(format!(
+        ":{head}: W-LAYOUT: {off}/{total} frame(s) land off the surface (past a face \
+         edge, outside the boundary, or in a hole) — {hint}",
+        total = coords.len()
+    ))
+}
+
+/// `_chart_frames` (θ=0): eval the `on` surface → chart → layout → per-coord
+/// tangent-basis stamp `translate(o) @ [t_u|t_v|n]`. `_relieved` is a
+/// pass-through here (no relief footprints during part-expr eval). Trig-free:
+/// grid/linear frames carry θ=0, so the `cos/sin` roll branch is SKIPPED.
+fn chart_stamps(
+    head_name: &str,
+    surf_expr: &Expr,
+    comb_call: &Expr,
+    env: &mut Env,
+    skips: &mut Vec<String>,
+) -> Result<Vec<Mat4>, String> {
+    let surf = env.eval(surf_expr)?.geo()?;
+    let ch = chart::surface_chart(&surf);
+    if !ch.charted {
+        return Err(format!("E-CAP: cannot mount on this surface — {}", ch.reason));
+    }
+    let coords = match head_name {
+        "grid" => chart_layout_grid(comb_call, &ch, env)?,
+        "linear" => chart_layout_linear(comb_call, &ch, env)?,
+        // ring/radial on-chart roll each frame by its polar angle → Slice 3.
+        other => {
+            return Err(format!(
+                "`{other} on S` chart layout is not ported yet (Phase 2 Slice 3): its \
+                 per-frame θ-roll needs the trig tier"
+            ))
+        }
+    };
+    if let Some(msg) = layout_overflow(head_name, comb_call, &ch, &coords) {
+        skips.push(msg);
+    }
+    let mut mats = Vec::with_capacity(coords.len());
+    for (u, v, _th) in coords {
+        let (o, n, tu, tv) = ch.sample(u, v);
+        let rot = Mat4 {
+            m: [
+                tu[0], tv[0], n[0], 0.0, //
+                tu[1], tv[1], n[1], 0.0, //
+                tu[2], tv[2], n[2], 0.0, //
+                0.0, 0.0, 0.0, 1.0,
+            ],
+        };
+        // Frame.mat() = translate(pos) @ rot.
+        mats.push(Mat4::translate(o).matmul(&rot));
+    }
+    Ok(mats)
+}
+
 /// The `JointNode.extra` for a COMBINATOR member joint: unlike a direct instance
 /// (whose members ride the sub-shape's compiled IR), a combinator's expr is not a
 /// resolvable sub-shape call, so its joints take the reference's DIRECT-joint
@@ -2985,7 +3342,8 @@ fn harvest_combinator(
     parent_body: &[Stmt],
     cls: &Classifier,
 ) -> Result<Harvest, String> {
-    let stamps = combinator_stamps(comb.head, parent_env)?;
+    let mut skips = Vec::new();
+    let stamps = combinator_stamps(comb.head, parent_env, &mut skips)?;
     let inst = instance_of(comb.body, program)
         .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
     let mut parts = Vec::new();
@@ -3032,6 +3390,7 @@ fn harvest_combinator(
         edges,
         finishes,
         instance: instance_node(st_name, cls),
+        skips,
     })
 }
 
