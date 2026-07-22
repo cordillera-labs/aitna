@@ -8,12 +8,14 @@
 //! `Op(union|diff, host, mesh)` — the boolean is NOT executed here (that is
 //! Phase 3b / manifold).
 //!
-//! The disjoint-mark case (`tread_plate`: a regular stud pattern) is fully
-//! ported. The interacting/overlapping-marks case (`_apply_relief_group` →
-//! `arrange.region_meshes`, the exact 2-D arrangement) is DEFERRED — a group of
-//! >1 interacting marks returns an explicit error rather than a silently-wrong
-//! mesh (the reference's region arrangement is untested by any golden and needs
-//! the 2-D offsetter / endpoint-exact welds; RESEARCH.md §3.9).
+//! Both cases are ported byte-exact. The disjoint-mark case (`tread_plate`: a
+//! regular stud pattern) uses the conform-grid path above. The interacting/
+//! overlapping-marks case (`_apply_relief_group` → `arrange.region_meshes`, the
+//! exact 2-D arrangement) is the `region_meshes` block at the bottom of this file:
+//! a sweep-line trapezoidation of the footprint outlines with snap-welding
+//! (banker's-round keys), per-cell additive-height labels, and conform T-junction
+//! resolution → (raised, cut) proto-meshes. Gated by `overlap_relief_probe`
+//! (RESEARCH.md §3.9 endpoint-exact welds / 1e-7 off-line note is load-bearing).
 
 use std::f64::consts::TAU;
 
@@ -25,7 +27,7 @@ use serde_json::{json, Value};
 /// span) that floors the relief base sink and the footprint coincidence band.
 pub const COINCIDENCE_EPS_FRAC: f64 = 5e-4;
 
-const HOST_SEG: f64 = 48.0; // realize's `_CYL_SEG` — the curved-host facet count
+pub const HOST_SEG: f64 = 48.0; // realize's `_CYL_SEG` — the curved-host facet count
 const MAX_STEPS: i64 = 64; // conform-tessellation cap per profile axis
 
 /// A resolved mark's profile in its host chart — the byte-exact-relevant fields of
@@ -65,7 +67,7 @@ fn e_guard(e: f64) -> f64 {
 /// chart-space offset ±d about (u0,v0), from the normal turn per world distance.
 /// `None` = flat (`ang < 1e-4` or `dist < 1e-9`). Naive `sqrt`·dot for `dist`
 /// (the reference uses `math.sqrt(dx·dx)`, NOT `math.dist`).
-fn curv_radius(ch: &Chart, u0: f64, v0: f64, d: (f64, f64)) -> Option<f64> {
+pub fn curv_radius(ch: &Chart, u0: f64, v0: f64, d: (f64, f64)) -> Option<f64> {
     let a = ch.sample(u0 - d.0, v0 - d.1);
     let b = ch.sample(u0 + d.0, v0 + d.1);
     let (na, nb) = (a.1, b.1);
@@ -238,15 +240,15 @@ pub fn relief_mesh(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str, base_h: 
 /// / coincidence between marks).
 #[derive(Clone, Debug)]
 pub struct Footprint {
-    o: [f64; 3],
-    n: [f64; 3],
-    tu: [f64; 3],
-    tv: [f64; 3],
-    kind: String,
-    hw: f64,
-    hh: f64,
+    pub o: [f64; 3],
+    pub n: [f64; 3],
+    pub tu: [f64; 3],
+    pub tv: [f64; 3],
+    pub kind: String,
+    pub hw: f64,
+    pub hh: f64,
     pub dz: f64,
-    ztol: f64,
+    pub ztol: f64,
     ndot: f64,
 }
 
@@ -416,4 +418,616 @@ pub fn fp_relation(a: &Footprint, b: &Footprint) -> Relation {
 /// Chart the host surface value of a mark (`_chart.surface_chart(env, mark.host)`).
 pub fn chart_host(host: &Geo) -> Chart {
     surface_chart(host)
+}
+
+// --------------------------------------------------------------------------- //
+//  §3.9 region ARRANGEMENT (`aitna/bpy/arrange.py`) — the interacting/          //
+//  overlapping-marks path. Two-D exact arrangement of footprint outlines →     //
+//  (raised, cut) proto-meshes. Pure arithmetic, byte-exact tier.               //
+// --------------------------------------------------------------------------- //
+
+use crate::compile::neumaier_sum;
+
+/// `_ROT0` — canonical frame rotation (kills vertical edges + duplicate x-events).
+const ROT0: f64 = 0.2137948;
+/// `_H_TOL_FRAC` — |H| below this fraction of the depth scale reads as flat.
+const H_TOL_FRAC: f64 = 1e-7;
+
+/// Python's builtin `round(x)` — round-half-to-EVEN (banker's), NOT `f64::round`
+/// (which is round-half-AWAY). A single wrong weld/conform key silently changes the
+/// arrangement (RESEARCH.md §3.9), so this is load-bearing.
+fn py_round_i64(x: f64) -> i64 {
+    x.round_ties_even() as i64
+}
+
+/// Python's `round(x, ndigits)` — correctly-rounded decimal, round-half-to-even.
+/// Rust's fixed-precision float formatting rounds half-to-even the same way CPython's
+/// `double_round` (dtoa) does, so a format→parse round-trip reproduces it. Used only
+/// as a SORT KEY component (`_fp_key`), so exact ordering — not the last ULP of the
+/// value — is what must match.
+fn py_round_dec(x: f64, nd: usize) -> f64 {
+    format!("{:.*}", nd, x).parse::<f64>().unwrap()
+}
+
+/// A 2-D point (x, y).
+type P2 = (f64, f64);
+/// A 3-D proto-mesh point (x, y, z).
+type P3 = (f64, f64, f64);
+/// An arrangement segment: endpoints + owner footprint index.
+type Seg = (P2, P2, usize);
+/// A proto-mesh face: its polygon + its per-face source span (a `[l,c,el,ec]` Value).
+pub type ProtoFace = (Vec<P3>, Value);
+
+/// One input footprint to the arrangement — a CONVEX outline in one 2-D chart frame.
+#[derive(Clone, Debug)]
+pub struct Fp2d {
+    pub poly: Vec<P2>,
+    pub dz: f64,
+    pub spans: Vec<Value>,
+}
+
+/// `_rot` (`arrange.py:39`).
+fn rot(pts: &[P2], a: f64) -> Vec<P2> {
+    let (c, s) = (a.cos(), a.sin());
+    pts.iter().map(|&(x, y)| (c * x - s * y, c * y + s * x)).collect()
+}
+
+/// `_shoelace` (`arrange.py:44`): explicit `s += …` running total → NAIVE fold
+/// (NOT `neumaier_sum` — the reference uses an accumulator loop, not `sum()`).
+fn shoelace(poly: &[P2]) -> f64 {
+    let n = poly.len();
+    let mut s = 0.0_f64;
+    for i in 0..n {
+        let (x0, y0) = poly[i];
+        let (x1, y1) = poly[(i + 1) % n];
+        s += x0 * y1 - x1 * y0;
+    }
+    0.5 * s
+}
+
+/// `_inside_convex` (`arrange.py:53`).
+fn inside_convex(poly: &[P2], p: P2, area_sign: f64) -> bool {
+    let (px, py) = p;
+    let n = poly.len();
+    for i in 0..n {
+        let (x0, y0) = poly[i];
+        let (x1, y1) = poly[(i + 1) % n];
+        let cr = (x1 - x0) * (py - y0) - (y1 - y0) * (px - x0);
+        if cr * area_sign < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// `_seg_x_range` (`arrange.py:66`).
+fn seg_x_range(s: &Seg) -> (f64, f64) {
+    (s.0 .0.min(s.1 .0), s.0 .0.max(s.1 .0))
+}
+
+/// `_y_at` (`arrange.py:70`): EXACT at endpoints (shared vertices produce identical
+/// corner floats → coincident geometry is exact by construction, never welded after).
+fn y_at(a: P2, b: P2, x: f64) -> f64 {
+    let (x0, y0) = a;
+    let (x1, y1) = b;
+    if x == x0 {
+        return y0;
+    }
+    if x == x1 {
+        return y1;
+    }
+    let t = (x - x0) / (x1 - x0);
+    y0 + t * (y1 - y0)
+}
+
+/// `_isect` (`arrange.py:80`): interior intersection params of two segments, or None.
+fn isect(a: (P2, P2), b: (P2, P2), tol: f64) -> Option<(f64, f64)> {
+    let ((ax0, ay0), (ax1, ay1)) = a;
+    let ((bx0, by0), (bx1, by1)) = b;
+    let (dax, day) = (ax1 - ax0, ay1 - ay0);
+    let (dbx, dby) = (bx1 - bx0, by1 - by0);
+    let den = dax * dby - day * dbx;
+    if den.abs() < tol * tol {
+        return None;
+    }
+    let ta = ((bx0 - ax0) * dby - (by0 - ay0) * dbx) / den;
+    let tb = ((bx0 - ax0) * day - (by0 - ay0) * dax) / den;
+    if (-1e-12..=1.0 + 1e-12).contains(&ta) && (-1e-12..=1.0 + 1e-12).contains(&tb) {
+        return Some((ta.max(0.0).min(1.0), tb.max(0.0).min(1.0)));
+    }
+    None
+}
+
+/// `_Weld` (`arrange.py:98`): snap-weld nearby 2-D points to one canonical rep.
+/// Grid keyed by banker's-rounded cell; first point seen at a cell is the rep, later
+/// points within `tol` weld to a rep in the 3×3 neighbourhood (fixed probe order).
+struct Weld {
+    tol: f64,
+    grid: std::collections::HashMap<(i64, i64), P2>,
+}
+impl Weld {
+    fn new(tol: f64) -> Weld {
+        Weld { tol, grid: std::collections::HashMap::new() }
+    }
+    fn get(&mut self, p: P2) -> P2 {
+        let k = (py_round_i64(p.0 / self.tol), py_round_i64(p.1 / self.tol));
+        const NB: [(i64, i64); 9] = [
+            (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1),
+            (1, 1), (1, -1), (-1, 1), (-1, -1),
+        ];
+        for (dx, dy) in NB {
+            if let Some(&q) = self.grid.get(&(k.0 + dx, k.1 + dy)) {
+                if (q.0 - p.0).powi(2) + (q.1 - p.1).powi(2) <= self.tol * self.tol {
+                    return q;
+                }
+            }
+        }
+        self.grid.insert(k, p);
+        p
+    }
+}
+
+/// `_split_segments` (`arrange.py:117`): footprint outlines → split, snap-welded
+/// segments — every pairwise crossing becomes a shared vertex.
+fn split_segments(fps: &[Fp2d], tol: f64) -> Vec<Seg> {
+    let mut raw: Vec<(P2, P2, usize)> = Vec::new();
+    for (ix, fp) in fps.iter().enumerate() {
+        let poly = &fp.poly;
+        for i in 0..poly.len() {
+            raw.push((poly[i], poly[(i + 1) % poly.len()], ix));
+        }
+    }
+    let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); raw.len()];
+    for i in 0..raw.len() {
+        for j in (i + 1)..raw.len() {
+            if raw[i].2 == raw[j].2 {
+                continue;
+            }
+            if let Some(hit) = isect(
+                (raw[i].0, raw[i].1),
+                (raw[j].0, raw[j].1),
+                tol,
+            ) {
+                cuts[i].push(hit.0);
+                cuts[j].push(hit.1);
+            }
+        }
+    }
+    let mut weld = Weld::new(tol);
+    let mut segs: Vec<Seg> = Vec::new();
+    for (idx, (a, b, ix)) in raw.iter().enumerate() {
+        let mut ts = cuts[idx].clone();
+        ts.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        let mut pts: Vec<P2> = Vec::with_capacity(ts.len() + 2);
+        pts.push(*a);
+        for t in &ts {
+            pts.push((a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1)));
+        }
+        pts.push(*b);
+        let pts: Vec<P2> = pts.into_iter().map(|p| weld.get(p)).collect();
+        for k in 0..pts.len() - 1 {
+            if pts[k] != pts[k + 1] {
+                segs.push((pts[k], pts[k + 1], *ix));
+            }
+        }
+    }
+    segs
+}
+
+/// `arrangement` (`arrange.py:147`): the trapezoidation of the footprint arrangement.
+/// Returns (tris, walls, rot). tris = (p0, p1, p2, subset); walls = ((a,b), below,
+/// above, owner_ix); subsets are ascending index sets (empty = outside).
+#[allow(clippy::type_complexity)]
+fn arrangement(
+    fps: &[Fp2d],
+    scale: f64,
+) -> (
+    Vec<(P2, P2, P2, Vec<usize>)>,
+    Vec<((P2, P2), Vec<usize>, Vec<usize>, usize)>,
+    f64,
+) {
+    let tol = 1e-7 * scale;
+    let mut rot_a = ROT0;
+    for _ in 0..4 {
+        let polys: Vec<Vec<P2>> = fps.iter().map(|fp| rot(&fp.poly, rot_a)).collect();
+        let mut ok = true;
+        'outer: for poly in &polys {
+            for i in 0..poly.len() {
+                let a = poly[i];
+                let b = poly[(i + 1) % poly.len()];
+                if (a.0 - b.0).abs() <= tol {
+                    ok = false;
+                    break 'outer;
+                }
+            }
+        }
+        if ok {
+            break;
+        }
+        rot_a += ROT0 * 1.6180339887;
+    }
+    let rpolys: Vec<Vec<P2>> = fps.iter().map(|fp| rot(&fp.poly, rot_a)).collect();
+    let signs: Vec<f64> = rpolys
+        .iter()
+        .map(|p| if shoelace(p) >= 0.0 { 1.0 } else { -1.0 })
+        .collect();
+
+    let subset_at = |p: P2| -> Vec<usize> {
+        (0..rpolys.len())
+            .filter(|&ix| inside_convex(&rpolys[ix], p, signs[ix]))
+            .collect()
+    };
+
+    // rotate the fps into rframe for split_segments (owner indices preserved).
+    let rfps: Vec<Fp2d> = fps
+        .iter()
+        .zip(&rpolys)
+        .map(|(fp, rp)| Fp2d { poly: rp.clone(), dz: fp.dz, spans: fp.spans.clone() })
+        .collect();
+    let segs = split_segments(&rfps, tol);
+
+    // events = sorted unique x-coords of all segment endpoints.
+    let mut events: Vec<f64> = Vec::new();
+    for s in &segs {
+        events.push(s.0 .0);
+        events.push(s.1 .0);
+    }
+    events.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    events.dedup();
+
+    let tri_ok = |p0: P2, p1: P2, p2: P2| -> bool {
+        let ar = (p1.0 - p0.0) * (p2.1 - p0.1) - (p1.1 - p0.1) * (p2.0 - p0.0);
+        ar.abs() > tol * tol
+    };
+
+    let mut tris: Vec<(P2, P2, P2, Vec<usize>)> = Vec::new();
+    let mut walls: Vec<((P2, P2), Vec<usize>, Vec<usize>, usize)> = Vec::new();
+    for e in 0..events.len().saturating_sub(1) {
+        let (x0, x1) = (events[e], events[e + 1]);
+        let xm = 0.5 * (x0 + x1);
+        let mut active: Vec<Seg> = segs
+            .iter()
+            .filter(|s| {
+                let (lo, hi) = seg_x_range(s);
+                lo <= xm && xm <= hi
+            })
+            .cloned()
+            .collect();
+        // stable sort by y at xm (Python computes the key once per element).
+        let keyed: Vec<(f64, Seg)> =
+            active.iter().map(|s| (y_at(s.0, s.1, xm), s.clone())).collect();
+        let mut keyed = keyed;
+        keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+        active = keyed.into_iter().map(|(_, s)| s).collect();
+
+        let mut labels: Vec<Vec<usize>> = Vec::new();
+        for k in 0..active.len().saturating_sub(1) {
+            let lo = &active[k];
+            let hi = &active[k + 1];
+            let ym = 0.5 * (y_at(lo.0, lo.1, xm) + y_at(hi.0, hi.1, xm));
+            labels.push(subset_at((xm, ym)));
+        }
+        for k in 0..active.len().saturating_sub(1) {
+            let sub = &labels[k];
+            if sub.is_empty() {
+                continue;
+            }
+            let lo = &active[k];
+            let hi = &active[k + 1];
+            let p00 = (x0, y_at(lo.0, lo.1, x0));
+            let p10 = (x1, y_at(lo.0, lo.1, x1));
+            let p11 = (x1, y_at(hi.0, hi.1, x1));
+            let p01 = (x0, y_at(hi.0, hi.1, x0));
+            if tri_ok(p00, p10, p11) {
+                tris.push((p00, p10, p11, sub.clone()));
+            }
+            if tri_ok(p00, p11, p01) {
+                tris.push((p00, p11, p01, sub.clone()));
+            }
+        }
+        for k in 0..active.len() {
+            let s = &active[k];
+            let below = if k > 0 { labels[k - 1].clone() } else { Vec::new() };
+            let above = if k < active.len() - 1 { labels[k].clone() } else { Vec::new() };
+            if below != above {
+                let a = (x0, y_at(s.0, s.1, x0));
+                let b = (x1, y_at(s.0, s.1, x1));
+                if a != b {
+                    walls.push(((a, b), below, above, s.2));
+                }
+            }
+        }
+    }
+    (tris, walls, rot_a)
+}
+
+/// `_subdivide` (`arrange.py:219`): k rounds of midpoint 4-way triangle split.
+#[allow(clippy::type_complexity)]
+fn subdivide(
+    mut tris: Vec<(P2, P2, P2, Vec<usize>)>,
+    mut walls: Vec<((P2, P2), Vec<usize>, Vec<usize>, usize)>,
+    k: i64,
+) -> (
+    Vec<(P2, P2, P2, Vec<usize>)>,
+    Vec<((P2, P2), Vec<usize>, Vec<usize>, usize)>,
+) {
+    for _ in 0..k {
+        let mut nt = Vec::with_capacity(tris.len() * 4);
+        for (p0, p1, p2, sub) in &tris {
+            let m01 = ((p0.0 + p1.0) / 2.0, (p0.1 + p1.1) / 2.0);
+            let m12 = ((p1.0 + p2.0) / 2.0, (p1.1 + p2.1) / 2.0);
+            let m20 = ((p2.0 + p0.0) / 2.0, (p2.1 + p0.1) / 2.0);
+            nt.push((*p0, m01, m20, sub.clone()));
+            nt.push((m01, *p1, m12, sub.clone()));
+            nt.push((m20, m12, *p2, sub.clone()));
+            nt.push((m01, m12, m20, sub.clone()));
+        }
+        tris = nt;
+        let mut nw = Vec::with_capacity(walls.len() * 2);
+        for ((a, b), below, above, own) in &walls {
+            let m = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            nw.push(((*a, m), below.clone(), above.clone(), *own));
+            nw.push(((m, *b), below.clone(), above.clone(), *own));
+        }
+        walls = nw;
+    }
+    (tris, walls)
+}
+
+/// `_conform` (`arrange.py:240`): resolve T-junctions — split every face edge at the
+/// (welded) vertices lying ON it, then centroid-fan. Insertion-ordered vertex table
+/// (later duplicates update the value, keep the position) mirrors Python's dict.
+fn conform(faces: &[ProtoFace], tol: f64) -> Vec<ProtoFace> {
+    // insertion-ordered vertex dedup keyed by banker's-rounded (x,y,z) cell.
+    let mut order: Vec<P3> = Vec::new();
+    let mut index: std::collections::HashMap<(i64, i64, i64), usize> =
+        std::collections::HashMap::new();
+    for (pts, _span) in faces {
+        for &p in pts {
+            let key = (
+                py_round_i64(p.0 / tol),
+                py_round_i64(p.1 / tol),
+                py_round_i64(p.2 / tol),
+            );
+            match index.get(&key) {
+                Some(&i) => order[i] = p,
+                None => {
+                    index.insert(key, order.len());
+                    order.push(p);
+                }
+            }
+        }
+    }
+    let vlist = order;
+    let mut out: Vec<ProtoFace> = Vec::new();
+    for (pts, span) in faces {
+        let n = pts.len();
+        let mut poly: Vec<P3> = Vec::new();
+        for i in 0..n {
+            let a = pts[i];
+            let b = pts[(i + 1) % n];
+            poly.push(a);
+            let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
+            let l2 = ab.0 * ab.0 + ab.1 * ab.1 + ab.2 * ab.2;
+            if l2 < tol * tol {
+                continue;
+            }
+            let mut ins: Vec<(f64, P3)> = Vec::new();
+            for &v in &vlist {
+                let av = (v.0 - a.0, v.1 - a.1, v.2 - a.2);
+                let t = (av.0 * ab.0 + av.1 * ab.1 + av.2 * ab.2) / l2;
+                if t <= 1e-9 || t >= 1.0 - 1e-9 {
+                    continue;
+                }
+                let dx = av.0 - t * ab.0;
+                let dy = av.1 - t * ab.1;
+                let dz = av.2 - t * ab.2;
+                if dx * dx + dy * dy + dz * dz < tol * tol {
+                    ins.push((t, v));
+                }
+            }
+            ins.sort_by(|x, y| {
+                x.0.partial_cmp(&y.0)
+                    .unwrap()
+                    .then(x.1 .0.partial_cmp(&y.1 .0).unwrap())
+                    .then(x.1 .1.partial_cmp(&y.1 .1).unwrap())
+                    .then(x.1 .2.partial_cmp(&y.1 .2).unwrap())
+            });
+            for (_t, v) in ins {
+                poly.push(v);
+            }
+        }
+        if poly.len() == pts.len() {
+            out.push((pts.clone(), span.clone()));
+            continue;
+        }
+        let m = poly.len();
+        let c = (
+            neumaier_sum(poly.iter().map(|p| p.0)) / (m as f64),
+            neumaier_sum(poly.iter().map(|p| p.1)) / (m as f64),
+            neumaier_sum(poly.iter().map(|p| p.2)) / (m as f64),
+        );
+        for i in 0..m {
+            let a = poly[i];
+            let b = poly[(i + 1) % m];
+            if a != b {
+                out.push((vec![c, a, b], span.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// `region_meshes` (`arrange.py:296`): the §3.9 region assembly — (raised, cut)
+/// proto-meshes, each a list of faces in the INPUT frame (rotation undone).
+pub fn region_meshes(
+    fps: &[Fp2d],
+    scale: f64,
+    sink: f64,
+    subdiv: i64,
+) -> (Vec<ProtoFace>, Vec<ProtoFace>) {
+    // canonical footprint order — geometry, not source order, keys everything.
+    let fp_key = |fp: &Fp2d| -> (f64, f64, f64, f64, usize) {
+        let poly = &fp.poly;
+        let cx = neumaier_sum(poly.iter().map(|p| p.0)) / (poly.len() as f64);
+        let cy = neumaier_sum(poly.iter().map(|p| p.1)) / (poly.len() as f64);
+        (
+            py_round_dec(cx, 9),
+            py_round_dec(cy, 9),
+            py_round_dec(shoelace(poly).abs(), 12),
+            py_round_dec(fp.dz, 12),
+            poly.len(),
+        )
+    };
+    let mut order: Vec<usize> = (0..fps.len()).collect();
+    order.sort_by(|&i, &j| {
+        let (a, b) = (fp_key(&fps[i]), fp_key(&fps[j]));
+        a.0.partial_cmp(&b.0)
+            .unwrap()
+            .then(a.1.partial_cmp(&b.1).unwrap())
+            .then(a.2.partial_cmp(&b.2).unwrap())
+            .then(a.3.partial_cmp(&b.3).unwrap())
+            .then(a.4.cmp(&b.4))
+    });
+    let fps: Vec<Fp2d> = order.into_iter().map(|i| fps[i].clone()).collect();
+
+    let depth_scale = {
+        let m = fps.iter().map(|fp| fp.dz.abs()).fold(0.0_f64, f64::max);
+        if m == 0.0 {
+            1.0
+        } else {
+            m
+        }
+    };
+    let htol = H_TOL_FRAC * depth_scale;
+    let h = |sub: &[usize]| -> f64 {
+        let v = neumaier_sum(sub.iter().map(|&ix| fps[ix].dz));
+        if v.abs() < htol {
+            0.0
+        } else {
+            v
+        }
+    };
+    let area: Vec<f64> = fps.iter().map(|fp| shoelace(&fp.poly).abs()).collect();
+    let face_span = |sub: &[usize]| -> Value {
+        // min by (area, -ix): smallest area, ties to the LARGEST index.
+        let best = *sub
+            .iter()
+            .min_by(|&&i, &&j| {
+                area[i]
+                    .partial_cmp(&area[j])
+                    .unwrap()
+                    .then((j as i64).cmp(&(i as i64)))
+            })
+            .unwrap();
+        fps[best].spans.last().unwrap().clone()
+    };
+
+    let (tris, walls, rot_a) = arrangement(&fps, scale);
+    let (tris, walls) = subdivide(tris, walls, subdiv);
+    let cut_top = tris
+        .iter()
+        .filter_map(|t| {
+            let hv = h(&t.3);
+            if hv > 0.0 {
+                Some(hv)
+            } else {
+                None
+            }
+        })
+        .fold(0.0_f64, f64::max)
+        + sink;
+
+    let un = -rot_a;
+    let (cu, su) = (un.cos(), un.sin());
+
+    let mut raised: Vec<ProtoFace> = Vec::new();
+    let mut cut: Vec<ProtoFace> = Vec::new();
+    for (p0, p1, p2, sub) in &tris {
+        let hv = h(sub);
+        let span = face_span(sub);
+        if hv > 0.0 {
+            raised.push((
+                vec![(p0.0, p0.1, hv), (p1.0, p1.1, hv), (p2.0, p2.1, hv)],
+                span.clone(),
+            ));
+            raised.push((
+                vec![
+                    (p2.0, p2.1, -sink),
+                    (p1.0, p1.1, -sink),
+                    (p0.0, p0.1, -sink),
+                ],
+                span,
+            ));
+        } else if hv < 0.0 {
+            cut.push((
+                vec![(p2.0, p2.1, hv), (p1.0, p1.1, hv), (p0.0, p0.1, hv)],
+                span.clone(),
+            ));
+            cut.push((
+                vec![
+                    (p0.0, p0.1, cut_top),
+                    (p1.0, p1.1, cut_top),
+                    (p2.0, p2.1, cut_top),
+                ],
+                span,
+            ));
+        }
+    }
+    for ((a, b), below, above, own) in &walls {
+        let hb = h(below);
+        let ha = h(above);
+        let span = fps[*own].spans.last().unwrap().clone();
+        // raised-solid wall
+        let rb = if hb > 0.0 { Some(hb) } else { None };
+        let ra = if ha > 0.0 { Some(ha) } else { None };
+        if rb.is_some() || ra.is_some() {
+            let z0 = if rb.is_none() || ra.is_none() {
+                -sink
+            } else {
+                rb.unwrap().min(ra.unwrap())
+            };
+            let z1 = [rb, ra].into_iter().flatten().fold(f64::NEG_INFINITY, f64::max);
+            if z1 > z0 {
+                raised.push((
+                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
+                    span.clone(),
+                ));
+            }
+        }
+        // cut-solid wall
+        let cb = if hb < 0.0 { Some(hb) } else { None };
+        let ca = if ha < 0.0 { Some(ha) } else { None };
+        if cb.is_some() || ca.is_some() {
+            let z0 = [cb, ca].into_iter().flatten().fold(f64::INFINITY, f64::min);
+            let z1 = if cb.is_none() || ca.is_none() {
+                cut_top
+            } else {
+                cb.unwrap().max(ca.unwrap())
+            };
+            if z1 > z0 {
+                cut.push((
+                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
+                    span,
+                ));
+            }
+        }
+    }
+    let tol = 8e-7 * scale;
+    let raised = conform(&raised, tol);
+    let cut = conform(&cut, tol);
+
+    let unrot = |faces: Vec<ProtoFace>| -> Vec<ProtoFace> {
+        faces
+            .into_iter()
+            .map(|(pts, span)| {
+                let pts = pts
+                    .into_iter()
+                    .map(|p| (cu * p.0 - su * p.1, cu * p.1 + su * p.0, p.2))
+                    .collect();
+                (pts, span)
+            })
+            .collect()
+    };
+    (unrot(raised), unrot(cut))
 }

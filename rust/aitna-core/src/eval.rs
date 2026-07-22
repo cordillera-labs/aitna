@@ -36,6 +36,72 @@ pub struct ReliefWrap {
     pub mesh: Geo,
 }
 
+/// A resolved relief record used across the §3.9 pass (`_resolve_relief` output):
+/// the mark's chart/profile/footprint + host + accumulated source spans.
+struct GroupRec {
+    kind: String,
+    owner: String,
+    ch: crate::chart::Chart,
+    mg: MarkGeom,
+    depth: f64,
+    fp: relief::Footprint,
+    /// `mark.host` — the surface value (`same_host` group-frame test).
+    host: Geo,
+    /// accumulated `_span_of` source spans (`[l,c,el,ec]`).
+    spans: Vec<Value>,
+}
+
+/// `_mark_poly_2d` (`evaluator.py:4013`): a mark's footprint outline as a 2-D polygon
+/// about (cx, cy) — a disc's realized 48-gon, a quad's four corners. In a
+/// cross-selector FLAT group (`frame = Some((fp, tu0, tv0))`) the quad's OWN tangent
+/// axes project into the group frame; on a shared host (`frame = None`) the quad is
+/// axis-aligned. Theta is NOT applied here (matches the reference).
+fn mark_poly_2d(
+    mk: &MarkGeom,
+    cx: f64,
+    cy: f64,
+    frame: Option<(&relief::Footprint, [f64; 3], [f64; 3])>,
+) -> Vec<(f64, f64)> {
+    use std::f64::consts::TAU;
+    if mk.kind == "disc" {
+        let r = mk.r;
+        return (0..48)
+            .map(|i| {
+                let a = TAU * (i as f64) / 48.0;
+                (cx + r * a.cos(), cy + r * a.sin())
+            })
+            .collect();
+    }
+    let (hw, hh) = (0.5 * mk.w, 0.5 * mk.h);
+    match frame {
+        None => vec![
+            (cx - hw, cy - hh),
+            (cx + hw, cy - hh),
+            (cx + hw, cy + hh),
+            (cx - hw, cy + hh),
+        ],
+        Some((f, tu0, tv0)) => {
+            let ax = (
+                f.tu[0] * tu0[0] + f.tu[1] * tu0[1] + f.tu[2] * tu0[2],
+                f.tu[0] * tv0[0] + f.tu[1] * tv0[1] + f.tu[2] * tv0[2],
+            );
+            let ay = (
+                f.tv[0] * tu0[0] + f.tv[1] * tu0[1] + f.tv[2] * tu0[2],
+                f.tv[0] * tv0[0] + f.tv[1] * tv0[1] + f.tv[2] * tv0[2],
+            );
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                .into_iter()
+                .map(|(sx, sy): (f64, f64)| {
+                    (
+                        cx + sx * hw * ax.0 + sy * hh * ay.0,
+                        cy + sx * hw * ax.1 + sy * hh * ay.1,
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
 /// A charted mark (`disc r on <face> [@ (u%,v%)]`, §3.9) — a profile embedded in a
 /// host face's chart. Not a Geo node: `emboss`/`engrave` consume it (`Val::Mark`).
 /// Mirrors the reference `ChartedMark` (the byte-exact-relevant fields).
@@ -419,27 +485,26 @@ impl<'a> Env<'a> {
         None
     }
 
-    /// The §3.9 relief pass (`_apply_reliefs`), DISJOINT slice: each `emboss`/
-    /// `engrave` whose footprint is disjoint from every other is grafted as an
-    /// `Op(union|diff, host, MeshData)` via `_relief_mesh`. Interacting/overlapping
-    /// groups (the exact 2-D region arrangement, `arrange.region_meshes`) are
-    /// DEFERRED — a group of >1 non-disjoint marks returns an error rather than a
-    /// silently-wrong mesh. Wraps are returned in group order (source order for the
-    /// all-disjoint case), so the caller nests the `Op`s deterministically.
-    pub fn eval_reliefs(&mut self, part_names: &[String]) -> Result<Vec<ReliefWrap>, String> {
+    /// The §3.9 relief pass (`_apply_reliefs`), FULL: `_resolve_relief` records →
+    /// `_merge_identical_marks` (identical outlines sum depth) → coincident-outline
+    /// refusal → interaction grouping (transitive closure of "not disjoint" per host
+    /// part). A single-member group grafts one `Op(union|diff, host, MeshData)` via
+    /// `_relief_mesh` (the conform-grid path); a multi-member group runs the exact
+    /// 2-D region arrangement (`_apply_relief_group` → `arrange.region_meshes`),
+    /// yielding ≤2 solids (a RAISED union + a CUT difference). Wraps are returned in
+    /// group order, so the caller nests the `Op`s deterministically. `src` feeds the
+    /// byte→line/col mapper for the group path's per-face `MeshData` spans.
+    pub fn eval_reliefs(
+        &mut self,
+        part_names: &[String],
+        src: &str,
+    ) -> Result<Vec<ReliefWrap>, String> {
         let names: std::collections::HashSet<&str> =
             part_names.iter().map(String::as_str).collect();
-        struct Rec {
-            kind: String,
-            owner: String,
-            ch: crate::chart::Chart,
-            mg: MarkGeom,
-            depth: f64,
-            fp: relief::Footprint,
-        }
-        let mut recs: Vec<Rec> = Vec::new();
+        let mut recs: Vec<GroupRec> = Vec::new();
         // reborrow: iterate a snapshot of the relief statements (self.body is 'a).
-        let reliefs: Vec<(&str, &Expr, Option<&Expr>)> = self
+        // `span` rides along for the group path's per-face `MeshData` spans.
+        let reliefs: Vec<(&str, &Expr, Option<&Expr>, crate::token::Span)> = self
             .body
             .iter()
             .filter_map(|st| match &st.kind {
@@ -448,11 +513,11 @@ impl<'a> Env<'a> {
                     subject,
                     depth,
                     ..
-                } => Some((kind.as_str(), subject, depth.as_ref())),
+                } => Some((kind.as_str(), subject, depth.as_ref(), st.span)),
                 _ => None,
             })
             .collect();
-        for (kind, subject, depth_expr) in reliefs {
+        for (kind, subject, depth_expr, span) in reliefs {
             let mark = match self.eval(subject)? {
                 Val::Mark(m) => *m,
                 _ => {
@@ -490,14 +555,87 @@ impl<'a> Env<'a> {
                 theta: mark.theta,
             };
             let fp = relief::relief_footprint(&ch, &mg, depth, kind);
-            recs.push(Rec {
+            // `_span_of(st)` = (line, col, end_line, end_col) via the byte→line/col
+            // mapper (matches `ir.py::_src`), the group path's per-face `MeshData` span.
+            let (l, c) = crate::compile::byte_to_linecol(src, span.start);
+            let (el, ec) = crate::compile::byte_to_linecol(src, span.end);
+            recs.push(GroupRec {
                 kind: kind.to_string(),
                 owner,
                 ch,
                 mg,
                 depth,
                 fp,
+                host: *mark.host,
+                spans: vec![json!([l, c, el, ec])],
             });
+        }
+
+        // `_merge_identical_marks`: reliefs whose footprints have IDENTICAL outlines
+        // (same mark embossed AND engraved, or re-raised) merge into one record —
+        // dz sums, spans concatenate; records whose merged |dz| ≤ 1e-12 drop.
+        {
+            let mut out: Vec<usize> = Vec::new();
+            let mut drop = vec![false; recs.len()];
+            for i in 0..recs.len() {
+                let mut merged = false;
+                for &oi in &out {
+                    let (a, b) = (&recs[oi], &recs[i]);
+                    if a.owner != b.owner {
+                        continue;
+                    }
+                    let fa = &a.fp;
+                    let fb = &b.fp;
+                    if fa.kind == fb.kind
+                        && (fa.hw - fb.hw).abs() < 1e-12
+                        && (fa.hh - fb.hh).abs() < 1e-12
+                        && (0..3).all(|k| (fa.o[k] - fb.o[k]).abs() < 1e-9)
+                        && (0..3).all(|k| (fa.n[k] - fb.n[k]).abs() < 1e-9)
+                    {
+                        let dz = recs[i].fp.dz;
+                        let sp = recs[i].spans.clone();
+                        recs[oi].fp.dz += dz;
+                        recs[oi].spans.extend(sp);
+                        drop[i] = true;
+                        merged = true;
+                        break;
+                    }
+                }
+                if !merged {
+                    out.push(i);
+                }
+            }
+            for i in 0..recs.len() {
+                if recs[i].fp.dz.abs() <= 1e-12 {
+                    drop[i] = true;
+                }
+            }
+            // rebuild recs in original order, minus dropped (stable).
+            let mut kept: Vec<GroupRec> = Vec::new();
+            for (i, r) in recs.into_iter().enumerate() {
+                if !drop[i] {
+                    kept.push(r);
+                }
+            }
+            recs = kept;
+        }
+
+        // Coincident-outline refusal (`_apply_reliefs`): two marks whose edges run
+        // together within the coincidence band make a degenerate step wall — strict
+        // mode rejects (this evaluator is strict, matching `compile_ir`).
+        for i in 0..recs.len() {
+            for j in (i + 1)..recs.len() {
+                if recs[i].owner == recs[j].owner
+                    && relief::fp_relation(&recs[i].fp, &recs[j].fp)
+                        == relief::Relation::Coincident
+                {
+                    return Err(
+                        "E-CAP: the outlines of two marks run together — coincident \
+                         edges make a degenerate step wall; inset or move one of them"
+                            .to_string(),
+                    );
+                }
+            }
         }
 
         // Interaction groups: transitive closure of "not disjoint" per host part
@@ -528,25 +666,193 @@ impl<'a> Env<'a> {
 
         let mut wraps = Vec::new();
         for g in &groups {
-            if g.len() != 1 {
-                let who = g
-                    .iter()
-                    .map(|&i| recs[i].owner.as_str())
-                    .collect::<Vec<_>>()
-                    .join("+");
-                return Err(format!(
-                    "interacting/overlapping charted marks on '{who}' are not yet ported \
-                     (Phase 3a covers the DISJOINT slice; the exact 2-D region \
-                     arrangement `arrange.region_meshes` is deferred)"
-                ));
+            if g.len() == 1 {
+                // Solitary mark: the fast conform-grid path (`_apply_single_relief`).
+                let r = &recs[g[0]];
+                let mesh = relief::relief_mesh(&r.ch, &r.mg, r.depth, &r.kind, 0.0);
+                let op = if r.kind == "emboss" { "union" } else { "diff" };
+                wraps.push(ReliefWrap {
+                    owner: r.owner.clone(),
+                    op: op.to_string(),
+                    mesh,
+                });
+            } else {
+                // Interacting marks: the exact §3.9 region arrangement
+                // (`_apply_relief_group` → `arrange.region_meshes`) → ≤2 solids.
+                for w in Self::apply_relief_group(&recs, g)? {
+                    wraps.push(w);
+                }
             }
-            let r = &recs[g[0]];
-            let mesh = relief::relief_mesh(&r.ch, &r.mg, r.depth, &r.kind, 0.0);
-            let op = if r.kind == "emboss" { "union" } else { "diff" };
+        }
+        Ok(wraps)
+    }
+
+    /// `_apply_relief_group` (`evaluator.py:3911`): interacting marks share a common
+    /// 2-D frame (the SAME host surface value, or coplanar flat faces); the exact
+    /// footprint arrangement produces ≤2 solids for the whole group (a RAISED union
+    /// and a CUT difference), each a `MeshData` lifted back through the chart.
+    fn apply_relief_group(
+        recs: &[GroupRec],
+        g: &[usize],
+    ) -> Result<Vec<ReliefWrap>, String> {
+        use relief::Fp2d;
+        let m0 = &recs[g[0]];
+        let owner = m0.owner.clone();
+        let same_host = g.iter().all(|&i| recs[i].host == m0.host);
+
+        // (fps2d, lift). `lift(x,y,z)` maps a proto point back to world space.
+        let e_guard = |e: f64| if e.abs() > 1e-9 { e } else { 1e-9 };
+        let mut fps2d: Vec<Fp2d> = Vec::new();
+        // lift is chosen per branch; captured data differs, so box it. Borrows the
+        // shared chart on the same_host branch, hence the elided lifetime.
+        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_>;
+
+        if same_host {
+            let ch = &m0.ch;
+            let e_u = e_guard(ch.e_u);
+            let e_v = e_guard(ch.e_v);
+            let periodic = ch.domain_u == crate::chart::Domain::Periodic;
+            let u0 = m0.mg.u;
+            let unwrap = move |u: f64| -> f64 {
+                if !periodic {
+                    u
+                } else {
+                    let du = (u - u0) - ((u - u0) + 0.5).floor();
+                    u0 + du
+                }
+            };
+            for &i in g {
+                let mk = &recs[i].mg;
+                let cx = unwrap(mk.u) * e_u;
+                let cy = mk.v * e_v;
+                fps2d.push(Fp2d {
+                    poly: mark_poly_2d(mk, cx, cy, None),
+                    dz: recs[i].fp.dz,
+                    spans: recs[i].spans.clone(),
+                });
+            }
+            // SAFETY of the borrow: `ch` outlives the arrangement call (region_meshes
+            // returns owned protos before lift runs). Re-derive e_u/e_v inside.
+            let ch2 = &m0.ch;
+            let eu = e_guard(ch2.e_u);
+            let ev = e_guard(ch2.e_v);
+            lift = Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                let (o, nrm, _tu, _tv) = ch2.sample(x / eu, y / ev);
+                [o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z]
+            });
+        } else {
+            // Different selectors: only COPLANAR FLAT faces share a frame exactly.
+            let f0 = &m0.fp;
+            let (o0, n0, tu0, tv0) = (f0.o, f0.n, f0.tu, f0.tv);
+            for &i in &g[1..] {
+                let f = &recs[i].fp;
+                let ndot = f.n[0] * n0[0] + f.n[1] * n0[1] + f.n[2] * n0[2];
+                let d = [f.o[0] - o0[0], f.o[1] - o0[1], f.o[2] - o0[2]];
+                let zoff = d[0] * n0[0] + d[1] * n0[1] + d[2] * n0[2];
+                if ndot < 0.99999 || zoff.abs() > 1e-6 || f.ztol > 1e-4 || f0.ztol > 1e-4 {
+                    return Err(
+                        "overlapping marks must share ONE surface — declare a single \
+                         `surface` handle for the face and put both marks on it \
+                         (cross-selector overlap is exact only on a shared chart or a \
+                         flat face)"
+                            .to_string(),
+                    );
+                }
+            }
+            for &i in g {
+                let f = &recs[i].fp;
+                let d = [f.o[0] - o0[0], f.o[1] - o0[1], f.o[2] - o0[2]];
+                let cx = d[0] * tu0[0] + d[1] * tu0[1] + d[2] * tu0[2];
+                let cy = d[0] * tv0[0] + d[1] * tv0[1] + d[2] * tv0[2];
+                fps2d.push(Fp2d {
+                    poly: mark_poly_2d(&recs[i].mg, cx, cy, Some((f, tu0, tv0))),
+                    dz: recs[i].fp.dz,
+                    spans: recs[i].spans.clone(),
+                });
+            }
+            lift = Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                [
+                    o0[0] + tu0[0] * x + tv0[0] * y + n0[0] * z,
+                    o0[1] + tu0[1] * x + tv0[1] * y + n0[1] * z,
+                    o0[2] + tu0[2] * x + tv0[2] * y + n0[2] * z,
+                ]
+            });
+        }
+
+        let span2d = {
+            let mut mx = 0.0_f64;
+            for fp in &fps2d {
+                for p in &fp.poly {
+                    mx = mx.max(p.0.abs().max(p.1.abs()));
+                }
+            }
+            let v = mx * 2.0;
+            if v == 0.0 {
+                1.0
+            } else {
+                v
+            }
+        };
+
+        // curvature: sink sagitta + subdivision depth, from the shared chart.
+        let (mut sag, mut subdiv) = (0.0_f64, 0_i64);
+        if same_host {
+            let ch = &m0.ch;
+            let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.poly[0].0))
+                / (fps2d.len() as f64);
+            let e_u = e_guard(ch.e_u);
+            if let Some(r) = relief::curv_radius(ch, cavg_u / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
+            {
+                sag = r * (1.0 - (std::f64::consts::PI / relief::HOST_SEG).cos());
+                let step = r * (std::f64::consts::TAU / 96.0);
+                let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
+                subdiv = raw.clamp(0, 4);
+            }
+        }
+        let maxdepth = fps2d.iter().map(|f| f.dz.abs()).fold(0.0_f64, f64::max);
+        let sink = 2.0 * sag
+            + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
+
+        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv);
+
+        let mut wraps = Vec::new();
+        for (proto, op) in [(raised, "union"), (cut, "diff")] {
+            if proto.is_empty() {
+                continue;
+            }
+            // vpool: dedup lifted verts by exact value (Python dict float equality —
+            // −0.0 and 0.0 collide, so normalize the sign of zero before the key).
+            let mut vpool: std::collections::HashMap<(u64, u64, u64), usize> =
+                std::collections::HashMap::new();
+            let mut verts: Vec<Value> = Vec::new();
+            let mut faces: Vec<Value> = Vec::new();
+            let mut spans: Vec<Value> = Vec::new();
+            let key = |w: [f64; 3]| -> (u64, u64, u64) {
+                let n = |x: f64| (if x == 0.0 { 0.0 } else { x }).to_bits();
+                (n(w[0]), n(w[1]), n(w[2]))
+            };
+            for (pts, span) in &proto {
+                let mut fi: Vec<usize> = Vec::with_capacity(pts.len());
+                for &(x, y, z) in pts {
+                    let w = lift(x, y, z);
+                    let k = *vpool.entry(key(w)).or_insert_with(|| {
+                        let idx = verts.len();
+                        verts.push(json!([w[0], w[1], w[2]]));
+                        idx
+                    });
+                    fi.push(k);
+                }
+                faces.push(json!(fi));
+                spans.push(span.clone());
+            }
             wraps.push(ReliefWrap {
-                owner: r.owner.clone(),
+                owner: owner.clone(),
                 op: op.to_string(),
-                mesh,
+                mesh: Geo::MeshData {
+                    verts: json!(verts),
+                    faces: json!(faces),
+                    spans: json!(spans),
+                },
             });
         }
         Ok(wraps)

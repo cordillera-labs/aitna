@@ -188,7 +188,7 @@ fn evaluator_never_produces_wrong_geo() {
             .collect();
         let mut relief_map: HashMap<String, Vec<(String, Value)>> = HashMap::new();
         if body.iter().any(|s| matches!(&s.kind, StmtKind::Relief { .. })) {
-            let wraps = env.eval_reliefs(&part_names).expect("relief pass");
+            let wraps = env.eval_reliefs(&part_names, &src).expect("relief pass");
             for w in wraps {
                 let mesh = serde_json::to_value(&w.mesh).unwrap();
                 relief_map.entry(w.owner).or_default().push((w.op, mesh));
@@ -969,5 +969,34 @@ fn tread_plate_provenance_matches_postfreeze_golden_byte_exact() {
         "gallery__tread_plate.aitna",
         "tread_plate",
         "aitna/gallery/tread_plate.aitna",
+    );
+}
+
+/// P3a INTERACTING RELIEF (emboss/engrave, §3.9 region ARRANGEMENT):
+/// `overlap_relief_probe` — TWO equal `quad` emboss marks on ONE shared `surface`
+/// handle whose footprints CROSS, so `_fp_relation` reports non-disjoint and the
+/// pass routes to `_apply_relief_group` → `arrange.region_meshes` (the exact 2-D
+/// sweep-line arrangement: canonical rotation → snap-weld → trapezoidation →
+/// per-cell H=Σdz labels → conform T-junction resolution) instead of the disjoint
+/// conform-grid path. The three cells (A-only, B-only, A∩B at double height) join
+/// through step walls into ONE RAISED union solid (`Op(union, plate, MeshData)`;
+/// both marks emboss, so no cut). Locks banker's-round weld/conform keys, the
+/// geometry-keyed footprint sort, and neumaier centroid/H sums against the golden.
+#[test]
+fn overlap_relief_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__overlap_relief_probe.aitna",
+        "overlap_relief_probe",
+    );
+}
+/// The byte-exact half: the region arrangement's `MeshData` verts/faces + per-face
+/// SPANS (the emboss statements' `[l,c,el,ec]` source positions) byte-match the
+/// post-freeze golden — the frontier for the 2-D arrangement's determinism.
+#[test]
+fn overlap_relief_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__overlap_relief_probe.aitna",
+        "overlap_relief_probe",
+        "aitna/eval/programs/overlap_relief_probe.aitna",
     );
 }

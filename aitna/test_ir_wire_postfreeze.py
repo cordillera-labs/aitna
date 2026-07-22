@@ -234,6 +234,19 @@ ASSETS = [
         "aitna/gallery/tread_plate.aitna",
         "rust/aitna-core/tests/corpus/gallery__tread_plate.aitna",
     ),
+    # P3a interacting/overlapping RELIEF (emboss/engrave, §3.9 region ARRANGEMENT):
+    # `overlap_relief_probe` — TWO equal `quad` emboss marks on ONE shared `surface`
+    # handle whose footprints CROSS, so `_fp_relation` reports non-disjoint and the
+    # pass routes to `_apply_relief_group`→`arrange.region_meshes` (the exact 2-D
+    # sweep-line arrangement: canonical rotation, snap-weld, trapezoidation, per-cell
+    # H=Σdz labels, conform T-junction resolution). The three cells (A-only, B-only,
+    # A∩B at double height) join through step walls into ONE RAISED union solid
+    # (`Op(union, plate, MeshData)`; no cut, both marks emboss). Determinism: banker's
+    # -round weld keys, geometry-keyed footprint sort, neumaier centroid/H sums.
+    (
+        "aitna/eval/programs/overlap_relief_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__overlap_relief_probe.aitna",
+    ),
 ]
 
 

@@ -37,7 +37,7 @@ use crate::token::Span;
 /// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
 /// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
 /// offset at/past EOF clamps to the end position.
-fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
+pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
     let byte = byte as usize;
     let mut line: i64 = 1;
     let mut col: i64 = 1;
@@ -1005,15 +1005,16 @@ pub fn compile_static<'a>(
     // ---- charted-mark relief pass (§3.9, Phase 3a) ----
     // `emboss`/`engrave` graft a symbolic relief `MeshData` onto the host part with
     // an `Op(union|diff, host, mesh)`. Applied AFTER every part is built (the relief
-    // charts the ORIGINAL analytic host). DISJOINT marks only; interacting groups
-    // error (the exact region arrangement is deferred). Reliefs target DIRECT parts.
+    // charts the ORIGINAL analytic host). Disjoint marks take the conform-grid path;
+    // interacting groups run the exact 2-D region arrangement (a group may graft two
+    // nested `Op`s — raised union then cut diff). Reliefs target DIRECT parts.
     let direct_names: Vec<String> = parts
         .iter()
         .filter(|p| p.instance.is_none())
         .map(|p| p.id.clone())
         .collect();
     if body.iter().any(|st| matches!(&st.kind, StmtKind::Relief { .. })) {
-        for w in env.eval_reliefs(&direct_names)? {
+        for w in env.eval_reliefs(&direct_names, src)? {
             let mesh_v = serde_json::to_value(&w.mesh).map_err(|e| e.to_string())?;
             if let Some(p) = parts
                 .iter_mut()
