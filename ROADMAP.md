@@ -59,10 +59,23 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   region/selector finish targets have landed — both hazard_bollard gates are
   un-ignored + byte-exact, and ZERO `#[ignore]`d tests remain in `rust/`. The
   byte-exact IR/wire port (everything LEFT of `evaluate`) is feature-complete.
-- **Phase 2 is next** — chart analytic + placement baking, still byte-exact.
-- Geometry-backend kernel choice is ratified in `DECISIONS.md` ("Geometry backend:
-  a MESH kernel (`manifold`) …"); the `manifold` wasm/determinism spike is the
-  Phase-3-entry gate.
+- **Phase 2 COMPLETE (`55ed82c`).** The full analytic chart tier is ported
+  byte-exact: flat kernel + `@`-sample (`ff81b3e`), on-mount grid/linear (`5b13b71`),
+  ring/radial (`70cceec`), curved hosts cyl/cone/sphere (`a72f5d4`), sweep
+  ribbon/tube (`ec72175`), revolve+loft (`e748550`), caps/faces/tubular +
+  selector_region planar/tubular finish targets (`55ed82c`). 52 eval_geo gates green;
+  no analytic `not-ported` chart stub remains. The `hypot`/`math.dist` byte-exact
+  boundary was CROSSED, not hit — CPython `vector_norm` ports 0-ULP (`vecnorm.rs`,
+  RESEARCH.md `7eca573`). So the analytic tier reaches all the way to the mesh line.
+- **KNOWN GAP (not a Phase-2 blocker): `scatter` is not in the IR.** `scatter … on S`
+  is surface-charted but lives only in the realizer (`_call_scatter`), NOT in
+  `expand.py`/`ir.py` — so its deterministic (seeded) placements never reach the
+  `ir_wire`. This is the SAME shape as the old materials-not-in-IR issue; a future
+  "scatter-into-IR" normative slice (reference + spec + goldens first) would fold it
+  in. Flagged for a design call, not fixed autonomously.
+- **Phase 3 is next** — the ε-regime pivot at mesh/CSG. Kernel ratified in
+  `DECISIONS.md` (`manifold`); the `manifold` wasm/cross-platform-determinism spike is
+  the Phase-3-ENTRY gate and runs BEFORE any mesh-evaluator port.
 
 ---
 
@@ -74,7 +87,7 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
 - **Exit:** both hazard_bollard gates un-ignored + green; no golden regresses;
   strict-superset invariant holds both style modes.
 
-## Phase 2 — chart analytic + placement baking  ·  byte-exact  ·  NEXT
+## Phase 2 — chart analytic + placement baking  ·  byte-exact  ·  DONE (`55ed82c`)
 
 **Goal:** port the part of the evaluator that stays float-deterministic, so it's
 gated the cheap way before we cross the mesh line.
