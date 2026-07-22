@@ -183,6 +183,24 @@ ASSETS = [
         "aitna/eval/programs/sweep_tube_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__sweep_tube_probe.aitna",
     ),
+    # P2S5b REVOLVE + LOFT charts (arc-length byte-exact): the surface_chart
+    # revolve/loft tier. `revolve_probe`: an OPEN meridian `polyline` lathed about
+    # Z → `_revolve_shell` (`_meridian_pts` `math.hypot`=`vector_norm`; a 2-D
+    # `math.dist` meridian arc-length table + `neumaier_sum`; `mer_at` interp;
+    # `smp` θ=angle·u cos/sin + `_norm`/`_cross` naive frame; `E_u=angle·(rmin+rmax)/2`,
+    # `E_v=total`), exercised at a FULL revolution (PERIODIC-u) AND a τ/2 SECTOR
+    # (BOUNDED-u). `loft_probe`: a skinned band between two OPEN profiles →
+    # `_loft_ribbon` (`_path_sample_at`→`sample_polyline`: `math.dist`=`vector_norm`
+    # seglens + `neumaier_sum` total; lerp `pa→pb`; finite-diff `t_u`; naive
+    # `_norm`/`_cross`; `E_u=Σmath.dist(a)`, `E_v=1`, metric=false, BOUNDED-u).
+    (
+        "aitna/eval/programs/revolve_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__revolve_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/loft_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loft_probe.aitna",
+    ),
 ]
 
 

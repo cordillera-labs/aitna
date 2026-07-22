@@ -135,6 +135,13 @@ pub fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
     vector_norm(&mut [a[0] - b[0], a[1] - b[1]])
 }
 
+/// `math.hypot(x, y)` — `vector_norm(&mut [x, y])` (the `_meridian_pts` radius:
+/// distance of a profile point from the Z axis).
+#[inline]
+pub fn hypot2(x: f64, y: f64) -> f64 {
+    vector_norm(&mut [x, y])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

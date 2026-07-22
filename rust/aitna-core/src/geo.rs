@@ -73,6 +73,27 @@ pub enum Geo {
         rail: Option<Box<Geo>>,
     },
 
+    /// A surface/solid of revolution: an open meridian profile lathed about Z
+    /// (`geo.py:295` — `profile`/`angle`/`axis`). An OPEN-meridian revolve is a
+    /// Surface shell charted by `_revolve_shell`; a filled region revolves to a
+    /// Solid. `axis` rides for round-trip completeness (the chart lathes about Z).
+    Revolve {
+        #[serde(default)]
+        profile: Option<Box<Geo>>,
+        angle: f64,
+        axis: String,
+    },
+
+    /// A loft/skin between two profiles (`geo.py:330` — `a`/`b`). Two OPEN
+    /// profiles → a ruled ribbon Surface charted by `_loft_ribbon`; two filled
+    /// regions → a capped Solid.
+    Loft {
+        #[serde(default)]
+        a: Option<Box<Geo>>,
+        #[serde(default)]
+        b: Option<Box<Geo>>,
+    },
+
     /// Hollow a Solid to a wall (Solidify, offset inward): the OUTER wall stays,
     /// a real INNER wall appears at `outer − thickness`. Mirrors `geo.py:312`
     /// (`child`/`thickness`). Only reached as a `cylindrical`-selector host (a

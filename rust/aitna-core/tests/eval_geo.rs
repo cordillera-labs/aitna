@@ -800,3 +800,48 @@ fn sweep_tube_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/sweep_tube_probe.aitna",
     );
 }
+
+/// P2S5b REVOLVE shell: `revolve_probe` — an OPEN meridian `polyline` lathed about
+/// Z → `_revolve_shell` (`_meridian_pts` `math.hypot`=`vector_norm`; a 2-D
+/// `math.dist` meridian arc-length table summed Neumaier; `mer_at` interp; θ=ang·u
+/// cos/sin + `_norm`/`_cross` naive frame). Exercised at a FULL revolution
+/// (`full`: PERIODIC-u, `@ (0,0)` → the meridian base (0.5,0,-0.5)=(rmax,0,z0)) AND
+/// a τ/2 SECTOR (`sector`: BOUNDED-u, `@ (1,0)` → that base rotated by π to
+/// (-0.5,0,-0.5)). Covers the baked `band`/`sect` children + both `@` mounts.
+#[test]
+fn revolve_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__revolve_probe.aitna", "revolve_probe");
+}
+/// Byte-exact: the meridian radius rides `math.hypot`=`vector_norm` and the
+/// arc-length table `math.dist`(2-D)=`vector_norm` + `neumaier_sum`; a naive
+/// `sqrt(Σsq)`/`f64::hypot` diverges by 1 ULP.
+#[test]
+fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__revolve_probe.aitna",
+        "revolve_probe",
+        "aitna/eval/programs/revolve_probe.aitna",
+    );
+}
+
+/// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
+/// `_loft_ribbon` (`_path_sample_at`→`sample_polyline`: `math.dist`=`vector_norm`
+/// seglens + `neumaier_sum` total; lerp `pa→pb`; central finite-diff `t_u`; naive
+/// `_norm`/`_cross`). `ribbon @ (0.5,0)` → v=0 lands on profile a midpoint
+/// (0,0,0); `ribbon @ (0.5,1)` → v=1 on profile b midpoint (0.2,0,0.8). Covers the
+/// baked `band` children + both `@` mounts.
+#[test]
+fn loft_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__loft_probe.aitna", "loft_probe");
+}
+/// Byte-exact: each profile's arc-length sample rides `vector_norm` (`math.dist`) +
+/// `neumaier_sum` total — the loft's lerp origin + finite-diff basis both depend on
+/// it, so a 1-ULP miss in the summation fails here.
+#[test]
+fn loft_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__loft_probe.aitna",
+        "loft_probe",
+        "aitna/eval/programs/loft_probe.aitna",
+    );
+}

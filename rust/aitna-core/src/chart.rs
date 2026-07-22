@@ -15,9 +15,13 @@
 //! `vecnorm::vector_norm`, `sum()` = `neumaier_sum`), and the `tubular` selector.
 //! Their `_subrange` / `_side` / `_peel_xf` wrappers with `_axis_basis`. The cone
 //! stores `E_v = hypot(h, dr)` faithfully but `metric=false` keeps it off the frame
-//! bytes. Still stubbed (Slice 5b/5c): `cap`/`caps`, and the `Revolve` / `Loft` /
-//! `Faces` surface VALUES — reaching one raises the reference E-CAP (loud, never a
-//! silently-wrong mount).
+//! bytes. Slice 5b adds the `Revolve` shell (`_revolve_shell` + `_meridian_pts`:
+//! `math.hypot`/`math.dist` = `vecnorm`, meridian arc-length `mer_at` + Neumaier;
+//! θ=ang·u cos/sin, naive `_norm`/`_cross` frame) and the `Loft` ribbon
+//! (`_loft_ribbon` + `_path_sample_at`/`sample_polyline`: `math.dist` = `vecnorm`
+//! seglens + Neumaier total, lerp + finite-diff frame). Still stubbed (Slice 5c):
+//! `cap`/`caps` and the `Faces` surface VALUE — reaching one raises the reference
+//! E-CAP (loud, never a silently-wrong mount).
 
 use serde_json::{json, Value};
 
@@ -25,7 +29,7 @@ use crate::compile::neumaier_sum;
 use crate::geo::Geo;
 use crate::geom;
 use crate::mat4::{DirLaw, Mat4};
-use crate::vecnorm::{dist2, dist3};
+use crate::vecnorm::{dist2, dist3, hypot2};
 use crate::vocab;
 
 // ---- per-axis parameter-domain topology (opsem §3.8) ------------------------
@@ -1090,6 +1094,218 @@ fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
 }
 
 // --------------------------------------------------------------------------- //
+//  Revolve + loft charts — Phase 2 Slice 5b                                    //
+// --------------------------------------------------------------------------- //
+//
+// Same ARC-LENGTH discipline as the sweep tier: `math.dist`/`math.hypot` =
+// [`dist2`]/[`dist3`]/[`hypot2`] (`vector_norm`), every builtin `sum()` =
+// [`neumaier_sum`], naive `_len` (sqrt·dot, [`length`]) only for the `_norm`/
+// `_cross` frame math.
+
+/// `_closed_loop` for a 2-D meridian `(r, z)` chain — `math.dist` on 2-tuples
+/// (`vector_norm`). Drives the revolve's `dv` (a closed meridian → a torus).
+fn closed_loop2(pts: &[[f64; 2]]) -> bool {
+    pts.len() >= 3 && dist2(pts[0], pts[pts.len() - 1]) < 1e-6
+}
+
+/// `_meridian_pts` (`chart.py:894`): `(r, z)` samples of a revolve profile —
+/// `r = math.hypot(x, y)` (distance from the Z axis, `vector_norm`), `z`. Falls
+/// back to the `_geo_aabb` (already in `geom`) when the profile has no path spine:
+/// a vertical segment at the max |x| of the bbox.
+fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
+    if let Some(pts) = geo_path_pts(prof) {
+        if !pts.is_empty() {
+            return pts.iter().map(|p| [hypot2(p[0], p[1]), p[2]]).collect();
+        }
+    }
+    if let Some((lo, hi)) = geom::geo_aabb(prof) {
+        let r = lo[0].abs().max(hi[0].abs());
+        return vec![[r, lo[2]], [r, hi[2]]];
+    }
+    Vec::new()
+}
+
+/// The revolve meridian arc-length walk (`mer_at`, `chart.py:854`) →
+/// `(r, z, dr, dz)` at v. Its own inline table (NOT `sample_polyline`), with the
+/// `or i == last` clamp — same shape as `at_u_ribbon`.
+fn mer_at(mer: &[[f64; 2]], seg: &[f64], total: f64, v: f64) -> (f64, f64, f64, f64) {
+    let target = v.min(1.0).max(0.0) * total;
+    let mut acc = 0.0;
+    let m = seg.len();
+    for (i, &d) in seg.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let r = mer[i][0] + (mer[i + 1][0] - mer[i][0]) * f;
+            let z = mer[i][1] + (mer[i + 1][1] - mer[i][1]) * f;
+            let dr = mer[i + 1][0] - mer[i][0];
+            let dz = mer[i + 1][1] - mer[i][1];
+            return (r, z, dr, dz);
+        }
+        acc += d;
+    }
+    let last = mer.len() - 1;
+    (mer[last][0], mer[last][1], 0.0, 1.0)
+}
+
+/// `_revolve_shell` (`chart.py:842`): a surface of revolution about Z from an OPEN
+/// meridian. `smp` places `o = (r·cosθ, r·sinθ, z)` at `θ = ang·u`; the meridian
+/// tangent `(dr·cs, dr·sn, dz)` and `n = flip·norm((−sn,cs,0) × t_v)` are naive
+/// `_norm`/`_cross`. `E_u = ang·(rmin+rmax)/2`, `E_v = total` (meridian arc-length).
+/// metric iff the meridian is vertical (a cylinder); PERIODIC-u iff a full (τ)
+/// revolution; PERIODIC-v iff the meridian closes (a torus). `facing:inward` flips
+/// the frame to the concave side.
+fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
+    let mer: Vec<[f64; 2]> = profile.map(meridian_pts).unwrap_or_default();
+    if mer.len() < 2 {
+        return uncharted("revolve shell has a degenerate profile");
+    }
+    // `getattr(rev, "angle", TAU) or TAU`: a falsy (zero) angle folds to τ.
+    let ang = if angle == 0.0 { TAU } else { angle };
+    let (rmin, rmax) = mer.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+        (lo.min(m[0]), hi.max(m[0]))
+    });
+    let seg: Vec<f64> = mer.windows(2).map(|w| dist2(w[0], w[1])).collect();
+    let total = {
+        let s = neumaier_sum(seg.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    let flip = if facing == "inward" { -1.0 } else { 1.0 };
+    let straight = (rmax - rmin) < 1e-6; // vertical meridian ⇒ cylinder ⇒ metric
+    let du = if (ang - TAU).abs() < 1e-6 {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let dv = if closed_loop2(&mer) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (mer_c, seg_c) = (mer.clone(), seg);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let th = ang * u;
+        let (cs, sn) = (th.cos(), th.sin());
+        let (r, z, dr, dz) = mer_at(&mer_c, &seg_c, total, v);
+        let o = [r * cs, r * sn, z];
+        let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
+        let t_v = norm([dr * cs, dr * sn, dz]);
+        let n = mul(norm(cross([-sn, cs, 0.0], t_v)), flip);
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, ang * (rmin + rmax) / 2.0, total);
+    ch.metric = straight;
+    ch.metric_reason =
+        "a curved/slanted meridian develops non-rectangularly — use `spread`".into();
+    ch.domain_u = du;
+    ch.domain_v = dv;
+    ch
+}
+
+/// `sample_polyline` (`pathmath.py:32`, reached via `_path_sample_at`,
+/// `evaluator.py:1410`): `(point, unit tangent)` at arc-length fraction `t` along a
+/// polyline. A CLOSED path (first≈last) WRAPS `t`; an OPEN path CLAMPS. `math.dist`
+/// = `vector_norm` (closure test + seglens); the arc-length `total` is a builtin
+/// `sum()` = `neumaier_sum`; `_unit` is `sqrt(Σ sq)` over a builtin `sum()` =
+/// `neumaier_sum`. NB the walk has NO `i == last` clamp (unlike `mer_at`/`at_u`), so
+/// a `t = 1` target past the naive running sum falls through to the last vertex —
+/// faithfully, the naive `acc += d` vs Neumaier `total` split is the reference's.
+fn sample_polyline(pts: &[V3], t: f64) -> Option<(V3, V3)> {
+    if pts.is_empty() {
+        return None;
+    }
+    if pts.len() == 1 {
+        return Some((pts[0], [0.0, 0.0, 1.0]));
+    }
+    let unit = |v: V3| -> V3 {
+        let n = {
+            let s = neumaier_sum(v.iter().map(|c| c * c)).sqrt();
+            if s == 0.0 {
+                1.0
+            } else {
+                s
+            }
+        };
+        [v[0] / n, v[1] / n, v[2] / n]
+    };
+    let closed = dist3(pts[0], pts[pts.len() - 1]) < 1e-9;
+    let t = if closed { t.rem_euclid(1.0) } else { t.max(0.0).min(1.0) };
+    let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = neumaier_sum(seglen.iter().copied());
+    let target = t * total;
+    let mut acc = 0.0;
+    for (i, &d) in seglen.iter().enumerate() {
+        if acc + d >= target {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let (a, b) = (pts[i], pts[i + 1]);
+            let p = [
+                a[0] + (b[0] - a[0]) * f,
+                a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f,
+            ];
+            let tang = if d > 1e-12 {
+                unit(sub(b, a))
+            } else {
+                [0.0, 0.0, 1.0]
+            };
+            return Some((p, tang));
+        }
+        acc += d;
+    }
+    let last = pts.len() - 1;
+    Some((pts[last], unit(sub(pts[last], pts[last - 1]))))
+}
+
+/// The loft's `samp` (`chart.py:912`): the arc-length POINT of a profile at u
+/// (`_path_sample_at(pts, u)[0]`, else `pts[0]`).
+fn loft_samp(pts: &[V3], u: f64) -> V3 {
+    match sample_polyline(pts, u) {
+        Some((p, _)) => p,
+        None => pts[0],
+    }
+}
+
+/// `_loft_ribbon` (`chart.py:906`): a skinned band between two OPEN profiles.
+/// `smp` lerps `samp(a,u) → samp(b,u)` by v; `t_u` a central finite-difference
+/// along a, `t_v = norm(pb − pa)`, `n = norm(t_u × t_v)` (naive `_norm`/`_cross`).
+/// `E_u = Σ math.dist(a)` (`vector_norm` + `neumaier_sum`), `E_v = 1`,
+/// `metric = false`, PERIODIC-u iff BOTH profiles close.
+fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
+    let a_pts: Vec<V3> = a.and_then(geo_path_pts).unwrap_or_default();
+    let b_pts: Vec<V3> = b.and_then(geo_path_pts).unwrap_or_default();
+    if a_pts.is_empty() || b_pts.is_empty() {
+        return uncharted("loft ribbon needs two open profiles");
+    }
+    let la = neumaier_sum(a_pts.windows(2).map(|w| dist3(w[0], w[1])));
+    let du = if closed_loop3(&a_pts) && closed_loop3(&b_pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (ac, bc) = (a_pts, b_pts);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let pa = loft_samp(&ac, u);
+        let pb = loft_samp(&bc, u);
+        let o = lerp_dir(pa, pb, v);
+        let t_u = norm(sub(
+            loft_samp(&ac, (u + 1e-3).min(1.0)),
+            loft_samp(&ac, (u - 1e-3).max(0.0)),
+        ));
+        let t_v = norm(sub(pb, pa));
+        let n = norm(cross(t_u, t_v));
+        (o, n, t_u, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, la, 1.0);
+    ch.metric = false;
+    ch.metric_reason = "a loft is generally warped — use `spread`".into();
+    ch.domain_u = du;
+    ch
+}
+
+// --------------------------------------------------------------------------- //
 //  Dispatch                                                                   //
 // --------------------------------------------------------------------------- //
 
@@ -1167,6 +1383,14 @@ pub fn surface_chart(geo: &Geo) -> Chart {
         Geo::Sweep { profile, rail } => {
             sweep_ribbon(profile.as_deref(), rail.as_deref(), "outward")
         }
+        // A `Revolve` surface VALUE (an open meridian → a surface of revolution).
+        // `facing:` on a DIRECT revolve mount is not threaded (matches the reference
+        // default when no combinator `facing:` is given). Loft charts a ruled band
+        // between two open profiles. `Faces`/cap stay Slice-5c stubs.
+        Geo::Revolve { profile, angle, .. } => {
+            revolve_shell(profile.as_deref(), *angle, "outward")
+        }
+        Geo::Loft { a, b } => loft_ribbon(a.as_deref(), b.as_deref()),
         Geo::Op { op, .. } if op == "diff" => uncharted(
             "a holed / boolean face has no single chart — mount a world-space `ring`, or \
              a hole-free sub-range",

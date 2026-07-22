@@ -470,6 +470,24 @@ impl<'a> Env<'a> {
                     height: h,
                 })))
             }
+            // `profile |> revolve(angle?)` (`_build_piped` revolve): angle defaults
+            // to τ (a full revolution). Same fold as the call form.
+            "revolve" => {
+                let angle = if pos.is_empty() {
+                    std::f64::consts::TAU
+                } else {
+                    self.eval(&pos[0])?.as_f64()?
+                };
+                Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, angle))))
+            }
+            // `a |> loft(b)` (`_build_piped` loft): the piped subject is profile a.
+            "loft" => {
+                let b = self.eval(&pos[0])?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Loft {
+                    a: Some(Box::new(subj.geo()?)),
+                    b: Some(Box::new(b)),
+                })))
+            }
             other => Err(format!("unsupported transform '{other}'")),
         }
     }
@@ -580,6 +598,29 @@ impl<'a> Env<'a> {
                     Err(_) => w,
                 };
                 prim("quad", json!({"w": w, "h": h}))
+            }
+            // `revolve(profile, angle?)` — an open meridian lathed about Z into a
+            // Surface shell (`_call_revolve`); `angle` is POSITIONAL (defaults τ).
+            // Routes through `_revolve_or_fold` (a centered axis-symmetric flat
+            // disc/annulus/sector folds to its swept flat region).
+            "revolve" => {
+                let prof = self.parg(pos, named, 0, "profile")?.geo()?;
+                let angle = if pos.len() > 1 {
+                    self.eval(&pos[1])?.as_f64()?
+                } else {
+                    std::f64::consts::TAU
+                };
+                Ok(Val::Geo(Box::new(revolve_or_fold(prof, angle))))
+            }
+            // `loft(a, b)` — a skinned band/solid between two profiles
+            // (`_call_loft`). Two OPEN profiles chart to a ruled ribbon Surface.
+            "loft" => {
+                let a = self.parg(pos, named, 0, "a")?.geo()?;
+                let b = self.parg(pos, named, 1, "b")?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Loft {
+                    a: Some(Box::new(a)),
+                    b: Some(Box::new(b)),
+                })))
             }
             // `plane s` — a `s×s` filled quad (`_call_plane`).
             "plane" => {
@@ -755,9 +796,12 @@ impl<'a> Env<'a> {
 /// surface prim, a sweep ribbon), or an `Xf` over one.
 fn is_surface_value(g: &Geo) -> bool {
     match g {
-        Geo::SurfaceSel { .. } | Geo::SubSurf { .. } | Geo::SideRef { .. } | Geo::Sweep { .. } => {
-            true
-        }
+        Geo::SurfaceSel { .. }
+        | Geo::SubSurf { .. }
+        | Geo::SideRef { .. }
+        | Geo::Sweep { .. }
+        | Geo::Revolve { .. }
+        | Geo::Loft { .. } => true,
         Geo::Prim { kind, .. } => vocab::is_flat_surface_kind(kind),
         Geo::Xf { child: Some(c), .. } => is_surface_value(c),
         _ => false,
@@ -836,6 +880,113 @@ fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
     }
 }
 
+/// The 4×4 of a `Geo::Mat4` node (identity for anything else) — the fold's
+/// transform extractor (twin of `chart::as_mat4`).
+fn mat_of(node: &Geo) -> Mat4 {
+    if let Geo::Mat4 { m } = node {
+        if m.len() == 16 {
+            let mut arr = [0.0f64; 16];
+            arr.copy_from_slice(&m[..16]);
+            return Mat4 { m: arr };
+        }
+    }
+    Mat4::IDENT
+}
+
+/// `_axis_symmetric_xf` (`evaluator.py:2095`): does the COMPOSED transform keep a
+/// Z-axis-centered planar prim centered on Z, in a z=const plane, and circular?
+/// ẑ column ∥ ẑ (m[2]=m[6]=0), the z row has no x/y coupling (m[8]=m[9]=0), no
+/// x/y translation (m[3]=m[7]=0), and the in-plane 2×2 block is a similarity
+/// (orthogonal columns of equal norm). Fold-validity gate → err conservative.
+fn axis_symmetric_xf(full: &Mat4) -> bool {
+    let m = &full.m;
+    const EPS: f64 = 1e-9;
+    if m[2].abs() > EPS || m[6].abs() > EPS {
+        return false; // ẑ image tilts
+    }
+    if m[8].abs() > EPS || m[9].abs() > EPS {
+        return false; // plane leaves z=const
+    }
+    if m[3].abs() > EPS || m[7].abs() > EPS {
+        return false; // centre leaves the axis
+    }
+    let (a, b, c, d) = (m[0], m[1], m[4], m[5]); // in-plane block rows
+    let col_dot = a * b + c * d;
+    let col_n0 = a * a + c * c;
+    let col_n1 = b * b + d * d;
+    col_dot.abs() < 1e-9 && (col_n0 - col_n1).abs() < 1e-9
+}
+
+/// `_revolve_or_fold` (`evaluator.py:2118`): statically FOLD a degenerate revolve
+/// of an axis-symmetric flat disc/annulus/sector centered on the Z screw axis (its
+/// swept set IS the profile); a centered `sector` GROWS by the sweep angle (a full
+/// wrap closes to a `disc`). Everything else — including an off-axis or tipped-up
+/// profile, and any `Path` generatrix — KEEPS its `Revolve`. The folded prim is
+/// re-wrapped in the peeled `Xf` stack (cosmetic `Bevel` wrappers drop).
+fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
+    let revolve = |p: Geo| Geo::Revolve {
+        profile: Some(Box::new(p)),
+        angle,
+        axis: "z".to_string(),
+    };
+    // Peel Xf (recording each mat node) AND cosmetic Bevel (dropped), outer→inner
+    // — matching `_peel_xf` / the reference fold's own peel loop.
+    let mut mats: Vec<Geo> = Vec::new();
+    let mut cur = &prof;
+    loop {
+        match cur {
+            Geo::Xf { mat, child: Some(c) } => {
+                mats.push((**mat).clone());
+                cur = c;
+            }
+            Geo::Bevel { child: Some(c), .. } => cur = c,
+            _ => break,
+        }
+    }
+    let (kind, params) = match cur {
+        Geo::Prim { kind, params } if matches!(kind.as_str(), "disc" | "annulus" | "sector") => {
+            (kind.clone(), params.clone())
+        }
+        _ => return revolve(prof),
+    };
+    // full = m0 @ m1 @ … (same compose order as `_peel_xf`).
+    let mut full = Mat4::IDENT;
+    for m in &mats {
+        full = full.matmul(&mat_of(m));
+    }
+    if !axis_symmetric_xf(&full) {
+        return revolve(prof);
+    }
+    let folded: Geo = if kind == "sector" {
+        // a reflection flips the sector's angular orientation (grow-then-reflect ≠
+        // reflect-then-grow) — keep the Revolve there.
+        if full.linear_det() < 0.0 {
+            return revolve(prof);
+        }
+        let g = |k: &str| params.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+        let (a0, a1, rr) = (g("a0"), g("a1"), g("r"));
+        if (a1 - a0) + angle >= std::f64::consts::TAU - 1e-9 {
+            Geo::Prim { kind: "disc".to_string(), params: json!({ "r": rr }) }
+        } else {
+            Geo::Prim {
+                kind: "sector".to_string(),
+                params: json!({ "r": rr, "a0": a0, "a1": a1 + angle }),
+            }
+        }
+    } else {
+        Geo::Prim { kind, params } // disc/annulus: swept set == profile
+    };
+    // re-wrap the peeled Xf stack: out = Xf(m0, Xf(m1, …, folded)).
+    let mut out = folded;
+    for m in mats.into_iter().rev() {
+        out = Geo::Xf {
+            mat: Box::new(m),
+            child: Some(Box::new(out)),
+        };
+    }
+    out
+}
+
 /// `_apply_mat` for the static subset: wrap a geometry value in an `Xf`. (Rigged
 /// groups / frame / anchor transport are later passes.)
 fn apply_mat(subj: Val, mat: Mat4) -> Val {
@@ -846,5 +997,80 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
         })),
         // a bare vector/scalar under a transform is not meaningful geometry here
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod fold_tests {
+    //! `_revolve_or_fold` parity — the fold branch is exercised by NO golden (every
+    //! revolve golden uses an open meridian), so these lock it against the reference
+    //! `evaluator.py::_revolve_or_fold` (hand-verified via `Env._revolve_or_fold`).
+    use super::*;
+    use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+    fn disc(r: f64) -> Geo {
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }) }
+    }
+    fn xf(mat: Mat4, child: Geo) -> Geo {
+        Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+            child: Some(Box::new(child)),
+        }
+    }
+
+    #[test]
+    fn centered_disc_full_folds_to_disc() {
+        assert_eq!(revolve_or_fold(disc(0.4), TAU), disc(0.4));
+    }
+
+    #[test]
+    fn centered_sector_partial_grows() {
+        let sec = Geo::Prim {
+            kind: "sector".into(),
+            params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 }),
+        };
+        // (a1 - a0) + angle = π < τ → grows to a1 + angle = π.
+        let got = revolve_or_fold(sec, FRAC_PI_2);
+        assert_eq!(
+            got,
+            Geo::Prim {
+                kind: "sector".into(),
+                params: json!({ "r": 0.4, "a0": 0.0, "a1": FRAC_PI_2 + FRAC_PI_2 }),
+            }
+        );
+    }
+
+    #[test]
+    fn centered_sector_full_wrap_closes_to_disc() {
+        let sec = Geo::Prim {
+            kind: "sector".into(),
+            params: json!({ "r": 0.4, "a0": 0.0, "a1": PI }),
+        };
+        // (a1 - a0) + angle = 2π ≥ τ → a disc.
+        assert_eq!(revolve_or_fold(sec, PI), disc(0.4));
+    }
+
+    #[test]
+    fn off_axis_disc_stays_revolve() {
+        let moved = xf(Mat4::translate([1.0, 0.0, 0.0]), disc(0.4));
+        assert!(matches!(revolve_or_fold(moved, TAU), Geo::Revolve { .. }));
+    }
+
+    #[test]
+    fn scaled_centered_disc_folds_and_rewraps() {
+        // a uniform scale is axis-symmetric → folds, RE-WRAPPING the Xf (the disc
+        // radius rides on the transform, not baked into params).
+        let scaled = xf(Mat4::scale([2.0, 2.0, 2.0]), disc(0.4));
+        let got = revolve_or_fold(scaled, TAU);
+        match got {
+            Geo::Xf { child: Some(c), .. } => assert_eq!(*c, disc(0.4)),
+            other => panic!("expected a re-wrapped Xf(disc), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn open_path_meridian_never_folds() {
+        let path = Geo::Path { pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]) };
+        assert!(matches!(revolve_or_fold(path, TAU), Geo::Revolve { .. }));
     }
 }
