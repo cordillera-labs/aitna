@@ -257,3 +257,28 @@ Deferred (A5 + follow-ons — each a large chunk):
   `_ns_finish` + the Finish wire model. Required for the hinge_walker gate.
 - C4 seat-baking, C5 seated integration (`instance-parent`/root-seat provenance,
   non-identity `_pose_anchor`), imported sub-shapes (only local siblings today).
+
+### IR finish layer (C6) — material eval + instanced finishes landed
+
+`compile_static` populates `AssetIR.finishes`: material eval (`_call_material` →
+`Geo::MaterialDef`), `shape_finishes`/`_finish_target` (chart-free: `all`/part/
+side/subpart), `_propagated_finishes` (spec −100, `all`→per-part), `_ns_finish`,
+wired into the C5 harvest so an instanced sub-shape's OWN finishes ride in
+`::`-namespaced. `with:[…]` cycles ride the `cycle` field. Gated byte-exact:
+`inst_finish_probe` (finished widget → `rotor::hub`/`rotor::vane` incl. a
+2-material cycle) and `finish_probe` (direct finishes → `[]`).
+
+FINISH-DROP DIAGNOSIS (closed): DIRECT / composition-site finishes never reach
+the wire — the reference seeds `graph.assembly_finishes` ONLY from harvested
+instances, so `finish X with:m` on a direct part compiles to `finishes: []`.
+Confirmed for the airlock_keypad too (`finish panel`/`finish keys.pad` → 0
+finishes; its `key` grid element carries none to propagate). The finish EVAL was
+not the missing piece — direct finishes are architecturally unemitted; only
+instanced sub-shape finishes are. Byte-exact parity therefore KEEPS direct
+finishes empty (changing this would diverge from the reference).
+
+Deferred: selector-`Call` finish targets (planar/faces/cap/cylindrical → charting,
+C0); the Texture model (`TextureDef`) — the Rust geo tree has no `Texture`
+variant, so a texture-valued channel / a `with:<texture>` sugar is unmodelled;
+grandchild (nested-instance) finish propagation (single-level only). The
+`hinge_walker` finishes (6, `<idx>__`-namespaced) still need the combinator slice.
