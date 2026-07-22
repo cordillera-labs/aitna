@@ -256,12 +256,19 @@ def _emit(n: A.Node) -> str:
         op = n.op if n.op not in ('union', 'difference', 'intersect') else n.op
         rp = p + 1 if p in _LEFT_ASSOC else p + 1
         lp = p if p in _LEFT_ASSOC else p + 1
-        # add/mul are coord-absorbing; guard their left operand against a
-        # trailing open @-coord (the op would otherwise fold into the coord).
-        left = _emit_coord_left(n.left, lp) if n.op in _COORD_ABSORB else emit(n.left, lp)
+        # Guard the left operand against a trailing open @-coord. Under the frozen
+        # PEG (and Rust) only add/mul/range are coord-absorbing, so `@` binds
+        # tighter than a following set/cmp/pipe op. But the PRE-FREEZE reference
+        # parser's `@`-coord is maximally greedy — it swallows EVERY following
+        # operator (∩/∪/∖, cmp, |>, …) into the coordinate — so to keep an emitted
+        # program in the COMMON SUBSET both front ends parse identically, a left
+        # operand whose right spine ends in an open @-coord must be parenthesized
+        # regardless of the operator (else e.g. `a @ x ∩ b` reparses pre-freeze as
+        # `a @ (x ∩ b)`, a false checker divergence). See RESEARCH.md.
+        left = _emit_coord_left(n.left, lp)
         return f'{left} {op} {emit(n.right, rp)}'
     if isinstance(n, A.Pipe):
-        return f'{emit(n.left, P_PIPE)} |> {emit(n.right, P_PIPE + 1)}'
+        return f'{_emit_coord_left(n.left, P_PIPE)} |> {emit(n.right, P_PIPE + 1)}'
     if isinstance(n, A.At):
         return f'{emit(n.base, P_AT)} @ {_emit_coord(n.coord)}'
     if isinstance(n, A.Unary):
@@ -272,7 +279,13 @@ def _emit(n: A.Node) -> str:
         sep = '' if sym == '-' else ' '
         return f'{sym}{sep}{emit(n.operand, P_UNARY)}'
     if isinstance(n, A.FieldAcc):
-        return f'{emit(n.base, P_POSTFIX)}.{n.name}'
+        # A NUMERIC base must be parenthesized: `1.m0` lexes under the frozen
+        # grammar as the field access `Field(1, m0)`, but the PRE-FREEZE reference
+        # LEXER greedily eats `1.` as a float `1.0` and mis-parses the rest — a
+        # false checker divergence (Python invents an unresolved `m0`). `(1).m0`
+        # parses identically under both. See RESEARCH.md.
+        base = f'({emit(n.base)})' if isinstance(n.base, A.Num) else emit(n.base, P_POSTFIX)
+        return f'{base}.{n.name}'
     if isinstance(n, A.Subscript):
         return f'{emit(n.base, P_POSTFIX)}[{emit(n.index)}]'
     if isinstance(n, A.EmptyLit):
