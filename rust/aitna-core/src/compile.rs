@@ -794,7 +794,17 @@ pub fn compile_static(
                 tag: NamedTag::Anchor,
                 name,
                 value,
-            } => anchors.push(compile_anchor(&cls, name, value, st.span, src, source, &mut env)?),
+            } => {
+                // Only `point`/`axis`/`frame`-shaped values become anchor NODES;
+                // an anchor whose value is anything else (e.g. an `arc` Path used
+                // as a travel rail) is SKIPPED here, mirroring the reference's
+                // tuple-shape filter (`ir.py:560–597`, `try/except: continue`).
+                // Its name still lives in `anchor_src`, so a joint mounting it
+                // still classifies `mount_kind:"anchor"`.
+                if let Ok(node) = compile_anchor(&cls, name, value, st.span, src, source, &mut env) {
+                    anchors.push(node);
+                }
+            }
             // A `surface` declaration names a mapping frame for finishes; a
             // `finish`/`emboss`/`engrave` binds a material/texture. Neither adds
             // a part/anchor and neither produces a finish RECORD in the static
@@ -1131,8 +1141,28 @@ fn chord3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
     chord3(a, b).iter().map(|c| c * c).sum::<f64>().sqrt()
 }
+/// Sum floats the way CPython's built-in `sum()` does since 3.12 — NEUMAIER
+/// compensated summation, not a naive running total. The reference computes a
+/// path length as `plen = sum(math.dist …)`, which drives the wire `rest`; a
+/// naive left-to-right sum diverges by ~1 ULP over an arc's 24 segments (this is
+/// the real `travel_probe` divergence — a summation-order effect, NOT `cos`/`sin`
+/// last-ULP, which the arc points reproduce bit-exactly).
+fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut c = 0.0_f64;
+    for x in vals {
+        let t = sum + x;
+        if sum.abs() >= x.abs() {
+            c += (sum - t) + x;
+        } else {
+            c += (x - t) + sum;
+        }
+        sum = t;
+    }
+    sum + c
+}
 fn poly_len(pts: &[[f64; 3]]) -> f64 {
-    pts.windows(2).map(|w| dist3(w[0], w[1])).sum()
+    neumaier_sum(pts.windows(2).map(|w| dist3(w[0], w[1])))
 }
 
 /// Resolve a `to:` expr through `let`/anchor name bindings to its underlying

@@ -510,3 +510,18 @@ fn slide_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/slide_probe.aitna",
     );
 }
+
+#[test]
+fn travel_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__travel_probe.aitna", "travel_probe");
+}
+/// travel_probe's arc uses f64 cos/sin — gated SEPARATELY from the linear probes
+/// so a transcendental last-ULP mismatch can't mask a units bug.
+#[test]
+fn travel_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__travel_probe.aitna",
+        "travel_probe",
+        "aitna/eval/programs/travel_probe.aitna",
+    );
+}

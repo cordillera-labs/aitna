@@ -12,6 +12,26 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
+/// Sum floats the way CPython's built-in `sum()` does since 3.12 — NEUMAIER
+/// compensated summation. The reference's `total = sum(seglen)` uses it, so the
+/// polyline's total arc length (and hence the `target` a fraction maps to) must
+/// match bit-for-bit; a naive running total diverges by ~1 ULP over many
+/// segments and shifts the sampled point.
+fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut c = 0.0_f64;
+    for x in vals {
+        let t = sum + x;
+        if sum.abs() >= x.abs() {
+            c += (sum - t) + x;
+        } else {
+            c += (x - t) + sum;
+        }
+        sum = t;
+    }
+    sum + c
+}
+
 fn unit(v: Vec3) -> Vec3 {
     let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let n = if n == 0.0 { 1.0 } else { n };
@@ -37,7 +57,7 @@ pub fn sample_polyline(pts: &[Vec3], t: f64) -> Option<(Vec3, Vec3)> {
         t.clamp(0.0, 1.0)
     };
     let seglen: Vec<f64> = pts.windows(2).map(|w| dist(w[0], w[1])).collect();
-    let total: f64 = seglen.iter().sum();
+    let total: f64 = neumaier_sum(seglen.iter().copied());
     let target = t * total;
     let mut acc = 0.0;
     for (i, &d) in seglen.iter().enumerate() {
