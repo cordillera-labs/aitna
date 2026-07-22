@@ -165,6 +165,24 @@ ASSETS = [
         "aitna/eval/programs/cone_grid_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__cone_grid_probe.aitna",
     ),
+    # P2S5a SWEEP charts (arc-length byte-exact): the surface_chart SWEEP tier.
+    # `sweep_ribbon_probe`: an OPEN `polyline` profile swept along a STRAIGHT rail →
+    # `_sweep_ribbon`'s flat ruled ribbon (`_section_frames` + arc-length `at_u`;
+    # `E_u=total`/`E_v=W`; metric=true, BOUNDED-u). `sweep_tube_probe`: a CLOSED
+    # `disc` section swept along a quarter-circle ARC → `_sweep_tube_chart` (24
+    # turning frames = atan2 + Rodrigues; `rail_at`/`sec_at` arc-length; centroid;
+    # metric=false, PERIODIC-v), reached BOTH directly (`sweep(...)` Surface) and via
+    # the `tubular on` selector. Ports CPython `vector_norm` for every `math.dist`
+    # (`seglen`/`per`/`_closed_loop`) + `neumaier_sum` for the `sum()` reductions;
+    # naive `_len` (sqrt·dot) stays on `_section_frames`/`_profile_width`.
+    (
+        "aitna/eval/programs/sweep_ribbon_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sweep_ribbon_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/sweep_tube_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sweep_tube_probe.aitna",
+    ),
 ]
 
 

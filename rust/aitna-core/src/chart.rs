@@ -5,21 +5,27 @@
 //! basis) plus the extent `(E_u, E_v)`. `χ_S` is reused by `surf @ (u,v)` (a single
 //! seated Frame, via [`eval`](crate::eval)) and — later — by `C … on S`.
 //!
-//! SCOPE (through Phase 2 Slice 4): the FLAT arms — `_flat_chart` (a bare planar
+//! SCOPE (through Phase 2 Slice 5a): the FLAT arms — `_flat_chart` (a bare planar
 //! prim), `_planar_on_solid` (a cardinal bbox face) — plus the CURVED-HOST arms
 //! `_cylindrical/_conical/_spherical_on_solid` (cyl/cone/sphere walls: cos/sin +
-//! `_norm`(sqrt) only, `Shell` bore peel, periodic-u / POLES-v domains), and their
-//! `_subrange` / `_side` / `_peel_xf` wrappers with `_axis_basis`. The cone stores
-//! `E_v = hypot(h, dr)` faithfully but `metric=false` keeps it off the frame bytes.
-//! Still stubbed (Slice 5, arc-length): `cap`/`caps`, `tubular`, and the `Sweep` /
-//! `Revolve` / `Loft` / `Faces` surface VALUES — reaching one raises the reference
-//! E-CAP (loud, never a silently-wrong mount).
+//! `_norm`(sqrt) only, `Shell` bore peel, periodic-u / POLES-v domains), the SWEEP
+//! charts `_sweep_ribbon` (open profile → ruled ribbon) + `_sweep_tube_chart`
+//! (closed section → tube/torus wall) via `_section_frames` (parallel transport,
+//! atan2 + Rodrigues) and arc-length `at_u`/`rail_at`/`sec_at` (`math.dist` =
+//! `vecnorm::vector_norm`, `sum()` = `neumaier_sum`), and the `tubular` selector.
+//! Their `_subrange` / `_side` / `_peel_xf` wrappers with `_axis_basis`. The cone
+//! stores `E_v = hypot(h, dr)` faithfully but `metric=false` keeps it off the frame
+//! bytes. Still stubbed (Slice 5b/5c): `cap`/`caps`, and the `Revolve` / `Loft` /
+//! `Faces` surface VALUES — reaching one raises the reference E-CAP (loud, never a
+//! silently-wrong mount).
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
+use crate::compile::neumaier_sum;
 use crate::geo::Geo;
 use crate::geom;
 use crate::mat4::{DirLaw, Mat4};
+use crate::vecnorm::{dist2, dist3};
 use crate::vocab;
 
 // ---- per-axis parameter-domain topology (opsem §3.8) ------------------------
@@ -662,6 +668,428 @@ fn side(parent: Chart, which: &str) -> Chart {
 }
 
 // --------------------------------------------------------------------------- //
+//  Sweep charts (ruled ribbon + tube) — Phase 2 Slice 5a                      //
+// --------------------------------------------------------------------------- //
+//
+// The ARC-LENGTH tier. Two distance functions live here, and using the wrong one
+// for a site breaks byte-exact (see the chart.py header): `math.dist` — CPython's
+// correctly-rounded `vector_norm` ([`dist3`]/[`dist2`]) — backs the `seglen`/`per`
+// segment lengths and `_closed_loop`; the NAIVE `_len` (sqrt of a manual dot,
+// [`length`]) backs `_section_frames`' `_len(axis)` and `_profile_width`. Every
+// builtin `sum()` (arc-length totals, section centroid) is CPython-Neumaier
+// ([`neumaier_sum`]); `atan2` / `cos` / `sin` are already 0-ULP so use them direct.
+
+/// `_closed_loop` (`chart.py:35`): a chain whose first ≈ last point closes (that
+/// axis is periodic). Uses `math.dist` (`vector_norm`).
+fn closed_loop3(pts: &[V3]) -> bool {
+    pts.len() >= 3 && dist3(pts[0], pts[pts.len() - 1]) < 1e-6
+}
+
+/// Path pts `Value` (a JSON array of `[x,y,z]`) → world-space vec3 list.
+fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
+    pts.as_array()
+        .map(|arr| {
+            arr.iter()
+                .map(|p| {
+                    let a = p.as_array();
+                    let g = |i: usize| a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
+                    [g(0), g(1), g(2)]
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `_prim_rim` (`evaluator.py:1443`): the closed boundary loop of a planar Prim
+/// (the curve a `disc`/`quad`/`ngon` denotes), in local coords. `None` for a Prim
+/// with no planar rim. `2 * math.pi * i / seg` in the reference's exact order.
+fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
+    use std::f64::consts::PI;
+    match kind {
+        "disc" => {
+            let r = geom_param(params, "r", 0.5);
+            let seg = 48usize;
+            Some(
+                (0..=seg)
+                    .map(|i| {
+                        let a = 2.0 * PI * (i as f64) / (seg as f64);
+                        [r * a.cos(), r * a.sin(), 0.0]
+                    })
+                    .collect(),
+            )
+        }
+        "quad" => {
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
+            Some(vec![
+                [-w, -h, 0.0],
+                [w, -h, 0.0],
+                [w, h, 0.0],
+                [-w, h, 0.0],
+                [-w, -h, 0.0],
+            ])
+        }
+        "ngon" => {
+            let r = geom_param(params, "r", 0.5);
+            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
+            let seg = (sides as i64).max(3) as usize;
+            Some(
+                (0..=seg)
+                    .map(|i| {
+                        let a = 2.0 * PI * (i as f64) / (seg as f64);
+                        [r * a.cos(), r * a.sin(), 0.0]
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// `_geo_path_pts` (`evaluator.py:1417`): the 1-D spine of a path-like value (a
+/// `Path`, a `Prim`'s rim, a `Sweep`'s rail, through `Xf`/`Bevel`). `None` if the
+/// value has no spine. The `segment`-tuple arm has no Rust twin (no tuple value).
+pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
+    match geo {
+        Geo::Path { pts } => Some(path_pts_to_v3(pts)),
+        Geo::Prim { kind, params } => prim_rim(kind, params),
+        Geo::Sweep { rail, .. } => match rail.as_deref() {
+            Some(Geo::Path { pts }) => Some(path_pts_to_v3(pts)),
+            _ => None,
+        },
+        Geo::Xf { mat, child: Some(c) } => {
+            let pts = geo_path_pts(c)?;
+            let m = as_mat4(mat);
+            Some(pts.iter().map(|p| m.xform_point(*p)).collect())
+        }
+        Geo::Bevel { child: Some(c), .. } => geo_path_pts(c),
+        _ => None,
+    }
+}
+
+/// `_profile_width` (`chart.py:633`): the chord width of a sweep profile — the
+/// naive `_len` (sqrt) of the end-to-end span for a `Path`, a `quad`'s `w`, else 1.
+fn profile_width(prof: &Geo) -> f64 {
+    match prof {
+        Geo::Path { pts } => {
+            let p = path_pts_to_v3(pts);
+            if p.len() >= 2 {
+                length(sub(p[p.len() - 1], p[0]))
+            } else {
+                1.0
+            }
+        }
+        Geo::Prim { kind, params } if kind == "quad" => geom_param(params, "w", 1.0),
+        _ => 1.0,
+    }
+}
+
+/// `_lerp_dir` (`chart.py:687`).
+fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
+    [
+        a[0] + (b[0] - a[0]) * f,
+        a[1] + (b[1] - a[1]) * f,
+        a[2] + (b[2] - a[2]) * f,
+    ]
+}
+
+/// `_rotate` (`chart.py:835`): Rodrigues rotation of `vec` about unit `axis` by
+/// `ang`. `cos`/`sin` are already 0-ULP. The add/mul order mirrors the reference.
+fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
+    let (c, s) = (ang.cos(), ang.sin());
+    add(
+        add(mul(vec, c), mul(cross(axis, vec), s)),
+        mul(axis, dot(axis, vec) * (1.0 - c)),
+    )
+}
+
+/// `_section_frames` (`chart.py:803`): parallel-transport frames `(origin, chord
+/// +X, up +Y)` along a rail — a twin of the realizer's, so a ribbon/tube chart
+/// sits on the realized mesh. `_len(axis)` + `atan2` + Rodrigues (naive sqrt for
+/// the axis length; `atan2` is 0-ULP).
+fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
+    let n = pts.len();
+    let tg: Vec<V3> = (0..n)
+        .map(|i| {
+            let d = if i == 0 {
+                sub(pts[1], pts[0])
+            } else if i == n - 1 {
+                sub(pts[n - 1], pts[n - 2])
+            } else {
+                sub(pts[i + 1], pts[i - 1])
+            };
+            norm(d)
+        })
+        .collect();
+    let t0 = tg[0];
+    let ref_ = if t0[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let mut u = norm(cross(ref_, t0));
+    let mut v = norm(cross(t0, u));
+    let mut out = vec![(pts[0], u, v)];
+    for i in 1..n {
+        let (tp, tc) = (tg[i - 1], tg[i]);
+        let axis = cross(tp, tc);
+        if length(axis) > 1e-9 {
+            let ang = length(axis).atan2(dot(tp, tc));
+            let na = norm(axis);
+            u = rotate(u, na, ang);
+            v = rotate(v, na, ang);
+        }
+        out.push((pts[i], u, v));
+    }
+    out
+}
+
+/// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
+fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3) {
+    let target = u.min(1.0).max(0.0) * total;
+    let mut acc = 0.0;
+    let m = seglen.len();
+    for (i, &d) in seglen.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let p = [
+                pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
+                pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
+                pts[i][2] + (pts[i + 1][2] - pts[i][2]) * f,
+            ];
+            let chord = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
+            let t = norm(sub(pts[i + 1], pts[i]));
+            return (p, chord, t);
+        }
+        acc += d;
+    }
+    let last = pts.len() - 1;
+    (pts[last], frames[last].1, norm(sub(pts[last], pts[last - 1])))
+}
+
+/// `_sweep_ribbon` (`chart.py:643`): an OPEN-profile ruled ribbon. Tries the tube
+/// chart first (a CLOSED section sweeps to a tube); an open profile falls through
+/// to the flat ruled ribbon. `E_u = total` (arc-length), `E_v = W`, `metric=true`,
+/// periodic-u if the rail closes.
+fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Chart {
+    let pts: Vec<V3> = match rail {
+        Some(Geo::Path { pts }) => path_pts_to_v3(pts),
+        _ => Vec::new(),
+    };
+    if pts.len() < 2 {
+        return uncharted("sweep ribbon has a degenerate rail");
+    }
+    // A closed section (circle/rect) sweeps to a TUBE — chart that instead.
+    if let Some(tube) = sweep_tube_chart(profile, rail, facing) {
+        return tube;
+    }
+    let frames = section_frames(&pts);
+    let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = {
+        let s = neumaier_sum(seglen.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    let w = profile.map(profile_width).unwrap_or(1.0);
+    let du = if closed_loop3(&pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+    let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let (p, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
+        let o = add(p, mul(chord, (v - 0.5) * w)); // ribbon normal = tangent × chord
+        let n = norm(cross(t, chord));
+        (o, n, t, chord)
+    });
+    let mut ch = Chart::new(sample_fn, total, w);
+    ch.domain_u = du;
+    ch
+}
+
+/// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
+fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
+    let target = u.min(1.0).max(0.0) * total;
+    let mut acc = 0.0;
+    let m = seglen.len();
+    for (i, &d) in seglen.iter().enumerate() {
+        if acc + d >= target || i == m - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let p = lerp_dir(rail[i], rail[i + 1], f);
+            let eu = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
+            let evv = norm(lerp_dir(frames[i].2, frames[i + 1].2, f));
+            let t = norm(sub(rail[i + 1], rail[i]));
+            return (p, eu, evv, t);
+        }
+        acc += d;
+    }
+    let last = rail.len() - 1;
+    (
+        rail[last],
+        frames[last].1,
+        frames[last].2,
+        norm(sub(rail[last], rail[last - 1])),
+    )
+}
+
+/// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
+fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
+    let target = v.min(1.0).max(0.0) * perim;
+    let mut acc = 0.0;
+    for i in 0..n {
+        let d = per[i];
+        if acc + d >= target || i == n - 1 {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let (a, b) = (sec2d[i], sec2d[(i + 1) % n]);
+            let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+            let tang = norm([b[0] - a[0], b[1] - a[1], 0.0]);
+            return (p, tang);
+        }
+        acc += d;
+    }
+    (sec2d[0], [1.0, 0.0, 0.0])
+}
+
+/// `_sweep_tube_chart` (`chart.py:691`): the WALL of a CLOSED-section sweep (tube /
+/// torus). u along the rail (periodic if it closes), v AROUND the section loop
+/// (periodic), radial-outward normal. `metric=false`. `None` when the section is
+/// NOT a closed loop (an open profile → the caller uses the ribbon chart) or when
+/// `facing:inward` is asked of a solid (disc) section. Every `sum()` is Neumaier;
+/// `seglen`/`per` are `math.dist` (`vector_norm`).
+fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Option<Chart> {
+    let rail_pts: Vec<V3> = match rail {
+        Some(Geo::Path { pts }) => path_pts_to_v3(pts),
+        _ => Vec::new(),
+    };
+    if rail_pts.len() < 2 {
+        return None;
+    }
+    let profile = profile?;
+    let (prof_base, prof_mat) = peel_xf(profile);
+    let is_annulus = matches!(prof_base, Geo::Prim { kind, .. } if kind == "annulus");
+    let mut facing_flip = 1.0f64;
+    if facing == "inward" && !is_annulus {
+        return None; // no inner wall on a solid (disc) tube
+    }
+    let sec: Vec<V3> = if is_annulus {
+        // A hollow (annulus) section: chart the outer or inner disc wall (facing).
+        let (ro, ri) = if let Geo::Prim { params, .. } = prof_base {
+            let ro = params.get("outer").and_then(Value::as_f64).unwrap_or(0.5);
+            let ri = params
+                .get("inner")
+                .and_then(Value::as_f64)
+                .unwrap_or(ro * 0.5);
+            (ro, ri)
+        } else {
+            (0.5, 0.25)
+        };
+        let radius = if facing == "inward" { ri } else { ro };
+        facing_flip = if facing == "inward" { -1.0 } else { 1.0 };
+        let local = prim_rim("disc", &json!({ "r": radius })).unwrap_or_default();
+        if mat_is_identity(&prof_mat) {
+            local
+        } else {
+            local.iter().map(|p| prof_mat.xform_point(*p)).collect()
+        }
+    } else {
+        geo_path_pts(profile).unwrap_or_default()
+    };
+    if !closed_loop3(&sec) {
+        return None;
+    }
+    let n = sec.len() - 1; // sec2d = sec[:-1] (drop the repeated closing point)
+    let sec2d: Vec<[f64; 2]> = sec[..n].iter().map(|p| [p[0], p[1]]).collect();
+    let cx = neumaier_sum(sec2d.iter().map(|p| p[0])) / (n as f64);
+    let cy = neumaier_sum(sec2d.iter().map(|p| p[1])) / (n as f64);
+
+    let frames = section_frames(&rail_pts);
+    let seglen: Vec<f64> = rail_pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = {
+        let s = neumaier_sum(seglen.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    let per: Vec<f64> = (0..n).map(|i| dist2(sec2d[i], sec2d[(i + 1) % n])).collect();
+    let perim = {
+        let s = neumaier_sum(per.iter().copied());
+        if s == 0.0 {
+            1.0
+        } else {
+            s
+        }
+    };
+    let du = if closed_loop3(&rail_pts) {
+        Domain::Periodic
+    } else {
+        Domain::Bounded
+    };
+
+    let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
+    let (sec2d_c, per_c) = (sec2d, per);
+    let sample_fn: SampleFn = Box::new(move |u, v| {
+        let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
+        let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
+        let (x, y) = (xy[0], xy[1]);
+        let (dx, dy) = (tang[0], tang[1]);
+        let o = add(pp, add(mul(eu, x), mul(evv, y)));
+        let rx = (x - cx) * facing_flip; // inner wall faces the hole
+        let ry = (y - cy) * facing_flip;
+        let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
+        let t_v = norm(add(mul(eu, dx), mul(evv, dy))); // around the tube
+        (o, nrm, t, t_v)
+    });
+    let mut ch = Chart::new(sample_fn, total, perim);
+    ch.metric = false;
+    ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
+    ch.domain_u = du;
+    ch.domain_v = Domain::Periodic;
+    Some(ch)
+}
+
+/// `_tubular_on_sweep` (`chart.py:785`): the WALL of a swept tube via the `tubular`
+/// selector — a thin wrapper over the shared tube chart. An OPEN section has no
+/// tube wall → E-CAP.
+fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let (profile, rail) = match base {
+        Geo::Sweep { profile, rail } if rail.is_some() => (profile.as_deref(), rail.as_deref()),
+        _ => {
+            return uncharted(
+                "`tubular` needs a swept tube (a closed section swept along a rail)",
+            )
+        }
+    };
+    match sweep_tube_chart(profile, rail, facing) {
+        Some(ch) => {
+            if mat_is_identity(&mat) {
+                ch
+            } else {
+                ch.transformed(mat)
+            }
+        }
+        None => {
+            let extra = if facing == "inward" {
+                " `facing:inward` additionally needs a HOLLOW (annulus) section — a solid \
+                 (disc) tube has no inner wall."
+            } else {
+                ""
+            };
+            uncharted(format!(
+                "`tubular` needs a CLOSED section (a tube); an OPEN section sweeps to a \
+                 ribbon — mount on that ribbon directly.{extra}"
+            ))
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- //
 //  Dispatch                                                                   //
 // --------------------------------------------------------------------------- //
 
@@ -721,10 +1149,7 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                     "`cap`/`caps` charts are not ported yet (Phase 2 Slice 5): an end-cap \
                      needs the profile-along-an-axis chart",
                 ),
-                "tubular" => uncharted(
-                    "`tubular` charts are not ported yet (Phase 2 Slice 5): a swept tube \
-                     wall needs the arc-length section-frame tier",
-                ),
+                "tubular" => tubular_on_sweep(host, facing_of(params)),
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }
@@ -735,10 +1160,13 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                 uncharted(format!("a {kind} is a solid, not a mountable surface"))
             }
         }
-        // CURVED / composite surface values — not ported in Slice 1.
-        Geo::Sweep { .. } => uncharted(
-            "sweep-ribbon / tube charts are not ported yet (Phase 2 Slice 3+)",
-        ),
+        // A `Sweep` surface VALUE (an open profile → ruled ribbon; a closed section
+        // → tube). `facing:` on a DIRECT sweep mount is not threaded (matches the
+        // reference default when no combinator `facing:` is given); the `tubular`
+        // selector carries its own. Revolve/Loft/Faces stay Slice-5b/5c stubs.
+        Geo::Sweep { profile, rail } => {
+            sweep_ribbon(profile.as_deref(), rail.as_deref(), "outward")
+        }
         Geo::Op { op, .. } if op == "diff" => uncharted(
             "a holed / boolean face has no single chart — mount a world-space `ring`, or \
              a hole-free sub-range",

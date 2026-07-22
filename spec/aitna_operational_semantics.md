@@ -485,6 +485,7 @@ surface's own construction, so two backends agree. There are **two chart sources
 | flat face of a solid | `planar on solid` (cube/box/prism/`extrude` faces & caps) | flat-face chart on that face | **metric `gap`** |
 | cylinder wall | `cylindrical on solid` | angle × axis; `E_u=2πr` const | **metric `gap`** |
 | ribbon (generalized cyl.) | `sweep (open profile) along rail`, `loft (open)(open)` | rail arc-len × profile param; `n̂=∂p₁×∂p₂` | **metric `gap`** if rail arc-len + rigid profile (else `spread`; `gap`⇒`E-CAP` at realize) |
+| swept tube / torus wall | `sweep (closed section) along rail` (mount directly), `tubular on <sweep>` | rail arc-len (`u`) × section-loop perimeter (`v`, **periodic**); radial-outward `n̂`; `v`-seam at 0 = the INNER equator (toward the rail's centre of curvature), `v=0.5` = OUTER | **`spread` only** (doubly-curved); `gap`⇒`E-CAP`. `facing:inward` picks a HOLLOW (`annulus`) section's inner wall |
 | non-convex flat | non-convex `polygon`, `fill` of a wavy loop | bbox chart, bbox-center anchor | metric `gap` + region-aware `W-LAYOUT` |
 | cone wall | `conical on solid` | angle × slant; `E_u=2πr(v)` varies | **`spread` only** (static); `gap`⇒`E-CAP` |
 | surface of revolution | `revolve (open profile) θ` (barrel / ogive shell) | angle × meridian arc-len | metric iff straight meridian (else `spread`; `gap`⇒`E-CAP` at realize) |

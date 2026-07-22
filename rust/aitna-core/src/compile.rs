@@ -1343,7 +1343,7 @@ fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// naive left-to-right sum diverges by ~1 ULP over an arc's 24 segments (this is
 /// the real `travel_probe` divergence — a summation-order effect, NOT `cos`/`sin`
 /// last-ULP, which the arc points reproduce bit-exactly).
-fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
+pub(crate) fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
     let mut sum = 0.0_f64;
     let mut c = 0.0_f64;
     for x in vals {

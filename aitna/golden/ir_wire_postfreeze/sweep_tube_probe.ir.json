@@ -1,0 +1,1049 @@
+{
+  "aitna_ir": 2,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [
+    {
+      "child": "band::0__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::0__stud"
+    },
+    {
+      "child": "band::1__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::1__stud"
+    },
+    {
+      "child": "band::2__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::2__stud"
+    },
+    {
+      "child": "band::3__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::3__stud"
+    },
+    {
+      "child": "band::4__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::4__stud"
+    },
+    {
+      "child": "band::5__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::5__stud"
+    },
+    {
+      "child": "band::6__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::6__stud"
+    },
+    {
+      "child": "band::7__stud",
+      "host_part": "band",
+      "kind": "instance-part",
+      "parent": "band",
+      "part": "band::7__stud"
+    }
+  ],
+  "finishes": [],
+  "instances": [
+    {
+      "id": "band",
+      "parent_joint": null,
+      "parent_part": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    }
+  ],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.03271908282177656,
+            0.06536811157566881,
+            -0.9994645874763656,
+            0.8001070825047268,
+            0.9994645874763655,
+            0.0021399304020844213,
+            -0.03271908282177656,
+            -0.006543816564355313,
+            0.0,
+            0.9978589232386036,
+            5.038067709174873e-18,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::0__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.47139673682599775,
+            0.056640771400300834,
+            -0.8660254037844384,
+            0.692820323027551,
+            0.8819212643483548,
+            0.03270156461507179,
+            -0.5000000000000006,
+            0.3999999999999998,
+            0.0,
+            0.9978589232386036,
+            5.038067709174874e-18,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::1__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8492021815265788,
+            0.03270156461507177,
+            -0.5000000000000002,
+            0.4000000000000001,
+            0.5280678506503682,
+            0.05664077140030084,
+            -0.8660254037844385,
+            0.6928203230275509,
+            0.0,
+            0.9978589232386036,
+            5.038067709174874e-18,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::2__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.9994645874763655,
+            0.0021399304020844243,
+            -0.032719082821776616,
+            -0.006543816564354935,
+            0.032719082821776484,
+            0.06536811157566881,
+            -0.9994645874763656,
+            0.8001070825047268,
+            0.0,
+            0.9978589232386036,
+            5.038067709174873e-18,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::3__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.03271908282177656,
+            0.06536811157566866,
+            0.9994645874763656,
+            1.1998929174952733,
+            0.9994645874763655,
+            0.002139930402084416,
+            0.03271908282177656,
+            0.006543816564355313,
+            0.0,
+            -0.9978589232386035,
+            7.442700674824715e-17,
+            1.3877787807814457e-17,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::4__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.47139673682599775,
+            0.0566407714003007,
+            0.8660254037844384,
+            1.0392304845413265,
+            0.8819212643483548,
+            0.03270156461507171,
+            0.5000000000000006,
+            0.6000000000000001,
+            0.0,
+            -0.9978589232386035,
+            7.442700674824715e-17,
+            1.3877787807814457e-17,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::5__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.8492021815265788,
+            0.03270156461507169,
+            0.5000000000000002,
+            0.6000000000000002,
+            0.5280678506503682,
+            0.05664077140030071,
+            0.8660254037844385,
+            1.0392304845413263,
+            0.0,
+            -0.9978589232386035,
+            7.442700674824715e-17,
+            1.3877787807814457e-17,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::6__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.02,
+              0.02,
+              0.02
+            ],
+            "min": [
+              -0.02,
+              -0.02,
+              -0.02
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            -0.9994645874763655,
+            0.0021399304020844195,
+            0.032719082821776616,
+            0.006543816564355712,
+            0.032719082821776484,
+            0.06536811157566866,
+            0.9994645874763656,
+            1.1998929174952733,
+            0.0,
+            -0.9978589232386035,
+            7.442700674824715e-17,
+            1.3877787807814457e-17,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "band::7__stud",
+      "instance": "band",
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 57,
+        "end_line": 24,
+        "kind": "part",
+        "line": 24,
+        "name": "band",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.025,
+              0.025,
+              0.025
+            ],
+            "min": [
+              -0.025,
+              -0.025,
+              -0.025
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.8001070825047268,
+            0.0,
+            1.0,
+            0.0,
+            -0.006543816564355313,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "v0",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        -0.04618556204827318,
+        1.4127076403336376,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.08208535773912562,
+        0.0026871963769159457,
+        1.2530514453124952
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "v0",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 60,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "v0",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.025,
+              0.025,
+              0.025
+            ],
+            "min": [
+              -0.025,
+              -0.025,
+              -0.025
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            1.1998929174952733,
+            0.0,
+            1.0,
+            0.0,
+            0.006543816564355313,
+            0.0,
+            0.0,
+            1.0,
+            1.3877787807814457e-17,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "vhalf",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        -0.05658612249881401,
+        1.726642562713229,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.0,
+        0.0,
+        -1.2530514453125008
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 65,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "vhalf",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.5
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 65,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "vhalf",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              0.015,
+              0.015,
+              0.015
+            ],
+            "min": [
+              -0.015,
+              -0.015,
+              -0.015
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.7071067811865475,
+            0.0,
+            1.0,
+            0.0,
+            0.7071067811865476,
+            0.0,
+            0.0,
+            1.0,
+            0.2,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "wall_dot",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        -1.109927908546914,
+        1.1099279085468585,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.8860411741560817,
+        0.8860411741560817,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 76,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "wall_dot",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.5,
+        0.25
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 76,
+        "end_line": 31,
+        "kind": "part",
+        "line": 31,
+        "name": "wall_dot",
+        "path": "aitna/eval/programs/sweep_tube_probe.aitna"
+      }
+    }
+  ],
+  "shape": "sweep_tube_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/sweep_tube_probe.aitna"
+}

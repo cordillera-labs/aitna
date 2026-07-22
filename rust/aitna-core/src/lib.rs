@@ -48,6 +48,7 @@ pub mod sem;
 pub mod token;
 pub mod types;
 pub mod units;
+pub mod vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};

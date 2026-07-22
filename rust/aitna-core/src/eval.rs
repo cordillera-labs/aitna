@@ -329,6 +329,34 @@ impl<'a> Env<'a> {
     /// A trailing relation clause. `<planar|cylindrical|conical|spherical|tubular>
     /// on <solid>` → a `SurfaceSel` mount value (`_surface_sel`, `evaluator.py:897`).
     fn eval_clause(&mut self, word: &str, head: &Expr, arg: &Expr) -> Result<Val, String> {
+        // `sweep(profile) along <rail>` → a `Sweep` surface/solid value
+        // (`_call_sweep`, `evaluator.py:1569`). The rail is a `Path` (`arc`/
+        // `polyline`); a non-Path rail (a `circle`/`rect` filled prim) takes its
+        // RIM as the loop (`_geo_path_pts`), matching the reference.
+        if word == "along" {
+            if let ExprKind::Call { head: h, pos, .. } = &head.kind {
+                if head_name(h)? == "sweep" && !pos.is_empty() {
+                    let profile = self.eval(&pos[0])?.geo()?;
+                    let rail_val = self.eval(arg)?.geo()?;
+                    let rail = match rail_val {
+                        Geo::Path { .. } => rail_val,
+                        other => {
+                            let pts = chart::geo_path_pts(&other).ok_or_else(|| {
+                                "sweep needs a Path rail (`along <path>`)".to_string()
+                            })?;
+                            let arr: Vec<Value> =
+                                pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
+                            Geo::Path { pts: json!(arr) }
+                        }
+                    };
+                    return Ok(Val::Geo(Box::new(Geo::Sweep {
+                        profile: Some(Box::new(profile)),
+                        rail: Some(Box::new(rail)),
+                    })));
+                }
+            }
+            return Err("`along` clause expects a `sweep(...)` head".into());
+        }
         if word == "on" {
             if let Some(kind) = selector_head(head) {
                 let host = self.eval(arg)?.geo()?;
@@ -510,6 +538,38 @@ impl<'a> Env<'a> {
             "disc" => {
                 let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
                 prim("disc", json!({"r": r}))
+            }
+            // `arc((cx,cy,cz), r, a0, a1)` — an open circular arc in a Z-plane,
+            // sampled as a 25-point polyline (`_call_arc`, `steps=24`). A sweep RAIL.
+            // The angle order `a0 + (a1-a0)*i/steps` is the reference's exact form
+            // (matches `compile.rs::eval_path_pts` — travel_probe byte-exact).
+            "arc" => {
+                let c = self.parg(pos, named, 0, "center")?.v3()?;
+                let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
+                let a0 = self.parg(pos, named, 2, "a0")?.as_f64()?;
+                let a1 = self.parg(pos, named, 3, "a1")?.as_f64()?;
+                let steps = 24usize;
+                let pts: Vec<Value> = (0..=steps)
+                    .map(|i| {
+                        let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);
+                        json!([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]])
+                    })
+                    .collect();
+                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+            }
+            // `polyline([p0, p1, …])` — an open sampled polyline (`_call_polyline`).
+            // A sweep RAIL or an OPEN sweep PROFILE (a ruled ribbon's cross-section).
+            "polyline" => {
+                let items = match pos.first().map(|e| &e.kind) {
+                    Some(ExprKind::List(items)) => items.as_slice(),
+                    _ => return Err("polyline() needs a list of points".into()),
+                };
+                let mut pts = Vec::with_capacity(items.len());
+                for it in items {
+                    let p = self.eval(it)?.v3()?;
+                    pts.push(json!([p[0], p[1], p[2]]));
+                }
+                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
             }
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.

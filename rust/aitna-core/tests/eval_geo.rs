@@ -758,3 +758,45 @@ fn cone_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/cone_grid_probe.aitna",
     );
 }
+
+/// P2S5a sweep RIBBON: `sweep_ribbon_probe` — an OPEN `polyline` profile swept
+/// along a straight rail → `_sweep_ribbon`'s flat ruled ribbon (`_section_frames`
+/// + arc-length `at_u`). A `grid` fills the ribbon and `mid` mounts `@ (0.5,0.5)`
+/// (arc-length u=0.5 → the rail midpoint). Exercises the `Geo::Sweep` chart arm,
+/// `math.dist`(vector_norm)/Neumaier on `seglen`, and naive `_len` on the frames.
+#[test]
+fn sweep_ribbon_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sweep_ribbon_probe.aitna", "sweep_ribbon_probe");
+}
+/// Byte-exact: the ribbon's rail arc-length rides `vector_norm` (`math.dist`) +
+/// `neumaier_sum`; a naive `sqrt(Σsq)` / `f64::hypot` here diverges by 1 ULP.
+#[test]
+fn sweep_ribbon_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sweep_ribbon_probe.aitna",
+        "sweep_ribbon_probe",
+        "aitna/eval/programs/sweep_ribbon_probe.aitna",
+    );
+}
+
+/// P2S5a sweep TUBE: `sweep_tube_probe` — a CLOSED `disc` section swept along a
+/// quarter-circle ARC → `_sweep_tube_chart` (24 turning `_section_frames` =
+/// atan2 + Rodrigues; arc-length `rail_at`/`sec_at`; Neumaier centroid), reached
+/// BOTH directly (`sweep(...)` Surface → `_sweep_ribbon` → tube) AND via the
+/// `tubular on` selector. `@ (0,0)` inner wall, `@ (0,0.5)` outer wall (opposite),
+/// `@ (0.5,0.25)` the arc-midpoint tube top. Full arc-length + tube dispatch cover.
+#[test]
+fn sweep_tube_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sweep_tube_probe.aitna", "sweep_tube_probe");
+}
+/// Byte-exact: gated SEPARATELY (the ARC rail's 24 `math.dist` segments + the
+/// section's 48 `math.dist(2-D)` perimeter segments both go through `vector_norm`;
+/// atan2/cos/sin are 0-ULP). A single ULP off in any distance/sum fails here.
+#[test]
+fn sweep_tube_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sweep_tube_probe.aitna",
+        "sweep_tube_probe",
+        "aitna/eval/programs/sweep_tube_probe.aitna",
+    );
+}
