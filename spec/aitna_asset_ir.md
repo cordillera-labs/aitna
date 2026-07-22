@@ -31,7 +31,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`) |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
-| `finishes`     | `G.Finish` material targets, composition-site overrides applied     |
+| `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 1, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 2, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }

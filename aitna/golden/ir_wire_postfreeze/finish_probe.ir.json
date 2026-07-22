@@ -1,11 +1,109 @@
 {
-  "aitna_ir": 1,
+  "aitna_ir": 2,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
   "edges": [],
-  "finishes": [],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "plate"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [
+        {
+          "$": "MaterialDef",
+          "alpha": 1.0,
+          "base_color": [
+            0.6,
+            0.63,
+            0.68
+          ],
+          "emission": null,
+          "emission_strength": 1.0,
+          "flow": null,
+          "flow_width": 0.18,
+          "ior": 1.45,
+          "metallic": 1.0,
+          "name": "Steel",
+          "normal": null,
+          "roughness": 0.35,
+          "transmission": 0.0
+        },
+        {
+          "$": "MaterialDef",
+          "alpha": 1.0,
+          "base_color": [
+            0.8,
+            0.6,
+            0.2
+          ],
+          "emission": null,
+          "emission_strength": 1.0,
+          "flow": null,
+          "flow_width": 0.18,
+          "ior": 1.45,
+          "metallic": 1.0,
+          "name": "Brass",
+          "normal": null,
+          "roughness": 0.4,
+          "transmission": 0.0
+        }
+      ],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.6,
+          0.63,
+          0.68
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": "Steel",
+        "normal": null,
+        "roughness": 0.35,
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "knob"
+      ],
+      "uv": ""
+    }
+  ],
   "instances": [],
   "joints": [],
   "param_values": {},

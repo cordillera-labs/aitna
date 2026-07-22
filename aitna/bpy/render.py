@@ -1397,11 +1397,13 @@ def build(nodes, params):
             print(f"      {s}.{p}: {err}")
         print("  ⚠ a dropped part is usually a real bug (a checker↔eval drift, or an "
               "unsupported construct) — fix it, don't ship the partial model.\n")
-    # appearance: a parallel manifest (geometry IR untouched) — bind materials onto
-    # parts/regions by name (§ materials). Unfinished parts keep the default clay.
-    # the full manifest: propagated sub-shape defaults (base priority) + this shape's
-    # own finishes (which override — composition wins, §materials inheritance).
-    finishes = sub_finishes + E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR)
+    # appearance: read the FULL manifest FROM THE IR (DECISIONS 8c88f54). The
+    # assembly graph now seeds the shape's OWN direct/composition-site finishes
+    # alongside the propagated instanced ones (harvested base-priority first,
+    # composition-site last), so `EVAL_FINISHES` already carries EVERYTHING — the
+    # realizer no longer re-scans source (re-adding `eval_materials` here would
+    # double-count them).
+    finishes = list(E.EVAL_FINISHES)
     # a `finish array with:[…]` on a PLAIN array (one merged mesh) must cycle per-item
     # BEFORE the join (realize_parts). A rigged array's copies are already separate
     # objects (`bank__i__cap`), so their cycling + sub-part targeting happen in

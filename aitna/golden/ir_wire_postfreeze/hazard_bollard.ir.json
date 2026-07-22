@@ -1,11 +1,139 @@
 {
-  "aitna_ir": 1,
+  "aitna_ir": 2,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
   "edges": [],
-  "finishes": [],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.28,
+          0.3,
+          0.33
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.9,
+        "name": null,
+        "normal": null,
+        "roughness": {
+          "$": "TextureDef",
+          "colors": [],
+          "image": null,
+          "pattern": "noise",
+          "pitch": null,
+          "range": [
+            0.3,
+            0.62
+          ],
+          "scale": 70.0
+        },
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "body"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": {
+          "$": "TextureDef",
+          "colors": [
+            [
+              0.95,
+              0.75,
+              0.05
+            ],
+            [
+              0.05,
+              0.05,
+              0.06
+            ]
+          ],
+          "image": null,
+          "pattern": "checker",
+          "pitch": null,
+          "range": null,
+          "scale": 100.0
+        },
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        "body",
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "facing": "outward",
+          "kind": "lateral",
+          "shape": "cylindrical"
+        }
+      ],
+      "uv": "chart"
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.95,
+          0.55,
+          0.1
+        ],
+        "emission": [
+          1.0,
+          0.45,
+          0.08
+        ],
+        "emission_strength": 5.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "dome"
+      ],
+      "uv": ""
+    }
+  ],
   "instances": [],
   "joints": [],
   "param_values": {},

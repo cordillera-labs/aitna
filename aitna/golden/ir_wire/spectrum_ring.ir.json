@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 1,
+  "aitna_ir": 2,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [
@@ -732,6 +732,35 @@
       "target": [
         "part",
         "bars::17__stem"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.06,
+          0.07,
+          0.09
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.8,
+        "name": null,
+        "normal": null,
+        "roughness": 0.5,
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "dais"
       ],
       "uv": ""
     }

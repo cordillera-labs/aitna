@@ -118,57 +118,26 @@ def _pick_shape(nodes, path, want):
     return next((n for n in shapes if n.name == stem), shapes[-1])
 
 
-def _geo_hash(asset: ir.AssetIR, appearance=()) -> str:
-    """Hash of everything baked into the GLB — part geometry, instanced-sub-shape
-    finishes, AND `appearance` (material/finish source; see _appearance_key).
-    Materials are baked into the GLB by the Blender worker, so a material/finish
-    edit must invalidate too; but TOP-LEVEL finishes never reach
-    AssetIR.finishes (only instanced ones do) and the geo IR carries no material,
-    so `appearance` is what actually makes a colour/finish edit rebuild. Channel/
-    param metadata changes deliberately do NOT invalidate (the fast pose path)."""
-    payload = {
-        "parts": [(p.id, ir.geo_to_json(p.geo)) for p in asset.parts],
-        "finishes": [ir.geo_to_json(f) for f in asset.finishes],
-        "appearance": list(appearance),
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
+def _geo_hash(asset: ir.AssetIR) -> str:
+    """Rebuild key = TWO separable content sub-tree hashes concatenated, so an
+    incremental rebuild can tell a MATERIAL edit from a GEOMETRY one:
 
+      geo_key      = sha256(parts[].geo)      — the mesh bake
+      material_key = sha256(asset.finishes)   — the material/finish bake
 
-def _appearance_key(sd, program, source: str):
-    """Content fingerprint of everything that sets APPEARANCE: every `material` /
-    `texture` let (file- OR shape-scope) and every `finish` statement. Folded into
-    the geo hash so a colour/finish edit rebuilds the material-baked GLB — the geo
-    IR excludes materials and top-level finishes never reach AssetIR.finishes, so
-    without this the hash is blind to appearance and the IDE looks frozen until a
-    geometry edit forces a rebuild. Uses span-sliced SUBSTRINGS (content, not line
-    numbers) so editing an unrelated line above a finish doesn't churn the hash."""
-    starts = [0]
-    for line in source.splitlines(keepends=True):
-        starts.append(starts[-1] + len(line))
+    Materials now live in the IR (DECISIONS 8c88f54: the shape's OWN direct/
+    composition-site finishes are seeded into AssetIR.finishes, no longer only the
+    instanced ones), so a colour/finish edit changes ONLY `material_key` while a
+    pose/param edit leaves it untouched — the fast path is preserved by STRUCTURE
+    (no more source re-scan). Channel/param metadata deliberately does NOT
+    invalidate either sub-key."""
+    def _h(payload) -> str:
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True).encode()).hexdigest()[:24]
 
-    def span_text(node) -> str:
-        try:
-            a = starts[node.line - 1] + (node.col - 1)
-            b = starts[node.end_line - 1] + (node.end_col - 1)
-            return source[a:b] if 0 <= a <= b <= len(source) else ""
-        except (IndexError, TypeError):
-            return ""
-
-    def is_material_let(st) -> bool:
-        if not isinstance(st, A.LetStmt):
-            return False
-        if (st.ann or "").lower() in ("material", "texture"):
-            return True
-        return getattr(st.expr, "head", None) in ("material", "texture")
-
-    keys = []
-    for st in list(program) + list(getattr(sd, "body", [])):
-        if isinstance(st, A.FinishStmt):
-            keys.append("F:" + span_text(st))
-        elif is_material_let(st):
-            keys.append("M:" + span_text(st))
-    return keys
+    geo_key = _h([(p.id, ir.geo_to_json(p.geo)) for p in asset.parts])
+    material_key = _h([ir.geo_to_json(f) for f in asset.finishes])
+    return geo_key + material_key
 
 
 def _request_overlays(body) -> dict[str, str]:
@@ -231,7 +200,7 @@ def compile_asset(source: str, rel_path: str, shape=None, params=None, overlays=
                                   base_dir=base_dir,
                                   source=os.path.join(CFG["root"], rel_path),
                                   source_root=CFG["root"])
-    return ir.asset_to_json(asset), _geo_hash(asset, _appearance_key(sd, nodes, source)), sd.name
+    return ir.asset_to_json(asset), _geo_hash(asset), sd.name
 
 
 TRACK_CACHE: dict = {}

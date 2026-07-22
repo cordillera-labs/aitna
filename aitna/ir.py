@@ -37,7 +37,12 @@ from .bpy import geo as G
 # fields it does not know, so a newer producer stays readable by an older consumer
 # (the IDE, the server, and the wasm build move on different cadences). `aitna_ir`
 # stays the major integer for backward compatibility; the minor rides alongside.
-IR_MAJOR = 1
+# v2 (DECISIONS 8c88f54): `finishes` now carries EVERY finish painting the
+# assembly — the shape's OWN direct/composition-site finishes AND propagated
+# instanced ones — not just harvested-instance ones. MAJOR because a decoder that
+# re-derives the shape's own finishes from source (the old realizer/IDE) would
+# double-count against a v2 wire; it must reject, not mis-render.
+IR_MAJOR = 2
 IR_MINOR = 0
 
 # ---------------------------------------------------------------------------

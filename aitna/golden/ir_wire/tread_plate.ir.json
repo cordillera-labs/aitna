@@ -1,11 +1,250 @@
 {
-  "aitna_ir": 1,
+  "aitna_ir": 2,
   "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
   "edges": [],
-  "finishes": [],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.7,
+          0.72,
+          0.75
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.18,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "MeshData",
+            "faces": [],
+            "spans": [],
+            "verts": []
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.7,
+          0.72,
+          0.75
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.18,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "MeshData",
+            "faces": [],
+            "spans": [],
+            "verts": []
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.7,
+          0.72,
+          0.75
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.18,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "MeshData",
+            "faces": [],
+            "spans": [],
+            "verts": []
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.7,
+          0.72,
+          0.75
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 1.0,
+        "name": null,
+        "normal": null,
+        "roughness": 0.18,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "MeshData",
+            "faces": [],
+            "spans": [],
+            "verts": []
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.05,
+          0.05,
+          0.06
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.6,
+        "name": null,
+        "normal": null,
+        "roughness": 0.7,
+        "transmission": 0.0
+      },
+      "specificity": 3,
+      "target": [
+        "region",
+        null,
+        {
+          "geo": {
+            "$": "MeshData",
+            "faces": [],
+            "spans": [],
+            "verts": []
+          },
+          "kind": "provenance"
+        }
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": 1.0,
+        "base_color": [
+          0.52,
+          0.55,
+          0.58
+        ],
+        "emission": null,
+        "emission_strength": 1.0,
+        "flow": null,
+        "flow_width": 0.18,
+        "ior": 1.45,
+        "metallic": 0.95,
+        "name": null,
+        "normal": {
+          "$": "TextureDef",
+          "colors": [],
+          "image": null,
+          "pattern": "noise",
+          "pitch": null,
+          "range": null,
+          "scale": 150.0
+        },
+        "roughness": {
+          "$": "TextureDef",
+          "colors": [],
+          "image": null,
+          "pattern": "noise",
+          "pitch": null,
+          "range": [
+            0.24,
+            0.6
+          ],
+          "scale": 60.0
+        },
+        "transmission": 0.0
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "plate"
+      ],
+      "uv": ""
+    }
+  ],
   "instances": [],
   "joints": [],
   "param_values": {},

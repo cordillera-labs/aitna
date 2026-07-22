@@ -2587,7 +2587,8 @@ class Env:
         # They are already namespaced to this sub-shape's internal parts (`wheel::tyre`);
         # the outer harvest prepends this instance's prefix and projection flattens
         # `::`→`__`, so they line up with the flattened part names exactly.
-        subg = _assembly_graph_with_instances(sub, params, program=prog, base_dir=bdir)
+        subg = _assembly_graph_with_instances(sub, params, program=prog, base_dir=bdir,
+                                              seed_own_finishes=False)
         fin = fin + list(subg.assembly_finishes)
         # the sub-shape's OWN surviving attach seats ride the rig (namespaced per
         # copy like parts/joints) so a stamp of this sub-shape carries its seat
@@ -4513,25 +4514,45 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
 
 
 def _assembly_graph_with_instances(sd: A.ShapeDef, params: Dict[str, float],
-                                   program=None, base_dir=None, strict=False) -> _AssemblyGraph:
+                                   program=None, base_dir=None, strict=False,
+                                   seed_own_finishes=True) -> _AssemblyGraph:
     """Graph after relation resolution and instance harvesting, before projection."""
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=strict)
     djoints = _eval_direct_joints(sd, env, graph)
     graph = _resolve_joint_membership(sd, djoints, graph)
-    return _finalize_assembly_graph(graph)
+    graph = _finalize_assembly_graph(graph)
+    # UNIFY materials into the IR (DECISIONS 8c88f54): seed the top shape's OWN
+    # direct/composition-site finishes into the shared pre-projection graph, so the
+    # asset IR carries EVERY finish painting the assembly (not just harvested-instance
+    # ones). Order = harvested/instanced FIRST, direct-own LAST — the specificity
+    # override order (propagated −100 first, composition-site last), matching the
+    # realizer's `sub_finishes + own`. Keeps the IR path and the EVAL_FINISHES /
+    # projected path in one source of truth.
+    #
+    # `seed_own_finishes=False` on the two INTERNAL re-entry paths that must see
+    # only the harvested set (else double-count / recurse): the per-instance
+    # grandchild-finish scan (`_eval_subshape_value`, which propagates a sub's own
+    # finishes separately) and the seat-matrix graph (`eval_materials` itself calls
+    # `_full_assembly_graph`, so seeding there would recurse through eval_materials).
+    if seed_own_finishes:
+        graph.assembly_finishes = graph.assembly_finishes + eval_materials(
+            sd, params, program=program, base_dir=base_dir)
+    return graph
 
 
 def _full_assembly_graph(sd: A.ShapeDef, params: Dict[str, float],
-                         program=None, base_dir=None, strict=False) -> _AssemblyGraph:
+                         program=None, base_dir=None, strict=False,
+                         seed_own_finishes=True) -> _AssemblyGraph:
     """The fully lowered evaluator-side assembly graph for one shape.
 
     This captures explicit static attach edges, direct + harvested instance
     boundaries, graph-local part/joint ownership, and the final exported flat
     assembly parts/joints/owners/finishes.
     """
-    graph = _assembly_graph_with_instances(sd, params, program, base_dir, strict=strict)
+    graph = _assembly_graph_with_instances(sd, params, program, base_dir, strict=strict,
+                                           seed_own_finishes=seed_own_finishes)
     return _project_assembly_graph(graph)
 
 
@@ -5146,7 +5167,8 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     seat_mats: Dict[str, G.Mat4] = {}
     if any(isinstance(s, A.AttachStmt) for s in sd.body):
         try:
-            seat_mats = _full_assembly_graph(sd, params, program, base_dir).world_attach_mats
+            seat_mats = _full_assembly_graph(sd, params, program, base_dir,
+                                             seed_own_finishes=False).world_attach_mats
         except EvalError:
             seat_mats = {}
     def _as_material(node):
