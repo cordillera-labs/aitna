@@ -266,26 +266,30 @@ side/subpart), `_propagated_finishes` (spec −100, `all`→per-part), `_ns_fini
 wired into the C5 harvest so an instanced sub-shape's OWN finishes ride in
 `::`-namespaced. `with:[…]` cycles ride the `cycle` field. Gated byte-exact:
 `inst_finish_probe` (finished widget → `rotor::hub`/`rotor::vane` incl. a
-2-material cycle) and `finish_probe` (direct finishes → `[]`).
+2-material cycle) and `finish_probe` (direct part finishes → 2 at v2 — was `[]`
+before materials were unified into the IR; see the SUPERSEDED note below).
 
-FINISH-DROP DIAGNOSIS (corrected): DIRECT / composition-site finishes don't reach
-the compile_ir WIRE `finishes` field — the reference seeds `graph.assembly_finishes`
-only from harvested instances, so `finish X with:m` on a direct part gives
-`finishes: []` in the wire (confirmed for airlock_keypad: `finish panel` /
-`finish keys.pad` → 0). They are NOT inert, though — direct finishes DO render,
-applied by the realizer's SEPARATE appearance pass (`service.py::_appearance_key`
-→ `bpy/realize.py`, which re-scans source). Today's Rust `finishes: []` matches the
-reference WIRE byte-exact. RATIFIED DIRECTION (2026-07-21): materials/finishes are
-being UNIFIED into the IR — an IR must be self-contained for every backend (esp. the
-wasm/three.js viewer), so the appearance-out-of-IR split is removed and direct
-finishes WILL populate the wire. This is a reference+spec change (IR version bump +
-re-gold), port follows; see DECISIONS.md. This note is superseded once it lands.
+FINISH-DROP DIAGNOSIS — SUPERSEDED (materials unified into the IR, v2, DECISIONS
+8c88f54). The old split (direct/composition-site finishes gave `finishes: []` in
+the wire and only rendered via the realizer's separate `service.py::_appearance_key`
+source re-scan) is GONE: `_assembly_graph_with_instances` now seeds the top shape's
+own finishes into the shared graph, so `AssetIR.finishes` carries EVERY finish
+(`IR_MAJOR = 2`). `_appearance_key` is deleted; `_geo_hash` split into
+`geo_key + material_key`; `render.py` reads finishes from `EVAL_FINISHES`. Re-gold:
+finish_probe 0→2, hazard_bollard 0→3, tread_plate 0→6, hinge_walker 6→9,
+spectrum_ring 18→19. Rust ports the seed (part/side/subpart targets).
 
 Deferred: selector-`Call` finish targets (planar/faces/cap/cylindrical → charting,
-C0); the Texture model (`TextureDef`) — the Rust geo tree has no `Texture`
-variant, so a texture-valued channel / a `with:<texture>` sugar is unmodelled;
-grandchild (nested-instance) finish propagation (single-level only). (The
-`hinge_walker` 6 `<idx>__`-namespaced finishes landed with the combinator slice.)
+C0). Now LIVE-GATED in the goldens but NOT yet in the Rust port — the
+`hazard_bollard` Rust gates are `#[ignore]`d (its `finish wall with:hazard` is a
+`region` cylindrical selector) until the C0 charting layer lands the selector
+resolution. Also deferred: the Texture model (`TextureDef`) — the Rust geo tree
+has no `Texture` variant, so a texture-valued channel / a `with:<texture>` sugar
+is unmodelled; grandchild (nested-instance) finish propagation (single-level
+only); and embedded evaluated geo for a top-level `faces from <solid>` provenance
+target (none of the current fixtures hit it — tread_plate's are `_prov` stubs
+with no verts). (The `hinge_walker` 6 `<idx>__`-namespaced finishes landed with
+the combinator slice.)
 
 ### IR chart-free combinators (C5) — landed; Phase A (C5) COMPLETE
 
