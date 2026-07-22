@@ -73,9 +73,25 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   `ir_wire`. This is the SAME shape as the old materials-not-in-IR issue; a future
   "scatter-into-IR" normative slice (reference + spec + goldens first) would fold it
   in. Flagged for a design call, not fixed autonomously.
-- **Phase 3 is next** — the ε-regime pivot at mesh/CSG. Kernel ratified in
-  `DECISIONS.md` (`manifold`); the `manifold` wasm/cross-platform-determinism spike is
-  the Phase-3-ENTRY gate and runs BEFORE any mesh-evaluator port.
+- **Phase 3a COMPLETE (`02ee9b6`).** Relief MeshData GENERATION is byte-exact for
+  BOTH disjoint marks (`b2c87ed`, tread_plate's 10 MeshData nodes) and interacting/
+  overlapping marks (`02ee9b6`, the §3.9 2-D sweep-line arrangement + snap-weld). The
+  arrangement was a byte-exact-limit CANDIDATE and HELD — the crux was Python
+  banker's `round()` (`round_ties_even`) + dtoa correct-rounding for the weld/sort
+  keys. The eval_geo evaluator-reach sweep reproduces all direct golden parts.
+- **The systematic byte-exact tier is now EXHAUSTED.** Charting (Phase 2) + relief
+  (Phase 3a) + finish targets (Phase 1) are all ported byte-exact. What remains in the
+  byte-exact tier is scattered GATING of already-working code (`of[list]` cycling kits
+  and imported-sub-shape instancing appear handled in the Rust harvest — `cycle`/
+  `instance_of` — but lack ir_wire goldens; promoting corpus assets to byte-exact gates
+  is asset-by-asset mint work, low priority). The `scatter`-into-IR gap is a normative
+  DESIGN call (like old materials-into-IR), not a straight port.
+- **Phase 3b is the real frontier — BLOCKED, needs you.** Boolean EXECUTION →
+  render mesh is the ε-regime and is (a) toolchain-blocked (cmake/clang/emscripten/
+  wasm-pack absent — see Phase 3 below) and (b) needs a DESIGN call on the ε-gate. The
+  `manifold` kernel is ratified; its wasm/cross-platform-determinism spike is the entry
+  gate and runs BEFORE any 3b code. This is where "the limit of what can be analytically
+  proven byte identical" actually lands.
 
 ---
 
