@@ -284,3 +284,32 @@ of the IR. This is a NORMATIVE change: it lands in `spec/aitna_asset_ir.md` + th
 reference `compile_ir` + conformance goldens first (IR version bump + re-gold), and the
 Rust port follows (it already has the C6 finish machinery). See DEFERRED.md's superseded
 finish-drop note.
+
+## The Rust IR wire renders floats with CPython's `repr` presentation, and takes its DIGITS from serde_json (2026-07-22)
+
+The canonical `aitna_ir` wire is minted by the Python reference with
+`json.dumps(sort_keys=True, indent=2, ensure_ascii=False)`, so byte-exactness
+obliges the Rust port to reproduce `float.__repr__` exactly. `serde_json`'s
+default formatter does not: CPython goes exponential at `exp10 < -4` while
+serde_json holds positional one decade longer (`1e-05` vs `0.00001`), and CPython
+zero-pads the exponent to two digits (`1e-06` vs `1e-6`). This was silently
+demoting assets from PASS to PROV-ONLY in `grammar_freeze/ir_equiv.py` (whose
+PROV-ONLY verdict is a `strip_prov` STRUCTURAL compare, so a formatting-only
+divergence is invisible in the headline numbers). A decal on a FLAT host computes
+`ztol = dev + 1e-5` with `dev == 0`, so `1e-05` is reachable from ordinary
+authoring, not an exotic corner.
+
+Decision: `aitna-core::pyjson` wraps `serde_json`'s `PrettyFormatter` and
+overrides `write_f64` only. The rule (CPython `format_float_short`, `'r'` mode):
+positional when `-4 <= exp10 < 16` and ALWAYS with a fractional part
+(`Py_DTSF_ADD_DOT_0`, so `1.0` never `1`); otherwise exponential with an explicit
+sign and a MINIMUM of two exponent digits.
+
+Corollary, and the non-obvious half: the DIGITS come from `serde_json`'s own
+`Formatter::write_f64`, deliberately NOT from Rust `std` (`{}` / `{:e}`).
+"Shortest round-trip" is ambiguous when a `f64` sits exactly halfway between two
+equally-short decimals (e.g. `0x1.30d74fb55d062p+49`, exactly `…876.25`):
+CPython's David Gay `dtoa` breaks the tie to EVEN, Rust `std` breaks it AWAY FROM
+ZERO. A 1,004,403-value randomized cross-check against CPython `json.dumps` found
+74 such ties with `std`'s digits and zero with `serde_json`'s. Any future
+re-implementation of this formatter must keep sourcing digits from `serde_json`.

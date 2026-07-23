@@ -42,6 +42,8 @@ pub mod mat4;
 pub mod modules;
 pub mod parser;
 pub mod pathmath;
+#[cfg(feature = "serde")]
+pub mod pyjson;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.

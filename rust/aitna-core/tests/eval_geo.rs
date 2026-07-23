@@ -2077,3 +2077,26 @@ fn maintenance_gantry_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/maintenance_gantry.aitna",
     );
 }
+
+/// RC4a CHARTED-MARK DECAL FINISH gate — `bullseye_target` finishes two
+/// un-raised `disc … on <planar face> @ center` marks, each resolving to the
+/// host face's `planarplane` region carrying a `decal` record.
+///
+/// This is also the WIRE-FLOAT gate. A decal on a FLAT host computes
+/// `ztol = dev + 1e-5` with `dev == 0`, so this golden is the one place in the
+/// corpus that carries an exactly-`1e-05` float (lines 92 and 165). The Rust
+/// wire used to render it `0.00001` — `serde_json`'s default formatter stays
+/// positional one decade longer than CPython — and `bullseye_target` had no
+/// byte-exact gate, so nothing caught it. See `aitna_core::pyjson`.
+#[test]
+fn bullseye_target_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__bullseye_target.aitna", "bullseye_target");
+}
+#[test]
+fn bullseye_target_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__bullseye_target.aitna",
+        "bullseye_target",
+        "aitna/eval/programs/bullseye_target.aitna",
+    );
+}

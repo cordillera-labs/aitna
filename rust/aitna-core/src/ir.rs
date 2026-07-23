@@ -205,11 +205,23 @@ impl AssetIR {
     }
 
     /// The canonical wire string: `json.dumps(sort_keys=True, indent=2,
-    /// ensure_ascii=False) + "\n"` parity (serde_json sorts Value maps and
-    /// pretty-prints at 2 spaces; ryu shortest floats match Python's repr).
+    /// ensure_ascii=False) + "\n"` parity.
+    ///
+    /// Three things have to line up for that parity to be byte-exact:
+    /// * **key order** — `serde_json::to_value` collects maps into a `BTreeMap`,
+    ///   so object keys come out sorted, matching `sort_keys=True`;
+    /// * **layout** — 2-space pretty indent, matching `indent=2`; non-ASCII is
+    ///   emitted raw, matching `ensure_ascii=False`;
+    /// * **floats** — `crate::pyjson::PyPrettyFormatter` renders every `f64` as
+    ///   CPython's `repr` would. Shortest-round-trip DIGITS agree between
+    ///   serde_json's default formatter and CPython already; what does NOT
+    ///   agree is the presentation, so this is not the default formatter:
+    ///   CPython goes exponential at `exp10 < -4` (serde_json holds positional
+    ///   one decade longer: `1e-05` vs `0.00001`) and pads the exponent to two
+    ///   digits (`1e-06` vs `1e-6`). See `pyjson` for the rule and its gate.
     pub fn to_wire(&self) -> String {
         let v = serde_json::to_value(self).expect("AssetIR is serializable");
-        serde_json::to_string_pretty(&v).expect("Value serializes") + "\n"
+        crate::pyjson::dumps_pretty(&v) + "\n"
     }
 
     /// Look up a part by id.
