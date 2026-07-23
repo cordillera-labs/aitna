@@ -849,18 +849,32 @@ impl<'a> Env<'a> {
                 }
             }
             // `path @ t` / `tube @ t` (`_ev_At`, `evaluator.py:425–431`) — a SCALAR
-            // fraction along a 1-D spine → an oriented Frame (point + unit tangent) —
-            // is DELIBERATELY still unported, and the value half is not the blocker.
+            // fraction along a 1-D spine → an oriented Frame (point + unit tangent).
+            // `@ 0.5` is the midpoint.
             //
-            // Slice S4 built it (`chart::geo_path_pts` + `pathmath::sample_polyline`
-            // + `make_frame_val`, ~12 lines here, guarded by
-            // `!matches!(coord.kind, ExprKind::Range(..))`) and MEASURED it, then took
-            // it back out: it makes `coolant_loop` and `seat_joint_probe` compile, and
-            // both then FAIL rather than SKIP, because the joint layer has no
-            // `mount_kind:"path-sample"` classification (`ir.py:1054`/`:1080` —
-            // `mount_value` + the `mount_basis_u` finite difference, the same gap
-            // `harbor_searchlight` fails on today). Land the two together or the
-            // ir_equiv ratchet moves the wrong way.
+            // The reference guards on `not isinstance(n.coord, A.Range)` and then
+            // falls through to `return base` when the value has no spine or the
+            // coord is not a number. This port keeps its OWN fall-through (the Err
+            // below) for those cases: `return base` would silently pass an unported
+            // `@` construct through as its own base, forging a wire the reference
+            // never emits on the constructs that ARE still missing. Only the branch
+            // that actually samples is ported, and it is byte-identical.
+            //
+            // Landed with the joint layer's `mount_kind:"path-sample"` /
+            // `"surface-sample"` classification (`ir.py:1054`/`:1080`) — alone this
+            // moves `coolant_loop` and `seat_joint_probe` SKIP→FAIL, because those
+            // shapes then compile but their joint mount stays unclassified.
+            if !matches!(coord.kind, ExprKind::Range(..)) {
+                if let Some(pts) = chart::geo_path_pts(g) {
+                    if !pts.is_empty() {
+                        if let Val::Num(t) = self.eval(coord)? {
+                            if let Some((p, tan)) = crate::pathmath::sample_polyline(&pts, t) {
+                                return Ok(make_frame_val(p, tan));
+                            }
+                        }
+                    }
+                }
+            }
         }
         Err(format!(
             "`@` on this value is outside the flat-chart slice: {baseval:?}"

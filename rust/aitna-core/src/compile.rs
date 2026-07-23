@@ -602,10 +602,38 @@ impl<'a> Classifier<'a> {
         }
     }
 
-    /// `_sample_mount_basis` (`ir.py:446`): the finite-difference span vectors of an
+    /// The JOINT-layer twin of [`Self::fill_sample_placement`] (`ir.py:1053–1062` /
+    /// `:1074–1083`): classify an `@`-mount whose coordinate is a LITERAL into its
+    /// `mount_kind` + `mount_value` + finite-difference basis. A 2-tuple coordinate
+    /// is a `surface-sample`, a scalar a `path-sample`.
+    fn sample_mount_class(
+        &self,
+        at_expr: &'a Expr,
+        mv: MountVal,
+        env: &mut Env,
+    ) -> (String, Value, Option<[f64; 3]>, Option<[f64; 3]>) {
+        let (kind, value) = match mv {
+            MountVal::Pair(a, b) => ("surface-sample".to_string(), json!([a, b])),
+            MountVal::Scalar(s) => ("path-sample".to_string(), json!(s)),
+        };
+        let (bu, bv) = self.sample_mount_basis(at_expr, env);
+        (kind, value, bu, bv)
+    }
+
+    /// `_sample_mount_basis` (`ir.py:448`): the finite-difference span vectors of an
     /// `@`-mount. The FLAT (surface) branch evaluates the base surface, charts it,
-    /// and central-differences the chart origin in u and v. The path (scalar) branch
-    /// is deferred (no static path-sample asset exists yet) — it returns `(None, None)`.
+    /// and central-differences the chart origin in u and v. The PATH (scalar) branch
+    /// evaluates the spine, sums its segment lengths and returns
+    /// `tangent * polyline_length` as `basis_u`, with `basis_v` NULL — the span of
+    /// the whole rail, expressed along the direction the sample points.
+    ///
+    /// Two float details on the path side are transcribed, not simplified:
+    ///   * `plen` is a builtin `sum()` over a generator ⇒ **Neumaier**
+    ///     (`pathmath::neumaier_sum`), while each term's `(dx²+dy²+dz²)**0.5` is an
+    ///     explicit naive chain — NOT `math.dist`, so `vecnorm::dist3` would be the
+    ///     wrong primitive here;
+    ///   * the guard is `if not s or plen <= 1e-12` — checked AFTER the sample, and
+    ///     `<=`, not `<`.
     fn sample_mount_basis(
         &self,
         at_expr: &'a Expr,
@@ -646,8 +674,36 @@ impl<'a> Classifier<'a> {
                 ];
                 (Some(bu), Some(bv))
             }
-            // path-sample (scalar `@ t`): deferred (no static asset uses one).
-            _ => (None, None),
+            // path-sample (scalar `@ t`): `plen · tangent`, `basis_v` null.
+            Some(MountVal::Scalar(t)) => {
+                let Ok(geo) = env.eval(base).and_then(Val::geo) else {
+                    return (None, None);
+                };
+                let Some(pts) = chart::geo_path_pts(&geo) else {
+                    return (None, None);
+                };
+                if pts.len() < 2 {
+                    return (None, None);
+                }
+                // `sum(((b0-a0)**2 + (b1-a1)**2 + (b2-a2)**2) ** 0.5 for a, b in
+                // zip(pts, pts[1:]))` — the OUTER sum is builtin (compensated), each
+                // term an explicit naive chain then `sqrt`.
+                let plen = crate::pathmath::neumaier_sum(pts.windows(2).map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    ((b[0] - a[0]) * (b[0] - a[0])
+                        + (b[1] - a[1]) * (b[1] - a[1])
+                        + (b[2] - a[2]) * (b[2] - a[2]))
+                        .sqrt()
+                }));
+                let Some((_, tan)) = crate::pathmath::sample_polyline(&pts, t) else {
+                    return (None, None);
+                };
+                if plen <= 1e-12 {
+                    return (None, None);
+                }
+                (Some([tan[0] * plen, tan[1] * plen, tan[2] * plen]), None)
+            }
+            None => (None, None),
         }
     }
 
@@ -969,7 +1025,7 @@ pub fn compile_static<'a>(
     program: &'a [Stmt],
 ) -> Result<AssetIR, String> {
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
-    let mut env = Env::from_body_with_params(body, binding);
+    let mut env = Env::from_body_with_params(body, binding.clone());
     env.add_file_lets(program);
     let params = shape_params(body)?;
     let cls = Classifier::new(body, src, source);
@@ -987,6 +1043,9 @@ pub fn compile_static<'a>(
     let mut h_finishes: Vec<Value> = Vec::new();
     let mut instances: Vec<InstanceNode> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
+    // Every harvested instance's port record — the value-level `rig.anchors` a
+    // bare `by:<port>` and a `to:<inst>.<port>` read (see [`PortRec`]).
+    let mut inst_ports: InstPorts = InstPorts::new();
 
     // ---- relation analysis (`_resolve_part_relations`, `evaluator.py:4056`) ----
     // Hoisted to the TOP — it used to sit down with the joint layer. Safe: it is a
@@ -1049,6 +1108,9 @@ pub fn compile_static<'a>(
                     h_finishes.extend(h.finishes);
                     skips.extend(h.skips);
                     instances.push(h.instance);
+                    if let Some(pr) = h.ports {
+                        inst_ports.insert(name.clone(), pr);
+                    }
                     continue;
                 }
                 let evaled = env.eval(value).and_then(Val::geo);
@@ -1201,25 +1263,15 @@ pub fn compile_static<'a>(
         }
     }
 
-    // ---- attach seat pass (C4a, `evaluator.py:4142–4270`) ----
-    // PHASE ORDER IS THE CONTRACT: parts → reliefs → attaches → fold
-    // `world_attach_mats` → bake `Xf` + write the seated value back into `env`
-    // → THEN joints / surfaces / finishes. The write-back is why the order is not
-    // negotiable: `reactor_lid`'s `joint valve_turn … to:(stem_top @ center)` charts
-    // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
-    // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
-    let seat_mats = attach_seat_pass(shape, body, src, &mut env, &rel, &mut parts, &mut skips)?;
-
-    // ---- joint layer (C3) ----
-    let mut rows = eval_direct_joints(shape, body, &mut env, &rel, &mut skips);
-
-    // INLINE-INSTANCE joint subjects (`slide drawer(…) to:… by:runner`, `spin
-    // searchlight_head to:… by:foot`): the subject is an instance that is NOT a
-    // declared `part`, so the body loop above never harvested it. The reference
-    // appends these anonymous mount subjects to `raw_parts` AFTER the declared
-    // parts (`evaluator.py:4112–4134`) and finalizes them identically — harvest
-    // them the same way (declaration/joint order, so their blocks follow the
-    // declared-instance ones).
+    // ---- ANONYMOUS mount subjects (`evaluator.py:4112–4134`) ----
+    // An inline instance joint subject (`slide drawer(…) to:… by:runner`, `spin
+    // searchlight_head to:… by:foot`) is an instance that is NOT a declared `part`,
+    // so the body loop above never harvested it. The reference evaluates these in
+    // the PARTS phase, appended after the declared parts and BEFORE the relief /
+    // attach / mount passes — which is load-bearing now that a `by:` joint seats
+    // its subject: the seat pass has to find the subject's parts and ports already
+    // built. (It ran after the joint layer until slice S5; that was safe only while
+    // nothing upstream of the joints could read it.)
     let declared_parts: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
@@ -1227,13 +1279,19 @@ pub fn compile_static<'a>(
             _ => None,
         })
         .collect();
+    let mount_subjects = relations::attach_subject_names(body);
     let mut inline_done: HashSet<String> = HashSet::new();
-    for i in 0..rows.len() {
-        let Some(pname) = rows[i].part.clone() else { continue };
+    for (idx, st) in body.iter().enumerate() {
+        let StmtKind::Joint { name: jname, of, by: Some(_), .. } = &st.kind else {
+            continue;
+        };
+        if rel.dead_joint_names.contains(jname) {
+            continue;
+        }
+        let Some(pname) = mount_subjects.get(&idx).cloned() else { continue };
         if declared_parts.contains(pname.as_str()) || inline_done.contains(&pname) {
             continue;
         }
-        let StmtKind::Joint { of, .. } = &rows[i].stmt.kind else { continue };
         let Some(inst) = instance_of(of, program) else { continue };
         let h = harvest_instance(&pname, of, &inst, program, src, source, &mut env, body, &cls)?;
         parts.extend(h.parts);
@@ -1241,13 +1299,33 @@ pub fn compile_static<'a>(
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
         // anchors: the reference's anchor harvest (`ir.py:_instance_asset`) keys off
         // `part_stmt`, which an anonymous subject has no entry in, so its ports never
-        // reach the IR (`h.anchors` dropped here).
+        // reach the IR (`h.anchors` dropped here). The value-level PORT RECORD is a
+        // different thing and does survive — `by:foot` reads it.
         h_finishes.extend(h.finishes);
         skips.extend(h.skips);
         instances.push(h.instance);
         blocks.push(h.block);
+        if let Some(pr) = h.ports {
+            inst_ports.insert(pname.clone(), pr);
+        }
         inline_done.insert(pname);
     }
+
+    // ---- attach seat pass (C4a, `evaluator.py:4142–4270`) ----
+    // PHASE ORDER IS THE CONTRACT: parts → reliefs → attaches → fold
+    // `world_attach_mats` → bake `Xf` + write the seated value back into `env`
+    // → THEN joints / surfaces / finishes. The write-back is why the order is not
+    // negotiable: `reactor_lid`'s `joint valve_turn … to:(stem_top @ center)` charts
+    // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
+    // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
+    let seat_mats = attach_seat_pass(
+        shape, body, src, &mut env, &rel, &mut parts, &mut skips, &mut inst_ports,
+    )?;
+
+    // ---- joint layer (C3) ----
+    let mut rows = eval_direct_joints(
+        shape, body, &mut env, &rel, &mut skips, &seat_mats, &inst_ports,
+    );
 
     let (part_owner, mut edges) = resolve_joint_membership(
         body,
@@ -1301,7 +1379,20 @@ pub fn compile_static<'a>(
             }
         }
     }
-    let mut joints: Vec<JointNode> = rows.iter().map(|j| emit_joint(&cls, j)).collect();
+    // `emit_joint`'s `@`-mount classification EVALUATES the mount's base to chart it
+    // (`_sample_mount_basis`, `ir.py:448`), and the reference does that in `ir.py`'s
+    // OWN `Env` (`ir.py:544`) — a fresh one that never saw the attach bake. Ours has
+    // the write-back live at this point, so it would chart a seated surface where the
+    // reference charts the un-seated one. Hand the classifier a fresh env, exactly as
+    // the reference's phase split does. (Same hazard the relief-pass CAVEAT above
+    // names; no corpus shape mounts an `@`-sample on a SEATED part, so `ir_equiv`
+    // measures neither choice — the phase split is the evidence.)
+    let mut cls_env = Env::from_body_with_params(body, binding.clone());
+    cls_env.add_file_lets(program);
+    let mut joints: Vec<JointNode> = rows
+        .iter()
+        .map(|j| emit_joint(&cls, j, &mut cls_env))
+        .collect();
 
     // Merge harvested nodes AFTER the direct ones (the reference order): direct
     // joints/anchors first, then the `::`-namespaced instance members.
@@ -1323,7 +1414,21 @@ pub fn compile_static<'a>(
     for name in seat_mats.keys() {
         env.unseat(name);
     }
-    for f in shape_finishes(body, &mut env, &seat_mats)? {
+    // 🔴 …but `_seat_plane`'s map is gated on `if any(isinstance(s, A.AttachStmt) for
+    // s in sd.body)` (`evaluator.py:5175`), NOT on "this shape has seats". Since
+    // slice S5 a joint-`by:` mount seats a part with no `attach` in sight, and the
+    // reference's finish pass simply never builds a seat map for such a shape — its
+    // `planar on <seated part>` plane reaches the wire UN-seated. Verified against
+    // the reference: a `by:`-mounted `lid` at z+0.44 with `surface lid_top = planar
+    // on lid normal:(0,0,1)` emits the plane at `z = 0.04`, lid's OWN top, not 0.48.
+    // Composing here regardless would be a silent, invisible-in-the-corpus bug — see
+    // `by_joint_seat_does_not_reach_the_finish_plane`.
+    let finish_seats: HashMap<String, Mat4> = if has_attach_stmt(body) {
+        seat_mats.clone()
+    } else {
+        HashMap::new()
+    };
+    for f in shape_finishes(body, &mut env, &finish_seats)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
 
@@ -1358,7 +1463,7 @@ pub fn compile_static<'a>(
     // `attach` and a skip, so `ir_equiv` measures neither choice; the probe is the
     // evidence. Doubling the WHOLE list (harvested sub-shape rows included), in
     // place, at the very end is what reproduces all three counts.
-    if body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. })) {
+    if has_attach_stmt(body) {
         let second_pass = skips.clone();
         skips.extend(second_pass);
     }
@@ -1393,6 +1498,15 @@ pub fn compile_static<'a>(
 // instance, a bare `by:<port>` read off a rigged subject and an anonymous instance
 // subject are all C4b — each bails with a hard `Err`, which the whole-corpus
 // differential reports as an honest SKIP rather than a forged skip row.
+
+/// `any(isinstance(s, A.AttachStmt) for s in sd.body)` — the reference's own gate,
+/// used verbatim in TWO places (`evaluator.py:5175` for the finish pass's seat map,
+/// and the skip DOUBLING that re-running the assembly for it causes). It asks about
+/// the STATEMENT, never about whether the shape has seats: a joint-`by:` mount seats
+/// a part without one, and both behaviours stay off for such a shape.
+fn has_attach_stmt(body: &[Stmt]) -> bool {
+    body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }))
+}
 
 /// `type(v).__name__` for the one message that interpolates it — `_coerce_source_frame`'s
 /// rejection (`evaluator.py:1080`). Geo values carry the reference class name in their
@@ -1440,14 +1554,39 @@ fn source_handle(v: Val) -> seat::SourceHandle {
 /// "(none declared)" message: that is a real reference diagnostic and is reproduced
 /// byte-for-byte through [`seat::subject_port`]. A subject that DOES carry a rig is
 /// a seated instance — C4b — and bails hard.
-fn subject_port_raw(subject: &Geo, port: &str) -> Result<seat::SourceHandle, String> {
-    if let Geo::Group { rig: Some(_), .. } = subject {
+fn subject_port_raw(
+    subject: Option<&Geo>,
+    ports: Option<&PortRec>,
+    port: &str,
+) -> Result<seat::SourceHandle, String> {
+    if let Some(Geo::Group { rig: Some(_), .. }) = subject {
         return Err(format!(
             "bare `by:{port}` on a rigged subject needs the instance port record (C4b)"
         ));
     }
-    let empty: BTreeMap<String, seat::SourceHandle> = BTreeMap::new();
-    seat::subject_port(&empty, port).cloned()
+    // A HARVESTED instance carries its rig structurally rather than on the value, so
+    // its port record is the [`PortRec`] the harvest published — the same map, keyed
+    // the same way, posed the same way. A direct part has none: the reference's
+    // `anchors = {}` default, whose "(none declared)" listing is a real diagnostic.
+    let record: BTreeMap<String, seat::SourceHandle> = ports
+        .map(|p| {
+            p.iter()
+                .map(|(k, g)| {
+                    let h = match *g {
+                        AnchorGeom::Point(o) => seat::SourceHandle::Point(o),
+                        AnchorGeom::Axis { origin, dir } => {
+                            seat::SourceHandle::Axis { origin, dir }
+                        }
+                        AnchorGeom::Frame { origin, normal, up, right } => {
+                            seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
+                        }
+                    };
+                    (k.clone(), h)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    seat::subject_port(&record, port).cloned()
 }
 
 /// `_attach_target_frame`'s `tgt = self.eval(st.to)` dispatch (`evaluator.py:1088–1116`),
@@ -1459,14 +1598,38 @@ fn subject_port_raw(subject: &Geo, port: &str) -> Result<seat::SourceHandle, Str
 /// and `to:(<surface> @ center)` go through `_ev_At`/`_surface_at`, which chart, sample,
 /// relieve and swap on their own and arrive as a plain `Val::Frame`. Only the
 /// `to:(<surface>) at:(u,v)` spelling reaches [`seat::MateTarget::Surface`].
-fn mate_target(
-    to: Option<&Expr>,
+fn mate_target<'a>(
+    to: Option<&'a Expr>,
     at: Option<&Expr>,
     env: &mut Env,
+    dm: &HashMap<&'a str, &'a Expr>,
+    ports: &InstPorts,
 ) -> Result<seat::MateTarget, String> {
     let Some(to) = to else {
         return Err(seat::ERR_TO_SORT.into());
     };
+    // `to:<inst>.<port>` — a rigged instance's own mount handle. A FRAME port mates,
+    // an AXIS port co-aligns the line (D8), a bare point is `to:`-sort-illegal.
+    if let Some(g) = instance_port_geom(to, ports) {
+        return Ok(match g {
+            AnchorGeom::Frame { origin, normal, up, right } => {
+                seat::MateTarget::Frame(seat::Frame { origin, normal, up, right })
+            }
+            AnchorGeom::Axis { origin, dir } => seat::MateTarget::Axis { origin, dir },
+            AnchorGeom::Point(_) => seat::MateTarget::Other,
+        });
+    }
+    // `to:<anchor>` where the anchor is an `axis (…)`: the reference's `env.eval`
+    // yields the tagged `("axis", pivot, dir)` tuple directly, but `Env::eval` has no
+    // `axis` head (it is resolved one layer up, in `eval_anchor`), so route it here.
+    // `frame`/`pivot`/`point` DO evaluate, so they stay on the `env.eval` path below
+    // and keep the reference's own `_make_frame` (whose `_norm3` is compensated).
+    let resolved = resolve_to_expr(to, dm);
+    if call_head_name(resolved) == Some("axis") {
+        if let AnchorGeom::Axis { origin, dir } = eval_anchor(resolved, env)? {
+            return Ok(seat::MateTarget::Axis { origin, dir });
+        }
+    }
     let tv = env.eval(to)?;
     if let Val::Frame { origin, normal, up, right } = tv {
         return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }));
@@ -1512,22 +1675,35 @@ fn mate_target(
 /// `attach_source_frame` call below is what keeps a bad `by:` reported BEFORE a bad
 /// `to:` — it is pure, so computing the source frame twice costs nothing but the
 /// ordering it buys is wire-visible in `skips`.
-fn statement_attach_mat(
-    st: &Stmt,
-    subject: &Geo,
+fn statement_attach_mat<'a>(
+    st: &'a Stmt,
+    subject: Option<&Geo>,
+    ports: Option<&PortRec>,
     env: &mut Env,
+    dm: &HashMap<&'a str, &'a Expr>,
+    inst_ports: &InstPorts,
 ) -> Result<Mat4, String> {
-    let StmtKind::Attach { to, by, at, roll, flip, .. } = &st.kind else {
-        return Err("not an attach statement".into());
+    // A joint-as-mount reuses this whole path (`_attach_mat(st, subject=…)` takes a
+    // `JointStmt` too). Joints have NO `at:`/`roll:`/`flip` slots, which the
+    // reference reads with `getattr(st, …, None/False)` — hence the `None`s here
+    // (`evaluator.py:1085–1087`, `:1117`).
+    let (to, by, at, roll, flip) = match &st.kind {
+        StmtKind::Attach { to, by, at, roll, flip, .. } => {
+            (to.as_ref(), by.as_ref(), at.as_ref(), roll.as_ref(), *flip)
+        }
+        StmtKind::Joint { to, by, .. } => (to.as_ref(), by.as_ref(), None, None, false),
+        _ => return Err("not an attach or joint-as-mount statement".into()),
     };
     let raw: Option<seat::SourceHandle> = match by {
         None => None,
         // bare `by:foo` — the subject's own port, no host-scope fallback (D9.1)
-        Some(Expr { kind: ExprKind::Name(port), .. }) => Some(subject_port_raw(subject, port)?),
+        Some(Expr { kind: ExprKind::Name(port), .. }) => {
+            Some(subject_port_raw(subject, ports, port)?)
+        }
         Some(e) => Some(source_handle(env.eval(e)?)),
     };
     seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
-    let tgt = mate_target(to.as_ref(), at.as_ref(), env)?;
+    let tgt = mate_target(to, at, env, dm, inst_ports)?;
     let roll = match roll {
         Some(e) => Some(val_num(env.eval(e)?)?),
         None => None,
@@ -1536,7 +1712,7 @@ fn statement_attach_mat(
     // already published its footprints by the time the seat pass runs, so a seat onto
     // an embossed / engraved face lands on the relieved surface rather than floating
     // by the mark's depth. `control_pedestal` is the shape that proves it.
-    seat::attach_mat(raw.as_ref(), &tgt, roll, *flip, |o, n| env.relieved(o, n))
+    seat::attach_mat(raw.as_ref(), &tgt, roll, flip, |o, n| env.relieved(o, n))
 }
 
 /// `world_attach_mat(name)` (`evaluator.py:4236–4256`) — the memoized DAG fold.
@@ -1585,6 +1761,7 @@ fn world_attach_mat(
 /// finish plane, and the one `_pose_anchor` consults. It holds an entry for exactly
 /// the names `world_attach_mat` was *called* on, i.e. the seated parts and any
 /// seated ancestor, which is what the reference's dict ends up holding too.
+#[allow(clippy::too_many_arguments)]
 fn attach_seat_pass(
     shape: &str,
     body: &[Stmt],
@@ -1593,23 +1770,45 @@ fn attach_seat_pass(
     rel: &relations::RelationAnalysis,
     parts: &mut [PartNode],
     skips: &mut Vec<String>,
+    inst_ports: &mut InstPorts,
 ) -> Result<HashMap<String, Mat4>, String> {
     let mut memo: HashMap<String, Mat4> = HashMap::new();
-    if !body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. })) {
+    // The pass runs for an `attach` OR for a live joint carrying a `by:` slot — the
+    // joint-as-mount DESUGAR (`evaluator.py:4199–4232`) registers the SAME seat an
+    // `attach` would, so both gates open the same door.
+    let has_attach = body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }));
+    let has_mount_joint = body.iter().any(|st| match &st.kind {
+        StmtKind::Joint { name, by: Some(_), .. } => !rel.dead_joint_names.contains(name),
+        _ => false,
+    });
+    if !has_attach && !has_mount_joint {
         return Ok(memo);
     }
+    let dm = sem::defmap(body);
     let subj_names = relations::attach_subject_names(body);
     // `part_ix` (`evaluator.py:4085`): DIRECT parts, in declaration order, mapped to
-    // their `raw_parts` slot. A `part` whose value harvested into `::`-namespaced
-    // instance nodes is deliberately NOT here — the reference would have it in
-    // `raw_parts` as one stamped/rigged Group, which is the C4b path.
+    // their `raw_parts` slot.
     let mut part_ix: Vec<(String, usize)> = Vec::new();
     for (i, p) in parts.iter().enumerate() {
         if p.instance.is_none() {
             part_ix.push((p.id.clone(), i));
         }
     }
+    // The INSTANCE boundaries, in the same order, each mapped to every `parts` slot
+    // it owns. The reference has one `raw_parts` entry per instance — a single
+    // `Group{rig}` — and `_apply_mat` distributes the seat over its members
+    // (`evaluator.py:1680`); this port already flattened those members, so the
+    // distribution is a loop here instead. Same wire either way: `Xf(seat, member)`.
+    let mut inst_ix: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        let Some(b) = p.instance.clone() else { continue };
+        match inst_ix.iter_mut().find(|(n, _)| *n == b) {
+            Some((_, v)) => v.push(i),
+            None => inst_ix.push((b, vec![i])),
+        }
+    }
     let slot = |n: &str| part_ix.iter().find(|(k, _)| k == n).map(|(_, i)| *i);
+    let boundary = |n: &str| inst_ix.iter().any(|(k, _)| k == n);
     let declared: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
@@ -1671,7 +1870,7 @@ fn attach_seat_pass(
                 ));
             }
         }
-        match statement_attach_mat(st, &subject, env) {
+        match statement_attach_mat(st, Some(&subject), None, env, &dm, &*inst_ports) {
             Ok(m) => {
                 local.insert(name.clone(), m);
             }
@@ -1685,29 +1884,137 @@ fn attach_seat_pass(
         }
     }
 
-    // ---- fold + bake (`evaluator.py:4258–4266`) ----
-    let mut stack: HashSet<String> = HashSet::new();
-    for (name, ix) in &part_ix {
-        if !local.contains_key(name) {
+    // ---- the joint-as-mount DESUGAR (`evaluator.py:4199–4232`) ----
+    //
+    // Plan §6.2, and it is a DESUGAR, not a third seat path: a live joint with a
+    // `by:` slot registers the SAME attach seat an `attach` would — identical mate
+    // (the very same `_attach_mat`), identical parenting edge (`attach_parent`
+    // already counts a `by:` joint as a relation) — and the annotation pass then
+    // reads that placement and adds the DOF on top. The D8 law: a spinning turret is
+    // placed exactly like a static beacon.
+    //
+    // Its skip rows are labelled `joint {st.name}` — NOT `attach {name}` — and every
+    // message below is wire data, byte-exact.
+    for (idx, st) in body.iter().enumerate() {
+        let StmtKind::Joint { name: jname, of, by: Some(_), .. } = &st.kind else {
+            continue;
+        };
+        if rel.dead_joint_names.contains(jname) {
             continue;
         }
-        let mat = world_attach_mat(name, &local, &rel.attach_parent, &mut memo, &mut stack)?;
+        // `subj_names.get(id(st)) or (st.of.id if isinstance(st.of, A.Name) else None)`
+        let name = subj_names.get(&idx).cloned().or_else(|| match &of.kind {
+            ExprKind::Name(id) => Some(id.clone()),
+            _ => None,
+        });
+        let seated_name = name.filter(|n| slot(n).is_some() || boundary(n));
+        let Some(name) = seated_name else {
+            let err = format!(
+                "joint '{jname}': a `by:` mount needs a named part or an \
+                 instance-call subject"
+            );
+            skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
+            continue;
+        };
+        // The subject VALUE for a direct part; for an instance boundary the port
+        // RECORD instead (this port carries a harvested instance's rig structurally,
+        // not on the value — see [`PortRec`]).
+        let direct: Option<Geo> = match slot(&name) {
+            Some(ix) => {
+                Some(serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?)
+            }
+            None => None,
+        };
+        let ports: Option<PortRec> = inst_ports.get(&name).cloned();
+        if direct.is_none() && ports.is_none() {
+            // an instance boundary with no single-copy port record: a stamping
+            // combinator. The reference raises the STAMPED-family message below off
+            // the VALUE's `stamps`; this port cannot reproduce that decision from a
+            // harvested block, so it bails rather than forge the wrong row. C4b.
+            return Err(format!(
+                "joint '{jname}': a `by:` mount on a stamped / distributed subject \
+                 needs the per-copy rig — not ported (C4b)"
+            ));
+        }
+        // A STAMPED subject is not built: the seat would have to distribute, and a
+        // joint's DOF cannot (`evaluator.py:4218–4222`).
+        if let Some(Geo::Group { stamps, .. }) = &direct {
+            if !stamps.is_empty() {
+                let err = format!(
+                    "joint '{jname}': a `by:` mount on a STAMPED family is not built \
+                     — mount inside the sub-shape, or bind one instance per joint"
+                );
+                skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
+                continue;
+            }
+        }
+        // ONE SEAT PER PART (`evaluator.py:4223–4228`): an `attach` and a `by:` joint
+        // on the same part is the double-seat the relation resolver does NOT kill
+        // (it only overrides same-KIND relations), so it is caught here.
+        if local.contains_key(&name) {
+            let err = format!(
+                "joint '{jname}': '{name}' already carries a seat — a part is seated \
+                 exactly once (one attach OR one `by:` joint)"
+            );
+            skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
+            continue;
+        }
+        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), env, &dm, &*inst_ports) {
+            Ok(m) => {
+                local.insert(name.clone(), m);
+            }
+            Err(e) => match seat_skip(&e) {
+                Some(note) => skips.push(format!("{shape}:joint {jname}: {note}")),
+                None => return Err(e),
+            },
+        }
+    }
+
+    // ---- fold + bake (`evaluator.py:4258–4266`) ----
+    let mut stack: HashSet<String> = HashSet::new();
+    let targets = part_ix
+        .iter()
+        .map(|(n, i)| (n.clone(), vec![*i]))
+        .chain(inst_ix.iter().cloned());
+    for (name, ixs) in targets {
+        if !local.contains_key(&name) {
+            continue;
+        }
+        let mat = world_attach_mat(&name, &local, &rel.attach_parent, &mut memo, &mut stack)?;
         // 🔴 EXACT-IDENTITY GATE (`evaluator.py:4263`): a 16-element float `==`, NOT
         // an epsilon. A seat that lands on bit-exact identity emits NO `Xf` at all —
         // applying it would be a no-op wrap the reference never puts on the wire.
         if mat.m == Mat4::IDENT.m {
             continue;
         }
-        let child: Geo =
-            serde_json::from_value(parts[*ix].geo.clone()).map_err(|e| e.to_string())?;
-        let seated = Geo::Xf {
-            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
-            child: Some(Box::new(child)),
-        };
-        parts[*ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
-        // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
-        // `surface`, `finish`, a joint's `to:` — charts the SEATED part.
-        env.seat(name, Val::Geo(Box::new(seated)));
+        for ix in ixs {
+            let child: Geo =
+                serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
+            let seated = Geo::Xf {
+                mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+                child: Some(Box::new(child)),
+            };
+            parts[ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
+            // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
+            // `surface`, `finish`, a joint's `to:` — charts the SEATED part. For a
+            // DIRECT part that is the `env` binding; for an instance the binding
+            // never existed (its members live under `::` ids), and the caller poses
+            // its PORT RECORD instead, which is what `_pose_rig` does to `rig.anchors`
+            // on the same bake.
+            if parts[ix].instance.is_none() {
+                env.seat(&name, Val::Geo(Box::new(seated)));
+            }
+        }
+        // …and the instance's PORT RECORD rides the same bake — `_apply_mat` on a
+        // rigged Group runs `_pose_rig`, which poses `rig.anchors` through
+        // `_pose_anchor_value` (`evaluator.py:1773`). This is why `head.tilt_ax`
+        // reads 1.888 and not the authored 0.088. Gated on the SAME exact-identity
+        // test as the geo bake, because in the reference the two are the same call.
+        if let Some(rec) = inst_ports.get_mut(&name) {
+            for g in rec.values_mut() {
+                *g = pose_anchor_geom(&mat, g);
+            }
+        }
     }
     Ok(memo)
 }
@@ -1786,10 +2093,113 @@ fn json_v3(v: &Value) -> Option<[f64; 3]> {
 }
 
 /// The evaluated geometry of an anchor constructor.
+#[derive(Clone, Copy, Debug)]
 enum AnchorGeom {
     Point([f64; 3]),
     Axis { origin: [f64; 3], dir: [f64; 3] },
     Frame { origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3] },
+}
+
+/// One harvested instance's PORT RECORD — the reference's `Group.rig.anchors`
+/// (`evaluator.py:1142`), i.e. the sub-shape's `anchor NAME = …` values carried on
+/// the instance VALUE rather than on the wire.
+///
+/// Two things separate this from the `::`-namespaced `AnchorNode`s the same harvest
+/// emits. The nodes are keyed `inst::port` and ride the wire UN-POSED (`ir.py:843–864`
+/// takes their fields straight off the sub asset); this record is keyed by the bare
+/// port name and IS posed — first by the instancing pipe transforms (`_apply_mat` →
+/// `_pose_rig` → `_pose_anchor_value`), then by the instance's own seat once the
+/// attach pass bakes one. It is what a bare `by:<port>` (`_subject_port`) and a
+/// `to:<inst>.<port>` target (`_ev_FieldAcc`, `evaluator.py:283`) read.
+///
+/// `BTreeMap` because [`seat::subject_port`]'s missing-port diagnostic lists the
+/// available ports SORTED, and because the reference's own listing sorts.
+type PortRec = BTreeMap<String, AnchorGeom>;
+
+/// `instance name → its port record`.
+type InstPorts = HashMap<String, PortRec>;
+
+/// Transport an anchor mount handle under a pose — `_pose_anchor_value`
+/// (`evaluator.py:1768`) composed with the `_apply_mat` tuple arms
+/// (`evaluator.py:1687–1713`). Each direction rides ITS law:
+///   * a bare POINT is a position (full transform);
+///   * an AXIS pivot is a point and its direction a TRUE VECTOR — the reference
+///     defers the pseudovector question to the joint that consumes the axis;
+///   * a FRAME's normal is a COVECTOR, its `up` a true vector, and `right` is
+///     RE-DERIVED as `up × normal` rather than transported, so the basis stays
+///     right-handed even under a reflection.
+fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
+    match *g {
+        AnchorGeom::Point(p) => AnchorGeom::Point(m.xform_point(p)),
+        AnchorGeom::Axis { origin, dir } => AnchorGeom::Axis {
+            origin: m.xform_point(origin),
+            dir: m.xform_dir(dir, DirLaw::Vector),
+        },
+        AnchorGeom::Frame { origin, normal, up, .. } => {
+            let nrm = m.xform_dir(normal, DirLaw::Covector);
+            let up = m.xform_dir(up, DirLaw::Vector);
+            AnchorGeom::Frame {
+                origin: m.xform_point(origin),
+                normal: nrm,
+                up,
+                right: cross3(up, nrm),
+            }
+        }
+    }
+}
+
+/// An `AnchorNode` (wire shape) read back as the port VALUE it was built from.
+/// Lossless: [`compile_anchor`] writes exactly these fields and nothing else.
+fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
+    let v3 = |v: &Vec<f64>| (v.len() == 3).then(|| [v[0], v[1], v[2]]);
+    let origin = v3(&a.origin)?;
+    match a.kind.as_str() {
+        "point" => Some(AnchorGeom::Point(origin)),
+        "axis" => Some(AnchorGeom::Axis {
+            origin,
+            dir: v3(a.axis.as_ref()?)?,
+        }),
+        "frame" => Some(AnchorGeom::Frame {
+            origin,
+            normal: v3(a.axis.as_ref()?)?,
+            up: v3(a.up.as_ref()?)?,
+            right: v3(a.right.as_ref()?)?,
+        }),
+        _ => None,
+    }
+}
+
+/// `<inst>.<port>` and `<inst>.<port>.<basis member>` against a port record —
+/// the two `_ev_FieldAcc` arms (`evaluator.py:266–285`) an instance mount reads.
+///
+/// Order matches the reference: the frame-basis selector is tried on the value the
+/// BASE evaluates to, so `base.top.up` resolves `base.top` to a Frame port first
+/// and only then takes its `up` as an `("axis", origin, up)`.
+fn instance_port_geom(e: &Expr, ports: &InstPorts) -> Option<AnchorGeom> {
+    let ExprKind::Field(base, member) = &e.kind else {
+        return None;
+    };
+    if let ExprKind::Name(inst) = &base.kind {
+        if let Some(g) = ports.get(inst.as_str()).and_then(|p| p.get(member.as_str())) {
+            return Some(*g);
+        }
+    }
+    // `<inst>.<port>.normal|axis|up|right|origin|pos`
+    if !matches!(
+        member.as_str(),
+        "normal" | "axis" | "up" | "right" | "origin" | "pos"
+    ) {
+        return None;
+    }
+    let AnchorGeom::Frame { origin, normal, up, right } = instance_port_geom(base, ports)? else {
+        return None;
+    };
+    Some(match member.as_str() {
+        "origin" | "pos" => AnchorGeom::Point(origin),
+        "up" => AnchorGeom::Axis { origin, dir: up },
+        "right" => AnchorGeom::Axis { origin, dir: right },
+        _ => AnchorGeom::Axis { origin, dir: normal },
+    })
 }
 
 /// Build an `AnchorNode` from an anchor statement — `point` (bare 3-vec or
@@ -2077,6 +2487,31 @@ enum JointTarget {
     Path(Vec<[f64; 3]>),
 }
 
+/// `_pose_anchor`'s transport step (`evaluator.py:4606`, `env._apply_mat(val,
+/// part_mat)`) applied to an already-evaluated joint target.
+///
+/// `None` = the suppressed branch (identity), and it is a real `None` rather than an
+/// identity `Mat4` so the un-posed path is bit-for-bit the untouched value.
+/// A bare POINT is deliberately untouched: `_apply_mat` leaves plain 3-tuples alone
+/// (only the TAGGED `axis`/`frame`/`segment` tuples ride), and a point target never
+/// reaches pivot/axis anyway.
+fn pose_joint_target(m: Option<&Mat4>, t: JointTarget) -> JointTarget {
+    let Some(m) = m else { return t };
+    match t {
+        JointTarget::Anchor(AnchorGeom::Point(p)) => JointTarget::Anchor(AnchorGeom::Point(p)),
+        JointTarget::Anchor(g) => JointTarget::Anchor(pose_anchor_geom(m, &g)),
+        JointTarget::Segment { a, b } => JointTarget::Segment {
+            a: m.xform_point(a),
+            b: m.xform_point(b),
+        },
+        // `_apply_mat` on a Geo wraps it in `Xf(mat, geo)`; `_geo_path_pts` then
+        // reads the spine back through that same matrix, point by point.
+        JointTarget::Path(pts) => {
+            JointTarget::Path(pts.into_iter().map(|p| m.xform_point(p)).collect())
+        }
+    }
+}
+
 fn mid3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
         (a[0] + b[0]) / 2.0,
@@ -2172,7 +2607,18 @@ fn eval_joint_target<'a>(
     to: &'a Expr,
     env: &mut Env,
     dm: &HashMap<&'a str, &'a Expr>,
+    ports: &InstPorts,
 ) -> Result<JointTarget, String> {
+    // `<inst>.<port>` (and `<inst>.<port>.<basis member>`) — a rigged instance's own
+    // mount handle (`_ev_FieldAcc`, `evaluator.py:283`). It resolves off the instance
+    // VALUE, so it is checked before the `let`-binding resolution below: a port name
+    // is not a shape-level binding and `resolve_to_expr` would leave it untouched
+    // anyway, but `eval_anchor` would then fail and the whole target silently
+    // default to `pivot (0,0,0) / axis +Z` — which is exactly how `mast.top` read
+    // before slice S5.
+    if let Some(g) = instance_port_geom(to, ports) {
+        return Ok(JointTarget::Anchor(g));
+    }
     let e = resolve_to_expr(to, dm);
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
     // `.right` on a `let`-bound Frame (`_ev_FieldAcc`, `evaluator.py:264–275`):
@@ -2392,6 +2838,8 @@ fn eval_direct_joints<'a>(
     env: &mut Env,
     rel: &relations::RelationAnalysis,
     skips: &mut Vec<String>,
+    seat_mats: &HashMap<String, Mat4>,
+    ports: &InstPorts,
 ) -> Vec<JointRow<'a>> {
     let dm = sem::defmap(body);
     let subj = relations::attach_subject_names(body);
@@ -2401,6 +2849,17 @@ fn eval_direct_joints<'a>(
             StmtKind::Param { name, .. } => Some(name.as_str()),
             _ => None,
         })
+        .collect();
+    // `all_parts` (`evaluator.py:4578`): every DECLARED part plus every minted
+    // mount-subject name — the set `target_on_sibling` tests the target's ref
+    // closure against.
+    let all_parts: HashSet<String> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .chain(subj.values().cloned())
         .collect();
     let mut out = Vec::new();
     for (idx, st) in body.iter().enumerate() {
@@ -2422,6 +2881,41 @@ fn eval_direct_joints<'a>(
         let part = match &of.kind {
             ExprKind::Name(id) => Some(id.clone()),
             _ => subj.get(&idx).cloned(),
+        };
+        // ---- `_pose_anchor` (`evaluator.py:4593–4606`) — the SEAT-TRANSPORT
+        // partition. A joint target authored in the subject's OWN pre-seat frame
+        // rides the subject's seat; anything that is already host-frame truth does
+        // NOT, or the seat is applied twice.
+        //
+        // Three suppressions, all of them measured bugs when missing:
+        //   * `st.by is not None` — a joint-as-mount SEATED the part BY this target,
+        //     so the target IS the host frame the seat brought the part to;
+        //   * `target_depends_on_part` — the target reads the subject itself
+        //     (`head.tilt_ax`), whose value already came out of the seated part;
+        //   * `target_on_sibling` — the target reads ANOTHER placed part
+        //     (`base.top.up`); that value carries THAT part's placement (the gimbal
+        //     pod orbited off its seat).
+        // Only a target referencing NO part at all is re-posed.
+        let by_slot = match &st.kind {
+            StmtKind::Joint { by, .. } => by.as_ref(),
+            _ => None,
+        };
+        let part_mat: Option<Mat4> = part.as_ref().and_then(|p| seat_mats.get(p)).copied();
+        let tocl: HashSet<String> = match to {
+            Some(t) => sem::ref_closure(body, t),
+            None => HashSet::new(),
+        };
+        let target_depends_on_part = part.as_ref().is_some_and(|p| tocl.contains(p));
+        let target_on_sibling = tocl
+            .iter()
+            .any(|n| all_parts.contains(n) && Some(n) != part.as_ref());
+        let pose_mat: Option<Mat4> = if by_slot.is_some()
+            || target_depends_on_part
+            || target_on_sibling
+        {
+            None
+        } else {
+            part_mat
         };
         let travel = jkind == "travel";
         let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
@@ -2445,7 +2939,9 @@ fn eval_direct_joints<'a>(
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
         if to.is_some() && !travel {
-            if let Ok(t) = eval_joint_target(to.as_ref().unwrap(), env, &dm) {
+            if let Ok(t) = eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
+                .map(|t| pose_joint_target(pose_mat.as_ref(), t))
+            {
                 match t {
                     JointTarget::Anchor(AnchorGeom::Axis { origin, dir }) => {
                         pivot = origin;
@@ -2502,7 +2998,9 @@ fn eval_direct_joints<'a>(
         // travel: sample the path spine (distance-typed → arc-length fraction).
         let mut path: Option<Vec<[f64; 3]>> = None;
         if travel && to.is_some() {
-            if let Ok(JointTarget::Path(pts)) = eval_joint_target(to.as_ref().unwrap(), env, &dm) {
+            if let Ok(JointTarget::Path(pts)) = eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
+                .map(|t| pose_joint_target(pose_mat.as_ref(), t))
+            {
                 if dof_units == Some("absolute") {
                     let plen = poly_len(&pts);
                     if plen > 1e-12 {
@@ -2829,10 +3327,13 @@ fn resolve_joint_membership(
 
 /// Emit a `JointNode` from a resolved row (`ir.py:1006–1109`, the non-instance
 /// branch). Mount classification reuses the C2 `Classifier`.
-fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
+fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> JointNode {
     let mut mount: Option<String> = None;
     let mut mount_kind: Option<String> = None;
     let mut mount_ref: Value = Value::Null;
+    let mut mount_value: Value = Value::Null;
+    let mut basis_u: Option<[f64; 3]> = None;
+    let mut basis_v: Option<[f64; 3]> = None;
     let mut origin_refs: Trip = None;
     let mut normal_refs: Trip = None;
     let mut up_refs: Trip = None;
@@ -2885,6 +3386,33 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
                             origin_refs = o;
                             axis_refs = a;
                         }
+                    } else if matches!(resolved_expr.kind, ExprKind::At(..)) {
+                        // a `let`-aliased `@`-mount (`let seat = face @ (u,v)` …
+                        // `to:seat`) — `ir.py:1045–1062`. Same three-way split as the
+                        // direct arm below; the derived fallback re-targets `mount`.
+                        match literal_mount_value(resolved_expr) {
+                            Some(mv) => {
+                                let (k, val, bu, bv) =
+                                    cls.sample_mount_class(resolved_expr, mv, env);
+                                mount_kind = Some(k);
+                                mount_ref = rref.unwrap_or(Value::Null);
+                                mount_value = val;
+                                basis_u = bu;
+                                basis_v = bv;
+                            }
+                            None => {
+                                if let (Some(dkind), Some(bname)) = (
+                                    derived_mount_kind(resolved_expr),
+                                    cls.resolve_base_name(resolved_expr, &mut Vec::new()),
+                                ) {
+                                    mount_kind = Some(dkind.to_string());
+                                    mount = Some(bname.to_string());
+                                    mount_ref = cls
+                                        .resolve_name_ref(bname, &mut Vec::new())
+                                        .unwrap_or(Value::Null);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2903,12 +3431,24 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
                     axis_refs = a;
                 }
             }
+            // `to:(<surface> @ (u,v))` / `to:(<path> @ t)` — a SAMPLE mount
+            // (`ir.py:1073–1083`): the literal coordinate rides the wire as
+            // `mount_value`, with the finite-difference span in `mount_basis_u/v`.
+            // `mount` is deliberately NOT set (it stays the `None` default) — only
+            // the DERIVED fallback below re-targets it.
+            ExprKind::At(..) if literal_mount_value(to).is_some() => {
+                let mv = literal_mount_value(to).unwrap();
+                let (k, val, bu, bv) = cls.sample_mount_class(to, mv, env);
+                mount_kind = Some(k);
+                mount_ref = joint_ref.clone();
+                mount_value = val;
+                basis_u = bu;
+                basis_v = bv;
+            }
             // `to:(<base> @ axis|center)` — a DERIVED mount target
             // (`ir.py:1084–1090`): attribute the base part as the joint `mount`
             // (RC6: `hinge arm to:(pin @ axis)` → mount `pin`, `derived-axis`).
-            // (`@ (u,v)`/`@ t` surface/path-sample joint mounts are not modeled in
-            // the ported subset — those assets carry other unported constructs.)
-            ExprKind::At(..) if literal_mount_value(to).is_none() => {
+            ExprKind::At(..) => {
                 if let (Some(dkind), Some(bname)) =
                     (derived_mount_kind(to), cls.resolve_base_name(to, &mut Vec::new()))
                 {
@@ -2928,10 +3468,14 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
     let mut put = |k: &str, v: Value| {
         extra.insert(k.to_string(), v);
     };
+    let basis_json = |b: Option<[f64; 3]>| match b {
+        Some(v) => json!([v[0], v[1], v[2]]),
+        None => Value::Null,
+    };
     put("mount_kind", opt_str(mount_kind));
-    put("mount_value", Value::Null);
-    put("mount_basis_u", Value::Null);
-    put("mount_basis_v", Value::Null);
+    put("mount_value", mount_value);
+    put("mount_basis_u", basis_json(basis_u));
+    put("mount_basis_v", basis_json(basis_v));
     let [mox, moy, moz] = trip(origin_refs);
     put("mount_origin_x_source_ref", mox);
     put("mount_origin_y_source_ref", moy);
@@ -3880,6 +4424,13 @@ struct Harvest {
     /// W-LAYOUT (and future) diagnostics from a charted on-mount layout; empty
     /// for chart-free instances/combinators.
     skips: Vec<String>,
+    /// The boundary's [`PortRec`] — `Some` for a SINGLE-COPY instance
+    /// (`harvest_instance`), `None` for a stamping combinator, whose reference rig
+    /// namespaces one record per copy (`0__hip`) and whose seat DISTRIBUTES: C4b.
+    /// The `Some`/`None` split is load-bearing, not cosmetic — it is what lets the
+    /// seat pass tell "this subject has no port by that name" (a real reference
+    /// diagnostic) from "this port record is not modeled here" (a hard bail).
+    ports: Option<PortRec>,
 }
 
 /// The per-copy harvest output (a combinator accumulates several; a direct
@@ -3898,6 +4449,11 @@ struct HarvestCopy {
     /// reference evaluates the instanced body three times and each pass appends
     /// to the same sink).
     skips: Vec<String>,
+    /// This copy's [`PortRec`] — the sub-shape's anchors POSED by the instancing
+    /// pipe transforms. Only a single-copy harvest (`harvest_instance`) publishes
+    /// it: a stamping combinator namespaces one record per copy (`0__hip`), which
+    /// is C4b.
+    ports: PortRec,
 }
 
 /// One harvested instance boundary's data, captured at harvest time and turned
@@ -4319,6 +4875,24 @@ fn harvest_copy(
         .filter_map(|e| e.parent.as_ref().map(|p| (ns(&e.child), ns(p))))
         .collect();
 
+    // The instance VALUE's port record (`Group.rig.anchors`): the sub-shape's own
+    // anchors, keyed by their bare names and POSED by the pipe transforms — the
+    // `_apply_mat` → `_pose_rig` → `_pose_anchor_value` chain. Distinct from the
+    // `::`-namespaced anchor NODES above, which ride the wire un-posed.
+    let mut ports: PortRec = BTreeMap::new();
+    for sa in &sub.anchors {
+        // A sub-anchor that is itself `::`-namespaced belongs to a NESTED instance
+        // and is not a port of THIS one (`rig.anchors` holds only the shape's own
+        // `anchor` statements).
+        if sa.id.contains("::") {
+            continue;
+        }
+        if let Some(g) = anchor_node_geom(sa) {
+            let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
+            ports.insert(sa.id.clone(), posed);
+        }
+    }
+
     Ok(HarvestCopy {
         parts,
         joints,
@@ -4332,6 +4906,7 @@ fn harvest_copy(
             .take(sub.skips.len() * SUBSHAPE_EVAL_PASSES)
             .cloned()
             .collect(),
+        ports,
     })
 }
 
@@ -4364,7 +4939,7 @@ fn harvest_instance(
 ) -> Result<Harvest, String> {
     let prefix = format!("{st_name}::");
     let outer_extra = cls.part_extra(value, st_name, parent_env);
-    let c = harvest_copy(
+    let mut c = harvest_copy(
         st_name,
         &prefix,
         inst.sub_name,
@@ -4381,6 +4956,23 @@ fn harvest_instance(
         parent_body,
         Some(&outer_extra),
     )?;
+    // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
+    // drawer(w:…) to:… by:runner`) has NO `part` statement, and `_instance_asset`
+    // (`ir.py:789`) keys off exactly that: `part_stmt.get(root)` misses, so the
+    // instance never enters `instance_assets` and EVERY member falls to the
+    // non-instance branch — where `part_stmt.get(n) or part_stmt.get(root)` misses
+    // too. The result is an all-null placement/rotate/scale block per member
+    // (`ir.py:918–930`, `st is None` ⇒ `part_expr = None`), not the sub-part's own
+    // metadata. Its anchors are dropped for the same reason (the caller does that).
+    if !cls.part_src.contains_key(st_name) {
+        for p in c.parts.iter_mut() {
+            p.extra = null_part_extra();
+        }
+        for j in c.joints.iter_mut() {
+            j.mount = None;
+            j.extra = combinator_joint_extra(Value::Null);
+        }
+    }
     let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone());
     Ok(Harvest {
         parts: c.parts,
@@ -4390,6 +4982,7 @@ fn harvest_instance(
         finishes: c.finishes,
         instance: instance_node(st_name, cls),
         skips: c.skips,
+        ports: Some(c.ports),
     })
 }
 
@@ -5099,6 +5692,46 @@ fn chart_stamps(
 /// resolvable sub-shape call, so its joints take the reference's DIRECT-joint
 /// path with no joint statement — mount + all mount provenance null, `source_ref`
 /// = the instancing part decl (`ir.py:1006–1109`, `st is None` branch).
+/// The `PartNode` extra a member gets when NO part statement backs its instance —
+/// the reference's `st is None` branch (`ir.py:918–930`): every placement, rotation
+/// and scale field null, and `source_ref` null with it (`_local_ref` misses both the
+/// full id and its root).
+fn null_part_extra() -> BTreeMap<String, Value> {
+    [
+        "placement_target",
+        "placement_kind",
+        "placement_anchor_kind",
+        "placement_value",
+        "placement_basis_u",
+        "placement_basis_v",
+        "scale_kind",
+        "placement_origin_x_source_ref",
+        "placement_origin_y_source_ref",
+        "placement_origin_z_source_ref",
+        "placement_normal_x_source_ref",
+        "placement_normal_y_source_ref",
+        "placement_normal_z_source_ref",
+        "placement_up_x_source_ref",
+        "placement_up_y_source_ref",
+        "placement_up_z_source_ref",
+        "placement_x_source_ref",
+        "placement_y_source_ref",
+        "placement_z_source_ref",
+        "rotate_x_source_ref",
+        "rotate_y_source_ref",
+        "rotate_z_source_ref",
+        "scale_source_ref",
+        "scale_x_source_ref",
+        "scale_y_source_ref",
+        "scale_z_source_ref",
+        "source_ref",
+        "placement_source_ref",
+    ]
+    .iter()
+    .map(|k| (k.to_string(), Value::Null))
+    .collect()
+}
+
 fn combinator_joint_extra(src: Value) -> BTreeMap<String, Value> {
     let mut e: BTreeMap<String, Value> = [
         "mount_kind",
@@ -5275,6 +5908,9 @@ fn harvest_combinator(
         finishes,
         instance: instance_node(st_name, cls),
         skips,
+        // a stamping combinator's rig namespaces one port record per copy
+        // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
+        ports: None,
     })
 }
 
@@ -5479,6 +6115,9 @@ fn harvest_chain(
         finishes,
         instance: instance_node(st_name, cls),
         skips,
+        // a stamping combinator's rig namespaces one port record per copy
+        // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
+        ports: None,
     })
 }
 
@@ -5661,6 +6300,317 @@ mod tests {
         );
         assert!(ir.skips.is_empty(), "unexpected skips: {:?}", ir.skips);
         assert!(ir.edges.is_empty(), "unexpected edges: {:?}", ir.edges);
+    }
+
+    /// 🔴 ONE SEAT PER PART (`evaluator.py:4223–4228`) — the joint-`by:` desugar's
+    /// double-seat refusal, and with it the `joint {name}` SKIP LABEL.
+    ///
+    /// NOTHING ELSE GATES THIS. The relation resolver kills an `attach` that a later
+    /// joint actuates and vice versa, so the ONLY spelling that reaches the guard is
+    /// TWO live `by:` joints on the same part — which no corpus shape has. Measured:
+    /// deleting the guard, and separately relabelling the row `attach {name}` instead
+    /// of `joint {jname}`, each leave every `eval_geo` golden green AND `ir_equiv` at
+    /// its exact baseline. Both are minted here.
+    ///
+    /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source: `compile_ir`
+    /// emits exactly one skip row — the string below, byte for byte, em dash and
+    /// backticks included — seats `arm` by the FIRST joint only (a pure `(0,0,0.18)`
+    /// translation: arm's own `(0,0,-1)` underside centre mated to `home`), and gives
+    /// `twist` the un-posed `away` pivot `(0.4, 0, 0.12)` (a `by:` joint's target is
+    /// host-frame truth — `_pose_anchor` suppresses on `st.by is not None`).
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_part_is_seated_once_and_the_second_by_joint_is_refused() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "dbl_seat = shape {\n  \
+             part base = cube((0.6, 0.6, 0.12))\n  \
+             part arm = cube((0.5, 0.16, 0.12))\n  \
+             anchor home = frame(origin: (0, 0, 0.12), normal: (0, 0, 1), up: (0, 1, 0))\n  \
+             anchor away = frame(origin: (0.4, 0, 0.12), normal: (0, 0, 1), up: (0, 1, 0))\n  \
+             joint swing = hinge arm to:home by:((planar(normal: (0, 0, -1)) on arm) @ center) \
+             -> yaw: angle in -1..1 rest: 0\n  \
+             joint twist = hinge arm on swing to:away by:((planar(normal: (0, 0, -1)) on arm) @ center) \
+             -> roll: angle in -1..1 rest: 0\n}\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "dbl_seat" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "dbl_seat",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        assert_eq!(
+            ir.skips,
+            vec![
+                "dbl_seat:joint twist: EvalError: joint 'twist': 'arm' already carries \
+                 a seat — a part is seated exactly once (one attach OR one `by:` joint)"
+                    .to_string()
+            ],
+            "the SECOND `by:` joint must be refused, labelled `joint <joint name>`"
+        );
+        let v = serde_json::to_value(&ir).unwrap();
+        let arm = v["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "arm")
+            .unwrap();
+        assert_eq!(arm["geo"]["$"], "Xf", "arm keeps the FIRST joint's seat");
+        assert_eq!(
+            arm["geo"]["mat"]["m"][11].as_f64().unwrap(),
+            0.18,
+            "…and only that one: a second application would double it"
+        );
+        let twist = v["joints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["id"] == "twist")
+            .unwrap();
+        assert_eq!(
+            twist["pivot"],
+            serde_json::json!([0.4, 0.0, 0.12]),
+            "a `by:` joint's target is host-frame truth — never re-posed by the seat"
+        );
+    }
+
+    /// 🔴 THE `_seat_plane` GATE (`evaluator.py:5175`) — `if any(isinstance(s,
+    /// A.AttachStmt) for s in sd.body)`, which asks about the STATEMENT, not about
+    /// whether the shape has seats.
+    ///
+    /// Slice S5 made that distinction observable for the first time: a joint-`by:`
+    /// mount seats a part with no `attach` anywhere in the body, and the reference's
+    /// finish pass then simply never builds a seat map — so a `planar on <that part>`
+    /// finish reaches the wire charted in the part's OWN frame, unseated, even though
+    /// its realized faces have moved. Composing the seat "because we have one" is the
+    /// natural mistake and no corpus shape catches it: every corpus shape with a
+    /// region finish on a seated part also carries an `attach`.
+    ///
+    /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source: `lid` is
+    /// seated to `z + 0.44` and the finish plane point is `(0, 0, 0.04)` — lid's own
+    /// top — NOT the seated `0.48`.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn by_joint_seat_does_not_reach_the_finish_plane() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "seatplane_probe = shape {\n  \
+             let paint: Material = material(base_color: (0.8, 0.3, 0.1))\n  \
+             part base = cube((0.6, 0.6, 0.12))\n  \
+             part lid = cube((0.4, 0.4, 0.08))\n  \
+             anchor perch = frame(origin: (0, 0, 0.4), normal: (0, 0, 1), up: (0, 1, 0))\n  \
+             surface lid_top = planar(normal: (0, 0, 1)) on lid\n  \
+             joint swing = hinge lid to:perch by:((planar(normal: (0, 0, -1)) on lid) @ center) \
+             -> yaw: angle in -1..1 rest: 0\n  \
+             finish lid_top with:paint\n}\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "seatplane_probe" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "seatplane_probe",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        let v = serde_json::to_value(&ir).unwrap();
+        let lid = v["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "lid")
+            .unwrap();
+        assert_eq!(
+            lid["geo"]["mat"]["m"][11].as_f64().unwrap(),
+            0.44,
+            "the `by:` mount DID seat lid"
+        );
+        assert_eq!(
+            v["finishes"][0]["target"][2]["point"],
+            serde_json::json!([0.0, 0.0, 0.04]),
+            "…and the finish plane must STILL be un-seated: the reference gates its \
+             seat map on an `attach` STATEMENT, which this shape does not have"
+        );
+        assert!(ir.skips.is_empty(), "unexpected skips: {:?}", ir.skips);
+    }
+
+    /// 🔴 `_sample_mount_basis`'s PATH branch (`ir.py:455–462`): `plen` is a builtin
+    /// `sum()` over a generator, hence NEUMAIER-compensated, and it multiplies the
+    /// unit tangent straight onto the wire as `mount_basis_u`.
+    ///
+    /// NOTHING ELSE GATES THE SUMMATION. The only corpus path-sample mount is
+    /// `coolant_loop`'s `elbow`, whose spine is THREE points — two terms, where a
+    /// compensated and a naive sum agree bit-for-bit — so swapping `neumaier_sum` for
+    /// a running `+=` leaves `ir_equiv` at its exact baseline. This 25-point arc is
+    /// chosen so they DISAGREE (7.097022004852779 vs …777), which moves `basis_u[0]`
+    /// by one ULP.
+    ///
+    /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source (`spin hub
+    /// to:(rail @ 0.37)`); the post-freeze spelling below is `apply_codemod`'s.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn path_sample_mount_basis_sums_the_rail_compensated() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "plen_probe = shape {\n  \
+             let rail: Path = arc((0, 0, 0), 1.7, 0.13, 4.31)\n  \
+             part hub = cyl(0.07, 0.11)\n  \
+             joint ride = hinge hub to:(rail @ 0.37) -> az: angle in 0..tau rest: 0\n  \
+             animate az loop\n}\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "plen_probe" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "plen_probe",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        let j = &ir.joints[0];
+        assert_eq!(j.extra["mount_kind"], serde_json::json!("path-sample"));
+        assert_eq!(j.extra["mount_value"], serde_json::json!(0.37));
+        assert_eq!(j.extra["mount_basis_v"], serde_json::Value::Null);
+        let bu = j.extra["mount_basis_u"].as_array().unwrap();
+        assert_eq!(
+            (
+                bu[0].as_f64().unwrap(),
+                bu[1].as_f64().unwrap(),
+                bu[2].as_f64().unwrap(),
+            ),
+            (-7.091452382654757, -0.28111286328575474, 0.0),
+            "basis_u = unit tangent × the COMPENSATED polyline length"
+        );
+    }
+
+    /// 🔴 `_pose_anchor_value` / `_apply_mat`'s TUPLE ARMS (`evaluator.py:1687–1713`,
+    /// `:1768`) — the DIRECTION LAWS a posed port record rides.
+    ///
+    /// NOTHING ELSE GATES THESE. Measured on the S5 corpus: flipping the frame
+    /// normal from the COVECTOR law to the plain vector law, and transporting
+    /// `right` instead of re-deriving it as `up × normal`, each leave every
+    /// `eval_geo` golden green AND `ir_equiv` at its exact baseline (PASS 6 /
+    /// PROV-ONLY 301 / SKIP 12 / FAIL 0). The reason is structural, not luck: every
+    /// seat and every instance pose in the corpus is a pure TRANSLATION or a
+    /// rotation-only rigid motion, and under those the three laws coincide. So the
+    /// coverage is minted here, on a pose that separates them — a non-uniform scale
+    /// composed with a rotation about a skew axis, plus a translation.
+    ///
+    /// MINTED FROM THE REFERENCE. The matrix is
+    /// `Mat4.translate((0.31, -0.72, 1.4)) @ Mat4.axis_angle((0.3, -0.5, 0.81), 0.9)
+    ///  @ Mat4.scale((2.0, 0.5, 1.25))`, and the expectations below are exactly what
+    /// `Env._pose_anchor_value` returns for a frame / axis / point handle under it.
+    /// Both wrong laws are ORDERS of magnitude off, not last-ULP: the vector-law
+    /// normal is `(-0.5079…, -0.1743…, 0.8953…)` against the covector's
+    /// `(-1.0233…, 0.6107…, 0.6552…)`, and a transported `right` is
+    /// `(1.3115…, 1.1575…, 0.9694…)` against the re-derived `(-0.7581…, -0.6690…,
+    /// -0.5603…)`. A bare POINT is asserted too, because `_apply_mat` leaves plain
+    /// 3-tuples alone and only `_pose_anchor_value` gives one the full transform.
+    #[test]
+    fn pose_anchor_geom_follows_the_reference_direction_laws() {
+        use crate::compile::{pose_anchor_geom, AnchorGeom};
+        use crate::mat4::Mat4;
+
+        let m = Mat4 {
+            m: [
+                1.31159681206716,
+                -0.3463582110293011,
+                -0.37515082228298624,
+                0.31,
+                1.157509925697767,
+                0.35828892547271496,
+                -0.4866320422560959,
+                -0.72,
+                0.969476443492266,
+                0.04080484696931824,
+                1.0885545994528987,
+                1.4,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+            ],
+        };
+        let origin = [0.2, -0.35, 0.9];
+        let posed_origin = [
+            0.3559089962189998,
+            -1.051867976806383,
+            2.5593127317668003,
+        ];
+
+        let f = pose_anchor_geom(
+            &m,
+            &AnchorGeom::Frame {
+                origin,
+                normal: [0.0, 0.6, 0.8],
+                up: [0.0, -0.8, 0.6],
+                right: [1.0, 0.0, 0.0],
+            },
+        );
+        let AnchorGeom::Frame { origin: o, normal: n, up: u, right: r } = f else {
+            panic!("frame port posed to a non-frame: {f:?}");
+        };
+        assert_eq!(o, posed_origin, "frame origin is a POINT (full transform)");
+        assert_eq!(
+            n,
+            [-1.0233369274792112, 0.6107378154993947, 0.6552715876462479],
+            "frame normal is a COVECTOR (M⁻ᵀ), not a plain direction"
+        );
+        assert_eq!(
+            u,
+            [0.051996075453649176, -0.5786103657318296, 0.6204888820962846],
+            "frame `up` is a TRUE VECTOR"
+        );
+        assert_eq!(
+            r,
+            [-0.7581029573748184, -0.6690407370533092, -0.5603573843385298],
+            "frame `right` is RE-DERIVED as up × normal, never transported"
+        );
+
+        let a = pose_anchor_geom(&m, &AnchorGeom::Axis { origin, dir: [0.0, 0.6, 0.8] });
+        let AnchorGeom::Axis { origin: o, dir: d } = a else {
+            panic!("axis port posed to a non-axis: {a:?}");
+        };
+        assert_eq!(o, posed_origin, "axis pivot is a POINT");
+        assert_eq!(
+            d,
+            [-0.5079355844439697, -0.1743322785212478, 0.8953265877439099],
+            "an axis direction rides as a TRUE VECTOR — the pseudovector question is \
+             deferred to the joint that consumes it"
+        );
+
+        let p = pose_anchor_geom(&m, &AnchorGeom::Point(origin));
+        let AnchorGeom::Point(o) = p else {
+            panic!("point port posed to a non-point: {p:?}");
+        };
+        assert_eq!(o, posed_origin);
     }
 
     /// `ease_label` branches no gated fixture exercises (channel_probe has no
