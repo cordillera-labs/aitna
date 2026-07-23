@@ -169,8 +169,10 @@ last command's status). A tool that prints FAIL and exits 0 is documentation.
 `grammar_freeze/ir_equiv.py --gate` compares the whole-corpus Python↔Rust IR-wire
 matrix against the committed ratchet `grammar_freeze/ir_equiv_baseline.json`, and
 `rust/aitna-cli/tests/ir_equiv_gate.rs` runs it under `cargo test`. FAIL > 0 is
-not red — the port has a known enumerated tail. **Movement is red, in either
-direction.**
+not red on its own — the ratchet is a count, and the port has historically
+carried a known enumerated tail. **Movement is red, in either direction.**
+(Since C4a landed the baseline FAIL is **0**, so any FAIL at all is now also a
+wrong-way move.)
 
 * **Wrong-way move** (PASS or PASS+PROV-ONLY fell; SKIP, FAIL or ref-fail rose):
   a port regression. Fix the shape the report names. Do **not** re-pin to go green.

@@ -150,12 +150,16 @@ reached, so `pyjson::py_repr_f64`'s non-finite branch is unreachable on the wire
 path. It is implemented to CPython's spelling anyway. If an IR ever carries a
 NaN, the `Value`-level coercion upstream would still diverge.
 
-## `IR_DIFFERENTIAL_TRIAGE.md` is stale
+## `IR_DIFFERENTIAL_TRIAGE.md` is stale — now wholly so; RETIRE it
 
 It documents the 60-FAIL state. At least one row is known wrong: the
 `bullseye_target` REAL-BUG entry (`:88`, RC4a finish-target host-part) is fixed —
 that asset's only remaining divergence was the two `ztol` float-format lines, now
-also fixed. Either re-triage against the current 10 FAILs or retire the file.
+also fixed. The instruction used to be "re-triage against the current 10 FAILs or
+retire the file"; with C4a complete **`ir_equiv` FAIL is 0**, so there is nothing
+left to re-triage against and the file is pure history. Delete it (the campaign it
+records is summarised in ROADMAP's status section), or move it under a dated
+`archive/` if the RC1–RC7 breakdown is worth keeping.
 
 ## The conformance corpus is inconsistent with itself (surfaced by making `gen_conformance` safe)
 
@@ -321,6 +325,77 @@ which keeps the FAIL count at its baseline while printing the divergence in full
 on every run. **Do not "fix" it by normalising the wire, and do not fold it into
 the FAIL bucket** — a pin that stops firing is reported as a STALE PIN and fails
 `--gate`, so it cannot rot either way.
+
+## OPEN DESIGN QUESTION — naive vs compensated summation in the transform math
+
+`Mat4::matmul` (`rust/aitna-core/src/mat4.rs:130`) accumulates each entry with a
+naive `+=` loop. The reference's `Mat4.__matmul__` (`aitna/bpy/geo.py:137`)
+accumulates with builtin `sum()`, which is Neumaier-compensated on CPython 3.12.
+Measured over 20 000 random `frame_mat(t) @ frame_inv(s)` pairs, **87% of the
+products differ**.
+
+`seat.rs` routes around it rather than changing it: `matmul_ref` (`seat.rs:448`)
+is the compensated twin, and it is `pub(crate)` because the assembly fold
+`world(parent) @ local` (`evaluator.py:4253`) is a general matrix product on the
+same wire and has to accumulate the same way. The same question stands for
+`eval.rs:4139 fnorm3` and `compile.rs:2424 norm3`, which compute `x²+y²+z²`
+naively where the reference's `_norm3` (`evaluator.py:997`) sums with `sum()` —
+about 19% of inputs, one ULP.
+
+**Why it is latent rather than live.** Flipping `matmul_ref` back to the naive
+`Mat4::matmul` keeps the ENTIRE suite green, `ir_equiv` included. Notable
+negative result: two independent slices tried to build a case where naive and
+compensated disagree in the world-seat fold — one of them a purpose-built 3-deep
+generic-rotation probe — and both **failed**. There the two agree bit-for-bit,
+and both match Python. So the blast radius is much smaller than 87% suggests.
+
+**Undecided:** flip the crate-wide helpers to compensated (one definition,
+reference-faithful everywhere, but a bit-level behaviour change for every
+existing caller in the anchor/joint/transform layers), or keep the split and
+carry `matmul_ref` as a deliberate duplicate. Do not settle it by "simplifying"
+`matmul_ref` away — `seat.rs`'s
+`matmul_ref_is_compensated_unlike_mat4_matmul` exists to stop exactly that.
+
+## OPEN DESIGN QUESTION — the port REPLICATES the reference's doubled skip rows
+
+The reference emits every skip row **twice** for a shape whose body contains an
+`attach`. `eval_materials` needs `world_attach_mats` for `_seat_plane` and gets
+them by re-running the whole assembly (`evaluator.py:5173-5179`), which appends a
+second copy of every row to the same global `EVAL_SKIPS` sink that `ir.py:315-319`
+slices onto the wire. The gate is the presence of the statement, so a shape with
+no `attach` is unaffected however many skips it has.
+
+The port reproduces the doubling (`compile.rs:1466`), on precedent from the
+existing `SUBSHAPE_EVAL_PASSES = 3`, and it **composes** exactly with it —
+measured against the reference on a three-shape probe (a widget with one skipping
+attach; a host that only instances it; a host2 that instances it AND has its own
+skipping attach): 2 / 6 / 14 rows.
+
+**Undecided:** skips are wire data that `ir_equiv` byte-compares, so this is a
+real contract question, not an implementation detail. Replicate a reference bug
+for byte-exactness, or diverge and declare the duplicate rows an artifact? **No
+corpus shape has both an `attach` and a skip**, so the differential measures
+neither choice — whichever way it goes, the evidence has to be a minted probe.
+
+## OPEN DESIGN QUESTION — `_seat_plane`'s gate is on the STATEMENT, not on "has seats"
+
+`eval_materials` builds its seat map under
+`if any(isinstance(s, A.AttachStmt) for s in sd.body)` (`evaluator.py:5174`) —
+a test for the `attach` STATEMENT, not for "this shape has seated parts". Since
+the joint-`by:` mount desugar landed, a part can be seated with no `attach`
+anywhere in the body, and for such a shape the reference simply never builds the
+map: a `planar on <that part>` finish reaches the wire with an **un-seated**
+plane. Verified against the reference — a `by:`-mounted `lid` at z+0.44 with
+`surface lid_top = planar on lid normal:(0,0,1)` emits the plane at `z = 0.04`,
+the lid's own top, not 0.48.
+
+Reproduced verbatim (`compile.rs:1426`), because composing the seat "since we
+have one" would be a silent divergence invisible to the corpus. It looks like a
+latent reference bug. Pinned by `by_joint_seat_does_not_reach_the_finish_plane`,
+so whichever way it is decided the decision has to be explicit.
+
+(Note the code comments at `compile.rs:1418` and in the S5 commit message cite
+`evaluator.py:5175`; the `any(...)` line is 5174. Off by one, harmless.)
 
 ## The Python gate battery has no runner
 

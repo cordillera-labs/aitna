@@ -59,7 +59,7 @@ crossing into mesh baking (Phase 3).** It's free rigor we still have on that sid
 the line; crossing early throws it away. Adopting the ε regime + picking the CSG
 kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
 
-## Status (2026-07-22)
+## Status (2026-07-23)
 
 - **Phase 1 COMPLETE (`e4e3d7e`).** parse → check → `compile_ir` → byte-exact
   `ir_wire` is ported and green; materials/finishes unified into the IR (v2); and
@@ -99,7 +99,9 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   Earlier "exhausted / confirmed" claims were true ONLY for the ~36 curated goldens, which
   gave a FALSE all-clear. The new `grammar_freeze/ir_equiv.py` (reference `compile_ir` vs
   Rust `aitna compile` across all 232 corpus files) found: 5 PASS, 57 PROV-ONLY, 152 SKIP
-  (unported tail), **60 structural FAIL**, 23 ref-fail. The 60 FAILs cluster: dropped
+  (unported tail), **60 structural FAIL**, 23 ref-fail. (That PASS 5 was a stale-binary
+  artifact — the true figure was 6; the freshness guard landed later, with the ratchet.)
+  The 60 FAILs cluster: dropped
   anchors ×20, instance/joint edge order+count ×21, finish-target component dropped ×8,
   joint axis/rest ×6+, relief-span probe artifacts ×2, singletons. The port emits PARTIAL
   output (not an error) on these, so they hid as green. Triage (real-bug vs unported-cascade
@@ -139,26 +141,63 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
     (`grammar_freeze/rust_bin.py`). Sweeping the 248 PROV-ONLY shapes with the typed
     comparator found exactly ONE further real divergence — `hanging_chain`'s `0.0` vs
     `-0.0` mat4 element, pinned as an OPEN DESIGN QUESTION in `TECH_DEBT.md`.
-- **The remaining 10 FAILs are 9 C4a + 1.** `beam_scanner`, `crane_cab_pillar`,
-  `gantry_dolly`, `gimbal_lamp`, `harbor_searchlight`, `hydraulic_ram`, `pan_tilt_sentry`,
-  `parts_drawer_v2`, `watch_post` all fall to the SAME mate solver; `cooling_towers` is a
-  `.finishes` count needing its own triage.
-- **C4 is mis-scoped as one epic — it is two, and C4a is the next move.** C4a (the
-  `_attach_mat` mate solver + world-seat DAG + `Xf` bake for DIRECT parts) is MEDIUM
-  (~350 lines) and every input it needs is already ported; the whole relational half of
-  `attach` is already byte-exact, sitting as dead code behind the statement bail. It clears
-  the 9-FAIL cluster because `joint … by:` mount seats desugar to the identical
-  `_attach_mat` seat (`evaluator.py:4199-4232`), and it is the largest remaining SKIP
-  bucket (`attach`, 23 shapes). C4b (seated INSTANCES — `Xf` on `::` sub-parts,
-  `to:<inst>.<port>` in the seated frame, `_distribute_attach`) is the LARGE half.
-  **Scoped and ready to start: `C4A_MATE_SOLVER_PLAN.md`** — reference trace,
-  the ten byte-exactness hazards (the `_norm3` Neumaier / `_dot3` naive pair and
-  the exact-identity gate are the silent-divergence ones), asset tiers, slicing
-  and gates.
-- Residual unported tail (the 37 SKIPs): `attach` 23 (= C4a), `leg` 3 (sub-shape instancing
-  inside a nested combinator), pipe-rhs/`panel` 3, `Field`-head 2 (cross-module `fn`,
-  `DEFERRED.md`), `height` 2 (an authoring bug plus the error-recovery divergence in
-  `SORTS_AND_RECOVERY_PLAN.md` Part B), `with` 1, stamp-closure-with-locals 1.
+- **C4a COMPLETE (`38aab3c`→`d51c1fe`). `ir_equiv` FAIL 10 → 0.** The mate solver,
+  the world-seat DAG and the `Xf` bake are ported byte-exact. Whole-corpus
+  differential, scoped state (`9b562bb`) → now: PASS 6 → 6, PROV-ONLY 248 → 301,
+  SKIP 37 → 12, **FAIL 10 → 0**, ref-fail 28 → 23; structural parity holds on
+  307/307 shapes Rust compiles. 603 Rust tests, 0 failures, **0 `#[ignore]`s**.
+  Slices, in order: `seat.rs` (the mate primitives + `_attach_mat`), `_relieved`,
+  three minted differential probes, the seat pass wired into `compile_static`, and
+  the joint-`by:` mount desugar. The phase order is the contract and is not
+  negotiable — parts → reliefs → attaches → fold `world_attach_mats` → bake `Xf`
+  + write the seat back into `env` → joints → un-seat → finishes.
+- **Three of the retired plan's load-bearing claims were DISPROVEN. Do not
+  re-derive them.**
+  · *"The 9 FAILs come free with the solver."* No. Every one of the ten seats an
+    **instance**, not a direct part, by that instance's own port (`by:foot`), and
+    nine then read a SECOND instance port as a joint target (`to:mast.top`,
+    `to:head.tilt_ax`, `to:base.top.up`, `to:chest.track`) — which the plan's own
+    table classified as C4b. What made it tractable is that the reference's
+    `::`-namespaced anchor NODES ride the wire **un-posed** (`aitna/ir.py:850-871`),
+    so no `_pose_rig` of the wire layer is needed: a value-level `PortRec` (the
+    sub-shape's anchors keyed bare, posed by the pipe transforms and then by the
+    seat) plus a per-member `Xf` bake covers it. That slice was ~740 non-comment
+    lines of Rust — inside C4a's MEDIUM budget, not the LARGE C4b slice.
+  · *"`cooling_towers` needs its own triage."* Done, and it was unrelated to the
+    solver: grandchild (depth-2 nested-instance) finish propagation, where the port
+    had only the first half of `evaluator.py:2588-2598` (21 finishes against the
+    reference's 27). Fixed in `a4dbfb7`; recorded under DEFERRED.md's C6 entry.
+  · *"FAIL is held at 10 by one PIN (`hanging_chain`'s `-0.0`)."* False.
+    `KNOWN_DIVERGENCES` hits are excused before the FAIL bucket is formed
+    (`grammar_freeze/ir_equiv.py:552`), so `hanging_chain` was never among the 10 —
+    all ten were the mate cluster. It still fires, still lands PROV-ONLY, still
+    undecided (TECH_DEBT).
+  Mis-counted too: the `attach` SKIP bucket was **24** shapes, not 23, and the
+  corpus carries **43** `attach` statements, not 42. Re-counting from the AST
+  (`5ca516a`) moved five of the plan's seven per-form buckets and split a sixth:
+  `to:(<planar …>) at:(u,v)` (3 statements, the only arm that reads `at:`) and
+  `to:(<planar …> @ (u,v))` (13 — the largest target bucket in the corpus, and a
+  Frame arm that never looks at `at:`) were listed as one. The moral for the next
+  plan: count the corpus from the AST, not from a taxonomy.
+- Residual unported tail (the 12 SKIPs): `attach` **8** — the whole of C4b, being 4
+  stamped/instanced subjects (`_distribute_attach`) and 4 anonymous instance
+  subjects; `Field`-head call **3** (cross-module `fn` — needs the module-`Env` /
+  `base_dir` tier, `DEFERRED.md`); `of [list]` cycling **1** (`orbital_dock`'s
+  `ring … of [nav_beacon, squat_beacon]`, which surfaces as
+  `unbound name 'nav_beacon'`). Every other former SKIP bucket — `leg`,
+  pipe-rhs/`panel`, `height`, `with`, stamp-closure-with-locals — closed during
+  the campaign. C4b is scoped in `DEFERRED.md`, including one bail that is now
+  stale and cheap to remove.
+- **The gate battery grew with the epic.** Besides `ir_equiv`'s typed comparator /
+  ratchet / stale-binary guard (above): diagnostic parity widened — the W tier from
+  9 of 19 codes (filtered on BOTH sides, so a Rust over-emission was invisible) to
+  all 19 unfiltered, and the I tier from 2 ad-hoc single-code count files to a
+  generated `I_EXPECT` gating the whole 20-code tier (11 codes / 442 fires / 80
+  assets live in the corpus), with `grammar_freeze/diag_surface.py` left behind as
+  the standing every-code audit; see TODO.md for the E-tier remainder.
+  `same_source_gate` went from 11 curated probes to the full corpus (272 sources),
+  which is the only thing gating the STATEMENT layer. `_neg_08` is committed, so
+  `conformance` pins 9 of 9 negatives.
 - **Phase 3b is the real frontier — BLOCKED, needs you.** Boolean EXECUTION →
   render mesh is the ε-regime and is (a) toolchain-blocked (cmake/clang/emscripten/
   wasm-pack absent — see Phase 3 below) and (b) needs a DESIGN call on the ε-gate. The
