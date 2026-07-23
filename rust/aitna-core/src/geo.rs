@@ -62,6 +62,19 @@ pub enum Geo {
         stamps: Vec<Geo>,
     },
 
+    /// `weld a b …` / `x |> weld` (`geo.py:280`) — the ∪-fold of a bundle of solids
+    /// into ONE body, with `fillet:r` naming a rolling-ball (morphological-closing)
+    /// seam. `items` is the `_flatten` order (`evaluator.py:3321`): a `Group` and a
+    /// plain list are recursed into, a `FrameSet` is DROPPED, everything else is a
+    /// leaf — so `weld (radial … of {…})` folds the combinator's copies in place
+    /// rather than nesting a Group. Symbolic here: the fold + the fillet are the
+    /// realizer's job, so this node only records the bundle.
+    Weld {
+        #[serde(default)]
+        items: Vec<Geo>,
+        fillet: f64,
+    },
+
     /// A bevel/round. `sel` (an edge selector) is `None` for a global bevel.
     /// `segments` is the author-set cut count across the edge (1 = a single flat
     /// chamfer; higher = a rounded edge). Additive in `aitna_ir` 2.1 — older wire

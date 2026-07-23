@@ -571,6 +571,14 @@ ASSETS = [
         "aitna/eval/programs/boundary_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__boundary_probe.aitna",
     ),
+    # `weld` / `fuse` — the ∪-fold of a bundle into ONE body. Pins `_flatten`'s
+    # ORDER (it IS `items` on the wire), that a Group is spliced but a Weld is a
+    # leaf, that `fuse` is the same builtin, the pipe form (subject = bundle,
+    # own positionals ignored), and `fillet:`'s `… or 0.0` read.
+    (
+        "aitna/eval/programs/weld_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__weld_probe.aitna",
+    ),
 ]
 
 

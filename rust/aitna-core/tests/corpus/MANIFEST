@@ -223,6 +223,7 @@ eval__programs__warning_roundel.aitna ACCEPT
 eval__programs__watch_post.aitna ACCEPT
 eval__programs__water_tower_kit.aitna ACCEPT
 eval__programs__weather_station.aitna ACCEPT
+eval__programs__weld_probe.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT

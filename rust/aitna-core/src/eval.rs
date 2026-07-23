@@ -1627,6 +1627,58 @@ impl<'a> Env<'a> {
         })))
     }
 
+    /// `_flatten` (`evaluator.py:3321`) over an already-evaluated value, appending
+    /// leaves to `out`. THE ORDER IS LOAD-BEARING — it is the `Weld.items` order on
+    /// the wire. A `Group` is recursed into (so a combinator's copies fold in place
+    /// and the Group's `rig`/`stamps` are dropped, exactly as the reference does),
+    /// a `FrameSet` is DROPPED ENTIRELY, everything else is a leaf.
+    ///
+    /// (The reference also recurses a plain Python `list`; a list LITERAL argument
+    /// is expanded by the caller, since Rust's `eval` has no list value.)
+    fn flatten_val(v: Val, out: &mut Vec<Geo>) -> Result<(), String> {
+        match v {
+            Val::FrameSet(_) => Ok(()),
+            Val::Geo(g) => {
+                Self::flatten_geo(*g, out);
+                Ok(())
+            }
+            other => Err(format!("expected geometry, got {other:?}")),
+        }
+    }
+
+    fn flatten_geo(g: Geo, out: &mut Vec<Geo>) {
+        match g {
+            Geo::Group { items, .. } => {
+                for it in items {
+                    Self::flatten_geo(it, out);
+                }
+            }
+            leaf => out.push(leaf),
+        }
+    }
+
+    /// The shared body of `weld`/`fuse` (`_call_weld`, `evaluator.py:3335`): each
+    /// positional is evaluated and FLATTENED into one bundle. `fillet:` is
+    /// `float(self.named(n, "fillet", 0.0) or 0.0)` — the `or` collapses a missing
+    /// key and a literal `0.0` to the same 0.0, so a plain default read matches.
+    fn weld_items(&mut self, pos: &[Expr]) -> Result<Vec<Geo>, String> {
+        let mut items: Vec<Geo> = Vec::new();
+        for p in pos {
+            // `weld [a, b]` — the reference evaluates the ListLit to a Python list
+            // and `_flatten` recurses it; Rust has no list value, so expand here.
+            if let ExprKind::List(elems) = &p.kind {
+                for it in elems {
+                    let v = self.eval(it)?;
+                    Self::flatten_val(v, &mut items)?;
+                }
+                continue;
+            }
+            let v = self.eval(p)?;
+            Self::flatten_val(v, &mut items)?;
+        }
+        Ok(items)
+    }
+
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
     fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
         match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
@@ -1967,6 +2019,19 @@ impl<'a> Env<'a> {
                     self.eval(&pos[0])?.as_f64()?
                 };
                 Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, angle))))
+            }
+            // `x |> weld fillet:r` (`_call_weld_value`, evaluator.py:3343): the piped
+            // subject IS the bundle — the call's own positionals are ignored, unlike
+            // the `weld a b …` call form. Flattening still applies, so
+            // `(radial … of {…}) |> weld` folds the copies in place. `fuse` is NOT
+            // accepted here: the reference's piped-build allow-list
+            // (`evaluator.py:1652`) names `weld` only, so `x |> fuse` is an
+            // "unsupported transform" there and must stay one here.
+            "weld" => {
+                let mut items: Vec<Geo> = Vec::new();
+                Self::flatten_val(subj, &mut items)?;
+                let fillet = self.named_num(named, "fillet", 0.0)?;
+                Ok(Val::Geo(Box::new(Geo::Weld { items, fillet })))
             }
             // `a |> loft(b)` (`_build_piped` loft): the piped subject is profile a.
             "loft" => {
@@ -2437,6 +2502,16 @@ impl<'a> Env<'a> {
                     rig: None,
                     stamps: Vec::new(),
                 })))
+            }
+            // `weld a b …` / `fuse a b …` (`_call_weld`, evaluator.py:3335;
+            // `_call_fuse` is the SAME function). Variadic: a Group/list, loose
+            // operands, or one of each — every positional is `_flatten`ed into ONE
+            // bundle, so `weld (radial … of {…})` welds the combinator's copies.
+            // `union` is NOT an alias: that is the infix ∪ boolean.
+            "weld" | "fuse" => {
+                let items = self.weld_items(pos)?;
+                let fillet = self.named_num(named, "fillet", 0.0)?;
+                Ok(Val::Geo(Box::new(Geo::Weld { items, fillet })))
             }
             // `edges x` (`_call_edges`, evaluator.py:2301) — a solid's edges as PATH
             // geometry (a Group of Paths, assembled by connectivity in the

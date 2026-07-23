@@ -208,6 +208,18 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
                           "vec": null, "other": null, "index": null},
                 "index": 2}"#,
         ),
+        // `weld a b fillet:r` — the ∪-fold bundle. `items` is `_flatten` order and
+        // BOTH fields ride the wire (`geo_to_json` walks every dataclass field).
+        (
+            "Weld",
+            r#"{"$": "Weld",
+                "items": [{"$": "Prim", "kind": "cyl", "params": {"h": 0.3, "r": 0.2}},
+                          {"$": "Prim", "kind": "sphere", "params": {"r": 0.1}}],
+                "fillet": 0.05}"#,
+        ),
+        // An EMPTY bundle (every operand was a dropped FrameSet) and the default
+        // fillet still serialize — `items: []` is not elided.
+        ("Weld/empty", r#"{"$": "Weld", "items": [], "fillet": 0.0}"#),
     ];
 
     let mut diffs = Vec::new();

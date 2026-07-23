@@ -193,6 +193,16 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             aabb_xform(&as_mat4(mat), child_bb)
         }
         Geo::Bevel { child, .. } => child.as_ref().and_then(|c| geo_aabb(c)),
+        // A `Weld` is bounded by its bundle (`evaluator.py:1358` — `G.Group` and
+        // `G.Weld` share one union arm; only the Weld half is ported here, since
+        // Rust's `Group` arm is a separate pre-existing gap).
+        Geo::Weld { items, .. } => {
+            let mut bb = None;
+            for it in items {
+                bb = aabb_union(bb, geo_aabb(it));
+            }
+            bb
+        }
         Geo::Op { op, a, b } => {
             let ba = a.as_ref().and_then(|g| geo_aabb(g));
             match op.as_str() {

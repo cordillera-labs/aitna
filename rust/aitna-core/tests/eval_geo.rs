@@ -1792,3 +1792,27 @@ fn boundary_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/boundary_probe.aitna",
     );
 }
+
+/// `weld` / `fuse` gate — the ∪-fold of a bundle of solids into ONE body
+/// (`_call_weld`, evaluator.py:3335; `_call_fuse` is the SAME function, and
+/// `union` is NOT an alias — that is the infix ∪ boolean). The contract is
+/// `_flatten` (`evaluator.py:3321`) and the ORDER it produces, because that order
+/// IS `Weld.items` on the wire: a `Group` is recursed into (so a combinator's
+/// copies fold in place, its rig/stamps dropped), a `FrameSet` is dropped, and
+/// everything else — INCLUDING another `Weld` — is a leaf appended in argument
+/// order. `weld_probe` also pins the pipe form (`_call_weld_value`: the subject IS
+/// the bundle and the call's own positionals are ignored) and `fillet:`'s
+/// `float(named(…) or 0.0)` read, which collapses a missing key and a literal 0.
+/// Symbolic here: the fold + the fillet belong to the realizer.
+#[test]
+fn weld_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__weld_probe.aitna", "weld_probe");
+}
+#[test]
+fn weld_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__weld_probe.aitna",
+        "weld_probe",
+        "aitna/eval/programs/weld_probe.aitna",
+    );
+}
