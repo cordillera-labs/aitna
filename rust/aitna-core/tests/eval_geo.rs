@@ -1500,3 +1500,22 @@ fn raw_stamp_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/raw_stamp_probe.aitna",
     );
 }
+
+/// `where` INERTNESS gate — a validity predicate is CHECKED (`sem.rs` E-CONSTR /
+/// W-WHERE-REST), never solved, and contributes NOTHING to the wire: `A.WhereStmt`
+/// appears nowhere in `evaluator.py`/`ir.py` and `AssetIR` has no predicate field.
+/// `where_probe` rides two predicates (one constant-true, one over a `let`) on a
+/// real 2-part + anchor + joint body; the golden — minted from the REFERENCE — is
+/// byte-identical (modulo provenance) with the predicates deleted.
+#[test]
+fn where_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__where_probe.aitna", "where_probe");
+}
+#[test]
+fn where_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__where_probe.aitna",
+        "where_probe",
+        "aitna/eval/programs/where_probe.aitna",
+    );
+}

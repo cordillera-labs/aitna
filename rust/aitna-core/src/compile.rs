@@ -1031,6 +1031,11 @@ pub fn compile_static<'a>(
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
             StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
+            // `where` is a pure compile-time validity predicate (brief §11) —
+            // checked by `sem.rs` (E-CONSTR, W-WHERE-REST), it contributes
+            // NOTHING to the wire: `A.WhereStmt` appears nowhere in the
+            // reference evaluator/ir, and `AssetIR` has no predicate field.
+            StmtKind::Where(_) => {}
             _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",

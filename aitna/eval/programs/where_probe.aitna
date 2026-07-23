@@ -1,0 +1,21 @@
+-- `where` gate: a validity predicate is CHECKED, never solved, and contributes
+-- NOTHING to the IR wire (`A.WhereStmt` appears nowhere in the evaluator or in
+-- `ir.py`; `AssetIR` has no predicate field). Two predicates — one constant-true,
+-- one referencing a `let` — ride a real 2-part + anchor + joint body, so the
+-- golden proves the `where`s are inert while everything around them stays exact.
+
+where_probe = shape {
+  param arm_len: distance in 0.2..1.2 = 0.6
+
+  let half: distance = arm_len / 2
+
+  where 2 > 1
+  where half < arm_len
+
+  part base = cube((0.4, 0.4, 0.1))
+  part arm = cube((arm_len, 0.08, 0.08)) |> move((half, 0, 0.1))
+
+  anchor pin = axis(segment((0, 0, 0.05), (0, 0, 1)))
+
+  joint swing = hinge arm to:pin -> a: angle in 0..tau
+}

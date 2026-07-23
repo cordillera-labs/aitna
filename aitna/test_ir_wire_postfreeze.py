@@ -456,6 +456,15 @@ ASSETS = [
         "aitna/eval/programs/circle_rail_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__circle_rail_probe.aitna",
     ),
+    # `where` inertness gate — two validity predicates (one constant-true, one
+    # over a `let`) inside a real 2-part + anchor + joint body. `where` is
+    # CHECKED (sem.rs E-CONSTR / W-WHERE-REST), never solved, and contributes
+    # nothing to the wire: this golden is byte-identical with the predicates
+    # removed, so it pins the statement as a no-op in the compiler.
+    (
+        "aitna/eval/programs/where_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__where_probe.aitna",
+    ),
 ]
 
 
