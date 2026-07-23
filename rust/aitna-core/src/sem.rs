@@ -636,6 +636,33 @@ impl Sem {
         None
     }
 
+    // ---- DECLARED-WINS (GRAMMAR_SPEC §3.6) — ONE definition, every head test ----
+    // "A user binding shadows any unreserved word within its scope." The evaluator
+    // implements this structurally (user fns resolve before every primitive /
+    // combinator / math head), so ANY rule keyed off a head name — type dispatch,
+    // instancing, geometry-taint, port analysis — must ask this first or it reasons
+    // about a builtin the program never calls. Port of `checker._head_shadowed`.
+    fn head_shadowed(&self, name: &str) -> bool {
+        matches!(self.lookup(name), Some((form, _)) if form == "fn")
+            // AST fallback: the static passes walk a shape body directly, so this must
+            // not depend on whether the shape's scope happens to be pushed.
+            || self
+                .shape_body
+                .as_ref()
+                .is_some_and(|body| head_shadowed_in(body, name))
+    }
+
+    /// A STAMPING combinator head the author has NOT rebound (`mirror` is grouped
+    /// with the stampers at several call sites). Port of `checker._is_stamp_head`.
+    fn is_stamp_head(&self, h: &str, mirror: bool) -> bool {
+        (STAMP_HEADS.contains(&h) || (mirror && h == "mirror")) && !self.head_shadowed(h)
+    }
+
+    /// A geometry-GENERATING head the author has NOT rebound.
+    fn is_geom_prim_head(&self, h: &str) -> bool {
+        GEOM_PRIM_HEADS.contains(&h) && !self.head_shadowed(h)
+    }
+
     // ===================== top level =====================
 
     /// The two-pass driver (`checker.py` `run`, 611-670). Pass 1 pre-binds every
@@ -2466,7 +2493,7 @@ impl Sem {
                 },
                 _ => continue,
             };
-            if !STAMP_HEADS.contains(&head) {
+            if !self.is_stamp_head(head, false) {
                 continue;
             }
             // `call.blocks.get("of")` → the closure body's result expression. The
@@ -2490,7 +2517,7 @@ impl Sem {
             if head == "map" {
                 if let Some(Expr { kind: ExprKind::Call { head: p0, .. }, .. }) = pos.first() {
                     if let ExprKind::Name(src) = &p0.kind {
-                        if STAMP_HEADS.contains(&src.as_str()) {
+                        if self.is_stamp_head(src.as_str(), false) {
                             self.err(
                                 "E-INSTANCE",
                                 format!(
@@ -2663,7 +2690,7 @@ impl Sem {
         };
         let mut out = Vec::new();
         if let Some(h) = head {
-            if STAMP_HEADS.contains(&h) {
+            if self.is_stamp_head(h, false) {
                 // bodies = the `of {closure}` body, else each `of [list]` entry.
                 let mut bodies: Vec<&Expr> = Vec::new();
                 for (w, a) in &clauses {
@@ -5019,7 +5046,7 @@ impl Sem {
                     }
                     return (Some(self.port_names_of(h)), true);
                 }
-                if GEOM_PRIM_HEADS.contains(&h.as_str()) {
+                if self.is_geom_prim_head(h.as_str()) {
                     return (Some(Vec::new()), true);
                 }
             }
@@ -5078,7 +5105,7 @@ impl Sem {
         // an of-LIST (a variant cycle → opaque here, handled by the variant path).
         let head = peeled_head(e);
         if let Some(h) = head {
-            if STAMP_HEADS.contains(&h) || h == "mirror" {
+            if self.is_stamp_head(h, true) {
                 if let Some(closure_body) = of_block_result(e) {
                     let mut b = closure_body;
                     while let ExprKind::Pipe(l, _) = &b.kind {
@@ -5105,7 +5132,7 @@ impl Sem {
                         return (None, false);
                     }
                     (Some(self.port_names_of(h)), true)
-                } else if GEOM_PRIM_HEADS.contains(&h) {
+                } else if self.is_geom_prim_head(h) {
                     (Some(Vec::new()), true)
                 } else {
                     (None, false)
@@ -5140,7 +5167,7 @@ impl Sem {
         while let ExprKind::Pipe(l, _) = &e.kind {
             e = l;
         }
-        let is_stamp = matches!(peeled_head(e), Some(h) if STAMP_HEADS.contains(&h) || h == "mirror");
+        let is_stamp = matches!(peeled_head(e), Some(h) if self.is_stamp_head(h, true));
         if !is_stamp {
             return false;
         }
@@ -5181,7 +5208,7 @@ impl Sem {
             e = l;
         }
         let h = peeled_head(e)?;
-        if !(STAMP_HEADS.contains(&h) || h == "mirror") {
+        if !self.is_stamp_head(h, true) {
             return None;
         }
         // `e.clause_expr.get("of")` must be a ListLit (a bare `of [list]` clause).
@@ -6019,11 +6046,12 @@ impl Sem {
         self.infer_call(&head_box, pos, named, clauses)
     }
 
-    /// The head dispatch (`_inf_Call`, 4711). Resolves the head against the
-    /// builtin vocabulary first (so no builtin false-positives E-NAME), then the
-    /// symbol table (user fn / shape instance), then the statement-keyword and
-    /// unknown-head E-NAME tails. Every positional / named-value / clause-arg is
-    /// recursed for nested name resolution.
+    /// The head dispatch (`_inf_Call`, 4711). A head bound as a user `fn` resolves
+    /// FIRST (declared-wins, GRAMMAR_SPEC §3.6 — matching the evaluator's
+    /// `_maybe_fn`); otherwise the builtin vocabulary (so no builtin
+    /// false-positives E-NAME), then the symbol table (shape instance), then the
+    /// statement-keyword and unknown-head E-NAME tails. Every positional /
+    /// named-value / clause-arg is recursed for nested name resolution.
     fn infer_call(
         &mut self,
         head: &Expr,
@@ -6118,9 +6146,16 @@ impl Sem {
         // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
         // args exactly once each. `None` → not a builtin, fall through to the
-        // symbol table / E-NAME tails. `cap`/`caps` are shadowable, so a bound
-        // `cap` is a call resolved below, not the selector.
-        let shadowed = matches!(h, "cap" | "caps") && self.lookup(h).is_some();
+        // symbol table / E-NAME tails.
+        //
+        // DECLARED-WINS (GRAMMAR_SPEC §3.6, "a user binding shadows any unreserved
+        // word within its scope"): a user `fn` of the same name IS the call, for
+        // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
+        // combinator / math head, so resolving the builtin here would make the two
+        // front ends disagree about what a program means. `cap`/`caps` keep the
+        // wider guard: a `let cap = …` shadows the selector too.
+        let shadowed = self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false)
+            || (matches!(h, "cap" | "caps") && self.lookup(h).is_some());
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
@@ -7848,13 +7883,15 @@ const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"
 /// member / fn arg named one of these reads as a call to that head in scope, so
 /// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
 const OPERATOR_HEADS: &[&str] = &[
-    "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone", "conical",
-    "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow", "extrude",
+    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone",
+    "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
+    "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
     "loft", "map", "mirror", "move", "ngon", "offset", "panel", "place", "planar", "plane",
     "polygon", "polyline", "prism", "quad", "radial", "rect", "revolve", "ring", "rotate", "rotx",
-    "roty", "rotz", "round", "scale", "scatter", "section", "sector", "shell", "skin", "smoothmin",
-    "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular", "union", "weld",
+    "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell", "skin",
+    "smoothmin", "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular",
+    "union", "weld",
 ];
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
@@ -9188,6 +9225,14 @@ fn exact_sig(n: &Expr) -> String {
 /// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
 /// every `let`/`part`/`anchor`/`surface` plus every coupled joint DOF. `None` if
 /// the channel only ever feeds transforms. The returned head borrows from `body`.
+/// Does `body` rebind `name` as a `fn`? The AST half of DECLARED-WINS
+/// (`Checker::head_shadowed`), split out as a free fn so the static scans that take a
+/// body without a `&self` share the ONE definition rather than re-deriving it.
+fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
+    body.iter()
+        .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
+}
+
 fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
@@ -9212,7 +9257,7 @@ fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a
                 _ => "",
             };
             let mut geom: Vec<&Expr> = Vec::new();
-            if GEOM_PRIM_HEADS.contains(&head_s) {
+            if GEOM_PRIM_HEADS.contains(&head_s) && !head_shadowed_in(body, head_s) {
                 geom.extend(pos.iter());
             }
             for (label, v) in named {
@@ -10270,6 +10315,42 @@ mod tests {
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    #[test]
+    fn declared_fn_wins_over_a_builtin_head() {
+        // GRAMMAR_SPEC §3.6 declared-wins: a user `fn` shadowing ANY builtin head IS
+        // the call, matching the evaluator's `_maybe_fn` (which resolves user fns
+        // before every primitive / combinator / math head). Pins the RESOLUTION
+        // ORDER, not the nudge: the builtin `segment` returns a Path, which an
+        // anchor accepts — only if the author's fn wins is the anchor a Solid.
+        let cs = codes(concat!(
+            "asset = shape {\n",
+            "  fn segment(r: distance, h: distance): Solid = cyl(r, h)\n",
+            "  part base = cyl(0.5, 0.2)\n",
+            "  anchor rail = segment(0.3, 0.8)\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-SORT"), "expected E-SORT, got {cs:?}");
+        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge too, got {cs:?}");
+    }
+
+    #[test]
+    fn declared_wins_reaches_the_geometry_taint_scan() {
+        // DECLARED-WINS is not only the type dispatch: every head-keyed rule consults
+        // it. `lift` reaches only a `move` inside the author's `fn cube`, so the
+        // channel is legal — treating `cube` as the builtin made this a HARD E-ANIM
+        // on a valid program.
+        let cs = codes(concat!(
+            "t = shape {\n",
+            "  param lift: distance in 0.1..0.5 = 0.2\n",
+            "  fn cube(a: distance): Solid = cyl(0.1, 0.1) |> move((0, 0, a))\n",
+            "  part riser = cube(lift)\n",
+            "  animate lift loop\n",
+            "}\n"
+        ));
+        assert!(!cs.contains(&"E-ANIM"), "E-ANIM must not fire, got {cs:?}");
+        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge, got {cs:?}");
     }
 
     #[test]

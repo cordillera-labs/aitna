@@ -1472,6 +1472,19 @@ thing = shape {
 }
 """)
 
+NEG["declared-wins: a user fn shadowing a builtin head IS the call"] = ("E-SORT", """
+asset = shape {
+  fn segment(r: distance, h: distance): Solid = cyl r h
+  part base = cyl 0.5 0.2
+  anchor rail = segment(0.3, 0.8)
+}
+""")
+# ^ pins the RESOLUTION ORDER, not the warning: the builtin `segment` returns a Path,
+# which an anchor accepts happily. Only if the author's `fn` wins (GRAMMAR_SPEC §3.6
+# declared-wins, matching the evaluator's `_maybe_fn`) is the anchor a Solid → E-SORT.
+# Before this was fixed the checker resolved the builtin here, called the file VALID,
+# and the evaluator — which always preferred the fn — died on a raw TypeError.
+
 NEG["aitna-ignore cannot suppress a hard error"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
@@ -1852,6 +1865,13 @@ ring = shape {
 LINT["part named after a combinator head shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 asset = shape {
   part hull = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+}
+""")
+
+LINT["fn named after the segment anchor ctor shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn segment(r: distance, h: distance): Solid = cyl r h
+  part stage = segment(0.3, 0.8)
 }
 """)
 
@@ -2509,6 +2529,19 @@ NO_LINT = {}
 # stamp body). A plain mirror/ring of an UNATTACHED part is the common correct idiom —
 # never warn; and a legit stamp of a DIFFERENT part sitting near an attach must not
 # false-positive.
+# DECLARED-WINS reaches every head-keyed rule, not just type dispatch: a `fn` named
+# after a geometry primitive must not make the geometry-taint scan think the param
+# feeds geometry. `lift` only ever reaches a `move`, so the channel is legal — this
+# used to be a HARD E-ANIM on a valid program.
+NO_LINT["a shadowed geom-prim head does not taint an animate channel"] = ("E-ANIM", """
+t = shape {
+  param lift: distance in 0.1..0.5 = 0.2
+  fn cube(a: distance): Solid = cyl 0.1 0.1 |> move (0, 0, a)
+  part riser = cube(lift)
+  animate lift loop
+}
+""")
+
 NO_LINT["a descriptive part name does not trip W-SHADOW-HEAD"] = ("W-SHADOW-HEAD", """
 asset = shape {
   part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))

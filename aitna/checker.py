@@ -73,6 +73,7 @@ _OPERATOR_HEADS = (
         "faces", "edges",                                          # geometry selectors
         "connect", "chain", "map", "place", "scatter",             # combinators
         "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
+        "segment", "annulus",                                      # anchor/profile ctors
     }
 )
 
@@ -775,6 +776,34 @@ class Checker:
     # statements, fn & closure PARAMS, and block-local `let`/`fn` — so a shadow is
     # caught however deeply nested. The recursion rides the inference of fn/closure
     # bodies (`_inf_Block`/`_inf_Closure`), and stops at the import boundary.
+    # ---- DECLARED-WINS (GRAMMAR_SPEC §3.6) — ONE definition, every head test ----
+    # "A user binding shadows any unreserved word within its scope." The evaluator
+    # implements this structurally (`call()` tries `_maybe_fn` before math, easing and
+    # every `_call_<head>`), so ANY rule here that keys off a head name — type
+    # dispatch, instancing, geometry-taint, port analysis — must ask this first or it
+    # reasons about a builtin the program never calls. Keeping it as one predicate is
+    # the point: it used to be an ad-hoc `lookup(h) is None` guard on `cap` alone, and
+    # every other head-keyed rule silently disagreed with the evaluator.
+    def _head_shadowed(self, name: str) -> bool:
+        b = self.lookup(name)
+        if b is not None and b[0] == "fn":
+            return True
+        # AST fallback: the static passes (`check_instances`, `_first_geom_use`, the
+        # `_subject_*` port scans) walk a shape body directly, so don't depend on
+        # whether this shape's scope happens to be pushed.
+        return self._sd is not None and any(
+            isinstance(s, A.FnStmt) and s.name == name for s in self._sd.body)
+
+    def _is_stamp_head(self, h, mirror: bool = False) -> bool:
+        """A STAMPING combinator head the author has NOT rebound (`mirror=True` also
+        accepts `mirror`, which several call sites group with the stampers)."""
+        return ((h in _STAMP_HEADS or (mirror and h == "mirror"))
+                and not self._head_shadowed(h))
+
+    def _is_geom_prim_head(self, h) -> bool:
+        """A geometry-GENERATING head the author has NOT rebound."""
+        return h in _GEOM_PRIM_HEADS and not self._head_shadowed(h)
+
     def _shadow_head(self, name, node, kind):
         # W-SHADOW-HEAD: shadows a built-in operator / combinator / selector head.
         if name in _OPERATOR_HEADS:
@@ -976,7 +1005,7 @@ class Checker:
         call = expr
         while isinstance(call, A.Pipe):
             call = call.left
-        if isinstance(call, A.Call) and call.head in _STAMP_HEADS:
+        if isinstance(call, A.Call) and self._is_stamp_head(call.head):
             blk = call.blocks.get("of")
             if isinstance(blk, A.Closure):
                 bodies = [blk.body]
@@ -1103,7 +1132,7 @@ class Checker:
             call = st.expr
             while isinstance(call, A.Pipe):       # the stamping call under any pipe
                 call = call.left
-            if not (isinstance(call, A.Call) and call.head in _STAMP_HEADS):
+            if not (isinstance(call, A.Call) and self._is_stamp_head(call.head)):
                 continue
             block = call.blocks.get("of")
             if block is None:
@@ -1113,7 +1142,7 @@ class Checker:
                 continue                          # not a jointed instance → fine
 
             if call.head == "map" and call.pos and isinstance(call.pos[0], A.Call) \
-                    and call.pos[0].head in _STAMP_HEADS:
+                    and self._is_stamp_head(call.pos[0].head):
                 src = call.pos[0].head
                 self.err("E-INSTANCE",
                          f"part '{st.name}': `map` takes a count, not a FrameSet — "
@@ -2785,7 +2814,7 @@ class Checker:
         for root in roots:
             for call in self._walk_calls(root):
                 geom = []
-                if call.head in _GEOM_PRIM_HEADS:
+                if self._is_geom_prim_head(call.head):
                     geom += call.pos
                 for k in _GEOM_TOPO_LABELS:
                     if k in call.named:
@@ -3599,7 +3628,7 @@ class Checker:
                 if b is not None and b[0] != "shape":
                     return None, False
                 return self._port_names_of(head), True
-            if head in _GEOM_PRIM_HEADS:
+            if self._is_geom_prim_head(head):
                 return [], True
             return None, False
         if not isinstance(subject, A.Name) or self._sd is None:
@@ -3629,7 +3658,7 @@ class Checker:
                 return ([a.name for a in sd2.body
                          if isinstance(a, A.AnchorStmt)], True)
             return None, False
-        if isinstance(e, A.Call) and (e.head in _STAMP_HEADS or e.head == "mirror") \
+        if isinstance(e, A.Call) and self._is_stamp_head(e.head, mirror=True) \
                 and "of" in e.blocks:
             b = e.blocks["of"].body
             while isinstance(b, A.Pipe):
@@ -3651,7 +3680,7 @@ class Checker:
             if b is not None and b[0] != "shape":
                 return None, False
             return self._port_names_of(head), True
-        if head in _GEOM_PRIM_HEADS:
+        if self._is_geom_prim_head(head):
             return [], True
         return None, False
 
@@ -3670,7 +3699,7 @@ class Checker:
         while isinstance(e, A.Pipe):
             e = e.left
         if not (isinstance(e, A.Call)
-                and (e.head in _STAMP_HEADS or e.head == "mirror")
+                and self._is_stamp_head(e.head, mirror=True)
                 and "of" in e.blocks):
             return False
         clo = e.blocks["of"]
@@ -3712,7 +3741,7 @@ class Checker:
         while isinstance(e, A.Pipe):
             e = e.left
         if not (isinstance(e, A.Call)
-                and (e.head in _STAMP_HEADS or e.head == "mirror")):
+                and self._is_stamp_head(e.head, mirror=True)):
             return None
         of = e.clause_expr.get("of")
         if not isinstance(of, A.ListLit):
@@ -4744,6 +4773,22 @@ class Checker:
 
     def _inf_Call(self, e: A.Call) -> Type:
         h = e.head
+        # DECLARED-WINS (GRAMMAR_SPEC §3.6): "a user binding shadows any unreserved
+        # word within its scope". The evaluator implements this by resolving
+        # `_maybe_fn` BEFORE every primitive / combinator / math head, so a `fn` of
+        # the same name IS the call. The checker must resolve in the same order or
+        # the two front ends disagree about what a program MEANS — the checker types
+        # `segment(a, b)` as the builtin Path while the evaluator runs the author's
+        # fn, which is how a VALID file reached a raw backend TypeError. Stated once
+        # here rather than per-head (it used to be an ad-hoc `lookup(h) is None`
+        # guard on `cap` alone, because `cap` is a common name — but so is `segment`).
+        # W-SHADOW-HEAD supplies the style pressure; the resolution never blocks.
+        if self._head_shadowed(h):
+            for p in e.pos:
+                self.infer(p)
+            self._infer_named(e)
+            _bound = self.lookup(h)
+            return _bound[1] if _bound is not None else ANY
         # Frame-combinator named args are a closed set (vocab.COMBINATOR_PARAMS) — a
         # typo'd `name:` is otherwise silently dropped by the evaluator. Validate in
         # all modes (bare + `on S`), with the polar gap/spread hint kept.

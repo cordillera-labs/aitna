@@ -233,6 +233,48 @@ if you touch fn binding, keep those green.
 
 ## Checker & Semantics
 
+### DECLARED-WINS is ONE rule, not a per-head guard — resolve user `fn`s before every builtin head
+
+`GRAMMAR_SPEC` §3.6: "a user binding shadows any unreserved word within its scope
+(declared-wins…)". The **evaluator** implements this structurally — `call()` tries
+`_maybe_fn(h)` *before* math, easing, and the `_call_<head>` primitives, so a user
+`fn` beats every builtin. The **checker** did not: `_inf_Call` ran its per-head
+dispatch first and only reached the symbol table at the bottom, with a single ad-hoc
+`self.lookup(h) is None` guard on `cap`/`caps` (added because `cap` is a common
+name). Every other head resolved to the builtin.
+
+That is a front-end DISAGREEMENT ABOUT MEANING, and it fails loudly at the worst
+moment. `fn segment(outer_radius, length)` beside `anchor rail = segment (a) (b)`:
+the checker typed the anchor as the builtin's Path and said **VALID**, while the
+evaluator called the author's fn with two point tuples and died in `_call_annulus`
+with a raw `TypeError: float() argument must be…` — no diagnostic, just a
+traceback. Fixed by hoisting the rule to the top of `_inf_Call` (and the same in
+`sem.rs::infer_call`, where the `cap`-only guard was mirrored).
+
+**Type dispatch was only the first site.** Nine more rules key off a head name
+without consulting the symbol table — `check_instances` / `_part_subshape_refs`
+(`_STAMP_HEADS`), `_first_geom_use` and the `_subject_*` port scans
+(`_GEOM_PRIM_HEADS`) — and they were wrong in the same way, but harder: `fn cube(a)
+= cyl 0.1 0.1 |> move (0,0,a)` with `animate lift` raised **`E-ANIM`, a HARD error,
+on a valid program** ("it feeds geometry (`cube`)" — `cube` being the author's fn,
+which only moves). Now all of them route through one predicate per language:
+`_head_shadowed` / `_is_stamp_head` / `_is_geom_prim_head` in `checker.py`, and
+`head_shadowed` / `is_stamp_head` / `is_geom_prim_head` (+ the free
+`head_shadowed_in` for the body-only scans) in `sem.rs`. Each predicate consults the
+scope first and falls back to an AST scan of the shape body, so it does not depend on
+whether that shape's scope happens to be pushed.
+
+The lesson generalises: when a resolution rule is stated in the spec, each front end
+needs exactly ONE definition of it that every rule consults — the two ports can't
+share code, so parity is a test obligation, not a structural one. A per-head
+exception list looks cheap and silently means the rule holds only for whichever
+names someone hit first (here: `cap`, and nothing else, for years).
+`W-SHADOW-HEAD` was also never firing for `segment`/`annulus` — `_OPERATOR_HEADS`
+covers the profile constructors (`disc`, `arc`, `polyline`, `catmull`) and missed
+the anchor ones beside them. Still missing on purpose: `frame`, `axis`, `point` —
+`part frame = …` exists in shipped `assets/lib/double_clevis.aitna`, and `frame` is
+also the lowercase keyword against the `Frame` sort, so adding it is a separate call.
+
 ### `res.errors` DROPS warnings — use `res.diagnostics` for any lint scan
 
 `res.errors` filters to `severity=="error"`. Warnings carry severity `"lint"`, so
