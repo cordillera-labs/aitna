@@ -2119,10 +2119,23 @@ fn resolve_joint_membership(
                         .is_some_and(|jp| closures[kn].contains(jp))
             })
             .collect();
-        j.parent = cand
-            .iter()
-            .max_by_key(|(kn, _)| closures[kn].len())
-            .map(|(kn, _)| kn.clone());
+        // TIE-BREAK: `evaluator.py:4294` selects with Python's `max(cand, key=…)`,
+        // which keeps the FIRST maximal element (declaration order wins a tie).
+        // Rust's `Iterator::max_by_key` documents the opposite — it keeps the LAST —
+        // and `min_by_key`'s first-wins is about the MINIMUM, so neither adaptor
+        // expresses "first maximum". Spell the scan out: replace only on a STRICTLY
+        // greater key, so an equal key never displaces the earlier candidate.
+        // (Same inversion as the part-owner scan fifteen lines below; two candidate
+        // parent joints with equal-size closures is plausible, and picking the later
+        // one silently re-parents a whole limb.)
+        let mut best: Option<(&str, usize)> = None;
+        for (kn, _) in &cand {
+            let key = closures[kn].len();
+            if best.is_none_or(|(_, bk)| key > bk) {
+                best = Some((kn.as_str(), key));
+            }
+        }
+        j.parent = best.map(|(kn, _)| kn.to_string());
     }
 
     // tree depth over the joint-parent forest.
