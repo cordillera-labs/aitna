@@ -367,13 +367,17 @@ naive and compensated disagree. Ratchet held byte-identical (PASS 6 / PROV-ONLY
 so this was a consistency + correct-comment fix, not a behaviour change any
 corpus asset can observe.
 
-**Still open — the norm helpers.** `eval.rs fnorm3` and `compile.rs norm3`
-compute `x²+y²+z²` naively where the reference's `_norm3` (`evaluator.py:997`)
-sums with `sum()` — about 19% of inputs, one ULP. These were NOT flipped: they
-feed `make_frame_val{,_up}` / `frame_mat` / `frame_inv` / `make_frame`, a wider
-blast radius than the single matmul, and no corpus asset measures the difference
-either. Same decision available (flip for reference-faithfulness vs. leave as a
-latent one-ULP divergence); deferred, not decided.
+**FIXED — the norm helpers.** `eval.rs fnorm3` and `compile.rs norm3` once
+computed `x²+y²+z²` naively where the reference's `_norm3` (`evaluator.py:998`)
+sums with a Neumaier-compensated `sum()` — 1 ULP off on ~9% of vectors. They feed
+`make_frame_val{,_up}` / `frame_mat` / `frame_inv` / `make_frame`, so the naive
+norm landed on the wire as anchor/joint basis vectors. No corpus asset measured it
+(every authored `normal:`/`up:` was axis-aligned), so it was latent — until a
+purpose-built corpus asset `tilted_mount` (an arbitrary tilt, `normal:(0.05, 0.12,
+0.16)`) made it a live FAIL (11 divergent basis slots). Both helpers now go through
+`neumaier_sum` (matching `pathmath::unit` and `Mat4::matmul`); FAIL back to 0,
+`tilted_mount` PROV-ONLY. Guards: the asset itself (end-to-end) +
+`eval::norm_tests::fnorm3_is_neumaier_compensated` (isolated, minted).
 
 ## FIXED — the doubled skip rows (reference bug, was replicated by the port)
 

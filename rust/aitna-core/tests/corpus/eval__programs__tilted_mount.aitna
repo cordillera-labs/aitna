@@ -1,0 +1,11 @@
+# A sensor face on a slightly tilted mounting frame. The mount normal is an
+# arbitrary, non-axis-aligned direction, so it must be NORMALIZED — exercising
+# the frame-basis norm (`_norm3` / `fnorm3` / `norm3`). The reference sums the
+# squares with a Neumaier-compensated `sum()`; the Rust port sums naively, and
+# for this tilt the two differ by 1 ULP, shifting the emitted basis vectors.
+tilted_mount = shape {
+  part base = box((-0.3, -0.3, 0), (0.3, 0.3, 0.1))
+  part face = box((-0.2, -0.2, 0), (0.2, 0.2, 0.03))
+  anchor tilt_seat = frame(origin: (0, 0, 0.1), normal: (0.05, 0.12, 0.16), up: (0, 1, 0))
+  joint lean = hinge face to:tilt_seat -> tip: angle in 0..0.5 rest: 0
+}

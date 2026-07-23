@@ -2429,7 +2429,11 @@ fn eval_v3_ref(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
 }
 
 fn norm3(v: [f64; 3]) -> [f64; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    // `_norm3` (evaluator.py:998) sums the squares with a Neumaier-compensated
+    // `sum()`; a naive `v0²+v1²+v2²` differs by 1 ULP on ~9% of 3-vectors and this
+    // norm rides the wire as the anchor-NODE basis (`tilted_mount`). Compensated,
+    // matching `fnorm3`, `pathmath::unit` and `Mat4::matmul`.
+    let l = neumaier_sum(v.iter().map(|c| c * c)).sqrt();
     let l = if l == 0.0 { 1.0 } else { l };
     [v[0] / l, v[1] / l, v[2] / l]
 }

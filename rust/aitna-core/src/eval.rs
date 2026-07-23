@@ -4182,7 +4182,12 @@ fn frame_inv(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) 
 }
 
 fn fnorm3(v: [f64; 3]) -> [f64; 3] {
-    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    // `_norm3` (evaluator.py:998): `math.sqrt(sum(c*c ...))`. CPython's `sum()` is
+    // Neumaier-compensated (3.12+), so the sum-of-squares MUST go through
+    // `neumaier_sum`: a naive `v0²+v1²+v2²` differs in the last ULP on ~9% of
+    // 3-vectors, and this norm lands on the wire as an anchor/joint basis
+    // (`tilted_mount`). Same choice as `pathmath::unit` and `Mat4::matmul`.
+    let l = crate::pathmath::neumaier_sum(v.iter().map(|c| c * c)).sqrt();
     let l = if l == 0.0 { 1.0 } else { l };
     [v[0] / l, v[1] / l, v[2] / l]
 }
@@ -4412,6 +4417,28 @@ mod fold_tests {
     fn open_path_meridian_never_folds() {
         let path = Geo::Path { pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]) };
         assert!(matches!(revolve_or_fold(path, TAU), Geo::Revolve { .. }));
+    }
+}
+
+#[cfg(test)]
+mod norm_tests {
+    //! `fnorm3` (and its twin `compile::norm3`) normalize a 3-vector the way the
+    //! reference `_norm3` does — `sqrt(sum(c*c ...))` with a Neumaier-compensated
+    //! `sum()`. A naive `v0²+v1²+v2²` differs by 1 ULP on ~9% of vectors; the
+    //! corpus asset `tilted_mount` exercises it end-to-end (anchor + joint basis),
+    //! this pins it in isolation. Values MINTED FROM THE REFERENCE.
+    use super::fnorm3;
+
+    #[test]
+    fn fnorm3_is_neumaier_compensated() {
+        // (0.05, 0.12, 0.16): naive and compensated sums-of-squares disagree by 1 ULP.
+        let got = fnorm3([0.05, 0.12, 0.16]);
+        let compensated: [f64; 3] = [0.242_535_625_036_332_97, 0.582_085_500_087_199_1, 0.776_114_000_116_265_5];
+        let naive: [f64; 3] = [0.242_535_625_036_333_02, 0.582_085_500_087_199_2, 0.776_114_000_116_265_6];
+        for i in 0..3 {
+            assert_eq!(got[i].to_bits(), compensated[i].to_bits(), "component {i}: not the reference (compensated) value");
+            assert_ne!(compensated[i].to_bits(), naive[i].to_bits(), "the discriminator stopped discriminating");
+        }
     }
 }
 
