@@ -67,6 +67,7 @@ eval__programs__sweep_scanner.aitna I-LET:1
 eval__programs__telescoping_mast.aitna I-MOUNT:10
 eval__programs__tower_crane.aitna I-LET:9,I-MOUNT:61
 eval__programs__traction_plate.aitna I-LET:1
+eval__programs__truss_probe.aitna I-LET:1
 eval__programs__turned_vase.aitna I-DOUBLE-SIDED:1
 eval__programs__walker_bot.aitna I-ARRAY:3,I-COUPLE:2
 eval__programs__wall_hook.aitna I-LET:1
