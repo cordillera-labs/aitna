@@ -15,6 +15,7 @@ rules. This file is the fast orientation.
 | [DEFERRED.md](DEFERRED.md) | deliberate non-decisions — things chosen NOT to build, side-conditions left build-time, work parked with a known trigger. Check here before re-opening a "why isn't X static/implemented?" question. |
 | [TECH_DEBT.md](TECH_DEBT.md) | shortcuts/gaps carried on purpose, each with its eventual exit. |
 | [TODO.md](TODO.md) | active / planned work. |
+| [AUTHOR_FEEDBACK.md](AUTHOR_FEEDBACK.md) | **untriaged inbox** — problems hit while *authoring an asset* (as opposed to working on the implementation), each with its repro and a proposed fix. Entries leave here on triage, into whichever doc above owns them. |
 | [spec/](spec/) | **normative**: `GRAMMAR_SPEC.md`, `aitna_operational_semantics.md`, `aitna_asset_ir.md`, `aitna_cheatsheet.md`. Behavior changes land in the spec + conformance suites, not the implementation alone. |
 
 Keep these current as part of the change, not after it: a new gotcha → RESEARCH,

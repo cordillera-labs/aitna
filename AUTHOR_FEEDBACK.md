@@ -1,0 +1,425 @@
+# Aitna — Author Feedback
+
+A triage inbox for findings from **using** the language to author a real asset, as
+opposed to working on the implementation. Each entry is one problem hit in
+practice, with the evidence that produced it and a proposed fix. Entries are
+unratified by construction — triage routes each one out to its permanent home
+(`RESEARCH.md` for a gotcha that turns out to be correct-but-surprising,
+`DECISIONS.md` for "we chose the current behaviour", `DEFERRED.md` for
+"not now, here's the trigger", `TECH_DEBT.md` for an accepted shortcut,
+`TODO.md` for planned work) and deletes it from here.
+
+**Provenance of this round.** One asset, one session (2026-07-22): the Reroute
+wall-mounted pusher — 14 parts, a 5-stage telescope on chained slide joints,
+attach-seated instrument cluster, swept-path plumbing, texture/normal channels,
+driven to zero diagnostics at `--geo-check animation`. Findings are weighted by
+how much author time each one cost. A single asset is a narrow sample: treat
+frequency claims as anecdote, not measurement.
+
+---
+
+## AF-1 — `faces from` provenance ALIASES across `let`s that share a base solid
+
+**Kind:** correctness bug · silent wrong output, no diagnostic · **highest cost of anything here**
+
+Two `let` bindings derived from a common base are not distinguishable by
+`faces from`. Both selectors resolve through the shared root and select the union;
+the later `finish` wins. The checker reports `VALID (no diagnostics)`, the geo
+review is clean, and the render is simply wrong.
+
+Minimal repro (whole file):
+
+```
+let red:  Material = material name:"Red"  base_color:(0.9, 0.1, 0.1)
+let blue: Material = material name:"Blue" base_color:(0.1, 0.1, 0.9)
+
+prov = shape {
+  let base:   Solid = box (-0.05, -0.05, 0) (0.05, 0.05, 0.1)
+  let bank_a: Solid = base |> move (-0.2, 0, 0)
+  let bank_b: Solid = base |> move ( 0.2, 0, 0)
+  part probe = bank_a ∪ bank_b
+  finish (faces from bank_a) with:red
+  finish (faces from bank_b) with:blue
+}
+```
+
+→ `VALID (no diagnostics)`, and **both** cubes render blue. Give `bank_a` and
+`bank_b` their own `box` bindings and it renders red + blue as written.
+
+Found the hard way: the pusher's alternating hazard bumpers (two banks, both built
+from one `bumper` let) shipped as four black blocks. Nothing in the toolchain said
+so — I caught it by looking at a picture. The workaround (duplicate base solids
+under different names) is then flagged by `I-LET`, so the language pushes you into
+the bug and complains when you climb out.
+
+### Why it happens
+
+`geo.prov_id` (`aitna/bpy/geo.py:544`) hashes a node's **source span**, and
+`realize._stamp_prov` stamps that id onto the faces the node *introduces*. Faces are
+introduced by the primitive, so every face of both banks carries `prov_id(span of
+the shared `box(…)`)`. The forward matcher `geo.prov_ids(g)` then returns the union
+of ids over the target's whole subtree, so both `prov_ids(bank_a)` and
+`prov_ids(bank_b)` contain that same box id — and each selector matches every face
+in the part.
+
+This is worth stating precisely because **the obvious fix is wrong**: "make a `let`
+its own provenance root" would break the property the design deliberately buys —
+`prov_id` is a pure function of source position "so it is stable across a param
+change", which is what lets the reverse synthesizer (hit face → span) and the
+forward resolver agree without sharing objects. Don't trade that away.
+
+**Proposed fix**, in preference order:
+
+1. **Qualify the stamp by use-site, not just introducing node.** Make the stamped
+   value a function of `(introducing span, path of spans by which this instance was
+   reached)`. Two uses of `base` reach it through different `let` spans, so they
+   stamp differently, while both remain pure functions of source position — the
+   param-stability invariant survives intact. The walker in `geo.walk` already
+   descends the tree that carries this path; the change is threading it into
+   `_stamp_prov` and widening the id.
+2. **Loud instead of silent, immediately** (cheap, no semantic change, ships today):
+   at finish resolution, compute the id sets of every `faces from` target in the
+   shape; if two intersect, emit `N-PROVENANCE-ALIAS` naming both bindings and their
+   shared operand. `N-FINISH-OVERRIDE` already exists for "two finishes on the same
+   target, later wins" — this is that same hazard reached by a different route, and
+   the fact that `N-FINISH-OVERRIDE` does *not* fire here is itself the tell. Even
+   with (1) planned, ship this first: it converts the failure from invisible to
+   diagnosed.
+3. *Considered and not recommended:* subtracting ids shared between sibling
+   `faces from` targets would make the repro behave, but it makes a selector's
+   meaning depend on which other finishes happen to exist in the shape. Noted so
+   triage doesn't have to re-derive it.
+
+**Also, regardless of fix:** the cheatsheet's `faces from` entry says provenance is
+"tracked per-operand across the WHOLE boolean tree" — accurate, and exactly why this
+aliases, but it reads as a capability rather than a caveat.
+
+**Suggested home:** (2) → fix now; (1) → `TODO.md`; the mechanism note →
+`RESEARCH.md`; cheatsheet caveat → spec edit.
+
+---
+
+## AF-2 — the relation graph counts only `attach`-to-a-PART, but three constructs express "rides on"
+
+**Kind:** lint accuracy · causes real restructuring for zero geometric change
+
+`relation_advisories` / `_logical_relations` (`aitna/bpy/render.py`) build their
+graph exclusively from `attach_parent` edges between parts. Two other constructs
+place geometry *onto a named host* and register nothing:
+
+- `grid rows:3 cols:2 on (planar on pusher_frame normal:(0,-1,0)) of { bolt_hex }`
+  — mounts a bank on a part's face, then `B-LOOSE` fires on the bolts and the frame.
+- `attach X to:(planar on <let> …)` — charts and seats correctly against a `let`,
+  but the host is not a part, so no edge exists and `B-LOOSE` fires against
+  whichever part contains that `let`.
+
+I rewrote the bolt bank from `grid … on` to a hand-centred bank plus an explicit
+`attach` purely to satisfy the linter. **The exported geometry is byte-identical.**
+When the fix for a lint is bookkeeping rather than geometry, the lint is measuring
+the wrong thing.
+
+### The resolution machinery already exists
+
+`relation_resolution._attach_hidden_host_parts` (`:149`) resolves an attach target
+through opaque wrappers — `Name` → its `let` binding → recursively → the part the
+geometry lives in. It is already called at `:321`, but its result is used *"only for
+warnings"* (`opaque_attach_warnings`). So the `let`-hosted case is already
+**computed**; it is just not allowed to count.
+
+**Proposed fix**, two independent pieces:
+
+1. **`let`-hosted attach:** when `relation_advisories` / `_logical_relations`
+   (`aitna/bpy/render.py`) build the union-find used for `B-LOOSE` / `B-FLOAT`,
+   union in the hidden-host edge from `_attach_hidden_host_parts` as well as
+   `attach_parent`. Deliberately keep `attach_parent` itself untouched — that edge
+   carries rig/assembly semantics and a `let` genuinely isn't an assembly node. Only
+   the *lint's* notion of "these two are related" needs widening, which is the
+   narrow, low-risk version of this change.
+2. **Surface-mounted combinators:** `grid`/`ring`/`radial`/`scatter … on S` are not
+   `attach` statements, so nothing resolves their host at all. Run the same host
+   resolution over the combinator's `on` clause and feed the result into the same
+   lint-side relation graph.
+
+If instead the current behaviour is intended, then `B-LOOSE`'s remedy is the thing
+to change: "`attach` one to the other if it should ride it" is advice the author
+already followed — via `on` — and the message gives them no way to tell that it
+didn't count.
+
+**Suggested home:** `TODO.md` if fixing (both pieces are small and testable),
+`DECISIONS.md` + a reworded diagnostic if intended.
+
+---
+
+## AF-3 — `B-CARRY` is gravity-shaped, and has no suppression scope between "one line" and "whole file"
+
+**Kind:** lint accuracy + suppression granularity
+
+`carry_advisories` (`aitna/bpy/realize.py:1871`) is an explicitly Z-up predicate:
+centroid inside the target's XY footprint, rising above its top, vertically
+touching. Every joint in the pusher is a **horizontal** slide along −Y, and every
+static part sits above the piston axis and inside the ram's narrow footprint. Result:
+**16 advisories, all false**, and no authoring change can dodge them — the parts are
+symmetric about the piston axis by construction.
+
+The only available escape was `-- aitna-ignore-file: B-CARRY`, which also blinds any
+genuine carry miss in the file. That is a bad trade to be forced into.
+
+**Proposed fix**, cheapest first:
+1. Skip the check when the joint's travel/rotation axis is near-horizontal. The
+   README already concedes the rule "won't catch sideways/hanging mounts"; it should
+   also decline to *fire* on them. This alone removes all 16.
+2. Honour an ignore directive on the `joint` line (per-joint scope), so one
+   pathological joint can be excused without silencing the file.
+3. Optionally, let the author state intent: `joint push_1 = slide … carries:none`.
+
+**Suggested home:** `TODO.md`.
+
+---
+
+## AF-4 — an ignore directive is only honoured if it LEADS the first comment on the line
+
+**Kind:** bug or doc gap · cheap to fix · costs a full check cycle to discover
+
+`scan_suppressions` (`aitna/checker.py:156`) takes the first `--` on the line and
+then `_DIRECTIVE_RE.match(...)` — anchored. So the directive must be the first
+token of the first comment.
+
+```
+∪ (disc 0.038 |> extrude 0.008 |> move (0, 0, 0.038))   -- wheel web  -- aitna-ignore: I-LET   ← ignored
+∪ (disc 0.038 |> extrude 0.008 |> move (0, 0, 0.038))   -- aitna-ignore: I-LET -- wheel web    ← works
+```
+
+The cheatsheet says "Put it on the line the diagnostic reports" and says nothing
+about ordering, so the natural authoring instinct — explanatory comment first,
+machine directive appended — silently does nothing.
+
+**Proposed fix:** `.search` instead of `.match` (accepting a directive anywhere in
+the comment), or state the constraint in the cheatsheet's suppression paragraph.
+Prefer the former; a suppression that silently fails is worse than one that is
+strict *and* says so.
+
+**Suggested home:** bug → fix.
+
+---
+
+## AF-5 — `B-CARRY`'s remedy names an `of` clause that no joint form has
+
+**Kind:** diagnostic wording
+
+> `Nest it into the joint's `of` target so the rig carries it.`
+
+The joint forms are `slide|hinge|spin <part> [on <joint>] to:<anchor> [by:<port>]`.
+There is no `of`. I went looking for it before concluding the message was written
+for a different construct.
+
+**Proposed fix:** branch the remedy by joint form, or phrase it structurally
+("make the part a child of `<joint's part>`, or attach it to that part").
+
+**Suggested home:** bug → fix (one string).
+
+---
+
+## AF-6 — geometric advisories name the pair but not the magnitude
+
+**Kind:** diagnostic detail
+
+> `B-OVERLAP: 1 interpenetrating part-pair(s) ('pusher_gauge'+'pusher_dial')`
+
+Overlapping by 2 mm because I recessed a dial two millimetres too deep, or
+overlapping catastrophically? The message doesn't say, and the two call for
+completely different responses. I wrote a bbox-dump probe to find out — and
+`overlap_pairs` / `_probe_depth` **already compute** the penetration depth and throw
+it away.
+
+Same for `B-ZFIGHT`: naming the coincident plane (or even just its normal) would
+have pointed me straight at the bore/gland radius collision instead of the four
+candidate faces I reasoned through by hand.
+
+**Proposed fix:** print the depth (and axis/plane where known) in the message.
+
+**Suggested home:** `TODO.md`.
+
+---
+
+## AF-7 — the renderer has no view control, and its fixed +Y camera is wrong for back-modelled assets
+
+**Kind:** tooling gap
+
+`setup_camera_lights` (`aitna/bpy/render.py:1518`) hardcodes `u = (0.55, 0.60, 0.52)`.
+Its comment explains the choice well — +Y is the prefab forward, so keying off +Y
+frames the front — and then warns *"Don't flip Y back to −Y — that shows the back
+of every front-facing part, the recurring 'the ports are hidden' bug."*
+
+But this asset is deliberately modelled backwards (Reroute's pusher/laser/flamer are
+authored with their working face on −Y; the runtime applies a π flip). So every
+stock render showed its back: no pad, no gauge, no telescope, no hazard stripes. The
+comment's own failure mode, arrived at from the other direction.
+
+I wrote a preview harness that rotates the camera and lights about the subject
+centre. Rotating the *objects* instead is a trap worth a warning: `build()` returns
+`objs` whose rig-parented members (`pusher_ram_s1` under `push_1_joint`) are not
+roots, so a naive per-object rotation leaves the whole telescope behind and produces
+a render with the piston floating several tiles away from its housing.
+
+**Proposed fix:** `--yaw <deg>` and/or `--view front|back|left|right|top`, applied to
+the camera+lights, not the geometry. Five lines against a recurring cost.
+
+**Working prototype:** `tools/author/preview.py` (takes yaw, a param value for a
+posed render, and an optional elevation override). Produced every figure used to
+iterate this asset. Promote or discard — it exists so triage can judge the shape of
+the flag rather than the idea of it.
+
+**Suggested home:** `TODO.md`.
+
+---
+
+## AF-8 — there is no way to ask "where did that actually land?"
+
+**Kind:** tooling gap · the single most-repeated question when authoring with charts
+
+`attach X to:(planar on H normal:n) at:(u,v)` is the right primitive and I used it
+everywhere. But the follow-up question — *where is X now, in world coordinates?* —
+has no answer short of writing a Blender probe. I wrote `bbox.py` early and then
+leaned on it constantly: verifying clearances against the robot footprint, checking
+the stowed pad against the wall plane, confirming the feed flange landed on the block
+face, diagnosing `B-OVERLAP`.
+
+Deriving it by hand is possible but unpleasant: the chart's `u` axis is "the first of
+local +X/+Y/+Z not parallel to `n̂`" and `v = n̂ × u`, so predicting where `at:(0.19,
+0.79)` lands means reconstructing a cross product and the host's bbox extents in your
+head — for every seat, every time a host's bbox changes.
+
+**Proposed fix:** `aitna measure FILE [--part NAME] [--param k=v]` printing per-part
+world bboxes (and, ideally, resolved seat points for each `attach`). This is
+groundwork the deferred "measured-geometry `where`" thread (`DEFERRED.md`) would
+want anyway, and it is useful on its own long before predicates land.
+
+**Working prototype:** `tools/author/measure.py` — world bbox min/max/size per part
+plus each part's rig parent, optionally at a posed param value (checking clearances
+at full extension is usually the point). Resolved seat points are the obvious next
+field and are NOT implemented.
+
+**Suggested home:** `TODO.md`, cross-linked from the `where` entry in `DEFERRED.md`.
+
+---
+
+## AF-9 — `fn` exists, but the idiom docs route you away from it, and `I-LET` looks for the wrong duplication
+
+**Kind:** docs / discoverability + a missing improve-rule
+
+Correction to my own first read: I concluded mid-session that Aitna had no helper
+function form and authored five near-identical telescope stages by hand. **It does**
+— `fn cap(r: Distance): Surface = disc r`, cheatsheet line 951, with a block-body
+form and shape-param capture. I missed it because the telescoping-mast reference I
+was told to follow writes its stages out explicitly, so "write them out" read as the
+idiom rather than as that example's shortcut.
+
+That is worth fixing on both sides:
+
+- The multi-stage/mast guidance should either use `fn` or say why it doesn't.
+  A five-stage telescope differing in three constants per stage is the textbook case
+  for it, and hand-copied stage bodies are exactly where drift bugs live.
+- **`I-LET` is textual where the real duplication is structural.** It fired on a
+  coincidental collision — the bleed valve's `move (0, 0, 0.038)` matching the
+  gauge's, in an unrelated assembly — while five hand-copied stage *bodies* were
+  invisible to it. So the rule nagged about an accident and stayed silent on the
+  genuine problem.
+
+**Proposed fix — `I-FN`, reusing the `I-LET` machinery.** `Checker._collect_dups`
+(`aitna/checker.py:1317`) already builds a `signature → nodes` table over statement
+expressions and reports signatures recurring 2+ times at ≥16 chars. Add a second
+pass over the same walk with a **literal-erasing** normalizer (numeric literals →
+a hole), giving `shape signature → [instances]`. Report `I-FN` when a shape recurs
+**≥3×** and its instances differ in only a small number of hole positions —
+"these N parts share a body differing in K constants; bind a `fn f(…)`". My five
+telescope stages are precisely that pattern (identical modulo three numbers each);
+the current rule cannot see them because no two are textually equal.
+
+Worth pairing with a tightening of `I-LET` itself: the 16-character floor is low
+enough that a bare `move (0, 0, 0.038)` qualifies, so short signatures collide
+across unrelated assemblies. Either raise the floor for cross-`part` matches, or
+require short signatures to recur within one `part` before reporting.
+
+**Suggested home:** cheatsheet/idiom edit (the mast reference) + `TODO.md` for
+`I-FN` and the `I-LET` threshold.
+
+---
+
+## AF-10 — `radial` and `ring` differ in a way the combinator table doesn't signpost
+
+**Kind:** docs · minor
+
+I wanted a bolt ring in the XZ plane, read `radial count:6 radius:2 of { bolt }`,
+found no axis parameter, and built it in XY then `rotx`'d the welded result.
+`ring … at:(0,0,1)` has exactly the axis control I wanted, and line 1630 elsewhere
+recommends `place (ring …)` over `radial` — but neither fact is visible from the
+`radial` row of the combinator table, which is where an author looks.
+
+**Proposed fix:** one cross-reference on the `radial` line ("no axis — use `ring
+… at:` for an arbitrary plane").
+
+**Suggested home:** cheatsheet edit.
+
+---
+
+## AF-11 — the warm build path exists, is undiscoverable from the CLI, and can't reach the tiers an author needs
+
+**Kind:** workflow + a concrete capability gap
+
+I authored this entire asset paying a **cold Blender launch (~10–30 s) per geometry
+check**, dozens of times. A warm path was in the repo the whole time:
+`python -m aitna.service` keeps ONE warm Blender child (`aitna/bpy/ide_worker.py`,
+the `WARM_BLENDER_DESIGN` pattern) behind a geometry-hash cache, so edits that touch
+only params/animation/materials never pay a round trip at all. Nothing in the
+author-facing docs points a command-line user at it — it reads as web-IDE
+infrastructure, so a CLI author never looks.
+
+But this is not purely discoverability, and that is the part worth triaging:
+
+**`ide_worker.py:117` hardcodes the tier —** `RD.geo_review(sd, src_text, objs,
+"standard", analysis=an)`. So the warm path can only ever run `standard`. The
+`animation` and `mechanism` tiers — the ones that matter precisely when you are
+rigging, and the ones that caught both real defects on this asset — are reachable
+*only* through a cold `blender -b -P render.py --geo-check`. Even the IDE cannot ask
+for them. The most expensive checks are locked to the slowest path.
+
+**Proposed fix:**
+1. Thread a tier through the service → worker (`/api/glb` or a dedicated
+   `/api/review` taking `geo_check: off|standard|animation|mechanism`), replacing the
+   hardcoded `"standard"`. This is the substantive half.
+2. Give the CLI a warm front-end that reuses the service —
+   `aitna check --watch FILE --geo-check animation` — so the authoring loop and the
+   IDE share one warm child instead of the CLI having no access to it.
+3. Docs: a short **authoring loop** page. The *normative* knowledge here is well
+   organised; the **operational** knowledge is not. I learned the geo-check tiers,
+   the suppression mechanism, the camera convention, and the `build()` return
+   contract by reading `render.py` and `realize.py`, not by reading docs. A page
+   covering how to preview, how to measure, how to debug an attach that landed
+   wrong, and how to iterate warm would have front-loaded most of this document.
+
+**Suggested home:** (1) and (2) → `TODO.md`; (3) → docs.
+
+---
+
+## What worked — worth protecting through the port
+
+Recording these so they don't get optimised away, and so the list above reads as a
+punch-list rather than a verdict.
+
+- **The lint ladder is the best design decision in the tool.** "Plausible static
+  model → plausible animated model → possible physical object" is the right axis,
+  the tiers are honestly costed, and each earned its keep on this asset.
+  `--geo-check animation` caught two defects I would otherwise have shipped: the
+  bore/gland z-fight, and a dial buried inside its own gauge case after I recessed
+  it 2 mm too far.
+- **`attach` + charts pay off once you trust them.** The accumulator rode the housing
+  roof through four redesigns — rerouted feed line, added bleed valve, moved flange —
+  without my touching a placement coordinate once. That is the whole promise of the
+  primitive, delivered.
+- **Materials-by-name with late `finish` binding is exactly right for a game
+  pipeline.** The consumer's palette table owns colour; the model never re-exports
+  for a restyle. AF-1 is a bug *in* this system, not an argument against it.
+- **Zero-diagnostics is an achievable and motivating target.** That matters more than
+  it sounds: it makes the checker something an author drives toward rather than
+  something they learn to scroll past. Every false positive (AF-2, AF-3) costs
+  disproportionately because it erodes exactly that.
