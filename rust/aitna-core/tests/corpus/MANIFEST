@@ -162,6 +162,7 @@ eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
 eval__programs__nautilus_ornament.aitna ACCEPT
 eval__programs__nested_finish_probe.aitna ACCEPT
+eval__programs__nested_mirror_probe.aitna ACCEPT
 eval__programs__octopod_strider.aitna ACCEPT
 eval__programs__offset_probe.aitna ACCEPT
 eval__programs__orbital_dock.aitna ACCEPT
@@ -175,6 +176,7 @@ eval__programs__parts_drawer.aitna ACCEPT
 eval__programs__parts_drawer_v2.aitna ACCEPT
 eval__programs__pile_driver.aitna ACCEPT
 eval__programs__pipe_gate_valve.aitna ACCEPT
+eval__programs__place_pipe_probe.aitna ACCEPT
 eval__programs__probe.aitna ACCEPT
 eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT

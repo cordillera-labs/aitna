@@ -1,0 +1,13 @@
+-- place_pipe_probe: `place (ring count:3 radius:0.4 |> rotz (tau/8)) of { seg }` —
+-- a PIPED frame set. `place` EVALUATES its operand and only demands the value be a
+-- FrameSet (`_frames_for`, evaluator.py:2659); it never pattern-matches the AST. So
+-- the frame set may be transformed first, and `_apply_mat`'s FrameSet branch
+-- (evaluator.py:1657) re-seats every frame as `Frame(mat.xform_point(pos),
+-- mat @ rot)` before the stamp — here rolling the whole ring by an eighth turn.
+seg = shape {
+  part bar = cube (0.08, 0.08, 0.2) |> move (0, 0, 0.1)
+}
+
+place_pipe_probe = shape {
+  part r = place (ring count:3 radius:0.4 |> rotz (tau/8)) of { seg }
+}

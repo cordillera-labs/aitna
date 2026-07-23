@@ -3328,7 +3328,12 @@ impl<'a> Env<'a> {
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.
             "connect" => self.eval_connect(pos, None),
-            other => Err(format!("unsupported builtin '{other}'")),
+            // The reference's builtin-dispatch fallthrough (`evaluator.py:584`)
+            // raises `EvalError(f"unsupported head '{h}'")`. The text is WIRE DATA:
+            // a part whose expression raises this degrades to an `AssetIR.skips`
+            // row carrying the message verbatim (see `compile::ref_eval_skip`), so
+            // it must match the reference byte for byte.
+            other => Err(format!("unsupported head '{other}'")),
         }
     }
 
@@ -4209,6 +4214,31 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
             child: Some(g),
         })),
+        // `_apply_mat`'s FrameSet branch (`evaluator.py:1657`) re-seats every frame
+        // as `Frame(mat.xform_point(pos), mat @ rot)`; `Frame.mat()` only later
+        // flattens that to `translate(pos') @ rot'`. This is NOT `mat @ frame.mat()`
+        // when `mat` TRANSLATES: `mat @ rot` keeps `mat`'s translation column while
+        // `pos'` already absorbed it, so a translating pipe moves the frames twice.
+        // Reproduced verbatim — the reference is the wire.
+        //
+        // A stamp is stored here as the flattened `Frame.mat()`, so `pos`/`rot` are
+        // recovered by splitting off the translation column. That split is exact for
+        // every frame this port lays (`_frames_*` build `rot` with a zero translation
+        // column, and a translation-free pipe preserves that), and it is the only
+        // information the flattened form retains.
+        Val::FrameSet(frames) => Val::FrameSet(
+            frames
+                .iter()
+                .map(|f| {
+                    let pos = [f.m[3], f.m[7], f.m[11]];
+                    let mut rot = *f;
+                    rot.m[3] = 0.0;
+                    rot.m[7] = 0.0;
+                    rot.m[11] = 0.0;
+                    Mat4::translate(mat.xform_point(pos)).matmul(&mat.matmul(&rot))
+                })
+                .collect(),
+        ),
         // a bare vector/scalar under a transform is not meaningful geometry here
         other => other,
     }

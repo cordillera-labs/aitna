@@ -915,6 +915,47 @@ fn shape_params(body: &[Stmt]) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+/// The one evaluator message allowed to degrade a `part` into a skip row.
+const UNSUPPORTED_HEAD: &str = "unsupported head '";
+
+/// `"EvalError: {msg}"` — the reference's `f"{type(e).__name__}: {e}"` skip note —
+/// for an error the reference raises identically, else `None` (an unported
+/// construct: propagate it so the differential keeps reporting SKIP, not FAIL).
+///
+/// `_eval_assembly_graph` catches EVERY exception and skips the part, but this port
+/// must NOT: most of its errors mean "this construct is unported", and turning those
+/// into skips would forge a wire the reference never emits (a spurious skip + a
+/// missing part) — `ir_equiv` would flip an honest SKIP into a FAIL. So recovery is
+/// opt-in per message, and a message only earns it by being byte-identical to what
+/// the reference's `EvalError` carries.
+///
+/// Even `unsupported head 'h'`, raised by both front ends, needs a guard: the Rust
+/// one raises it for a strictly larger set of heads, because the reference resolves
+/// a head to a `fn` or to a sibling/imported SHAPE before it ever reaches builtin
+/// dispatch (`evaluator.py:520` → `call` → `_resolved_subshape_call`). A head that
+/// names a shape therefore means *this port* is missing shape instantiation in that
+/// position, not that the head is unknown. Only a head callable on NEITHER side
+/// earns a skip.
+fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
+    let head = err.strip_prefix(UNSUPPORTED_HEAD)?.strip_suffix('\'')?;
+    let callable = |s: &Stmt| match &s.kind {
+        StmtKind::Shape { name, .. } | StmtKind::Fn { name, .. } => name == head,
+        _ => false,
+    };
+    if program.iter().any(callable) || body.iter().any(callable) {
+        return None;
+    }
+    Some(format!("EvalError: {err}"))
+}
+
+/// How many times the reference EVALUATES an instanced sub-shape's body, and so
+/// how many times that body's own `skips` are recorded per instance copy:
+/// `_eval_subshape_value` (`evaluator.py:2565/2567/2596`) runs `eval_shape`,
+/// `eval_rig` and `_assembly_graph_with_instances` over the SAME sub-shape, and
+/// each pass re-appends to the global `EVAL_SKIPS` sink that `compile_ir` slices
+/// into the wire. Nesting multiplies (3^depth) because the third pass recurses.
+const SUBSHAPE_EVAL_PASSES: usize = 3;
+
 /// Compile a static shape body to its `AssetIR`. Errors if a construct outside
 /// the static subset is encountered (a joint/instance/finish/param statement, or
 /// an expression the evaluator does not yet handle).
@@ -988,11 +1029,26 @@ pub fn compile_static<'a>(
                     instances.push(h.instance);
                     continue;
                 }
-                let geo = env.eval(value)?.geo()?;
+                let evaled = env.eval(value).and_then(Val::geo);
                 // A DIRECT part expression can raise non-fatal notes of its own —
                 // a raw-geo stamp on a chart records `W-LAYOUT` overflow through the
                 // evaluator's skip sink (the harvest path passes its own vector).
                 skips.extend(env.take_skips());
+                // `_eval_assembly_graph` (`evaluator.py:4079`) wraps the part's
+                // `env.eval` in try/except: a NON-strict compile drops the part and
+                // records `"{shape}:{part}: {ExcType}: {msg}"` on `AssetIR.skips`.
+                // Only a REFERENCE-PARITY error degrades that way here — see
+                // `ref_eval_skip`.
+                let geo = match evaled {
+                    Ok(g) => g,
+                    Err(e) => match ref_eval_skip(&e, program, body) {
+                        Some(note) => {
+                            skips.push(format!("{shape}:{name}: {note}"));
+                            continue;
+                        }
+                        None => return Err(e),
+                    },
+                };
                 parts.push(PartNode {
                     id: name.clone(),
                     geo: serde_json::to_value(&geo).map_err(|e| e.to_string())?,
@@ -3277,6 +3333,10 @@ struct HarvestCopy {
     /// declaration order, and whose keys are not all parts (a nested instance's
     /// BOUNDARY node owns a joint too).
     owners: Vec<(String, String)>,
+    /// The sub-shape's own `skips`, repeated [`SUBSHAPE_EVAL_PASSES`]× (the
+    /// reference evaluates the instanced body three times and each pass appends
+    /// to the same sink).
+    skips: Vec<String>,
 }
 
 /// One harvested instance boundary's data, captured at harvest time and turned
@@ -3701,6 +3761,13 @@ fn harvest_copy(
         anchors,
         finishes,
         owners,
+        skips: sub
+            .skips
+            .iter()
+            .cycle()
+            .take(sub.skips.len() * SUBSHAPE_EVAL_PASSES)
+            .cloned()
+            .collect(),
     })
 }
 
@@ -3758,7 +3825,7 @@ fn harvest_instance(
         block,
         finishes: c.finishes,
         instance: instance_node(st_name, cls),
-        skips: Vec::new(),
+        skips: c.skips,
     })
 }
 
@@ -3818,7 +3885,14 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
             // stateful left-fold with no `on S`/`place(...)` form.
             Some("chain") => {}
             Some("place") => {
-                let frame = place_frame_call(head)?;
+                // `place` EVALUATES its operand (`_frames_for`, evaluator.py:2659),
+                // so the frame set may be piped through transforms first
+                // (`place (ring … |> rotz θ)`) — peel the pipes to find the
+                // frame-laying head; `Env::apply_transform` re-seats the frames.
+                let mut frame = place_frame_call(head)?;
+                while let ExprKind::Pipe(l, _) = &frame.kind {
+                    frame = l;
+                }
                 if !matches!(call_head_name(frame), Some("radial") | Some("ring")) {
                     return None;
                 }
@@ -3834,8 +3908,17 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
     let ExprKind::Closure { params, body } = &arg.kind else {
         return None;
     };
-    // the closure body must itself instance a sibling shape.
-    instance_of(&body.result, program)?;
+    // The closure body must itself instance a sibling shape — or be ANOTHER
+    // combinator over one. The reference has no special case for the nested form:
+    // `_stamp` just evaluates the closure body per copy, and a body that is itself
+    // a stamping combinator returns its own `Group{rig}`, which the outer level
+    // namespaces (`<outer>__<inner>__<member>`) and poses like any other copy
+    // (`_stamp_frames`, evaluator.py:2438).
+    if instance_of(&body.result, program).is_none()
+        && combinator_of(&body.result, program).is_none()
+    {
+        return None;
+    }
     Some(CombinatorRef {
         head,
         index_name: params.first().map(|(n, _)| n.as_str()),
@@ -4479,6 +4562,89 @@ fn combinator_joint_extra(src: Value) -> BTreeMap<String, Value> {
     e
 }
 
+/// One level of a (possibly nested) chart-free combinator: lay this level's stamps,
+/// then per copy either harvest the leaf sub-shape instance or RECURSE into the
+/// combinator the closure body holds. Mirrors `_stamp` → `_stamp_frames` → (body is
+/// another combinator) → `_stamp` (`evaluator.py:2396/2438`).
+///
+/// * `prefix` grows OUTER-first (`legs::` → `legs::0__` → `legs::0__1__`), because
+///   `_namespace_rig` re-prefixes the inner group with the outer copy index.
+/// * `enclosing` carries the pose maps of the levels ABOVE, innermost-first, so the
+///   leaf's `extra_mats` = `[own stamp, parent stamp, …]` — exactly the order
+///   `pose_geo` folds into nested `Xf`s (last = outermost), matching the reference's
+///   per-level `_apply_mat`.
+/// * this level's index binder stays bound while the inner level lays its stamps and
+///   evaluates its args (the reference's scope nesting).
+#[allow(clippy::too_many_arguments)]
+fn harvest_comb_level(
+    st_name: &str,
+    prefix: &str,
+    comb: &CombinatorRef,
+    enclosing: &[Mat4],
+    program: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    parent_env: &mut Env,
+    parent_body: &[Stmt],
+    out: &mut Vec<HarvestCopy>,
+    skips: &mut Vec<String>,
+) -> Result<(), String> {
+    let stamps = combinator_stamps(comb.head, parent_env, skips)?;
+    for (idx, stamp) in stamps.iter().enumerate() {
+        let level_prefix = format!("{prefix}{idx}__");
+        let mut mats = vec![*stamp];
+        mats.extend_from_slice(enclosing);
+        if let Some(inner) = combinator_of(comb.body, program) {
+            // `chain` is a sequential fold with its own harvest (cross-copy leaf
+            // wiring + measured extents); nesting one is not ported.
+            if call_head_name(inner.head) == Some("chain") {
+                return Err("a nested `chain` combinator is not ported".into());
+            }
+            if let Some(iname) = comb.index_name {
+                parent_env.push_local(iname, Val::Num(idx as f64));
+            }
+            let r = harvest_comb_level(
+                st_name,
+                &level_prefix,
+                &inner,
+                &mats,
+                program,
+                src,
+                source,
+                parent_env,
+                parent_body,
+                out,
+                skips,
+            );
+            if comb.index_name.is_some() {
+                parent_env.pop_local();
+            }
+            r?;
+            continue;
+        }
+        let inst = instance_of(comb.body, program)
+            .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+        out.push(harvest_copy(
+            st_name,
+            &level_prefix,
+            inst.sub_name,
+            inst.sub_body,
+            inst.named,
+            inst.pos,
+            &inst.transforms,
+            &mats,
+            comb.index_name.map(|n| (n, idx as f64)),
+            program,
+            src,
+            source,
+            parent_env,
+            parent_body,
+            None,
+        )?);
+    }
+    Ok(())
+}
+
 /// A chart-free combinator part `st_name = mirror(axis:…) of { i -> sub(...) |> … }`:
 /// per copy, namespace `<idx>__` (`_namespace_rig`) and pose by the copy's stamp
 /// map (`_stamp_frames`) — the mirror's det = −1 flips hinge axes (pseudovector).
@@ -4500,36 +4666,30 @@ fn harvest_combinator(
     cls: &Classifier,
 ) -> Result<Harvest, String> {
     let mut skips = Vec::new();
-    let stamps = combinator_stamps(comb.head, parent_env, &mut skips)?;
-    let inst = instance_of(comb.body, program)
-        .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+    let mut copies = Vec::new();
+    harvest_comb_level(
+        st_name,
+        &format!("{st_name}::"),
+        comb,
+        &[],
+        program,
+        src,
+        source,
+        parent_env,
+        parent_body,
+        &mut copies,
+        &mut skips,
+    )?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
-    for (idx, stamp) in stamps.iter().enumerate() {
-        let prefix = format!("{st_name}::{idx}__");
-        let c = harvest_copy(
-            st_name,
-            &prefix,
-            inst.sub_name,
-            inst.sub_body,
-            inst.named,
-            inst.pos,
-            &inst.transforms,
-            std::slice::from_ref(stamp),
-            comb.index_name.map(|n| (n, idx as f64)),
-            program,
-            src,
-            source,
-            parent_env,
-            parent_body,
-            None,
-        )?;
+    for c in copies {
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        skips.extend(c.skips);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
     }
     // combinator provenance: members inherit the instancing part decl.
@@ -4681,6 +4841,7 @@ fn harvest_chain(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    let mut skips: Vec<String> = Vec::new();
     let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
     let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
     for idx in 0..count.max(0) {
@@ -4731,6 +4892,7 @@ fn harvest_chain(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
+        skips.extend(c.skips);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
         acc_z += (zmax - zmin) + gap;
     }
@@ -4752,7 +4914,7 @@ fn harvest_chain(
         block,
         finishes,
         instance: instance_node(st_name, cls),
-        skips: Vec::new(),
+        skips,
     })
 }
 
