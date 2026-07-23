@@ -24,6 +24,35 @@ corpora, and parser-disjoint forms (E-CALL, W-REL-STAMP, E-INSTANCE, E-PORT
 variants, glued-vs-spaced `place(X) of {…}`) unit-tested against reference twins
 rather than exercised by the shared corpus.
 
+**Migration underway (staged) — 2026-07-23.** The swap is being done in reversible
+stages, each proven behaviour-preserving. It is safe because the grammar is
+ISOLATED to the parser: `checker.py`, `ir.py`, `rigmath.py`, `bpy/evaluator.py`,
+`bpy/geo.py` import no parser and consume `aitna.ast` only, and both parsers share
+the signature `parse(src) -> List[A.Node]`.
+
+* **Stage 1 — DONE.** The batch Blender render/export entry points (`bpy/render.py`,
+  `bpy/export.py`) now parse via `aitna/parse_any.py` — a transitional
+  dialect-tolerant shim (post-freeze first, pre-freeze fallback) that renders BOTH
+  spellings, so the pre-freeze corpus keeps rendering while post-freeze becomes the
+  primary path. Proof: `grammar_freeze/parser_swap_ir_equiv.py` compiles every
+  render-corpus shape twice (pre-freeze source vs post-freeze twin) all the way to
+  the wire IR and asserts identity modulo provenance — **322/322 shapes identical,
+  23 post-freeze-native probes compile clean**. End-to-end Blender check:
+  `banked_racetrack` renders to the same 39 parts / 13 pieces via both the fallback
+  (pre-freeze original) and the primary path (post-freeze twin). NOTE the SwiftShader
+  VM renderer is nondeterministic run-to-run, so PNG-hash comparison is invalid here
+  — the IR-identity gate is the deterministic proof, part-count is the spot-check.
+* **Deferred to later stages** (each its own coherent unit, NOT a mechanical import
+  swap): the interactive face-paint/edit stack (`bpy/synth.py`, `edit.py`,
+  `bpy/ide_worker.py`) — `synth.py` AUTHORS pre-freeze juxtaposition selector text
+  (`planar on deck normal:(…)`, `faces from name normal:(…)`) and both parses AND
+  writes it, so it needs its whole selector-template family regenerated to
+  post-freeze and the generate-and-test round-trip re-verified; `library_compat.py`
+  (inline pre-freeze fixtures — `cube 0.2`, `move (0,0,…)`); the geometry oracles
+  (`bpy/test_geo.py` ~545 inline pre-freeze source lines, `test_rig_parity.py`,
+  `fuzz_build.py`) which stay pre-freeze as the safety net; then retire `parser.py`
+  to a shim and collapse the twin-corpus tooling.
+
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 
 The old parser-equivalence oracle `structural_equiv` compares through `canon_ast`

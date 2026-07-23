@@ -44,7 +44,7 @@ SKILL = os.path.dirname(os.path.dirname(HERE))   # repo root (holds aitna/, spec
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
-from aitna.parser import parse                       # noqa: E402
+from aitna.parse_any import parse                    # noqa: E402  (post-freeze-first, pre-freeze fallback; migration bridge)
 from aitna.bpy import render as RD                   # noqa: E402
 
 
