@@ -441,7 +441,11 @@ pub fn subject_port<'a, T>(anchors: &'a BTreeMap<String, T>, port: &str) -> Resu
 /// disagree on ~87% of frame-seat products (measured over 20 000 random
 /// `frame_mat(t) @ frame_inv(s)` pairs). See this module's report for the
 /// standing divergence in `mat4.rs`.
-fn matmul_ref(a: &Mat4, b: &Mat4) -> Mat4 {
+///
+/// `pub(crate)` because the ASSEMBLY fold needs it too: `world(parent) @ local`
+/// (`evaluator.py:4253`) is a general matrix product on the same wire, so it must
+/// accumulate the same way — see `compile.rs`'s `world_attach_mat`.
+pub(crate) fn matmul_ref(a: &Mat4, b: &Mat4) -> Mat4 {
     let (a, b) = (&a.m, &b.m);
     let mut r = [0.0f64; 16];
     for i in 0..4 {
