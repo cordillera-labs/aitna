@@ -763,6 +763,82 @@ fn inst_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// GRANDCHILD finish propagation: `nested_finish_probe → bracket → bolt`, a
+/// `finish` at every level. A sub-shape rides its OWN propagated finishes FIRST
+/// and then the set IT harvested (`_eval_subshape_value:2588-2598`), so
+/// `bolt`'s look survives TWO levels of instancing. The three traps this pins,
+/// each of which yields a plausible-looking wire on its own:
+///   * ORDER — own-propagated before grandchild, the OPPOSITE of the
+///     harvested-first / own-last order inside `AssetIR.finishes` itself.
+///   * NAMESPACING — the grandchild target keeps BOTH `::` (`arm::stud::dome`)
+///     while the part it paints is flattened (`arm::stud__dome`); they line up
+///     under `flat_name` (`ir.py:67`). Flattening the target instead gives the
+///     right COUNT with the wrong bytes.
+///   * SPLIT — `bracket`'s `finish all` is ONE statement that expands to three
+///     entries, so the harvested/own boundary in `sub.finishes` must be measured
+///     against the raw statement count, not the expanded one.
+///
+/// `wings` drives the same harvest through a `mirror` copy (`<idx>__` prefix).
+#[test]
+fn nested_finish_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__nested_finish_probe.aitna",
+        "nested_finish_probe",
+    );
+}
+#[test]
+fn nested_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__nested_finish_probe.aitna",
+        "nested_finish_probe",
+        "aitna/eval/programs/nested_finish_probe.aitna",
+    );
+}
+
+/// The grandchild finish TARGETS, spelled out — the assertion that actually
+/// fails LOUDLY on the namespacing trap (a golden diff reports only "line N").
+/// Own-propagated first (`all` → plate/rib/stud, then the `rib` override), then
+/// the two grandchild entries keeping both `::`.
+#[test]
+fn nested_finish_probe_grandchild_targets_keep_both_namespace_separators() {
+    let ir = compile_twin(
+        "eval__programs__nested_finish_probe.aitna",
+        "nested_finish_probe",
+        None,
+    );
+    let targets: Vec<String> = ir
+        .finishes
+        .iter()
+        .map(|f| serde_json::to_string(&f["target"]).unwrap())
+        .collect();
+    assert_eq!(
+        targets,
+        vec![
+            r#"["part","arm::plate"]"#,
+            r#"["part","arm::rib"]"#,
+            r#"["part","arm::stud"]"#,
+            r#"["part","arm::rib"]"#,
+            r#"["part","arm::stud::dome"]"#,
+            r#"["part","arm::stud::shaft"]"#,
+            r#"["part","wings::0__plate"]"#,
+            r#"["part","wings::0__rib"]"#,
+            r#"["part","wings::0__stud"]"#,
+            r#"["part","wings::0__rib"]"#,
+            r#"["part","wings::0__stud::dome"]"#,
+            r#"["part","wings::0__stud::shaft"]"#,
+            r#"["part","wings::1__plate"]"#,
+            r#"["part","wings::1__rib"]"#,
+            r#"["part","wings::1__stud"]"#,
+            r#"["part","wings::1__rib"]"#,
+            r#"["part","wings::1__stud::dome"]"#,
+            r#"["part","wings::1__stud::shaft"]"#,
+            r#"["part","deck"]"#,
+        ],
+    );
+    // …and the parts they paint ARE flattened — the `::`/`__` split is intended.
+    assert!(ir.parts.iter().any(|p| p.id == "arm::stud__dome"));
+}
+
 /// C5 combinator gate: `hinge_walker` — the full chart-free integration. A
 /// mirror-instanced leg with `<idx>__` copies (mirror det-flip on the hinge
 /// axes), nested `on` joints, driver fan-out, 6 namespaced finishes, channels.

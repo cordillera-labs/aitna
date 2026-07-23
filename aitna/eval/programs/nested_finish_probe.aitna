@@ -1,0 +1,86 @@
+-- nested_finish_probe — GRANDCHILD (depth-2 nested instance) finish propagation.
+--
+-- Three levels of instancing, each declaring its own `finish`:
+--
+--   nested_finish_probe  →  bracket  →  bolt
+--
+-- The point of the probe is the DEEPEST level: `bolt`'s finishes are harvested
+-- into `bracket` (one level), and `bracket`'s harvested set must then ride into
+-- the top shape (two levels). A port that carries only DIRECT sub-shape finishes
+-- realizes the deep parts but renders them as clay.
+--
+-- Three things are pinned here, all of which produce a plausible-looking wire
+-- when got wrong:
+--
+--   * ORDER — a sub-shape contributes its OWN propagated finishes FIRST, then the
+--     grandchild set (`_eval_subshape_value`: `fin + subg.assembly_finishes`).
+--     That is the OPPOSITE of `AssetIR.finishes`' own harvested-first / own-last
+--     order, so a naive concatenation comes out reversed.
+--   * NAMESPACING — a grandchild target keeps BOTH `::` separators
+--     (`arm::stud::dome`) while the part it paints is flattened
+--     (`arm::stud__dome`). They line up under `flat_name` (`ir.py:67`); flattening
+--     the finish target instead gives the right COUNT with the wrong bytes.
+--   * `all` EXPANSION — `bracket` declares `finish all`, which expands to one
+--     entry per part on the way out but is ONE statement on the way in. The
+--     grandchild/own split must be measured against the statement count, not the
+--     expanded count, or the split lands in the wrong place.
+--
+-- `wings` runs the same harvest through a `mirror` combinator, so the copy path
+-- (`<idx>__` namespacing) is covered as well as the direct-instance path.
+
+let mat_core: Material  = material base_color:(0.90, 0.20, 0.10) metallic:0.0 roughness:0.40
+let mat_trim: Material  = material base_color:(0.95, 0.85, 0.20) metallic:0.0 roughness:0.30
+let mat_shell: Material = material base_color:(0.15, 0.55, 0.85) metallic:0.2 roughness:0.55
+let mat_case: Material  = material base_color:(0.30, 0.30, 0.32) metallic:0.7 roughness:0.45
+let mat_deck: Material  = material base_color:(0.10, 0.10, 0.12) metallic:0.0 roughness:0.80
+
+-- ---------------------------------------------------------------------------
+-- LEVEL 3 — the innermost part. Two parts, two per-part finishes.
+-- ---------------------------------------------------------------------------
+
+bolt = shape {
+  param shank: distance in 0.05..0.40 = 0.16
+
+  part dome  = cyl 0.05 0.03 |> move (0.0, 0.0, shank)
+  part shaft = cyl 0.02 shank
+
+  finish dome  with:mat_trim
+  finish shaft with:mat_core
+}
+
+-- ---------------------------------------------------------------------------
+-- LEVEL 2 — own parts, one `all` finish, one per-part override, and an
+-- instance of `bolt` (whose finishes this shape HARVESTS).
+-- ---------------------------------------------------------------------------
+
+bracket = shape {
+  param arm_len: distance in 0.20..1.00 = 0.44
+
+  part plate = cube (arm_len, 0.12, 0.03)
+  part rib   = cube (0.04, 0.10, 0.09) |> move (0.0, 0.0, 0.06)
+  part stud  = bolt(shank: 0.16) |> move ((arm_len * 0.5 - 0.06), 0.0, 0.015)
+
+  -- ONE statement in, THREE entries out (plate, rib, stud) — the split trap.
+  finish all with:mat_shell
+  -- …and a more specific per-part finish, so `all` is not the only own entry.
+  finish rib with:mat_case
+}
+
+-- ---------------------------------------------------------------------------
+-- LEVEL 1 — the top shape. `arm` is a DIRECT nested instance; `wings` is the
+-- same sub-shape stamped through a combinator.
+-- ---------------------------------------------------------------------------
+
+nested_finish_probe = shape {
+  param deck_len: distance in 0.40..1.20 = 0.70
+
+  part deck = cube (deck_len, 0.30, 0.04)
+
+  part arm = bracket(arm_len: 0.44) |> move (0.0, 0.10, 0.04)
+
+  part wings = mirror axis:y of {
+    bracket(arm_len: 0.30) |> move (0.0, -0.12, 0.04)
+  }
+
+  finish deck with:mat_deck
+}

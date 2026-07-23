@@ -98,6 +98,18 @@ ASSETS = [
         "aitna/eval/programs/inst_finish_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__inst_finish_probe.aitna",
     ),
+    # GRANDCHILD (depth-2 nested instance) finish propagation —
+    # `nested_finish_probe → bracket → bolt`, `finish` at every level. A sub-shape
+    # contributes its OWN propagated finishes FIRST and then the set IT harvested
+    # (`_eval_subshape_value:2588-2598`), so `arm::stud::dome` reaches the top wire
+    # keeping BOTH `::` while the part it paints is flattened (`arm::stud__dome`) —
+    # they line up under `flat_name`. `bracket`'s `finish all` is ONE statement that
+    # expands to three entries, pinning that the harvested/own split is measured on
+    # the statement count. `wings` runs the same harvest through a `mirror` copy.
+    (
+        "aitna/eval/programs/nested_finish_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__nested_finish_probe.aitna",
+    ),
     # C5 combinator: the full chart-free integration — a mirror-instanced `leg`
     # (`<idx>__` copies, mirror det-flip on hinge axes, nested `on` joints,
     # driver fan-out, 6 `::`-namespaced finishes, animate channels, all 5 edges).
