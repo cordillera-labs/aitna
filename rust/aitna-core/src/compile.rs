@@ -23,6 +23,11 @@ use crate::geo::Geo;
 use crate::geom::Aabb;
 use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::mat4::{DirLaw, Mat4};
+// `math.dist` — the correctly-rounded CPython `vector_norm`, NOT a naive
+// `sqrt(Σ)`. Both consumers here are wire-visible: `poly_len`'s `plen` rescales
+// an absolute-typed `travel` DOF (`evaluator.py:4676`) and the closure test
+// drives `cyclic` (`evaluator.py:4709`).
+use crate::vecnorm::dist3;
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
@@ -1494,29 +1499,15 @@ fn mid3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn chord3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
 }
-fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
-    chord3(a, b).iter().map(|c| c * c).sum::<f64>().sqrt()
-}
 /// Sum floats the way CPython's built-in `sum()` does since 3.12 — NEUMAIER
 /// compensated summation, not a naive running total. The reference computes a
 /// path length as `plen = sum(math.dist …)`, which drives the wire `rest`; a
 /// naive left-to-right sum diverges by ~1 ULP over an arc's 24 segments (this is
 /// the real `travel_probe` divergence — a summation-order effect, NOT `cos`/`sin`
 /// last-ULP, which the arc points reproduce bit-exactly).
-pub(crate) fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
-    let mut sum = 0.0_f64;
-    let mut c = 0.0_f64;
-    for x in vals {
-        let t = sum + x;
-        if sum.abs() >= x.abs() {
-            c += (sum - t) + x;
-        } else {
-            c += (x - t) + sum;
-        }
-        sum = t;
-    }
-    sum + c
-}
+///
+/// Re-exported from [`crate::pathmath`], the crate's single kernel.
+pub(crate) use crate::pathmath::neumaier_sum;
 fn poly_len(pts: &[[f64; 3]]) -> f64 {
     neumaier_sum(pts.windows(2).map(|w| dist3(w[0], w[1])))
 }

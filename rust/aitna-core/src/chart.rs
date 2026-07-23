@@ -30,10 +30,10 @@
 
 use serde_json::{json, Value};
 
-use crate::compile::neumaier_sum;
 use crate::geo::Geo;
 use crate::geom;
 use crate::mat4::{DirLaw, Mat4};
+use crate::pathmath::{neumaier_sum, sample_polyline};
 use crate::vecnorm::{dist2, dist3, hypot2};
 use crate::vocab;
 
@@ -1210,59 +1210,13 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
     ch
 }
 
-/// `sample_polyline` (`pathmath.py:32`, reached via `_path_sample_at`,
-/// `evaluator.py:1410`): `(point, unit tangent)` at arc-length fraction `t` along a
-/// polyline. A CLOSED path (first≈last) WRAPS `t`; an OPEN path CLAMPS. `math.dist`
-/// = `vector_norm` (closure test + seglens); the arc-length `total` is a builtin
-/// `sum()` = `neumaier_sum`; `_unit` is `sqrt(Σ sq)` over a builtin `sum()` =
-/// `neumaier_sum`. NB the walk has NO `i == last` clamp (unlike `mer_at`/`at_u`), so
-/// a `t = 1` target past the naive running sum falls through to the last vertex —
-/// faithfully, the naive `acc += d` vs Neumaier `total` split is the reference's.
-fn sample_polyline(pts: &[V3], t: f64) -> Option<(V3, V3)> {
-    if pts.is_empty() {
-        return None;
-    }
-    if pts.len() == 1 {
-        return Some((pts[0], [0.0, 0.0, 1.0]));
-    }
-    let unit = |v: V3| -> V3 {
-        let n = {
-            let s = neumaier_sum(v.iter().map(|c| c * c)).sqrt();
-            if s == 0.0 {
-                1.0
-            } else {
-                s
-            }
-        };
-        [v[0] / n, v[1] / n, v[2] / n]
-    };
-    let closed = dist3(pts[0], pts[pts.len() - 1]) < 1e-9;
-    let t = if closed { t.rem_euclid(1.0) } else { t.max(0.0).min(1.0) };
-    let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
-    let total = neumaier_sum(seglen.iter().copied());
-    let target = t * total;
-    let mut acc = 0.0;
-    for (i, &d) in seglen.iter().enumerate() {
-        if acc + d >= target {
-            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
-            let (a, b) = (pts[i], pts[i + 1]);
-            let p = [
-                a[0] + (b[0] - a[0]) * f,
-                a[1] + (b[1] - a[1]) * f,
-                a[2] + (b[2] - a[2]) * f,
-            ];
-            let tang = if d > 1e-12 {
-                unit(sub(b, a))
-            } else {
-                [0.0, 0.0, 1.0]
-            };
-            return Some((p, tang));
-        }
-        acc += d;
-    }
-    let last = pts.len() - 1;
-    Some((pts[last], unit(sub(pts[last], pts[last - 1]))))
-}
+// `sample_polyline` (`pathmath.py:32`, reached via `_path_sample_at`,
+// `evaluator.py:1410`) lives in ONE place — `crate::pathmath` — because the rig
+// pose core (`travel` joints) and the chart layer (`@ t`, loft profiles) MUST
+// ride bit-identical curves. It used to be duplicated here; the two copies
+// silently diverged (the `compile`-side twin was naive `sqrt(Σ)` where the
+// reference is `math.dist`), which is exactly the failure mode a second copy
+// invites. Do not re-inline it.
 
 /// The loft's `samp` (`chart.py:912`): the arc-length POINT of a profile at u
 /// (`_path_sample_at(pts, u)[0]`, else `pts[0]`).
