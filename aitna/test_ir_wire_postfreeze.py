@@ -637,6 +637,14 @@ ASSETS = [
         "aitna/eval/programs/facing_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__facing_probe.aitna",
     ),
+    # `finish faces <part> normal:N` — the WORLD-NORMAL FAMILY region, tested BEFORE
+    # `vocab.SURFACE_SELECTORS` (which has no `faces` row). Also pins `_first_name`:
+    # the reference's `A.Call.head` is a `str`, never walked, so the owner is the
+    # POSITIONAL (`block`), not the head word (`faces`).
+    (
+        "aitna/eval/programs/faces_normal_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__faces_normal_probe.aitna",
+    ),
 ]
 
 

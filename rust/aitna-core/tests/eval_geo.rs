@@ -1989,3 +1989,32 @@ fn facing_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/facing_probe.aitna",
     );
 }
+
+/// `finish faces <part> normal:N` gate — the WORLD-NORMAL FAMILY region.
+/// `_finish_target` tests `h == "faces" and "normal" in named and "from" not in
+/// clause_expr` BEFORE consulting `vocab.SURFACE_SELECTORS` (`evaluator.py:5018`),
+/// and `faces` is not in that table — so without the branch the selector fell all
+/// the way through to the whole-part fallback and repainted the entire solid.
+///
+/// It also pins `_first_name` (`evaluator.py:4772`): the reference walks the AST's
+/// dataclass FIELDS, and `A.Call.head` is a plain `str`, so the head word is never
+/// a candidate for the region owner. `faces block normal:(1,0,0)` is owned by
+/// `block`; reading the frozen AST's head `Expr` instead made `vented_hatch_frame`
+/// finish a region owned by the literal `'faces'`. The `planar on … normal:` finish
+/// alongside keeps the single-face sibling (a charted `planarplane`) distinct and
+/// pins the `on`-clause owner path next to the positional one.
+#[test]
+fn faces_normal_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__faces_normal_probe.aitna",
+        "faces_normal_probe",
+    );
+}
+#[test]
+fn faces_normal_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__faces_normal_probe.aitna",
+        "faces_normal_probe",
+        "aitna/eval/programs/faces_normal_probe.aitna",
+    );
+}

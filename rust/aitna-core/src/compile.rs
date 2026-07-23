@@ -2390,15 +2390,44 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>) -> JointNode {
 
 // ========================== finish layer (C6) ==========================
 
-/// The first `Name` under an expr (`_first_name`) — the region-owner fallback.
+/// `_ENUM_ARG_KEYS` (`evaluator.py:4769`): named args whose value is an enum WORD
+/// (`facing:inward`, `dist:poisson`, …), not a part reference — `_first_name` skips
+/// them so a selector's enum word can never be mistaken for the owning part.
+const ENUM_ARG_KEYS: [&str; 7] = ["facing", "corner", "cap", "ends", "dist", "yaw", "pattern"];
+
+/// The first `Name` referenced anywhere under an expr (`_first_name`,
+/// `evaluator.py:4772`) — the region-owner fallback: the part a selector or surface
+/// binding ultimately reads faces of.
+///
+/// The reference walks the AST's dataclass FIELDS in declaration order, and
+/// `A.Call.head` is a **`str`**, not a `Node` — so the head name is never a
+/// candidate. `faces hatch normal:(1,0,0)` owns `hatch` (the positional), not
+/// `faces`. The frozen AST models the head as an `Expr`, so it has to be skipped
+/// explicitly; reading it was what made `vented_hatch_frame` finish a region owned
+/// by the literal `'faces'`.
+///
+/// A frozen `Clause{word, head, arg}` is the reference Call's `clause_expr[word]`
+/// entry, which the field walk reaches AFTER the call's own `pos`/`named` — so the
+/// head is searched before the clause argument, and a nested clause chain unwinds
+/// in source order.
 fn first_name(e: &Expr) -> Option<&str> {
     match &e.kind {
         ExprKind::Name(id) => Some(id),
-        ExprKind::Call { head, pos, .. } => match &head.kind {
-            ExprKind::Name(n) => Some(n),
-            _ => pos.first().and_then(first_name),
-        },
-        ExprKind::Field(b, _) | ExprKind::At(b, _) | ExprKind::Pipe(b, _) => first_name(b),
+        ExprKind::Call { pos, named, .. } => pos.iter().find_map(first_name).or_else(|| {
+            named
+                .iter()
+                .filter(|(k, _)| !ENUM_ARG_KEYS.contains(&k.as_str()))
+                .find_map(|(_, v)| first_name(v))
+        }),
+        ExprKind::Clause { head, arg, .. } => first_name(head).or_else(|| first_name(arg)),
+        ExprKind::Unary(_, b) | ExprKind::Field(b, _) => first_name(b),
+        ExprKind::Bin(_, a, b)
+        | ExprKind::Range(a, b)
+        | ExprKind::At(a, b)
+        | ExprKind::Pipe(a, b)
+        | ExprKind::Subscript(a, b) => first_name(a).or_else(|| first_name(b)),
+        ExprKind::Vec(items) | ExprKind::List(items) => items.iter().find_map(first_name),
+        ExprKind::Closure { body, .. } => first_name(&body.result),
         _ => None,
     }
 }
@@ -2706,11 +2735,22 @@ fn selector_region(
         ExprKind::Name(h) => (h.as_str(), &[]),
         _ => return None,
     };
-    let region = surface_region(h)?;
-    let owner = on_host
-        .and_then(first_name)
-        .or_else(|| first_name(subject));
     let named_get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+    let owner = || on_host.and_then(first_name).or_else(|| first_name(subject));
+    // `faces <part> normal:N` with no `from` clause — the WORLD-NORMAL FAMILY match
+    // (every face of the owner whose normal is N, e.g. all four vertical shaft walls
+    // of a punched-through hatch at once). `_finish_target` tests this BEFORE the
+    // `vocab.SURFACE_SELECTORS` table (`evaluator.py:5018`), and `faces` is NOT in
+    // that table — so without the branch the selector fell through to the whole-part
+    // fallback and repainted the entire solid.
+    if h == "faces" {
+        let normal_e = named_get("normal")?;
+        let n = sel_vec(normal_e, env);
+        let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });
+        return Some((json!(["region", owner(), sel]), 3));
+    }
+    let region = surface_region(h)?;
+    let owner = owner();
     match region {
         "lateral" => {
             let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);

@@ -93,6 +93,7 @@ eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
 eval__programs__emit_probe.aitna ACCEPT
+eval__programs__faces_normal_probe.aitna ACCEPT
 eval__programs__facing_probe.aitna ACCEPT
 eval__programs__fastener_rail.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
