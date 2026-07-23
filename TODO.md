@@ -361,6 +361,31 @@ Three separate gaps hide behind those columns:
    on the recorded exclusion list. Without this, step 3 is a snapshot; with it, a new
    code cannot land untested.
 
+### A related hole: corpus parity FILTERS to ported codes
+
+`sem_parity.rs` compares the whole corpus against `W_EXPECT`, but filters BOTH sides
+to `IMPLEMENTED_W` — a hand-maintained list of the W-codes Rust has ported. So a
+W-code the port lacks is not a failure, it is silently out of scope. `E-NAME` and the
+four `SEM_CODES` are pinned the same way. That is the same shape of hole `I-FN` fell
+through: the gate is green because the code is invisible to it, not because the two
+front ends agree.
+
+Contrast `import_equiv.py`, which runs the same whole-corpus shape (materialize
+post-freeze twins into a tempdir, one batch subprocess of the Rust CLI, compare
+against the reference) but with an EMPTY allow-list ledger, so a real divergence turns
+it red. That is the pattern to converge on:
+
+- flip `IMPLEMENTED_W` from "the codes we compare" to "the codes we KNOWINGLY exclude",
+  starting empty or near-empty, each entry carrying why;
+- do the same for any code-set filter in the E-row parity;
+- then a newly-added Python code fails parity by default instead of being ignored,
+  which is the property that would have caught `I-FN` without anyone remembering to
+  add a fixture.
+
+No new harness is needed for this — `import_equiv.py` is the template, and the
+one-off sweep used to verify the `I-FN` port (post-freeze twins → `check --json` →
+compare one code across 248 files) was just that pattern applied to diagnostics.
+
 **Sequencing note.** (1) and (2) are cheap and unblock the rest. (3) is the bulk and
 is parallelisable per tier. (5) should land BEFORE (3) finishes, so the fixtures added
 in (3) are what turns the gate green rather than something to be retrofitted.
