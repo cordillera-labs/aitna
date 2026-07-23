@@ -166,6 +166,7 @@ eval__programs__orbital_ring.aitna ACCEPT
 eval__programs__ornithopter_drone.aitna ACCEPT
 eval__programs__pan_tilt_camera.aitna ACCEPT
 eval__programs__pan_tilt_sentry.aitna ACCEPT
+eval__programs__panel_probe.aitna ACCEPT
 eval__programs__parked_tool_arm.aitna ACCEPT
 eval__programs__parts_drawer.aitna ACCEPT
 eval__programs__parts_drawer_v2.aitna ACCEPT
@@ -209,6 +210,7 @@ eval__programs__spiral_conduit.aitna ACCEPT
 eval__programs__sponsor_gantry.aitna ACCEPT
 eval__programs__sqrt_glyph_probe.aitna ACCEPT
 eval__programs__stacked_silo_kit.aitna ACCEPT
+eval__programs__stamp_locals_probe.aitna ACCEPT
 eval__programs__stamp_press.aitna ACCEPT
 eval__programs__stamp_seal.aitna ACCEPT
 eval__programs__station_clock.aitna ACCEPT
@@ -225,6 +227,7 @@ eval__programs__telescoping_mast_v2.aitna ACCEPT
 eval__programs__tentacle_lash.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT
 eval__programs__traction_plate.aitna ACCEPT
+eval__programs__truss_probe.aitna ACCEPT
 eval__programs__tuned_silo.aitna ACCEPT
 eval__programs__turbine_intake.aitna ACCEPT
 eval__programs__turned_vase.aitna ACCEPT

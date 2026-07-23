@@ -1,0 +1,37 @@
+# panel_probe: `|> panel on <face> …` (`_xf_panel`, evaluator.py:1896) — raised
+# panels tiling ONE analytic-AABB face, as SUGAR. The result is a plain Group
+# whose FIRST item is the untouched subject and whose rest are additive prims:
+# no boolean, no realizer hook, nothing for the geometry backend to resolve.
+#
+# Pinned here:
+#   a  dist:grid (the DEFAULT): rows × cols boxes on the +Z face. `gap:` is the
+#      seam, `depth:` the raise; `rows`/`cols` go through Python's BANKER'S
+#      round and clamp at 1.
+#   b  a NEGATIVE cardinal normal — `sign = -1`, the plane is the AABB's LOW
+#      coordinate on that axis and the boxes grow inward.
+#   c  dist:voronoi: `count` seeds drawn from the SAME `_scatter_coords` the
+#      scatter combinator uses, each seed's cell built by repeated half-plane
+#      clipping against the perpendicular bisectors, inset by gap/2, extruded.
+#   d  dist:poisson: the same cell machinery over the blue-noise seed set.
+#   e  no `normal:`/`axis:` on the `on` host — `_selector_normal` falls back to
+#      +Z (the reference only reads a normal off a CALL-shaped host).
+#   f  `axis:` is read when `normal:` is absent (the `elif` in the reference).
+#   g  gap so wide the cells collapse (`cw <= 1e-6`) — the subject passes
+#      through UNWRAPPED, with no Group at all.
+#
+# The face is chosen by the largest |normal| component; Python's `max` keeps the
+# FIRST extremum, so a tie picks the LOWER axis index (a Rust `max_by_key` would
+# pick the higher one and select a different face).
+panel_probe = shape {
+  let slab: Solid = cube((1.2, 0.8, 0.1))
+  part a_grid = slab |> (panel(rows: 3, cols: 4, gap: 0.05, depth: 0.03) on (planar(normal: (0, 0, 1)) on slab))
+  part b_negative = slab |> (panel(rows: 2, cols: 2, gap: 0.01, depth: 0.02) on (planar(normal: (0, -1, 0)) on slab))
+  part c_voronoi = slab |> (panel(dist: voronoi, count: 9, gap: 0.03, depth: 0.02, seed: 3) on (planar(normal: (0, 0, -1)) on slab))
+  part d_poisson = slab |> (panel(dist: poisson, count: 7, gap: 0.02, depth: 0.015, seed: 11) on (planar(normal: (1, 0, 0)) on slab))
+  part e_default_normal = slab |> (panel(rows: 2, cols: 3, gap: 0.06) on (planar on slab))
+  part f_axis = slab |> (panel(rows: 2, cols: 2, gap: 0.03) on (planar(axis: (0, 1, 0)) on slab))
+  part g_collapsed = slab |> (panel(rows: 2, cols: 2, gap: 0.9) on (planar(normal: (0, 0, 1)) on slab))
+  # a TIED normal: |n[0]| == |n[1]|, so the FIRST extremum (axis 0, the +X face)
+  # wins. A Rust `max_by_key` would keep the LAST and pick +Y instead.
+  part h_tie = slab |> (panel(rows: 2, cols: 2, gap: 0.02, depth: 0.01) on (planar(normal: (1, 1, 0)) on slab))
+}

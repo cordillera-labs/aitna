@@ -193,10 +193,13 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             aabb_xform(&as_mat4(mat), child_bb)
         }
         Geo::Bevel { child, .. } => child.as_ref().and_then(|c| geo_aabb(c)),
-        // A `Weld` is bounded by its bundle (`evaluator.py:1358` — `G.Group` and
-        // `G.Weld` share one union arm; only the Weld half is ported here, since
-        // Rust's `Group` arm is a separate pre-existing gap).
-        Geo::Weld { items, .. } => {
+        // A `Group`/`Weld` is bounded by its bundle — ONE union arm in the
+        // reference (`evaluator.py:1358`: `isinstance(geo, (G.Group, G.Weld))`).
+        // The `Group` half matters as soon as a part's VALUE is a group (a raw
+        // stamp, a `mirror` body, an `|> panel` result): without it a `planar on
+        // <that part>` finish/mount finds no measurable extent and silently
+        // degrades to the world-normal family match.
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
             let mut bb = None;
             for it in items {
                 bb = aabb_union(bb, geo_aabb(it));
