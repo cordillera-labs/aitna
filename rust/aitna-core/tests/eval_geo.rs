@@ -1966,3 +1966,26 @@ fn dof_frozen_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/dof_frozen_probe.aitna",
     );
 }
+
+/// Combinator-level `facing:` gate — a DIRECT surface mount carries the side on the
+/// COMBINATOR, not on a selector, and `_chart_frames` threads it into the chart
+/// (`surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`,
+/// evaluator.py:2695). Charting the `"outward"` default there instead negates the u
+/// and normal basis COLUMNS of every stamp — the copies still land on the surface,
+/// so the matrix signs are the only symptom (`dish_sensor_bowl_v2` diverged at
+/// `.parts[1].geo.items[0].mat.m[0]` and nowhere structural). `inner_studs` /
+/// `outer_studs` / `default_studs` are the same mount three ways, so the words are
+/// pinned against each other; `bore_pins` pins `chart.py:963` — a SELECTOR's own
+/// `facing:` WINS over the combinator's.
+#[test]
+fn facing_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__facing_probe.aitna", "facing_probe");
+}
+#[test]
+fn facing_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__facing_probe.aitna",
+        "facing_probe",
+        "aitna/eval/programs/facing_probe.aitna",
+    );
+}

@@ -360,11 +360,11 @@ fn geo_centroid(geo: &Geo) -> V3 {
     }
 }
 
-/// The selector's own `facing:` word (built into `SurfaceSel.params` at eval),
-/// defaulting to `"outward"` — matching `geo.params.get("facing", facing)` in the
-/// reference (a selector `facing:` WINS over the combinator's).
-fn facing_of(params: &Value) -> &str {
-    params.get("facing").and_then(Value::as_str).unwrap_or("outward")
+/// `geo.params.get("facing", facing)` (`chart.py:963`) — the selector's own `facing:`
+/// word (built into `SurfaceSel.params` at eval) WINS; falling back to the word the
+/// mount combinator carried, which is `"outward"` when there was no combinator.
+fn facing_of<'a>(params: &'a Value, facing: &'a str) -> &'a str {
+    params.get("facing").and_then(Value::as_str).unwrap_or(facing)
 }
 
 /// 2π as the reference spells it (`TAU = 2 * math.pi`). The `std` constant is the
@@ -1607,27 +1607,45 @@ fn cap_end_of(params: &Value) -> &str {
 /// complete: flat, curved-host (cyl/cone/sphere), sweep/revolve/loft, cap, and the
 /// planar-cut (`Faces`) face all chart. No analytic surface kind remains a
 /// "not-ported" stub — only genuine geometric `_uncharted` reasons remain.
+///
+/// The `facing="outward"` default of `surface_chart(ev, geo, facing="outward")`
+/// (`chart.py:934`) — every reference call site EXCEPT the two mount tiers, which
+/// carry the combinator's own word (see [`surface_chart_facing`]).
 pub fn surface_chart(geo: &Geo) -> Chart {
+    surface_chart_facing(geo, "outward")
+}
+
+/// `surface_chart(ev, geo, facing)` (`chart.py:934`) — `facing` is the inner/outer
+/// side asked for when the surface is mounted DIRECTLY (a `revolve` shell / `sweep`
+/// tube), carried from the mount combinator's `facing:` arg. A SELECTOR host carries
+/// its own `facing:` in `params`, and that one WINS.
+///
+/// The word must be threaded from the combinator, not defaulted: `_chart_frames`
+/// passes `self._enum_word(n, "facing", "outward")` (`evaluator.py:2695`), so
+/// `radial … on (revolve …) facing:inward` charts the CONCAVE side. Defaulting to
+/// `"outward"` there flips the u/normal basis columns of every stamp — a sign
+/// divergence with no other visible symptom.
+pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
     match geo {
         Geo::SubSurf { base, u0, u1, v0, v1 } => {
             let Some(b) = base else {
                 return uncharted("sub-range of an empty surface");
             };
-            let parent = surface_chart(b);
+            let parent = surface_chart_facing(b, facing);
             subrange(parent, *u0, *u1, *v0, *v1)
         }
         Geo::SideRef { base, side: s } => {
             let Some(b) = base else {
                 return uncharted("side of an empty surface");
             };
-            let parent = surface_chart(b);
+            let parent = surface_chart_facing(b, facing);
             side(parent, s)
         }
         Geo::Xf { .. } | Geo::Bevel { .. } => {
             // peel transforms AND a cosmetic bevel off a surface VALUE, then push
             // the chart through the accumulated transform.
             let (base, mat) = peel_xf(geo);
-            let ch = surface_chart(base);
+            let ch = surface_chart_facing(base, facing);
             if ch.charted {
                 ch.transformed(mat)
             } else {
@@ -1652,9 +1670,9 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                 // Curved-host arms (Phase 2 Slice 4). The SurfaceSel carries its own
                 // `facing:` (built at eval); the reference `surface_chart` lets that
                 // selector `facing:` WIN over the combinator's, so read it here.
-                "cylindrical" => cylindrical_on_solid(host, facing_of(params)),
-                "conical" => conical_on_solid(host, facing_of(params)),
-                "spherical" => spherical_on_solid(host, facing_of(params)),
+                "cylindrical" => cylindrical_on_solid(host, facing_of(params, facing)),
+                "conical" => conical_on_solid(host, facing_of(params, facing)),
+                "spherical" => spherical_on_solid(host, facing_of(params, facing)),
                 // `cap on X at:start|end` charts one END cap from its profile;
                 // `caps` names BOTH ends (finish-only — mounting on it E-CAPs).
                 "cap" => cap_on_solid(host, cap_end_of(params)),
@@ -1662,7 +1680,7 @@ pub fn surface_chart(geo: &Geo) -> Chart {
                     "`caps` names BOTH end caps — mount a single seat with \
                      `cap on X at:start|end`; `caps` is for finishing both ends at once",
                 ),
-                "tubular" => tubular_on_sweep(host, facing_of(params)),
+                "tubular" => tubular_on_sweep(host, facing_of(params, facing)),
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }
@@ -1674,19 +1692,13 @@ pub fn surface_chart(geo: &Geo) -> Chart {
             }
         }
         // A `Sweep` surface VALUE (an open profile → ruled ribbon; a closed section
-        // → tube). `facing:` on a DIRECT sweep mount is not threaded (matches the
-        // reference default when no combinator `facing:` is given); the `tubular`
-        // selector carries its own.
-        Geo::Sweep { profile, rail } => {
-            sweep_ribbon(profile.as_deref(), rail.as_deref(), "outward")
-        }
-        // A `Revolve` surface VALUE (an open meridian → a surface of revolution).
-        // `facing:` on a DIRECT revolve mount is not threaded (matches the reference
-        // default when no combinator `facing:` is given). Loft charts a ruled band
-        // between two open profiles.
-        Geo::Revolve { profile, angle, .. } => {
-            revolve_shell(profile.as_deref(), *angle, "outward")
-        }
+        // → tube). A DIRECT mount has no selector to carry `facing:`, so the word
+        // comes straight from the combinator.
+        Geo::Sweep { profile, rail } => sweep_ribbon(profile.as_deref(), rail.as_deref(), facing),
+        // A `Revolve` surface VALUE (an open meridian → a surface of revolution);
+        // same direct-mount rule as `Sweep`. Loft charts a ruled band between two
+        // open profiles and has no inner/outer side.
+        Geo::Revolve { profile, angle, .. } => revolve_shell(profile.as_deref(), *angle, facing),
         Geo::Loft { a, b } => loft_ribbon(a.as_deref(), b.as_deref()),
         // `faces from <halfspace>` — the single PLANAR cut face charts analytically
         // (plane clipped to the host bbox). `cut` carries `(N_out, P, aabb)` (a

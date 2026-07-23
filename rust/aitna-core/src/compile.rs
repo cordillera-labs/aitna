@@ -3886,6 +3886,16 @@ fn has_named(call: &Expr, key: &str) -> bool {
     named_expr(call, key).is_some()
 }
 
+/// `_enum_word` (`evaluator.py:2787`): a named arg whose value is an enum WORD — a
+/// literal AST `Name` read for its id, NEVER resolved through the environment —
+/// else `default`.
+fn enum_word<'a>(call: &'a Expr, key: &str, default: &'a str) -> &'a str {
+    match named_expr(call, key).map(|e| &e.kind) {
+        Some(ExprKind::Name(id)) => id.as_str(),
+        _ => default,
+    }
+}
+
 /// One spread/gap item → an `AxisSpec` (`isinstance(spec, tuple)` ⇒ range fill,
 /// else scalar). A `lo..hi` node reads as a range; anything else as a scalar.
 fn axis_item(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
@@ -4193,7 +4203,12 @@ fn chart_stamps(
     skips: &mut Vec<String>,
 ) -> Result<Vec<Mat4>, String> {
     let surf = env.eval(surf_expr)?.geo()?;
-    let ch = chart::surface_chart(&surf);
+    // A DIRECT surface mount (`radial … on (revolve …) facing:inward`) carries the
+    // side on the COMBINATOR; a selector host carries its own `facing:`, which wins
+    // inside `surface_chart`. `_chart_frames` threads the combinator's word
+    // (`evaluator.py:2695`) — charting the default `outward` instead flips the
+    // u/normal basis columns of every stamp with no other visible symptom.
+    let ch = chart::surface_chart_facing(&surf, enum_word(comb_call, "facing", "outward"));
     if !ch.charted {
         return Err(format!("E-CAP: cannot mount on this surface — {}", ch.reason));
     }

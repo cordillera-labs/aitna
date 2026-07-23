@@ -19,6 +19,15 @@ assets__lib__piston_ram.aitna ACCEPT
 assets__lib__rail_carrier.aitna ACCEPT
 assets__lib__rail_slide.aitna ACCEPT
 assets__lib__u_joint.aitna ACCEPT
+gallery__decal_placard.aitna ACCEPT
+gallery__faceted_gem.aitna ACCEPT
+gallery__gyro_gimbal.aitna ACCEPT
+gallery__hazard_bollard.aitna ACCEPT
+gallery__neon_lattice_spire.aitna ACCEPT
+gallery__pattern_coupons.aitna ACCEPT
+gallery__riven_monolith.aitna ACCEPT
+gallery__spectrum_ring.aitna ACCEPT
+gallery__tread_plate.aitna ACCEPT
 eval__programs__access_panel.aitna ACCEPT
 eval__programs__adjustable_rack.aitna ACCEPT
 eval__programs__airlock_keypad.aitna ACCEPT
@@ -84,6 +93,7 @@ eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
 eval__programs__emit_probe.aitna ACCEPT
+eval__programs__facing_probe.aitna ACCEPT
 eval__programs__fastener_rail.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
 eval__programs__fn_probe.aitna ACCEPT
@@ -236,12 +246,3 @@ eval__programs__work_lamp.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT
-gallery__decal_placard.aitna ACCEPT
-gallery__faceted_gem.aitna ACCEPT
-gallery__gyro_gimbal.aitna ACCEPT
-gallery__hazard_bollard.aitna ACCEPT
-gallery__neon_lattice_spire.aitna ACCEPT
-gallery__pattern_coupons.aitna ACCEPT
-gallery__riven_monolith.aitna ACCEPT
-gallery__spectrum_ring.aitna ACCEPT
-gallery__tread_plate.aitna ACCEPT

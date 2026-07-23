@@ -629,6 +629,14 @@ ASSETS = [
         "aitna/eval/programs/dof_frozen_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dof_frozen_probe.aitna",
     ),
+    # Combinator-level `facing:` — a DIRECT surface mount (`radial … on (revolve …)
+    # facing:inward`) carries the side on the COMBINATOR, and `_chart_frames` threads
+    # it into `surface_chart` (`evaluator.py:2695`). Pins the inward/outward/default
+    # stamp bases against each other, and the selector-`facing:`-WINS precedence.
+    (
+        "aitna/eval/programs/facing_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__facing_probe.aitna",
+    ),
 ]
 
 
