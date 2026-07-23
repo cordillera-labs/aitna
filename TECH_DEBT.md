@@ -38,14 +38,21 @@ to the statement layer — `ReliefStmt.kind` has no standalone probe).
 survive only as the PRECEDENCE oracles; the debt is the two-oracle overlap until the
 precedence checks are folded in or clearly scoped.
 
-## `Num.ratio` representation residue in the same-source ALLOW list
+## ~~`Num.ratio` representation residue in the same-source ALLOW list~~ — CLOSED 2026-07-23
 
 All five load-bearing parser-divergence classes (param sorts, first-class range, let
-annotation, unary op-spelling, √/sqrt sugar) are reconciled and removed from ALLOW,
-so `--strict` fails on any revert. `Num.ratio` (`num`/`ratio` spelling of a numeric
-literal) is the one remaining representation-class residue still in ALLOW — tiny and
-benign, but it is un-gated divergence that should eventually be reconciled or
-audit-justified like the others.
+annotation, unary op-spelling, √/sqrt sugar) were reconciled and removed from ALLOW.
+`Num.ratio` (the `%` flag on a numeric literal) was the last representation-class
+residue. **Removed from ALLOW; `joint/spin-desugar` is now the sole entry, and it is
+permanent by design.**
+
+It needed no amendment — all three parsers already agreed on every `%` literal in
+the corpus and on the enriched `ratio_percent` probe. It was in ALLOW un-audited,
+which is precisely why removing it was worth doing: while the entry existed the
+class was EXCUSED, so forcing `ratio=False` in `parser_postfreeze.py:998` diverged
+at 126 sites and `--strict` still printed CLEAN and exited **0**. Without the entry
+the same perturbation is 1 novel class and exit **1**. The flag is load-bearing —
+the checker's `_inf_Num` returns RATIO vs SCALAR off it.
 
 ## No Python↔Rust IMPORT differential in the gate battery
 
