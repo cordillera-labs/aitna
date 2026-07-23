@@ -2268,7 +2268,6 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 // `python3 -m aitna.test_ir_wire_postfreeze --update` — the goldens are the
 // contract each slice is measured against, and regenerating them from a green
 // Rust run is exactly the failure mode this ordering exists to prevent.
-//     grep -rn 'C4A_PENDING' rust/aitna-core/tests/    # the remaining switches
 //
 // SLICE S4 (the pipeline) turned the four `attach_probe` / `attach_chain_probe`
 // gates ON — both halves of each, byte-exact. SLICE S5 (the joint-`by:` mount
