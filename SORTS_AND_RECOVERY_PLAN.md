@@ -100,8 +100,9 @@ unobservable — but it is not sound.
 ### A.5 The design
 
 **Straightness is a FACET on `PATH`, not a new sort.** The checker already types
-as `T(sort, *facets)` — `T(PATH, FRAMED)`, and `T(SURFACE, PLANAR, ONESIDED,
-EDGES)` at `checker.py:5340`. A new top-level sort would force explicit widening
+as `T(sort, *facets)` — `T(PATH, FRAMED)` for `segment`, `T(SURFACE, PLANAR,
+ONESIDED, EDGES)` for `fuse` (`checker.py:5495`), `T(SURFACE, ONESIDED, EDGES,
+SPINE)` for a sweep along a path (`:5342`). A new top-level sort would force explicit widening
 everywhere and multiply the lattice; a facet keeps widening automatic by
 subsumption (a segment passed to `travel` just works, no coercion).
 
