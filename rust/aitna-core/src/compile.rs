@@ -1723,10 +1723,10 @@ fn statement_attach_mat<'a>(
 /// the PARENT ITSELF carries a seat, not merely when an `attach_parent` entry
 /// exists; and the product is `world(parent) @ local`, in that order.
 ///
-/// The product goes through [`seat::matmul_ref`], not `Mat4::matmul`: this is a
-/// general matrix product on the same wire as the mate, and the reference's
-/// `__matmul__` accumulates with a builtin `sum()` (Neumaier-compensated) while
-/// `Mat4::matmul` accumulates naively. They disagree on ~87% of seat products.
+/// The product is `Mat4::matmul`, whose accumulation is Neumaier-compensated to
+/// match the reference's `__matmul__` builtin `sum()`: this is a general matrix
+/// product on the same wire as the mate, and a naive accumulation disagrees on
+/// ~87% of seat products.
 fn world_attach_mat(
     name: &str,
     local: &HashMap<String, Mat4>,
@@ -1747,7 +1747,7 @@ fn world_attach_mat(
     if let Some(Some(parent)) = attach_parent.get(name) {
         if local.contains_key(parent) {
             let pw = world_attach_mat(parent, local, attach_parent, memo, stack)?;
-            mat = seat::matmul_ref(&pw, &mat);
+            mat = pw.matmul(&mat);
         }
     }
     memo.insert(name.to_string(), mat);

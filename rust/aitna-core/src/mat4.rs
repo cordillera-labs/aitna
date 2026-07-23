@@ -1,8 +1,11 @@
 //! `Mat4` — a 4×4 row-major affine matrix, a faithful port of
 //! `aitna/bpy/geo.py`'s `Mat4`. Row-major flat `[f64; 16]` (`m[i*4 + j]`),
 //! identical operation order to the reference so poses match to floating
-//! precision. Pure, dependency-free — the rig/pose math and (later) the IR
-//! placement transforms build on it.
+//! precision — including the compensated `sum()` the reference uses inside
+//! `__matmul__`, reached here through `pathmath::neumaier_sum`. The rig/pose
+//! math and (later) the IR placement transforms build on it.
+
+use crate::pathmath::neumaier_sum;
 
 /// A 3-vector.
 pub type Vec3 = [f64; 3];
@@ -125,18 +128,20 @@ impl Mat4 {
         }
     }
 
-    /// Matrix product `self @ other` (reference `__matmul__`, same accumulation
-    /// order over `k`).
+    /// Matrix product `self @ other` — a faithful port of the reference
+    /// `Mat4.__matmul__` (`bpy/geo.py:132`), which accumulates each entry with a
+    /// builtin `sum()`. CPython's `sum()` over floats is Neumaier-compensated
+    /// (3.12+), so this goes through the crate's [`neumaier_sum`] kernel, NOT a
+    /// naive `+=` loop: the two disagree on ~87% of `frame_mat(t) @ frame_inv(s)`
+    /// seat products (measured over 20 000 random pairs), and the difference is
+    /// wire-observable. This is the one matmul in the crate; the seat fold used
+    /// to keep a private compensated twin because this one was naive.
     pub fn matmul(&self, o: &Mat4) -> Mat4 {
         let (a, b) = (&self.m, &o.m);
         let mut r = [0.0f64; 16];
         for i in 0..4 {
             for j in 0..4 {
-                let mut s = 0.0;
-                for k in 0..4 {
-                    s += a[i * 4 + k] * b[k * 4 + j];
-                }
-                r[i * 4 + j] = s;
+                r[i * 4 + j] = neumaier_sum((0..4).map(|k| a[i * 4 + k] * b[k * 4 + j]));
             }
         }
         Mat4 { m: r }

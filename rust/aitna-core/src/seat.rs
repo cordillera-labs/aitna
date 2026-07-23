@@ -38,25 +38,24 @@
 //!   subsequent matmul, so the product is NOT `frame_mat(tgt)` even when the
 //!   source frame is the identity. (`eval.rs`'s `align` transform documents the
 //!   same law from the other side.)
-//! * **The final product goes through this module's own `matmul_ref`, not
-//!   [`Mat4::matmul`]** — see that function's note. The reference's
-//!   `Mat4.__matmul__` (`bpy/geo.py:137`) accumulates each entry with a builtin
-//!   `sum()`; `Mat4::matmul` uses a naive `+=` loop, and the two disagree on
-//!   ~87% of frame-seat products.
+//! * **The final product goes through [`Mat4::matmul`]**, whose accumulation is
+//!   Neumaier-compensated to match the reference's `Mat4.__matmul__`
+//!   (`bpy/geo.py:137`, a builtin `sum()`). A naive `+=` loop disagrees on ~87%
+//!   of frame-seat products, so this order matters and `Mat4::matmul` owns it —
+//!   this module no longer keeps a private compensated twin.
 //!
 //! # Standing divergence in the rest of the crate
 //!
-//! Three existing helpers port these same reference functions and do NOT use
-//! the compensated sum, so they are one ULP off the reference on ~19% of
-//! inputs. They are left alone deliberately — flipping any of them is a
-//! bit-level behaviour change for callers this slice does not own — but they
-//! are why this module does not simply reuse them:
+//! Two existing helpers port compensated-`sum()` reference functions with a
+//! naive accumulation, so they are one ULP off the reference on ~19% of inputs.
+//! They are left alone deliberately — flipping either is a bit-level behaviour
+//! change for callers this module does not own:
 //!
-//! * `mat4.rs::matmul` — naive `+=`, and its doc claims "same accumulation
-//!   order over `k`", which is not true of the reference's `sum()`.
 //! * `eval.rs::fnorm3` and `compile.rs::norm3` — naive `x²+y²+z²`, feeding
 //!   `eval.rs::make_frame_val{,_up}` / `frame_mat` / `frame_inv` and
 //!   `compile.rs::make_frame`.
+//!
+//! (`mat4.rs::matmul` was the third; it is now compensated — see its note.)
 //!
 //! (`compile.rs::make_frame` also truncates the `up:`-parallel message after
 //! "degenerate", dropping the reference's second sentence — see
@@ -433,28 +432,6 @@ pub fn subject_port<'a, T>(anchors: &'a BTreeMap<String, T>, port: &str) -> Resu
     ))
 }
 
-/// The reference's `Mat4.__matmul__` (`bpy/geo.py:132`) —
-/// `r[i*4+j] = sum(a[i*4+k] * b[k*4+j] for k in range(4))`.
-///
-/// Deliberately NOT [`Mat4::matmul`], which accumulates with a naive `+=`
-/// loop: the reference's builtin `sum()` is Neumaier-compensated, and the two
-/// disagree on ~87% of frame-seat products (measured over 20 000 random
-/// `frame_mat(t) @ frame_inv(s)` pairs). See this module's report for the
-/// standing divergence in `mat4.rs`.
-///
-/// `pub(crate)` because the ASSEMBLY fold needs it too: `world(parent) @ local`
-/// (`evaluator.py:4253`) is a general matrix product on the same wire, so it must
-/// accumulate the same way — see `compile.rs`'s `world_attach_mat`.
-pub(crate) fn matmul_ref(a: &Mat4, b: &Mat4) -> Mat4 {
-    let (a, b) = (&a.m, &b.m);
-    let mut r = [0.0f64; 16];
-    for i in 0..4 {
-        for j in 0..4 {
-            r[i * 4 + j] = neumaier_sum((0..4).map(|k| a[i * 4 + k] * b[k * 4 + j]));
-        }
-    }
-    Mat4 { m: r }
-}
 
 /// `_attach_mat` (`evaluator.py:1151`) — **the solver**. Returns the world
 /// transform that seats the subject: `frame_mat(tgt) · frame_inv(src)`.
@@ -486,7 +463,7 @@ pub fn attach_mat(
         src = mate_frame(&src);
     }
     let tgt = attach_target_frame(tgt, roll, flip, relieve)?;
-    Ok(matmul_ref(&frame_mat(&tgt), &frame_inv(&src)))
+    Ok(frame_mat(&tgt).matmul(&frame_inv(&src)))
 }
 
 // ══════════════════════════════ the gate ══════════════════════════════
@@ -836,9 +813,9 @@ mod tests {
         right: [0.7648421872844884, 0.0, -0.6442176872376911],
     };
 
-    /// `AM_BY_FRAME_AXIS_TGT` recomputed with a NAIVE `+=` accumulation
-    /// instead of the reference's compensated `sum()`. It differs — that
-    /// difference is what the `matmul_ref` gate pins.
+    /// `AM_BY_FRAME_AXIS_TGT` recomputed with a NAIVE `+=` accumulation instead
+    /// of the reference's compensated `sum()`. It differs — that difference is
+    /// what `mat4_matmul_is_compensated` pins `Mat4::matmul` away from.
     const AM_BY_FRAME_AXIS_TGT_NAIVE: [f64; 16] = [
         -0.8387010455258003, -0.3940964928521419, -0.37585703472939236, 4.418316588712555,
         0.5246408895894692, -0.3995971655911538, -0.7517140694587847, -2.592090698281952,
@@ -1487,23 +1464,23 @@ mod tests {
     #[test]
     fn attach_mat_operand_order_is_load_bearing() {
         let src = mate_frame(&F_T);
-        let swapped = matmul_ref(&frame_inv(&src), &frame_mat(&TGT_FRAME));
+        let swapped = frame_inv(&src).matmul(&frame_mat(&TGT_FRAME));
         assert_ne!(AM_BY_FRAME, swapped.m);
     }
 
-    /// The reference's `Mat4.__matmul__` sums each entry with a builtin
-    /// `sum()`, so [`matmul_ref`] must be compensated. `Mat4::matmul` uses a
-    /// naive `+=` loop and disagrees on this very product — which is what stops
-    /// anyone from "simplifying" `matmul_ref` down to `Mat4::matmul`.
+    /// `Mat4::matmul` is Neumaier-compensated to match the reference's builtin
+    /// `sum()`. This pins that: on a product where naive and compensated
+    /// accumulation disagree, `matmul` must land on the compensated reference
+    /// value (`AM_BY_FRAME_AXIS_TGT`), NOT the naive one — reverting the flip
+    /// back to a `+=` loop fails here at a named value.
     #[test]
-    fn matmul_ref_is_compensated_unlike_mat4_matmul() {
+    fn mat4_matmul_is_compensated() {
         let a = frame_mat(&attach_target_frame(&TGT_AXIS, None, false, no_relief).unwrap());
         let b = frame_inv(&mate_frame(&F_T));
-        bits_mat(&matmul_ref(&a, &b), AM_BY_FRAME_AXIS_TGT);
-        bits_mat(&a.matmul(&b), AM_BY_FRAME_AXIS_TGT_NAIVE);
+        bits_mat(&a.matmul(&b), AM_BY_FRAME_AXIS_TGT);
         assert_ne!(
             AM_BY_FRAME_AXIS_TGT, AM_BY_FRAME_AXIS_TGT_NAIVE,
-            "the discriminator stopped discriminating"
+            "the naive/compensated discriminator stopped discriminating"
         );
     }
 }
