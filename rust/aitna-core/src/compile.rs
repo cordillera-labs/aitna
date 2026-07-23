@@ -1084,6 +1084,22 @@ pub fn compile_static<'a>(
     // charts the ORIGINAL analytic host). Disjoint marks take the conform-grid path;
     // interacting groups run the exact 2-D region arrangement (a group may graft two
     // nested `Op`s — raised union then cut diff). Reliefs target DIRECT parts.
+    //
+    // PHASE ORDER IS LOAD-BEARING (§3.9): this pass also publishes the additive
+    // height field onto `env` (`Env::relieved`, `evaluator.py:3870`), so every chart
+    // sample taken AFTER it lands on the RELIEVED surface and every one taken BEFORE
+    // it charts the original analytic host. The part loop and the anchor pass above
+    // are deliberately on the un-relieved side; the joint layer below is on the
+    // relieved side — which is where the reference puts them too.
+    //
+    // CAVEAT: the reference spreads these phases over THREE separate `Env` objects
+    // (`_eval_assembly_graph`'s, `ir.py::compile_ir`'s anchor env, and
+    // `eval_materials`' finish env) and only the first ever grows footprints; this
+    // port shares ONE. Anchors are safe because they are compiled ABOVE this line;
+    // finishes are safe because every finish-path `env.eval` coerces to `.geo()`,
+    // and a `relieved` origin only ever rides a `Val::Frame`. Moving either pass
+    // across this line, or teaching the finish path to accept a Frame, would
+    // reintroduce the divergence — split the env at that point.
     let direct_names: Vec<String> = parts
         .iter()
         .filter(|p| p.instance.is_none())
@@ -4341,9 +4357,11 @@ pub(crate) fn chart_mark_coords(
 
 /// `_chart_frames`: eval the `on` surface → chart → layout → per-coord
 /// tangent-basis stamp `translate(o) @ [t_u|t_v|n]`, rolling the basis by θ when
-/// the layout carries one (`ring`). `_relieved` is a pass-through here (no relief
-/// footprints during part-expr eval). grid/linear/radial carry θ=0 and skip the
-/// roll; only `ring` reaches the cos/sin tier.
+/// the layout carries one (`ring`). Each origin is landed on the RELIEVED surface
+/// (`evaluator.py:2703`) BEFORE the θ roll — identity in practice, since a charted
+/// mount is a part expression and the §3.9 height field is still empty at that
+/// phase, but transcribed rather than assumed. grid/linear/radial carry θ=0 and
+/// skip the roll; only `ring` reaches the cos/sin tier.
 fn chart_stamps(
     head_name: &str,
     surf_expr: &Expr,
@@ -4365,6 +4383,7 @@ fn chart_stamps(
     let mut mats = Vec::with_capacity(coords.len());
     for (u, v, th) in coords {
         let (o, n, mut tu, mut tv) = ch.sample(u, v);
+        let o = env.relieved(o, n);
         // `_chart_frames` θ-roll (`evaluator.py:2698`): when θ≠0 rotate the in-face
         // tangent basis by θ about the normal (ring rolls by its polar angle;
         // radial/grid/linear carry θ=0 and SKIP this — leaving the basis untouched,

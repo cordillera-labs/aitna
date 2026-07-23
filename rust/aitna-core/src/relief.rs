@@ -299,6 +299,66 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     }
 }
 
+/// `Env._relieved` (`evaluator.py:437`): land a face-chart frame origin on the
+/// RELIEVED surface (§3.9). Inside an embossed mark's footprint the seat rises by
+/// its depth, inside an engraved one it sinks — so a part attached (or a joint
+/// anchored) over a mark stays flush with the geometry the boolean actually
+/// produced instead of burying/floating by the relief height.
+///
+/// The height field is ADDITIVE: every footprint whose membership test the point
+/// passes contributes its signed `dz`, and all footprints live on the ORIGINAL
+/// surface (as does the sampled frame), so the tests are independent and
+/// order-free. The ACCUMULATION is not: `total += dz` is a naive left-to-right
+/// fold (the reference is a `for` loop, NOT builtin `sum()`), so `fps` must
+/// arrive in the reference's append order — group order, then member order
+/// within each group (`_apply_reliefs`, `evaluator.py:3870`).
+///
+/// Membership is a tangent-frame test about the mark anchor: exact on flat hosts,
+/// sagitta-tolerant (`ztol`/`ndot`) on curved ones. Footprints exist only once the
+/// relief loop has run (assembly time), so an empty list is the identity — the
+/// pre-relief part-expression evaluation is untouched.
+///
+/// The final displacement is gated on Python's `if total:` TRUTHINESS, not on a
+/// tolerance: a `total` of ±0.0 leaves `o` untouched bit-for-bit rather than
+/// running it through `o[i] + n[i] * 0.0` (which would flip a −0.0 component to
+/// +0.0). NaN is truthy in Python and `!= 0.0` in Rust, so both displace.
+pub fn relieved(fps: &[Footprint], o: [f64; 3], n: [f64; 3]) -> [f64; 3] {
+    if fps.is_empty() {
+        return o;
+    }
+    let mut total = 0.0_f64;
+    for fp in fps {
+        let fnv = fp.n;
+        if n[0] * fnv[0] + n[1] * fnv[1] + n[2] * fnv[2] < fp.ndot {
+            continue; // a different face orientation
+        }
+        let fo = fp.o;
+        let d = [o[0] - fo[0], o[1] - fo[1], o[2] - fo[2]];
+        let z = d[0] * fnv[0] + d[1] * fnv[1] + d[2] * fnv[2];
+        if z.abs() > fp.ztol {
+            continue; // not on this face's surface
+        }
+        let x = d[0] * fp.tu[0] + d[1] * fp.tu[1] + d[2] * fp.tu[2];
+        let y = d[0] * fp.tv[0] + d[1] * fp.tv[1] + d[2] * fp.tv[2];
+        let inside = if fp.kind == "disc" {
+            x * x + y * y <= fp.hw * fp.hw
+        } else {
+            x.abs() <= fp.hw && y.abs() <= fp.hh
+        };
+        if inside {
+            total += fp.dz;
+        }
+    }
+    if total != 0.0 {
+        return [
+            o[0] + n[0] * total,
+            o[1] + n[1] * total,
+            o[2] + n[2] * total,
+        ];
+    }
+    o
+}
+
 /// `_fp_side` (`evaluator.py:3630`): which side of footprint `fp` the surface point
 /// `p` is on (+1 inside, −1 outside/other face, 0 within the coincidence band `m`).
 fn fp_side(fp: &Footprint, p: [f64; 3], m: f64) -> i32 {
@@ -1030,4 +1090,430 @@ pub fn region_meshes(
             .collect()
     };
     (unrot(raised), unrot(cut))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UP: [f64; 3] = [0.0, 0.0, 1.0];
+    const TU: [f64; 3] = [1.0, 0.0, 0.0];
+    const TV: [f64; 3] = [0.0, 1.0, 0.0];
+
+    #[allow(clippy::too_many_arguments)]
+    fn fp(
+        o: [f64; 3],
+        n: [f64; 3],
+        tu: [f64; 3],
+        tv: [f64; 3],
+        kind: &str,
+        hw: f64,
+        hh: f64,
+        dz: f64,
+        ztol: f64,
+        ndot: f64,
+    ) -> Footprint {
+        Footprint {
+            o,
+            n,
+            tu,
+            tv,
+            kind: kind.to_string(),
+            hw,
+            hh,
+            dz,
+            ztol,
+            ndot,
+        }
+    }
+
+    fn flat(kind: &str, o: [f64; 3], hw: f64, hh: f64, dz: f64) -> Footprint {
+        fp(o, UP, TU, TV, kind, hw, hh, dz, 1e-5, 0.999)
+    }
+
+    fn assert_bits(what: &str, got: [f64; 3], want: [f64; 3]) {
+        for k in 0..3 {
+            assert_eq!(
+                got[k].to_bits(),
+                want[k].to_bits(),
+                "{what}: [{k}]: {:?} != ref {:?}  (got {:?}, ref {:?})",
+                got[k],
+                want[k],
+                got,
+                want
+            );
+        }
+    }
+
+    /// BIT-EXACT GATE for [`relieved`] (`Env._relieved`, `evaluator.py:437`)
+    /// against CPython-minted expectations.
+    ///
+    /// `control_pedestal`'s three footprints are the REAL ones, harvested by
+    /// running the reference's `_eval_assembly_graph` and reading
+    /// `env._relief_footprints` — a nested engrave (`pressed_ring`, dz −0.015)
+    /// and emboss (`raised_boss`, dz +0.05) on the top cap, plus the curved
+    /// `label_panel` on the cylinder wall (dz +0.008, ztol/ndot from the
+    /// sagitta). The `pedestal_center_seat` case is exactly the origin that
+    /// `attach housing to:(column_top @ center)` seats on: the reference's
+    /// `local_attach_mats["housing"]` translation is
+    /// `(0, 0, 0.29500000000000004)`, i.e. 0.26 + (−0.015 + 0.05), and a no-op
+    /// `_relieved` would silently leave it at 0.26.
+    ///
+    /// MINT RECIPE (normative-first — every expectation below is a CPython
+    /// `repr()`, none was read off this port), from the repo root with
+    /// `PYTHONPATH=.`:
+    ///
+    /// ```text
+    /// from aitna import parser as P, ast as A
+    /// from aitna.bpy import evaluator as E
+    /// prog = P.parse(open('aitna/eval/programs/control_pedestal.aitna').read())
+    /// sd   = [n for n in prog if isinstance(n, A.ShapeDef)][0]
+    /// env  = E.Env(sd, {}, base_dir=None, outer=E._file_scope(prog, None))
+    /// E._eval_assembly_graph(sd, env, strict=True)
+    /// print(env._relief_footprints)                 # the pedestal fixtures
+    /// e = E.Env.__new__(E.Env); e._relief_footprints = [...]
+    /// print(repr(e._relieved(o, n)))                # one case
+    /// ```
+    ///
+    /// TEETH VERIFIED by perturbation — each line is one edit to [`relieved`] and
+    /// the case + values it then fails at:
+    ///
+    /// ```text
+    /// return `o` unconditionally (the pre-port no-op)
+    ///     pedestal_center_seat[2]    0.26   vs 0.29500000000000004
+    /// `total = total.max(fp.dz)` instead of `+=` (max, not additive)
+    ///     pedestal_center_seat[2]    0.31   vs 0.29500000000000004
+    /// fold with `pathmath::neumaier_sum` instead of the naive `+=`
+    ///     fold_order_big_one_neg[2]  1.0    vs 0.0
+    /// `<= fp.ndot` instead of `< fp.ndot` (the orientation gate is strict)
+    ///     disc_ndot_exact[2]         0.26   vs 0.30995
+    /// `>= fp.ztol` instead of `> fp.ztol` (the surface gate is strict)
+    ///     ztol_exact[2]              1e-5   vs 0.050010000000000006
+    /// `< fp.hw * fp.hw` instead of `<=` (the disc boundary is inclusive)
+    ///     disc_boundary_exact[2]     0.26   vs 0.31
+    /// `y.abs() <= fp.hw` instead of `fp.hh` (an hh/hw swap)
+    ///     quad_out_v[2]              0.245  vs 0.26
+    /// drop the `kind == "disc"` branch (treat every footprint as a quad)
+    ///     disc_corner_out[2]         0.31   vs 0.26
+    /// drop the `total != 0.0` guard and displace unconditionally
+    ///     cancel_to_zero[0]          +0.0   vs -0.0  (BIT-compared, not value-compared)
+    /// read `x`/`y` from the swapped tangents (`tv`/`tu`)
+    ///     quad_corner_exact[2]       0.26   vs 0.245
+    /// ```
+    ///
+    /// NOT a tooth: reversing `d` to `fo − o` passes, and correctly so — every
+    /// membership test (`|z|`, `|x|`, `|y|`, `x²+y²`) is EVEN in `d`, so the
+    /// difference's sign is unobservable here (it is in `_fp_side` too).
+    #[test]
+    fn relieved_matches_cpython_bit_exact() {
+        // --- control_pedestal, harvested from the reference assembly graph ---
+        let pedestal = vec![
+            fp(
+                [0.0, 0.0, 0.26],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                "disc",
+                0.31200000000000006,
+                0.31200000000000006,
+                -0.015,
+                1e-05,
+                0.999,
+            ),
+            fp(
+                [0.0, 0.0, 0.26],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                "disc",
+                0.16000000000000003,
+                0.16000000000000003,
+                0.05,
+                1e-05,
+                0.999,
+            ),
+            fp(
+                [0.4, 0.0, 0.13],
+                [1.0, 0.0, 0.0],
+                [-0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                "quad",
+                0.24,
+                0.07150000000000001,
+                0.008,
+                0.0739617418357787,
+                0.802543626311546,
+            ),
+        ];
+
+        let disc = flat("disc", [0.0, 0.0, 0.26], 0.3, 0.3, 0.05);
+        // a NON-SQUARE quad: hw != hh, so an hw/hh swap is detectable
+        let quad = flat("quad", [0.1, 0.2, 0.26], 0.25, 0.125, -0.015);
+        // DISC's extents with kind="quad": the corner (0.29,0.29) is inside this
+        // and outside `disc` — pins the kind branch
+        let square = flat("quad", [0.0, 0.0, 0.26], 0.3, 0.3, 0.05);
+        let cancel_a = flat("quad", [0.0, 0.0, 0.0], 1.0, 1.0, 0.25);
+        let cancel_b = flat("disc", [0.0, 0.0, 0.0], 0.5, 0.5, -0.25);
+        // ORDER-SENSITIVE: (1e16 + 1.0) − 1e16 == 0.0 but 1e16 − 1e16 + 1.0 == 1.0
+        let big_p = flat("quad", [0.0, 0.0, 0.0], 1.0, 1.0, 1e16);
+        let one = flat("quad", [0.0, 0.0, 0.0], 1.0, 1.0, 1.0);
+        let big_m = flat("quad", [0.0, 0.0, 0.0], 1.0, 1.0, -1e16);
+        // `ztol` boundary probe: a footprint at z = 0 with ztol = 1e-5 exactly, so a
+        // sample at z = ±1e-5 sits EXACTLY on the tolerance (`>` is strict → member).
+        let ztol_fp = flat("quad", [0.0, 0.0, 0.0], 1.0, 1.0, 0.05);
+        let oblique = fp(
+            [1.0, 2.0, 3.0],
+            [0.0, 0.6, 0.8],
+            [1.0, 0.0, 0.0],
+            [0.0, -0.8, 0.6],
+            "quad",
+            0.4,
+            0.4,
+            0.07,
+            1e-5,
+            0.999,
+        );
+
+        // (label, footprints, o, n, expected) — expectations are CPython repr()s.
+        let cases: Vec<(&str, Vec<Footprint>, [f64; 3], [f64; 3], [f64; 3])> = vec![
+            // DEGENERATE: no footprints at all must be the IDENTITY (the pre-port
+            // behaviour, which must not regress).
+            (
+                "no_footprints_empty",
+                vec![],
+                [1.5, -2.5, 0.26],
+                UP,
+                [1.5, -2.5, 0.26],
+            ),
+            // control_pedestal's `column_top @ center` seat: −0.015 then +0.05.
+            (
+                "pedestal_center_seat",
+                pedestal.clone(),
+                [0.0, 0.0, 0.26],
+                UP,
+                [0.0, 0.0, 0.29500000000000004],
+            ),
+            // inside the pressed ring, outside the raised boss
+            (
+                "pedestal_ring_only",
+                pedestal.clone(),
+                [0.25, 0.0, 0.26],
+                UP,
+                [0.25, 0.0, 0.245],
+            ),
+            // outside every footprint on the top cap
+            (
+                "pedestal_outside",
+                pedestal.clone(),
+                [0.35, 0.0, 0.26],
+                UP,
+                [0.35, 0.0, 0.26],
+            ),
+            // the curved label panel, sampled at its own anchor
+            (
+                "pedestal_wall_anchor",
+                pedestal.clone(),
+                [0.4, 0.0, 0.13],
+                [1.0, 0.0, 0.0],
+                [0.40800000000000003, 0.0, 0.13],
+            ),
+            // the SAME point with the top-cap normal: `ndot` rejects the wall panel
+            (
+                "pedestal_wall_wrong_normal",
+                pedestal.clone(),
+                [0.4, 0.0, 0.13],
+                UP,
+                [0.4, 0.0, 0.13],
+            ),
+            (
+                "disc_center",
+                vec![disc.clone()],
+                [0.0, 0.0, 0.26],
+                UP,
+                [0.0, 0.0, 0.31],
+            ),
+            // EXACTLY on the disc boundary (x*x + y*y == hw*hw): `<=` includes it
+            (
+                "disc_boundary_exact",
+                vec![disc.clone()],
+                [0.3, 0.0, 0.26],
+                UP,
+                [0.3, 0.0, 0.31],
+            ),
+            // one ULP outside
+            (
+                "disc_boundary_out",
+                vec![disc.clone()],
+                [0.30000000000000004, 0.0, 0.26],
+                UP,
+                [0.30000000000000004, 0.0, 0.26],
+            ),
+            // the disc/quad branch split
+            (
+                "disc_corner_out",
+                vec![disc.clone()],
+                [0.29, 0.29, 0.26],
+                UP,
+                [0.29, 0.29, 0.26],
+            ),
+            (
+                "square_corner_in",
+                vec![square],
+                [0.29, 0.29, 0.26],
+                UP,
+                [0.29, 0.29, 0.31],
+            ),
+            // EXACTLY on the quad boundary in BOTH axes: `<=` includes it
+            (
+                "quad_corner_exact",
+                vec![quad.clone()],
+                [0.35, 0.325, 0.26],
+                UP,
+                [0.35, 0.325, 0.245],
+            ),
+            (
+                "quad_out_u",
+                vec![quad.clone()],
+                [0.3500000000000001, 0.325, 0.26],
+                UP,
+                [0.3500000000000001, 0.325, 0.26],
+            ),
+            (
+                "quad_out_v",
+                vec![quad.clone()],
+                [0.35, 0.3250000000000001, 0.26],
+                UP,
+                [0.35, 0.3250000000000001, 0.26],
+            ),
+            // inside hw, past hh — an hw/hh swap would let this through
+            (
+                "quad_in_u_out_v",
+                vec![quad.clone()],
+                [0.2, 0.35, 0.26],
+                UP,
+                [0.2, 0.35, 0.26],
+            ),
+            // off the face by more than ztol
+            (
+                "quad_off_surface",
+                vec![quad.clone()],
+                [0.1, 0.2, 0.2600101],
+                UP,
+                [0.1, 0.2, 0.2600101],
+            ),
+            // off the face by LESS than ztol — still a member
+            (
+                "quad_within_ztol",
+                vec![quad.clone()],
+                [0.1, 0.2, 0.260009],
+                UP,
+                [0.1, 0.2, 0.24500899999999998],
+            ),
+            (
+                "disc_flipped_normal",
+                vec![disc.clone()],
+                [0.0, 0.0, 0.26],
+                [0.0, 0.0, -1.0],
+                [0.0, 0.0, 0.26],
+            ),
+            // dot EXACTLY == ndot: the `<` gate is strict, so it PASSES
+            (
+                "disc_ndot_exact",
+                vec![disc.clone()],
+                [0.0, 0.0, 0.26],
+                [0.0, 0.0, 0.999],
+                [0.0, 0.0, 0.30995],
+            ),
+            (
+                "disc_ndot_under",
+                vec![disc.clone()],
+                [0.0, 0.0, 0.26],
+                [0.0, 0.0, 0.9989999999999999],
+                [0.0, 0.0, 0.26],
+            ),
+            // OVERLAP: the field is ADDITIVE, so this must SUM (0.05 − 0.015),
+            // not take the max (0.05).
+            (
+                "overlap_sum",
+                vec![disc, quad],
+                [0.1, 0.2, 0.26],
+                UP,
+                [0.1, 0.2, 0.29500000000000004],
+            ),
+            // net-zero total: `if total:` is FALSY, so `o` returns UNTOUCHED —
+            // the −0.0 in x survives (a blind `o[0] + n[0]*total` makes it +0.0).
+            (
+                "cancel_to_zero",
+                vec![cancel_a.clone(), cancel_b.clone()],
+                [-0.0, 0.0, 0.0],
+                UP,
+                [-0.0, 0.0, 0.0],
+            ),
+            (
+                "cancel_outer_only",
+                vec![cancel_a, cancel_b],
+                [0.75, 0.0, 0.0],
+                UP,
+                [0.75, 0.0, 0.25],
+            ),
+            // the fold ORDER is wire-visible, and the fold is NAIVE: a compensated
+            // sum would answer 1.0 to all three.
+            (
+                "fold_order_big_one_neg",
+                vec![big_p.clone(), one.clone(), big_m.clone()],
+                [0.0, 0.0, 0.0],
+                UP,
+                [0.0, 0.0, 0.0],
+            ),
+            (
+                "fold_order_one_big_neg",
+                vec![one.clone(), big_p.clone(), big_m.clone()],
+                [0.0, 0.0, 0.0],
+                UP,
+                [0.0, 0.0, 0.0],
+            ),
+            (
+                "fold_order_big_neg_one",
+                vec![big_p, big_m, one],
+                [0.0, 0.0, 0.0],
+                UP,
+                [0.0, 0.0, 1.0],
+            ),
+            // EXACTLY on ztol in both directions: `> fp.ztol` is strict → member
+            (
+                "ztol_exact",
+                vec![ztol_fp.clone()],
+                [0.0, 0.0, 1e-05],
+                UP,
+                [0.0, 0.0, 0.050010000000000006],
+            ),
+            (
+                "ztol_neg_exact",
+                vec![ztol_fp.clone()],
+                [0.0, 0.0, -1e-05],
+                UP,
+                [0.0, 0.0, 0.04999],
+            ),
+            // one ULP past ztol: rejected
+            (
+                "ztol_over",
+                vec![ztol_fp],
+                [0.0, 0.0, 1.0000000000000003e-05],
+                UP,
+                [0.0, 0.0, 1.0000000000000003e-05],
+            ),
+            // a non-axis-aligned face
+            (
+                "oblique_face",
+                vec![oblique],
+                [1.1, 2.0, 3.0],
+                [0.0, 0.6, 0.8],
+                [1.1, 2.042, 3.056],
+            ),
+        ];
+
+        for (label, fps, o, n, want) in cases {
+            assert_bits(label, relieved(&fps, o, n), want);
+        }
+    }
 }

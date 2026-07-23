@@ -2100,3 +2100,85 @@ fn bullseye_target_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/bullseye_target.aitna",
     );
 }
+
+/// **The §3.9 seat gate**: a chart sample taken AFTER the relief pass lands on the
+/// RELIEVED surface (`Env._relieved`, `evaluator.py:437`), and the SAME expression
+/// evaluated BEFORE it does not.
+///
+/// `control_pedestal` is the corpus asset that exercises it. Its top cap carries a
+/// nested pair of marks — `engrave pressed_ring depth:0.015` and `emboss
+/// raised_boss depth:0.05` — and then seats a part on the face centre:
+///
+/// ```text
+/// attach housing to:(column_top @ center)
+/// ```
+///
+/// The height field is ADDITIVE, so that seat rises by −0.015 + 0.05 = 0.035 and
+/// the reference's `local_attach_mats["housing"]` translation is
+/// `(0, 0, 0.29500000000000004)`, not `(0, 0, 0.26)`. This test asserts the frame
+/// the mate solver will consume, so the seat cannot be silently wrong once the
+/// attach statement is wired (the solver itself is a separate slice).
+///
+/// It also pins the PHASE ORDER, which is the part that can regress invisibly:
+/// footprints are published by `eval_reliefs`, so a part expression evaluated in
+/// the parts phase still charts the ORIGINAL analytic host (0.26), exactly as the
+/// reference's `env.cache` keeps the pre-relief part value.
+#[test]
+fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
+    use aitna_core::eval::Val;
+
+    let src = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/corpus/eval__programs__control_pedestal.aitna"),
+    )
+    .unwrap();
+    let prog = aitna_core::parse(&src).expect("parse control_pedestal");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "control_pedestal" => Some(body),
+            _ => None,
+        })
+        .expect("control_pedestal shape");
+
+    let seat_expr = aitna_core::parse_expr("column_top @ center").expect("parse seat expr");
+    let origin_of = |v: Val| match v {
+        Val::Frame { origin, .. } => origin,
+        other => panic!("expected a Frame seat, got {other:?}"),
+    };
+
+    let part_names: Vec<String> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+
+    let mut env = Env::from_body(body);
+    // parts phase: every part expression is evaluated BEFORE the relief pass, so
+    // the top-cap chart is still the original analytic host.
+    for st in body {
+        if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &st.kind {
+            let _ = env.eval(value);
+        }
+    }
+    let before = origin_of(env.eval(&seat_expr).expect("pre-relief seat"));
+    assert_eq!(
+        before.map(f64::to_bits),
+        [0.0_f64, 0.0, 0.26].map(f64::to_bits),
+        "pre-relief seat should chart the ORIGINAL host, got {before:?}"
+    );
+
+    // the §3.9 pass publishes the footprints…
+    env.eval_reliefs(&part_names, &src).expect("relief pass");
+
+    // …and the SAME expression now lands 0.035 proud: −0.015 (pressed_ring) then
+    // +0.05 (raised_boss), summed in the reference's footprint append order.
+    let after = origin_of(env.eval(&seat_expr).expect("post-relief seat"));
+    assert_eq!(
+        after.map(f64::to_bits),
+        [0.0_f64, 0.0, 0.29500000000000004].map(f64::to_bits),
+        "post-relief seat should ride the additive height field, got {after:?}"
+    );
+}

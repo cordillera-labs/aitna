@@ -352,6 +352,14 @@ pub struct Env<'a> {
     /// call frame, the file scope's defs, and the built-in constants — no shape
     /// param, `let`, or local.
     file_depth: usize,
+    /// `Env._relief_footprints` (`evaluator.py:3870`): the §3.9 additive height
+    /// field. EMPTY until `eval_reliefs` has run, which is why part-expression
+    /// evaluation charts the ORIGINAL analytic host; every chart sample taken
+    /// AFTER the relief pass (an attach `to:` target, a joint anchor) lands on
+    /// the RELIEVED surface through `relieved`. Append order is wire-visible — the
+    /// height fold is naive, not compensated — so this list is grown group by
+    /// group exactly as the reference's `fps += [m["fp"] for m in members]`.
+    relief_footprints: Vec<relief::Footprint>,
 }
 
 impl<'a> Env<'a> {
@@ -403,7 +411,14 @@ impl<'a> Env<'a> {
             defs_file: HashMap::new(),
             cache_file: HashMap::new(),
             file_depth: 0,
+            relief_footprints: Vec::new(),
         }
+    }
+
+    /// `_relieved` (`evaluator.py:437`) bound to this environment's §3.9 height
+    /// field. Identity until `eval_reliefs` has populated it.
+    pub fn relieved(&self, o: [f64; 3], n: [f64; 3]) -> [f64; 3] {
+        relief::relieved(&self.relief_footprints, o, n)
     }
 
     /// Drain the value-side skip sink (see [`Env::skips`]).
@@ -753,8 +768,13 @@ impl<'a> Env<'a> {
                             }
                             let (o, n, tu, tv) = ch.sample(0.5, 0.5);
                             if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 1e-12 {
-                                // (`_relieved` is a no-op absent relief footprints, which
-                                // part-expression evaluation never carries.)
+                                // §3.9: land the seat on the RELIEVED surface
+                                // (`evaluator.py:399`). Identity during part-expr eval
+                                // (no footprints yet); LIVE for an attach `to:` target
+                                // or a joint anchor evaluated after the relief pass —
+                                // this is the path `control_pedestal`'s `attach housing
+                                // to:(column_top @ center)` takes.
+                                let o = self.relieved(o, n);
                                 return Ok(Val::Frame {
                                     origin: o,
                                     normal: n,
@@ -850,8 +870,10 @@ impl<'a> Env<'a> {
                 return Err(format!("E-CAP: surface is not charted — {}", ch.reason));
             }
             let (o, n, tu, tv) = ch.sample(u, v);
-            // reference `("frame", o, nrm, tv, tu)`: up = t_v, right = t_u. (`_relieved`
-            // is a no-op absent relief footprints, which part-expr eval never has.)
+            // reference `("frame", o, nrm, tv, tu)`: up = t_v, right = t_u, with the
+            // origin landed on the RELIEVED surface (`evaluator.py:512`) — identity
+            // during part-expr eval, live once the §3.9 pass has published footprints.
+            let o = self.relieved(o, n);
             return Ok(Some(Val::Frame {
                 origin: o,
                 normal: n,
@@ -1113,6 +1135,15 @@ impl<'a> Env<'a> {
                     wraps.push(w);
                 }
             }
+            // `_apply_reliefs` (`evaluator.py:3870`): a group that BUILT publishes
+            // its members' footprints into the env's additive height field — in
+            // group order, then member order — so every chart sample taken after
+            // this pass lands on the relieved surface (`_relieved`). The reference
+            // appends only on success (a raising group `continue`s past this in
+            // non-strict mode); this port is strict, so a failure has already
+            // returned `Err` and the distinction cannot be observed.
+            self.relief_footprints
+                .extend(g.iter().map(|&i| recs[i].fp.clone()));
         }
         Ok(wraps)
     }
@@ -1784,8 +1815,10 @@ impl<'a> Env<'a> {
     /// the chart, build a tangent-rotated basis (`yaw`: `free`|`quarter`|else 0), pose
     /// `translate(o) @ rot` (× an optional `scale` band), pick an element by hash, and
     /// wrap `Xf(elem, mat)`. Returns a rig-less, non-stamped `Group` (the realizer
-    /// drops any rig; scatter geo is always a flat Group). `_relieved` is a no-op here
-    /// (a part-expr eval carries no relief footprints).
+    /// drops any rig; scatter geo is always a flat Group). Each sample is landed on
+    /// the RELIEVED surface (`evaluator.py:2826`) before the yaw roll — identity in
+    /// practice, since a scatter is a part expression and the §3.9 height field is
+    /// still empty at that phase, but transcribed rather than assumed.
     fn eval_scatter(
         &mut self,
         named: &[(String, Expr)],
@@ -1821,6 +1854,7 @@ impl<'a> Env<'a> {
         let mut items = Vec::with_capacity(coords.len());
         for (i, (u, v)) in coords.iter().enumerate() {
             let (o, nrm, tu, tv) = ch.sample(*u, *v);
+            let o = self.relieved(o, nrm);
             let ih = i as f64;
             let th = match yaw.as_str() {
                 "free" => vocab::hash01(&[ih, seed + 5.0]) * TAU,
