@@ -145,3 +145,52 @@ The edge-swept travelling-emissive trace (`flow:`/`flow_width:`) is verified
 STRUCTURALLY only (node graph + keyframes). EEVEE hangs on this box's software GL,
 so the actual glow/scroll needs a GPU/EEVEE pass to visually confirm. Same
 constraint applies to any emission-strength visual check.
+
+## example: rewrite the telescoping mast with `fn` — DONE (2026-07-22)
+
+Both files rewritten (`telescoping_mast.aitna` and `_v2`), corpus + AST fixtures
+regenerated for those two slugs only. `fn tube(outer_radius, thickness, length,
+base_z)` states the segment body once; `fn stroke(length)` and `fn rail_from(base_z,
+length)` remove the five `inner_radius_*` and five `stroke_*` lets. The five explicit
+`joint … on …` rows STAY — joint chaining is that example's lesson.
+
+Verified a pure refactor: evaluated parts + joints are structurally identical
+before/after at extend = 0 / 0.5 / 1 (canonical geo dump with Mat4 expanded and
+`_prov` spans dropped) — the rewrite changes how the mast is WRITTEN, not what it
+builds. v1 keeps its 10 I-CARRY + 10 I-MOUNT (it is the deliberately-naive wiring —
+those lints are the point); the two files still differ ONLY in the joint block.
+
+Follow-up left open: **`fn` param names collide with conventional argument labels.**
+`fn tube(outer: …)` trips `I-LABEL-NAME`, so the param is `outer_radius`. Fine here,
+but the rule was written for `let` bindings and may be over-eager on `fn` params,
+where a label-like name is often exactly right.
+
+**`chain` does NOT fit this asset** — checked, because it looks like it should. It
+gets two of the three things right: copies stack along +Z, and copy *i*'s root joint
+auto-rides copy *i−1*'s leaf, which is exactly the five hand-written
+`joint raise_i on raise_{i-1}` rows. It fails on the other two:
+- **the bind pose is inverted.** `chain` seats each copy's base on the previous
+  copy's measured TOP (`acc_z += (zmax - zmin) + gap`, evaluator ~3214). A telescope
+  at rest is NESTED, not stacked. A negative `gap:` would overlap them, but `gap` is
+  one constant while this mast's overlap is `segment_length_i * (1 - reveal_fraction)`
+  — proportional to each segment's own tapering length. A single gap cannot say that.
+- **the taper is inexpressible from the index.** `chain`'s closure binds only `i`, so
+  a geometric taper needs `taper_ratio^i` — and there is no power operator and no
+  `pow` in `MATH1`/`MATH2` (`sqrt` is the only relative). A linear taper
+  (`r0 - i*step`) would work, but the example's stated lesson is "every segment is
+  this FRACTION of the one below", so switching to linear to fit the tool is the
+  tail wagging the dog.
+
+So: `fn` for the segment body, and keep the explicit joint rows. If `chain` should
+one day cover telescopes, the two asks it implies are a per-copy `gap` (an expression
+in `i`, not a constant) and a power operator.
+
+**Motivation, for the record.** The longhand version read as *the idiom* — it is the
+reference an author is pointed at for a multi-stage mechanism, and Reroute's
+wall-pusher got five hand-copied stage bodies because of it.
+
+**Regen mechanics — do NOT just run `gen_conformance.py`.** It clears the whole
+corpus directory before writing, which deletes the `*_EXPECT` files it does not
+produce, and sweeps in every unrelated fixture that has drifted since the last regen
+(65 files when this was done). See RESEARCH.md § Build & Environment for the
+single-fixture recipe used here.

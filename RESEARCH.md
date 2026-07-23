@@ -722,6 +722,24 @@ the meshopt position-quantization worry) — it is editor-realize only.
 Run its scripts as files with the repo root on the path:
 `PYTHONPATH=. python3 grammar_freeze/oracle.py` from the repo root.
 
+### `gen_conformance.py` CLEARS the whole corpus dir — running it alone deletes the `*_EXPECT` files
+
+`gen_conformance.main()` does `for f in glob(OUT_DIR/*): os.remove(f)` before writing,
+and it only writes the `.aitna` fixtures + `MANIFEST`. The four expectation files that
+live in the same directory — `SEM_EXPECT`, `W_EXPECT`, `IMOUNT_EXPECT`,
+`IUNUSED_EXPECT`, produced by `gen_sem.py` / `gen_check.py` — are collateral. So
+`gen_conformance.py` is **not** a standalone command: run the other generators after
+it, or you hand the Rust suite a corpus with its expectations missing.
+
+Second trap in the same place: the committed corpus copies drift from
+`aitna/eval/programs/`, so a regen sweeps in every unrelated file that moved since the
+last one (65 files at 2026-07-22, including content changes like `airlock_keypad`'s
+extra key materials, plus one added and several removed fixtures). That is a real
+staleness worth fixing on purpose — but it is not something to bundle into an
+unrelated change. To refresh ONE fixture, mirror the two generators by hand:
+`emit_postfreeze.emit_program_with_comments(pre_parse(src), src)` → the corpus slug,
+and `gen_ast.canon(grammar_peg.parse(emitted))` → `corpus_ast/<slug>.json`.
+
 ### `bpy` is not importable from a system `python3` — use Blender's bundled interpreter
 
 Blender runs the geometry (bpy) suites via `--python-expr`; the pure checker/parser

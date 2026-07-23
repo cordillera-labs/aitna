@@ -957,6 +957,12 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
         `of { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
+        REACH FOR IT ON REPEATED STAGES. N near-identical bodies differing in a handful of
+        constants (telescope segments, a stack of struts, tiers of a mast) is the textbook `fn`:
+        hand-copied bodies are exactly where per-stage drift bugs live, and I-LET cannot see
+        them (it matches sub-expressions TEXTUALLY, so no two stages ever collide). Worked
+        example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are one
+        `fn tube(…)` called five times while the joint chain stays explicit.
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
