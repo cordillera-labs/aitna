@@ -310,10 +310,17 @@ for the vertex oracle.
       PYTHONPATH=. python3 grammar_freeze/apply_codemod.py         # write + verify
       PYTHONPATH=. python3 grammar_freeze/apply_codemod.py --check # verify only
 
-  **Result (2026-07-23): 257/257 files migrated faithfully**, out of 285 corpus
-  files. The other 28 are the `#`-commented probes under `aitna/eval/programs/`:
+  **Result (2026-07-23): 262/262 files migrated faithfully**, out of 285 corpus
+  files. The other 23 are post-freeze-AUTHORED probes under
+  `aitna/eval/programs/` (22 still `#`-commented, plus `sample_probe.aitna`):
   the codemod's INPUT is the pre-freeze AST, so a post-freeze-authored source is
-  not migratable and gets no counterpart, deliberately. `apply_codemod.out_of_scope()`
+  not migratable and gets no counterpart, deliberately. The blocking construct
+  is `f(args) on X` / `f(args) of { … }` / `sweep(p) along rail` — a
+  parenthesized call followed by a clause, which the pre-freeze RD parser has no
+  rule for (it wants juxtaposition). The comment marker is only the symptom; the
+  five sources whose ONLY fault was `#` were converted 2026-07-23
+  (`tex_channels/flow/grain/image/patterns_probe`), moving the count 28 → 23.
+  `apply_codemod.out_of_scope()`
   is the single source of truth for that rule — the consuming gates ask it rather
   than treating an absent file as a stale tree.
 
@@ -330,8 +337,8 @@ for the vertex oracle.
 
       PYTHONPATH=. python3 grammar_freeze/migrate_check.py
 
-  **Result (2026-07-23): 257/257 in-scope files parse AST-identical through both
-  front-ends; EXIT 0.** The 28 unmigratable files are reported as out-of-scope
+  **Result (2026-07-23): 262/262 in-scope files parse AST-identical through both
+  front-ends; EXIT 0.** The 23 unmigratable files are reported as out-of-scope
   and do not fail the gate — they used to land in `missing corpus_postfreeze
   counterpart (run apply_codemod.py)`, advice that could never work because
   running the codemod is exactly what declines to write them.

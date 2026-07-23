@@ -416,22 +416,38 @@ Registering them is *probably* right and is cheap to execute — add the rows, r
 triage what the widened sweeps report. (`gen_sem.py` already writes rows for
 several of them, inert until a MANIFEST row exists: `anchor_probe`/`slide_probe` carry
 a reference E-SORT and `overlap_relief_probe` an I-LET.)
-Measured already: `conformance.rs` **passes** with all 28 post-freeze twins
+Measured already: `conformance.rs` **passes** with all the post-freeze twins
 registered; the two `sem_parity` sweeps **fail** until the expectation manifests
 are regenerated.
 
-Note the trap while it stays deferred: the ten REGENERABLE twins get a MANIFEST
+Note the trap while it stays deferred: the REGENERABLE twins get a MANIFEST
 row minted on every run, so a plain `gen_conformance.py --update` **registers
 them**, taking the deferred decision by accident. The dry-run report now says so
-explicitly ("`--update` WOULD register this one"). The 28 post-freeze twins do
-not have that hazard — they carry no minted row.
+explicitly ("`--update` WOULD register this one"). The post-freeze twins do
+not have that hazard — they carry no minted row. **As of 2026-07-23 that
+regenerable group is 15, not 10** — the five converted `tex_*_probe` twins
+joined it — and the preserved (non-regenerable) group fell 28 → 23. The
+unregistered total is unchanged at 38; only the split between the two buckets
+moved.
 
 **But it is deferred rather than done, because the semantics deserve a look
-first** — at least for the 28. Every one of those is authored in POST-freeze
-`#`-comment syntax. The
-corpus contract is "a twin is the post-freeze EMISSION of a pre-freeze source",
-and for these the source *is already* post-freeze — the pre-freeze reference
-cannot even lex it. So:
+first** — at least for the 23 post-freeze-authored ones. The corpus contract is
+"a twin is the post-freeze EMISSION of a pre-freeze source", and for these the
+source *is already* post-freeze — the pre-freeze reference cannot even lex it.
+
+**Root cause, corrected 2026-07-23:** this was recorded as a `#`-vs-`--` comment
+problem. It is not, for all but five of them. Converting the comments in memory
+and re-parsing pre-freeze: 5 of 27 parse, 22 do not. Those 22, plus
+`sample_probe.aitna` (no comments at all), fail on a **parenthesized call
+followed by a clause** — `cap(at:end) on post`, `grid(rows:2, cols:6) on wall of
+{ tile }`, `sweep(disc(0.2)) along rail`, `mirror(axis:x) of { leaf }`,
+`chain(count:3) of { … }`. The pre-freeze RD parser has no rule for it and wants
+juxtaposition with space-separated named args (`grid rows:2 cols:6 on wall of
+{ tile }`); `parser_postfreeze` accepts the parenthesized form and rejects the
+juxtaposed one. The five whose ONLY fault was the marker
+(`tex_channels/flow/grain/image/patterns_probe`) are now converted and readable
+by both references. **Converting the other 23 is a source REWRITE — a design
+decision, not maintenance.** So:
 
 - Is a `#`-authored probe a legitimate corpus member, or does it belong to a
   separate fixture set that the MANIFEST-driven sweeps should treat differently?
@@ -446,8 +462,10 @@ cannot even lex it. So:
   write it down? (No note found either way.)
 
 **Trigger:** the next time corpus coverage is audited, or the first time one of
-these 28 probes regresses in a way the direct gates miss. Answer the four
+these 23 probes regresses in a way the direct gates miss. Answer the four
 questions above, then register or document why not.
 
-Related: the same investigation should settle whether the `#`-vs-`--` split is
-worth keeping at all — see TECH_DEBT "The pre/post-freeze parser split".
+Related: the same investigation should settle whether the pre/post-freeze source
+split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser split".
+Note the split is **not** just `#` vs `--`; it is also parenthesized-call-plus-
+clause vs juxtaposition, which is the construct that actually blocks these 23.
