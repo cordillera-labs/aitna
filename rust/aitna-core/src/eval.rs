@@ -1710,6 +1710,28 @@ impl<'a> Env<'a> {
                 let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
                 prim("disc", json!({"r": r}))
             }
+            // `circle r` — a closed OUTLINE (a Path), NOT a filled disc
+            // (`_call_circle`, `evaluator.py:872`). The Path/Surface split is
+            // load-bearing: extruding a Path gives a Surface shell, a Surface a
+            // Solid — `disc` is the filled sibling. 49 points (`seg = 48`, the
+            // last repeating the first) so it closes exactly.
+            //
+            // `TAU * i / seg` associates as `(TAU * i) / seg`, and
+            // `std::f64::consts::TAU == 2.0 * PI` exactly, so this is the same
+            // bit-for-bit as `chart::prim_rim("disc")` — deliberately the SAME
+            // expression, since a `circle` rail and a `disc` rim must sample the
+            // identical ring.
+            "circle" => {
+                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                let seg = 48usize;
+                let pts: Vec<Value> = (0..=seg)
+                    .map(|i| {
+                        let a = std::f64::consts::TAU * (i as f64) / (seg as f64);
+                        json!([r * a.cos(), r * a.sin(), 0.0])
+                    })
+                    .collect();
+                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+            }
             // `arc((cx,cy,cz), r, a0, a1)` — an open circular arc in a Z-plane,
             // sampled as a 25-point polyline (`_call_arc`, `steps=24`). A sweep RAIL.
             // The angle order `a0 + (a1-a0)*i/steps` is the reference's exact form
@@ -1751,6 +1773,27 @@ impl<'a> Env<'a> {
                     Err(_) => w,
                 };
                 prim("quad", json!({"w": w, "h": h}))
+            }
+            // `rect w h?` — a closed rectangular OUTLINE (a Path); `quad` is the
+            // filled sibling (`_call_rect`, `evaluator.py:882`). `h` is the
+            // `?`-optional second param (`vocab.PRIM_PARAMS["rect"] = ["w", "h?"]`)
+            // and defaults to `w` (a square). Five literal corners, the last
+            // repeating the first — no trig, no summation, so no float risk.
+            "rect" => {
+                let w = self.parg(pos, named, 0, "w")?.as_f64()?;
+                let h = match self.parg(pos, named, 1, "h") {
+                    Ok(v) => v.as_f64()?,
+                    Err(_) => w,
+                };
+                let (w, h) = (w / 2.0, h / 2.0);
+                let pts = json!([
+                    [-w, -h, 0.0],
+                    [w, -h, 0.0],
+                    [w, h, 0.0],
+                    [-w, h, 0.0],
+                    [-w, -h, 0.0],
+                ]);
+                Ok(Val::Geo(Box::new(Geo::Path { pts })))
             }
             // `revolve(profile, angle?)` — an open meridian lathed about Z into a
             // Surface shell (`_call_revolve`); `angle` is POSITIONAL (defaults τ).

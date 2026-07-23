@@ -582,6 +582,42 @@ fn travel_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// PATH RAILS — `rect` as a closed `travel` rail, reached through the GENERIC
+/// geo→Path joint-target fallthrough. The rail is a PIPE (`rect(…) |> rotx(…)`),
+/// so a resolver that head-matches the `to:` call cannot see it; the second rail
+/// is a bare `rect(0.5)` (the `h?` optional defaulting to `w`) on a `slide`,
+/// which takes the non-travel midpoint/chord branch. Trig only in the author's
+/// `2 * pi * 0.06` extent — the rect corners themselves are exact.
+#[test]
+fn rect_rail_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__rect_rail_probe.aitna", "rect_rail_probe");
+}
+#[test]
+fn rect_rail_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__rect_rail_probe.aitna",
+        "rect_rail_probe",
+        "aitna/eval/programs/rect_rail_probe.aitna",
+    );
+}
+
+/// PATH RAILS — `circle r` as a closed 49-point `travel` rail, positionally and
+/// by name (`circle(radius: …)`), flat and piped upright. The ring is the SAME
+/// `2πi/48` sample set a `disc` rim takes (`chart::prim_rim`), so this also pins
+/// that a `circle` rail and a `disc` rim never drift apart.
+#[test]
+fn circle_rail_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__circle_rail_probe.aitna", "circle_rail_probe");
+}
+#[test]
+fn circle_rail_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__circle_rail_probe.aitna",
+        "circle_rail_probe",
+        "aitna/eval/programs/circle_rail_probe.aitna",
+    );
+}
+
 /// S8 channels: `channel_probe` (one `animate <param> loop period:1`) structural
 /// gate against the post-freeze golden — a non-empty `channels` array.
 #[test]

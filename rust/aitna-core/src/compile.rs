@@ -1627,7 +1627,25 @@ fn eval_joint_target<'a>(
             Err("segment(): needs 2 points".into())
         }
         Some("arc") => Ok(JointTarget::Path(eval_path_pts(e, env)?)),
-        _ => Ok(JointTarget::Anchor(eval_anchor(e, env)?)),
+        _ => match eval_anchor(e, env) {
+            Ok(a) => Ok(JointTarget::Anchor(a)),
+            // GENERIC GEO RAIL. The reference does not head-match at all here —
+            // it evaluates `st.to` and asks `_geo_path_pts` for a spine
+            // (`evaluator.py:4634` for hinge/slide, `:4670` for travel). Head
+            // matching can NEVER see a piped rail: `conveyor_straight`'s
+            // `rect 0.44 … |> rotx (pi/2)` is a `Pipe`, not a `Call`, so the
+            // whole shape lost its `travel` path. Evaluate the expression and
+            // take any Geo with a 1-D spine — `geo_path_pts` peels `Xf`/`Bevel`
+            // and transforms the points, so this covers `circle`/`rect`/
+            // `polyline`/`catmull`/a swept rail/a prim rim, piped or not.
+            Err(anchor_err) => match env.eval(e) {
+                Ok(Val::Geo(g)) => match chart::geo_path_pts(&g) {
+                    Some(pts) if !pts.is_empty() => Ok(JointTarget::Path(pts)),
+                    _ => Err(anchor_err),
+                },
+                _ => Err(anchor_err),
+            },
+        },
     }
 }
 

@@ -440,6 +440,22 @@ ASSETS = [
         "aitna/eval/programs/raw_stamp_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__raw_stamp_probe.aitna",
     ),
+    # PATH RAILS — `rect`/`circle` as joint targets, plus the generic geo→Path
+    # fallthrough that reaches them. `rect_rail_probe`: a closed `rect` loop
+    # authored as a PIPE (`rect(…) |> rotx(…)`, so head-matching the `to:` call
+    # can never see it) driving a cyclic `travel`, and a bare `rect(0.5)` (the
+    # `h?` optional defaulting to `w`) driving a `slide` — the non-travel branch
+    # that reads the spine's midpoint/chord. `circle_rail_probe`: a 49-point
+    # `circle` ring (the same `2πi/48` samples a `disc` rim takes) positionally
+    # AND by name (`circle(radius: …)`), flat and piped upright.
+    (
+        "aitna/eval/programs/rect_rail_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rect_rail_probe.aitna",
+    ),
+    (
+        "aitna/eval/programs/circle_rail_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__circle_rail_probe.aitna",
+    ),
 ]
 
 
