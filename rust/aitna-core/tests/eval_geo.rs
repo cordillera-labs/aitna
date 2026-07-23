@@ -2100,3 +2100,115 @@ fn bullseye_target_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/bullseye_target.aitna",
     );
 }
+
+/// S7 NESTED COMBINATOR gate — `mirror axis:y of { mirror axis:x of { vane(…) } }`.
+/// The reference has no nested case: `_stamp` evaluates the closure body per copy
+/// (`evaluator.py:2396`), and a body that is itself a stamping combinator returns
+/// its own `Group{rig}`, which the OUTER level namespaces with its own copy index
+/// and poses (`_namespace_rig` + `_stamp_frames`). Pins all three consequences:
+///
+///  1. the id law `fins::<outer>__<inner>__<member>` — OUTER index first, and one
+///     `::` however deep the nesting;
+///  2. the pose ORDER — the inner stamp is the INNER `Xf`, the outer stamp wraps it
+///     (per-level `_apply_mat`, not one composed matrix);
+///  3. the pseudovector hinge law applied ONCE PER LEVEL — the x-mirror leaves the
+///     +X axis alone (det -1 cancels M's flip), the y-mirror negates it, so the four
+///     hinges read +X, +X, -X, -X.
+#[test]
+fn nested_mirror_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__nested_mirror_probe.aitna",
+        "nested_mirror_probe",
+    );
+}
+#[test]
+fn nested_mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__nested_mirror_probe.aitna",
+        "nested_mirror_probe",
+        "aitna/eval/programs/nested_mirror_probe.aitna",
+    );
+}
+
+/// S7 PIPED FRAME SET gate — `place (ring count:3 radius:0.4 |> rotz (tau/8)) of
+/// { seg }`. `place` EVALUATES its operand and only demands a `FrameSet`
+/// (`_frames_for`, evaluator.py:2659); it never pattern-matches the AST, so the
+/// frame set is an ordinary value that may be transformed first. `_apply_mat`'s
+/// FrameSet branch (evaluator.py:1657) re-seats each frame as
+/// `Frame(mat.xform_point(pos), mat @ rot)` — flattened to `translate(pos') @ rot'`
+/// only later by `Frame.mat()`, which is NOT `mat @ frame.mat()` once `mat`
+/// translates. Here the whole ring rolls an eighth turn (45°/165°/285°).
+#[test]
+fn place_pipe_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__place_pipe_probe.aitna",
+        "place_pipe_probe",
+    );
+}
+#[test]
+fn place_pipe_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__place_pipe_probe.aitna",
+        "place_pipe_probe",
+        "aitna/eval/programs/place_pipe_probe.aitna",
+    );
+}
+
+/// S7 NON-STRICT PART SKIP gate — `parts_drawer::chest_body`. Its `carcass`
+/// expression ends in `height-wall`, which the reference parser juxtaposes into
+/// `height(-wall)`; `height` is a param, so builtin dispatch raises `unsupported
+/// head 'height'` (`evaluator.py:584`) and `_eval_assembly_graph`
+/// (`evaluator.py:4079`) DROPS the part rather than failing the compile, recording
+/// `"{shape}:{part}: {ExcType}: {msg}"` on `AssetIR.skips`. The wire witness is an
+/// EMPTY `parts` array plus that row verbatim — the message is wire DATA, so the
+/// Rust text must match byte for byte.
+#[test]
+fn chest_body_part_skip_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__parts_drawer.aitna", "chest_body");
+}
+#[test]
+fn chest_body_part_skip_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__parts_drawer.aitna",
+        "chest_body",
+        "aitna/eval/programs/parts_drawer.aitna",
+    );
+}
+
+/// S7 SKIP-THROUGH-AN-INSTANCE gate — `parts_drawer` instances `chest_body` ONCE
+/// yet carries its skip row THREE times, because `_eval_subshape_value` evaluates
+/// the instanced body three times (`eval_shape` + `eval_rig` +
+/// `_assembly_graph_with_instances`, evaluator.py:2565/2567/2596) and every pass
+/// appends to the same `EVAL_SKIPS` sink that `compile_ir` slices into the wire.
+///
+/// RED / `#[ignore]`d: the shape's `joint pull = slide drawer(…) to:chest.track
+/// by:runner` is a joint-`by:`-as-mount desugar, the C4a mate-solver cluster
+/// (`C4A_MATE_SOLVER_PLAN.md`) — `joints[0].axis` comes back `[0,0,0]` instead of
+/// `[0, 0.15999999999999998, 0]`. The golden is minted from the REFERENCE, so this
+/// flips green when C4a lands; the skip law itself is already gated above.
+#[test]
+#[ignore = "C4a: joint-`by:` mount desugar (joints[0].axis) — mate-solver slice"]
+fn parts_drawer_instance_skip_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__parts_drawer.aitna", "parts_drawer");
+}
+
+/// The LIVE half of the gate above: the whole-IR compare is red on the C4a mate
+/// solver, so pin the ×3 skip replication on its own. Nothing else in the corpus
+/// carries a skip through an instance boundary, and a `SUBSHAPE_EVAL_PASSES` of 1
+/// or 2 is otherwise invisible until the mate solver lands.
+#[test]
+fn parts_drawer_replicates_the_subshape_skip_once_per_eval_pass() {
+    let golden: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root().join("aitna/golden/ir_wire_postfreeze/parts_drawer.ir.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let ir = compile_twin("eval__programs__parts_drawer.aitna", "parts_drawer", None);
+    assert_eq!(
+        serde_json::to_value(&ir.skips).unwrap(),
+        golden["skips"],
+        "parts_drawer skip rows diverged from the reference"
+    );
+}

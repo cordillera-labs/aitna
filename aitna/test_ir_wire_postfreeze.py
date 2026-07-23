@@ -661,6 +661,44 @@ ASSETS = [
         "aitna/eval/programs/maintenance_gantry.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__maintenance_gantry.aitna",
     ),
+    # NESTED combinator — `mirror axis:y of { mirror axis:x of { vane(...) } }`.
+    # `_stamp` has no special case for it: the closure body is just evaluated, and a
+    # body that is itself a stamping combinator returns its own `Group{rig}` which
+    # the outer level namespaces + poses. Pins the id law (`fins::<outer>__<inner>__
+    # <member>`, OUTER index first), the pose order (inner stamp inside the outer
+    # `Xf`) and the DOUBLE det = -1 hinge-axis flip.
+    (
+        "aitna/eval/programs/nested_mirror_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__nested_mirror_probe.aitna",
+    ),
+    # PIPED frame set — `place (ring … |> rotz (tau/8)) of { seg }`. `place`
+    # EVALUATES its operand (`_frames_for`, evaluator.py:2659) rather than
+    # pattern-matching the AST, so the frames pass through `_apply_mat`'s FrameSet
+    # branch first: `Frame(mat.xform_point(pos), mat @ rot)`, flattened only later
+    # by `Frame.mat()`.
+    (
+        "aitna/eval/programs/place_pipe_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__place_pipe_probe.aitna",
+    ),
+    # NON-STRICT PART SKIP — `chest_body`'s `carcass` raises `unsupported head`
+    # (`height-wall` juxtaposes into a call on a param), so `_eval_assembly_graph`
+    # (`evaluator.py:4079`) DROPS the part and records it on `AssetIR.skips`. The
+    # wire witness is an EMPTY `parts` array plus the skip row verbatim.
+    (
+        "aitna/eval/programs/parts_drawer.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__parts_drawer.aitna",
+        "chest_body",
+    ),
+    # …and the same skip seen through an INSTANCE: `parts_drawer` instances
+    # `chest_body` once, yet carries the row THREE times, because
+    # `_eval_subshape_value` evaluates the sub-shape body three times
+    # (`eval_shape` + `eval_rig` + `_assembly_graph_with_instances`,
+    # evaluator.py:2565/2567/2596) and each pass appends to the same sink.
+    (
+        "aitna/eval/programs/parts_drawer.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__parts_drawer.aitna",
+        "parts_drawer",
+    ),
 ]
 
 
