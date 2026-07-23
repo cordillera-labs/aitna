@@ -9,6 +9,17 @@ unratified by construction — triage routes each one out to its permanent home
 "not now, here's the trigger", `TECH_DEBT.md` for an accepted shortcut,
 `TODO.md` for planned work) and deletes it from here.
 
+**Every entry now carries a `STATUS` line** (added 2026-07-23). The text below each
+one is the ORIGINAL finding, kept verbatim — including proposals that triage went on
+to reject, so the reasoning stays auditable. Where `STATUS` and the entry body
+disagree, `STATUS` is the current truth: read it first. Discharged entries are being
+kept here deliberately for now rather than deleted; the permanent record of what
+shipped is the commit each `STATUS` names, and the ongoing work is in `TODO.md`.
+
+**Round-1 tally:** DONE — AF-4, AF-5, AF-6, AF-9, AF-10. PARTIAL — AF-1 (documented,
+not fixed). TRIAGED but not fixed, with its proposed fix rejected — AF-3. Still
+untriaged — AF-2, AF-7, AF-8, AF-11.
+
 **Provenance of this round.** One asset, one session (2026-07-22): the Reroute
 wall-mounted pusher — 14 parts, a 5-stage telescope on chained slide joints,
 attach-seated instrument cluster, swept-path plumbing, texture/normal channels,
@@ -21,6 +32,15 @@ frequency claims as anecdote, not measurement.
 ## AF-1 — `faces from` provenance ALIASES across `let`s that share a base solid
 
 **Kind:** correctness bug · silent wrong output, no diagnostic · **highest cost of anything here**
+
+**STATUS — PARTIAL (2026-07-23).** The caveat is now DOCUMENTED (the cheatsheet's
+`faces from` entry carries the aliasing failure mode and the duplicate-base workaround,
+`d5da033`). The bug itself is UNFIXED and `N-PROVENANCE-ALIAS` does not exist. One
+constraint found while triaging, which the proposals below do not account for: the
+`aitna_prov` layer is a SINGLE INT per face, so proposal (1)'s "widen the id" cannot
+carry a path *set* — a workable shape is re-stamping at let/use boundaries, keyed on
+`(binding span, use-site span)`, which stays a pure function of source position but is
+a bigger change than the entry implies.
 
 Two `let` bindings derived from a common base are not distinguishable by
 `faces from`. Both selectors resolve through the shared root and select the union;
@@ -103,6 +123,8 @@ aliases, but it reads as a capability rather than a caveat.
 
 **Kind:** lint accuracy · causes real restructuring for zero geometric change
 
+**STATUS — OPEN, not yet triaged (2026-07-23).**
+
 `relation_advisories` / `_logical_relations` (`aitna/bpy/render.py`) build their
 graph exclusively from `attach_parent` edges between parts. Two other constructs
 place geometry *onto a named host* and register nothing:
@@ -154,6 +176,19 @@ didn't count.
 
 **Kind:** lint accuracy + suppression granularity
 
+**STATUS — TRIAGED, NOT FIXED — and the fix proposed below is REJECTED (2026-07-23).**
+Skipping the check on a near-horizontal travel axis would trade this false-positive
+class for a false-NEGATIVE one that is physically common: a tray sitting on a
+horizontally-sliding drawer is a genuine carry miss. The pusher's 16 advisories are not
+caused by the axis — they come from the seating predicate being BBOX-shaped, so a
+horizontal ram passing THROUGH a housing satisfies "centroid in XY footprint + rises
+above target top + vertically touching" with no supporting face anywhere. The right fix
+is to require real support (area overlap against a genuinely up-facing top region, or
+reuse `_contact_analysis`) instead of bbox adjacency. Also a correction to the entry:
+per-PART suppression already exists — `geo_review`'s `keep()` maps an advisory to its
+parts' declaration lines — so `-- aitna-ignore: B-CARRY` on each seated part works. What
+is missing is per-JOINT scope; file-level was chosen because 16 parts meant 16 lines.
+
 `carry_advisories` (`aitna/bpy/realize.py:1871`) is an explicitly Z-up predicate:
 centroid inside the target's XY footprint, rising above its top, vertically
 touching. Every joint in the pusher is a **horizontal** slide along −Y, and every
@@ -179,6 +214,11 @@ genuine carry miss in the file. That is a bad trade to be forced into.
 ## AF-4 — an ignore directive is only honoured if it LEADS the first comment on the line
 
 **Kind:** bug or doc gap · cheap to fix · costs a full check cycle to discover
+
+**STATUS — DONE (`d5da033`, branch `aitna-author-feedback-batch`).** `.search` instead
+of `.match`. Accepting a mid-comment directive made a new hazard live — a rationale that
+MENTIONS other codes — so codes now bind only up to the next `--`. Regression case added
+(`NO_IMPROVE`, directive after prose).
 
 `scan_suppressions` (`aitna/checker.py:156`) takes the first `--` on the line and
 then `_DIRECTIVE_RE.match(...)` — anchored. So the directive must be the first
@@ -206,6 +246,12 @@ strict *and* says so.
 
 **Kind:** diagnostic wording
 
+**STATUS — DONE (`d5da033`).** Root cause worth keeping: the AST field for a joint's
+part is literally named `.of`, so the message leaked an internal field name into
+author-facing text. The same phrase appeared in `I-MOUNT`; both now name the surface
+syntax (`attach` / `on <joint>`), including the Rust twin in `sem.rs` and its
+exact-message assertion.
+
 > `Nest it into the joint's `of` target so the rig carries it.`
 
 The joint forms are `slide|hinge|spin <part> [on <joint>] to:<anchor> [by:<port>]`.
@@ -222,6 +268,11 @@ for a different construct.
 ## AF-6 — geometric advisories name the pair but not the magnitude
 
 **Kind:** diagnostic detail
+
+**STATUS — DONE (`d5da033`).** `overlap_pairs` returns `(a, b, depth)`; `B-OVERLAP`
+sorts deepest-first and prints each depth; `B-ZFIGHT` names the shared plane (normal +
+signed offset). Depths print unitless at `.4f`, matching `B-CLASH`'s existing style while
+keeping sub-mm overlaps visible.
 
 > `B-OVERLAP: 1 interpenetrating part-pair(s) ('pusher_gauge'+'pusher_dial')`
 
@@ -244,6 +295,10 @@ candidate faces I reasoned through by hand.
 ## AF-7 — the renderer has no view control, and its fixed +Y camera is wrong for back-modelled assets
 
 **Kind:** tooling gap
+
+**STATUS — OPEN (2026-07-23).** The prototype (`tools/author/preview.py`, `081d674`)
+is committed and was used for every figure in this round; the graduate-or-discard call on
+a real `--yaw` / `--view` flag has not been made.
 
 `setup_camera_lights` (`aitna/bpy/render.py:1518`) hardcodes `u = (0.55, 0.60, 0.52)`.
 Its comment explains the choice well — +Y is the prefab forward, so keying off +Y
@@ -277,6 +332,9 @@ the flag rather than the idea of it.
 
 **Kind:** tooling gap · the single most-repeated question when authoring with charts
 
+**STATUS — OPEN (2026-07-23).** Same as AF-7: `tools/author/measure.py` is committed
+and in use; `aitna measure` has not been decided.
+
 `attach X to:(planar on H normal:n) at:(u,v)` is the right primitive and I used it
 everywhere. But the follow-up question — *where is X now, in world coordinates?* —
 has no answer short of writing a Blender probe. I wrote `bbox.py` early and then
@@ -306,6 +364,16 @@ field and are NOT implemented.
 ## AF-9 — `fn` exists, but the idiom docs route you away from it, and `I-LET` looks for the wrong duplication
 
 **Kind:** docs / discoverability + a missing improve-rule
+
+**STATUS — DONE (`50564ba` docs, `9c31146` + `0623ec4` the lint).** Both halves
+shipped: the telescoping-mast examples now state their segment body once via
+`fn tube(…)` (a proven pure refactor — evaluated parts and joints are structurally
+identical at extend = 0 / 0.5 / 1), and `I-FN` exists in both front ends, gated through
+`grammar_freeze/regressions/`. The design changed under measurement: literal-erasure
+alone missed the mast (its constants are per-stage `let`s, not inline), and an
+ungated rule fired 8× on the corpus with ONE true positive — see the `I-FN` entry in
+`TODO.md` for the three gates that fixed it. STILL OPEN from this entry: tightening
+`I-LET`'s 16-character floor.
 
 Correction to my own first read: I concluded mid-session that Aitna had no helper
 function form and authored five near-identical telescope stages by hand. **It does**
@@ -349,6 +417,9 @@ require short signatures to recur within one `part` before reporting.
 
 **Kind:** docs · minor
 
+**STATUS — DONE (`d5da033`).** The `radial` row now states "WORLD XY only — no axis
+param" and points at `place (ring … at:)`.
+
 I wanted a bolt ring in the XZ plane, read `radial count:6 radius:2 of { bolt }`,
 found no axis parameter, and built it in XY then `rotx`'d the welded result.
 `ring … at:(0,0,1)` has exactly the axis control I wanted, and line 1630 elsewhere
@@ -365,6 +436,8 @@ recommends `place (ring …)` over `radial` — but neither fact is visible from
 ## AF-11 — the warm build path exists, is undiscoverable from the CLI, and can't reach the tiers an author needs
 
 **Kind:** workflow + a concrete capability gap
+
+**STATUS — OPEN, not yet triaged (2026-07-23).**
 
 I authored this entire asset paying a **cold Blender launch (~10–30 s) per geometry
 check**, dozens of times. A warm path was in the repo the whole time:
