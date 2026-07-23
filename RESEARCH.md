@@ -139,6 +139,17 @@ the same-source equivalence tool):
   discriminator is shape: a 2-element array = `Expr`; a single payload = the
   `Domain` container (unwrapped).
 - `parse --json` reads source from `/dev/stdin` via `input=`.
+- **`check --json` carries NO `path` key** — the envelope is `{"diags": [...],
+  "parsed": true}` and multiple files produce one line EACH, in argument order. So a
+  multi-file invocation must be correlated POSITIONALLY (zip the sorted arg list with
+  the output lines); keying on a filename silently collapses every result onto one
+  bogus entry, which looks like "the checker found nothing" rather than an error.
+- Comparing a diagnostic across the two front ends needs a SOURCE conversion, not just
+  two invocations: the Python reference reads pre-freeze syntax (`--` comments), the
+  Rust CLI reads post-freeze (`#` comments). Run the file through
+  `grammar_freeze.emit_postfreeze.emit_program_with_comments` first or the Rust side
+  fails to lex and looks like a divergence. (`grammar_freeze/regressions/` avoids this
+  entirely by requiring comment-free common-subset fixtures.)
 
 ### `module-info --json` is a LOAD-BEARING envelope (like `check --json`)
 
