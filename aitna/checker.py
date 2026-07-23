@@ -1331,6 +1331,59 @@ class Checker:
                          f"`radial`/`linear`/`grid`/`place` (§9.1). "
                          f"(Separate named parts are fine; --no-improve to silence.)", members[0])
 
+        # --- I-FN: parts that share a BODY and differ only in CONSTANTS ---
+        # I-ARRAY (above) matches parts exactly modulo placement, so it sees only
+        # duplication an author could have arrayed. The structural twin it can't see —
+        # five telescope stages differing in a radius and a length — is where drift
+        # bugs live: the bodies are hand-copied, so a late fix reaches four of five.
+        # Re-group the same stripped bodies with literals replaced by holes; a body
+        # that recurs with at least one hole CONSTANT across every instance is one
+        # shared law written out N times, which is what `fn` is for.
+        own_fns = {s.name for s in sd.body if isinstance(s, A.FnStmt)}
+        holes: Dict[str, list] = {}
+        for st in parts:
+            cols: list = []
+            holes.setdefault(self._sig(self._strip_move(st.expr), cols),
+                             []).append((st, cols))
+        for members in holes.values():
+            if len(members) < 3:
+                continue
+            bodies = [self._strip_move(m.expr) for m, _ in members]
+            # An INDEXED SERIES — `segment_0..4`, `stage_1..5` — is the author saying
+            # "these are one thing, numbered". Without it the rule collides with every
+            # assembly that happens to be built from boxes (a loader arm's boom, palm
+            # and finger are not one law written three times), which is most of them.
+            ns = [m.name for m, _ in members]
+            pre = os.path.commonprefix(ns)
+            if not pre or not all(n[len(pre):].isdigit() for n in ns):
+                continue
+            # A single primitive is not a BODY: `fn tier(w,d,h) = cube (w,d,h)`
+            # factors nothing. Two calls deep is where a shared law starts to exist.
+            if self._call_count(bodies[0]) < 2:
+                continue
+            # …and a body that already CALLS one of this shape's `fn`s has taken the
+            # advice; repeating the call per instance is the intended spelling.
+            if self._call_heads(bodies[0]) & own_fns:
+                continue
+            sigs = [self._exact_sig(b) for b in bodies]
+            if max(sigs.count(s) for s in sigs) >= 3:
+                continue                    # ≥3 authored ALIKE — I-ARRAY's case
+            cols = [c for _, c in members]
+            if len({len(c) for c in cols}) != 1 or not cols[0]:
+                continue                    # same holes ⇒ same arity; be safe
+            varying = [i for i in range(len(cols[0]))
+                       if len({c[i] for c in cols}) > 1]
+            if not varying:
+                continue
+            self.err("I-FN",
+                     f"parts {', '.join(ns)} are one body written {len(members)}× — "
+                     f"they share a structure and differ in {len(varying)} of "
+                     f"{len(cols[0])} values. Bind the body once (`fn {pre.rstrip('_')}"
+                     f"(…) = …`) and call it per instance (§3.8): the shared law is "
+                     f"stated in one place, so a later fix can't reach some copies and "
+                     f"miss others. (Separate bodies are fine; --no-improve to silence.)",
+                     members[0][0])
+
         # --- I-DOUBLE-SIDED / S-BEVEL: per-part ---
         for st in parts:
             b = self.lookup(st.name)
@@ -1704,38 +1757,86 @@ class Checker:
         return found[0]
 
     def _exact_sig(self, n) -> str:
+        return self._sig(n)
+
+    def _sig(self, n, lits=None) -> str:
+        """Render `n` to a structural signature string.
+
+        With `lits` omitted this is the EXACT signature — every literal and name is
+        rendered, so two expressions sign alike only if they were authored alike.
+        Pass a list as `lits` for the HOLE signature instead: each numeric literal
+        AND each leaf name renders as `#`, with its value appended to `lits` in
+        render order. Two bodies that differ only in their constants — whether
+        written inline or bound to a per-stage `let` — then share a signature, and
+        the collected columns say WHICH ones differ (see I-FN). `on`/`from` clause
+        hosts stay EXACT even under holes: `planar on base` and `planar on rotor`
+        are different mounts, not one body with a hole in it."""
         if n is None:
             return "0"
         if isinstance(n, A.Num):
-            return repr(n.val)
+            if lits is None:
+                return repr(n.val)
+            lits.append(("num", n.val))
+            return "#"
         if isinstance(n, A.Name):
-            return n.id
+            if lits is None:
+                return n.id
+            lits.append(("ref", n.id))          # a per-stage `let` is a hole too
+            return "#"
         if isinstance(n, A.VecLit):
-            return "(" + ",".join(self._exact_sig(x) for x in n.items) + ")"
+            return "(" + ",".join(self._sig(x, lits) for x in n.items) + ")"
         if isinstance(n, A.ListLit):
-            return "[" + ",".join(self._exact_sig(x) for x in n.items) + "]"
+            return "[" + ",".join(self._sig(x, lits) for x in n.items) + "]"
         if isinstance(n, A.Call):
-            named = ",".join(f"{k}:{self._exact_sig(v)}" for k, v in sorted(n.named.items()))
+            named = ",".join(f"{k}:{self._sig(v, lits)}" for k, v in sorted(n.named.items()))
             # include the `on X` / `from X` clause host — else `planar on A` and
             # `planar on B` (or `cap on tube` and `cap on post`) sign identically and a
             # finish on one is falsely flagged as overriding the other.
-            clauses = ",".join(f"{k}={self._exact_sig(v)}"
+            clauses = ",".join(f"{k}={self._sig(v)}"
                                for k, v in sorted(n.clause_expr.items()))
-            return (n.head + "(" + ",".join(self._exact_sig(p) for p in n.pos)
+            return (n.head + "(" + ",".join(self._sig(p, lits) for p in n.pos)
                     + "|" + named + ("|" + clauses if clauses else "") + ")")
         if isinstance(n, A.Pipe):
-            return self._exact_sig(n.left) + "|>" + self._exact_sig(n.right)
+            return self._sig(n.left, lits) + "|>" + self._sig(n.right, lits)
         if isinstance(n, A.Bin):
-            return "(" + self._exact_sig(n.left) + n.op + self._exact_sig(n.right) + ")"
+            return "(" + self._sig(n.left, lits) + n.op + self._sig(n.right, lits) + ")"
         if isinstance(n, A.Unary):
-            return n.op + self._exact_sig(n.operand)
+            return n.op + self._sig(n.operand, lits)
         if isinstance(n, A.FieldAcc):
-            return self._exact_sig(n.base) + "." + n.name
+            return self._sig(n.base, lits) + "." + n.name
         if isinstance(n, A.Subscript):
-            return self._exact_sig(n.base) + "[" + self._exact_sig(n.index) + "]"
+            return self._sig(n.base, lits) + "[" + self._sig(n.index, lits) + "]"
         if isinstance(n, A.At):
-            return self._exact_sig(n.base) + "@" + self._exact_sig(n.coord)
+            return self._sig(n.base, lits) + "@" + self._sig(n.coord, lits)
         return type(n).__name__
+
+    def _call_walk(self, n, out):
+        if isinstance(n, A.Call):
+            out.append(n.head)
+        for f in getattr(n, "__dataclass_fields__", {}):
+            v = getattr(n, f)
+            if isinstance(v, A.Node):
+                self._call_walk(v, out)
+            elif isinstance(v, (list, tuple)):
+                for y in v:
+                    if isinstance(y, A.Node):
+                        self._call_walk(y, out)
+            elif isinstance(v, dict):
+                for y in v.values():
+                    if isinstance(y, A.Node):
+                        self._call_walk(y, out)
+
+    def _call_count(self, n) -> int:
+        """How many call nodes the expression is built from — a proxy for whether
+        there is a BODY here at all. One call is a primitive with arguments."""
+        out: list = []
+        self._call_walk(n, out)
+        return len(out)
+
+    def _call_heads(self, n) -> set:
+        out: list = []
+        self._call_walk(n, out)
+        return set(out)
 
     def _leaf_profile(self, n):
         """(num_literals, distinct_names) among the leaves under `n` — measures how

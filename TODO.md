@@ -156,9 +156,9 @@ length)` remove the five `inner_radius_*` and five `stroke_*` lets. The five exp
 
 Verified a pure refactor: evaluated parts + joints are structurally identical
 before/after at extend = 0 / 0.5 / 1 (canonical geo dump with Mat4 expanded and
-`_prov` spans dropped) — the rewrite changes how the mast is WRITTEN, not what it
-builds. v1 keeps its 10 I-CARRY + 10 I-MOUNT (it is the deliberately-naive wiring —
-those lints are the point); the two files still differ ONLY in the joint block.
+`_prov` spans dropped). `_v2` goes from 1 I-FN to zero diagnostics; v1 keeps its 10
+I-CARRY + 10 I-MOUNT (it is the deliberately-naive wiring — those lints are the point)
+and loses only I-FN. The two files still differ ONLY in the joint block.
 
 Follow-up left open: **`fn` param names collide with conventional argument labels.**
 `fn tube(outer: …)` trips `I-LABEL-NAME`, so the param is `outer_radius`. Fine here,
@@ -194,3 +194,84 @@ corpus directory before writing, which deletes the `*_EXPECT` files it does not
 produce, and sweeps in every unrelated fixture that has drifted since the last regen
 (65 files when this was done). See RESEARCH.md § Build & Environment for the
 single-fixture recipe used here.
+
+## checker: `I-FN` — structural duplication (I-LET only sees TEXTUAL duplication)
+
+**Today.** `I-LET` (`_collect_dups`, checker.py ~1324/1740) hashes each sub-expression
+to an EXACT rendered signature (`_exact_sig`) and reports a signature that recurs
+≥2× with `len(sig) >= 16`. Because the signature includes every numeric literal, two
+stage bodies that differ in one constant never collide — and because the floor is on
+the SIGNATURE STRING, whether a repeat is reported depends on how long it renders,
+not on how much repeating it. Measured on a probe of five telescope stages plus two
+unrelated parts sharing one transform:
+
+```
+5x  len= 14  below floor  extrude(0.15|)
+5x  len= 15  below floor  rotx((pi/2.0)|)
+2x  len= 22  FIRES        move((0.0,0.0,0.038)|)
+```
+
+So the 5× repeats are silent (one of them by a single character) while a 2×
+coincidence between unrelated assemblies fires. That is backwards on both axes.
+
+**The gap.** Nothing sees a repeated part BODY that varies in a few constants.
+
+**Built on `I-ARRAY`, not on `I-LET` — PROTOTYPE LANDED IN PYTHON, NOT YET PORTED.**
+`suggest_structure` (checker.py ~1283) already groups PARTS by
+`_exact_sig(_strip_move(st.expr))` — part-level iteration with the outer placement
+transform normalized away, firing `I-ARRAY` at ≥3 members and `I-MIRROR` at 2. `I-FN`
+re-groups the same stripped bodies through `_sig(expr, lits)`, the HOLE signature:
+numeric literals *and leaf names* render as `#`, values collected in render order.
+Both erasures are needed — the pusher writes its stage constants inline, the mast
+binds them to per-stage `let`s, and only holing names catches the latter. `on`/`from`
+clause hosts stay exact (`planar on base` ≠ `planar on rotor`).
+
+**The gates, and the evidence for each.** A first cut (literals only, "body has ≥2
+pipe stages") fired 8× across the corpus with **1** true positive: `box`/`cube`
+assemblies dominate, and a loader arm's boom/forearm/palm/finger are not one law
+written four times. Three gates fixed it:
+
+- **an indexed series** — the part names share a prefix and all remainders are digits
+  (`segment_0..4`, `pusher_ram_s2..4`). This is the author declaring "these are one
+  thing, numbered", and it is what separates a telescope from an arm. Removing this
+  gate alone takes the corpus from 3 firings to 18.
+- **≥2 call nodes in the body** — `fn tier(w,d,h) = cube (w,d,h)` factors nothing,
+  so `stepped_pylon`'s six differently-sized cubes are correctly silent. (Counting
+  *calls*, not parens: `cube ((#,#,#))` has two parens but one call.)
+- **the body must not already call one of this shape's `fn`s** — `nautilus_ornament`
+  calls `fn chamber(...)` eight times, which IS the advice; nagging there is wrong.
+
+Plus the inherited ones: ≥3 members, at least one hole varying, and skip when ≥3
+members are authored identically (that is `I-ARRAY`'s case, not this one).
+
+**Measured result: 502 corpus files scanned → 3 firings, all true positives** —
+`telescoping_mast`, `telescoping_mast_v2`, and Reroute's `pusher`. Nothing else in
+the corpus trips it.
+
+**Ported to Rust (2026-07-23).** `hole_sig` / `call_heads_of` / `common_prefix` +
+the rule in `sem::suggest_structure`, with six unit tests covering the positive and
+each gate, plus a byte-for-byte message-parity assertion. Verified differentially:
+every gate fixture and all 248 parseable corpus files agree between the two front
+ends on I-FN presence and message.
+
+**Known limits, carried deliberately.**
+- Only shape-scope `fn`s are consulted for the "already factored" gate; a FILE-scope
+  `fn` called from a part body would not suppress it.
+- An fn candidate whose parts are NOT named as a series is invisible. That is the
+  loosening axis if it proves too tight in practice.
+- **Nothing in the corpus fires I-FN**, so no conformance fixture can catch a future
+  regression — the two masts were the only files that tripped it and they have been
+  rewritten. Combined with the I-row blind spot (`gen_sem.py` freezes only W-/
+  `SEM_CODES` rows, plus the special-cased `IMOUNT_EXPECT`/`IUNUSED_EXPECT`), the unit
+  tests on both sides are the ONLY thing holding parity here. Worth considering a
+  small corpus fixture that exercises it.
+
+**Also worth doing at the same time:** `I-LET`'s `len(sig) >= 16` floor is a proxy for
+"substantial" and misfires both ways. Either raise it for matches that span two
+different `part`s, or require a short signature to recur WITHIN one part before
+reporting.
+
+**Why this matters beyond tidiness.** Every false positive costs disproportionately:
+zero-diagnostics is an achievable target authors drive toward, and a rule that nags
+about an accident while staying silent on the real duplication teaches them to
+scroll past the improve tier.

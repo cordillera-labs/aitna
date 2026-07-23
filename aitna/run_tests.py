@@ -2144,6 +2144,16 @@ thing = shape {
   part b3 = cyl 0.03 0.1 |> move (0.6,0,0)
 }
 """)
+IMPROVE["an indexed series of one body suggests a fn"] = ("I-FN", """
+mast = shape {
+  let r0: distance = 0.42
+  let r1: distance = 0.34
+  let r2: distance = 0.27
+  part segment_0 = extrude (annulus (r0 - 0.05) r0) 1.0 |> move (0,0,0.3)
+  part segment_1 = extrude (annulus (r1 - 0.04) r1) 0.8 |> move (0,0,0.5)
+  part segment_2 = extrude (annulus (r2 - 0.03) r2) 0.6 |> move (0,0,0.7)
+}
+""")
 IMPROVE["mirror pair suggests mirror"] = ("I-MIRROR", """
 thing = shape {
   part wl = box (-0.1,-0.1,0) (0.1,0.1,1) |> move (-0.5,0,0)
@@ -2373,6 +2383,39 @@ turret = shape {
   anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
   joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
   joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- tilt is a mount  -- aitna-ignore: I-MOUNT
+}
+""")
+
+NO_IMPROVE["I-FN not fired for a series of bare primitives"] = ("I-FN", """
+pylon = shape {
+  part tier0 = cube (0.9, 0.9, 0.2) |> move (0,0,0.1)
+  part tier1 = cube (0.7, 0.7, 0.2) |> move (0,0,0.3)
+  part tier2 = cube (0.5, 0.5, 0.2) |> move (0,0,0.5)
+}
+""")
+
+NO_IMPROVE["I-FN not fired when the body already calls a fn"] = ("I-FN", """
+spiral = shape {
+  fn wedge(r: distance, h: distance): Solid = cyl r h |> bevel 0.002
+  part chamber0 = wedge(0.09, 0.05) |> move (0,0,0.1)
+  part chamber1 = wedge(0.11, 0.06) |> move (0,0,0.2)
+  part chamber2 = wedge(0.13, 0.07) |> move (0,0,0.3)
+}
+""")
+
+NO_IMPROVE["I-FN leaves identical bodies to I-ARRAY"] = ("I-FN", """
+rack = shape {
+  part rung_0 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.2)
+  part rung_1 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.4)
+  part rung_2 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.6)
+}
+""")
+
+NO_IMPROVE["I-FN not fired for unrelated parts sharing a primitive"] = ("I-FN", """
+arm = shape {
+  part boom    = box (-0.1,-0.1,0) (0.1,0.1,1.0) |> bevel 0.01
+  part forearm = box (-0.08,-0.08,0) (0.08,0.08,0.7) |> bevel 0.01 |> move (0,0,1.0)
+  part palm    = box (-0.06,-0.06,0) (0.06,0.06,0.2) |> bevel 0.01 |> move (0,0,1.7)
 }
 """)
 

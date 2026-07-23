@@ -1851,6 +1851,95 @@ impl Sem {
             }
         }
 
+        // --- I-FN: parts that share a BODY and differ only in CONSTANTS ---
+        // I-ARRAY (above) matches parts exactly modulo placement, so it sees only
+        // duplication an author could have arrayed. The structural twin it cannot see —
+        // five telescope stages differing in a radius and a length — is where drift bugs
+        // live: the bodies are hand-copied, so a late fix reaches four of five. Re-group
+        // the same stripped bodies by HOLE signature; the gates below are what keep this
+        // from firing on every assembly built out of boxes.
+        let own_fns: Vec<&str> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Fn { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut hole_order: Vec<String> = Vec::new();
+        let mut hole_groups: HashMap<String, Vec<(usize, Vec<String>)>> = HashMap::new();
+        for (i, (_, expr)) in parts.iter().enumerate() {
+            let mut cols: Vec<String> = Vec::new();
+            let sig = hole_sig(strip_move(expr), &mut cols);
+            hole_groups.entry(sig.clone()).or_insert_with(|| {
+                hole_order.push(sig.clone());
+                Vec::new()
+            });
+            hole_groups.get_mut(&sig).expect("just inserted").push((i, cols));
+        }
+        for sig in &hole_order {
+            let members = &hole_groups[sig];
+            if members.len() < 3 {
+                continue;
+            }
+            // An INDEXED SERIES — `segment_0..4`, `stage_1..5` — is the author saying
+            // "these are one thing, numbered". Without it the rule collides with every
+            // assembly that happens to be built from boxes (a loader arm's boom, palm
+            // and finger are not one law written three times), which is most of them.
+            let ns: Vec<&str> = members.iter().map(|(i, _)| parts[*i].0).collect();
+            let pre = common_prefix(&ns);
+            if pre.is_empty()
+                || !ns.iter().all(|n| {
+                    let rest = &n[pre.len()..];
+                    !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+                })
+            {
+                continue;
+            }
+            // A single primitive is not a BODY: `fn tier(w,d,h) = cube (w,d,h)` factors
+            // nothing. Two calls deep is where a shared law starts to exist. (Calls, not
+            // parens — `cube ((#,#,#))` has two parens and one call.)
+            let first_body = strip_move(parts[members[0].0].1);
+            let mut heads: Vec<String> = Vec::new();
+            call_heads_of(first_body, &mut heads);
+            if heads.len() < 2 {
+                continue;
+            }
+            // …and a body that already CALLS one of this shape's `fn`s has taken the
+            // advice; repeating the call per instance is the intended spelling.
+            if heads.iter().any(|h| own_fns.contains(&h.as_str())) {
+                continue;
+            }
+            let sigs: Vec<String> =
+                members.iter().map(|(i, _)| exact_sig(strip_move(parts[*i].1))).collect();
+            if sigs.iter().any(|s| sigs.iter().filter(|x| *x == s).count() >= 3) {
+                continue; // ≥3 authored ALIKE — I-ARRAY's case, not this one
+            }
+            let cols: Vec<&Vec<String>> = members.iter().map(|(_, c)| c).collect();
+            let width = cols[0].len();
+            if width == 0 || cols.iter().any(|c| c.len() != width) {
+                continue; // same holes ⇒ same arity; be safe
+            }
+            let varying =
+                (0..width).filter(|&k| cols.iter().any(|c| c[k] != cols[0][k])).count();
+            if varying == 0 {
+                continue;
+            }
+            let names = ns.join(", ");
+            let count = members.len();
+            let stem = pre.trim_end_matches('_');
+            self.err(
+                "I-FN",
+                format!(
+                    "parts {names} are one body written {count}× — they share a \
+                     structure and differ in {varying} of {width} values. Bind the body \
+                     once (`fn {stem}(…) = …`) and call it per instance (§3.8): the \
+                     shared law is stated in one place, so a later fix can't reach some \
+                     copies and miss others. (Separate bodies are fine; --no-improve to \
+                     silence.)"
+                ),
+            );
+        }
+
         // --- I-DOUBLE-SIDED / S-BEVEL: per-part ---
         for (name, expr) in &parts {
             // a standalone one-sided flat ships back-face-culled; whether the back
@@ -9220,6 +9309,129 @@ fn exact_sig(n: &Expr) -> String {
     }
 }
 
+/// `checker._sig(n, lits)` — the HOLE signature. Every numeric literal AND every
+/// leaf name renders as `#`, with its value pushed to `lits` in render order, so two
+/// bodies that differ only in their constants share a signature and `lits` says WHICH
+/// ones differ (see I-FN). Both erasures are load-bearing: a stage's constants may be
+/// written inline OR bound to a per-stage `let`, and only holing names catches the
+/// latter. `on`/`from` clause ARGS stay exact — `planar on base` and `planar on rotor`
+/// are different mounts, not one body with a hole in it.
+fn hole_sig(n: &Expr, lits: &mut Vec<String>) -> String {
+    match &n.kind {
+        ExprKind::Num(s) => {
+            lits.push(format!("num:{}", const_num(s).map_or_else(|| s.clone(), fmt_num)));
+            "#".into()
+        }
+        ExprKind::Name(id) => {
+            lits.push(format!("ref:{id}"));
+            "#".into()
+        }
+        ExprKind::Vec(items) => format!(
+            "({})",
+            items.iter().map(|x| hole_sig(x, lits)).collect::<Vec<_>>().join(",")
+        ),
+        ExprKind::List(items) => format!(
+            "[{}]",
+            items.iter().map(|x| hole_sig(x, lits)).collect::<Vec<_>>().join(",")
+        ),
+        ExprKind::Call { head, pos, named } => {
+            let h = match &head.kind {
+                ExprKind::Name(s) => s.clone(),
+                _ => hole_sig(head, lits),
+            };
+            // named args sort by KEY, and the holes must be collected in that same
+            // order on every member or the columns would not line up across parts.
+            let mut keys: Vec<&(String, Expr)> = named.iter().collect();
+            keys.sort_by(|a, b| a.0.cmp(&b.0));
+            let ps = pos.iter().map(|p| hole_sig(p, lits)).collect::<Vec<_>>().join(",");
+            let nv = keys
+                .iter()
+                .map(|(k, v)| format!("{k}:{}", hole_sig(v, lits)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{h}({ps}|{nv})")
+        }
+        ExprKind::Clause { word, head, arg } => {
+            format!("{}⟨{word}={}⟩", hole_sig(head, lits), exact_sig(arg))
+        }
+        ExprKind::Pipe(l, r) => format!("{}|>{}", hole_sig(l, lits), hole_sig(r, lits)),
+        ExprKind::Bin(op, l, r) => {
+            format!("({}{op}{})", hole_sig(l, lits), hole_sig(r, lits))
+        }
+        ExprKind::Unary(op, x) => format!("{op}{}", hole_sig(x, lits)),
+        ExprKind::Field(b, name) => format!("{}.{name}", hole_sig(b, lits)),
+        ExprKind::Subscript(b, i) => {
+            format!("{}[{}]", hole_sig(b, lits), hole_sig(i, lits))
+        }
+        ExprKind::At(b, c) => format!("{}@{}", hole_sig(b, lits), hole_sig(c, lits)),
+        ExprKind::Range(..) => "Range".into(),
+        ExprKind::Str(_) => "Str".into(),
+        ExprKind::Sort(_) => "Sort".into(),
+        ExprKind::Empty(_) => "Empty".into(),
+        ExprKind::Closure { .. } => "Closure".into(),
+    }
+}
+
+/// Every call head under `n`, in no particular order (`checker._call_walk`). The
+/// COUNT is a proxy for "is there a body here at all" — one call is a primitive with
+/// arguments — and the SET says whether the body already calls a user `fn`.
+fn call_heads_of(n: &Expr, out: &mut Vec<String>) {
+    if let ExprKind::Call { head, pos, named } = &n.kind {
+        if let ExprKind::Name(h) = &head.kind {
+            out.push(h.clone());
+        }
+        call_heads_of(head, out);
+        for p in pos {
+            call_heads_of(p, out);
+        }
+        for (_, v) in named {
+            call_heads_of(v, out);
+        }
+        return;
+    }
+    match &n.kind {
+        ExprKind::Vec(items) | ExprKind::List(items) => {
+            for x in items {
+                call_heads_of(x, out);
+            }
+        }
+        ExprKind::Clause { head, arg, .. } => {
+            call_heads_of(head, out);
+            call_heads_of(arg, out);
+        }
+        ExprKind::Pipe(l, r) | ExprKind::Bin(_, l, r) => {
+            call_heads_of(l, out);
+            call_heads_of(r, out);
+        }
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => call_heads_of(x, out),
+        ExprKind::Subscript(a, b) | ExprKind::At(a, b) => {
+            call_heads_of(a, out);
+            call_heads_of(b, out);
+        }
+        _ => {}
+    }
+}
+
+/// The character-wise common prefix of `names` (`os.path.commonprefix`, which despite
+/// the module is not path-aware).
+fn common_prefix(names: &[&str]) -> String {
+    let Some(first) = names.first() else {
+        return String::new();
+    };
+    let mut end = first.len();
+    for n in &names[1..] {
+        end = end.min(
+            first
+                .char_indices()
+                .zip(n.char_indices())
+                .take_while(|((_, a), (_, b))| a == b)
+                .last()
+                .map_or(0, |((i, c), _)| i + c.len_utf8()),
+        );
+    }
+    first[..end].to_string()
+}
+
 /// `checker._first_geom_use` — the first call head through which a tainted value
 /// reaches a GEOMETRY argument (a `_GEOM_PRIM_HEADS` positional, or a
 /// `_GEOM_TOPO_LABELS` named arg on any head), scanning the value expressions of
@@ -10333,6 +10545,100 @@ mod tests {
         ));
         assert!(cs.contains(&"E-SORT"), "expected E-SORT, got {cs:?}");
         assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge too, got {cs:?}");
+    }
+
+    // --- I-FN (`checker.suggest_structure`) ------------------------------------
+    // I-ARRAY matches parts EXACTLY modulo placement; I-FN is the structural twin —
+    // one body written N times with different constants. The three negatives below are
+    // the gates that keep it off every assembly built out of boxes; each corresponds to
+    // a real corpus shape that the ungated rule fired on (stepped_pylon,
+    // nautilus_ornament, loader_arm).
+    const IFN_SERIES: &str = concat!(
+        "mast = shape {\n",
+        "  let r0: distance = 0.42\n",
+        "  let r1: distance = 0.34\n",
+        "  let r2: distance = 0.27\n",
+        "  part segment_0 = extrude(annulus(r0 - 0.05, r0), 1.0) |> move((0,0,0.3))\n",
+        "  part segment_1 = extrude(annulus(r1 - 0.04, r1), 0.8) |> move((0,0,0.5))\n",
+        "  part segment_2 = extrude(annulus(r2 - 0.03, r2), 0.6) |> move((0,0,0.7))\n",
+        "}\n"
+    );
+
+    #[test]
+    fn ifn_fires_on_an_indexed_series_of_one_body() {
+        assert!(codes(IFN_SERIES).contains(&"I-FN"), "{:?}", codes(IFN_SERIES));
+    }
+
+    #[test]
+    fn ifn_message_matches_reference() {
+        // byte-for-byte with the Python reference (`suggest_structure`): the fn-name
+        // suggestion is the shared prefix with its trailing `_` trimmed.
+        let prog = parse(IFN_SERIES).expect("fixture parses");
+        let msg = check(&prog).into_iter().find(|d| d.code == "I-FN").expect("fires").msg;
+        assert_eq!(
+            msg,
+            "parts segment_0, segment_1, segment_2 are one body written 3× — they \
+             share a structure and differ in 4 of 4 values. Bind the body once (`fn \
+             segment(…) = …`) and call it per instance (§3.8): the shared law is \
+             stated in one place, so a later fix can't reach some copies and miss \
+             others. (Separate bodies are fine; --no-improve to silence.)"
+        );
+    }
+
+    #[test]
+    fn ifn_skips_a_series_of_bare_primitives() {
+        // `fn tier(w,d,h) = cube(w,d,h)` factors nothing — one call is not a body.
+        let cs = codes(concat!(
+            "pylon = shape {\n",
+            "  part tier0 = cube((0.9, 0.9, 0.2)) |> move((0,0,0.1))\n",
+            "  part tier1 = cube((0.7, 0.7, 0.2)) |> move((0,0,0.3))\n",
+            "  part tier2 = cube((0.5, 0.5, 0.2)) |> move((0,0,0.5))\n",
+            "}\n"
+        ));
+        assert!(!cs.contains(&"I-FN"), "{cs:?}");
+    }
+
+    #[test]
+    fn ifn_skips_a_body_that_already_calls_a_fn() {
+        // the author has taken the advice; repeating the call per instance IS the
+        // intended spelling.
+        let cs = codes(concat!(
+            "spiral = shape {\n",
+            "  fn wedge(r: distance, h: distance): Solid = cyl(r, h) |> bevel(0.002)\n",
+            "  part chamber0 = wedge(0.09, 0.05) |> move((0,0,0.1))\n",
+            "  part chamber1 = wedge(0.11, 0.06) |> move((0,0,0.2))\n",
+            "  part chamber2 = wedge(0.13, 0.07) |> move((0,0,0.3))\n",
+            "}\n"
+        ));
+        assert!(!cs.contains(&"I-FN"), "{cs:?}");
+    }
+
+    #[test]
+    fn ifn_skips_unrelated_parts_sharing_a_primitive() {
+        // a loader arm's boom, forearm and palm are not one law written three times —
+        // the indexed-series gate is what tells them apart from telescope stages.
+        let cs = codes(concat!(
+            "arm = shape {\n",
+            "  part boom = box((-0.1,-0.1,0), (0.1,0.1,1.0)) |> bevel(0.01)\n",
+            "  part forearm = box((-0.08,-0.08,0), (0.08,0.08,0.7)) |> bevel(0.01)\n",
+            "  part palm = box((-0.06,-0.06,0), (0.06,0.06,0.2)) |> bevel(0.01)\n",
+            "}\n"
+        ));
+        assert!(!cs.contains(&"I-FN"), "{cs:?}");
+    }
+
+    #[test]
+    fn ifn_leaves_identical_bodies_to_i_array() {
+        // ≥3 authored ALIKE is I-ARRAY's case; I-FN must not double-report it.
+        let cs = codes(concat!(
+            "rack = shape {\n",
+            "  part rung_0 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0,0,0.2))\n",
+            "  part rung_1 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0,0,0.4))\n",
+            "  part rung_2 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0,0,0.6))\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"I-ARRAY"), "{cs:?}");
+        assert!(!cs.contains(&"I-FN"), "{cs:?}");
     }
 
     #[test]

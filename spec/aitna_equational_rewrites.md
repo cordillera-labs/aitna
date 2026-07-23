@@ -214,6 +214,7 @@ suggestion tells the author what to write:
 | `I-ARRAY` | ≥3 parts = element ∘ distinct transforms | `radial`/`linear`/`grid`/`place … of {element}` | improve | static |
 | `I-MIRROR` | two parts related by one-axis reflection | `mirror axis:_ of {element}` | improve | static |
 | `I-LET` | a sub-expression authored 2+ times verbatim | `let s = …` then reuse `s` | improve | static |
+| `I-FN` | ≥3 indexed parts = one body ∘ distinct constants | `fn body(…) = …` called per instance | improve | static |
 | `I-COUPLE` | parallel joints, separate independent DOF | one driver `param`; `-> dof = driver` | improve | static |
 | `I-UNIFORM` | `map count:n of {i -> e}`, `e` ignores `i` | `radial`/`place … of {e}` (Uniform) | improve | static |
 | `I-DOUBLE-SIDED` | standalone `Surface{OneSided}` part | `… |> double_sided front:_ back:_` | improve | static |

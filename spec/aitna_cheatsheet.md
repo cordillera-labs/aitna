@@ -959,10 +959,10 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
         REACH FOR IT ON REPEATED STAGES. N near-identical bodies differing in a handful of
         constants (telescope segments, a stack of struts, tiers of a mast) is the textbook `fn`:
-        hand-copied bodies are exactly where per-stage drift bugs live, and I-LET cannot see
-        them (it matches sub-expressions TEXTUALLY, so no two stages ever collide). Worked
-        example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are one
-        `fn tube(…)` called five times while the joint chain stays explicit.
+        hand-copied bodies are exactly where per-stage drift bugs live, and I-LET can't see them
+        (it matches sub-expressions TEXTUALLY, so no two stages collide) — I-FN is the rule that
+        can. Worked example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are
+        one `fn tube(…)` called five times while the joint chain stays explicit.
 part    part body = cube (1,1,1)                  output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
@@ -1602,6 +1602,7 @@ limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
 (block/piped body, transform on the part, or `map` fed a FrameSet) — would silently
 drop the part at render) › **improve** `I-*` (a *suggestion* of an op you might want
 — `I-ARRAY` repeated parts→combinator, `I-MIRROR` reflected pair→`mirror`, `I-LET` duplicate→`let`,
+`I-FN` an indexed part series sharing one body→bind it once as a `fn`,
 `I-INERT` an animated driver passed to a rig instance whose joints are all independent
 (uncoupled) — the copies can't move; couple a DOF to the param,
 `I-COUPLE` parallel joints→one driver, `I-UNIFORM`, `I-DOUBLE-SIDED`,

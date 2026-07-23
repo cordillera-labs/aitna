@@ -1253,6 +1253,10 @@ W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, 
 I-ARRAY      ≥3 parts identical modulo a transform — use radial/linear/grid/place
 I-MIRROR     a mirror-symmetric pair of parts — use `mirror axis:_ of {…}`
 I-LET        a non-trivial sub-expression authored 2+ times — bind a `let`
+I-FN         ≥3 INDEXED parts (`seg_0..n`) sharing one body, differing only in
+             constants — bind the body once as a `fn` and call it per instance.
+             The structural twin of I-LET, which matches TEXTUALLY and so cannot
+             see stage bodies that differ in a number.
 I-COUPLE     parallel joints with separate DOF params — couple to one driver (§10)
 I-CARRY      a part depends on a moving host by coordinates/references but is outside
              the resolved attach/joint membership chain — express the relation with
