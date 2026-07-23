@@ -276,3 +276,91 @@ reporting.
 zero-diagnostics is an achievable target authors drive toward, and a rule that nags
 about an accident while staying silent on the real duplication teaches them to
 scroll past the improve tier.
+
+## tests: a fixture for EVERY diagnostic code, and gate every code Python↔Rust
+
+**Trigger for writing this down (2026-07-23):** `I-FN` shipped Python-only and
+nothing caught it. The net for exactly that class of bug — `grammar_freeze/
+regressions/`, whose gate asserts `py == rust` per fixture — existed the whole time;
+the code simply had no fixture in it. Coverage is currently a matter of whoever
+remembered, not a gate, so it will decay again.
+
+### Where coverage actually stands (measured 2026-07-23)
+
+Codes counted by scanning `self.err("X-…")` in `checker.py` plus `"code": "X-…"` in
+`bpy/realize.py` + `bpy/render.py`; fixtures by scanning `run_tests.py`, the Blender
+suites (`bpy/test_geo.py`, `fuzz_build.py`, `test_eval.py`), and
+`regressions/REGRESSIONS_EXPECT`.
+
+| tier | codes | has a fixture | py↔rust gated |
+|---|---|---|---|
+| `E-` error | 26 | 26 | 4 |
+| `W-` warn | 19 | 19 | 0 |
+| `I-` improve | 20 | 20 | 13 |
+| `N-` notice | 4 | 4 | 3 |
+| `S-` style | 8 | 8 | 0 |
+| `B-` build/geometry | 14 | 11 | 0 |
+
+Three separate gaps hide behind those columns:
+
+1. **Convergence, not existence.** 88/91 codes have *a* fixture, but only 20 of the
+   77 non-`B-` codes are gated Python↔Rust. The other 57 are exercised on ONE front
+   end. Corpus-scale parity covers a little of the rest (`SEM_EXPECT` for the four
+   E-codes, `W_EXPECT` for W-codes) — but `sem_parity.rs` filters W to the codes Rust
+   has ALREADY ported, so a W-code the port lacks is excluded rather than flagged.
+   That is the same shape of hole `I-FN` fell through.
+2. **The style tier is switched off in the harness.** Eight `s_*.aitna` fixtures
+   already exist in `regressions/`, and every one records ZERO S-codes
+   (`s_bevel | py= | rust=`): `check_text` defaults styles off and the Rust CLI is
+   invoked without `--styles`, so the tier the fixtures were written for never runs.
+   They currently pin only incidental codes.
+3. **Positives without negatives.** 77 codes have a fires-case; only 18 have a
+   must-NOT-fire case. A rule with no negative case is one refactor away from
+   becoming unconditional without any test noticing.
+
+### Structural exclusions — decide these FIRST, they bound "full"
+
+- **`B-` codes cannot go in `regressions/` at all.** They are build-time geometry
+  review; `sem.rs` emits zero `B-` codes by design. Their home is the Blender suites,
+  and their py↔rust column is permanently N/A.
+- **Parse-level codes may be inexpressible there.** `gen_regressions` aborts unless a
+  fixture parses CLEANLY under both front ends, so `E-PARSE`, `E-DELIM`, and possibly
+  `E-RANGE-CHAIN` cannot have a fixture by construction. Confirm each, and record the
+  exclusion with its reason rather than leaving a silent hole.
+
+### The work, in order
+
+1. **Triage expressibility.** Walk the 57 ungated codes, mark each
+   fixture-able / excluded-with-reason. Output is a checklist, not code.
+2. **Turn the style tier on in the harness.** Python side already folds `r.styles`
+   into the multiset; the Rust CLI needs `--styles`. Decide whether the golden gains
+   a styles column or the harness runs a second pass, then confirm the eight existing
+   `s_*` fixtures light up.
+3. **Add the missing `regressions/` fixtures**, one per code, comment-free
+   common-subset syntax per the dual-parse invariant. Worklist by tier:
+   - `E-` (22): E-ANIM, E-BIND, E-CALL, E-CAP, E-DELIM, E-DOF, E-FINISH-NOWITH,
+     E-IMPORT, E-INSTANCE, E-PORT-DEFAULT, E-PORT-MISSING, E-PORT-PLACED,
+     E-PORT-SUBJECT, E-PORT-VARIANT, E-RANGE-CHAIN, E-REL-AMBIG, E-REL-CSG,
+     E-REL-CYCLE, E-REL-OVERRIDE, E-REL-SUBJECT, E-RELIEF-NODEPTH, E-RESEAT
+   - `W-` (19): W-ANIM-DEAD, W-ANIM-LCM, W-ANIM-MULTI, W-CONST, W-DETACH,
+     W-DOF-UNITS, W-EASE, W-FRAMESET-PART, W-NAME-CONST, W-PATH-PART,
+     W-POLYGON-FLAT, W-RANGE, W-REL-OPAQUE, W-REL-OVERRIDE, W-REL-STAMP,
+     W-RESULT-NAME, W-REVOLVE-FLAT, W-SHADOW-HEAD, W-WHERE-REST
+   - `I-` (7): I-ANIM-OVER, I-CARRY, I-INERT, I-REVOLVE-BAND, I-RIG, I-TRAVEL-SEG,
+     I-UNIFORM
+   - `N-` (1): N-RAIL-SURFACE
+   - `S-` (8): S-ANNOTATE, S-BEVEL, S-CONSTS, S-MAGIC, S-NAMEDARGS, S-NAMING,
+     S-SMOOTH, S-SQRT — blocked on (2).
+   Expect this to FIND port gaps; each one is the point of the exercise, not a
+   setback. Port what it finds to `sem.rs` as it comes up.
+4. **Complete the inline suite.** Add the three codes with no fixture anywhere
+   (`B-DECAL-DIST-CYL`, `B-DETACH`, `B-SEAT` — Blender suites, not `run_tests`), then
+   pair every code with a must-not-fire case, closing the 59 fires-only gap.
+5. **Make it a gate, or it decays.** A small script that enumerates emitted codes and
+   fails when one lacks an inline case, or lacks a `regressions/` fixture and is not
+   on the recorded exclusion list. Without this, step 3 is a snapshot; with it, a new
+   code cannot land untested.
+
+**Sequencing note.** (1) and (2) are cheap and unblock the rest. (3) is the bulk and
+is parallelisable per tier. (5) should land BEFORE (3) finishes, so the fixtures added
+in (3) are what turns the gate green rather than something to be retrofitted.
