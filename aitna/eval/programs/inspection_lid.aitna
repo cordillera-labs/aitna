@@ -1,0 +1,27 @@
+-- A hinged inspection lid on a housing. The lid is seated UP on the housing by
+-- a `by:` joint mount (a real seat, z ≈ 0.44) and swings open. The lid is dark
+-- charcoal, and ONLY its top face carries a bright hazard stripe.
+--
+-- BUG #2: the hazard finish's plane comes out at the lid's OWN local top
+-- (z ≈ 0.08), NOT the seated top (z ≈ 0.52). The finish pass only builds its
+-- seat map when an `attach` STATEMENT exists; a `by:` joint mount seats the part
+-- but isn't an AttachStmt, so the plane misses the seated faces and the stripe
+-- vanishes.
+inspection_lid = shape {
+  let steel:    Material = material base_color:(0.55, 0.57, 0.62) metallic:0.8 roughness:0.40
+  let charcoal: Material = material base_color:(0.10, 0.10, 0.12) metallic:0.7 roughness:0.55
+  let hazard:   Material = material base_color:(0.98, 0.45, 0.05) roughness:0.35
+
+  part housing = box (-0.30, -0.30, 0.00) (0.30, 0.30, 0.40)
+  part lid     = box (-0.26, -0.26, 0.00) (0.26, 0.26, 0.08)
+
+  anchor hinge_seat = frame origin:(0, 0, 0.44) normal:(0, 0, 1) up:(0, 1, 0)
+  surface lid_top = planar on lid normal:(0, 0, 1)
+
+  joint lift = hinge lid to:hinge_seat by:((planar on lid normal:(0, 0, -1)) @ center)
+               -> open: angle in 0..1.4 = 0
+
+  finish housing with:steel
+  finish lid     with:charcoal    -- whole lid: dark
+  finish lid_top with:hazard      -- ONLY the top face: bright orange
+}

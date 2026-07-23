@@ -2,11 +2,11 @@
   "_": "Committed ratchet for grammar_freeze/ir_equiv.py --gate. Regenerate with: PYTHONPATH=. python3 -m grammar_freeze.ir_equiv --update-baseline   — then COMMIT the diff. A moved number is a reviewable claim about Python<->Rust IR parity, so it belongs in the same commit as the change that moved it.",
   "counts": {
     "pass": 6,
-    "prov_only": 301,
+    "prov_only": 303,
     "skip": 12,
     "fail": 0,
     "ref_fail": 23,
-    "struct_ok": 307
+    "struct_ok": 309
   },
   "prov_ref_keys": [
     "axis_end_x_source_ref",

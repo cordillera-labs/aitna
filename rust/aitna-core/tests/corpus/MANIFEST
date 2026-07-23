@@ -20,15 +20,6 @@ assets__lib__piston_ram.aitna ACCEPT
 assets__lib__rail_carrier.aitna ACCEPT
 assets__lib__rail_slide.aitna ACCEPT
 assets__lib__u_joint.aitna ACCEPT
-gallery__decal_placard.aitna ACCEPT
-gallery__faceted_gem.aitna ACCEPT
-gallery__gyro_gimbal.aitna ACCEPT
-gallery__hazard_bollard.aitna ACCEPT
-gallery__neon_lattice_spire.aitna ACCEPT
-gallery__pattern_coupons.aitna ACCEPT
-gallery__riven_monolith.aitna ACCEPT
-gallery__spectrum_ring.aitna ACCEPT
-gallery__tread_plate.aitna ACCEPT
 eval__programs__access_panel.aitna ACCEPT
 eval__programs__adjustable_rack.aitna ACCEPT
 eval__programs__airlock_keypad.aitna ACCEPT
@@ -138,6 +129,7 @@ eval__programs__indicator_strip.aitna ACCEPT
 eval__programs__injector_boss.aitna ACCEPT
 eval__programs__inner_rib_pipe.aitna ACCEPT
 eval__programs__inner_track_ring.aitna ACCEPT
+eval__programs__inspection_lid.aitna ACCEPT
 eval__programs__instrument_console.aitna ACCEPT
 eval__programs__iris_hatch.aitna ACCEPT
 eval__programs__iris_vent.aitna ACCEPT
@@ -238,6 +230,7 @@ eval__programs__truss_probe.aitna ACCEPT
 eval__programs__tuned_silo.aitna ACCEPT
 eval__programs__turbine_intake.aitna ACCEPT
 eval__programs__turned_vase.aitna ACCEPT
+eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
 eval__programs__vent_collar.aitna ACCEPT
 eval__programs__vent_collar_v2.aitna ACCEPT
@@ -258,3 +251,12 @@ eval__programs__work_lamp.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT
+gallery__decal_placard.aitna ACCEPT
+gallery__faceted_gem.aitna ACCEPT
+gallery__gyro_gimbal.aitna ACCEPT
+gallery__hazard_bollard.aitna ACCEPT
+gallery__neon_lattice_spire.aitna ACCEPT
+gallery__pattern_coupons.aitna ACCEPT
+gallery__riven_monolith.aitna ACCEPT
+gallery__spectrum_ring.aitna ACCEPT
+gallery__tread_plate.aitna ACCEPT

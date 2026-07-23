@@ -1,0 +1,20 @@
+-- A turntable: a base with a bolt fastened to its top, and a platter that spins
+-- continuously at runtime. `spin` is a declared, animated driver, so the STATIC
+-- IR freezes the joint DOF at 0 and records ONE skip note (the crane idiom).
+--
+-- This asset pins Bug #1 (doubled skip rows): the single frozen-DOF skip must
+-- appear exactly ONCE, even though the body also carries an `attach` — which
+-- once made the finish pass re-run the assembly and emit every skip twice.
+turntable = shape {
+  param spin: angle in 0..tau = 0
+  animate spin loop period: 4.0
+
+  part base    = box (-0.30, -0.30, 0.00) (0.30, 0.30, 0.10)
+  part bolt    = disc 0.030 |> extrude 0.06
+  part platter = disc 0.280 |> extrude 0.04 |> move (0, 0, 0.10)
+
+  attach bolt to:(planar on base normal:(0, 0, 1)) at:(0.5, 0.5)
+
+  anchor spindle = axis (segment (0, 0, 0.10) (0, 0, 0.14))
+  joint turn = hinge platter to:spindle -> angle = spin
+}
