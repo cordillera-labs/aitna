@@ -191,6 +191,23 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
                 "nx": 2, "ny": 1, "nz": 1,
                 "gap": 0.008, "seed": 3.0}"#,
         ),
+        // `edges x` — ALL FIVE fields ride the wire, three of them null here.
+        (
+            "Edges",
+            r#"{"$": "Edges",
+                "child": {"$": "Prim", "kind": "cyl", "params": {"h": 0.3, "r": 0.2}},
+                "by": "all", "vec": null, "other": null, "index": null}"#,
+        ),
+        // The filtered form, and the `other`/`index` slots the `∂` family fills.
+        (
+            "Edges/shared",
+            r#"{"$": "Edges",
+                "child": {"$": "Prim", "kind": "sphere", "params": {"r": 0.2}},
+                "by": "shared", "vec": [0.0, 0.0, 1.0],
+                "other": {"$": "Edges", "child": null, "by": "boundary",
+                          "vec": null, "other": null, "index": null},
+                "index": 2}"#,
+        ),
     ];
 
     let mut diffs = Vec::new();

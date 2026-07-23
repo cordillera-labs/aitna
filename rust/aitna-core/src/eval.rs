@@ -1161,6 +1161,11 @@ impl<'a> Env<'a> {
                     let rail_val = self.eval(arg)?.geo()?;
                     let rail = match rail_val {
                         Geo::Path { .. } => rail_val,
+                        // An `Edges` rail sweeps EACH assembled path (M2 — the
+                        // group-map rule); a single loop gives one tube. It rides
+                        // through UNCHANGED — taking its rim points would collapse a
+                        // twelve-edge wireframe to one polyline.
+                        Geo::Edges { .. } => rail_val,
                         other => {
                             let pts = chart::geo_path_pts(&other).ok_or_else(|| {
                                 "sweep needs a Path rail (`along <path>`)".to_string()
@@ -1177,6 +1182,21 @@ impl<'a> Env<'a> {
                 }
             }
             return Err("`along` clause expects a `sweep(...)` head".into());
+        }
+        // `edges from <solid>` — the clause spelling of `edges <solid>`
+        // (`_call_edges` reads `n.clause_expr["from"]` FIRST, falling back to
+        // `n.pos[0]`). Any `direction:`/`normal:` filter rides on the head call.
+        if word == "from" {
+            match &head.kind {
+                ExprKind::Name(id) if id == "edges" => return self.eval_edges(arg, &[]),
+                ExprKind::Call { head: h, named, .. }
+                    if matches!(&h.kind, ExprKind::Name(n) if n == "edges") =>
+                {
+                    let named = named.clone();
+                    return self.eval_edges(arg, &named);
+                }
+                _ => {}
+            }
         }
         // `mirror(axis:…) of { <raw geo> }` — a raw-geo mirror body evaluates to a
         // `Group` of the original + its reflection, NO rig (the UNIFORM tier of
@@ -1961,6 +1981,29 @@ impl<'a> Env<'a> {
     }
 
     /// A primitive/builtin argument by position or colon-name (`_parg`).
+    /// `_call_edges` (`evaluator.py:2301`), shared by the `edges x` call form and
+    /// the `edges from x` clause form. `direction:` wins over `normal:` (an
+    /// `elif`), and `other`/`index` stay null — a `by:"shared"` set only comes from
+    /// `(∂A) ∩ (∂B)`, an `index` only from an `edges(x)[k]` subscript.
+    fn eval_edges(&mut self, src: &Expr, named: &[(String, Expr)]) -> Result<Val, String> {
+        let pick = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, e)| e.clone());
+        let (by, vec) = if let Some(e) = pick("direction") {
+            ("direction", Some(self.eval(&e)?.v3()?))
+        } else if let Some(e) = pick("normal") {
+            ("normal", Some(self.eval(&e)?.v3()?))
+        } else {
+            ("all", None)
+        };
+        let child = self.eval(src)?.geo()?;
+        Ok(Val::Geo(Box::new(Geo::Edges {
+            child: Some(Box::new(child)),
+            by: by.to_string(),
+            vec,
+            other: None,
+            index: None,
+        })))
+    }
+
     fn parg(&mut self, pos: &[Expr], named: &[(String, Expr)], i: usize, name: &str) -> Result<Val, String> {
         if i < pos.len() {
             return self.eval(&pos[i]);
@@ -2353,6 +2396,17 @@ impl<'a> Env<'a> {
                     rig: None,
                     stamps: Vec::new(),
                 })))
+            }
+            // `edges x` (`_call_edges`, evaluator.py:2301) — a solid's edges as PATH
+            // geometry (a Group of Paths, assembled by connectivity in the
+            // realizer): a sweep rail / map target or a bevel selector.
+            // `direction:`/`normal:` narrow to an edge family. The `edges from X`
+            // spelling arrives as a `from` CLAUSE and is handled in `eval_clause`.
+            "edges" => {
+                let src = pos
+                    .first()
+                    .ok_or_else(|| "edges needs a solid: `edges x` or `edges from x`")?;
+                self.eval_edges(src, named)
             }
             // `plane s` — a `s×s` filled quad (`_call_plane`).
             "plane" => {

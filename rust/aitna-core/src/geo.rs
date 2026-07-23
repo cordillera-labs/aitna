@@ -135,6 +135,26 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
+    /// A solid's edges as PATH geometry — a Group of Paths, first-class enough to
+    /// be a sweep rail / map target or a bevel selector (`geo.py:357`). `by` is
+    /// `all | direction | normal | boundary | shared`; `vec` the direction/normal
+    /// filter; `other` the second edge set for `by:"shared"` (`(∂A) ∩ (∂B)`);
+    /// `index` the k-th assembled path (an `edges(x)[k]` subscript). `geo_to_json`
+    /// walks every dataclass field, so ALL FIVE ride the wire even when null.
+    /// Connectivity assembly (edges → maximal polylines/loops) lives in the
+    /// realizer, so this node is symbolic here.
+    Edges {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        by: String,
+        #[serde(default)]
+        vec: Option<[f64; 3]>,
+        #[serde(default)]
+        other: Option<Box<Geo>>,
+        #[serde(default)]
+        index: Option<i64>,
+    },
+
     /// Destructively split ONE solid into a Group of fragment solids — the 3-D
     /// sibling of `panel` (`geo.py:345`). `dist` is `grid` (nx/ny/nz block dice) or
     /// `voronoi`/`poisson` (`count` organic shards); `gap` is the kerf. RECORDING

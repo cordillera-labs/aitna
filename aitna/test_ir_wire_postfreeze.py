@@ -554,6 +554,15 @@ ASSETS = [
         "aitna/eval/programs/fracture_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__fracture_probe.aitna",
     ),
+    # `edges x` / `edges from x` with `direction:`/`normal:` — a solid's edges as
+    # PATH geometry. Pins that ALL FIVE wire fields ride even when null
+    # (`other`/`index` are unreachable without `∂`/subscripts), that `direction:`
+    # wins over `normal:`, and that an `Edges` sweep RAIL passes through unchanged
+    # instead of being flattened to its rim points.
+    (
+        "aitna/eval/programs/edges_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__edges_probe.aitna",
+    ),
 ]
 
 

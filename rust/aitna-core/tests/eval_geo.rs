@@ -1751,3 +1751,24 @@ fn fracture_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/fracture_probe.aitna",
     );
 }
+
+/// `edges` gate — a solid's edges as PATH geometry (`_call_edges`,
+/// evaluator.py:2301). Symbolic here: connectivity assembly (edges -> maximal
+/// polylines/loops, "M1") lives in the realizer, so the node records only child +
+/// filter. `edges_probe` pins the wire shape (ALL FIVE fields emitted, three of
+/// them null across this whole family), both spellings (`edges x` and the `from`
+/// clause), that `direction:` WINS over `normal:` (an if/elif in the reference),
+/// and the corpus shape — an `Edges` sweep RAIL rides through UNCHANGED, since
+/// taking its rim points would collapse a twelve-edge wireframe to one polyline.
+#[test]
+fn edges_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__edges_probe.aitna", "edges_probe");
+}
+#[test]
+fn edges_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__edges_probe.aitna",
+        "edges_probe",
+        "aitna/eval/programs/edges_probe.aitna",
+    );
+}
