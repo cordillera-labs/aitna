@@ -407,14 +407,66 @@ materializing post-freeze twins on the fly and batch-running one subprocess:
       PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
           python3 -m grammar_freeze.import_equiv
 
-- **`ir_equiv.py`** — the IR WIRE (`aitna compile --json`, new): for every asset
-  under `aitna/eval/programs/` + `aitna/gallery/` (~226 files), each top-level
-  shape's `compile_ir` wire is compared PASS (byte-exact) / PROV-ONLY (strip_prov
-  identical — the reference compiles pre-freeze source, so `source_ref` line/col
-  legitimately shift) / SKIP (Rust errored on an unported construct, grouped) /
-  FAIL (Rust wire differs structurally — a real byte-exact bug the ~36 curated
-  goldens missed, reported with the first differing JSON path). FAIL count is the
-  parity-confidence metric.
+- **`ir_equiv.py`** — the IR WIRE (`aitna compile --json`): for every asset under
+  `aitna/eval/programs/` + `aitna/gallery/` (~264 files, ~301 shapes), each
+  top-level shape's `compile_ir` wire is compared PASS (byte-exact) / PROV-ONLY
+  (differs only in provenance) / SKIP (Rust errored on an unported construct,
+  grouped) / FAIL (a non-provenance difference — a real byte-exactness bug the ~36
+  curated goldens missed) / ref-fail (the reference itself could not compile it).
 
       PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
-          python3 -m grammar_freeze.ir_equiv [--verbose]
+          python3 -m grammar_freeze.ir_equiv [--verbose]        # report
+      PYTHONPATH=. ... python3 -m grammar_freeze.ir_equiv --gate            # ratchet
+      PYTHONPATH=. ... python3 -m grammar_freeze.ir_equiv --update-baseline # re-pin
+      PYTHONPATH=. python3 -m grammar_freeze.ir_equiv --selftest  # comparator only
+
+  **PROV-ONLY is the correct steady state, not a bug bucket.** The reference
+  compiles PRE-freeze source while Rust compiles the codemod twin, so line/col
+  provenance *must* differ; PASS can only ever be a handful. Nothing here is
+  premised on driving PROV-ONLY to zero.
+
+  Three properties this gate depends on, each of which was once absent:
+
+  1. **The comparator is typed.** PASS/PROV-ONLY used to be decided by
+     `strip_prov(json.loads(a)) == strip_prov(json.loads(b))` — Python `==` over
+     parsed JSON, which cannot see int-vs-float, bool-vs-int, signed zero, or two
+     float SPELLINGS that round-trip to the same double (`1e-05` vs `0.00001`).
+     A formatting-only divergence therefore demoted PASS→PROV-ONLY *silently* and
+     never reddened the exit code. `typed_diffs` walks with the raw number token
+     text and json type retained, and classifies each residual leaf as provenance
+     or REAL. `--selftest` (10 cases, run automatically before every measurement)
+     is that comparator's own gate.
+
+     Provenance is NOT decided purely by key name. `source` is excused only at the
+     asset ROOT (measured: that is its only occurrence corpus-wide), so a future
+     IR field named `source` FAILs instead of vanishing. `*source_ref` stays
+     name-matched — it is a naming convention, not a schema — but the observed set
+     is pinned in the baseline, so a NEW one is a reviewed change. `spans` are
+     canonicalised by `_canon_spans` BEFORE the walk, which drops the shifting
+     line/col but keeps face count + face→statement partition, so a real span bug
+     still FAILs.
+
+  2. **The counts are a committed ratchet** (`ir_equiv_baseline.json`). Without it
+     SKIP could grow 37→150, PASS collapse 6→0 and ref-fail grow, all exiting 0 —
+     the tool only ever exited non-zero on FAIL. PASS and PASS+PROV-ONLY may not
+     fall; SKIP, FAIL and ref-fail may not rise. `prov_only` alone is recorded but
+     never gated (it is the steady state and moves with corpus size). FAIL>0 is
+     **not** itself red: the port has a known enumerated tail. *Movement* is red.
+
+     **If you legitimately improve the numbers** (`--gate` says IMPROVEMENT), run
+     `python3 -m grammar_freeze.ir_equiv --update-baseline` and commit the JSON in
+     the same commit as the change that earned it. That is the whole procedure —
+     the moved number in the diff is the review surface.
+
+  3. **The binary must not be stale.** Both this and `same_source_equiv` resolve
+     their binary through `rust_bin.py`, which refuses (exit 2) one older than the
+     newest Rust source. A stale debug binary once produced *identical bucket
+     totals* — invisible in the headline — while the PROV-ONLY contents carried 16
+     real divergences. It does not rebuild for you (`cd rust && cargo build`);
+     `AITNA_ALLOW_STALE_BIN=1` downgrades the refusal to a warning.
+
+  `--gate` is wired to `cargo test` by `rust/aitna-cli/tests/ir_equiv_gate.rs`
+  (~36 s), the twin of `import_equiv_gate.rs`. Real, non-provenance divergences
+  that are an OPEN DESIGN QUESTION rather than a port bug are pinned individually
+  in `KNOWN_DIVERGENCES` so they cannot hide in the FAIL count; a pin that stops
+  firing is reported as STALE PIN and fails `--gate`.

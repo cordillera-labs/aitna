@@ -199,3 +199,42 @@ the script.
 Exit: (2) is done, so `gen_conformance.py --update` is now safe to run and
 review; then decide on (1) with the EXPECT rows generated alongside, and (3)+(4)
 land with the same regeneration.
+
+## OPEN DESIGN QUESTION — signed zero in the IR wire (`hanging_chain`)
+
+`grammar_freeze/ir_equiv.py`'s typed comparator finds exactly ONE real,
+non-provenance divergence hiding in the 248 PROV-ONLY shapes:
+
+    aitna/eval/programs/hanging_chain.aitna::hanging_chain
+    $.parts[2].geo.a.items[0].mat.m[11]      python `0.0`   rust `-0.0`
+
+It was invisible before because the old PROV-ONLY test was `==` on parsed JSON,
+where `0.0 == -0.0`. It is a genuine **wire byte** difference: `to_wire()` is a
+byte-exact contract and the two implementations do not agree on it.
+
+**This is undecided, not deferred.** Is a signed-zero mat4 element a Rust bug (a
+negation the reference does not perform, or performs in a different order) or an
+accepted IEEE artifact that the wire contract should tolerate? Deciding it means
+choosing between "the transform math must match term-for-term" and "the wire
+normalises `-0.0` to `0.0`" — and the second is a change to a published contract
+(`spec/`, `aitna/golden/ir_wire/`), so it is not a fix to make casually.
+
+Until it is answered it is pinned by exact path in `ir_equiv.KNOWN_DIVERGENCES`,
+which keeps the FAIL count at its baseline while printing the divergence in full
+on every run. **Do not "fix" it by normalising the wire, and do not fold it into
+the FAIL bucket** — a pin that stops firing is reported as a STALE PIN and fails
+`--gate`, so it cannot rot either way.
+
+## The Python gate battery has no runner
+
+There is no CI workflow, no Makefile and no runner script in this repo: every
+`grammar_freeze` suite is invoked by hand from prose in `CONTRIBUTING.md` /
+`grammar_freeze/README.md`. The ones that matter most are re-exposed as `cargo
+test` integration tests (`rust/aitna-cli/tests/{same_source,import_equiv,ir_equiv}_gate.rs`),
+which is the only reason they run at all — but that is a workaround, and every
+suite NOT so wired (`oracle`, `structural_equiv`, `stmt_equiv`,
+`canon_completeness`, `comment_preserve`, `clause_binding`, `negatives_check`,
+`migrate_check`, `import_check`, `fuzz_*`) is effectively opt-in.
+
+Exit: one runner (`make check` or a `tools/` script) that runs the battery and
+returns a single status, so "the suites are green" is a claim someone can check.

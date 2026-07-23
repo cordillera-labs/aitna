@@ -113,4 +113,29 @@ calling it green is how a port ratifies its own bugs.
 
 **Give the gate teeth.** A gate that cannot fail is not a gate: perturb the
 implementation (drop an `abs`, factor a polynomial with Horner, force a flag)
-and confirm the test fails at a specific value before you trust it.
+and confirm the test fails at a specific value before you trust it. Check the
+**exit code**, not the printed verdict, and not through a pipe (a pipe reports the
+last command's status). A tool that prints FAIL and exits 0 is documentation.
+
+## The `ir_equiv` baseline (read this before you re-pin it)
+
+`grammar_freeze/ir_equiv.py --gate` compares the whole-corpus Python↔Rust IR-wire
+matrix against the committed ratchet `grammar_freeze/ir_equiv_baseline.json`, and
+`rust/aitna-cli/tests/ir_equiv_gate.rs` runs it under `cargo test`. FAIL > 0 is
+not red — the port has a known enumerated tail. **Movement is red, in either
+direction.**
+
+* **Wrong-way move** (PASS or PASS+PROV-ONLY fell; SKIP, FAIL or ref-fail rose):
+  a port regression. Fix the shape the report names. Do **not** re-pin to go green.
+* **Right-way move**: you improved the port. Record it:
+
+      PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
+          python3 -m grammar_freeze.ir_equiv --update-baseline
+
+  and commit the JSON **in the same commit as the change that earned it**. The
+  moved number in the diff is the review surface — that is the entire procedure.
+
+Two things the gate also refuses, both because they once hid a real divergence:
+a **stale Rust binary** (older than `rust/**`; rebuild, or set
+`AITNA_ALLOW_STALE_BIN=1` deliberately), and a **new `*source_ref` key name** that
+would be excused as provenance without anyone having looked at it.

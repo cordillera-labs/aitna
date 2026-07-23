@@ -294,8 +294,10 @@ default formatter does not: CPython goes exponential at `exp10 < -4` while
 serde_json holds positional one decade longer (`1e-05` vs `0.00001`), and CPython
 zero-pads the exponent to two digits (`1e-06` vs `1e-6`). This was silently
 demoting assets from PASS to PROV-ONLY in `grammar_freeze/ir_equiv.py` (whose
-PROV-ONLY verdict is a `strip_prov` STRUCTURAL compare, so a formatting-only
-divergence is invisible in the headline numbers). A decal on a FLAT host computes
+PROV-ONLY verdict was then a `strip_prov` STRUCTURAL compare — `==` on parsed
+JSON — so a formatting-only divergence was invisible in the headline numbers;
+`ir_equiv` now uses a TYPED comparator that retains each number's raw token text,
+and this class FAILs). A decal on a FLAT host computes
 `ztol = dev + 1e-5` with `dev == 0`, so `1e-05` is reachable from ordinary
 authoring, not an exotic corner.
 
