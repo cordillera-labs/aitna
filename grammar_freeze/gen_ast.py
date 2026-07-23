@@ -17,11 +17,21 @@ the vocabulary (a call's named args) becomes a sorted list of `[key, value]`
 pairs, so the whole tree is arrays / strings / null / bool with no object-key
 ordering to reconcile. `None` -> null.
 
-Run from the repo root:  PYTHONPATH=. python3 grammar_freeze/gen_ast.py
+This is a DRY RUN by default (like `gen_conformance.py`): it reports which
+goldens would be written, changed, or orphaned, and writes NOTHING. Pass
+`--update` to apply the writes and `--prune` to delete orphans (a golden whose
+fixture is no longer an ACCEPT row). Both want a reviewed diff. The actual gate
+is the Rust `ast_parity` test, not this script's exit code; running it bare is
+the quickest way to see whether the AST goldens have drifted.
+
+  PYTHONPATH=. python3 grammar_freeze/gen_ast.py            # dry run — reports
+  PYTHONPATH=. python3 grammar_freeze/gen_ast.py --update   # write changed/new
+  PYTHONPATH=. python3 grammar_freeze/gen_ast.py --update --prune   # + remove orphans
 """
 from __future__ import annotations
 import json
 import os
+import sys
 
 from grammar_freeze import grammar_peg as G
 
@@ -41,27 +51,65 @@ def canon(x):
     return x
 
 
-def main() -> int:
+def _golden_text(name: str) -> str:
+    """The canonical golden bytes for one fixture (compact JSON + trailing \\n)."""
+    src = open(os.path.join(CORPUS, name)).read()
+    tree = G.parse(src)  # list of toplevel stmt tuples
+    return json.dumps(canon(tree), ensure_ascii=False,
+                      separators=(',', ':'), sort_keys=False) + '\n'
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    update = '--update' in argv
+    prune = '--prune' in argv
     os.makedirs(OUT_DIR, exist_ok=True)
-    for f in os.listdir(OUT_DIR):
-        if f.endswith('.json'):
-            os.remove(os.path.join(OUT_DIR, f))
 
     manifest = os.path.join(CORPUS, 'MANIFEST')
     accepts = [line.split()[0] for line in open(manifest)
                if line.strip() and line.split()[1] == 'ACCEPT']
 
-    n = 0
+    on_disk = {f for f in os.listdir(OUT_DIR) if f.endswith('.json')}
+    expected = {name + '.json' for name in accepts}
+    orphans = sorted(on_disk - expected)
+
+    new, changed, uptodate = [], [], 0
     for name in accepts:
-        src = open(os.path.join(CORPUS, name)).read()
-        tree = G.parse(src)                      # list of toplevel stmt tuples
-        out = os.path.join(OUT_DIR, name + '.json')
-        with open(out, 'w') as fh:
-            json.dump(canon(tree), fh, ensure_ascii=False,
-                      separators=(',', ':'), sort_keys=False)
-            fh.write('\n')
-        n += 1
-    print(f'wrote {n} AST goldens to {OUT_DIR}')
+        want = _golden_text(name)
+        path = os.path.join(OUT_DIR, name + '.json')
+        if not os.path.exists(path):
+            new.append(name)
+        elif open(path).read() != want:
+            changed.append(name)
+        else:
+            uptodate += 1
+        if update:
+            with open(path, 'w') as fh:
+                fh.write(want)
+
+    if update and prune:
+        for f in orphans:
+            os.remove(os.path.join(OUT_DIR, f))
+
+    # ---- report (identical whether or not it wrote) ----
+    verb = 'wrote' if update else 'would write'
+    if new:
+        print(f'{verb} {len(new)} NEW golden(s):')
+        for n in new:
+            print(f'   + {n}')
+    if changed:
+        print(f'{verb} {len(changed)} CHANGED golden(s):')
+        for n in changed:
+            print(f'   ~ {n}')
+    if orphans:
+        pverb = 'removed' if (update and prune) else 'ORPHANED (re-run with --prune to delete)'
+        print(f'{pverb}: {len(orphans)} golden(s) with no ACCEPT row:')
+        for f in orphans:
+            print(f'   - {f}')
+    drift = len(new) + len(changed) + (len(orphans) if not prune else 0)
+    if not update and drift:
+        print(f'{drift} golden(s) out of date — re-run with --update to apply.')
+    print(f'{uptodate} up-to-date, {len(accepts)} ACCEPT fixtures total.')
     return 0
 
 

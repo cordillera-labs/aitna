@@ -718,19 +718,26 @@ def main():
             print(f'              a={_short(ex[3])}')
             print(f'              b={_short(ex[4])}')
 
-    if perrs and verbose:
-        print(f'\n  --- parse errors ({len(perrs)}) ---')
+    # A parse error means ONE parser rejects a source the others accept — a
+    # parser disagreement, exactly what this gate exists to catch. Always surface
+    # it (not only under --verbose) so a --strict failure is diagnosable, and fold
+    # it into the gate: an uncatalogued parse divergence must fail --strict, just
+    # like a novel AST-divergence class. (There is no parse-error ALLOW list; add
+    # an escape hatch here if a legitimate parse divergence ever appears.)
+    if perrs:
+        print(f'\n  --- parse errors ({len(perrs)}) — a parser rejects a source others accept ---')
         seen = {}
         for lbl, who, msg in perrs:
             seen.setdefault((who, msg[:50]), []).append(lbl)
         for (who, msg), lbls in sorted(seen.items(), key=lambda x: -len(x[1])):
-            print(f'  [{len(lbls):3}] {who}: {msg}')
+            print(f'  [{len(lbls):3}] {who}: {msg}   e.g. {lbls[0]}')
 
-    ok = not novel and not (strict and any(c not in ALLOW for c in findings))
+    ok = not novel and not perrs and not (strict and any(c not in ALLOW for c in findings))
     print(f'\n=== {"CLEAN (all divergences catalogued)" if ok else "DIVERGENCE"}: '
-          f'{sum(len(v) for v in findings.values())} total, {len(novel)} novel class(es) ===')
+          f'{sum(len(v) for v in findings.values())} total, {len(novel)} novel class(es), '
+          f'{len(perrs)} parse-error(s) ===')
     if strict:
-        return 0 if not novel else 1
+        return 0 if (not novel and not perrs) else 1
     return 0
 
 

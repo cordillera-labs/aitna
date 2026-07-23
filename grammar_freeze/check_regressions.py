@@ -37,7 +37,11 @@ from aitna.checker import check_text
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES_DIR = os.path.join(ROOT, "grammar_freeze", "regressions")
 GOLDEN_PATH = os.path.join(FIXTURES_DIR, "REGRESSIONS_EXPECT")
-RUST_BIN = os.path.join(ROOT, "rust", "target", "debug", "aitna")
+# Honour `AITNA_RUST_BIN` like the other gates (ir_equiv / diag_surface): a
+# release-only build has no `target/debug/aitna`, and CONTRIBUTING tells you to
+# set this var. Falls back to the debug binary when unset (unchanged default).
+RUST_BIN = os.environ.get("AITNA_RUST_BIN",
+                          os.path.join(ROOT, "rust", "target", "debug", "aitna"))
 
 # The escape hatch for a future INTENTIONALLY-divergent fixture. Empty today —
 # every fixture in the seed set converges. Each entry: "slug": "why".

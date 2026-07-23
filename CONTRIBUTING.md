@@ -117,10 +117,12 @@ Every step below exists because skipping it has silently cost us coverage:
    The codemod also rewrites juxtaposition; a hand-written twin diverges from
    what `ir_equiv` actually materializes.
 3. **Register the twin in `rust/aitna-core/tests/corpus/MANIFEST`** (sorted) and
-   run `python3 -m grammar_freeze.gen_ast` for its `corpus_ast` golden. Without
-   the MANIFEST row the conformance/AST sweeps never see it — and a later
-   `gen_conformance.py` run, which rebuilds `tests/corpus` FROM the MANIFEST,
-   **deletes the twin** and silently breaks whatever gate hangs off it.
+   run `python3 -m grammar_freeze.gen_ast --update` for its `corpus_ast` golden.
+   (`gen_ast` is a DRY RUN by default now, like `gen_conformance` — bare it
+   reports drift and writes nothing; `--update` writes, `--prune` removes
+   orphans.) Without the MANIFEST row the conformance/AST sweeps never see it —
+   and a later `gen_conformance.py` run, which rebuilds `tests/corpus` FROM the
+   MANIFEST, **deletes the twin** and silently breaks whatever gate hangs off it.
 4. **`gen_conformance.py` is a dry run by default** — it reports what it would
    change and writes nothing, so running it is safe and is in fact the quickest
    way to see whether the corpus has drifted. `--update` applies the writes and
