@@ -144,6 +144,10 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   `_attach_mat` seat (`evaluator.py:4199-4232`), and it is the largest remaining SKIP
   bucket (`attach`, 23 shapes). C4b (seated INSTANCES — `Xf` on `::` sub-parts,
   `to:<inst>.<port>` in the seated frame, `_distribute_attach`) is the LARGE half.
+  **Scoped and ready to start: `C4A_MATE_SOLVER_PLAN.md`** — reference trace,
+  the ten byte-exactness hazards (the `_norm3` Neumaier / `_dot3` naive pair and
+  the exact-identity gate are the silent-divergence ones), asset tiers, slicing
+  and gates.
 - Residual unported tail (the 37 SKIPs): `attach` 23 (= C4a), `leg` 3 (sub-shape instancing
   inside a nested combinator), pipe-rhs/`panel` 3, `Field`-head 2 (cross-module `fn`,
   `DEFERRED.md`), `height` 2 (an authoring bug plus the error-recovery divergence in
