@@ -1,0 +1,22 @@
+# Scalar math builtin gate — every name in `vocab.MATH1` / `vocab.MATH2`, with
+# the float hazards the tail of the table hides:
+#   * `deg` is `math.radians`, i.e. `x * (PI/180)` with the constant folded FIRST
+#     (CPython `m_radians`); `x * PI / 180` is a DIFFERENT double.
+#   * `min`/`max` are Python's ORDERED-COMPARISON builtins — the FIRST argument
+#     survives a tie, so `min(0.0, -0.0)` is `0.0` but `min(-0.0, 0.0)` is `-0.0`.
+#     `f64::min`/`f64::max` leave that unspecified.
+#   * `mod` is Python float `%`: the sign follows the DIVISOR, and an exactly-zero
+#     remainder is `copysign(0.0, divisor)`. Rust `%` follows the dividend.
+# Every result rides a `move` translation, so it lands verbatim in a Mat4 column.
+mathfn_probe = shape {
+  part trig = cube((0.1, 0.1, 0.1)) |> move((sin(0.7), cos(0.7), tan(0.7)))
+  part inv_trig = cube((0.1, 0.1, 0.1)) |> move((asin(0.3), acos(0.3), atan(0.3)))
+  part misc = cube((0.1, 0.1, 0.1)) |> move((abs(-1.25), sqrt(2), deg(110)))
+  part deg_more = cube((0.1, 0.1, 0.1)) |> move((deg(-35), deg(0.5), deg(1)))
+  part at2 = cube((0.1, 0.1, 0.1)) |> move((atan2(1, -2), atan2(-1, 2), atan2(0, -1)))
+  part tie_zero = cube((0.1, 0.1, 0.1)) |> move((min(0, -0), max(0, -0), min(-0, 0)))
+  part tie_zero2 = cube((0.1, 0.1, 0.1)) |> move((max(-0, 0), min(3, 4), max(3, 4)))
+  part minmax = cube((0.1, 0.1, 0.1)) |> move((min(4, 3), max(4, 3), max(0, -0.75)))
+  part modulo = cube((0.1, 0.1, 0.1)) |> move((mod(-1.5, 1), mod(1.5, -1), mod(7.25, 2)))
+  part modulo2 = cube((0.1, 0.1, 0.1)) |> move((mod(2, 1), mod(2, -1), mod(-0, 1)))
+}

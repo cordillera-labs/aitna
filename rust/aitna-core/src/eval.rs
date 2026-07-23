@@ -1907,6 +1907,54 @@ impl<'a> Env<'a> {
             "tan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.tan())),
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
             "sqrt" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sqrt())),
+            "asin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.asin())),
+            "acos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.acos())),
+            "atan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.atan())),
+            // `deg` is `math.radians` (`vocab.py:56`) — degrees IN, radians out.
+            // CPython's `m_radians` folds the constant FIRST (`x * (Py_MATH_PI /
+            // 180.0)`); `f64::to_radians` is defined the same way (`const
+            // RADS_PER_DEG: f64 = PI / 180.0; self * RADS_PER_DEG`). Writing
+            // `x * PI / 180.0` instead is a DIFFERENT double — do not.
+            "deg" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.to_radians())),
+            // `atan2(y, x)` — 0-ULP identical Rust↔CPython (RESEARCH.md:711).
+            "atan2" => {
+                let y = self.parg(pos, named, 0, "y")?.as_f64()?;
+                let x = self.parg(pos, named, 1, "x")?.as_f64()?;
+                Ok(Val::Num(y.atan2(x)))
+            }
+            // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
+            // FIRST argument on a tie, so `min(0.0, -0.0) == 0.0` and
+            // `min(-0.0, 0.0) == -0.0`. `f64::min`/`f64::max` leave ±0 unspecified
+            // and swallow NaN — spell the comparison out instead.
+            "min" | "max" => {
+                let a = self.parg(pos, named, 0, "a")?.as_f64()?;
+                let b = self.parg(pos, named, 1, "b")?.as_f64()?;
+                let keep_b = if head == "min" { b < a } else { b > a };
+                Ok(Val::Num(if keep_b { b } else { a }))
+            }
+            // `mod(a, b)` is Python float `%` — the remainder takes the sign of the
+            // DIVISOR (`vocab.py:61`). CPython `float_rem` (Objects/floatobject.c):
+            //     mod = fmod(a, b);
+            //     if (mod) { if ((b < 0) != (mod < 0)) mod += b; }
+            //     else     { mod = copysign(0.0, b); }
+            // Rust `%` follows the DIVIDEND and `rem_euclid` follows neither, so the
+            // branch is reproduced literally — including the signed-zero arm.
+            "mod" => {
+                let a = self.parg(pos, named, 0, "a")?.as_f64()?;
+                let b = self.parg(pos, named, 1, "b")?.as_f64()?;
+                if b == 0.0 {
+                    return Err("float modulo by zero".into()); // CPython ZeroDivisionError
+                }
+                let mut m = a % b; // Rust `%` on f64 IS C `fmod`
+                if m != 0.0 {
+                    if (b < 0.0) != (m < 0.0) {
+                        m += b;
+                    }
+                } else {
+                    m = 0.0f64.copysign(b);
+                }
+                Ok(Val::Num(m))
+            }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
             // channels broadcast a scalar / hold a vec (or a Texture); scalar
             // channels hold a float (or a grayscale Texture); `name` is a string.

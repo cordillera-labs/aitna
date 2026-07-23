@@ -1519,3 +1519,26 @@ fn where_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/where_probe.aitna",
     );
 }
+
+/// Scalar math builtin gate — every name in `vocab.MATH1` / `vocab.MATH2`
+/// (`sin cos tan asin acos atan sqrt abs deg` / `atan2 min max mod`), each result
+/// riding a `move` translation so it lands verbatim in a Mat4 column. Pins the
+/// float hazards the table hides: `deg` is `math.radians` with the constant folded
+/// FIRST (`f64::to_radians`, NOT `x * PI / 180.0`); `min`/`max` are Python's
+/// ordered-comparison builtins so the FIRST argument survives a tie
+/// (`min(0.0,-0.0) == +0.0`, `min(-0.0,0.0) == -0.0` — `f64::min` leaves this
+/// unspecified); `mod` is Python float `%`, sign of the DIVISOR with
+/// `copysign(0.0, b)` on an exactly-zero remainder. The golden carries signed
+/// zeroes verbatim, so the tie/sign arms are genuinely observable.
+#[test]
+fn mathfn_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__mathfn_probe.aitna", "mathfn_probe");
+}
+#[test]
+fn mathfn_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__mathfn_probe.aitna",
+        "mathfn_probe",
+        "aitna/eval/programs/mathfn_probe.aitna",
+    );
+}

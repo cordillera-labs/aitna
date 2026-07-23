@@ -465,6 +465,16 @@ ASSETS = [
         "aitna/eval/programs/where_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__where_probe.aitna",
     ),
+    # Scalar math builtin gate — every `vocab.MATH1`/`MATH2` name, each result
+    # riding a `move` translation so it lands verbatim in a Mat4 column. Covers
+    # the float hazards: `deg` = `math.radians` (constant folded FIRST),
+    # `min`/`max` = Python's ordered-comparison builtins (FIRST arg wins a tie,
+    # so `min(0.0,-0.0)` is `+0.0` and `min(-0.0,0.0)` is `-0.0`), and `mod` =
+    # Python float `%` (sign of the DIVISOR, `copysign(0.0, b)` on a zero rem).
+    (
+        "aitna/eval/programs/mathfn_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mathfn_probe.aitna",
+    ),
 ]
 
 
