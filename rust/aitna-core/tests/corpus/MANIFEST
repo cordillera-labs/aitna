@@ -36,6 +36,7 @@ eval__programs__boom_crane.aitna ACCEPT
 eval__programs__booster_tile.aitna ACCEPT
 eval__programs__bore_lamp_ring.aitna ACCEPT
 eval__programs__bore_roller_sleeve.aitna ACCEPT
+eval__programs__boundary_probe.aitna ACCEPT
 eval__programs__bulkhead_grid.aitna ACCEPT
 eval__programs__bullseye_target.aitna ACCEPT
 eval__programs__cabinet_lamp_unit.aitna ACCEPT

@@ -1772,3 +1772,23 @@ fn edges_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/edges_probe.aitna",
     );
 }
+
+/// `∂` (boundary) gate — a FACE selector's rim as real edge geometry
+/// (`_ev_Unary`, evaluator.py:306). `∂` of anything else is a PASSTHROUGH (the
+/// checker, not the evaluator, forbids `∂` of a closed shell), and `(∂A) ∩ (∂B)`
+/// is an EDGE value (`by:"shared"`, `other` = the second rim), not a solid boolean
+/// — only `∩` of two edge values takes that path. The rim doubles as a bevel
+/// SELECTOR, the only spelling that fills `Bevel.sel`; its width then comes from
+/// `radius:` (alias `fillet:`), never from a positional.
+#[test]
+fn boundary_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__boundary_probe.aitna", "boundary_probe");
+}
+#[test]
+fn boundary_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__boundary_probe.aitna",
+        "boundary_probe",
+        "aitna/eval/programs/boundary_probe.aitna",
+    );
+}

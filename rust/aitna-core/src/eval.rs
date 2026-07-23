@@ -535,8 +535,25 @@ impl<'a> Env<'a> {
                     // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact, so
                     // it is byte-identical to CPython on every input.
                     "√" => Ok(Val::Num(v.as_f64()?.sqrt())),
-                    // ∂/boundary is not part of the static geo subset yet (it needs
-                    // a new edge-geometry wire variant).
+                    // `∂ x` — BOUNDARY (`_ev_Unary`, evaluator.py:306): the rim of a
+                    // FACE selector becomes real edge geometry (a Group of Paths).
+                    // Anything else — a closed solid, an already-edge value — passes
+                    // through UNCHANGED; the checker forbids `∂` of a closed shell
+                    // (no single boundary), so this is not a silent no-op.
+                    "∂" => match v {
+                        Val::Geo(g)
+                            if matches!(*g, Geo::SurfaceSel { .. } | Geo::Faces { .. }) =>
+                        {
+                            Ok(Val::Geo(Box::new(Geo::Edges {
+                                child: Some(g),
+                                by: "boundary".into(),
+                                vec: None,
+                                other: None,
+                                index: None,
+                            })))
+                        }
+                        other => Ok(other),
+                    },
                     _ => Err(format!("unsupported unary '{op}'")),
                 }
             }
@@ -1770,6 +1787,21 @@ impl<'a> Env<'a> {
         if let Some(name) = boolean {
             let a = self.eval(l)?.geo()?;
             let b = self.eval(r)?.geo()?;
+            // `(∂A) ∩ (∂B)` — the edges SHARED by two face rims (§10, `_ev_Bin`
+            // evaluator.py:322). An EDGE value, not a solid boolean: only `∩` of two
+            // edge values takes this path, every other combination is ordinary CSG.
+            if name == "intersect"
+                && matches!(a, Geo::Edges { .. })
+                && matches!(b, Geo::Edges { .. })
+            {
+                return Ok(Val::Geo(Box::new(Geo::Edges {
+                    child: Some(Box::new(a)),
+                    by: "shared".into(),
+                    vec: None,
+                    other: Some(Box::new(b)),
+                    index: None,
+                })));
+            }
             return Ok(Val::Geo(Box::new(Geo::Op {
                 op: name.to_string(),
                 a: Some(Box::new(a)),
@@ -1819,11 +1851,20 @@ impl<'a> Env<'a> {
                 Ok(apply_mat(subj, m))
             }
             "bevel" | "round" => {
-                // GLOBAL `bevel r` only (selective edge bevel is a later pass).
-                let w = if pos.is_empty() {
-                    0.02
-                } else {
-                    self.eval(&pos[0])?.as_f64()?
+                // GLOBAL `bevel r` (all edges) OR SELECTIVE `bevel <edges> radius:r`
+                // (`_xf_bevel`, evaluator.py:2022). Dispatch on pos[0]: an `Edges`
+                // value → selective, width from `radius:` (alias `fillet:`); a scalar
+                // → the global width. With NO positional at all the width still comes
+                // from `radius:`, so `bevel radius:0.03` is not silently 0.02.
+                let (sel, w) = match pos.first() {
+                    None => (None, self.named_num(named, "radius", 0.02)?),
+                    Some(e) => match self.eval(e)? {
+                        Val::Geo(g) if matches!(*g, Geo::Edges { .. }) => {
+                            let fillet = self.named_num(named, "fillet", 0.02)?;
+                            (Some(g), self.named_num(named, "radius", fillet)?)
+                        }
+                        v => (None, v.as_f64()?),
+                    },
                 };
                 // Cut count: `bevel` is a chamfer (1 flat cut default); `round` a
                 // fillet (multi-segment). `segments:`/`cuts:` overrides either.
@@ -1839,7 +1880,7 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Bevel {
                     width: w,
                     child: Some(Box::new(subj.geo()?)),
-                    sel: None,
+                    sel,
                     segments,
                 })))
             }

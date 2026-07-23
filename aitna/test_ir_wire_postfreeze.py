@@ -563,6 +563,14 @@ ASSETS = [
         "aitna/eval/programs/edges_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__edges_probe.aitna",
     ),
+    # `∂` (boundary): a FACE selector's rim as real edge geometry, the `(∂A) ∩ (∂B)`
+    # shared-edge form (an EDGE value, not a solid boolean), the passthrough of `∂`
+    # applied to anything else, and the rim as a bevel SELECTOR — the only spelling
+    # that ever fills `Bevel.sel`, taking its width from `radius:`/`fillet:`.
+    (
+        "aitna/eval/programs/boundary_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__boundary_probe.aitna",
+    ),
 ]
 
 
