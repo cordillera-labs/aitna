@@ -28,6 +28,7 @@ use crate::mat4::{DirLaw, Mat4};
 // an absolute-typed `travel` DOF (`evaluator.py:4676`) and the closure test
 // drives `cyclic` (`evaluator.py:4709`).
 use crate::vecnorm::dist3;
+use crate::seat;
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
@@ -987,6 +988,27 @@ pub fn compile_static<'a>(
     let mut instances: Vec<InstanceNode> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
 
+    // ---- relation analysis (`_resolve_part_relations`, `evaluator.py:4056`) ----
+    // Hoisted to the TOP — it used to sit down with the joint layer. Safe: it is a
+    // pure function of `&[Stmt]` and reads no evaluated geometry. It has to be here
+    // rather than merely "before the seat pass" because the AMBIGUITY raise below
+    // fires BEFORE the reference has evaluated a single part, so a shape that is
+    // both ambiguous AND carries a broken part must report the ambiguity.
+    let rel = relations::analyze_shape_relations(body);
+    // An `attach` whose target is a frame REBUILT from several host parts has no
+    // single parenting edge, and the reference refuses rather than guessing
+    // (`evaluator.py:4058–4066`). Loud on BOTH sides — this raise is outside the
+    // strict/non-strict split, so it aborts the whole compile, never a skip row.
+    // `hosts` is already sorted by `analyze_shape_relations`, matching the
+    // reference's `", ".join(hosts)` over its own sorted list.
+    if let Some((part, _, hosts)) = rel.ambiguous_attach_errors.first() {
+        return Err(format!(
+            "attach on '{part}' targets a rebuilt frame derived from multiple \
+             host parts ({})",
+            hosts.join(", ")
+        ));
+    }
+
     for st in body {
         match &st.kind {
             StmtKind::Let { .. } => {}   // bindings resolve on demand
@@ -1087,6 +1109,11 @@ pub fn compile_static<'a>(
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
             StmtKind::Joint { .. } | StmtKind::Animate { .. } => {}
+            // `attach` is a SEAT, not a declaration: it adds no part of its own, it
+            // moves one that already exists. Resolved by `attach_seat_pass` below,
+            // which has to run after EVERY part (and every relief) is built — the
+            // reference's own phase split (`_eval_assembly_graph`, `evaluator.py:4142`).
+            StmtKind::Attach { .. } => {}
             // `where` is a pure compile-time validity predicate (brief §11) —
             // checked by `sem.rs` (E-CONSTR, W-WHERE-REST), it contributes
             // NOTHING to the wire: `A.WhereStmt` appears nowhere in the
@@ -1174,8 +1201,16 @@ pub fn compile_static<'a>(
         }
     }
 
+    // ---- attach seat pass (C4a, `evaluator.py:4142–4270`) ----
+    // PHASE ORDER IS THE CONTRACT: parts → reliefs → attaches → fold
+    // `world_attach_mats` → bake `Xf` + write the seated value back into `env`
+    // → THEN joints / surfaces / finishes. The write-back is why the order is not
+    // negotiable: `reactor_lid`'s `joint valve_turn … to:(stem_top @ center)` charts
+    // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
+    // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
+    let seat_mats = attach_seat_pass(shape, body, src, &mut env, &rel, &mut parts, &mut skips)?;
+
     // ---- joint layer (C3) ----
-    let rel = relations::analyze_shape_relations(body);
     let mut rows = eval_direct_joints(shape, body, &mut env, &rel, &mut skips);
 
     // INLINE-INSTANCE joint subjects (`slide drawer(…) to:… by:runner`, `spin
@@ -1225,6 +1260,11 @@ pub fn compile_static<'a>(
     for p in parts.iter_mut() {
         if p.instance.is_none() {
             p.owner = part_owner.get(&p.id).cloned();
+            // `attach_parent=graph.attach_parent.get(n)` (`ir.py:886`/`:933`) — EVERY
+            // part node carries its surviving-seat host, not just the `edges` list.
+            // Harvested instance parts keep the root-seat provenance the block loop
+            // below stamps on them.
+            p.attach_parent = rel.attach_parent.get(&p.id).and_then(Clone::clone);
         }
     }
     // Per-instance C5 edges + ownership propagation (`_finalize_assembly_graph`):
@@ -1274,7 +1314,16 @@ pub fn compile_static<'a>(
     // (part/side/subpart targets only; selector `region`/provenance targets need
     // the C0 charting layer — see the ignored gates.)
     let mut finishes = h_finishes;
-    for f in shape_finishes(body, &mut env)? {
+    // The reference evaluates materials in a FRESH `Env` (`eval_materials`,
+    // `evaluator.py:5155`) — one that never saw the attach bake — and then composes
+    // the seat back in explicitly through `_seat_plane`. Undo the write-back so a
+    // `planar on P` finish charts P's face in P's OWN frame here too; charting the
+    // already-seated geo instead would land the same plane by a different float
+    // route (and `_seat_plane` would then apply the seat a second time).
+    for name in seat_mats.keys() {
+        env.unseat(name);
+    }
+    for f in shape_finishes(body, &mut env, &seat_mats)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
 
@@ -1287,6 +1336,32 @@ pub fn compile_static<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, &rel);
+
+    // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
+    // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
+    // `eval_materials` needs `world_attach_mats` for `_seat_plane`, and it obtains
+    // them by re-running the ENTIRE assembly — `_full_assembly_graph` →
+    // `_assembly_graph_with_instances` → `_eval_assembly_graph` + `_eval_direct_joints`
+    // — which appends a second copy of every row to the same global `EVAL_SKIPS`
+    // sink that `ir.py:315–319` slices onto the wire. The gate is exactly
+    // `if any(isinstance(s, A.AttachStmt) for s in sd.body)`, so a shape with no
+    // `attach` is unaffected however many skips it has.
+    //
+    // Same class as [`SUBSHAPE_EVAL_PASSES`], and it COMPOSES with it. Measured
+    // against the reference on a three-shape probe (a `widget` with one skipping
+    // attach, a `host` that only instances it, a `host2` that instances it AND has
+    // its own skipping attach):
+    //     widget  1 row  × 2                       =  2
+    //     host    2 rows × 3 (SUBSHAPE_EVAL_PASSES) =  6   (host itself: no attach)
+    //     host2  (6 + 1)  × 2                       = 14
+    // — 2 / 6 / 14, exactly what the reference emits. No corpus shape has both an
+    // `attach` and a skip, so `ir_equiv` measures neither choice; the probe is the
+    // evidence. Doubling the WHOLE list (harvested sub-shape rows included), in
+    // place, at the very end is what reproduces all three counts.
+    if body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. })) {
+        let second_pass = skips.clone();
+        skips.extend(second_pass);
+    }
 
     Ok(AssetIR {
         aitna_ir: IR_MAJOR,
@@ -1305,6 +1380,409 @@ pub fn compile_static<'a>(
         finishes,
         skips,
     })
+}
+
+// ══════════════════ the attach seat pass (C4a, slice S4) ══════════════════
+//
+// `_eval_assembly_graph`'s attach half (`evaluator.py:4142–4270`): solve one local
+// mate per surviving `attach`, fold those into world seats over the `attach_parent`
+// DAG, bake the world seat onto the part's geo as an `Xf`, and publish the seated
+// value back into the environment so everything downstream charts the SEATED part.
+//
+// SCOPE (C4a): DIRECT parts only. A stamped subject (`_distribute_attach`), a seated
+// instance, a bare `by:<port>` read off a rigged subject and an anonymous instance
+// subject are all C4b — each bails with a hard `Err`, which the whole-corpus
+// differential reports as an honest SKIP rather than a forged skip row.
+
+/// `type(v).__name__` for the one message that interpolates it — `_coerce_source_frame`'s
+/// rejection (`evaluator.py:1080`). Geo values carry the reference class name in their
+/// serde tag (`$`), which IS `type(...).__name__` for every `G.*` dataclass.
+fn py_type_name(v: &Val) -> String {
+    match v {
+        Val::Num(_) => "float".into(),
+        Val::Str(_) => "str".into(),
+        // any tuple that is not a frame / axis / 3-point lands here
+        Val::Vec(_) => "tuple".into(),
+        Val::Mark(_) => "ChartedMark".into(),
+        Val::FrameSet(_) => "FrameSet".into(),
+        Val::Frame { .. } => "tuple".into(),
+        Val::Geo(g) => serde_json::to_value(g)
+            .ok()
+            .and_then(|j| j.get("$").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| "object".into()),
+    }
+}
+
+/// `_attach_mat`'s `raw` (`evaluator.py:1152–1159`) for a NON-bare `by:` — the
+/// evaluated handle, classified into the shapes `_coerce_source_frame` accepts.
+///
+/// There is no `SourceHandle::Axis` arm because this port has no axis VALUE: the
+/// reference's `("axis", pivot, dir)` is minted by `anchor a = axis(…)`, and
+/// `Env::eval` has no `axis` builtin, so such a `by:` raises "unsupported head
+/// 'axis'" before it ever gets here (an unported construct → the shape SKIPs).
+fn source_handle(v: Val) -> seat::SourceHandle {
+    match v {
+        Val::Frame { origin, normal, up, right } => seat::SourceHandle::Frame(seat::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        }),
+        Val::Vec(ref t) if t.len() == 3 => seat::SourceHandle::Point([t[0], t[1], t[2]]),
+        other => seat::SourceHandle::Other(py_type_name(&other)),
+    }
+}
+
+/// `_subject_port` (`evaluator.py:1133`) — a bare `by:<port>` resolves ONLY in the
+/// SUBJECT's own port record, never the host scope (D9.1).
+///
+/// A DIRECT part has no rig, so `anchors` is `{}` and the reference raises its
+/// "(none declared)" message: that is a real reference diagnostic and is reproduced
+/// byte-for-byte through [`seat::subject_port`]. A subject that DOES carry a rig is
+/// a seated instance — C4b — and bails hard.
+fn subject_port_raw(subject: &Geo, port: &str) -> Result<seat::SourceHandle, String> {
+    if let Geo::Group { rig: Some(_), .. } = subject {
+        return Err(format!(
+            "bare `by:{port}` on a rigged subject needs the instance port record (C4b)"
+        ));
+    }
+    let empty: BTreeMap<String, seat::SourceHandle> = BTreeMap::new();
+    seat::subject_port(&empty, port).cloned()
+}
+
+/// `_attach_target_frame`'s `tgt = self.eval(st.to)` dispatch (`evaluator.py:1088–1116`),
+/// stopping one step short of the frame: the Surface arm charts and samples here
+/// (that is the caller's job in the reference too) and hands [`seat`] the RAW sample,
+/// which then applies `_relieved` and the tangent swap.
+///
+/// Note the arm the corpus actually leans on is NOT this one: `to:(<surface> @ (u,v))`
+/// and `to:(<surface> @ center)` go through `_ev_At`/`_surface_at`, which chart, sample,
+/// relieve and swap on their own and arrive as a plain `Val::Frame`. Only the
+/// `to:(<surface>) at:(u,v)` spelling reaches [`seat::MateTarget::Surface`].
+fn mate_target(
+    to: Option<&Expr>,
+    at: Option<&Expr>,
+    env: &mut Env,
+) -> Result<seat::MateTarget, String> {
+    let Some(to) = to else {
+        return Err(seat::ERR_TO_SORT.into());
+    };
+    let tv = env.eval(to)?;
+    if let Val::Frame { origin, normal, up, right } = tv {
+        return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }));
+    }
+    let Val::Geo(g) = &tv else {
+        return Ok(seat::MateTarget::Other);
+    };
+    if !crate::eval::is_surface_value(g) {
+        return Ok(seat::MateTarget::Other);
+    }
+    // `attach to:Surface needs at:(u,v)` — raised by `seat::attach_target_frame` on
+    // a `Surface(None)`, so the wording lives in exactly one place.
+    let Some(at) = at else {
+        return Ok(seat::MateTarget::Surface(None));
+    };
+    let uv = env.eval(at)?;
+    let Val::Vec(uv) = uv else {
+        return Err(seat::ERR_AT_SHAPE.into());
+    };
+    if uv.len() != 2 {
+        return Err(seat::ERR_AT_SHAPE.into());
+    }
+    let ch = chart::surface_chart(g);
+    if !ch.charted {
+        return Err(seat::err_uncharted(&ch.reason));
+    }
+    let (o, n, tu, tv) = ch.sample(uv[0], uv[1]);
+    Ok(seat::MateTarget::Surface(Some(seat::SurfaceSample {
+        origin: o,
+        normal: n,
+        t_u: tu,
+        t_v: tv,
+    })))
+}
+
+/// `_attach_mat` (`evaluator.py:1151`) at the STATEMENT level: resolve the `by:`
+/// handle, the `to:` target and `roll:`/`flip` out of one statement, then call the
+/// solver.
+///
+/// EVALUATION ORDER IS OBSERVABLE and follows the reference exactly: `by:` first,
+/// then the source-frame coercion (whose only failure is the `by:` sort rejection),
+/// then `to:` (which may chart), then `at:`, then `roll:`. The throwaway
+/// `attach_source_frame` call below is what keeps a bad `by:` reported BEFORE a bad
+/// `to:` — it is pure, so computing the source frame twice costs nothing but the
+/// ordering it buys is wire-visible in `skips`.
+fn statement_attach_mat(
+    st: &Stmt,
+    subject: &Geo,
+    env: &mut Env,
+) -> Result<Mat4, String> {
+    let StmtKind::Attach { to, by, at, roll, flip, .. } = &st.kind else {
+        return Err("not an attach statement".into());
+    };
+    let raw: Option<seat::SourceHandle> = match by {
+        None => None,
+        // bare `by:foo` — the subject's own port, no host-scope fallback (D9.1)
+        Some(Expr { kind: ExprKind::Name(port), .. }) => Some(subject_port_raw(subject, port)?),
+        Some(e) => Some(source_handle(env.eval(e)?)),
+    };
+    seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
+    let tgt = mate_target(to.as_ref(), at.as_ref(), env)?;
+    let roll = match roll {
+        Some(e) => Some(val_num(env.eval(e)?)?),
+        None => None,
+    };
+    // `Env::relieved` is the LIVE §3.9 height field (slice S2): the relief pass has
+    // already published its footprints by the time the seat pass runs, so a seat onto
+    // an embossed / engraved face lands on the relieved surface rather than floating
+    // by the mark's depth. `control_pedestal` is the shape that proves it.
+    seat::attach_mat(raw.as_ref(), &tgt, roll, *flip, |o, n| env.relieved(o, n))
+}
+
+/// `world_attach_mat(name)` (`evaluator.py:4236–4256`) — the memoized DAG fold.
+///
+/// Three details are load-bearing and all three are transcribed rather than
+/// simplified: a name with no LOCAL seat returns identity WITHOUT memoizing (so it
+/// never pollutes the map the finish pass reads); the parent is composed only when
+/// the PARENT ITSELF carries a seat, not merely when an `attach_parent` entry
+/// exists; and the product is `world(parent) @ local`, in that order.
+///
+/// The product goes through [`seat::matmul_ref`], not `Mat4::matmul`: this is a
+/// general matrix product on the same wire as the mate, and the reference's
+/// `__matmul__` accumulates with a builtin `sum()` (Neumaier-compensated) while
+/// `Mat4::matmul` accumulates naively. They disagree on ~87% of seat products.
+fn world_attach_mat(
+    name: &str,
+    local: &HashMap<String, Mat4>,
+    attach_parent: &HashMap<String, Option<String>>,
+    memo: &mut HashMap<String, Mat4>,
+    stack: &mut HashSet<String>,
+) -> Result<Mat4, String> {
+    if let Some(m) = memo.get(name) {
+        return Ok(*m);
+    }
+    let Some(loc) = local.get(name) else {
+        return Ok(Mat4::IDENT);
+    };
+    if !stack.insert(name.to_string()) {
+        return Err(format!("cyclic attach ancestry involving '{name}'"));
+    }
+    let mut mat = *loc;
+    if let Some(Some(parent)) = attach_parent.get(name) {
+        if local.contains_key(parent) {
+            let pw = world_attach_mat(parent, local, attach_parent, memo, stack)?;
+            mat = seat::matmul_ref(&pw, &mat);
+        }
+    }
+    memo.insert(name.to_string(), mat);
+    stack.remove(name);
+    Ok(mat)
+}
+
+/// The whole attach half of `_eval_assembly_graph` (`evaluator.py:4142–4270`).
+///
+/// Returns the `world_attach_mats` MEMO — the map `_seat_plane` composes into a
+/// finish plane, and the one `_pose_anchor` consults. It holds an entry for exactly
+/// the names `world_attach_mat` was *called* on, i.e. the seated parts and any
+/// seated ancestor, which is what the reference's dict ends up holding too.
+fn attach_seat_pass(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    env: &mut Env,
+    rel: &relations::RelationAnalysis,
+    parts: &mut [PartNode],
+    skips: &mut Vec<String>,
+) -> Result<HashMap<String, Mat4>, String> {
+    let mut memo: HashMap<String, Mat4> = HashMap::new();
+    if !body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. })) {
+        return Ok(memo);
+    }
+    let subj_names = relations::attach_subject_names(body);
+    // `part_ix` (`evaluator.py:4085`): DIRECT parts, in declaration order, mapped to
+    // their `raw_parts` slot. A `part` whose value harvested into `::`-namespaced
+    // instance nodes is deliberately NOT here — the reference would have it in
+    // `raw_parts` as one stamped/rigged Group, which is the C4b path.
+    let mut part_ix: Vec<(String, usize)> = Vec::new();
+    for (i, p) in parts.iter().enumerate() {
+        if p.instance.is_none() {
+            part_ix.push((p.id.clone(), i));
+        }
+    }
+    let slot = |n: &str| part_ix.iter().find(|(k, _)| k == n).map(|(_, i)| *i);
+    let declared: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+
+    let mut local: HashMap<String, Mat4> = HashMap::new();
+    for (idx, st) in body.iter().enumerate() {
+        if !matches!(&st.kind, StmtKind::Attach { .. }) {
+            continue;
+        }
+        let (line, _) = byte_to_linecol(src, st.span.start);
+        let Some(name) = subj_names.get(&idx) else {
+            // neither a named part nor an instance call — never wired, loud.
+            // Label format #1: `attach@{line}`, for an UNBINDABLE subject.
+            let err = "attach subject must be a named part or an instance call \
+                       (`attach beacon(…) to:… by:foot`); bind other forms first: \
+                       `part b = …` … `attach b …`";
+            skips.push(format!("{shape}:attach@{line}: EvalError: {err}"));
+            continue;
+        };
+        // a REPLACED attach (a later relation on the same part won) is dead code —
+        // silently, with no skip row (`W-REL-OVERRIDE` already said so).
+        if !rel.surviving_attach.contains(&idx) {
+            continue;
+        }
+        let Some(ix) = slot(name) else {
+            if declared.contains(name.as_str()) {
+                // the part exists but harvested into instance nodes — a stamped or
+                // instanced subject. C4b: bail rather than forge a skip the
+                // reference never emits.
+                return Err(format!(
+                    "attach on '{name}': a stamped / instanced subject distributes its \
+                     seat (`_distribute_attach`) — not ported (C4b)"
+                ));
+            }
+            if !matches!(&st.kind, StmtKind::Attach { subject: Expr { kind: ExprKind::Name(_), .. }, .. }) {
+                // an anonymous instance-call subject minted a fresh part name that
+                // this port never materialized. C4b.
+                return Err(format!(
+                    "attach on '{name}': an anonymous instance subject mints its own \
+                     part — not ported (C4b)"
+                ));
+            }
+            skips.push(format!(
+                "{shape}:attach@{line}: EvalError: attach must name an already-declared part"
+            ));
+            continue;
+        };
+        let subject: Geo =
+            serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
+        if let Geo::Group { stamps, .. } = &subject {
+            if !stamps.is_empty() {
+                return Err(format!(
+                    "attach on '{name}': a STAMPED subject distributes its seat per copy \
+                     (`_distribute_attach`) — not ported (C4b)"
+                ));
+            }
+        }
+        match statement_attach_mat(st, &subject, env) {
+            Ok(m) => {
+                local.insert(name.clone(), m);
+            }
+            // Label format #2: `attach {name}` — a solver failure on a NAMED part.
+            // The drop is labelled with the ATTACH, not the part's declaration, so a
+            // diagnostic points at the statement where the failure actually is.
+            Err(e) => match seat_skip(&e) {
+                Some(note) => skips.push(format!("{shape}:attach {name}: {note}")),
+                None => return Err(e),
+            },
+        }
+    }
+
+    // ---- fold + bake (`evaluator.py:4258–4266`) ----
+    let mut stack: HashSet<String> = HashSet::new();
+    for (name, ix) in &part_ix {
+        if !local.contains_key(name) {
+            continue;
+        }
+        let mat = world_attach_mat(name, &local, &rel.attach_parent, &mut memo, &mut stack)?;
+        // 🔴 EXACT-IDENTITY GATE (`evaluator.py:4263`): a 16-element float `==`, NOT
+        // an epsilon. A seat that lands on bit-exact identity emits NO `Xf` at all —
+        // applying it would be a no-op wrap the reference never puts on the wire.
+        if mat.m == Mat4::IDENT.m {
+            continue;
+        }
+        let child: Geo =
+            serde_json::from_value(parts[*ix].geo.clone()).map_err(|e| e.to_string())?;
+        let seated = Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+            child: Some(Box::new(child)),
+        };
+        parts[*ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
+        // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
+        // `surface`, `finish`, a joint's `to:` — charts the SEATED part.
+        env.seat(name, Val::Geo(Box::new(seated)));
+    }
+    Ok(memo)
+}
+
+/// The attach twin of [`ref_eval_skip`]: which solver errors may degrade into a
+/// skip row, and which must propagate.
+///
+/// The reference catches EVERY exception in the attach loop, but this port must not:
+/// most of its errors mean "this construct is unported", and recording those as skips
+/// would forge a wire the reference never emits — an honest SKIP becomes a FAIL.
+/// So recovery is opt-in per message, and a message earns it only by being one the
+/// reference raises identically. Every string here is a `seat` const or a chart
+/// diagnostic that both front ends share.
+fn seat_skip(err: &str) -> Option<String> {
+    let reference_raises = err == seat::ERR_SURFACE_NEEDS_AT
+        || err == seat::ERR_AT_SHAPE
+        || err == seat::ERR_TO_SORT
+        || err == seat::ERR_UP_PARALLEL
+        || err.starts_with(seat::ERR_BY_SORT)
+        || err.starts_with("attach `by:")
+        || err.starts_with("E-CAP: surface is not charted — ");
+    reference_raises.then(|| format!("EvalError: {err}"))
+}
+
+/// `_seat_plane` (`evaluator.py:4880`) applied to an already-built finish region.
+///
+/// A `planar on P` / `cap on P` face is charted in P's OWN frame; if P is attached,
+/// its realized faces are SEATED on the host, so the un-seated plane misses the
+/// plane-membership match. The region descriptor carries its owner in slot 1, which
+/// is the same `owner`/`cowner` the reference passes, so composing here is exactly
+/// the reference's per-plane call — point by the full transform, normal by the
+/// COVECTOR law (a plane normal is a gradient: `M⁻ᵀ·n`, not `M·n`).
+fn seat_finish_region(target: &mut Value, seat_mats: &HashMap<String, Mat4>) {
+    if seat_mats.is_empty() {
+        return;
+    }
+    let Some(arr) = target.as_array() else { return };
+    if arr.first().and_then(Value::as_str) != Some("region") {
+        return;
+    }
+    let Some(owner) = arr.get(1).and_then(Value::as_str) else { return };
+    let Some(mat) = seat_mats.get(owner).copied() else { return };
+    let seat_pair = |sel: &mut Value| {
+        let (Some(p), Some(n)) = (
+            sel.get("point").and_then(json_v3),
+            sel.get("normal").and_then(json_v3),
+        ) else {
+            return;
+        };
+        let p = mat.xform_point(p);
+        let n = mat.xform_dir(n, DirLaw::Covector);
+        sel["point"] = json!([p[0], p[1], p[2]]);
+        sel["normal"] = json!([n[0], n[1], n[2]]);
+    };
+    let Some(sel) = target.get_mut(2) else { return };
+    match sel.get("kind").and_then(Value::as_str) {
+        Some("planarplane") => seat_pair(sel),
+        Some("capplanes") => {
+            if let Some(planes) = sel.get_mut("planes").and_then(Value::as_array_mut) {
+                for pl in planes.iter_mut() {
+                    seat_pair(pl);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A JSON `[x, y, z]` back to a `[f64; 3]`.
+fn json_v3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
 }
 
 /// The evaluated geometry of an anchor constructor.
@@ -2856,6 +3334,41 @@ fn selector_region(
         let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": true });
         return Some((json!(["region", owner(), sel]), 3));
     }
+    // `cap on X at:start|end` / `caps X` — the END-CAP planes. Like `faces`, this is
+    // tested BEFORE the `vocab.SURFACE_SELECTORS` table (`evaluator.py:5031`). The
+    // plane comes from CONSTRUCTION (the same chart a `cap` MOUNT seats on), not from
+    // a user `normal:`, so a finish and a mount hit the identical face even on a
+    // rotated or rail-posed host. `_seat_plane` composes the owner's attach seat into
+    // each plane — applied by `seat_finish_region` once the region is built.
+    //
+    // ALWAYS a `capplanes` region, never a whole-part fallback: a cap that cannot
+    // resolve yields ZERO planes, which paints nothing and trips B-FINISH-EMPTY,
+    // rather than silently recolouring the entire solid.
+    let cap_host: Option<&Expr> = on_host.or_else(|| match (&call.kind, h) {
+        (ExprKind::Call { pos, .. }, "caps") => pos.first(),
+        _ => None,
+    });
+    if let (true, Some(chost)) = (h == "cap" || h == "caps", cap_host) {
+        let cowner = first_name(chost);
+        let ends: Vec<&str> = if h == "caps" {
+            vec!["start", "end"]
+        } else {
+            vec![cap_end(named_get("at"), env)]
+        };
+        let mut planes: Vec<Value> = Vec::new();
+        for e in ends {
+            if let Some((pt, nrm)) = cap_plane(chost, e, env) {
+                planes.push(json!({
+                    "point": [pt[0], pt[1], pt[2]],
+                    "normal": [nrm[0], nrm[1], nrm[2]],
+                }));
+            }
+        }
+        return Some((
+            json!(["region", cowner, { "kind": "capplanes", "planes": planes }]),
+            3,
+        ));
+    }
     let region = surface_region(h)?;
     let owner = owner();
     match region {
@@ -2922,6 +3435,45 @@ fn selector_region(
 /// `_planar_plane` (`evaluator.py:4856`): (point, outward-normal) in WORLD of a
 /// `planar on X normal:N` face — via the SAME chart the mount uses. `None` if the
 /// host can't be evaluated or charted.
+/// `Env._cap_end` (`evaluator.py:945`) — which end a `cap … at:` names.
+/// `start`/`begin` (or a number < 0.5) → `"start"`; everything else, including a
+/// missing or unevaluable `at:`, → `"end"`. The word is an ENUM, never a variable.
+fn cap_end<'a>(at: Option<&Expr>, env: &mut Env) -> &'a str {
+    match at {
+        None => "end",
+        Some(Expr { kind: ExprKind::Name(id), .. }) => {
+            if id == "start" || id == "begin" {
+                "start"
+            } else {
+                "end"
+            }
+        }
+        Some(e) => match env.eval(e) {
+            Ok(Val::Num(n)) if n < 0.5 => "start",
+            _ => "end",
+        },
+    }
+}
+
+/// `_cap_plane` (`evaluator.py:4847`) — the (point, outward-normal) of a
+/// profile-along-axis cap, sampled through the SAME chart a `cap` mount uses so a
+/// `cap` finish and a `cap` mount land on the identical face. `None` when the host
+/// has no such cap (uncharted) or fails to evaluate.
+fn cap_plane(host_expr: &Expr, which: &str, env: &mut Env) -> Option<([f64; 3], [f64; 3])> {
+    let host = env.eval(host_expr).ok()?.geo().ok()?;
+    let sel = Geo::SurfaceSel {
+        kind: "cap".into(),
+        host: Some(Box::new(host)),
+        params: json!({ "end": which }),
+    };
+    let ch = chart::surface_chart(&sel);
+    if !ch.charted {
+        return None;
+    }
+    let (o, nrm, _tu, _tv) = ch.sample(0.5, 0.5);
+    Some((o, nrm))
+}
+
 fn planar_plane(host_expr: &Expr, n: [f64; 3], env: &mut Env) -> Option<([f64; 3], [f64; 3])> {
     let host = env.eval(host_expr).ok()?.geo().ok()?;
     let sel = Geo::SurfaceSel {
@@ -3020,7 +3572,11 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
-fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
+fn shape_finishes(
+    body: &[Stmt],
+    env: &mut Env,
+    seat_mats: &HashMap<String, Mat4>,
+) -> Result<Vec<Geo>, String> {
     // `surface X = <selector>` handles — a finish subject naming one resolves to
     // its selector expr (`_finish_target`).
     let surfaces: HashMap<&str, &Expr> = body
@@ -3098,7 +3654,12 @@ fn shape_finishes(body: &[Stmt], env: &mut Env) -> Result<Vec<Geo>, String> {
                 None => continue,
             },
         };
-        let (target, specificity) = finish_target(subject, &surfaces, env, &reliefs);
+        let (mut target, specificity) = finish_target(subject, &surfaces, env, &reliefs);
+        // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
+        // attach seat into a charted plane. Gated on the shape carrying an
+        // `attach` at all — `seat_mats` is empty otherwise, exactly like the
+        // reference's `if any(isinstance(s, A.AttachStmt) …)` guard.
+        seat_finish_region(&mut target, seat_mats);
         out.push(Geo::Finish {
             target,
             material: Some(Box::new(mat)),
@@ -3707,7 +4268,10 @@ fn harvest_copy(
     // (`_eval_subshape_value:2582` + the harvest `_ns_finish`).
     let mut sub_env = Env::from_body_with_params(sub_body, bind.clone().into_iter().collect());
     sub_env.add_file_lets(program);
-    let sub_fin = shape_finishes(sub_body, &mut sub_env)?;
+    // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
+    // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
+    // un-seated here exactly as they are today.
+    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new())?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
@@ -5033,6 +5597,70 @@ mod tests {
         let d = part("d");
         assert_eq!(d["rotate_z_source_ref"]["name"], "sc");
         assert_eq!(d["rotate_z_source_ref"]["kind"], "let");
+    }
+
+    /// 🔴 THE EXACT-IDENTITY GATE (`evaluator.py:4263`, C4a hazard 1). A world seat
+    /// that lands on bit-exact identity emits **no `Xf` at all** — the reference's
+    /// `if mat.m == G.Mat4().m: continue` is a 16-element float `==`, not an epsilon,
+    /// and applying an identity would be a no-op wrap that never reaches the wire.
+    ///
+    /// NOTHING ELSE GATES THIS. Measured: deleting the `continue` leaves every
+    /// `attach` probe green AND leaves `ir_equiv` at its exact baseline (PASS 6 /
+    /// SKIP 14 / FAIL 10, same shapes), because no corpus `attach` and no minted
+    /// probe happens to seat onto its own authoring frame. So the coverage is minted
+    /// here, deliberately.
+    ///
+    /// The seat is identity by construction: no `by:`, so the source is
+    /// `_make_frame((0,0,0), (0,0,1), (0,1,0))` — the identity basis at the origin —
+    /// and the target `anchor home` is spelled to be that exact same frame. The
+    /// product `frame_mat(tgt) @ frame_inv(src)` is then identity (the `-0.0`
+    /// translation column of `frame_inv` launders to `+0.0` through the matmul), so
+    /// the gate fires and `stud` reaches the wire as a bare `Extrude`.
+    ///
+    /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source:
+    /// `compile_ir` yields `stud` as an `Extrude` (not an `Xf`), `skips == []`, and
+    /// `edges == []` (an anchor target names no part, so there is no attach edge).
+    #[cfg(feature = "serde")]
+    #[test]
+    fn identity_world_seat_emits_no_xf_wrap() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "ident = shape {\n  part base = cube((0.6, 0.6, 0.12))\n  \
+             part stud = disc(0.05) |> extrude(0.4)\n  \
+             anchor home = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0))\n  \
+             attach stud to:home\n}\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "ident" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "ident",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        let v = serde_json::to_value(&ir).unwrap();
+        let stud = v["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "stud")
+            .unwrap();
+        assert_eq!(
+            stud["geo"]["$"], "Extrude",
+            "an identity world seat must emit NO `Xf` wrap — got {}",
+            stud["geo"]
+        );
+        assert!(ir.skips.is_empty(), "unexpected skips: {:?}", ir.skips);
+        assert!(ir.edges.is_empty(), "unexpected edges: {:?}", ir.edges);
     }
 
     /// `ease_label` branches no gated fixture exercises (channel_probe has no

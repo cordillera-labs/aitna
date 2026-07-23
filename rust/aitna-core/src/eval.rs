@@ -452,6 +452,30 @@ impl<'a> Env<'a> {
         }
     }
 
+    /// Publish a part's SEATED value into the memo (`env.cache[name] = …`,
+    /// `evaluator.py:4265`), so every statement that runs after the attach bake —
+    /// `surface`, `finish`, a joint anchor — charts the **seated** geometry.
+    ///
+    /// This is a MEMO write, not a scope push: [`Env::push_local`] would shadow the
+    /// name only until the matching `pop_local`, and the reference's write-back is
+    /// permanent for the rest of the shape. It lands in `cache` because [`Env::lookup`]
+    /// probes `cache` ABOVE `defs`/`resolve_def`, so a pre-seeded entry wins over
+    /// re-evaluating the part's declaration (which would hand back the UN-seated
+    /// value and silently diverge — hazard 3 of the C4a plan).
+    pub fn seat(&mut self, name: &str, v: Val) {
+        self.cache.insert(name.to_string(), v);
+    }
+
+    /// Drop a memo entry, so the next `lookup` re-derives the name from its
+    /// declaration. The finish pass uses this to undo [`Env::seat`]: the reference
+    /// evaluates materials in a FRESH `Env` (`evaluator.py:5155`), i.e. one that has
+    /// never seen the attach bake, and then composes the seat explicitly through
+    /// `_seat_plane`. Charting the already-seated geo instead would apply the seat
+    /// twice by a different float route.
+    pub fn unseat(&mut self, name: &str) {
+        self.cache.remove(name);
+    }
+
     /// Bind a single local (`push`/`pop` a one-name scope) — used to bind a
     /// combinator closure's copy-index `i` while evaluating a copy's args.
     pub fn push_local(&mut self, name: &str, v: Val) {
@@ -824,6 +848,19 @@ impl<'a> Env<'a> {
                     return Ok(f);
                 }
             }
+            // `path @ t` / `tube @ t` (`_ev_At`, `evaluator.py:425–431`) — a SCALAR
+            // fraction along a 1-D spine → an oriented Frame (point + unit tangent) —
+            // is DELIBERATELY still unported, and the value half is not the blocker.
+            //
+            // Slice S4 built it (`chart::geo_path_pts` + `pathmath::sample_polyline`
+            // + `make_frame_val`, ~12 lines here, guarded by
+            // `!matches!(coord.kind, ExprKind::Range(..))`) and MEASURED it, then took
+            // it back out: it makes `coolant_loop` and `seat_joint_probe` compile, and
+            // both then FAIL rather than SKIP, because the joint layer has no
+            // `mount_kind:"path-sample"` classification (`ir.py:1054`/`:1080` —
+            // `mount_value` + the `mount_basis_u` finite difference, the same gap
+            // `harbor_searchlight` fails on today). Land the two together or the
+            // ir_equiv ratchet moves the wrong way.
         }
         Err(format!(
             "`@` on this value is outside the flat-chart slice: {baseval:?}"
@@ -3383,7 +3420,7 @@ impl<'a> Env<'a> {
 /// `_is_surface_value` (`evaluator.py:476`): a Geo value usable as a 2-param mount
 /// domain — the modeled surface kinds (a selector, a sub-patch/side, a bare planar
 /// surface prim, a sweep ribbon), or an `Xf` over one.
-fn is_surface_value(g: &Geo) -> bool {
+pub(crate) fn is_surface_value(g: &Geo) -> bool {
     match g {
         Geo::SurfaceSel { .. }
         | Geo::SubSurf { .. }

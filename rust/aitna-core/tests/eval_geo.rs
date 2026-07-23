@@ -2264,20 +2264,21 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 //
 // The goldens below were minted from the PYTHON REFERENCE and hand-verified
 // BEFORE any Rust `attach` support was written, so the implementation cannot
-// ratify its own bugs. `compile_static` currently rejects the statement
-// ("statement outside the static subset: attach", compile.rs), which makes
-// `compile_twin`'s `.expect("compile")` panic — so every gate here is
-// `#[ignore]`d.
-//
-// HOW SLICE S4 TURNS THESE ON: delete the `#[ignore]` + `C4A_PENDING` line from
-// each test below. Nothing else. Do NOT re-run
+// ratify its own bugs. Do NOT re-run
 // `python3 -m aitna.test_ir_wire_postfreeze --update` — the goldens are the
-// contract S4 is being measured against, and regenerating them from a green
+// contract each slice is measured against, and regenerating them from a green
 // Rust run is exactly the failure mode this ordering exists to prevent.
-//     grep -rn 'C4A_PENDING' rust/aitna-core/tests/    # the full switch list
+//     grep -rn 'C4A_PENDING' rust/aitna-core/tests/    # the remaining switches
+//
+// SLICE S4 (the pipeline) turned the four `attach_probe` / `attach_chain_probe`
+// gates ON — both halves of each, byte-exact. The two `seat_joint_probe` gates
+// stay `#[ignore]`d: that probe is seated by a `joint … by:` MOUNT, which is the
+// desugar slice S5 owns (`evaluator.py:4199–4232`). Its attach half already
+// passes — `boss` is seated and `swing`'s pivot is the post-bake 0.55 that pins
+// the `env.cache` write-back — so S5 turns them on by deleting two attributes.
 // =====================================================================
 
-/// C4A_PENDING — the SMOKE gate. `attach_probe`: two direct parts, one seat,
+/// the SMOKE gate. `attach_probe`: two direct parts, one seat,
 /// `to:<anchor-name>` (the `pipe_gate_valve` shape, reduced). No `by:`, so
 /// `_attach_source_frame(None)` is the identity basis at the origin and
 /// `_frame_inv` of it is a literal identity Mat4 — the whole seat is
@@ -2300,14 +2301,12 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 ///     loop only touches names in `local_attach_mats`, and `edges` stays empty
 ///     (an anchor target references no part, so there is no `attach_parent`).
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
 fn attach_probe_full_ir_matches_golden_modulo_provenance() {
     joint_struct_gate("eval__programs__attach_probe.aitna", "attach_probe");
 }
-/// C4A_PENDING — trig-free and sum-free (one `sqrt` on a unit vector), so the
+/// trig-free and sum-free (one `sqrt` on a unit vector), so the
 /// byte-exact half must pass regardless of libm.
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
 fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__attach_probe.aitna",
@@ -2316,7 +2315,7 @@ fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// C4A_PENDING — the DAG FOLD gate. `attach_chain_probe`: `pip` seats onto
+/// the DAG FOLD gate. `attach_chain_probe`: `pip` seats onto
 /// `crown`, `crown` onto `riser`, `riser` onto `deck`, so `world_attach_mat`
 /// composes `world(parent) @ local` (evaluator.py:4234-4256) RECURSIVELY instead
 /// of baking one local mate. Three seats and not two on purpose: with a single
@@ -2355,18 +2354,16 @@ fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///     a port that implements `flip` as a normal negation gets det -1 and a
 ///     mirrored part.
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
 fn attach_chain_probe_full_ir_matches_golden_modulo_provenance() {
     joint_struct_gate(
         "eval__programs__attach_chain_probe.aitna",
         "attach_chain_probe",
     );
 }
-/// C4A_PENDING — carries `Mat4::axis_angle` trig (cos/sin of tau/8 and pi), so
+/// carries `Mat4::axis_angle` trig (cos/sin of tau/8 and pi), so
 /// this half is kept SEPARATE from the struct gate: a last-ULP libm mismatch
 /// here must not be able to mask a fold bug the struct gate would catch.
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
 fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__attach_chain_probe.aitna",
@@ -2375,7 +2372,7 @@ fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// C4A_PENDING — the DOWNSTREAM gate: what a seat does to the statements that
+/// the DOWNSTREAM gate: what a seat does to the statements that
 /// run after it. `seat_joint_probe` seats `boss` with `attach … to:(<path> @ t)`
 /// and seats `arm` with a joint-as-mount (`joint … by:<inline Frame>`,
 /// evaluator.py:4199-4232). The mount spelling is forced, not stylistic: the
@@ -2425,15 +2422,20 @@ fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///    half turn. Skip it and local(arm) picks one up; negate only the normal and
 ///    the determinant flips.
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+#[ignore = "C4A_PENDING: needs the joint-`by:` MOUNT DESUGAR (slice S5). S4 landed \
+            the attach half — `boss` is seated and `swing`'s pivot is the post-bake \
+            0.55 this gate demands — but `arm` is seated by a `joint … by:`, which \
+            no pass registers yet, so `arm` reaches the wire un-seated and `tilt` is \
+            never re-posed."]
 fn seat_joint_probe_full_ir_matches_golden_modulo_provenance() {
     joint_struct_gate("eval__programs__seat_joint_probe.aitna", "seat_joint_probe");
 }
-/// C4A_PENDING — trig-free (every basis here is cardinal), so the byte-exact
+/// trig-free (every basis here is cardinal), so the byte-exact
 /// half must pass regardless of libm; the only float subtleties are the
 /// `0.6699999999999999` finish-plane composition and the `-0.0` washout.
 #[test]
-#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+#[ignore = "C4A_PENDING: needs the joint-`by:` MOUNT DESUGAR (slice S5) — see the \
+            struct gate above."]
 fn seat_joint_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__seat_joint_probe.aitna",
