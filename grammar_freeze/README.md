@@ -237,7 +237,17 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 
       PYTHONPATH=. python3 grammar_freeze/gen_conformance.py
 
-  Regenerate whenever the corpus or the reference grammar changes.
+  Regenerate whenever the corpus or the reference grammar changes. **A DRY RUN
+  by default** — a plain invocation writes nothing and is the quickest way to see
+  corpus drift. Its buckets deliberately OVERLAP (a twin appears in every list it
+  qualifies for) and each is complete on its own: unregistered twins, text drift,
+  new fixtures, orphans, and an itemised MANIFEST diff (rows added / removed /
+  verdict flipped). They did not always: "unregistered" used to be computed only
+  in the branch that preserves a NON-regenerable post-freeze twin, so the ten
+  twins with a readable pre-freeze source — the C1/C3/C5/C6 layer probes
+  (`anchor_probe`, `joint_probe`, `travel_probe`, …) — were reported, if at all,
+  as mere formatting drift. That under-reported the unregistered count as 28 when
+  it is 38, and hid exactly the probes that matter.
 
 - **`gen_check.py`** — freezes the reference CHECKER's verdict on the four
   CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first

@@ -98,6 +98,11 @@ Every step below exists because skipping it has silently cost us coverage:
    `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT` manifests that
    `gen_sem.py` owns in the same directory. It now owns only `*.aitna` +
    `MANIFEST` and never deletes a twin it cannot regenerate.)
+   **Read the "no MANIFEST row" bucket, not just the drift one.** They overlap on
+   purpose — a twin appears in every list it qualifies for. A twin that is BOTH
+   unregistered and text-drifted used to surface only as drift, which is how ten
+   layer probes stayed invisible to `conformance.rs` / `sem_parity.rs` / `gen_ast`
+   while the tool reported 28 unregistered twins instead of 38.
 5. **A probe that carries ANY reference diagnostic needs its `corpus/*_EXPECT`
    row** — `SEM_EXPECT` for the E-tier, `W_EXPECT` for any `W-` row, `I_EXPECT`
    for any `I-` row (with its fire COUNT). `gen_ast` will not supply them and the
