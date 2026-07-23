@@ -162,8 +162,15 @@ class Parser:
                 return self.parse_shape(name, t)
             expr = self.parse_expr()
             return A.LetStmt(t.line, t.col, name=name, ann=None, expr=expr)
-        # bare top-level expression
-        return A.ExprStmt(t.line, t.col, expr=self.parse_expr())
+        # No bare top-level expression. The frozen grammar's p_toplevel accepts
+        # only import / fn / let / `NAME = shape {…}` / `NAME = expr` — a naked
+        # expression is a parse REJECT (grammar_peg + the Rust port both reject
+        # it; see oracle NEGATIVES 'bare top-level expr'). The pre-freeze source
+        # parser still accepts it as an ExprStmt; this migrating parser does not.
+        raise ParseError(
+            f"unexpected '{t.val or t.kind}' at top level — a top-level "
+            f"statement must be import / fn / let / a `name = …` binding",
+            t.line, t.col)
 
     def parse_import(self) -> A.Node:
         t = self.next()  # import

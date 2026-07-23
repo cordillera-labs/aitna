@@ -208,10 +208,19 @@ the script.
    Teeth: adding a bare-expr alternative to `parser.rs`'s `toplevel()` makes
    `conformance` fail with exactly `[_neg_08.aitna] parsed OK but reference
    REJECTS` (exit 101); with the row removed the same perturbation passes.
-   **Still open and NOT this fixture's problem:** `grammar_freeze/negatives_check.py`
-   exits 1 because `aitna.parser_postfreeze` ACCEPTS `cube(1)` at top level while
-   the frozen grammar has no top-level `ExprStmt`. Whether the migrating reference
-   parser should drop it is a contract question, not a bug to patch in passing.
+   **Contract question — now DECIDED (2026-07-23):** `parser_postfreeze` used to
+   ACCEPT `cube(1)` at top level as an `ExprStmt` while the frozen grammar has no
+   top-level `ExprStmt`, so `negatives_check.py` sat at 8/9. Decision: a bare
+   top-level expression is meaningless in the DSL (nothing binds or renders it),
+   so the freeze's rejection is correct and gets back-ported into the migrating
+   RD parser. `parser_postfreeze.parse_toplevel` now raises `ParseError` for a
+   naked expression instead of the `ExprStmt` fallback — RD, PEG and RUST all
+   reject it, closing `negatives_check` at 9/9 and dropping the `1 + 2` class
+   from `same_source_equiv` (now 1 permanent class: spin-desugar). The
+   PRE-freeze *source* parser (`aitna/parser.py`) still accepts it — that is the
+   historical source language, not the frozen contract (see the oracle NEGATIVES
+   `'bare top-level expr'` note). Teeth: re-adding the fallback flips
+   `negatives_check` back to 8/9 (exit 1).
 4. ~~**A FOURTH problem, surfaced while fixing (2): 10 REGENERABLE twins also have
    no `MANIFEST` row**, and `gen_conformance.py` never REPORTED them as
    unregistered.~~ **The reporting half is FIXED**; the registration decision
