@@ -45,6 +45,7 @@ eval__programs__cardreader_desk.aitna ACCEPT
 eval__programs__cargo_crane.aitna ACCEPT
 eval__programs__cargo_drum.aitna ACCEPT
 eval__programs__carnival_marquee.aitna ACCEPT
+eval__programs__catmull_elbow_probe.aitna ACCEPT
 eval__programs__centrifuge.aitna ACCEPT
 eval__programs__chain_tentacle.aitna ACCEPT
 eval__programs__chalice.aitna ACCEPT

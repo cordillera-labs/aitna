@@ -1,9 +1,10 @@
-//! Pure path sampling — a port of `aitna/pathmath.py`. Currently the one
-//! function the rig pose core needs: [`sample_polyline`], the single
-//! parameterization shared by `@ t` spine sampling, the `travel` joint's pose,
-//! and every runtime port (so a `travel` rides exactly the curve `@ t` samples).
-//! The heavier curvature analytics (catmull_rom, sustained_turn_fraction) are
-//! not needed until the checker port and are omitted here.
+//! Pure path sampling — a port of `aitna/pathmath.py`. Two functions so far:
+//! [`sample_polyline`], the single parameterization shared by `@ t` spine
+//! sampling, the `travel` joint's pose, and every runtime port (so a `travel`
+//! rides exactly the curve `@ t` samples), and [`catmull_rom`], the spline the
+//! `catmull [...]` path constructor lays down (the curve a `travel` then rides).
+//! The curvature analytics (`sustained_turn_fraction`) are not needed until the
+//! checker port and are omitted here.
 
 use crate::mat4::Vec3;
 use crate::vecnorm::dist3;
@@ -38,6 +39,61 @@ fn unit(v: Vec3) -> Vec3 {
     let n = neumaier_sum(v.iter().map(|c| c * c)).sqrt();
     let n = if n == 0.0 { 1.0 } else { n };
     [v[0] / n, v[1] / n, v[2] / n]
+}
+
+/// Uniform Catmull-Rom through `p` with ENDPOINT DOUBLING — a port of
+/// `pathmath.catmull_rom` (`pathmath.py:9`), the sampling `catmull [...]` uses.
+///
+/// Yields `(p.len() - 1) * spp + 1` points: `spp` samples per control segment
+/// (`t = s/spp`, so the segment's own endpoint is emitted by the NEXT segment's
+/// `t = 0`) plus the final control point appended verbatim. Fewer than 2 control
+/// points passes through unchanged.
+///
+/// Float-exactness contract: the basis is transcribed from the reference
+/// expression term for term. `+` associates left-to-right in BOTH languages and
+/// float addition is not associative, so the sum order — `2·p1`, then the `t`
+/// term, then `t²`, then `t³`, and inside each coefficient the same left fold —
+/// is load-bearing; factoring it into a Horner form, or merely commuting a term
+/// of a coefficient sum, changes the last ULP. (`t3 = t * t * t` is written as
+/// the reference writes it; that one IS `t2 * t` bit-for-bit, since `*` is
+/// left-associative — a rare place where a rewrite happens to be safe.) There is
+/// no `sum()` here, so no compensated summation is involved.
+pub fn catmull_rom(p: &[Vec3], spp: usize) -> Vec<Vec3> {
+    let n = p.len();
+    if n < 2 {
+        return p.to_vec();
+    }
+    // `ext = [P[0]] + list(P) + [P[-1]]` — indexed rather than materialized.
+    let ext = |i: usize| -> Vec3 {
+        if i == 0 {
+            p[0]
+        } else if i > n {
+            p[n - 1]
+        } else {
+            p[i - 1]
+        }
+    };
+    let mut out = Vec::with_capacity((n - 1) * spp + 1);
+    // `for i in range(1, len(ext) - 2)` with `len(ext) == n + 2` → `1..n`.
+    for i in 1..n {
+        let (p0, p1, p2, p3) = (ext(i - 1), ext(i), ext(i + 1), ext(i + 2));
+        for s in 0..spp {
+            let t = (s as f64) / (spp as f64);
+            let t2 = t * t;
+            let t3 = t * t * t;
+            let mut q = [0.0_f64; 3];
+            for (k, qk) in q.iter_mut().enumerate() {
+                *qk = 0.5
+                    * ((2.0 * p1[k])
+                        + (-p0[k] + p2[k]) * t
+                        + (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]) * t2
+                        + (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]) * t3);
+            }
+            out.push(q);
+        }
+    }
+    out.push(p[n - 1]);
+    out
 }
 
 /// `(point, unit tangent)` at arc-length fraction `t ∈ [0, 1]` along a polyline.
@@ -96,6 +152,129 @@ pub fn sample_polyline(pts: &[Vec3], t: f64) -> Option<(Vec3, Vec3)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_bits(got: &[Vec3], want: &[Vec3], what: &str) {
+        assert_eq!(got.len(), want.len(), "{what}: length");
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            for k in 0..3 {
+                assert_eq!(
+                    g[k].to_bits(),
+                    w[k].to_bits(),
+                    "{what}: [{i}][{k}]: {:?} != ref {:?}",
+                    g[k],
+                    w[k]
+                );
+            }
+        }
+    }
+
+    /// BIT-EXACT GATE for [`catmull_rom`] against CPython-minted expectations
+    /// (twin of `sample_polyline_matches_cpython_bit_exact` and `vecnorm`'s
+    /// `dist_matches_cpython_bit_exact`).
+    ///
+    /// Case 1 is `gondola_line`'s real cable rail at its default params — the
+    /// SAME 41 points the `sample_polyline` fixture above rides, so the two tests
+    /// pin the whole `catmull → travel` chain end to end. Its visible asymmetry
+    /// (`-2.9107499999999997` against `+2.91075` for a geometrically mirrored
+    /// control net) is exactly the sum-order signal being gated.
+    ///
+    /// Case 2 is a deliberately gnarly net (π/7, √2, e², 1/7, 0.1+0.2) with
+    /// `spp = 3`, so a mis-transcribed coefficient fold or a Horner-factored
+    /// basis shows up where the round numbers of case 1 might hide it.
+    ///
+    /// TEETH VERIFIED by perturbation: factoring the basis into a Horner form
+    /// fails at `[1][0]` (-2.91075 vs -2.9107499999999997), and merely commuting
+    /// `4*p2` ahead of `-5*p1` inside the `t²` coefficient fails at `[15][2]`
+    /// (1.8375 vs 1.8374999999999997).
+    // The gnarly fixture below deliberately holds √2, e² and π/7 as LITERALS —
+    // they are CPython-minted expectations, not constants to be rebuilt.
+    #[allow(clippy::approx_constant)]
+    #[test]
+    fn catmull_rom_matches_cpython_bit_exact() {
+        #[rustfmt::skip]
+        let gondola_ctrl: [Vec3; 5] = [
+            [-3.0, 0.0, 2.4],
+            [-1.5, 0.0, 1.95],
+            [0.0, 0.0, 1.7999999999999998],
+            [1.5, 0.0, 1.95],
+            [3.0, 0.0, 2.4],
+        ];
+        #[rustfmt::skip]
+        let gondola_want: [Vec3; 41] = [
+            [-3.0, 0.0, 2.4],
+            [-2.9107499999999997, 0.0, 2.371875],
+            [-2.796, 0.0, 2.334],
+            [-2.6602499999999996, 0.0, 2.288625],
+            [-2.508, 0.0, 2.238],
+            [-2.34375, 0.0, 2.184375],
+            [-2.1719999999999997, 0.0, 2.13],
+            [-1.9972500000000002, 0.0, 2.0771249999999997],
+            [-1.8239999999999998, 0.0, 2.0279999999999996],
+            [-1.6567500000000002, 0.0, 1.9848749999999993],
+            [-1.5, 0.0, 1.95],
+            [-1.35, 0.0, 1.9215],
+            [-1.2, 0.0, 1.896],
+            [-1.05, 0.0, 1.8735],
+            [-0.8999999999999999, 0.0, 1.8539999999999999],
+            [-0.75, 0.0, 1.8374999999999997],
+            [-0.6000000000000001, 0.0, 1.8239999999999998],
+            [-0.4500000000000002, 0.0, 1.8135],
+            [-0.2999999999999998, 0.0, 1.8059999999999996],
+            [-0.1499999999999999, 0.0, 1.8014999999999997],
+            [0.0, 0.0, 1.7999999999999998],
+            [0.15000000000000002, 0.0, 1.8014999999999999],
+            [0.30000000000000004, 0.0, 1.8059999999999998],
+            [0.44999999999999996, 0.0, 1.8135],
+            [0.6000000000000001, 0.0, 1.8239999999999998],
+            [0.75, 0.0, 1.8375],
+            [0.8999999999999999, 0.0, 1.8539999999999999],
+            [1.0499999999999998, 0.0, 1.8735],
+            [1.2000000000000002, 0.0, 1.8959999999999997],
+            [1.35, 0.0, 1.9214999999999998],
+            [1.5, 0.0, 1.95],
+            [1.65675, 0.0, 1.984875],
+            [1.824, 0.0, 2.0279999999999996],
+            [1.99725, 0.0, 2.077125],
+            [2.172, 0.0, 2.13],
+            [2.34375, 0.0, 2.184375],
+            [2.508, 0.0, 2.238],
+            [2.6602499999999996, 0.0, 2.288625],
+            [2.7960000000000003, 0.0, 2.334],
+            [2.91075, 0.0, 2.371875],
+            [3.0, 0.0, 2.4],
+        ];
+        assert_bits(&catmull_rom(&gondola_ctrl, 10), &gondola_want, "gondola_line rail");
+
+        #[rustfmt::skip]
+        let gnarly_ctrl: [Vec3; 5] = [
+            [0.1, -0.7, 0.3333333333333333],
+            [0.4487989505128276, 1.4142135623730951, -0.123456789],
+            [-2.718281828459045, 0.30000000000000004, 5.5],
+            [0.001, -0.14285714285714285, 7.3890560989306495],
+            [7.7, 0.30000000000000004, -3.141592653589793],
+        ];
+        #[rustfmt::skip]
+        let gnarly_want: [Vec3; 13] = [
+            [0.1, -0.7, 0.3333333333333333],
+            [0.32064712529905526, -0.03229918291267199, -0.01028806546913584],
+            [0.5800496895439802, 0.870314252216111, -0.404663922308642],
+            [0.4487989505128276, 1.4142135623730951, -0.123456789],
+            [-0.5644725368652601, 1.257086738988598, 1.4389512839038032],
+            [-1.9683973275194253, 0.7412457906323016, 3.676942346955755],
+            [-2.718281828459045, 0.30000000000000004, 5.5],
+            [-2.4323154184690963, 0.06984661442738986, 6.86629670822095],
+            [-1.4923087187646018, -0.08571161342122564, 7.817660006434194],
+            [0.001, -0.14285714285714285, 7.3890560989306495],
+            [2.483613468774744, -0.04444444444444443, 4.4087939573639],
+            [5.519528956609594, 0.1523809523809524, 0.04856461008036339],
+            [7.7, 0.30000000000000004, -3.141592653589793],
+        ];
+        assert_bits(&catmull_rom(&gnarly_ctrl, 3), &gnarly_want, "gnarly net");
+
+        // Degenerate arms: < 2 control points pass through unchanged.
+        assert!(catmull_rom(&[], 10).is_empty());
+        assert_bits(&catmull_rom(&[[1.0, 2.0, 3.0]], 10), &[[1.0, 2.0, 3.0]], "single");
+    }
 
     /// REGRESSION GATE for the `math.dist` / Neumaier-`_unit` fix.
     ///

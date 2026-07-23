@@ -514,6 +514,18 @@ ASSETS = [
         "aitna/eval/programs/fn_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__fn_probe.aitna",
     ),
+    # `catmull [...]` + `elbow` gate — the two remaining Path constructors
+    # (`_call_catmull` / `_call_elbow`). A travel joint carries its whole sampled
+    # curve on the wire, so the 41-point open rail, the 51-point CLOSED loop (whose
+    # `circulate` sits at t=1 and must WRAP, not clamp — the cyclic discriminator),
+    # the 3-point bare elbow and the 11-point filleted elbow are all pinned
+    # point-by-point. The Catmull-Rom basis is a left-to-right `+` chain whose order
+    # is load-bearing; `_trim`'s `L` is a builtin `sum()` (Neumaier), not a naive
+    # fold and not `math.dist`. No corpus asset takes the `fillet:` arm.
+    (
+        "aitna/eval/programs/catmull_elbow_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__catmull_elbow_probe.aitna",
+    ),
 ]
 
 

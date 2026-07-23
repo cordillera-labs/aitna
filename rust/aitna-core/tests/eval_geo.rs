@@ -1117,8 +1117,7 @@ fn overlap_relief_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-// ============================================================================
-// C7 STAMP_HEADS combinator gate battery — one probe per combinator that lacked
+// =====================================================================// C7 STAMP_HEADS combinator gate battery — one probe per combinator that lacked
 // a byte-exact ir_wire gate (linear/map/chain/scatter/mirror). Triage: GREEN
 // gates are ACTIVE; RED gates are #[ignore]d with the precise port TODO so the
 // branch stays fully green and the follow-up port just un-ignores them.
@@ -1127,8 +1126,7 @@ fn overlap_relief_probe_provenance_matches_postfreeze_golden_byte_exact() {
 // `::`-PartNodes (Rust `combinator_of`, compile.rs — supports `grid|linear|ring|
 // radial ON S` charts + chart-free `mirror` / `place(radial|ring)` ONLY); a
 // RAW-GEO body bakes a `G.Group` geo VALUE, and `geo.rs` has NO `Group` variant.
-// ============================================================================
-
+// =====================================================================
 /// GREEN — `mirror(axis:x) of { leaf }`: a chart-free reflection replicator baking
 /// `wings::0__blade` (identity) + `wings::1__blade` (x-reflection, det -1) instance
 /// parts via the ported `mirror_stamps` path (the same hinge_walker exercises). Both
@@ -1329,8 +1327,7 @@ fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-// ============================================================================
-// TEXTURE feature-surface gate battery — a recent feature the corpus barely
+// =====================================================================// TEXTURE feature-surface gate battery — a recent feature the corpus barely
 // drove. One probe per axis of the texture surface: all 7 TEXTURE_PATTERNS, all
 // 4 UV_MODES, a texture on every texturable MaterialDef channel, scale-vs-pitch
 // metric grain, colors/range, image-backed, and flow/flow_width. Direct-part
@@ -1340,8 +1337,7 @@ fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
 // MaterialDef wire is already ported (hazard_bollard is byte-exact), so these
 // are expected GREEN; any RED is a genuine texture gap (a param/pattern/uv/
 // channel Rust mis-handles) and gets #[ignore]d with a precise reason.
-// ============================================================================
-
+// =====================================================================
 /// GREEN — all 7 TEXTURE_PATTERNS (checker/grid/noise/gradient/dots/voronoi/
 /// wave), one bare `texture` finish each, so each `pattern:` enum word round-
 /// trips into a base_color TextureDef. Both struct + byte-exact prov gates.
@@ -1627,5 +1623,44 @@ fn fn_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "eval__programs__fn_probe.aitna",
         "fn_probe",
         "aitna/eval/programs/fn_probe.aitna",
+    );
+}
+
+/// `catmull [...]` + `elbow` gate — the two remaining Path constructors
+/// (`_call_catmull` / `_call_elbow`, evaluator.py:1517 / :1540).
+///
+/// catmull is a UNIFORM Catmull-Rom with ENDPOINT DOUBLING (`pathmath.catmull_rom`),
+/// `(len(P) - 1) * 10 + 1` points. Its basis is a left-to-right `+` chain whose
+/// ORDER is load-bearing (float `+` is not associative): a Horner factoring, or
+/// commuting `4*p2` ahead of `-5*p1` inside the t² coefficient, each shifts the
+/// last ULP — `pathmath::tests::catmull_rom_matches_cpython_bit_exact` pins the
+/// kernel, and this pins it THROUGH the wire, since a travel joint carries its
+/// whole sampled curve as `path`.
+///
+/// `circulate` rides a CLOSED loop (first control point repeated) at t = 1, so
+/// `sample_polyline` must WRAP (`t % 1.0` → 0) and hand back the FIRST segment's
+/// tangent; a clamping (open) reading would give the LAST segment's. That is the
+/// cyclic-travel discriminator, and the arc-length walk behind it is exactly where
+/// the `math.dist` / Neumaier determinism bug lived.
+///
+/// `corner`/`rounded` cover both `elbow` arms: bare (3 points verbatim) and
+/// `fillet:` (legs trimmed to `min(fillet, L/2)` — one leg hits each branch of the
+/// `min` — plus a 9-point quadratic Bézier, 11 points total). `_trim`'s
+/// `L = math.sqrt(sum(x * x for x in d))` is the BUILTIN `sum()`, so it is
+/// Neumaier-compensated — NOT a naive fold and NOT `math.dist`. No corpus asset
+/// takes the `fillet:` arm; this probe is its only coverage.
+#[test]
+fn catmull_elbow_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__catmull_elbow_probe.aitna",
+        "catmull_elbow_probe",
+    );
+}
+#[test]
+fn catmull_elbow_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__catmull_elbow_probe.aitna",
+        "catmull_elbow_probe",
+        "aitna/eval/programs/catmull_elbow_probe.aitna",
     );
 }

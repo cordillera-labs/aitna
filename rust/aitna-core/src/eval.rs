@@ -2020,6 +2020,86 @@ impl<'a> Env<'a> {
                 }
                 Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
             }
+            // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
+            // Catmull-Rom spline THROUGH the control points, endpoint-doubled
+            // (`_call_catmull`, `evaluator.py:1517`). The reference delegates the
+            // math to `pathmath.catmull_rom` so the checker reasons about the SAME
+            // curve the realizer builds; this delegates to the port of that
+            // function for the same reason — a `travel` riding a `catmull` rail
+            // then samples it through the shared `pathmath::sample_polyline`.
+            "catmull" => {
+                let items = match pos.first().map(|e| &e.kind) {
+                    Some(ExprKind::List(items)) => items.as_slice(),
+                    _ => return Err("catmull() needs a list of points".into()),
+                };
+                let mut ctrl = Vec::with_capacity(items.len());
+                for it in items {
+                    ctrl.push(self.eval(it)?.v3()?);
+                }
+                let pts: Vec<Value> = crate::pathmath::catmull_rom(&ctrl, 10)
+                    .into_iter()
+                    .map(|q| json!([q[0], q[1], q[2]]))
+                    .collect();
+                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+            }
+            // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
+            // `evaluator.py:1540`). Bare: the 3 points verbatim. With `fillet:`:
+            // the legs are TRIMMED back to `min(fillet, L/2)` from the corner and
+            // a 9-point quadratic Bézier (`steps = 8`) rounds between them, so the
+            // result is 11 points. The corpus only ever takes the bare path, but
+            // both are ported so a future `fillet:` author is not silently wrong.
+            //
+            // FLOAT HAZARD: `_trim`'s `L = math.sqrt(sum(x * x for x in d))` is
+            // the BUILTIN `sum()` ⇒ Neumaier-compensated, not a naive fold — and
+            // NOT `math.dist` either (so `vecnorm::dist3` would be wrong here).
+            "elbow" => {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let arg = |s: &mut Self, k: &str| -> Result<[f64; 3], String> {
+                    match g(k) {
+                        Some(e) => s.eval(e)?.v3(),
+                        None => Ok([0.0, 0.0, 0.0]),
+                    }
+                };
+                let a = arg(self, "from")?;
+                let b = arg(self, "via")?;
+                let c = arg(self, "to")?;
+                let fillet = match g("fillet") {
+                    Some(e) => self.eval(e)?.as_f64()?,
+                    None => 0.0,
+                };
+                if fillet <= 0.0 {
+                    let pts = json!([
+                        [a[0], a[1], a[2]],
+                        [b[0], b[1], b[2]],
+                        [c[0], c[1], c[2]],
+                    ]);
+                    return Ok(Val::Geo(Box::new(Geo::Path { pts })));
+                }
+                let trim = |p: [f64; 3]| -> [f64; 3] {
+                    let d = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
+                    let l = crate::pathmath::neumaier_sum(d.iter().map(|x| x * x)).sqrt();
+                    let l = if l == 0.0 { 1.0 } else { l };
+                    let t = fillet.min(l * 0.5) / l;
+                    [b[0] + d[0] * t, b[1] + d[1] * t, b[2] + d[2] * t]
+                };
+                let (p1, p2) = (trim(a), trim(c));
+                let steps = 8usize;
+                let mut pts = Vec::with_capacity(steps + 3);
+                pts.push(json!([a[0], a[1], a[2]]));
+                for i in 0..=steps {
+                    let t = (i as f64) / (steps as f64);
+                    let q: Vec<f64> = (0..3)
+                        .map(|k| {
+                            (1.0 - t) * (1.0 - t) * p1[k]
+                                + 2.0 * (1.0 - t) * t * b[k]
+                                + t * t * p2[k]
+                        })
+                        .collect();
+                    pts.push(json!([q[0], q[1], q[2]]));
+                }
+                pts.push(json!([c[0], c[1], c[2]]));
+                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+            }
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.
             "quad" => {
