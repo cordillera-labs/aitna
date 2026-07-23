@@ -1370,6 +1370,17 @@ impl<'a> Env<'a> {
                 _ => {}
             }
         }
+        // `connect <a> <b> with strut …` — the TRUSS combinator (`_call_connect`,
+        // `evaluator.py:1610`). The reference reads the member spec off the call's
+        // `clause_expr["with"]`; the frozen AST hangs it as a `with` clause on the
+        // `connect(...)` head, so unwrap it here and hand both to the same code the
+        // bare `connect a b` call form uses.
+        if word == "with" {
+            if let (Some("connect"), ExprKind::Call { pos, .. }) = (clause_head_name(head), &head.kind) {
+                let pos = pos.clone();
+                return self.eval_connect(&pos, Some(arg));
+            }
+        }
         // `mirror(axis:…) of { <raw geo> }` — a raw-geo mirror body evaluates to a
         // `Group` of the original + its reflection, NO rig (the UNIFORM tier of
         // `_call_mirror`). A SUB-SHAPE mirror body is the instance path (compile.rs
@@ -1499,6 +1510,141 @@ impl<'a> Env<'a> {
         Err(format!("unsupported clause `{word}` in the static geo subset"))
     }
 
+    /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
+    /// between two `FrameSet`s → a rig-less `Group` of posed member prims.
+    ///
+    /// The member spec is read STRUCTURALLY off the `with` operand, never evaluated:
+    /// it counts only when it is `strut(<call>…)` — i.e. `w.pos[0]` is itself a
+    /// CALL. `strut box 0.10` parses as `strut(box, 0.10)` (two positionals, the
+    /// first a bare `Name`), so it hits neither branch and the defaults
+    /// (`box`, `0.08`) stand — a quirk of the reference that is load-bearing wire
+    /// data. Only `strut (box 0.10)` — `pos[0] = box(0.10)` — actually sets them,
+    /// and then the thickness is the spec's LAST positional.
+    fn eval_connect(&mut self, pos: &[Expr], with_arg: Option<&Expr>) -> Result<Val, String> {
+        let a = self.eval(&pos[0])?;
+        let b = self.eval(&pos[1])?;
+        let (Val::FrameSet(fa), Val::FrameSet(fb)) = (a, b) else {
+            return Err("connect spans two FrameSets".into());
+        };
+        let (mut shape, mut thick) = ("box", 0.08);
+        if let Some(w) = with_arg {
+            if let ExprKind::Call { head, pos: wpos, .. } = &w.kind {
+                if matches!(&head.kind, ExprKind::Name(n) if n == "strut") && !wpos.is_empty() {
+                    if let ExprKind::Call { head: sh, pos: spos, .. } = &wpos[0].kind {
+                        shape = match &sh.kind {
+                            ExprKind::Name(n) if n == "cyl" => "cyl",
+                            _ => "box",
+                        };
+                        if let Some(last) = spos.last() {
+                            thick = self.eval(last)?.as_f64()?;
+                        }
+                    }
+                }
+            }
+        }
+        // `zip` stops at the shorter FrameSet.
+        let items = fa
+            .iter()
+            .zip(fb.iter())
+            .map(|(ma, mb)| strut_geo(frame_origin(ma), frame_origin(mb), thick, shape))
+            .collect();
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
+    }
+
+    /// `_selector_normal` (`evaluator.py:1793`): the cardinal normal a face-detail
+    /// transform selects with, from the `on` operand's `normal:` (else `axis:`).
+    /// The reference only reads it off an `A.Call` operand — a bare `Name` host
+    /// (`panel on face_let`) carries no named args and falls to +Z. The frozen AST
+    /// wraps `planar(normal:…) on host` in a `Clause`, so descend to its head.
+    fn selector_normal(&mut self, on: Option<&Expr>) -> Result<[f64; 3], String> {
+        fn host_named(e: &Expr) -> Option<&[(String, Expr)]> {
+            match &e.kind {
+                ExprKind::Call { named, .. } => Some(named),
+                ExprKind::Clause { head, .. } => host_named(head),
+                _ => None,
+            }
+        }
+        if let Some(named) = on.and_then(host_named) {
+            for key in ["normal", "axis"] {
+                if let Some((_, e)) = named.iter().find(|(k, _)| k == key) {
+                    let e = e.clone();
+                    return self.eval(&e)?.v3();
+                }
+            }
+        }
+        Ok([0.0, 0.0, 1.0])
+    }
+
+    /// `_xf_panel` (`evaluator.py:1896`): raised panels tiling the subject's AABB
+    /// face — `dist:grid` (rows × cols rectangles, the default) or
+    /// `dist:voronoi` / `dist:poisson` (organic cells from a Voronoi diagram of the
+    /// seeded scatter points). `gap:` is the seam, `depth:` the raise. Additive:
+    /// the Group's first item is the SUBJECT itself, untouched.
+    fn xf_panel(
+        &mut self,
+        subj: Val,
+        named: &[(String, Expr)],
+        on: Option<&Expr>,
+    ) -> Result<Val, String> {
+        let normal = self.selector_normal(on)?;
+        // `_face_rect` returning `None` (an unmeasurable subject) passes the subject
+        // straight through — so a non-geo subject must NOT be a hard error here.
+        let Val::Geo(g) = subj else { return Ok(subj) };
+        let subj_geo = *g;
+        let Some((axis, sign, plane, (u, v), lo, hi)) = face_rect(&subj_geo, normal) else {
+            return Ok(Val::Geo(Box::new(subj_geo)));
+        };
+        let gap = self.named_num(named, "gap", 0.04)?;
+        let depth = self.named_num(named, "depth", 0.04)?;
+        let dist = enum_word(named, "dist", "grid");
+        let mut items: Vec<Geo> = vec![subj_geo.clone()];
+        if dist == "grid" {
+            // `max(int(round(x)), 1)` — Python `round` is BANKER'S.
+            let rows = (self.named_num(named, "rows", 3.0)?.round_ties_even() as i64).max(1);
+            let cols = (self.named_num(named, "cols", 3.0)?.round_ties_even() as i64).max(1);
+            let cw = (hi[u] - lo[u] - gap * (cols + 1) as f64) / cols as f64;
+            let ch = (hi[v] - lo[v] - gap * (rows + 1) as f64) / rows as f64;
+            if cw <= 1e-6 || ch <= 1e-6 {
+                return Ok(Val::Geo(Box::new(subj_geo)));
+            }
+            for rr in 0..rows {
+                for cc in 0..cols {
+                    let cu = lo[u] + gap + cw / 2.0 + cc as f64 * (cw + gap);
+                    let cv = lo[v] + gap + ch / 2.0 + rr as f64 * (ch + gap);
+                    items.push(face_box(
+                        axis,
+                        u,
+                        v,
+                        cu - cw / 2.0,
+                        cu + cw / 2.0,
+                        cv - ch / 2.0,
+                        cv + ch / 2.0,
+                        plane,
+                        plane + sign * depth,
+                    ));
+                }
+            }
+            return Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })));
+        }
+        let count = (self.named_num(named, "count", 16.0)?.round_ties_even() as i64).max(1);
+        let seed = self.named_num(named, "seed", 0.0)?;
+        // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
+        // `voronoi`) draws the `voronoi` relaxed seeds.
+        let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
+        let seeds = scatter_coords(count, 1.0, seed, seed_dist)?;
+        for cell in voronoi_cells(&seeds, (0.0, 0.0, 1.0, 1.0)) {
+            let world: Vec<(f64, f64)> = cell
+                .iter()
+                .map(|&(cu, cv)| (lo[u] + cu * (hi[u] - lo[u]), lo[v] + cv * (hi[v] - lo[v])))
+                .collect();
+            let inset = inset_convex(&world, gap * 0.5);
+            if inset.len() >= 3 {
+                items.push(face_poly_prism(&inset, axis, u, v, plane, sign, depth));
+            }
+        }
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
+    }
+
     /// `_call_mirror` (`evaluator.py:3260`), the non-rigged (raw-geo) tier: a
     /// `mirror(axis:…) of { … }` body evaluates to `sides = [subj, subj]` (UNIFORM,
     /// no `i:` binder) or per-side (`i = 0` original, `1` reflected, when a binder
@@ -1552,13 +1698,13 @@ impl<'a> Env<'a> {
     ) -> Result<Val, String> {
         // ---- the `of` body: a `{ … }` closure, or an `[a, b, …]` cycle ----
         let body = match &arg.kind {
+            // The body is the closure's whole BLOCK: `_stamp`'s `self.eval(closure.body)`
+            // hits `_ev_Block`, which pushes its OWN scope over the binder scope and
+            // binds the block's `let`/`fn` locals before evaluating the result. A
+            // per-copy derivation (`{ i: index -> let phase = gait + i * step … }`)
+            // therefore sees both the binder and its own locals.
             ExprKind::Closure { params, body } => {
-                if !body.locals.is_empty() {
-                    return Err(
-                        "a stamp closure with local statements in its body is not ported".into(),
-                    );
-                }
-                StampBody::Closure(params.as_slice(), body.result.as_ref())
+                StampBody::Closure(params.as_slice(), body.as_ref())
             }
             // `_of_cycle_items` (`evaluator.py:2972`): an `of [a, b, …]` ListLit
             // cycles `elems[idx % len]` per frame, with NO binder. `map` has no
@@ -1609,14 +1755,17 @@ impl<'a> Env<'a> {
         // frame but does NOT re-pose (`m = Mat4()`). Merely DECLARING an unread
         // `Frame` binder leaves `frame_placed` false — the copy is posed as usual.
         let frame_placed = match &body {
-            StampBody::Closure(params, result) => {
+            StampBody::Closure(params, blk) => {
                 let fparams: Vec<&str> = params
                     .iter()
                     .filter(|(_, sort)| sort.as_deref() == Some("Frame"))
                     .map(|(n, _)| n.as_str())
                     .collect();
                 !fparams.is_empty() && {
-                    let refd = refd_names(result);
+                    // `refgraph.refd_names(closure.body)` walks the WHOLE block —
+                    // a Frame binder consumed only inside a `let` local still
+                    // frame-places the copy.
+                    let refd = refd_names_block(blk);
                     fparams.iter().any(|n| refd.contains(n))
                 }
             }
@@ -1626,7 +1775,7 @@ impl<'a> Env<'a> {
         let mut items = Vec::with_capacity(mats.len());
         for (idx, f) in mats.iter().enumerate() {
             let val = match &body {
-                StampBody::Closure(params, result) => {
+                StampBody::Closure(params, blk) => {
                     // `_bind_stamp_params` (`evaluator.py:2382`): bind EACH declared
                     // param by its SORT — `Frame` → this copy's frame value, anything
                     // else (`index`/sort-less) → the copy index as a float.
@@ -1640,7 +1789,7 @@ impl<'a> Env<'a> {
                         scope.insert(pname.clone(), v);
                     }
                     self.locals.push(scope);
-                    let v = self.eval(result);
+                    let v = self.eval_block(blk);
                     self.locals.pop();
                     v?
                 }
@@ -1675,13 +1824,13 @@ impl<'a> Env<'a> {
     /// binder). The `Frame` binder stays parts-only in v1.
     fn eval_stamp_body_at(&mut self, body: &StampBody, idx: usize) -> Result<Val, String> {
         match body {
-            StampBody::Closure(params, result) => {
+            StampBody::Closure(params, blk) => {
                 let mut scope = HashMap::new();
                 if let Some((pname, _)) = params.first() {
                     scope.insert(pname.clone(), Val::Num(idx as f64));
                 }
                 self.locals.push(scope);
-                let v = self.eval(result);
+                let v = self.eval_block(blk);
                 self.locals.pop();
                 v
             }
@@ -2154,7 +2303,18 @@ impl<'a> Env<'a> {
     }
 
     fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
-        let (head, pos, named): (&str, &[Expr], &[(String, Expr)]) = match &right.kind {
+        // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
+        // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
+        // the frozen AST wraps the call in a `Clause` node instead. Unwrap it so the
+        // transform dispatch sees the same head/pos/named, and carry the `on`
+        // operand for the face-selecting transforms (`_selector_normal`).
+        let (call, on): (&Expr, Option<&Expr>) = match &right.kind {
+            ExprKind::Clause { word, head, arg } => {
+                (head.as_ref(), (word == "on").then(|| arg.as_ref()))
+            }
+            _ => (right, None),
+        };
+        let (head, pos, named): (&str, &[Expr], &[(String, Expr)]) = match &call.kind {
             ExprKind::Name(id) => (id.as_str(), &[], &[]),
             ExprKind::Call { head, pos, named } => (head_name(head)?, pos, named),
             _ => return Err("pipe rhs must be a transform call".into()),
@@ -2258,6 +2418,11 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
+            // `|> panel on <face> …` (`_xf_panel`, evaluator.py:1896) — raised panels
+            // tiling one AABB face, as SUGAR: the result is a plain `Group` whose
+            // first item is the untouched subject and whose rest are additive box /
+            // extruded-polygon prims. No boolean, no realizer hook.
+            "panel" => self.xf_panel(subj, named, on),
             // `|> fracture dist: count: nx: ny: nz: gap: seed:` (`_xf_fracture`,
             // evaluator.py:1938) — destructively split a solid into a Group of
             // fragment solids. PIPE-ONLY: there is no `_call_fracture`.
@@ -3159,6 +3324,10 @@ impl<'a> Env<'a> {
                     pitch,
                 })))
             }
+            // `connect <a> <b>` with NO `with` clause — the truss defaults
+            // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
+            // routes through `eval_clause`, but both land in the same code.
+            "connect" => self.eval_connect(pos, None),
             other => Err(format!("unsupported builtin '{other}'")),
         }
     }
@@ -3331,7 +3500,7 @@ fn enum_word(named: &[(String, Expr)], key: &str, default: &str) -> String {
 /// The `of` body of a stamping combinator: a `{ … }` closure (its declared
 /// binders + result expression) or an `[a, b, …]` cycle list.
 enum StampBody<'e> {
-    Closure(&'e [(String, Option<String>)], &'e Expr),
+    Closure(&'e [(String, Option<String>)], &'e crate::ast::Block),
     Cycle(Vec<&'e Expr>),
 }
 
@@ -3364,13 +3533,245 @@ fn frame_value(m: &Mat4) -> Val {
     }
 }
 
+/// A `FrameSet` member's `G.Frame.pos` — the translation column of its composed
+/// `Frame.mat()` (`translate(pos) @ rot`, whose last column is `pos` exactly).
+fn frame_origin(m: &Mat4) -> [f64; 3] {
+    [m.m[3], m.m[7], m.m[11]]
+}
+
+/// `_align_z` (`evaluator.py:1587`): the rotation taking local +Z onto `d`.
+/// `L` is `math.sqrt(sum(c * c for c in d)) or 1.0` — CPython's BUILTIN `sum()`,
+/// so Neumaier-compensated, not a naive fold.
+fn align_z(d: [f64; 3]) -> Mat4 {
+    let l = crate::pathmath::neumaier_sum(d.iter().map(|c| c * c)).sqrt();
+    let l = if l == 0.0 { 1.0 } else { l };
+    let dn = [d[0] / l, d[1] / l, d[2] / l];
+    let dot = dn[2];
+    if dot > 0.99999 {
+        return Mat4::IDENT;
+    }
+    if dot < -0.99999 {
+        return Mat4::rot('x', std::f64::consts::PI);
+    }
+    // axis = z × d
+    Mat4::axis_angle([-dn[1], dn[0], 0.0], dot.clamp(-1.0, 1.0).acos())
+}
+
+/// `_strut` (`evaluator.py:1598`): one truss member spanning `p`→`q`, a `box` or
+/// `cyl` prim of thickness `t` posed by `translate(mid) @ align_z(d)`. The length
+/// falls back to `1e-4` (not `1.0`) for a degenerate span.
+fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
+    let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    let l = crate::pathmath::neumaier_sum(d.iter().map(|c| c * c)).sqrt();
+    let l = if l == 0.0 { 1e-4 } else { l };
+    let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, (p[2] + q[2]) / 2.0];
+    let mat = Mat4::translate(mid).matmul(&align_z(d));
+    let prim = if shape == "cyl" {
+        Geo::Prim { kind: "cyl".into(), params: json!({ "r": t / 2.0, "h": l }) }
+    } else {
+        Geo::Prim {
+            kind: "box".into(),
+            params: json!({
+                "min": [-t / 2.0, -t / 2.0, -l / 2.0],
+                "max": [t / 2.0, t / 2.0, l / 2.0],
+            }),
+        }
+    };
+    Geo::Xf {
+        mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
+        child: Some(Box::new(prim)),
+    }
+}
+
 /// `refgraph.refd_names` (`aitna/refgraph.py:33`): every `Name` referenced anywhere
 /// in an expression (one level — definitions are not followed). A CALL HEAD is not
 /// a Name in the reference AST (`A.Call.head` is a bare string), so a `Name`-shaped
 /// head is skipped here to match.
+/// `_face_rect` (`evaluator.py:1802`): `(axis, sign, plane, (u, v), lo, hi)` of the
+/// analytic-AABB face pointing along a cardinal `normal`, or `None` when the
+/// subject has no bounds.
+///
+/// LANDMINE: `axis = max(range(3), key=…)` — Python's `max` keeps the FIRST
+/// extremum, so a tie (e.g. `normal:(1, 1, 0)`) picks the LOWER index. A Rust
+/// `max_by` keeps the LAST and would select the wrong face.
+type FaceRect = (usize, f64, f64, (usize, usize), [f64; 3], [f64; 3]);
+
+fn face_rect(geo: &Geo, normal: [f64; 3]) -> Option<FaceRect> {
+    let (lo, hi) = crate::geom::geo_aabb(geo)?;
+    let mut axis = 0usize;
+    for i in 1..3 {
+        if normal[i].abs() > normal[axis].abs() {
+            axis = i;
+        }
+    }
+    let sign = if normal[axis] >= 0.0 { 1.0 } else { -1.0 };
+    let plane = if sign > 0.0 { hi[axis] } else { lo[axis] };
+    let us: Vec<usize> = (0..3).filter(|&i| i != axis).collect();
+    Some((axis, sign, plane, (us[0], us[1]), lo, hi))
+}
+
+/// `_face_box` (`evaluator.py:1816`): an axis-aligned box prim spanning
+/// `[umin,umax] × [vmin,vmax]` in the face plane and `base`→`top` along its normal.
+#[allow(clippy::too_many_arguments)]
+fn face_box(
+    axis: usize,
+    u: usize,
+    v: usize,
+    umin: f64,
+    umax: f64,
+    vmin: f64,
+    vmax: f64,
+    base: f64,
+    top: f64,
+) -> Geo {
+    let mut mn = [0.0f64; 3];
+    let mut mx = [0.0f64; 3];
+    mn[u] = umin;
+    mx[u] = umax;
+    mn[v] = vmin;
+    mx[v] = vmax;
+    mn[axis] = base.min(top);
+    mx[axis] = base.max(top);
+    Geo::Prim {
+        kind: "box".into(),
+        params: json!({ "min": [mn[0], mn[1], mn[2]], "max": [mx[0], mx[1], mx[2]] }),
+    }
+}
+
+/// `_clip_halfplane` (`evaluator.py:1824`): Sutherland–Hodgman clip of a convex
+/// polygon to `{ p : (p − o)·n ≥ 0 }`. Shared by the Voronoi bisectors and the
+/// inset's edge-offset planes, so both must round identically.
+fn clip_halfplane(poly: &[(f64, f64)], ox: f64, oy: f64, nx: f64, ny: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let m = poly.len();
+    for i in 0..m {
+        let (ax, ay) = poly[i];
+        let (bx, by) = poly[(i + 1) % m];
+        let da = (ax - ox) * nx + (ay - oy) * ny;
+        let db = (bx - ox) * nx + (by - oy) * ny;
+        if da >= 0.0 {
+            out.push((ax, ay));
+        }
+        if (da > 0.0) != (db > 0.0) {
+            let t = if da - db != 0.0 { da / (da - db) } else { 0.0 };
+            out.push((ax + t * (bx - ax), ay + t * (by - ay)));
+        }
+    }
+    out
+}
+
+/// `_voronoi_cells` (`evaluator.py:1843`): each seed's cell as the bounding rect
+/// clipped by every perpendicular bisector. Seed order is load-bearing — the clip
+/// sequence (and its `break` on a degenerate cell) is order-sensitive.
+fn voronoi_cells(seeds: &[(f64, f64)], rect2d: (f64, f64, f64, f64)) -> Vec<Vec<(f64, f64)>> {
+    let (x0, y0, x1, y1) = rect2d;
+    let mut cells = Vec::new();
+    for (i, &(sx, sy)) in seeds.iter().enumerate() {
+        let mut cell = vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        for (j, &(tx, ty)) in seeds.iter().enumerate() {
+            if j == i {
+                continue;
+            }
+            let (mx, my) = ((sx + tx) / 2.0, (sy + ty) / 2.0); // bisector midpoint
+            let (nx, ny) = (sx - tx, sy - ty); // normal toward this seed
+            cell = clip_halfplane(&cell, mx, my, nx, ny);
+            if cell.len() < 3 {
+                break;
+            }
+        }
+        if cell.len() >= 3 {
+            cells.push(cell);
+        }
+    }
+    cells
+}
+
+/// `_inset_convex` (`evaluator.py:1863`): shrink a convex CCW polygon inward by
+/// `d` (the shrink IS the seam). `math.hypot` — the crate's proven 0-ULP
+/// [`crate::vecnorm::hypot2`], not a naive `sqrt(x*x + y*y)`.
+fn inset_convex(poly: &[(f64, f64)], d: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = poly.to_vec();
+    let m = poly.len();
+    for i in 0..m {
+        let (ax, ay) = poly[i];
+        let (bx, by) = poly[(i + 1) % m];
+        let (ex, ey) = (bx - ax, by - ay);
+        let l = crate::vecnorm::hypot2(ex, ey);
+        if l < 1e-9 {
+            continue;
+        }
+        let (nx, ny) = (-ey / l, ex / l); // left normal = inward for CCW
+        out = clip_halfplane(&out, ax + nx * d, ay + ny * d, nx, ny);
+        if out.len() < 3 {
+            return Vec::new();
+        }
+    }
+    out
+}
+
+/// `_face_poly_prism` (`evaluator.py:1878`): a polygon lying in the face's u/v
+/// plane, extruded by `depth` and permuted into world by the cardinal axis map
+/// (col0 → u, col1 → v, col2 → sign·normal, translation on the face plane).
+fn face_poly_prism(
+    pts: &[(f64, f64)],
+    axis: usize,
+    u: usize,
+    v: usize,
+    plane: f64,
+    sign: f64,
+    depth: f64,
+) -> Geo {
+    let arr: Vec<Value> = pts.iter().map(|&(px, py)| json!([px, py, 0.0])).collect();
+    let prof = Geo::Prim { kind: "polygon".into(), params: json!({ "pts": arr }) };
+    let prism = Geo::Extrude { profile: Some(Box::new(prof)), height: depth };
+    let mut col = [[0.0f64; 3]; 3];
+    col[0][u] = 1.0;
+    col[1][v] = 1.0;
+    col[2][axis] = sign;
+    let mut t = [0.0f64; 3];
+    t[axis] = plane;
+    let m = Mat4 {
+        m: [
+            col[0][0], col[1][0], col[2][0], t[0], //
+            col[0][1], col[1][1], col[2][1], t[1], //
+            col[0][2], col[1][2], col[2][2], t[2], //
+            0.0, 0.0, 0.0, 1.0,
+        ],
+    };
+    Geo::Xf {
+        mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
+        child: Some(Box::new(prism)),
+    }
+}
+
+#[cfg(test)]
 fn refd_names(e: &Expr) -> std::collections::HashSet<&str> {
+    refd_names_from(vec![e])
+}
+
+/// `refgraph.refd_names` over a BLOCK body — the reference walks every child node
+/// of `A.Block`, i.e. its `let`/`fn` locals' driving expressions AND its result.
+fn refd_names_block(blk: &crate::ast::Block) -> std::collections::HashSet<&str> {
+    let mut seed: Vec<&Expr> = block_exprs(blk);
+    seed.push(&blk.result);
+    refd_names_from(seed)
+}
+
+/// The driving expressions of a block's `let`/`fn` locals.
+fn block_exprs(blk: &crate::ast::Block) -> Vec<&Expr> {
+    blk.locals
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => Some(value),
+            StmtKind::Fn { body, .. } => Some(body),
+            _ => None,
+        })
+        .collect()
+}
+
+fn refd_names_from(seed: Vec<&Expr>) -> std::collections::HashSet<&str> {
     let mut out = std::collections::HashSet::new();
-    let mut stack: Vec<&Expr> = vec![e];
+    let mut stack: Vec<&Expr> = seed;
     while let Some(n) = stack.pop() {
         match &n.kind {
             ExprKind::Name(id) => {
@@ -3400,7 +3801,12 @@ fn refd_names(e: &Expr) -> std::collections::HashSet<&str> {
                 stack.push(arg);
             }
             ExprKind::Vec(items) | ExprKind::List(items) => stack.extend(items.iter()),
-            ExprKind::Closure { body, .. } => stack.push(&body.result),
+            // A nested block's `let`/`fn` locals are child nodes of `A.Block` too,
+            // so `refgraph.refd_names` reaches their driving expressions.
+            ExprKind::Closure { body, .. } => {
+                stack.extend(block_exprs(body));
+                stack.push(&body.result);
+            }
         }
     }
     out

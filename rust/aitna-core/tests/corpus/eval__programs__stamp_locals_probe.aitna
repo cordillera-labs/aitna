@@ -1,0 +1,37 @@
+# stamp_locals_probe: a stamping combinator whose `of { … }` body is a BLOCK
+# with LOCAL statements.
+#
+# `_stamp` (`evaluator.py:2396`) evaluates the body with `self.eval(closure.body)`,
+# and `closure.body` is an `A.Block` — so `_ev_Block` (`evaluator.py:356`) runs:
+# it pushes its OWN scope over the binder scope, binds every `let` / `fn` local
+# in order, and only then evaluates the result expression. A per-copy derivation
+# therefore sees BOTH the index binder and its own locals, and a block-local
+# `fn` closes over that same scope.
+#
+# Pinned here:
+#   a  `let` locals derived from the index binder, chained (one reads another)
+#   b  a block-local `fn` called from the result
+#   c  a body with locals under `map`, the indexed replicator (identity frames)
+#   d  the `of [a, b, …]` cycle — still NO binder and NO block, the control
+stamp_locals_probe = shape {
+  let lean_step: angle = tau / 6
+  # chained `let` locals over the index binder
+  part a_lets = linear(count: 3, offset: (0.3, 0, 0)) of { i: index -> 
+  let rise: distance = 0.05 + i * 0.02
+  let post: Solid = cyl(0.03, rise)
+  result post |> move((0, 0, rise / 2))
+}
+  # a block-local `fn`, closing over the block's own scope
+  part b_fn = ring(count: 4, radius: 0.4) of { i: index -> 
+  fn arm(k: scale): Solid = cube((0.06, 0.06, 0.05 + k * 0.03))
+  let lean: angle = i * lean_step
+  result arm(i) |> rotz(lean)
+}
+  # the same block shape under `map` (identity frames, so nothing is re-posed)
+  part c_map = map(count: 3) of { i: index -> 
+  let span: distance = 0.04 + i * 0.01
+  result sphere(span) |> move((0, i * 0.12, 0))
+}
+  # control: an `of [ … ]` cycle has no binder and no block
+  part d_cycle = linear(count: 4, offset: (0, 0.25, 0)) of [cyl(0.02, 0.06), sphere(0.03)]
+}

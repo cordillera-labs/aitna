@@ -734,6 +734,28 @@ ASSETS = [
         "aitna/eval/programs/seat_joint_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__seat_joint_probe.aitna",
     ),
+    # `|> panel on <face>` (`_xf_panel`) — the face-detail SUGAR: grid rows×cols
+    # boxes, the Voronoi/Poisson organic cells (seeded scatter → half-plane cell
+    # clipping → inset → extrude), the +Z selector-normal fallback, and the
+    # collapsed-cell early-out that returns the subject UNWRAPPED.
+    (
+        "aitna/eval/programs/panel_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__panel_probe.aitna",
+    ),
+    # `connect a b with strut …` (`_call_connect`) — the truss combinator, incl.
+    # the structural (never evaluated) member spec whose `strut box 0.10` spelling
+    # reads NEITHER shape nor thickness, and all three `_align_z` branches.
+    (
+        "aitna/eval/programs/truss_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__truss_probe.aitna",
+    ),
+    # A stamp closure whose `of { … }` body is a BLOCK with `let`/`fn` locals —
+    # `_stamp` evaluates `closure.body` through `_ev_Block`, so the block's own
+    # scope layers over the binder scope.
+    (
+        "aitna/eval/programs/stamp_locals_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__stamp_locals_probe.aitna",
+    ),
 ]
 
 

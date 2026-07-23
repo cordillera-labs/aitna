@@ -2441,3 +2441,74 @@ fn seat_joint_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/seat_joint_probe.aitna",
     );
 }
+
+/// S8 FACE-DETAIL SUGAR gate — `panel_probe` pins `|> panel on <face> …`
+/// (`_xf_panel`, `evaluator.py:1896`) in both distributions.
+///
+/// The grid tier is pure arithmetic on the analytic AABB, but three details are
+/// load-bearing and silently wrong if transcribed casually:
+///  * the face axis is `max(range(3), key=|n[i]|)` — Python's `max` keeps the
+///    FIRST extremum, so a tie picks the LOWER index;
+///  * `rows`/`cols` go through Python's BANKER'S `round`;
+///  * `_face_box` orders the normal-axis span with `min`/`max`, so a negative
+///    face (`sign = -1`) has its base ABOVE its top and must be swapped.
+///
+/// The Voronoi/Poisson tier reuses the scatter seed sets and then does repeated
+/// half-plane clipping: every clip's `t = da / (da - db)` and the inset's
+/// `math.hypot` feed vertex coordinates straight onto the wire, so this is also
+/// a `vecnorm::hypot2` gate.
+#[test]
+fn panel_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__panel_probe.aitna", "panel_probe");
+}
+#[test]
+fn panel_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__panel_probe.aitna",
+        "panel_probe",
+        "aitna/eval/programs/panel_probe.aitna",
+    );
+}
+
+/// S8 TRUSS gate — `truss_probe` pins `connect a b with strut …`
+/// (`_call_connect`, `evaluator.py:1610`).
+///
+/// Two traps: the member spec is read STRUCTURALLY (an `A.Call` first positional
+/// or nothing — so `strut box 0.10` sets NEITHER shape nor thickness and the
+/// `box`/0.08 defaults reach the wire), and both lengths go through CPython's
+/// Neumaier-compensated builtin `sum()`, not a naive fold. The three `_align_z`
+/// branches (slanted `axis_angle`, `+Z` identity, `-Z` `rot(x, pi)`) are all
+/// covered, so this is also an `acos` gate.
+#[test]
+fn truss_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__truss_probe.aitna", "truss_probe");
+}
+#[test]
+fn truss_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__truss_probe.aitna",
+        "truss_probe",
+        "aitna/eval/programs/truss_probe.aitna",
+    );
+}
+
+/// S8 STAMP-BLOCK gate — `stamp_locals_probe` pins a stamping combinator whose
+/// `of { … }` body is a BLOCK with local statements. `_stamp` evaluates
+/// `closure.body`, which is an `A.Block`, so `_ev_Block` pushes its own scope
+/// over the binder scope and binds every `let`/`fn` local before the result. The
+/// `of [a, b, …]` cycle part is the control: no binder, no block.
+#[test]
+fn stamp_locals_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__stamp_locals_probe.aitna",
+        "stamp_locals_probe",
+    );
+}
+#[test]
+fn stamp_locals_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__stamp_locals_probe.aitna",
+        "stamp_locals_probe",
+        "aitna/eval/programs/stamp_locals_probe.aitna",
+    );
+}
