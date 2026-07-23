@@ -346,3 +346,31 @@ Remaining for the roadmap (separate epics):
   geo tree has no `Texture` variant.
 - `of [list]` cycling, `linear/grid` chart-free layouts, imported sub-shapes
   (only local siblings today), grandchild (nested-instance) finish propagation.
+
+## `py_sq` depends on the HOST libm — ratification deferred (trigger: wasm, or cross-host goldens)
+
+`scatter dist:poisson`/`voronoi` compare squared distances written `**2` in the
+reference. CPython's `float_pow` has no integer-exponent shortcut, so `x ** 2`
+is a real libm `pow(x, 2.0)` — and glibc's `pow` is not correctly rounded:
+measured **2491 / 3,000,000** 1-ULP mismatches against `x * x` on `[-1, 1]`.
+`eval.rs::py_sq` therefore calls `black_box(x).powf(black_box(2.0))`, the
+faithful port (the `black_box` on the exponent is load-bearing — LLVM folds a
+literal `powf(2.0)`/`powi(2)` straight back to `x * x`).
+
+**Why this is deferred rather than ratified:** it makes byte-exactness depend on
+the host's libm. That is the right call for reproducing goldens minted by CPython
+on the SAME machine, and the wrong-shaped dependency for the `aitna-wasm` target
+or for goldens that must reproduce across machines — where a self-contained
+`x * x` would at least be *deterministic*, if deterministically different from
+the reference.
+
+Honest status: **no test discriminates the two.** On the inputs the corpus and
+the `scatter_dist_probe` actually reach, plain `x * x` also passes byte-exact —
+verified by swapping it. So this is a latent choice, not a live one.
+
+**Trigger to settle it:** the first time either (a) `aitna-wasm` is exercised
+against the byte-exact goldens, or (b) a golden has to be reproduced on a
+different host/libm. At that point decide explicitly between faithful-to-CPython
+and host-independent, and record it in `DECISIONS.md` next to the wire-float
+entry (`DECISIONS.md:288`), which settled the neighbouring question the other
+way (digits sourced from `serde_json`, not the host).

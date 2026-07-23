@@ -112,13 +112,42 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
   frame — a large deferred slice); (b) RC7 was a MISDIAGNOSIS — the relief arrangement
   was always byte-exact; `strip_prov` just wasn't stripping per-face `spans` source
   positions (fixed in `ir_equiv.py`), which reclassified ~40 provenance-only diffs
-  FAIL→PROV-ONLY. Current: 5 PASS / 100 PROV-ONLY / 150 SKIP / **20 FAIL** / 29 ref-fail
-  = **105/125 compilable assets structurally byte-exact**. The remaining 20 FAILs =
-  ~11 C4-seat-baking + ~7 `rect`/`deg`/`fn` cascades + a couple. `ir_equiv` is a
-  permanent gate. (Textures ARE byte-exact — full coverage minted green, `5048ff9`.)
-- Residual unported tail (the 152 SKIPs): `fn`/`where`, `annulus`/`circle`/`polygon`/`sector`,
-  `attach`, `weld`/`fracture`/`bridge`/`group`, `catmull`, `∂`/`√`/`deg` unary, `extrude`/
-  `shell`, `edges`, scatter `dist:poisson/voronoi` — each an asset-by-asset port.
+  FAIL→PROV-ONLY. (Textures ARE byte-exact — full coverage minted green, `5048ff9`.)
+- **TAIL-PORT CAMPAIGN COMPLETE (`a173ed3`→`8bd4195`). SKIP 150→37, FAIL 20→10,
+  PROV-ONLY 100→248.** Landed in three waves, every slice gated by a minted probe and
+  verified against the full battery before merge:
+  · **raw-geo stamp bridge** — the `of`-in-static-geo bucket 27→**0**. `combinator_of` was
+    gated on the closure body instancing a sibling sub-shape, so a combinator over RAW
+    GEOMETRY never matched. One bridge; it was a prerequisite for **65 of the 150 SKIPs**.
+  · `where` (a one-line no-op — it reaches neither `evaluator.py` nor `ir.py`), `fn`
+    (closures; bodies evaluate in the DEFINING env), the `rect`/`circle`/`catmull`/`elbow`
+    path family + the generic geo→`Path` joint rail, the 2-D profile prims, the symbolic
+    geo-op nodes, `fracture`, `edges`, `∂`, `weld`, `segment`, `smoothmin`/`offset`/`emit`,
+    scatter `poisson`/`voronoi`, distributed charted marks, the scalar math table.
+  · **Two byte-exactness bugs found that were NOT port gaps**: (a) `pathmath` computed a
+    naive `sqrt(Σ)` where the reference uses `math.dist`, and a naive norm where the
+    reference's `sum()` is Neumaier — two divergent `sample_polyline`s existed and the
+    travel sampler called the wrong one (~18%/~9% last-ULP divergence, wire-visible);
+    (b) the IR wire's float formatting did not match Python `repr` (`pyjson.rs`). The
+    second was invisible to `ir_equiv`, which byte-compares only for PASS and falls back
+    to parsed-JSON for PROV-ONLY — so a formatting-only divergence silently demoted
+    PASS→PROV-ONLY and never showed as FAIL.
+- **The remaining 10 FAILs are 9 C4a + 1.** `beam_scanner`, `crane_cab_pillar`,
+  `gantry_dolly`, `gimbal_lamp`, `harbor_searchlight`, `hydraulic_ram`, `pan_tilt_sentry`,
+  `parts_drawer_v2`, `watch_post` all fall to the SAME mate solver; `cooling_towers` is a
+  `.finishes` count needing its own triage.
+- **C4 is mis-scoped as one epic — it is two, and C4a is the next move.** C4a (the
+  `_attach_mat` mate solver + world-seat DAG + `Xf` bake for DIRECT parts) is MEDIUM
+  (~350 lines) and every input it needs is already ported; the whole relational half of
+  `attach` is already byte-exact, sitting as dead code behind the statement bail. It clears
+  the 9-FAIL cluster because `joint … by:` mount seats desugar to the identical
+  `_attach_mat` seat (`evaluator.py:4199-4232`), and it is the largest remaining SKIP
+  bucket (`attach`, 23 shapes). C4b (seated INSTANCES — `Xf` on `::` sub-parts,
+  `to:<inst>.<port>` in the seated frame, `_distribute_attach`) is the LARGE half.
+- Residual unported tail (the 37 SKIPs): `attach` 23 (= C4a), `leg` 3 (sub-shape instancing
+  inside a nested combinator), pipe-rhs/`panel` 3, `Field`-head 2 (cross-module `fn`,
+  `DEFERRED.md`), `height` 2 (an authoring bug plus the error-recovery divergence in
+  `SORTS_AND_RECOVERY_PLAN.md` Part B), `with` 1, stamp-closure-with-locals 1.
 - **Phase 3b is the real frontier — BLOCKED, needs you.** Boolean EXECUTION →
   render mesh is the ε-regime and is (a) toolchain-blocked (cmake/clang/emscripten/
   wasm-pack absent — see Phase 3 below) and (b) needs a DESIGN call on the ε-gate. The

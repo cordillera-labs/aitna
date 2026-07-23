@@ -68,3 +68,43 @@ contract and gets reviewed as one — regenerate deliberately (`REGOLD=1`,
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,
 and the IR contract. Behaviour changes land in the spec and the conformance
 suites together, not in the implementation alone.
+
+## Adding a differential probe (the recipe, and why each step matters)
+
+A "probe" is a small `.aitna` asset minted to pin one construct byte-exactly.
+Every step below exists because skipping it has silently cost us coverage:
+
+1. **Author it in `aitna/eval/programs/` with `--` comments, never `#`.** The
+   *pre-freeze* reference parser rejects `#`, so a `#`-commented probe shows up
+   in `grammar_freeze/ir_equiv.py` as `ref-fail parse: LexError` and is
+   **invisible to the whole-corpus differential**. Thirteen legacy probes are
+   invisible this way — which is how a gap spanning 65 corpus shapes survived a
+   campaign that believed the construct was fully ported.
+2. **Generate the post-freeze twin with
+   `grammar_freeze.apply_codemod.migrate_one(source)`** — never hand-write it.
+   The codemod also rewrites juxtaposition; a hand-written twin diverges from
+   what `ir_equiv` actually materializes.
+3. **Register the twin in `rust/aitna-core/tests/corpus/MANIFEST`** (sorted) and
+   run `python3 -m grammar_freeze.gen_ast` for its `corpus_ast` golden. Without
+   the MANIFEST row the conformance/AST sweeps never see it — and a later
+   `gen_conformance.py` run, which rebuilds `tests/corpus` FROM the MANIFEST,
+   **deletes the twin** and silently breaks whatever gate hangs off it.
+4. **Never run `gen_conformance.py` wholesale.** It wipes and regenerates
+   `tests/corpus`, destroying the `#`-syntax probes and the
+   `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT` manifests.
+5. **A probe that carries ANY reference diagnostic needs a `corpus/W_EXPECT`
+   row** — `gen_ast` will not supply it and `sem_parity::corpus_matches_w_expect`
+   will fail. Prefer renaming a local (e.g. away from an operator head, which
+   trips `W-SHADOW-HEAD`) over hand-editing a manifest.
+6. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
+   `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`
+   variants also need an `ir_wire.rs` round-trip case — `Geo` deserialization
+   loud-errors on an unmodeled tag.
+
+**Normative-first, always:** author the probe → mint the golden from the
+REFERENCE → eyeball the values → *then* make Rust match. Minting from Rust and
+calling it green is how a port ratifies its own bugs.
+
+**Give the gate teeth.** A gate that cannot fail is not a gate: perturb the
+implementation (drop an `abs`, factor a polynomial with Horner, force a flag)
+and confirm the test fails at a specific value before you trust it.
