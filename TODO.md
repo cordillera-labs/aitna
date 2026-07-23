@@ -259,12 +259,13 @@ ends on I-FN presence and message.
   `fn` called from a part body would not suppress it.
 - An fn candidate whose parts are NOT named as a series is invisible. That is the
   loosening axis if it proves too tight in practice.
-- **Nothing in the corpus fires I-FN**, so no conformance fixture can catch a future
-  regression — the two masts were the only files that tripped it and they have been
-  rewritten. Combined with the I-row blind spot (`gen_sem.py` freezes only W-/
-  `SEM_CODES` rows, plus the special-cased `IMOUNT_EXPECT`/`IUNUSED_EXPECT`), the unit
-  tests on both sides are the ONLY thing holding parity here. Worth considering a
-  small corpus fixture that exercises it.
+- Nothing in the ASSET corpus fires I-FN (the two masts were the only files that
+  tripped it, and they have been rewritten), and I-rows sit outside the frozen
+  `gen_sem.py` sets. Parity is therefore held by `grammar_freeze/regressions/`:
+  `i_fn.aitna` (fires) and `i_fn_already_fn.aitna` (the strongest gate — a body that
+  already calls a `fn` — must stay clean), whose golden records BOTH sides and whose
+  gate asserts `py == rust` per fixture. That is the net the port gap fell through
+  the first time; it would have caught it on the first run.
 
 **Also worth doing at the same time:** `I-LET`'s `len(sig) >= 16` floor is a proxy for
 "substantial" and misfires both ways. Either raise it for matches that span two
