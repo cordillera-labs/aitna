@@ -81,6 +81,7 @@ eval__programs__draped_cable.aitna ACCEPT
 eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
+eval__programs__emit_probe.aitna ACCEPT
 eval__programs__fastener_rail.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
 eval__programs__fn_probe.aitna ACCEPT
@@ -145,6 +146,7 @@ eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
 eval__programs__nautilus_ornament.aitna ACCEPT
 eval__programs__octopod_strider.aitna ACCEPT
+eval__programs__offset_probe.aitna ACCEPT
 eval__programs__orbital_dock.aitna ACCEPT
 eval__programs__orbital_ring.aitna ACCEPT
 eval__programs__ornithopter_drone.aitna ACCEPT
@@ -185,6 +187,7 @@ eval__programs__service_bot.aitna ACCEPT
 eval__programs__shattered_boulder.aitna ACCEPT
 eval__programs__sheared_monolith.aitna ACCEPT
 eval__programs__signal_stalk.aitna ACCEPT
+eval__programs__smoothmin_probe.aitna ACCEPT
 eval__programs__softened_console.aitna ACCEPT
 eval__programs__solar_wing.aitna ACCEPT
 eval__programs__spaceship_patrol.aitna ACCEPT

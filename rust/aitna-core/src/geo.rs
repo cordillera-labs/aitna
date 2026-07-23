@@ -75,6 +75,28 @@ pub enum Geo {
         fillet: f64,
     },
 
+    /// `smoothmin a b k:` / `a |> smoothmin b k:` (`geo.py:286`) — the binary
+    /// smooth-minimum of two fields, an ORGANIC blend rather than a boolean. `k` is
+    /// a smoothness AMOUNT, not a geometric radius, and defaults to 0.05 — the
+    /// reference reads it as `float(named(…, 0.05) or 0.05)`, so an explicit `k:0`
+    /// also lands on 0.05. Symbolic here: the field blend is the realizer's job.
+    Smin {
+        #[serde(default)]
+        a: Option<Box<Geo>>,
+        #[serde(default)]
+        b: Option<Box<Geo>>,
+        k: f64,
+    },
+
+    /// `offset(x, d)` / `x |> offset d` (`geo.py:323`) — grow (`d`>0) or shrink
+    /// (`d`<0) a Solid by a uniform distance (a B-rep Minkowski / SDF offset). `d`
+    /// defaults to 0.0 when the argument is omitted. Symbolic here, like `Shell`.
+    Offset {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        distance: f64,
+    },
+
     /// A bevel/round. `sel` (an edge selector) is `None` for a global bevel.
     /// `segments` is the author-set cut count across the edge (1 = a single flat
     /// chamfer; higher = a rounded edge). Additive in `aitna_ir` 2.1 — older wire

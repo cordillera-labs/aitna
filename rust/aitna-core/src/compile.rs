@@ -1040,6 +1040,13 @@ pub fn compile_static<'a>(
             // the environment picks up (`Env::from_body_with_params`) and only its
             // CALL SITES contribute geometry.
             StmtKind::Fn { .. } => {}
+            // `emit [a, b, …]` / `emit (expr)` is CHECK-ONLY, like `where`: it
+            // contributes NOTHING to the wire. `A.EmitStmt` occurs in `ast.py`, both
+            // parsers and `checker.py::check_emit` (which only verifies each name
+            // resolves to a `part`) — it appears NOWHERE in `evaluator.py` or
+            // `ir.py`, and the reference's compile passes are all type-filtered
+            // loops that never visit it. Emitting nothing is the faithful port.
+            StmtKind::Emit(_) => {}
             _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",

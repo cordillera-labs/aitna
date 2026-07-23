@@ -1842,3 +1842,67 @@ fn segment_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/segment_probe.aitna",
     );
 }
+
+/// `offset` gate — grow (d>0) / shrink (d<0) a solid by a uniform distance
+/// (a B-rep Minkowski / SDF offset, `geo.py:323`). Both spellings emit the same
+/// node: the call form `offset(x, d?)` (`_call_offset`, evaluator.py:2189) and the
+/// pipe form `x |> offset d?` (`_xf_offset`, evaluator.py:2050 — a REAL `_xf_`,
+/// so it resolves ahead of both the piped-BUILD path and a same-named user `fn`).
+/// `d` is POSITIONAL in both and defaults to 0.0, and an offset of nothing is
+/// still a recorded node, not a passthrough. Symbolic here: the grow/shrink is
+/// the realizer's.
+#[test]
+fn offset_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__offset_probe.aitna", "offset_probe");
+}
+#[test]
+fn offset_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__offset_probe.aitna",
+        "offset_probe",
+        "aitna/eval/programs/offset_probe.aitna",
+    );
+}
+
+/// `smoothmin` gate — the binary smooth-minimum of two fields (`geo.py:286`), an
+/// ORGANIC blend rather than a boolean, in the call form (`_call_smoothmin`,
+/// evaluator.py:3348) and the pipe form (`_build_piped`, evaluator.py:2079, where
+/// the subject is operand `a`). Both operands are POSITIONAL.
+///
+/// The reason this probe exists is `k`: the reference reads it as
+/// `float(self.named(n, "k", 0.05) or 0.05)`, and Python's `or` is FALSY-based, so
+/// an explicit `k:0` also lands on the 0.05 default. A naive named-with-default
+/// read writes 0.0 and diverges silently — `zero_k` pins it.
+#[test]
+fn smoothmin_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__smoothmin_probe.aitna", "smoothmin_probe");
+}
+#[test]
+fn smoothmin_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__smoothmin_probe.aitna",
+        "smoothmin_probe",
+        "aitna/eval/programs/smoothmin_probe.aitna",
+    );
+}
+
+/// `emit` gate — naming the parts an asset exports is CHECK-ONLY and contributes
+/// NOTHING to the wire, exactly like `where`. `A.EmitStmt` occurs in `ast.py`,
+/// both parsers and `checker.py::check_emit` (which only verifies each name
+/// resolves to a `part`); it appears NOWHERE in `evaluator.py` or `ir.py`, and
+/// every reference compile pass is a type-filtered loop that never visits it.
+/// `emit_probe` gates both spellings (the list form and the expression form) and
+/// — via `hidden`, a part left OUT of the `emit` list that still reaches the wire
+/// — that the list does not select a subset.
+#[test]
+fn emit_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__emit_probe.aitna", "emit_probe");
+}
+#[test]
+fn emit_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__emit_probe.aitna",
+        "emit_probe",
+        "aitna/eval/programs/emit_probe.aitna",
+    );
+}

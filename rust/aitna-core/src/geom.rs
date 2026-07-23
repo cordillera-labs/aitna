@@ -203,6 +203,13 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             }
             bb
         }
+        // A smooth-min is bounded by BOTH operands (`evaluator.py:1369`) — the blend
+        // can bulge outside either one, so it is a union, not an intersection.
+        Geo::Smin { a, b, .. } => {
+            let ba = a.as_ref().and_then(|g| geo_aabb(g));
+            let bb = b.as_ref().and_then(|g| geo_aabb(g));
+            aabb_union(ba, bb)
+        }
         Geo::Op { op, a, b } => {
             let ba = a.as_ref().and_then(|g| geo_aabb(g));
             match op.as_str() {

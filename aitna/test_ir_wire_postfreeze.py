@@ -588,6 +588,28 @@ ASSETS = [
         "aitna/eval/programs/segment_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__segment_probe.aitna",
     ),
+    # `offset` — grow/shrink a solid by a uniform distance, in BOTH spellings
+    # (`_call_offset` and the real `_xf_offset`). Pins the positional read, the
+    # 0.0 default when the distance is omitted, and that an offset of nothing is
+    # still a recorded node rather than a passthrough.
+    (
+        "aitna/eval/programs/offset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__offset_probe.aitna",
+    ),
+    # `smoothmin` — the binary field blend, call + pipe. The point of the probe is
+    # `float(named(n, "k", 0.05) or 0.05)`: Python's falsy `or` sends an explicit
+    # `k:0` to the 0.05 DEFAULT, which a naive named-with-default read gets wrong.
+    (
+        "aitna/eval/programs/smoothmin_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__smoothmin_probe.aitna",
+    ),
+    # `emit` — CHECK-ONLY, like `where`: `A.EmitStmt` reaches neither the
+    # evaluator nor `ir.py`. The golden proves both spellings (list + expression)
+    # are inert and that the list does NOT select a subset of parts.
+    (
+        "aitna/eval/programs/emit_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__emit_probe.aitna",
+    ),
 ]
 
 

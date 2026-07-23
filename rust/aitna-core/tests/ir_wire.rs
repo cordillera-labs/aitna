@@ -220,6 +220,24 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
         // An EMPTY bundle (every operand was a dropped FrameSet) and the default
         // fillet still serialize — `items: []` is not elided.
         ("Weld/empty", r#"{"$": "Weld", "items": [], "fillet": 0.0}"#),
+        // `smoothmin a b k:` — the binary field blend.
+        (
+            "Smin",
+            r#"{"$": "Smin",
+                "a": {"$": "Prim", "kind": "cyl", "params": {"h": 0.7, "r": 0.12}},
+                "b": {"$": "Prim", "kind": "sphere", "params": {"r": 0.2}},
+                "k": 0.05}"#,
+        ),
+        // Both operand slots default to `None` on the dataclass and still ride.
+        ("Smin/empty", r#"{"$": "Smin", "a": null, "b": null, "k": 0.05}"#),
+        // `offset(x, d)` — a NEGATIVE distance shrinks; the field is a plain float.
+        (
+            "Offset",
+            r#"{"$": "Offset",
+                "child": {"$": "Prim", "kind": "cyl", "params": {"h": 0.6, "r": 0.1}},
+                "distance": -0.02}"#,
+        ),
+        ("Offset/empty", r#"{"$": "Offset", "child": null, "distance": 0.0}"#),
     ];
 
     let mut diffs = Vec::new();

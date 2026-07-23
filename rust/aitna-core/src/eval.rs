@@ -1679,6 +1679,14 @@ impl<'a> Env<'a> {
         Ok(items)
     }
 
+    /// `smoothmin`'s blend amount: `float(self.named(n, "k", 0.05) or 0.05)`
+    /// (`evaluator.py:3351`). Python's `or` is FALSY-based, so a literal `k:0` (and
+    /// `k:-0.0`) also falls back to 0.05 — only a non-zero value survives.
+    fn smin_k(&mut self, named: &[(String, Expr)]) -> Result<f64, String> {
+        let k = self.named_num(named, "k", 0.05)?;
+        Ok(if k == 0.0 { 0.05 } else { k })
+    }
+
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
     fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
         match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
@@ -2019,6 +2027,34 @@ impl<'a> Env<'a> {
                     self.eval(&pos[0])?.as_f64()?
                 };
                 Ok(Val::Geo(Box::new(revolve_or_fold(subj.geo()?, angle))))
+            }
+            // `x |> offset d` (`_xf_offset`, evaluator.py:2050) — grow/shrink a solid
+            // by a uniform distance; `d` defaults to 0.0 when omitted. A REAL `_xf_`,
+            // so it wins over both a same-named user fn and the piped-build path.
+            "offset" => {
+                let d = if pos.is_empty() {
+                    0.0
+                } else {
+                    self.eval(&pos[0])?.as_f64()?
+                };
+                Ok(Val::Geo(Box::new(Geo::Offset {
+                    child: Some(Box::new(subj.geo()?)),
+                    distance: d,
+                })))
+            }
+            // `a |> smoothmin b k:` (`_build_piped` smoothmin, evaluator.py:2079):
+            // the piped subject is operand `a`. `k` is read as
+            // `float(named(call, "k", 0.05) or 0.05)` — the `or` is LOAD-BEARING, it
+            // sends an explicit `k:0` to the 0.05 default too (unlike `weld`'s
+            // `fillet:`, whose default IS 0.0, so there the `or` is invisible).
+            "smoothmin" => {
+                let k = self.smin_k(named)?;
+                let b = self.eval(&pos[0])?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Smin {
+                    a: Some(Box::new(subj.geo()?)),
+                    b: Some(Box::new(b)),
+                    k,
+                })))
             }
             // `x |> weld fillet:r` (`_call_weld_value`, evaluator.py:3343): the piped
             // subject IS the bundle — the call's own positionals are ignored, unlike
@@ -2501,6 +2537,33 @@ impl<'a> Env<'a> {
                     items,
                     rig: None,
                     stamps: Vec::new(),
+                })))
+            }
+            // `offset(x, d?)` (`_call_offset`, evaluator.py:2189) — POSITIONAL, and
+            // `d` is evaluated BEFORE the child (the reference's argument order).
+            "offset" => {
+                let d = if pos.len() > 1 {
+                    self.eval(&pos[1])?.as_f64()?
+                } else {
+                    0.0
+                };
+                let child = self.eval(&pos[0])?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Offset {
+                    child: Some(Box::new(child)),
+                    distance: d,
+                })))
+            }
+            // `smoothmin(a, b, k:)` (`_call_smoothmin`, evaluator.py:3348) — the
+            // binary field blend, both operands POSITIONAL. `k` goes through the
+            // `… or 0.05` read, so `k:0` is 0.05, not 0.
+            "smoothmin" => {
+                let a = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(&pos[1])?.geo()?;
+                let k = self.smin_k(named)?;
+                Ok(Val::Geo(Box::new(Geo::Smin {
+                    a: Some(Box::new(a)),
+                    b: Some(Box::new(b)),
+                    k,
                 })))
             }
             // `weld a b …` / `fuse a b …` (`_call_weld`, evaluator.py:3335;
