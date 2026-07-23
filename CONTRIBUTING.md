@@ -95,13 +95,24 @@ Every step below exists because skipping it has silently cost us coverage:
    way to see whether the corpus has drifted. `--update` applies the writes and
    `--prune` deletes orphans; both want a reviewed diff. (It used to `rm` the
    whole directory on every run, which ate the `#`-syntax probe twins and the
-   `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT` manifests that
+   `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT` manifests that
    `gen_sem.py` owns in the same directory. It now owns only `*.aitna` +
    `MANIFEST` and never deletes a twin it cannot regenerate.)
-5. **A probe that carries ANY reference diagnostic needs a `corpus/W_EXPECT`
-   row** — `gen_ast` will not supply it and `sem_parity::corpus_matches_w_expect`
-   will fail. Prefer renaming a local (e.g. away from an operator head, which
-   trips `W-SHADOW-HEAD`) over hand-editing a manifest.
+5. **A probe that carries ANY reference diagnostic needs its `corpus/*_EXPECT`
+   row** — `SEM_EXPECT` for the E-tier, `W_EXPECT` for any `W-` row, `I_EXPECT`
+   for any `I-` row (with its fire COUNT). `gen_ast` will not supply them and the
+   matching `sem_parity::corpus_matches_*_expect` sweep will fail. All three
+   compare UNFILTERED in both directions, so an unrecorded row is a failure
+   whether Rust emits it or not. Re-run `gen_sem.py` rather than hand-editing a
+   manifest; prefer renaming a local (e.g. away from an operator head, which
+   trips `W-SHADOW-HEAD`) over freezing an avoidable diagnostic.
+5b. **Audit the whole surface, not just the frozen tiers**:
+   `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
+   grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
+   every asset with a registered twin, and exits non-zero on any divergence. Run
+   it after touching either checker — it is the only check that sees a code no
+   manifest happens to mention. (Set `AITNA_RUST_BIN` explicitly: it defaults to
+   the debug build, which is easy to leave stale.)
 6. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
    `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`
    variants also need an `ir_wire.rs` round-trip case — `Geo` deserialization

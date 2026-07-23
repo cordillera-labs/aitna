@@ -400,8 +400,11 @@ none of those three has ever seen them. Surfaced by making `gen_conformance.py`
 report instead of silently deleting (`140564d`).
 
 Registering them is *probably* right and is cheap to execute — add the rows, run
-`gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT`,
-`gen_sem.py:491-521`), re-run `gen_ast.py`, triage what the widened sweeps report.
+`gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT`), re-run `gen_ast.py`,
+triage what the widened sweeps report. (Count updated 2026-07-23: it is **38**, not
+28 — more post-freeze probes have landed since. `gen_sem.py` already writes rows for
+several of them, inert until a MANIFEST row exists: `anchor_probe`/`slide_probe` carry
+a reference E-SORT and `overlap_relief_probe` an I-LET.)
 Measured already: `conformance.rs` **passes** with all 28 registered; the two
 `sem_parity` sweeps **fail** until the expectation manifests are regenerated.
 

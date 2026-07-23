@@ -361,30 +361,34 @@ Three separate gaps hide behind those columns:
    on the recorded exclusion list. Without this, step 3 is a snapshot; with it, a new
    code cannot land untested.
 
-### A related hole: corpus parity FILTERS to ported codes
+### A related hole: corpus parity FILTERS to ported codes — W/I tiers CLOSED 2026-07-23
 
-`sem_parity.rs` compares the whole corpus against `W_EXPECT`, but filters BOTH sides
-to `IMPLEMENTED_W` — a hand-maintained list of the W-codes Rust has ported. So a
-W-code the port lacks is not a failure, it is silently out of scope. `E-NAME` and the
-four `SEM_CODES` are pinned the same way. That is the same shape of hole `I-FN` fell
-through: the gate is green because the code is invisible to it, not because the two
-front ends agree.
+`sem_parity.rs` used to compare the whole corpus against `W_EXPECT` with BOTH sides
+projected through `IMPLEMENTED_W`, a hand-maintained list of the 9 W-codes Rust had
+ported, and to gate the 20-code I tier with two single-code count files. So a code
+outside those lists was not a failure in EITHER direction — the same shape of hole
+`I-FN` fell through: green because the code is invisible to the gate, not because the
+two front ends agree.
 
-Contrast `import_equiv.py`, which runs the same whole-corpus shape (materialize
-post-freeze twins into a tempdir, one batch subprocess of the Rust CLI, compare
-against the reference) but with an EMPTY allow-list ledger, so a real divergence turns
-it red. That is the pattern to converge on:
+**Done for the W and I tiers.** (`IMPLEMENTED_W` was doubly misleading by the end: all
+19 W-codes have live `self.err` sites in `sem.rs`, so the 10 it excluded were not
+unported — the list had simply stopped tracking the port it was named for.)
+`IMPLEMENTED_W` is deleted and `corpus_matches_w_expect`
+compares every `W-` code unfiltered; a new `I_EXPECT` (per-slug `CODE:count`, generated
+by `gen_sem.py`) replaced `IMOUNT_EXPECT`/`IUNUSED_EXPECT` and gates the whole I tier
+the same way. Cost of the widening was exactly one real divergence — `I-LABEL-NAME`,
+where Rust's `ARG_LABELS` had transcribed 28 of the reference's 30 label words, so
+`segments`/`cuts` never fired (`cracked_hull_plate`, `millipede_drone`). Measured
+before and after with `grammar_freeze/diag_surface.py`, which compares EVERY code,
+counted, over every asset with a registered twin and exits non-zero on divergence —
+the `import_equiv.py` pattern applied to diagnostics, and now the standing audit.
 
-- flip `IMPLEMENTED_W` from "the codes we compare" to "the codes we KNOWINGLY exclude",
-  starting empty or near-empty, each entry carrying why;
-- do the same for any code-set filter in the E-row parity;
-- then a newly-added Python code fails parity by default instead of being ignored,
-  which is the property that would have caught `I-FN` without anyone remembering to
-  add a fixture.
-
-No new harness is needed for this — `import_equiv.py` is the template, and the
-one-off sweep used to verify the `I-FN` port (post-freeze twins → `check --json` →
-compare one code across 248 files) was just that pattern applied to diagnostics.
+**Still open — the E tier.** `corpus_matches_sem_expect` compares only the four
+`SEM_CODES`, so an over-emission of any other E-code is caught (if at all) by the
+hand-written CORPUS-ABSENT cleanliness guards, one per code family. Flip that filter
+the same way — `SEM_EXPECT` carrying every `E-` code — and most of those guards
+collapse into it. `diag_surface.py` says it is currently green over the whole surface,
+so the widening should be a pure test-side change.
 
 **Sequencing note.** (1) and (2) are cheap and unblock the rest. (3) is the bulk and
 is parallelisable per tier. (5) should land BEFORE (3) finishes, so the fixtures added
