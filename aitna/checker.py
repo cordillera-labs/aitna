@@ -159,11 +159,18 @@ def scan_suppressions(src: str) -> _Suppressions:
         p = raw.find("--")                       # '--' always starts a comment
         if p < 0:
             continue
-        m = _DIRECTIVE_RE.match(raw[p + 2:].strip())
+        # The directive may sit ANYWHERE in the comment, not only at its head: the
+        # natural authoring order is prose first, machine directive appended
+        # (`-- wheel web  -- aitna-ignore: I-LET`), and a suppression that silently
+        # does nothing is worse than one that is strict and says so.
+        m = _DIRECTIVE_RE.search(raw[p + 2:])
         if not m:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
-        codes = set(_CODE_RE.findall(m.group(2)))
+        # Codes bind only up to the NEXT `--`, so a rationale appended after the
+        # directive ("-- aitna-ignore: I-LET -- unlike B-ZFIGHT, this one is fine")
+        # can't silently enlist the codes it merely mentions.
+        codes = set(_CODE_RE.findall(m.group(2).split("--")[0]))
         payload = codes if codes else {"*"}      # no codes named ⇒ all
         if kind == "-file":
             sup.file |= payload
@@ -2916,8 +2923,8 @@ class Checker:
                              f"(moves '{tb}') share a positional dependency (via "
                              f"{via}) but sit in separate subtrees — they were "
                              f"authored as a connected assembly yet won't move "
-                             f"together. If one rides on the other, nest the upper "
-                             f"into the lower joint's `of` target (then I-CARRY "
+                             f"together. If one rides on the other, thread the upper "
+                             f"onto the lower with `on <lower joint>` (then I-CARRY "
                              f"and --check-rig confirm the rig).", jb)
 
     def suggest_carry(self, sd: A.ShapeDef):

@@ -340,7 +340,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ### Combinators
 
 ```
-radial    radial count:6 radius:2 of { bolt }
+radial    radial count:6 radius:2 of { bolt }   (WORLD XY only — no axis param; for a ring in
+            any other plane use `place (ring count:6 radius:2 at:(0,0,1))`, whose `at:` IS the axis)
 grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
@@ -1314,6 +1315,13 @@ asset = shape {
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
   resolves when `pipe` was unioned several ops before a later cut.
+- **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
+  keyed on the source position of the node that INTRODUCED a face, so
+  `let a = base |> move (-0.2,0,0)` and `let b = base |> move (0.2,0,0)` both resolve
+  through `base` and each select the union: `finish (faces from a) with:red` then
+  `finish (faces from b) with:blue` paints EVERYTHING blue, with no diagnostic. Give
+  each bank its own base binding (a duplicated primitive, not a shared one) when you
+  intend to finish them separately.
 - **`double_sided front:X back:Y`**: `X`/`Y` are required side-HANDLE labels (NOT
   materials, and not the selectors). You select the faces with the fixed side words
   `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the

@@ -2296,8 +2296,8 @@ impl Sem {
                         "joints '{}' (moves '{}') and '{}' (moves '{}') share a \
                          positional dependency (via {via}) but sit in separate subtrees \
                          — they were authored as a connected assembly yet won't move \
-                         together. If one rides on the other, nest the upper into the \
-                         lower joint's `of` target (then I-CARRY and --check-rig confirm \
+                         together. If one rides on the other, thread the upper onto the \
+                         lower with `on <lower joint>` (then I-CARRY and --check-rig confirm \
                          the rig).",
                         a.name, a.tgt, b.name, b.tgt
                     ),
@@ -12292,7 +12292,7 @@ mod tests {
             "joints 'ja' (moves 'base') and 'jb' (moves 'arm') share a positional \
              dependency (via origin) but sit in separate subtrees — they were authored \
              as a connected assembly yet won't move together. If one rides on the other, \
-             nest the upper into the lower joint's `of` target (then I-CARRY and \
+             thread the upper onto the lower with `on <lower joint>` (then I-CARRY and \
              --check-rig confirm the rig)."
         );
     }

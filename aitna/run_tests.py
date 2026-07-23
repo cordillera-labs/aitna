@@ -2343,6 +2343,19 @@ turret = shape {
 }
 """)
 
+NO_IMPROVE["aitna-ignore is honoured after prose in the same comment"] = ("I-MOUNT", """
+turret = shape {
+  param base_h: distance in 0.3..0.6 = 0.4
+  let topz: distance = base_h + 0.2
+  part base = cyl 0.2 0.08 |> move (0,0,base_h)
+  part head = cyl 0.1 0.1 |> move (0,0,topz)
+  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
+  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
+  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- tilt is a mount  -- aitna-ignore: I-MOUNT
+}
+""")
+
 NO_IMPROVE["I-CARRY not fired for a static mount"] = ("I-CARRY", """
 turret = shape {
   part base  = cyl 0.3 0.08

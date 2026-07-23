@@ -1903,8 +1903,10 @@ def carry_advisories(objs, joints):
                     "target": j["part"],
                     "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
                             f"under joint '{j['name']}') but isn't carried by it "
-                            f"— it stays put when the joint moves. Nest it into "
-                            f"the joint's `of` target so the rig carries it.")})
+                            f"— it stays put when the joint moves. `attach "
+                            f"{o.name} to:(… on {j['part']} …)` so the rig "
+                            f"carries it; a part with a joint of its own chains "
+                            f"instead with `on {j['name']}`.")})
     return out
 
 
@@ -2054,12 +2056,16 @@ def zfight_advisories(objs):
                    _inside(by[a[0]], cb + n * 1e-3, cache):
                     continue                           # a hidden stacked interface
                 seen.add(pair)
+                # NAME THE PLANE (outward normal + signed offset): "somewhere these
+                # two touch" sends an author face-hunting, while "the +Y faces at
+                # y=0.089" points straight at the pair of radii that collided.
                 out.append({
                     "code": "B-ZFIGHT", "parts": list(pair),
                     "msg": (f"parts '{pair[0]}' and '{pair[1]}' have coincident "
                             f"coplanar faces exposed to view — they will z-fight. "
-                            f"Offset one by a hair, merge them, or trim with a "
-                            f"boolean.")})
+                            f"The shared plane faces ({n.x:.3f}, {n.y:.3f}, "
+                            f"{n.z:.3f}) at offset {n.dot(ca):.4f}. Offset one by a "
+                            f"hair, merge them, or trim with a boolean.")})
     out += _doubled_face_advisories(objs)
     return out
 

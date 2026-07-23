@@ -2260,12 +2260,17 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         keep(R.hidden_advisories(objs))
         op = overlap_pairs(objs)
         if op:
-            named = ", ".join(f"'{a}'+'{b}'" for a, b in op[:4]) \
+            # deepest first, and each pair NAMES ITS DEPTH: a hair's overshoot on a
+            # recess reads nothing like a part buried in another, and the remedy differs.
+            op = sorted(op, key=lambda pr: -pr[2])
+            named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in op[:4]) \
                 + (", …" if len(op) > 4 else "")
-            out.append({"code": "B-OVERLAP", "parts": sorted({p for pr in op for p in pr}),
+            out.append({"code": "B-OVERLAP",
+                        "parts": sorted({p for pr in op for p in pr[:2]}),
                         "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
-                                f"volumes overlap (flush contact doesn't count); trim "
-                                f"with a boolean, bore a real clearance, or re-anchor.")})
+                                f"volumes overlap by the depth shown (flush contact "
+                                f"doesn't count); trim with a boolean, bore a real "
+                                f"clearance, or re-anchor.")})
         # B-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; B-CARRY/B-DETACH cover them) and already-attached pairs.
@@ -2372,11 +2377,13 @@ def _probe_depth(pts, bvh, rel):
 
 
 def overlap_pairs(objs, sub=220):
-    """Part-pairs whose VOLUMES interpenetrate at the (posed) rest — BVH surface
-    overlap as the candidate filter, confirmed by probe depth. Flush contact is
-    depth 0 and does NOT count: an attach seat / a sliding running fit is the
-    correct authored relation, and counting contact would make `attach` (the
-    composition primitive) lint-dirty by construction."""
+    """Part-pairs whose VOLUMES interpenetrate at the (posed) rest, as
+    `(name_a, name_b, depth)` — BVH surface overlap as the candidate filter,
+    confirmed by probe depth. The DEPTH rides along because it decides the author's
+    response: a 2 mm recess overshoot and a part buried inside another are the same
+    advisory otherwise. Flush contact is depth 0 and does NOT count: an attach seat /
+    a sliding running fit is the correct authored relation, and counting contact
+    would make `attach` (the composition primitive) lint-dirty by construction."""
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
     world = {o.name: R._bvh_world(o) for o in meshes}
@@ -2397,9 +2404,10 @@ def overlap_pairs(objs, sub=220):
             prep(b)
             eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
             rel = b.matrix_world.inverted() @ a.matrix_world
-            if max(_probe_depth(probes[a.name], local[b.name], rel),
-                   _probe_depth(probes[b.name], local[a.name], rel.inverted())) > eps:
-                out.append((a.name, b.name))
+            depth = max(_probe_depth(probes[a.name], local[b.name], rel),
+                        _probe_depth(probes[b.name], local[a.name], rel.inverted()))
+            if depth > eps:
+                out.append((a.name, b.name, depth))
     return out
 
 
