@@ -15,10 +15,18 @@ serde = { version = "1", optional = true, default-features = false, features = [
 serde_json = { version = "1.0.150", optional = true, features = ["float_roundtrip"] }
 
 [features]
-# Derive serde Serialize/Deserialize on the public AST, Mat4, and pose types,
-# and enable the IR wire model (src/ir.rs). Enabled by the CLI and wasm
-# front-ends. The `cargo test` suite should run with this on.
+# Derive serde Serialize/Deserialize on the public AST, Mat4, and pose types, and
+# enable the geometry/eval/IR tier (chart, geo, geom, eval, compile, ir, relief).
+# Enabled by the CLI and wasm front-ends; OFF by default so a consumer that only
+# wants the lexer/parser/checker front end doesn't inherit serde.
 serde = ["dep:serde", "dep:serde_json"]
 
 [dev-dependencies]
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
+# Tests ALWAYS run with `serde` on — most of the suite (eval, IR wire, corpus,
+# rigmath parity) exercises the gated tier, so a bare `cargo test` without it used
+# to fail to COMPILE rather than skip. A dev-dependency on ourselves unifies the
+# feature into every test target while leaving the default build lean; keeping it
+# off by default is what makes `cargo build -p aitna-core` still prove the front
+# end stands alone.
+aitna-core = { path = ".", features = ["serde"] }
