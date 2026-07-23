@@ -2338,8 +2338,8 @@ fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///     never consulted. 13 corpus statements — the LARGEST bucket, and the one
 ///     the plan's taxonomy hides behind the `at:` spelling.
 ///
-/// Deliberately minted coverage the corpus does NOT have (C4A_MATE_SOLVER_PLAN,
-/// "`roll:`/`flip` x0 — port them anyway"):
+/// Deliberately minted coverage the corpus does NOT have (DEFERRED.md, the C4a
+/// entry — `roll:`/`flip` appear in ZERO corpus statements, ported anyway):
 ///   * `roll:(tau/8)` — a REAL `Mat4.axis_angle` round trip through
 ///     `_roll_frame`, not the `abs(angle) < 1e-12` early-out. Note that
 ///     riser's `m[0]` (0.7071067811865476) and `m[4]` (0.7071067811865475) are
