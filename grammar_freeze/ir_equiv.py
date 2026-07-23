@@ -239,9 +239,15 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
     ("aitna/eval/programs/hanging_chain.aitna", "hanging_chain",
      "$.parts[2].geo.a.items[0].mat.m[11]"):
         "signed zero: python emits `0.0`, rust emits `-0.0` in a mat4 element. "
-        "OPEN: is a signed-zero mat4 element a Rust bug or an accepted IEEE "
-        "artifact? UNDECIDED — see TECH_DEBT.md. Do NOT 'fix' by normalizing the "
-        "wire until that is answered.",
+        "ROOT-CAUSED (not an IEEE artifact): a Rust FORMULA divergence in "
+        "`compile.rs::linear_stamps`/`grid_stamps`. The stamp offset `offset[i]*k` "
+        "is `-0.0` for k=0 (`-0.2*0`), and Rust pushes a BARE `Mat4::translate`, "
+        "keeping it. The reference's `Frame.mat()` is ALWAYS `translate(pos) @ rot` "
+        "(`geo.py:427`); that matmul's `sum([0,0,0,-0.0])` launders `-0.0`->`+0.0`. "
+        "Rust skips the identity-rot matmul (the th==0 stamp optimization), so it "
+        "never launders. FIX is Rust-side (launder the stamp translation column, "
+        "or run the now-compensated matmul) — NOT a wire-contract change. Kept "
+        "pinned until the fix lands; see TECH_DEBT.md.",
 }
 
 

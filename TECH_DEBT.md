@@ -301,10 +301,10 @@ Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
 two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
 `I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
-## OPEN DESIGN QUESTION — signed zero in the IR wire (`hanging_chain`)
+## ROOT-CAUSED — signed zero in the IR wire (`hanging_chain`) is a Rust bug
 
 `grammar_freeze/ir_equiv.py`'s typed comparator finds exactly ONE real,
-non-provenance divergence hiding in the 248 PROV-ONLY shapes:
+non-provenance divergence hiding in the PROV-ONLY shapes:
 
     aitna/eval/programs/hanging_chain.aitna::hanging_chain
     $.parts[2].geo.a.items[0].mat.m[11]      python `0.0`   rust `-0.0`
@@ -313,48 +313,62 @@ It was invisible before because the old PROV-ONLY test was `==` on parsed JSON,
 where `0.0 == -0.0`. It is a genuine **wire byte** difference: `to_wire()` is a
 byte-exact contract and the two implementations do not agree on it.
 
-**This is undecided, not deferred.** Is a signed-zero mat4 element a Rust bug (a
-negation the reference does not perform, or performs in a different order) or an
-accepted IEEE artifact that the wire contract should tolerate? Deciding it means
-choosing between "the transform math must match term-for-term" and "the wire
-normalises `-0.0` to `0.0`" — and the second is a change to a published contract
-(`spec/`, `aitna/golden/ir_wire/`), so it is not a fix to make casually.
+**No longer undecided — it is a Rust FORMULA divergence, not an IEEE artifact.**
+Traced through isolation probes (a bare `linear` stamp reproduces it; `weld`/
+`move` are red herrings). The chain of custody:
 
-Until it is answered it is pinned by exact path in `ir_equiv.KNOWN_DIVERGENCES`,
-which keeps the FAIL count at its baseline while printing the divergence in full
-on every run. **Do not "fix" it by normalising the wire, and do not fold it into
-the FAIL bucket** — a pin that stops firing is reported as a STALE PIN and fails
-`--gate`, so it cannot rot either way.
+1. `linear_stamps` (`rust/aitna-core/src/compile.rs`) builds each copy's map as
+   `Mat4::translate([offset[0]*kf, offset[1]*kf, offset[2]*kf])`. For k=0 the z
+   term is `offset[2]*0.0` = `-0.2*0.0` = **`-0.0`** (IEEE: +0 × negative = −0),
+   and it lands RAW in `m[11]` because Rust pushes a **bare** translate.
+2. The reference's `Frame.mat()` (`aitna/bpy/geo.py:427`) is ALWAYS
+   `Mat4.translate(pos) @ rot`. Even for an identity `rot`, that matmul computes
+   `m[11] = sum([0*0, 0*0, 1*0, pos_z*1]) = sum([0.0, 0.0, 0.0, -0.0])`, and a
+   `+0.0`-seeded sum LAUNDERS `-0.0` -> `+0.0`.
+3. Rust SKIPS the identity-rot matmul (the `th==0` stamp optimization,
+   byte-equivalent for every value EXCEPT signed zero), so it never launders.
 
-## OPEN DESIGN QUESTION — naive vs compensated summation in the transform math
+`grid_stamps` (`compile.rs`) has the identical shape. The common signed-zero
+idioms — `rotz 0`, `mod(even,2)*(pi/2)`, `move(0,0,-0.0)`, `scale(1,1,0)` — do
+NOT diverge (they route through paths that launder).
 
-`Mat4::matmul` (`rust/aitna-core/src/mat4.rs:130`) accumulates each entry with a
-naive `+=` loop. The reference's `Mat4.__matmul__` (`aitna/bpy/geo.py:137`)
-accumulates with builtin `sum()`, which is Neumaier-compensated on CPython 3.12.
-Measured over 20 000 random `frame_mat(t) @ frame_inv(s)` pairs, **87% of the
-products differ**.
+**FIX is Rust-side, no wire-contract change.** Launder the stamp translation
+column so `-0.0`->`+0.0` (add `+0.0`, or run the now-compensated `Mat4::matmul`
+the reference uses — after `319ec4d` that matmul is byte-faithful, so
+`translate(pos).matmul(&IDENT)` reproduces the reference exactly). Do NOT
+"normalise the wire" globally — the divergence is local to two stamp builders.
 
-`seat.rs` routes around it rather than changing it: `matmul_ref` (`seat.rs:448`)
-is the compensated twin, and it is `pub(crate)` because the assembly fold
-`world(parent) @ local` (`evaluator.py:4253`) is a general matrix product on the
-same wire and has to accumulate the same way. The same question stands for
-`eval.rs:4139 fnorm3` and `compile.rs:2424 norm3`, which compute `x²+y²+z²`
-naively where the reference's `_norm3` (`evaluator.py:997`) sums with `sum()` —
-about 19% of inputs, one ULP.
+Until the fix lands it stays pinned by exact path in
+`ir_equiv.KNOWN_DIVERGENCES`, which keeps FAIL at baseline while printing the
+divergence in full. A pin that stops firing is a STALE PIN and fails `--gate`,
+so landing the fix will require removing the pin in the same commit.
 
-**Why it is latent rather than live.** Flipping `matmul_ref` back to the naive
-`Mat4::matmul` keeps the ENTIRE suite green, `ir_equiv` included. Notable
-negative result: two independent slices tried to build a case where naive and
-compensated disagree in the world-seat fold — one of them a purpose-built 3-deep
-generic-rotation probe — and both **failed**. There the two agree bit-for-bit,
-and both match Python. So the blast radius is much smaller than 87% suggests.
+## RESOLVED (`319ec4d`) — `Mat4::matmul` is now Neumaier-compensated crate-wide
 
-**Undecided:** flip the crate-wide helpers to compensated (one definition,
-reference-faithful everywhere, but a bit-level behaviour change for every
-existing caller in the anchor/joint/transform layers), or keep the split and
-carry `matmul_ref` as a deliberate duplicate. Do not settle it by "simplifying"
-`matmul_ref` away — `seat.rs`'s
-`matmul_ref_is_compensated_unlike_mat4_matmul` exists to stop exactly that.
+`Mat4::matmul` (`rust/aitna-core/src/mat4.rs`) used to accumulate each entry with
+a naive `+=` loop while the reference's `Mat4.__matmul__` (`aitna/bpy/geo.py:137`)
+sums with builtin `sum()` (Neumaier-compensated on CPython 3.12) — **87% of
+`frame_mat(t) @ frame_inv(s)` products differed** over 20 000 random pairs. The
+seat fold routed around it with a private compensated twin, `seat::matmul_ref`.
+
+**Decision taken: flip the one matmul to compensated and collapse the twin.**
+`Mat4::matmul` now maps `pathmath::neumaier_sum` over the k-loop, so it is
+byte-identical to the old `matmul_ref`; `matmul_ref` was deleted and its two
+callers (`attach_mat`, `world_attach_mat`) repointed at `.matmul()`. The old
+discriminator test is now `mat4_matmul_is_compensated`, a flip-regression guard
+pinning `Mat4::matmul` to the compensated reference value on a product where
+naive and compensated disagree. Ratchet held byte-identical (PASS 6 / PROV-ONLY
+307 / SKIP 12 / FAIL 0 / ref-fail 23); the corpus never measured the difference,
+so this was a consistency + correct-comment fix, not a behaviour change any
+corpus asset can observe.
+
+**Still open — the norm helpers.** `eval.rs fnorm3` and `compile.rs norm3`
+compute `x²+y²+z²` naively where the reference's `_norm3` (`evaluator.py:997`)
+sums with `sum()` — about 19% of inputs, one ULP. These were NOT flipped: they
+feed `make_frame_val{,_up}` / `frame_mat` / `frame_inv` / `make_frame`, a wider
+blast radius than the single matmul, and no corpus asset measures the difference
+either. Same decision available (flip for reference-faithfulness vs. leave as a
+latent one-ULP divergence); deferred, not decided.
 
 ## OPEN DESIGN QUESTION — the port REPLICATES the reference's doubled skip rows
 
@@ -396,6 +410,45 @@ so whichever way it is decided the decision has to be explicit.
 
 (Note the code comments at `compile.rs:1418` and in the S5 commit message cite
 `evaluator.py:5175`; the `any(...)` line is 5174. Off by one, harmless.)
+
+## OPEN — degenerate arithmetic (÷0, 0/0, √neg) diverges, and emits `null` geometry
+
+The reference raises a Python exception on a degenerate float operation, and the
+part/geo carrying it is caught PER PART and SKIPPED (dropped from the wire, one
+row in `skips`; sibling parts survive). The Rust port diverges in TWO different
+ways depending on the op. Measured through the real pipeline
+(`part p = cube(...) |> move (0,0,(<expr>))`, with a sibling `keep` part):
+
+    expr           reference (python)          rust (port)
+    1.0 / 0.0      skip div0, keep survives     m[11]=null, part KEPT, keep survives
+    0.0 / 0.0      skip zdz,  keep survives     m[11]=null, part KEPT, keep survives
+    sqrt(0 - 1)    skip sqrtn, keep survives    m[11]=null, part KEPT, keep survives
+    mod(1.0, 0.0)  skip modz, keep survives     FATAL shape error — WHOLE shape lost,
+                                                keep is lost too
+
+Three problems, none matching the reference:
+1. **`÷0`, `0/0`, `√neg`** — Rust computes the IEEE non-finite result and KEEPS
+   the part, serialising `inf`/`NaN` as JSON **`null`** in a numeric matrix slot.
+   A `null` where the wire schema requires a float is malformed geometry that
+   `serde_json` emits SILENTLY for any non-finite `f64`.
+2. **`mod`-by-zero** — Rust raises a FATAL error that aborts the ENTIRE shape,
+   where the reference skips only the one offending part. (An earlier single-part
+   probe made this look like a match; with a sibling part present it is clearly
+   worse than the reference, not equal to it.)
+3. Both are STRUCTURAL divergences from the reference's per-part-skip contract.
+
+**Invisible to the corpus** — no asset divides by zero or roots a negative — so
+`ir_equiv` measures none of it (FAIL 0 holds). Related: OVERFLOW/UNDERFLOW are
+unreachable from source at all, because the lexer rejects scientific notation
+(`1e300` fails to parse), so a value that magnitude cannot be authored; only
+arithmetic could reach `inf`, and that is the `÷0` row above.
+
+**Undecided:** make Rust raise-and-skip on the same degenerate ops the reference
+does (a per-op guard, as `mod` already has, so the port drops the part and emits
+the matching skip row), OR at minimum refuse to serialise a non-finite `f64`
+onto the wire (a `null` in a Mat4 is never valid IR). The first is the
+reference-faithful choice; the second is the floor. Either way, author a probe
+FIRST — the current behaviour is untested because the corpus can't reach it.
 
 ## The Python gate battery has no runner
 
