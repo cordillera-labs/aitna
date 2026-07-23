@@ -52,6 +52,27 @@ def migrate_one(path: str):
     return out, ast
 
 
+def out_of_scope(path: str) -> str | None:
+    """Why `path` has no `corpus_postfreeze/` counterpart BY DESIGN, else None.
+
+    The codemod's input is the PRE-freeze AST, so a file the pre-freeze reference
+    cannot read is not migratable and this driver deliberately writes nothing for
+    it — today the 28 `#`-commented probes under `aitna/eval/programs/` (plus
+    `sample_probe.aitna`, which fails pre-freeze for an unrelated reason).
+
+    THE SINGLE SOURCE OF TRUTH for that rule. Every gate that consumes
+    `corpus_postfreeze/` must ask here rather than read an absent file as a stale
+    snapshot: `import_check` and `migrate_check` both counted these as "missing
+    counterpart (run apply_codemod.py)" and so stayed RED however recently the
+    tree had been regenerated — advice that could never work, since running the
+    codemod is exactly what declines to write them."""
+    try:
+        migrate_one(path)
+    except Exception as ex:  # noqa: BLE001 — any pre-freeze failure means unmigratable
+        return f'{type(ex).__name__}: {str(ex)[:70]}'
+    return None
+
+
 def verify_on_disk(disk_path: str, ast) -> list:
     """Re-read the migrated file from DISK and prove it is a faithful migration
     of `ast`. Returns a list of (kind, detail) problems; empty == clean."""

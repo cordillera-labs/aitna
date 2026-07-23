@@ -41,6 +41,17 @@ PYTHONPATH=. python3 grammar_freeze/comment_preserve.py   # comment fidelity
 PYTHONPATH=. python3 grammar_freeze/clause_binding.py     # a clause never binds as a call arg
 ```
 
+Three more oracles read a GENERATED, gitignored tree (`corpus_postfreeze/`) that
+does not exist in a fresh clone or a new worktree. Materialize it first, and
+re-materialize it after any change to the pre-freeze parser or the emitter — a
+snapshot left to rot reports drift that traces to the snapshot, not to the code:
+
+```bash
+PYTHONPATH=. python3 grammar_freeze/apply_codemod.py      # writes corpus_postfreeze/ + self-verifies
+PYTHONPATH=. python3 grammar_freeze/migrate_check.py      # pre- vs post-freeze front-end, AST-identical
+PYTHONPATH=. python3 grammar_freeze/import_check.py       # identical module graphs through both front-ends
+```
+
 The geometry backend needs [Blender](https://www.blender.org/) (5.x) and runs
 headless. It is optional — the parser, checker, IR, and rig math do not need it:
 

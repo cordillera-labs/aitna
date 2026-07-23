@@ -29,6 +29,7 @@ import sys
 from aitna.parser import parse as parse_old
 from aitna.parser_postfreeze import parse as parse_new
 from aitna import modules as _modules
+from grammar_freeze.apply_codemod import out_of_scope
 from grammar_freeze.stmt_equiv import canon_ast_stmt, _first_diff
 
 SKIP = {'designs/robot_penny.aitna'}
@@ -76,12 +77,21 @@ def main():
     reached_libs = set()    # lib files pulled in via some import edge
     load_fail = []          # (file, side, msg)
     mismatch = []           # (file, diff)
-    missing = []
+    missing = []            # no counterpart AND the file was migratable — stale tree
+    unmigratable = []       # (file, why) — no counterpart BY DESIGN, not a failure
 
     for f in files:
         pf = os.path.join(POSTFREEZE_ROOT, f)
         if not os.path.exists(pf):
-            missing.append(f); continue
+            # Only a stale tree if the file was migratable at all: `apply_codemod`
+            # writes no counterpart for a source the pre-freeze reference cannot
+            # read, so grading that as "missing" held this gate permanently red.
+            why = out_of_scope(f)
+            if why:
+                unmigratable.append((f, why))
+            else:
+                missing.append(f)
+            continue
         try:
             mo = _load(os.path.join(ROOT, f), parse_old)
         except Exception as ex:
@@ -103,13 +113,20 @@ def main():
             mismatch.append((f, _first_diff(go, gn) or 'graph mismatch'))
 
     total = len(files)
-    print(f'corpus files: {total}')
-    print(f'module graphs identical old-vs-new: {ok}/{total - len(missing) - len(load_fail)}')
+    in_scope = total - len(unmigratable)
+    print(f'corpus files: {total}   in migration scope: {in_scope}')
+    print(f'module graphs identical old-vs-new: '
+          f'{ok}/{in_scope - len(missing) - len(load_fail)}')
     print(f'files exercising ≥1 import edge: {with_imports}; '
           f'distinct imported libs reached: {len(reached_libs)}')
     if verbose and reached_libs:
         for lib in sorted(reached_libs):
             print(f'    reached: {lib}')
+    if unmigratable:
+        print(f'\npre-freeze source unparseable (out of scope, NOT a failure): '
+              f'{len(unmigratable)}')
+        for f, m in (unmigratable if verbose else unmigratable[:5]):
+            print(f'  {f}: {m}')
     if missing:
         print(f'\nmissing corpus_postfreeze counterpart: {len(missing)} (run apply_codemod.py)')
     if load_fail:

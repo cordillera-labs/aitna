@@ -31,6 +31,7 @@ import sys
 
 from aitna.parser import parse as parse_old               # pre-freeze, live, untouched
 from aitna.parser_postfreeze import parse as parse_new     # the migrating front-end
+from grammar_freeze.apply_codemod import out_of_scope
 from grammar_freeze.stmt_equiv import canon_ast_stmt, _first_diff
 
 SKIP = {'designs/robot_penny.aitna'}
@@ -61,7 +62,17 @@ def main():
     for f in files:
         pf = os.path.join(POSTFREEZE_ROOT, f)
         if not os.path.exists(pf):
-            missing.append(f); continue
+            # An absent counterpart is only a STALE TREE if the file was
+            # migratable in the first place. `apply_codemod` refuses to write one
+            # for a source the pre-freeze reference cannot read, so grading that
+            # as "missing" made the gate permanently red and told the reader to
+            # re-run the very tool that declines to produce the file.
+            why = out_of_scope(f)
+            if why:
+                old_fail.append((f, why))
+            else:
+                missing.append(f)
+            continue
         try:
             old = parse_old(open(f).read())
         except Exception as ex:
@@ -82,13 +93,14 @@ def main():
             ok += 1
 
     total = len(files)
-    print(f'corpus files: {total}')
-    print(f'AST-identical old-vs-new: {ok}/{total}')
+    in_scope = total - len(old_fail)
+    print(f'corpus files: {total}   in migration scope: {in_scope}')
+    print(f'AST-identical old-vs-new: {ok}/{in_scope}')
     if missing:
         print(f'\nmissing corpus_postfreeze counterpart: {len(missing)} (run apply_codemod.py)')
     if old_fail:
-        print(f'\npre-freeze source unparseable (out of scope): {len(old_fail)}')
-        for f, m in old_fail[:5]:
+        print(f'\npre-freeze source unparseable (out of scope, NOT a failure): {len(old_fail)}')
+        for f, m in (old_fail if verbose else old_fail[:5]):
             print(f'  {f}: {m}')
     if new_fail:
         print(f'\n== POST-FREEZE PARSER REJECTED ({len(new_fail)}) ==')
