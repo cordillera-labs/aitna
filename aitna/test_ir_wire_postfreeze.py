@@ -645,6 +645,14 @@ ASSETS = [
         "aitna/eval/programs/faces_normal_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__faces_normal_probe.aitna",
     ),
+    # `placement_anchor_kind` = the kind of the compiled ANCHOR NODE (`ir.py:606`),
+    # i.e. of the value the anchor EVALUATES to, not of its constructor head. Pins
+    # the trap (`(cap on X at:end) @ center` — an `@` head, a FRAME node) against the
+    # two kinds whose head does say what they are.
+    (
+        "aitna/eval/programs/anchor_kind_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__anchor_kind_probe.aitna",
+    ),
 ]
 
 

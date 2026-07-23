@@ -2018,3 +2018,29 @@ fn faces_normal_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/faces_normal_probe.aitna",
     );
 }
+
+/// `placement_anchor_kind` gate — a `move(<anchor>)` placement reports the kind of
+/// the compiled ANCHOR NODE, not of the anchor's syntax. `_classify_part_placement`
+/// reads `anchor_kind_map`, which is `{a.id: a.kind for a in direct_anchors}`
+/// (`ir.py:606`) — the kind of the value the anchor expression EVALUATES to.
+///
+/// `deck_seat` is the trap that caught `water_tower_kit::trestle`: its constructor
+/// head is `@`, so a structural read of the syntax calls it a point, but a cap
+/// sample carries a basis and the node it builds is a FRAME. `rail`/`spot` pin the
+/// two kinds whose head DOES say what they are, so the fix cannot be a hard-coded
+/// `"frame"`.
+#[test]
+fn anchor_kind_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__anchor_kind_probe.aitna",
+        "anchor_kind_probe",
+    );
+}
+#[test]
+fn anchor_kind_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__anchor_kind_probe.aitna",
+        "anchor_kind_probe",
+        "aitna/eval/programs/anchor_kind_probe.aitna",
+    );
+}

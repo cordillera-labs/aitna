@@ -1056,6 +1056,28 @@ pub fn compile_static<'a>(
         }
     }
 
+    // ---- placement anchor kind (`ir.py:606`) ----
+    // `anchor_kind_map = {a.id: a.kind for a in direct_anchors}` — the kind of the
+    // COMPILED anchor node, i.e. the kind of the value the anchor expr EVALUATES to,
+    // not a guess from its constructor head. `anchor core_top = (cap on core at:end)
+    // @ center` is a FRAME (a cap sample carries a basis); a structural read of the
+    // head sees an `@` and calls it a point. The classifier can only see the head, so
+    // the true kind is stamped here, once every direct anchor node exists.
+    let anchor_kind_map: HashMap<&str, &str> = anchors
+        .iter()
+        .map(|a| (a.id.as_str(), a.kind.as_str()))
+        .collect();
+    for p in parts.iter_mut() {
+        if p.extra.get("placement_kind").and_then(Value::as_str) != Some("anchor") {
+            continue;
+        }
+        let Some(t) = p.extra.get("placement_target").and_then(Value::as_str) else {
+            continue;
+        };
+        let k = anchor_kind_map.get(t).map(|k| json!(k)).unwrap_or(Value::Null);
+        p.extra.insert("placement_anchor_kind".into(), k);
+    }
+
     // ---- charted-mark relief pass (§3.9, Phase 3a) ----
     // `emboss`/`engrave` graft a symbolic relief `MeshData` onto the host part with
     // an `Op(union|diff, host, mesh)`. Applied AFTER every part is built (the relief

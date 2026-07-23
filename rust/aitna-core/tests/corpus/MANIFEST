@@ -33,6 +33,7 @@ eval__programs__adjustable_rack.aitna ACCEPT
 eval__programs__airlock_keypad.aitna ACCEPT
 eval__programs__align_probe.aitna ACCEPT
 eval__programs__alternating_cog_ring.aitna ACCEPT
+eval__programs__anchor_kind_probe.aitna ACCEPT
 eval__programs__archive_drawers.aitna ACCEPT
 eval__programs__banked_curve.aitna ACCEPT
 eval__programs__banked_racetrack.aitna ACCEPT
