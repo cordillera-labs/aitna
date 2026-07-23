@@ -17,25 +17,38 @@ the Rust port's new `aitna compile --json` emits.
 
 Per shape the verdict is one of:
   * PASS      — Rust wire == Python wire BYTE-EXACT.
-  * PROV-ONLY — bytes differ but `strip_prov` (drop `source` + `*source_ref`) is
-    identical: a provenance-only delta. Expected to be common here because the
-    reference compiles PRE-freeze source (its `source_ref` line/col reflect
-    `--` comments / spaced calls the frozen twin drops); it is NOT a bug.
+  * PROV-ONLY — bytes differ, but every differing leaf is PROVENANCE (the root
+    `source` key, a `*source_ref` subtree, or a `spans` line/col shift that
+    survives `_canon_spans`). Expected to be the COMMON case — the reference
+    compiles PRE-freeze source while Rust compiles the codemod twin, so line/col
+    MUST differ. PROV-ONLY is the correct steady state, not a bug bucket.
   * SKIP      — Rust returned a structured error (a construct outside the ported
     surface, or a parse reject of the twin). Grouped by construct in the report.
-  * FAIL      — Rust produced a wire whose `strip_prov` DIFFERS from Python's: a
-    real structural byte-exact bug the curated goldens missed. This is the
-    actionable output — reported with the first differing JSON path.
+  * FAIL      — a differing leaf that is NOT provenance: a real byte-exactness bug
+    the curated goldens missed. Reported with the first differing JSON path.
   * ref-fail  — the Python reference itself could not parse/compile the shape
     (rare; the Rust side is not blamed).
 
-FAIL count is the parity-confidence metric: zero FAILs == across every asset Rust
-CAN compile, it compiles STRUCTURALLY byte-exact — whole-corpus parity confirmation.
-SKIPs enumerate the known unported tail.
+The PASS/PROV-ONLY split is decided by a TYPED walk (`typed_diffs`) that keeps each
+number's raw token text and json type. It deliberately does NOT use `==` on parsed
+JSON, which is blind to int-vs-float, bool-vs-int, signed zero, and float SPELLING
+(`1e-05` vs `0.00001`) — every one of which is a real wire divergence that used to
+demote PASS→PROV-ONLY silently, without ever reddening the exit code.
 
   PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \\
-      python3 -m grammar_freeze.ir_equiv           # the matrix
+      python3 -m grammar_freeze.ir_equiv           # the matrix (report mode)
   PYTHONPATH=. ... python3 -m grammar_freeze.ir_equiv --verbose   # + every SKIP / FAIL
+  PYTHONPATH=. ... python3 -m grammar_freeze.ir_equiv --gate      # ratchet, CI contract
+  PYTHONPATH=. ... python3 -m grammar_freeze.ir_equiv --update-baseline
+
+`--gate` enforces the committed ratchet in `ir_equiv_baseline.json`: any count
+moving the WRONG way is a regression, and any count moving the RIGHT way is also
+non-zero so the improvement is RECORDED (`--update-baseline`) rather than silently
+absorbed. It is wired to `cargo test` via `rust/aitna-cli/tests/ir_equiv_gate.rs`.
+
+The resolved Rust binary must be NEWER than the Rust sources (`rust_bin.py`); a
+stale one is refused with exit 2, because a stale binary once produced identical
+bucket totals while the PROV-ONLY contents carried 16 real divergences.
 
 Skips (exit 0) when python3 / the reference / the Rust binary is unavailable, so a
 pure-Python or Rust-only env stays green (twin of `import_equiv`'s skip).
@@ -51,16 +64,23 @@ import subprocess
 import sys
 import tempfile
 
+from grammar_freeze import rust_bin as RB
+
 REPO = os.getcwd()
-DEFAULT_BIN = os.path.join("rust", "target", "debug", "aitna")
+DEFAULT_BIN = RB.DEFAULT_BIN
 
 # Every asset the differential covers: eval programs + the gallery.
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
+# The committed count ratchet (see `--gate`, `--update-baseline`).
+BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "ir_equiv_baseline.json")
+
 
 def rust_bin() -> str | None:
-    cand = os.environ.get("AITNA_RUST_BIN") or DEFAULT_BIN
-    return cand if os.path.exists(cand) else None
+    """The binary to grade. NOT freshness-checked here (callers that grade with it
+    must call `RB.assert_fresh`) — `main` does, loudly."""
+    return RB.resolve(DEFAULT_BIN)
 
 
 def target_files() -> list[str]:
@@ -95,47 +115,176 @@ def _canon_spans(spans):
     return out
 
 
-def strip_prov(v):
-    """Drop provenance for a structural compare: recursively remove object keys
-    equal to `source` or ending in `source_ref`, and canonicalize `spans`
-    source-position lists (mirrors the Rust test's `strip_prov`, plus the span
-    provenance normalization the cross-freeze differential needs)."""
+# ----------------------------------------------------------- typed comparator
+# `strip_prov(a) == strip_prov(b)` — the old PROV-ONLY test — is Python `==` over
+# PARSED json. That equality is blind to four things the WIRE distinguishes:
+# int-vs-float (`1` vs `1.0`), bool-vs-int (`True == 1`), signed zero
+# (`0.0 == -0.0`), and any two float SPELLINGS that round-trip to the same double
+# (`1e-05` vs `0.00001`). Every one of those is a real byte-exactness divergence,
+# and every one used to demote a shape PASS→PROV-ONLY *silently* — never reddening
+# the exit code. The typed walk below keeps each number's RAW TOKEN TEXT and its
+# JSON type, so the compare is on the bytes, and classifies each residual
+# difference as provenance (expected: the reference compiles PRE-freeze source) or
+# REAL (→ FAIL).
+
+_NUM = object()  # sentinel: JSON has no tuples, so a tagged tuple is unambiguous
+
+
+def load_typed(s: str):
+    """Parse a wire keeping every number's json TYPE and RAW TEXT."""
+    return json.loads(s,
+                      parse_float=lambda raw: (_NUM, "f", raw),
+                      parse_int=lambda raw: (_NUM, "i", raw))
+
+
+def canon_typed(v):
+    """`load_typed` output with `spans` lists canonicalized by `_canon_spans`.
+
+    Spans are canonicalized BEFORE the walk rather than blanket-excused after it:
+    `_canon_spans` already drops the shifting line/col while KEEPING the face count
+    and the face→statement partition order, so anything that still differs inside a
+    `spans` list is a structural span bug and must reach FAIL. (Blanket-excusing
+    the `spans` subtree — as a naive provenance filter would — is exactly the hole
+    this comparator exists to close.)"""
     if isinstance(v, dict):
-        return {
-            k: (_canon_spans(val) if k == "spans" and isinstance(val, list)
-                else strip_prov(val))
-            for k, val in v.items()
-            if k != "source" and not k.endswith("source_ref")
-        }
+        return {k: (_canon_spans(val) if k == "spans" and isinstance(val, list)
+                    else canon_typed(val))
+                for k, val in v.items()}
     if isinstance(v, list):
-        return [strip_prov(x) for x in v]
+        return [canon_typed(x) for x in v]
     return v
 
 
-def first_diff(a, b, path: str = "") -> str | None:
-    """First differing JSON path between two structures (post strip_prov), or None
-    if identical. `$` is the root; `.key` / `[i]` step in."""
+def _untag(v):
+    """Tagged tree → plain JSON-ish values, for readable diff messages."""
+    if isinstance(v, tuple) and v and v[0] is _NUM:
+        return v[2]  # the raw token text
+    if isinstance(v, dict):
+        return {k: _untag(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_untag(x) for x in v]
+    return v
+
+
+def _render(v, limit: int = 90) -> str:
+    if isinstance(v, tuple) and v and v[0] is _NUM:
+        return f"{v[2]}({v[1]})"  # RAW TEXT (json type) — the byte-level truth
+    s = repr(_untag(v))
+    return s if len(s) <= limit else s[:limit] + "…"
+
+
+def typed_diffs(a, b, path: str = "$", keys: tuple = (), out: list | None = None):
+    """Every differing leaf between two `canon_typed` trees, as
+    `(path, key_components, rendered_python, rendered_rust)`. `a`=python, `b`=rust."""
+    if out is None:
+        out = []
     if isinstance(a, dict) and isinstance(b, dict):
         for k in sorted(set(a) | set(b)):
+            kp, ks = f"{path}.{k}", keys + (k,)
             if k not in a:
-                return f"{path}.{k} (only in rust)"
-            if k not in b:
-                return f"{path}.{k} (only in python)"
-            d = first_diff(a[k], b[k], f"{path}.{k}")
-            if d:
-                return d
-        return None
+                out.append((kp, ks, "<absent>", _render(b[k])))
+            elif k not in b:
+                out.append((kp, ks, _render(a[k]), "<absent>"))
+            else:
+                typed_diffs(a[k], b[k], kp, ks, out)
+        return out
     if isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
-            return f"{path or '$'} (len {len(b)}≠{len(a)})"
+            out.append((f"{path}[len]", keys, str(len(a)), str(len(b))))
+            return out
         for i, (x, y) in enumerate(zip(a, b)):
-            d = first_diff(x, y, f"{path}[{i}]")
-            if d:
-                return d
-        return None
-    if a != b:
-        return f"{path or '$'} ({b!r} ≠ {a!r})"
-    return None
+            typed_diffs(x, y, f"{path}[{i}]", keys, out)
+        return out
+    if type(a) is not type(b) or a != b:
+        out.append((path, keys, _render(a), _render(b)))
+    return out
+
+
+def is_prov(keys: tuple) -> bool:
+    """True when a differing leaf lives in PROVENANCE — the only differences this
+    differential expects, because the reference compiles pre-freeze source.
+
+    Deliberately NOT `strip_prov`'s name-based rule. `strip_prov` deletes ANY key
+    called `source` at ANY depth, so a future IR field literally named `source`
+    would vanish from the differential with no warning. Measured over the whole
+    corpus, `source` occurs at exactly ONE path — the asset root — so that is the
+    only place it is excused; a nested `source` is REAL and will FAIL.
+    `*source_ref` subtrees stay name-matched (there are 49 such names and they are
+    a naming convention, not a schema), but `--gate` cross-checks the observed set
+    against `prov_ref_keys` in the baseline, so a NEW one is a reviewed change."""
+    if any(k.endswith("source_ref") for k in keys):
+        return True
+    return keys == ("source",)
+
+
+def prov_ref_keys_in(v, out: set | None = None) -> set:
+    """Every `*source_ref` key name present in a parsed wire (baseline cross-check)."""
+    if out is None:
+        out = set()
+    if isinstance(v, dict):
+        for k, val in v.items():
+            if k.endswith("source_ref"):
+                out.add(k)
+            prov_ref_keys_in(val, out)
+    elif isinstance(v, list):
+        for x in v:
+            prov_ref_keys_in(x, out)
+    return out
+
+
+# Divergences that are REAL by the typed comparator but are an OPEN DESIGN QUESTION
+# rather than a port bug, pinned individually so they cannot hide in the FAIL count.
+# (rel, shape, json_path) -> why. See TECH_DEBT.md, "signed zero in the IR wire".
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
+    ("aitna/eval/programs/hanging_chain.aitna", "hanging_chain",
+     "$.parts[2].geo.a.items[0].mat.m[11]"):
+        "signed zero: python emits `0.0`, rust emits `-0.0` in a mat4 element. "
+        "OPEN: is a signed-zero mat4 element a Rust bug or an accepted IEEE "
+        "artifact? UNDECIDED — see TECH_DEBT.md. Do NOT 'fix' by normalizing the "
+        "wire until that is answered.",
+}
+
+
+# ------------------------------------------------------- comparator self-test
+# The comparator is the gate's sensor, so it gets its own gate. Each case is
+# (name, python_wire, rust_wire, expect_real_diff). The four `True` cases are
+# EXACTLY the classes `strip_prov(json.loads(a)) == strip_prov(json.loads(b))`
+# could not see — if anyone ever "simplifies" `typed_diffs` back to `==` on parsed
+# JSON, these are what notice.
+_SELFTEST: tuple[tuple[str, str, str, bool], ...] = (
+    ("int-vs-float",     '{"a": 1}',        '{"a": 1.0}',       True),
+    ("bool-vs-int",      '{"a": true}',     '{"a": 1}',         True),
+    ("signed-zero",      '{"a": 0.0}',      '{"a": -0.0}',      True),
+    ("float-spelling",   '{"a": 1e-05}',    '{"a": 0.00001}',   True),
+    ("identical",        '{"a": 1.5}',      '{"a": 1.5}',       False),
+    # root `source` is provenance; a NESTED `source` is a real field and must NOT be
+    # excused (the name-based `strip_prov` deleted both).
+    ("root-source-prov",  '{"source": "a.aitna"}', '{"source": "b.aitna"}', False),
+    ("nested-source-real",
+     '{"parts": [{"source": "a"}]}', '{"parts": [{"source": "b"}]}', True),
+    ("source_ref-prov",
+     '{"p": {"x_source_ref": [1, 2]}}', '{"p": {"x_source_ref": [9, 9]}}', False),
+    # spans: a pure line/col SHIFT is provenance, but a changed face->statement
+    # PARTITION survives `_canon_spans` and must FAIL.
+    ("spans-shift-prov",
+     '{"g": {"spans": [[1,1,1,2],[1,1,1,2],[3,1,3,2]]}}',
+     '{"g": {"spans": [[9,1,9,2],[9,1,9,2],[7,1,7,2]]}}', False),
+    ("spans-partition-real",
+     '{"g": {"spans": [[1,1,1,2],[1,1,1,2],[3,1,3,2]]}}',
+     '{"g": {"spans": [[1,1,1,2],[3,1,3,2],[3,1,3,2]]}}', True),
+)
+
+
+def selftest() -> list[str]:
+    """Non-empty list of failure messages if the comparator lost its teeth."""
+    bad = []
+    for name, pw, rw, want_real in _SELFTEST:
+        diffs = typed_diffs(canon_typed(load_typed(pw)), canon_typed(load_typed(rw)))
+        real = [d for d in diffs if not is_prov(d[1])]
+        if bool(real) is not want_real:
+            bad.append(f"{name}: expected {'REAL' if want_real else 'PROV-ONLY'}, "
+                       f"got {'REAL ' + str(real) if real else 'PROV-ONLY'}")
+    return bad
 
 
 # --------------------------------------------------------------- python side
@@ -229,15 +378,116 @@ def skip_group(msg: str) -> str:
     return g[:70]
 
 
+# ------------------------------------------------------------------- baseline
+# The counts are a RATCHET, not a target. PROV-ONLY is the correct steady state
+# (the reference compiles pre-freeze source, so line/col provenance MUST differ) —
+# it is recorded but never gated on its own, because it also moves whenever the
+# corpus grows. The gated directions are the ones that can only mean something:
+#   PASS may not FALL, PASS+PROV-ONLY (structurally-OK) may not FALL,
+#   SKIP / FAIL / ref-fail may not RISE.
+_GATED = (
+    ("pass", "up", "PASS"),
+    ("struct_ok", "up", "PASS+PROV-ONLY"),
+    ("skip", "down", "SKIP"),
+    ("fail", "down", "FAIL"),
+    ("ref_fail", "down", "ref-fail"),
+)
+
+
+def counts_of(passes, prov_only, skips, fails, ref_fails, prov_ref_keys) -> dict:
+    return {
+        "pass": passes,
+        "prov_only": prov_only,
+        "skip": skips,
+        "fail": fails,
+        "ref_fail": ref_fails,
+        "struct_ok": passes + prov_only,
+        "prov_ref_keys": sorted(prov_ref_keys),
+    }
+
+
+def load_baseline() -> dict | None:
+    try:
+        with open(BASELINE_PATH) as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return None
+
+
+def write_baseline(counts: dict) -> None:
+    doc = {
+        "_": ("Committed ratchet for grammar_freeze/ir_equiv.py --gate. Regenerate "
+              "with: PYTHONPATH=. python3 -m grammar_freeze.ir_equiv "
+              "--update-baseline   — then COMMIT the diff. A moved number is a "
+              "reviewable claim about Python<->Rust IR parity, so it belongs in the "
+              "same commit as the change that moved it."),
+        "counts": {k: counts[k] for k in
+                   ("pass", "prov_only", "skip", "fail", "ref_fail", "struct_ok")},
+        "prov_ref_keys": counts["prov_ref_keys"],
+    }
+    with open(BASELINE_PATH, "w") as fh:
+        json.dump(doc, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+
+
+def check_baseline(counts: dict, base: dict) -> tuple[list[str], list[str]]:
+    """(regressions, improvements), each a human sentence."""
+    b = base.get("counts", {})
+    regressions: list[str] = []
+    improvements: list[str] = []
+    for key, good, label in _GATED:
+        if key not in b:
+            continue
+        now, was = counts[key], b[key]
+        if now == was:
+            continue
+        worse = now < was if good == "up" else now > was
+        (regressions if worse else improvements).append(f"{label}: {was} → {now}")
+    new_keys = set(counts["prov_ref_keys"]) - set(base.get("prov_ref_keys", []))
+    gone_keys = set(base.get("prov_ref_keys", [])) - set(counts["prov_ref_keys"])
+    if new_keys:
+        regressions.append(
+            "NEW `*source_ref` key(s) excused as provenance without review: "
+            + ", ".join(sorted(new_keys))
+            + " — confirm each really IS provenance; a genuine IR field whose name "
+              "happens to end in `source_ref` would be silently excused from the "
+              "differential")
+    if gone_keys:
+        improvements.append("`*source_ref` key(s) no longer emitted: "
+                            + ", ".join(sorted(gone_keys)))
+    return regressions, improvements
+
+
 # ---------------------------------------------------------------------- main
 def main() -> int:
     verbose = "--verbose" in sys.argv or "-v" in sys.argv
+    gate = "--gate" in sys.argv
+    update = "--update-baseline" in sys.argv
+
+    # The sensor is checked before the measurement — always, and in every mode:
+    # a blunted comparator would report a clean matrix.
+    blunt = selftest()
+    if blunt:
+        print("ir_equiv COMPARATOR SELF-TEST FAILED — the typed comparator can no "
+              "longer see a divergence class it is supposed to catch. Every count "
+              "below would be untrustworthy:", file=sys.stderr)
+        for b in blunt:
+            print(f"  * {b}", file=sys.stderr)
+        return 2
+    if "--selftest" in sys.argv:
+        print(f"comparator self-test: {len(_SELFTEST)} cases OK")
+        return 0
 
     binary = rust_bin()
     if binary is None:
         print("skipping ir_equiv — Rust binary unavailable "
               "(set AITNA_RUST_BIN or build rust/target/debug/aitna)")
         return 0
+    try:
+        RB.assert_fresh(binary, "ir_equiv", REPO)
+    except RB.StaleBinary as ex:
+        print(f"ir_equiv REFUSES to run — {ex}", file=sys.stderr)
+        return 2
     try:
         import aitna.ir  # noqa: F401 — probe the reference is importable
     except Exception as ex:  # noqa: BLE001
@@ -257,6 +507,8 @@ def main() -> int:
     fails: list[tuple[str, str, str]] = []   # (rel, shape, first-diff)
     ref_fails: list[tuple[str, str]] = []    # (rel[, shape], msg)
     n_shapes = 0
+    prov_ref_keys: set[str] = set()
+    known_hits: set[tuple[str, str, str]] = set()
     try:
         materialize(all_corpus, tmp)
         rust_shapes, rust_parse_errs = rust_wires(binary, tmp)
@@ -283,15 +535,36 @@ def main() -> int:
                     skips.append((rel, shape, renv["error"]))
                     continue
                 rwire = renv["wire"]
+                pt = canon_typed(load_typed(pv))
+                prov_ref_keys |= prov_ref_keys_in(pt)
                 if rwire == pv:
                     passes += 1
                     continue
-                ps = strip_prov(json.loads(pv))
-                rs = strip_prov(json.loads(rwire))
-                if ps == rs:
+                # TYPED compare: raw number text + json type retained, spans already
+                # canonicalized. Anything left that is not provenance is a REAL
+                # byte-exactness divergence — including the classes plain `==` on
+                # parsed JSON cannot see (int/float, bool/int, ±0.0, float spelling).
+                rt = canon_typed(load_typed(rwire))
+                real = []
+                for path, keys, pa, rb in typed_diffs(pt, rt):
+                    if is_prov(keys):
+                        continue
+                    why = KNOWN_DIVERGENCES.get((rel, shape, path))
+                    if why is not None:
+                        known_hits.add((rel, shape, path))
+                        continue
+                    real.append(f"{path}  py={pa}  rust={rb}")
+                if not real:
                     prov_only += 1
+                elif verbose:
+                    fails.append((rel, shape,
+                                  ("\n      also: ".join(real[:20]))
+                                  + (f"\n      [+{len(real) - 20} more]"
+                                     if len(real) > 20 else "")))
                 else:
-                    fails.append((rel, shape, first_diff(ps, rs) or "?"))
+                    fails.append((rel, shape,
+                                  real[0] + (f"  [+{len(real) - 1} more; --verbose "
+                                             f"lists them]" if len(real) > 1 else "")))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -303,7 +576,7 @@ def main() -> int:
     print(f"top-level shapes compiled:              {n_shapes}")
     print("-" * 72)
     print(f"  PASS      (byte-exact)          {passes}")
-    print(f"  PROV-ONLY (strip_prov identical){prov_only:>4}")
+    print(f"  PROV-ONLY (provenance only)     {prov_only}")
     print(f"  SKIP      (unported / parse)    {len(skips)}")
     print(f"  FAIL      (structural mismatch) {len(fails)}")
     print(f"  ref-fail  (reference couldn't)  {len(ref_fails)}")
@@ -340,8 +613,89 @@ def main() -> int:
         for who, msg in ref_fails:
             print(f"  {who}: {msg}")
 
-    # FAILs are the only red condition (SKIP = known tail, PROV-ONLY = expected,
-    # ref-fail = not the port's fault).
+    # ---------------------------------------------- pinned known divergences
+    # A REAL (non-provenance) difference that is an OPEN DESIGN QUESTION rather
+    # than a port bug is pinned by exact path so it cannot hide inside the FAIL
+    # count — and so it cannot rot: a pin that stops firing is itself reported.
+    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    if KNOWN_DIVERGENCES:
+        print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
+              f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
+        for key, why in sorted(KNOWN_DIVERGENCES.items()):
+            rel, shape, path = key
+            mark = "observed" if key in known_hits else "NOT OBSERVED (stale pin)"
+            print(f"  [{mark}] {rel}::{shape}\n      {path}\n      {why}")
+
+    # -------------------------------------------------------- baseline ratchet
+    counts = counts_of(passes, prov_only, len(skips), len(fails), len(ref_fails),
+                       prov_ref_keys)
+    if update:
+        old = load_baseline()
+        if old is not None:
+            regressions, _ = check_baseline(counts, old)
+            for r in regressions:
+                print(f"\n!! pinning a REGRESSION: {r}")
+            if regressions:
+                print("   That is allowed — but say WHY in the commit message; the "
+                      "baseline diff is the review surface.")
+        write_baseline(counts)
+        print(f"\nwrote baseline → {os.path.relpath(BASELINE_PATH, REPO)}\n"
+              f"  COMMIT it with the change that moved the numbers.")
+        return 0
+
+    base = load_baseline()
+    baseline_bad = False
+    if base is None:
+        print(f"\n!! no baseline at {os.path.relpath(BASELINE_PATH, REPO)} — "
+              f"run with --update-baseline to pin one")
+        baseline_bad = gate
+    else:
+        regressions, improvements = check_baseline(counts, base)
+        print("\n" + "-" * 72)
+        print("BASELINE RATCHET  (grammar_freeze/ir_equiv_baseline.json)")
+        for key, _good, label in _GATED:
+            was = base.get("counts", {}).get(key)
+            now = counts[key]
+            flag = "" if was == now else ("  <== MOVED" if was is not None else "")
+            print(f"  {label:<16} baseline {was!s:>5}   now {now:>5}{flag}")
+        if regressions:
+            print("\n  REGRESSION — the port got WORSE, or a new provenance key "
+                  "slipped in unreviewed:")
+            for r in regressions:
+                print(f"    * {r}")
+            print("  Do NOT update the baseline to make this green. Find the "
+                  "shape(s) above and fix the port.")
+        if improvements:
+            print("\n  IMPROVEMENT — the numbers got BETTER than the pinned "
+                  "baseline:")
+            for i in improvements:
+                print(f"    * {i}")
+            print("  Ratchet it in (one command, then commit the JSON in the same "
+                  "commit as your change):")
+            print("    PYTHONPATH=. python3 -m grammar_freeze.ir_equiv "
+                  "--update-baseline")
+        if not regressions and not improvements:
+            print("  unchanged — ratchet holds")
+        baseline_bad = bool(regressions or improvements)
+
+    if stale_pins:
+        print("\n  STALE PIN — a KNOWN_DIVERGENCES entry no longer fires; delete "
+              "it from grammar_freeze/ir_equiv.py:")
+        for rel, shape, path in stale_pins:
+            print(f"    * {rel}::{shape} {path}")
+
+    # Two exit contracts, on purpose:
+    #   * report mode (default) — FAILs are the only red condition, exactly as
+    #     before, so an exploratory run mid-fix is not gratuitously red and the
+    #     documented invocations in README/CONTRIBUTING keep their meaning.
+    #   * `--gate` (see rust/aitna-cli/tests/ir_equiv_gate.rs) — the RATCHET is the
+    #     contract. FAIL>0 is not itself red (the port has a known, pinned tail);
+    #     MOVEMENT is. Any count moving the wrong way is a regression; any count
+    #     moving the RIGHT way is also non-zero, so a genuine improvement gets
+    #     RECORDED in the committed baseline instead of silently absorbed — which
+    #     is what let SKIP grow and PASS collapse unnoticed before.
+    if gate:
+        return 1 if (baseline_bad or stale_pins) else 0
     return 1 if fails else 0
 
 

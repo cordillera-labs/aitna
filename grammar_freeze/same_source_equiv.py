@@ -35,6 +35,10 @@ Run:
   PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv -v       # + examples
   PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict # gate mode
   PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --probes-only
+
+The RUST binary (`$AITNA_RUST_BIN`, default `rust/target/debug/aitna`) must be
+NEWER than the Rust sources; a stale one is refused with exit 2
+(`grammar_freeze/rust_bin.py`, `AITNA_ALLOW_STALE_BIN=1` to override).
 """
 from __future__ import annotations
 import glob
@@ -48,6 +52,7 @@ from aitna.parser import parse as pre_parse
 from aitna import ast as A
 from grammar_freeze import grammar_peg as G
 from grammar_freeze import emit_postfreeze as EM
+from grammar_freeze import rust_bin as RB
 
 RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
     os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
@@ -654,6 +659,17 @@ def main():
     verbose = '-v' in sys.argv
     strict = '--strict' in sys.argv
     probes_only = '--probes-only' in sys.argv
+
+    # A stale binary would be graded as if it were HEAD — and because RUST is only
+    # one of three parsers here, its divergences would land in the ALLOW-classified
+    # buckets and read as "known". Refuse it (see grammar_freeze/rust_bin.py).
+    binp = os.path.abspath(RUST_BIN)
+    if os.path.exists(binp):
+        try:
+            RB.assert_fresh(binp, 'same_source_equiv')
+        except RB.StaleBinary as ex:
+            print(f'same_source_equiv REFUSES to run — {ex}', file=sys.stderr)
+            return 2
 
     sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
     if not probes_only:

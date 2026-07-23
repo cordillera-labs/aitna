@@ -150,3 +150,15 @@ anonymous instance subject ×7 (C4b); `roll:`/`flip` **×0 — port them anyway*
 Probe process: see CONTRIBUTING, "Adding a differential probe". Exit criterion:
 `ir_equiv` FAIL 10 → ~1 (`cooling_towers`, which needs its own triage), SKIP
 37 → ~14.
+
+Those counts are now a committed ratchet (`grammar_freeze/ir_equiv_baseline.json`,
+enforced by `rust/aitna-cli/tests/ir_equiv_gate.rs`), so hitting the exit criterion
+turns `cargo test` RED until the win is recorded — that is deliberate. Land it with
+
+    PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \
+        python3 -m grammar_freeze.ir_equiv --update-baseline
+
+in the same commit; see CONTRIBUTING, "The `ir_equiv` baseline". Note the FAIL
+count is currently held at 10 by one PIN (`hanging_chain`'s `-0.0`, an open design
+question in `TECH_DEBT.md`) — it is not one of the 9 mate-solver FAILs and must not
+be absorbed into this epic.

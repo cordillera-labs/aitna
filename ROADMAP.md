@@ -129,9 +129,16 @@ kernel is a deliberate Phase-3-entry pivot, not something a slice stumbles into.
     reference's `sum()` is Neumaier — two divergent `sample_polyline`s existed and the
     travel sampler called the wrong one (~18%/~9% last-ULP divergence, wire-visible);
     (b) the IR wire's float formatting did not match Python `repr` (`pyjson.rs`). The
-    second was invisible to `ir_equiv`, which byte-compares only for PASS and falls back
+    second was invisible to `ir_equiv`, which byte-compared only for PASS and fell back
     to parsed-JSON for PROV-ONLY — so a formatting-only divergence silently demoted
-    PASS→PROV-ONLY and never showed as FAIL.
+    PASS→PROV-ONLY and never showed as FAIL. **That hole is closed**: `ir_equiv` now
+    decides PROV-ONLY with a TYPED walk (raw number text + json type retained), so
+    int-vs-float, bool-vs-int, ±0.0 and float SPELLING all reach FAIL; the counts are a
+    committed ratchet (`ir_equiv_baseline.json`) enforced by `--gate` from
+    `rust/aitna-cli/tests/ir_equiv_gate.rs`; and a stale Rust binary is refused
+    (`grammar_freeze/rust_bin.py`). Sweeping the 248 PROV-ONLY shapes with the typed
+    comparator found exactly ONE further real divergence — `hanging_chain`'s `0.0` vs
+    `-0.0` mat4 element, pinned as an OPEN DESIGN QUESTION in `TECH_DEBT.md`.
 - **The remaining 10 FAILs are 9 C4a + 1.** `beam_scanner`, `crane_cab_pillar`,
   `gantry_dolly`, `gimbal_lamp`, `harbor_searchlight`, `hydraulic_ram`, `pan_tilt_sentry`,
   `parts_drawer_v2`, `watch_post` all fall to the SAME mate solver; `cooling_towers` is a
