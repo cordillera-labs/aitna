@@ -1439,3 +1439,28 @@ fn loader_arm_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/loader_arm.aitna",
     );
 }
+
+/// RAW-GEO STAMP BRIDGE gate — `raw_stamp_probe`, whole-IR byte-exact.
+///
+/// Every stamping combinator whose `of` body is RAW GEOMETRY: chart-free bare
+/// `grid`/`linear`/`ring`/`radial`/`place (ring …)`; `place <let-bound FrameSet
+/// name>` (form D — the operand is EVALUATED, as `_frames_for` does); the index
+/// binder `of { i -> … }` and an unread `Frame` binder `of { f: Frame -> … }`
+/// (`frame_placed` false ⇒ still posed by the frame); the `of [a, b]` cycle
+/// (`elems[idx % len]`, no binder); and on-chart seats over a flat planar-selector
+/// host plus a CURVED cylindrical host.
+///
+/// The wire contract: a PLAIN part whose geo is `Group{items:[Xf(mat, child)…],
+/// rig: null, stamps: []}` — no `InstanceNode`, no assembly edges.
+#[test]
+fn raw_stamp_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__raw_stamp_probe.aitna", "raw_stamp_probe");
+}
+#[test]
+fn raw_stamp_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__raw_stamp_probe.aitna",
+        "raw_stamp_probe",
+        "aitna/eval/programs/raw_stamp_probe.aitna",
+    );
+}

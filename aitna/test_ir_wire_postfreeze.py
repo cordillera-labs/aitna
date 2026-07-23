@@ -427,6 +427,19 @@ ASSETS = [
         "aitna/eval/programs/traction_plate.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__traction_plate.aitna",
     ),
+    # RAW-GEO STAMP BRIDGE gate — every stamping combinator whose `of` body is RAW
+    # GEOMETRY (not a sibling sub-shape instance). The wire is a PLAIN part whose
+    # geo is `Group{items:[Xf(mat, child)…], rig:null, stamps:[]}` with no
+    # InstanceNode and no assembly edges (`_stamp_frames`'s non-rigged branch).
+    # Covers: chart-free bare grid/linear/ring/radial/`place (ring …)`; `place
+    # <let-bound FrameSet name>`; the index binder `of { i -> … }` and the unread
+    # `Frame` binder `of { f: Frame -> … }` (`frame_placed` false → still posed);
+    # the `of [a, b]` cycle (`elems[idx % len]`); and ON-CHART seats over a flat
+    # (planar-selector) host plus a CURVED (cylindrical) host.
+    (
+        "aitna/eval/programs/raw_stamp_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__raw_stamp_probe.aitna",
+    ),
 ]
 
 

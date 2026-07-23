@@ -103,7 +103,7 @@ fn last_pipe_call_arg<'a>(expr: &'a Expr, head_name: &str) -> Option<&'a Expr> {
 }
 
 /// The call head name of `expr`, if it is a `Name`-headed call.
-fn call_head_name(expr: &Expr) -> Option<&str> {
+pub(crate) fn call_head_name(expr: &Expr) -> Option<&str> {
     if let ExprKind::Call { head, .. } = &expr.kind {
         if let ExprKind::Name(n) = &head.kind {
             return Some(n);
@@ -984,6 +984,10 @@ pub fn compile_static<'a>(
                     continue;
                 }
                 let geo = env.eval(value)?.geo()?;
+                // A DIRECT part expression can raise non-fatal notes of its own —
+                // a raw-geo stamp on a chart records `W-LAYOUT` overflow through the
+                // evaluator's skip sink (the harvest path passes its own vector).
+                skips.extend(env.take_skips());
                 parts.push(PartNode {
                     id: name.clone(),
                     geo: serde_json::to_value(&geo).map_err(|e| e.to_string())?,
@@ -1402,6 +1406,16 @@ fn eval_v3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
         Val::Num(n) => Ok([n, n, n]),
         other => Err(format!("expected a 3-vector, got {other:?}")),
     }
+}
+
+/// `_v3` (`evaluator.py:620`) EXACTLY: a tuple PADS with `0.0` to three lanes (and
+/// truncates past three), a scalar broadcasts, a Frame/axis anchor yields its
+/// origin. `eval_v3` above is the stricter legacy reader (exactly-3 tuples only);
+/// the stamp frame-layers — whose reference counterparts all route through `_v3`
+/// (`_frames_for`'s `offset:`/`at:`, `_chart_layout`'s `at:`) — need the real law,
+/// because a 2-lane chart anchor like `at:(0.5, 0.25)` is legal and common.
+fn eval_v3_ref(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
+    env.eval(expr)?.v3()
 }
 
 fn norm3(v: [f64; 3]) -> [f64; 3] {
@@ -3493,7 +3507,7 @@ struct CombinatorRef<'a> {
 /// roll) Cartesian frames (Slice 2); `ring`/`radial` lay polar frames (Slice 3) —
 /// `ring` rolls each by its polar angle φ, `radial` keeps θ=0. Curved HOST charts
 /// (cyl/cone/sphere/sweep) stay `uncharted` for now — this tier is FLAT faces only.
-fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
+pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     let ExprKind::Clause { word, head: inner, arg } = &head.kind else {
         return None;
     };
@@ -3569,7 +3583,7 @@ fn place_frame_call(place: &Expr) -> Option<&Expr> {
 /// The per-copy stamp maps for a combinator layout (`mirror`/`place radial|ring`
 /// chart-free, or `grid/linear … on S` on a flat chart). `skips` accumulates
 /// W-LAYOUT overflow notes (charted layouts only).
-fn combinator_stamps(
+pub(crate) fn combinator_stamps(
     head: &Expr,
     env: &mut Env,
     skips: &mut Vec<String>,
@@ -3581,9 +3595,18 @@ fn combinator_stamps(
         Some("mirror") => mirror_stamps(head),
         Some("linear") => linear_stamps(head, env),
         Some("map") => map_stamps(head, env),
+        // `_frames_for` place branch (`evaluator.py:2659`): `place` EVALUATES its
+        // operand and demands a `G.FrameSet` — it never pattern-matches the AST. So
+        // `place (ring …)`, `place (linear …)` and `place <let-bound FrameSet name>`
+        // all resolve through the same value path (`Val::FrameSet`, laid by this very
+        // function on the inner combinator call — one frame-laying implementation
+        // shared by the harvest and the value side).
         Some("place") => {
             let frame = place_frame_call(head).ok_or("place needs a frame set")?;
-            radial_stamps(frame, env)
+            match env.eval(frame)? {
+                Val::FrameSet(mats) => Ok(mats),
+                other => Err(format!("place expects a FrameSet, got {other:?}")),
+            }
         }
         // bare `grid` (centered Cartesian, identity roll) and bare `ring`/`radial`
         // (polar, rot_z roll) — the `_frames_for` bare dispatch. Chart-free ring
@@ -3715,10 +3738,10 @@ fn call_arg_v3(
         return Ok(default);
     };
     if i < pos.len() {
-        return eval_v3(&pos[i], env);
+        return eval_v3_ref(&pos[i], env);
     }
     if let Some((_, e)) = named.iter().find(|(n, _)| n == name) {
-        return eval_v3(e, env);
+        return eval_v3_ref(e, env);
     }
     Ok(default)
 }
@@ -3732,7 +3755,7 @@ fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     // `at:` centre — a 3-vector named arg (default origin).
     let at = match &frame.kind {
         ExprKind::Call { named, .. } => match named.iter().find(|(n, _)| n == "at") {
-            Some((_, e)) => eval_v3(e, env)?,
+            Some((_, e)) => eval_v3_ref(e, env)?,
             None => [0.0, 0.0, 0.0],
         },
         _ => [0.0, 0.0, 0.0],
@@ -3867,7 +3890,7 @@ fn axis_positions(
 /// The `at:` anchor of a combinator (`_v3(named("at", (0.5,0.5,0)))`).
 fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
     let at = match named_expr(comb, "at") {
-        Some(e) => eval_v3(e, env)?,
+        Some(e) => eval_v3_ref(e, env)?,
         None => [0.5, 0.5, 0.0],
     };
     Ok((at[0], at[1]))

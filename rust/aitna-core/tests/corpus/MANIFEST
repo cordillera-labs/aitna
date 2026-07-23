@@ -150,6 +150,7 @@ eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT
 eval__programs__radar_sentry.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
+eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT
 eval__programs__reactor_lid.aitna ACCEPT

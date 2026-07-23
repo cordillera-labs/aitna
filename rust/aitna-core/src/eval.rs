@@ -138,6 +138,13 @@ pub enum Val {
         up: [f64; 3],
         right: [f64; 3],
     },
+    /// A `G.FrameSet` (`_frames_for`): the per-copy placement frames a stamping
+    /// combinator lays down, carried as each frame's composed `Frame.mat()`
+    /// (`translate(pos) @ rot`). A bare `ring`/`radial`/`linear`/`grid` call (no
+    /// `of` block) evaluates to one, which is exactly what `place`'s operand
+    /// consumes — so `place (ring …)` and `place <let-bound name>` are the SAME
+    /// path, as in the reference.
+    FrameSet(Vec<Mat4>),
 }
 
 impl Val {
@@ -150,7 +157,7 @@ impl Val {
     }
     /// `_v3`: a tuple → padded/truncated to 3; a scalar → broadcast to 3; a Frame
     /// (used where a POINT is wanted, e.g. `move(seat)`) → its origin.
-    fn v3(&self) -> Result<[f64; 3], String> {
+    pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
             Val::Num(n) => Ok([*n, *n, *n]),
             Val::Vec(t) => {
@@ -189,6 +196,11 @@ pub struct Env<'a> {
     cache: HashMap<String, Val>,
     resolving: Vec<String>,
     locals: Vec<HashMap<String, Val>>,
+    /// Non-fatal evaluation notes raised from the VALUE side (today: `W-LAYOUT`
+    /// overflow from a charted stamp, `_layout_overflow`). The harvest path
+    /// supplies its own `&mut Vec<String>`; a raw-geo stamp has no such caller,
+    /// so it drains here and `compile_static` folds it into the asset's skips.
+    skips: Vec<String>,
 }
 
 impl<'a> Env<'a> {
@@ -224,7 +236,13 @@ impl<'a> Env<'a> {
             cache: HashMap::new(),
             resolving: Vec::new(),
             locals: Vec::new(),
+            skips: Vec::new(),
         }
+    }
+
+    /// Drain the value-side skip sink (see [`Env::skips`]).
+    pub fn take_skips(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.skips)
     }
 
     /// Register the program's TOP-LEVEL `let`/`def` bindings as a file scope (the
@@ -336,6 +354,17 @@ impl<'a> Env<'a> {
             }
             ExprKind::Call { head, pos, named } => {
                 let name = head_name(head)?;
+                // `_stamp_or_frames` (`evaluator.py:2982`) with NEITHER an `of {…}`
+                // block nor an `of [list]` yields the bare `FrameSet` — that is how
+                // `let r: FrameSet = ring …` and `place`'s operand get their value.
+                // (`place`/`map` are excluded: both REQUIRE an `of` and raise without
+                // one, so a bare call keeps erroring exactly as the reference does.)
+                if matches!(name, "grid" | "linear" | "ring" | "radial") {
+                    let mut skips = Vec::new();
+                    let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
+                    self.skips.append(&mut skips);
+                    return Ok(Val::FrameSet(mats));
+                }
                 self.eval_call(name, pos, named)
             }
             // `subject @ coord` (opsem §3.8/§3.9): a `surf @ (u,v)` seats a Frame via
@@ -966,6 +995,18 @@ impl<'a> Env<'a> {
                 }
             }
         }
+        // `<grid|linear|ring|radial|place|map> … [on S] of { <raw geo> }` and its
+        // `of [a, b, …]` cycle — the RAW-GEO STAMP BRIDGE. A stamp body that
+        // instances a SIBLING sub-shape is intercepted upstream by the harvest
+        // (`compile.rs::combinator_of` → `::`-PartNodes); everything reaching here
+        // is raw geometry, which the reference bakes into a rig-less `G.Group` of
+        // posed `Xf(mat, child)` items (`_stamp` → `_stamp_frames`, non-rigged
+        // branch). The frames themselves are laid by the SHARED `combinator_stamps`.
+        if word == "of" {
+            if let Some((layout, charted)) = stamp_head_kind(head) {
+                return self.eval_raw_stamp(head, layout, charted, arg);
+            }
+        }
         // `faces from <halfspace>` → a `Faces` planar-cut surface value
         // (`_call_faces`). The `from` operand feeds `_faces_cut_plane`.
         if word == "from" && matches!(clause_head_name(head), Some("faces")) {
@@ -1086,6 +1127,171 @@ impl<'a> Env<'a> {
         let mirrored = apply_mat(side1, reflect);
         Ok(Val::Geo(Box::new(Geo::Group {
             items: vec![side0.geo()?, mirrored.geo()?],
+            rig: None,
+            stamps: vec![],
+        })))
+    }
+
+    /// The RAW-GEO STAMP BRIDGE — `_stamp_or_frames` (`evaluator.py:2982`) →
+    /// `_stamp` (`:2396`) / `_stamp_cycle` (`:2428`) → `_stamp_frames` (`:2438`),
+    /// NON-RIGGED branch: evaluate the `of` body once per laid frame, pose it by
+    /// that frame's `Frame.mat()` (`_apply_mat` → `Xf(mat, subj)`), and return the
+    /// flat `G.Group(items)` — `rig: null`, `stamps: []`. On the wire that is a
+    /// PLAIN part (no `InstanceNode`, no assembly edges).
+    ///
+    /// The frames come from `compile::combinator_stamps`, the same code the
+    /// instance harvest uses, so the two paths cannot drift.
+    fn eval_raw_stamp(
+        &mut self,
+        head: &Expr,
+        layout: &str,
+        charted: bool,
+        arg: &Expr,
+    ) -> Result<Val, String> {
+        // ---- the `of` body: a `{ … }` closure, or an `[a, b, …]` cycle ----
+        let body = match &arg.kind {
+            ExprKind::Closure { params, body } => {
+                if !body.locals.is_empty() {
+                    return Err(
+                        "a stamp closure with local statements in its body is not ported".into(),
+                    );
+                }
+                StampBody::Closure(params.as_slice(), body.result.as_ref())
+            }
+            // `_of_cycle_items` (`evaluator.py:2972`): an `of [a, b, …]` ListLit
+            // cycles `elems[idx % len]` per frame, with NO binder. `map` has no
+            // cycle form (`_call_map` demands a block via `_closure_arg`).
+            ExprKind::List(items) if layout != "map" => {
+                if items.is_empty() {
+                    return Err("`of []` has no element to stamp".into());
+                }
+                StampBody::Cycle(items.iter().collect())
+            }
+            _ => {
+                return Err(format!(
+                    "`{layout} … of` expects a `{{ … }}` block or an `[a, b, …]` list"
+                ))
+            }
+        };
+        // `_call_map` (`evaluator.py:3097`) dispatches on its first arg: a NUMBER is
+        // the indexed replicator (`_frames_for`'s identity frames); a Group/list/faces
+        // is the element-wise functional map (`_map_over`), a different construct
+        // entirely. Only the indexed tier is ported — refuse the other loudly.
+        if layout == "map" {
+            if let ExprKind::Call { pos, .. } = &head.kind {
+                if let Some(p0) = pos.first() {
+                    if !matches!(self.eval(p0)?, Val::Num(_)) {
+                        return Err(
+                            "functional `map <collection> of { x -> … }` is not ported".into()
+                        );
+                    }
+                }
+            }
+        }
+        // A CHARTED layout runs `_maybe_distributed_mark` FIRST (`_stamp_or_frames`):
+        // when the body evaluates to a bare `disc`/`quad` PROFILE the construct is a
+        // DISTRIBUTED CHARTED MARK (§3.9), not a rigid seat — a separate slice.
+        // Classify by evaluating the body at index 0 exactly as
+        // `_eval_closure_body_at` does (first param bound to `0.0`).
+        if charted {
+            let probe = match &body {
+                StampBody::Closure(params, result) => {
+                    let mut scope = HashMap::new();
+                    if let Some((pname, _)) = params.first() {
+                        scope.insert(pname.clone(), Val::Num(0.0));
+                    }
+                    self.locals.push(scope);
+                    let v = self.eval(result);
+                    self.locals.pop();
+                    v?
+                }
+                StampBody::Cycle(elems) => self.eval(elems[0])?,
+            };
+            match &probe {
+                Val::Mark(_) => {
+                    return Err(
+                        "a mark inside a `<layout> on S of {…}` distribution must NOT carry \
+                         its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)"
+                            .into(),
+                    )
+                }
+                Val::Geo(g) => {
+                    if let Geo::Prim { kind, .. } = g.as_ref() {
+                        if kind == "disc" || kind == "quad" {
+                            return Err(
+                                "a DISTRIBUTED charted mark (`<layout> on S of { disc|quad … }`, \
+                                 §3.9) is not ported to the Rust IR"
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // ---- the frames ----
+        let mut skips = Vec::new();
+        let mats = crate::compile::combinator_stamps(head, self, &mut skips)?;
+        self.skips.append(&mut skips);
+        // `_stamp` §7.1 (embed ≠ pose): a closure that REFERENCES a `Frame`-sorted
+        // binder places its own geometry from the frame, so the stamp gives it the
+        // frame but does NOT re-pose (`m = Mat4()`). Merely DECLARING an unread
+        // `Frame` binder leaves `frame_placed` false — the copy is posed as usual.
+        let frame_placed = match &body {
+            StampBody::Closure(params, result) => {
+                let fparams: Vec<&str> = params
+                    .iter()
+                    .filter(|(_, sort)| sort.as_deref() == Some("Frame"))
+                    .map(|(n, _)| n.as_str())
+                    .collect();
+                !fparams.is_empty() && {
+                    let refd = refd_names(result);
+                    fparams.iter().any(|n| refd.contains(n))
+                }
+            }
+            StampBody::Cycle(_) => false,
+        };
+        // ---- `_stamp_frames`: pose each copy, in FRAME order ----
+        let mut items = Vec::with_capacity(mats.len());
+        for (idx, f) in mats.iter().enumerate() {
+            let val = match &body {
+                StampBody::Closure(params, result) => {
+                    // `_bind_stamp_params` (`evaluator.py:2382`): bind EACH declared
+                    // param by its SORT — `Frame` → this copy's frame value, anything
+                    // else (`index`/sort-less) → the copy index as a float.
+                    let mut scope = HashMap::new();
+                    for (pname, psort) in params.iter() {
+                        let v = if psort.as_deref() == Some("Frame") {
+                            frame_value(f)
+                        } else {
+                            Val::Num(idx as f64)
+                        };
+                        scope.insert(pname.clone(), v);
+                    }
+                    self.locals.push(scope);
+                    let v = self.eval(result);
+                    self.locals.pop();
+                    v?
+                }
+                StampBody::Cycle(elems) => self.eval(elems[idx % elems.len()])?,
+            };
+            // The RIGGED branch of `_stamp_frames` (a jointed sub-shape body:
+            // `_namespace_rig` + per-copy rig accumulation + a `stamps` payload) is
+            // deliberately unported — refuse rather than silently drop the rig.
+            if let Val::Geo(g) = &val {
+                if matches!(g.as_ref(), Geo::Group { rig: Some(_), .. }) {
+                    return Err(
+                        "a RIGGED stamp body (a jointed sub-shape copy) is not ported to the \
+                         Rust IR — the rigged branch of `_stamp_frames` is a later slice"
+                            .into(),
+                    );
+                }
+            }
+            let m = if frame_placed { Mat4::IDENT } else { *f };
+            items.push(apply_mat(val, m).geo()?);
+        }
+        Ok(Val::Geo(Box::new(Geo::Group {
+            items,
             rig: None,
             stamps: vec![],
         })))
@@ -1921,6 +2127,84 @@ fn enum_word(named: &[(String, Expr)], key: &str, default: &str) -> String {
 /// `_scatter_elements` (`evaluator.py:2782`): the element AST node(s) of a scatter —
 /// a single `of { e }` closure body, or the items of `of [a, b, …]`. A bare `of <e>`
 /// (non-closure, non-list) is the single element.
+/// The `of` body of a stamping combinator: a `{ … }` closure (its declared
+/// binders + result expression) or an `[a, b, …]` cycle list.
+enum StampBody<'e> {
+    Closure(&'e [(String, Option<String>)], &'e Expr),
+    Cycle(Vec<&'e Expr>),
+}
+
+/// Is this `of`-clause head a FRAME-LAYING stamp combinator? → `(layout name,
+/// charted)`. `charted` is true for the `… on S of {…}` form (`n.clause_expr["on"]`
+/// in the reference), which additionally runs the distributed-mark classification.
+/// `mirror`/`scatter` are intercepted before this (their own value tiers) and
+/// `chain` is excluded — it is a SEQUENTIAL fold, not a frame layer.
+fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
+    if let Some((name, _, _)) = crate::compile::chart_mount_of(head) {
+        return Some((name, true));
+    }
+    match crate::compile::call_head_name(head) {
+        Some(n @ ("grid" | "linear" | "ring" | "radial" | "place" | "map")) => Some((n, false)),
+        _ => None,
+    }
+}
+
+/// `_frame_value` (`evaluator.py:2372`): a stamping frame's composed `Frame.mat()`
+/// → the `("frame", origin, normal, up, right)` value a `of { f: Frame -> … }`
+/// binder reads. Basis columns of the row-major matrix: col0 = right, col1 = up,
+/// col2 = normal, col3 = origin.
+fn frame_value(m: &Mat4) -> Val {
+    let m = &m.m;
+    Val::Frame {
+        origin: [m[3], m[7], m[11]],
+        normal: [m[2], m[6], m[10]],
+        up: [m[1], m[5], m[9]],
+        right: [m[0], m[4], m[8]],
+    }
+}
+
+/// `refgraph.refd_names` (`aitna/refgraph.py:33`): every `Name` referenced anywhere
+/// in an expression (one level — definitions are not followed). A CALL HEAD is not
+/// a Name in the reference AST (`A.Call.head` is a bare string), so a `Name`-shaped
+/// head is skipped here to match.
+fn refd_names(e: &Expr) -> std::collections::HashSet<&str> {
+    let mut out = std::collections::HashSet::new();
+    let mut stack: Vec<&Expr> = vec![e];
+    while let Some(n) = stack.pop() {
+        match &n.kind {
+            ExprKind::Name(id) => {
+                out.insert(id.as_str());
+            }
+            ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) => {}
+            ExprKind::Unary(_, x) => stack.push(x),
+            ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) => {
+                stack.push(l);
+                stack.push(r);
+            }
+            ExprKind::At(a, b) | ExprKind::Pipe(a, b) | ExprKind::Subscript(a, b) => {
+                stack.push(a);
+                stack.push(b);
+            }
+            ExprKind::Field(b, _) => stack.push(b),
+            ExprKind::Call { head, pos, named } => {
+                // a bare-Name head is the call's NAME, not a value reference.
+                if !matches!(&head.kind, ExprKind::Name(_)) {
+                    stack.push(head);
+                }
+                stack.extend(pos.iter());
+                stack.extend(named.iter().map(|(_, v)| v));
+            }
+            ExprKind::Clause { head, arg, .. } => {
+                stack.push(head);
+                stack.push(arg);
+            }
+            ExprKind::Vec(items) | ExprKind::List(items) => stack.extend(items.iter()),
+            ExprKind::Closure { body, .. } => stack.push(&body.result),
+        }
+    }
+    out
+}
+
 fn scatter_elements(of_arg: &Expr) -> Result<Vec<&Expr>, String> {
     match &of_arg.kind {
         ExprKind::Closure { body, .. } => Ok(vec![&body.result]),
