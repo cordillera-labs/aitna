@@ -22,6 +22,7 @@ assets__lib__u_joint.aitna ACCEPT
 eval__programs__access_panel.aitna ACCEPT
 eval__programs__adjustable_rack.aitna ACCEPT
 eval__programs__airlock_keypad.aitna ACCEPT
+eval__programs__align_probe.aitna ACCEPT
 eval__programs__alternating_cog_ring.aitna ACCEPT
 eval__programs__archive_drawers.aitna ACCEPT
 eval__programs__banked_curve.aitna ACCEPT
@@ -129,6 +130,7 @@ eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
+eval__programs__mathfn_probe.aitna ACCEPT
 eval__programs__millipede_drone.aitna ACCEPT
 eval__programs__mining_crawler.aitna ACCEPT
 eval__programs__mirror_scan_rig.aitna ACCEPT
@@ -163,6 +165,7 @@ eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__scan_pylon_cluster.aitna ACCEPT
 eval__programs__scanner_pylon.aitna ACCEPT
+eval__programs__scatter_dist_probe.aitna ACCEPT
 eval__programs__scuffed_deck_plate.aitna ACCEPT
 eval__programs__semaphore_signal.aitna ACCEPT
 eval__programs__sensor_dome.aitna ACCEPT
@@ -179,6 +182,7 @@ eval__programs__solar_wing.aitna ACCEPT
 eval__programs__spaceship_patrol.aitna ACCEPT
 eval__programs__spiral_conduit.aitna ACCEPT
 eval__programs__sponsor_gantry.aitna ACCEPT
+eval__programs__sqrt_glyph_probe.aitna ACCEPT
 eval__programs__stacked_silo_kit.aitna ACCEPT
 eval__programs__stamp_press.aitna ACCEPT
 eval__programs__stamp_seal.aitna ACCEPT
@@ -213,6 +217,7 @@ eval__programs__watch_post.aitna ACCEPT
 eval__programs__water_tower_kit.aitna ACCEPT
 eval__programs__weather_station.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
+eval__programs__where_probe.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
