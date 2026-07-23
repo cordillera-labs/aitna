@@ -1606,7 +1606,7 @@ impl<'a> Env<'a> {
                     .find(|(k, _)| k == "segments" || k == "cuts")
                     .map(|(_, e)| e)
                 {
-                    Some(e) => (self.eval(e)?.as_f64()?.round() as i64).max(1),
+                    Some(e) => (self.eval(e)?.as_f64()?.round_ties_even() as i64).max(1),
                     None => default_seg,
                 };
                 Ok(Val::Geo(Box::new(Geo::Bevel {
@@ -1794,7 +1794,7 @@ impl<'a> Env<'a> {
                 let h = self.parg(pos, named, 2, "height")?.as_f64()?;
                 prim(
                     "prism",
-                    json!({"sides": sides.round() as i64, "r": r, "h": h}),
+                    json!({"sides": sides.round_ties_even() as i64, "r": r, "h": h}),
                 )
             }
             // `halfspace` (`_call_halfspace`): the Solid filling the side the plane's

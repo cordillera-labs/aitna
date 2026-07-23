@@ -3583,6 +3583,12 @@ fn place_frame_call(place: &Expr) -> Option<&Expr> {
 /// The per-copy stamp maps for a combinator layout (`mirror`/`place radial|ring`
 /// chart-free, or `grid/linear … on S` on a flat chart). `skips` accumulates
 /// W-LAYOUT overflow notes (charted layouts only).
+///
+/// NOTE every count/rows/cols read below (and in `chart_layout_*`/`chart_count`)
+/// uses `round_ties_even`, not `f64::round`: the reference is `int(round(x))`, and
+/// Python's `round` is BANKER'S rounding (ties to even) while Rust's `f64::round`
+/// is ties-away-from-zero. Corpus counts are integral so the two agree today, but a
+/// `param`-derived `count:` of 2.5 would otherwise diverge silently (3 vs 2).
 pub(crate) fn combinator_stamps(
     head: &Expr,
     env: &mut Env,
@@ -3622,7 +3628,7 @@ pub(crate) fn combinator_stamps(
 /// 0..count, whose `Frame.mat()` = `translate(offset*k)` (identity basis). `count`
 /// is positional slot 0 / `count:`; `offset` is slot 1 / `offset:` (default origin).
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_arg(head, 0, "count", 0.0, env)?.round() as i64;
+    let count = call_arg(head, 0, "count", 0.0, env)?.round_ties_even() as i64;
     let offset = call_arg_v3(head, 1, "offset", [0.0, 0.0, 0.0], env)?;
     let mut mats = Vec::with_capacity(count.max(0) as usize);
     for k in 0..count.max(0) {
@@ -3636,7 +3642,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// `evaluator.py::_frames_for` `map` branch: `count` IDENTITY frames (every copy at
 /// the origin; the body varies by the closure's copy index only).
 fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_arg(head, 0, "count", 0.0, env)?.round() as i64;
+    let count = call_arg(head, 0, "count", 0.0, env)?.round_ties_even() as i64;
     Ok(vec![Mat4::IDENT; count.max(0) as usize])
 }
 
@@ -3646,8 +3652,8 @@ fn map_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// rot (so `Frame.mat()` = `translate(x,y,0)`). Iterate `r` outer, `c` inner.
 /// `rows`/`cols` are slot0/slot1 (default 1); `gap` is slot2/`gap:`, scalar-or-tuple.
 fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let rows = call_arg(head, 0, "rows", 1.0, env)?.round() as i64;
-    let cols = call_arg(head, 1, "cols", 1.0, env)?.round() as i64;
+    let rows = call_arg(head, 0, "rows", 1.0, env)?.round_ties_even() as i64;
+    let cols = call_arg(head, 1, "cols", 1.0, env)?.round_ties_even() as i64;
     // gap: `_parg(2,"gap",1.0)` then `_v3` — a scalar broadcasts to `(g,g,0)`, a
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
     let gap = grid_gap(head, env)?;
@@ -3749,7 +3755,7 @@ fn call_arg_v3(
 /// The per-copy stamp maps for `radial/ring count:n radius:r [at:v] [start:s]`
 /// (`_frames_ring` + `Frame.mat` = `translate(pos) @ rot_z(th)`, face_out).
 fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
-    let count = call_arg(frame, 0, "count", 0.0, env)?.round() as i64;
+    let count = call_arg(frame, 0, "count", 0.0, env)?.round_ties_even() as i64;
     let radius = call_arg(frame, 1, "radius", 0.0, env)?;
     let start = call_arg(frame, usize::MAX, "start", 0.0, env)?;
     // `at:` centre — a 3-vector named arg (default origin).
@@ -3928,8 +3934,8 @@ fn chart_layout_grid(
     if metric {
         metric_guard(ch)?;
     }
-    let rows = call_arg(comb, 0, "rows", 1.0, env)?.round() as i64;
-    let cols = call_arg(comb, 1, "cols", 1.0, env)?.round() as i64;
+    let rows = call_arg(comb, 0, "rows", 1.0, env)?.round_ties_even() as i64;
+    let cols = call_arg(comb, 1, "cols", 1.0, env)?.round_ties_even() as i64;
     let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
         Some(e) => split2_axis(e, env)?,
         None => (None, None),
@@ -3949,11 +3955,11 @@ fn chart_layout_grid(
 /// positional arg.
 fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
     if let Some(e) = named_expr(comb, "count") {
-        return Ok(val_num(env.eval(e)?)?.round() as i64);
+        return Ok(val_num(env.eval(e)?)?.round_ties_even() as i64);
     }
     if let ExprKind::Call { pos, .. } = &comb.kind {
         if let Some(p) = pos.first() {
-            return Ok(val_num(env.eval(p)?)?.round() as i64);
+            return Ok(val_num(env.eval(p)?)?.round_ties_even() as i64);
         }
     }
     Err(format!("'{}' needs a count", call_head_name(comb).unwrap_or("linear")))
@@ -4360,7 +4366,7 @@ fn harvest_chain(
 ) -> Result<Harvest, String> {
     let inst = instance_of(comb.body, program)
         .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
-    let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round() as i64;
+    let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
     let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
