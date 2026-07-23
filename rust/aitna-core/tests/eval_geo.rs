@@ -1816,3 +1816,29 @@ fn weld_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/weld_probe.aitna",
     );
 }
+
+/// `segment a b` gate — the simplest Path, a straight two-point spine
+/// (`_call_segment`, evaluator.py:961). Both endpoints go through `_v3` read
+/// POSITIONALLY (no `_parg`, so no named fallback). A segment is a VALUE and never
+/// a part, so what `segment_probe` pins is what its CONSUMERS make of it: a sweep
+/// RAIL becomes `Path{pts:[a, b]}` (`_call_sweep` converts any non-`G.Path` rail
+/// through `_geo_path_pts`, whose segment branch is exactly the two endpoints),
+/// and an `anchor` + slide joint read the same pair.
+///
+/// The Rust value is `Geo::Path{pts:[a, b]}` where the reference keeps the bare
+/// tuple `("segment", a, b)`. Behaviourally identical at every ported consumer
+/// (see the note on the `"segment"` arm in `eval.rs`); the tuple's ARRAY wire
+/// spelling can only surface through `Sweep.profile`, which no corpus asset puts
+/// on the wire.
+#[test]
+fn segment_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__segment_probe.aitna", "segment_probe");
+}
+#[test]
+fn segment_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__segment_probe.aitna",
+        "segment_probe",
+        "aitna/eval/programs/segment_probe.aitna",
+    );
+}

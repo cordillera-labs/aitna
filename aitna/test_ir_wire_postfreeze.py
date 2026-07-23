@@ -579,6 +579,15 @@ ASSETS = [
         "aitna/eval/programs/weld_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__weld_probe.aitna",
     ),
+    # `segment a b` — the simplest Path (a straight 2-point spine), read
+    # POSITIONALLY through `_v3`. A segment is a VALUE, never a part, so what is
+    # gated is what its consumers make of it: a sweep RAIL converts to
+    # `Path{pts:[a, b]}` (`_call_sweep` -> `_geo_path_pts`), and an `anchor` +
+    # slide joint read the same two endpoints.
+    (
+        "aitna/eval/programs/segment_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__segment_probe.aitna",
+    ),
 ]
 
 

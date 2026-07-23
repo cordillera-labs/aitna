@@ -2532,6 +2532,34 @@ impl<'a> Env<'a> {
                 };
                 prim("quad", json!({"w": s, "h": s}))
             }
+            // `segment a b` (`_call_segment`, evaluator.py:961) — the simplest Path:
+            // a straight 2-point spine. Both endpoints are read POSITIONALLY through
+            // `_v3` (no named fallback), so this must NOT go through `parg`.
+            //
+            // MODELING NOTE (a deliberate, bounded divergence). The reference value is
+            // the bare tuple `("segment", a, b)`, NOT a geo node; every consumer
+            // reaches it through `_geo_path_pts` (`evaluator.py:1422`), which returns
+            // `[a, b]` — the same answer `G.Path([a, b])` gives. So a `Path` is
+            // behaviourally identical at every ported consumer: `_call_sweep` converts
+            // a non-`G.Path` rail to exactly `G.Path(_geo_path_pts(rail))`, and
+            // `chart::profile_width` computes `|last − first|` for a Path, which is the
+            // reference's `_len(b − a)` segment branch verbatim.
+            //
+            // Where it differs: `geo_to_json` writes the reference tuple as the BARE
+            // ARRAY `["segment", [ax,ay,az], [bx,by,bz]]`, which serde's internally
+            // tagged `Geo` cannot produce. That spelling can only reach the wire
+            // through `Sweep.profile` (a segment is never a part on its own), and no
+            // corpus asset does it — the reference wires of all three `segment` users
+            // contain zero `"segment"` literals. A future `part x = sweep (segment …)
+            // along …` WOULD diverge here (`{"$":"Path",…}` for `["segment",…]`); that
+            // needs `Sweep.profile` widened to a raw `Value`, not another `Geo` variant.
+            "segment" => {
+                let a = self.eval(&pos[0])?.v3()?;
+                let b = self.eval(&pos[1])?.v3()?;
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!([vec_json(a), vec_json(b)]),
+                })))
+            }
             "point" => {
                 // an anchor point value — a bare 3-vector (`_call_point` = `_v3`).
                 let v = self.eval(&pos[0])?.v3()?;
