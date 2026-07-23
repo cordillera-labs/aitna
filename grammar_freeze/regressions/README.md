@@ -28,11 +28,13 @@ Known common-subset gotchas (worth re-reading before writing a new fixture):
 - Glued calls parse everywhere: `cyl(1, 1)`, `pivot((0,0,0), about:(0,0,1))`.
   Spaced/juxtaposed calls (`cyl 1 1`, `pivot (0,0,0) about:(0,0,1)`) are
   PRE-FREEZE ONLY — the freeze retires juxtaposition entirely.
-- A joint DOF **default** is parser-DISJOINT: `= v` pre-freeze vs `rest: v`
-  post-freeze. There is no common spelling for a DOF *with* a default, so
-  fixtures exercising DOF-default desugar use the **bare** form (a DOF name
-  with no domain/default at all — e.g. `-> t`), which both parsers accept
-  identically.
+- A joint DOF **default** used to be parser-DISJOINT (`= v` pre-freeze vs
+  `rest: v` post-freeze), so older fixtures exercising DOF-default desugar use
+  the **bare** form (a DOF name with no domain/default at all — e.g. `-> t`).
+  `rest: v` is now the COMMON spelling: the pre-freeze reference reads it too
+  (`parser.py::_dof_default`), so a new fixture may exercise a DOF *with* a
+  default directly. `= v` remains pre-freeze-only — the freeze rejects it
+  (`oracle.py` NEGATIVES, "dof default =") — so never write `=` here.
 - `#` comments are POST-freeze only; `--` comments are PRE-freeze only.
   **Every fixture here is comment-free.** (Explanatory prose belongs in this
   README, not the `.aitna` files.)

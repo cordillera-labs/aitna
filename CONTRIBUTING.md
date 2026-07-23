@@ -38,6 +38,7 @@ PYTHONPATH=. python3 grammar_freeze/structural_equiv.py   # expression equivalen
 PYTHONPATH=. python3 grammar_freeze/stmt_equiv.py         # statement equivalence
 PYTHONPATH=. python3 grammar_freeze/canon_completeness.py # canon field coverage
 PYTHONPATH=. python3 grammar_freeze/comment_preserve.py   # comment fidelity
+PYTHONPATH=. python3 grammar_freeze/clause_binding.py     # a clause never binds as a call arg
 ```
 
 The geometry backend needs [Blender](https://www.blender.org/) (5.x) and runs

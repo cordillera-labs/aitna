@@ -222,8 +222,10 @@ Deferred follow-ons (out of C3 by design): C4 seat-matrix baking
 `shape_animations`) — a channel references a joint DOF and now HAS joints to
 point at, so it is unblocked but was scoped out of this slice. `@`-sample mounts
 (`surface-sample`/`path-sample`, `_sample_mount_basis`) still need geometry
-sampling. Joint fixtures are POST-FREEZE ONLY (pre-freeze parser juxtaposes
-`0..tau rest:0`), so their strip_prov gate runs against the post-freeze golden.
+sampling. Joint fixtures run their strip_prov gate against the POST-FREEZE
+golden. (The reason they had to — the pre-freeze parser juxtaposed
+`0..tau rest: 0` into `0..tau(rest: 0)` — is fixed; moving them is now possible
+but is a separate, golden-minting decision. See TECH_DEBT, corpus item 2.)
 
 ### IR animation channels (S8) — landed
 

@@ -41,11 +41,16 @@ reports what it would change and exits, which makes it a guaranteed no-op diff:
 Pass `--update` to apply the writes and `--prune` to delete the orphans, once
 you have read the lists and believe them.
 
-That default is not paranoia. `emit_postfreeze` currently mis-emits juxtaposed
-clause syntax — `0..tau rest: 0` becomes `0..tau(rest: 0)`, binding `rest:` as a
-call argument instead of a joint clause — which silently corrupts 13 committed
-twins on a blind regeneration. Until that is fixed, `--update` is a deliberate
-act with a reviewed diff, never a reflex.
+That default is not paranoia. It caught a real semantic corruption: the
+pre-freeze reference parser juxtaposed a joint's DOF clause into its domain
+(`0..tau rest: 0` → `0..tau(rest: 0)`, rebinding `rest:` as a call argument),
+and the emitter faithfully re-emitted the mis-bound tree, so a blind
+regeneration would have committed the wrong meaning to `joint_probe`'s twin.
+FIXED in `aitna/parser.py` (`_gather_args` stops at `rest:`; `_dof_default`
+reads both spellings) and pinned by `grammar_freeze/clause_binding.py`. The
+remaining drift is semantically inert (formatting + evolved sources), so
+`--update` is now a normal reviewed-diff operation — still deliberate, never a
+reflex.
 
 Run from the repo root:  PYTHONPATH=. python3 grammar_freeze/gen_conformance.py
 """

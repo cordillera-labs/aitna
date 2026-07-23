@@ -417,6 +417,27 @@ class Parser:
             self.next(); ann = self.parse_ann()
         return (nm, ann)
 
+    def _dof_default(self):
+        """The independent-DOF default that follows the domain — BOTH spellings.
+
+        `= v` is the pre-freeze form; `rest: v` is what the freeze replaced it
+        with (GRAMMAR_SPEC §3.4, to kill the `=` default-vs-coupling pun), and
+        `emit_postfreeze` always writes `rest:`. This reference reads either, so
+        a source authored in post-freeze DOF syntax parses to the SAME tree here
+        as under `parser_postfreeze` — the two used to be parser-DISJOINT, and a
+        `rest:` source silently juxtaposed into the domain's trailing atom
+        (`0..tau rest: 0` -> `0..tau(rest: 0)`, a clause rebound as a call
+        argument) instead of failing. `_gather_args` stops at `rest:` for the
+        same reason. Emitting stays canonical: `rest:` only, never `=`."""
+        if self.at_sym("="):
+            self.next()
+            return self.parse_expr()
+        tk = self.peek()
+        if tk.kind == "KEYARG" and tk.val == "rest":
+            self.next()
+            return self.parse_expr()
+        return None
+
     def parse_joint(self) -> A.Node:
         t = self.next()  # joint
         name = self.expect_kind("IDENT").val
@@ -469,17 +490,15 @@ class Parser:
                 dof_kind = self.expect_kind("IDENT").val
                 if self.at_word("in"):
                     self.next(); dof_domain = self.parse_domain()
-                if self.at_sym("="):
-                    self.next(); dof_default = self.parse_expr()
+                dof_default = self._dof_default()
             else:
                 dof_name = self.expect_kind("IDENT").val
-                if self.at_sym(":"):           # param form: name : kind in domain = default
+                if self.at_sym(":"):           # param form: name : kind in domain rest: default
                     self.next()
                     dof_kind = self.expect_kind("IDENT").val
                     if self.at_word("in"):
                         self.next(); dof_domain = self.parse_domain()
-                    if self.at_sym("="):
-                        self.next(); dof_default = self.parse_expr()
+                    dof_default = self._dof_default()
                 elif self.at_sym("="):         # derived form: name = expr
                     self.next(); dof_expr = self.parse_expr()
         # `spin` is a hinge whose DOF defaults to a full-turn (cyclic) angle: a
@@ -786,6 +805,16 @@ class Parser:
                 self.next()
                 call.clause_expr["on"] = self.parse_postfix()
                 continue
+            # `rest:` is the DOF-DEFAULT marker (post-freeze it REPLACES the `=`
+            # that already stops arg-gathering here; pre-freeze both spellings are
+            # read, §3.4). It is never a named argument, so a domain's trailing
+            # atom must not absorb it: `angle in 0..tau rest: 0` stops at the
+            # `tau` Name and hands `rest: 0` back to parse_joint as the default.
+            # Without this stop the Name greedily juxtaposes into `tau(rest: 0)`
+            # — a SILENT rebind of a clause into a call argument, which
+            # `emit_postfreeze` then faithfully re-emits as a call.
+            if t.kind == "KEYARG" and t.val == "rest":
+                break
             # colon-form named arg
             if t.kind == "KEYARG":
                 self.next()

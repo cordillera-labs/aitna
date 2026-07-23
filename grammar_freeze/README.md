@@ -200,6 +200,26 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   block (preserved, if relocated to just after the statement — the honest outcome
   when the line they annotated no longer exists).
 
+- **`clause_binding.py`** — a CLAUSE keyword binds as a clause, never as a call
+  argument. `rest:` is the DOF-default clause (§3.4), so a call whose named-arg
+  map holds `rest` is a mis-parse by construction. Checked in the pre-freeze AST,
+  in the frozen grammar's parse of the post-freeze re-emit, and against pinned
+  source→binding probes run through BOTH reference parsers plus the emitter.
+
+      python3 -m grammar_freeze.clause_binding
+      python3 -m grammar_freeze.clause_binding -v
+
+  **Current result: 248/248 files, 4/4 probes.** It exists because `stmt_equiv`
+  is STRUCTURALLY BLIND to this class: that oracle round-trips
+  `pre_parse → emit → grammar_peg.parse`, and when the FIRST parse mis-binds,
+  the emitter re-emits the mis-bound tree and the PEG re-parses it identically —
+  the round trip closes green on the wrong tree. Re-parsing your own output
+  cannot catch a mis-parse of the input; only an invariant anchored to what the
+  SOURCE spells can. The bug it pins: `0..tau rest: 0` juxtaposed into
+  `0..tau(rest: 0)` in `aitna/parser.py` (no `rest:` stop in `_gather_args`),
+  which `gen_conformance --update` would have committed to the corpus as a
+  silent semantic change.
+
 The oracle's **BOUNDARY** section (oracle.py) locks the permissive-parse
 contract: tier-2 strings that must PARSE (grammar accepts) yet be REJECTED by the
 checker — `finish` with no `with:` (E-FINISH-NOWITH), `emboss`/`engrave` with no

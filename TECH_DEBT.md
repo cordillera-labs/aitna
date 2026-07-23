@@ -159,15 +159,43 @@ the script.
    item — DEFERRED.md, "Registering the 28 unregistered corpus twins" — because
    whether they *should* be registered turns on a semantic question about
    `#`-authored probes, not just on regenerating the expectation manifests.
-2. **13 committed twins differ from what `emit_postfreeze` now produces**, and
-   the difference is an EMITTER BUG, not staleness: juxtaposed clause syntax is
-   mis-emitted, `0..tau rest: 0` → `0..tau(rest: 0)`, which rebinds `rest:` from
-   a joint clause to a call argument. A blind `--update` would corrupt all 13.
-   Fix the emitter before accepting that drift. (Independently hit while
-   authoring `where_probe` during the tail-port campaign, and worked around
-   there by dropping `rest:`.)
+2. ~~**13 committed twins differ from what `emit_postfreeze` now produces**, and
+   the difference is an EMITTER BUG…~~ **FIXED — and the diagnosis was wrong on
+   two counts.** (a) It was not the emitter: `emit_postfreeze` reads
+   `JointStmt.dof_default` and writes `rest:` correctly (`emit_postfreeze.py:463`).
+   The mis-binding happened one stage earlier, in the PRE-FREEZE reference
+   parser: `aitna/parser.py`'s `_gather_args` had no stop for `rest:`, so the
+   domain's trailing atom juxtaposed the clause into itself
+   (`0..tau rest: 0` → `Range(0, tau(rest: 0))`, `dof_default=None`) and the
+   emitter faithfully re-emitted the mis-bound tree. `parser_postfreeze` had
+   the stop (`parser_postfreeze.py:876`); `parser` did not. (b) Only **1 of the
+   13** was this bug (`joint_probe`). The other 12 are ordinary staleness —
+   evolved sources (`airlock_keypad`, `anchor_center_probe`), emitter formatting
+   (`origin: (` spacing, `pi / 2` spacing, `sqrt` → `√`, a blank line between
+   top-level statements) and a trailing-newline difference. All 12 are
+   semantically inert; none flips a MANIFEST verdict.
+   Fix: `parser.py` now stops argument gathering at `rest:` and reads BOTH DOF
+   default spellings (`= v` pre-freeze, `rest: v` post-freeze) — the two
+   references are no longer parser-disjoint on the DOF default, which also
+   gives regression fixtures a common spelling for a DOF *with* a default.
+   Guarded by `grammar_freeze/clause_binding.py`. **Note for anyone re-deriving
+   this: `stmt_equiv` cannot catch this class.** It round-trips
+   `pre_parse -> emit -> grammar_peg.parse`, and a mis-parse of the INPUT is
+   reproduced identically by the re-parse, so the round trip closes green on
+   the wrong tree.
 3. **The oracle has grown a negative (`_neg_08`, `cube(1)`) that was never
    committed** — so one "must reject" case has no fixture.
+4. **A FOURTH problem, surfaced while fixing (2): 10 REGENERABLE twins also have
+   no `MANIFEST` row** — `anchor_probe`, `anchor_center_probe`, `channel_probe`,
+   `finish_probe`, `inst_finish_probe`, `instance_probe`, `joint_probe`,
+   `overlap_relief_probe`, `slide_probe`, `travel_probe`. These are NOT the 28
+   in (1): the pre-freeze reference reads them fine, so `gen_conformance` mints
+   rows for them and `--update` will REGISTER all 10 (plus `_neg_08`) in one go,
+   widening the `conformance` / `sem_parity` / `gen_ast` sweeps. Run `gen_sem.py`
+   in the same sequence so their expectation rows exist. `--update` also RE-SORTS
+   the file: the committed `MANIFEST` is not sorted (`gallery__*` sits before
+   `eval__programs__*`), so expect a large but purely-ordering hunk.
 
-Exit: fix the emitter (2), then regenerate with `--update` and review the diff,
-then decide on (1) with the EXPECT rows generated alongside.
+Exit: (2) is done, so `gen_conformance.py --update` is now safe to run and
+review; then decide on (1) with the EXPECT rows generated alongside, and (3)+(4)
+land with the same regeneration.
