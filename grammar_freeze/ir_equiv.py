@@ -235,20 +235,13 @@ def prov_ref_keys_in(v, out: set | None = None) -> set:
 # Divergences that are REAL by the typed comparator but are an OPEN DESIGN QUESTION
 # rather than a port bug, pinned individually so they cannot hide in the FAIL count.
 # (rel, shape, json_path) -> why. See TECH_DEBT.md, "signed zero in the IR wire".
-KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
-    ("aitna/eval/programs/hanging_chain.aitna", "hanging_chain",
-     "$.parts[2].geo.a.items[0].mat.m[11]"):
-        "signed zero: python emits `0.0`, rust emits `-0.0` in a mat4 element. "
-        "ROOT-CAUSED (not an IEEE artifact): a Rust FORMULA divergence in "
-        "`compile.rs::linear_stamps`/`grid_stamps`. The stamp offset `offset[i]*k` "
-        "is `-0.0` for k=0 (`-0.2*0`), and Rust pushes a BARE `Mat4::translate`, "
-        "keeping it. The reference's `Frame.mat()` is ALWAYS `translate(pos) @ rot` "
-        "(`geo.py:427`); that matmul's `sum([0,0,0,-0.0])` launders `-0.0`->`+0.0`. "
-        "Rust skips the identity-rot matmul (the th==0 stamp optimization), so it "
-        "never launders. FIX is Rust-side (launder the stamp translation column, "
-        "or run the now-compensated matmul) — NOT a wire-contract change. Kept "
-        "pinned until the fix lands; see TECH_DEBT.md.",
-}
+# FIXED — the `hanging_chain` signed-zero divergence was root-caused to a Rust
+# formula bug (`compile.rs::linear_stamps`/`grid_stamps` pushed a BARE
+# `Mat4::translate`, keeping the `-0.0` the reference's `translate(pos) @ rot`
+# launders). Fixed by routing both stamp builders through `.matmul(&Mat4::IDENT)`.
+# The pin is gone because the divergence is gone; there are now ZERO known
+# divergences. Any new one must be re-pinned here with a TECH_DEBT reference.
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 
 
 # ------------------------------------------------------- comparator self-test

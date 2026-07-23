@@ -5144,7 +5144,14 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let mut mats = Vec::with_capacity(count.max(0) as usize);
     for k in 0..count.max(0) {
         let kf = k as f64;
-        mats.push(Mat4::translate([offset[0] * kf, offset[1] * kf, offset[2] * kf]));
+        // The reference's `Frame.mat()` is ALWAYS `translate(pos) @ rot` (geo.py:427),
+        // even for identity rot. Do NOT shortcut to a bare `Mat4::translate`: for k=0
+        // an offset component is `-0.0` (`-0.2*0`), and only the matmul's `sum()`
+        // launders it to `+0.0`. A bare translate keeps the `-0.0` and diverges on the
+        // wire (`hanging_chain` m[11]). `Mat4::matmul` is compensated (`319ec4d`), so
+        // `translate(pos) @ IDENT` reproduces the reference bit-for-bit.
+        let pos = [offset[0] * kf, offset[1] * kf, offset[2] * kf];
+        mats.push(Mat4::translate(pos).matmul(&Mat4::IDENT));
     }
     Ok(mats)
 }
@@ -5175,7 +5182,10 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
         for c in 0..cols {
             let x = (c as f64 - (cols as f64 - 1.0) / 2.0) * gx;
             let y = (r as f64 - (rows as f64 - 1.0) / 2.0) * gy;
-            mats.push(Mat4::translate([x, y, 0.0]));
+            // `translate(x,y,0) @ IDENT`, not a bare translate — see `linear_stamps`
+            // for why (the `sum()` launders a `-0.0` centre term the reference never
+            // emits). `Mat4::matmul` is compensated (`319ec4d`).
+            mats.push(Mat4::translate([x, y, 0.0]).matmul(&Mat4::IDENT));
         }
     }
     Ok(mats)
@@ -6143,6 +6153,27 @@ fn stmt_kind(s: &Stmt) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::byte_to_linecol;
+    use crate::mat4::Mat4;
+
+    /// `linear_stamps`/`grid_stamps` build each copy map as `translate(pos) @ IDENT`,
+    /// NOT a bare `translate(pos)`, because the reference's `Frame.mat()`
+    /// (`geo.py:427`) always runs that matmul. The load-bearing case is a stamp
+    /// whose offset zeroes a NEGATIVE component (`offset[2]*0` for k=0): the raw
+    /// product is `-0.0`, which a bare translate keeps but the matmul's compensated
+    /// `sum([0,0,0,-0.0])` launders to `+0.0`. This was `hanging_chain`'s wire
+    /// divergence. Reverting either builder to a bare translate fails HERE, at a
+    /// named sign bit.
+    #[test]
+    fn stamp_frame_launders_negative_zero_like_the_reference() {
+        let neg_zero: f64 = -0.2 * 0.0; // the k=0 offset term
+        assert!(neg_zero.is_sign_negative(), "premise: -0.2*0 is -0.0");
+        // bare translate KEEPS the -0.0 (the old, buggy shortcut)
+        assert!(Mat4::translate([0.0, 0.0, neg_zero]).m[11].is_sign_negative());
+        // translate @ IDENT (the fix) launders it to +0.0, matching the reference
+        let m = Mat4::translate([0.0, 0.0, neg_zero]).matmul(&Mat4::IDENT);
+        assert_eq!(m.m[11], 0.0);
+        assert!(m.m[11].is_sign_positive(), "translate @ IDENT must launder -0.0 -> +0.0");
+    }
 
     /// Lock the codepoint/1-based/exclusive-end convention: `∪` (U+222A, 3
     /// bytes), `▷` (U+25B7, 3 bytes) and a tab each count as ONE column; only

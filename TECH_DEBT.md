@@ -301,10 +301,15 @@ Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
 two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
 `I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
-## ROOT-CAUSED — signed zero in the IR wire (`hanging_chain`) is a Rust bug
+## FIXED — signed zero in the IR wire (`hanging_chain`) was a Rust bug
 
-`grammar_freeze/ir_equiv.py`'s typed comparator finds exactly ONE real,
-non-provenance divergence hiding in the PROV-ONLY shapes:
+**Status: fixed.** Root-caused to a Rust formula bug (below) and fixed by routing
+`linear_stamps`/`grid_stamps` through `.matmul(&Mat4::IDENT)` instead of a bare
+`Mat4::translate`. The `KNOWN_DIVERGENCES` pin is removed — there are now ZERO
+known divergences, FAIL still 0. History kept because the *mechanism* is a trap
+any new bare-`Mat4::translate` stamp builder would fall into.
+
+The divergence was the LAST real, non-provenance diff the typed comparator found:
 
     aitna/eval/programs/hanging_chain.aitna::hanging_chain
     $.parts[2].geo.a.items[0].mat.m[11]      python `0.0`   rust `-0.0`
