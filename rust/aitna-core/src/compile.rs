@@ -3632,10 +3632,40 @@ fn harvest_copy(
     let mut sub_env = Env::from_body_with_params(sub_body, bind.clone().into_iter().collect());
     sub_env.add_file_lets(program);
     let sub_fin = shape_finishes(sub_body, &mut sub_env)?;
-    let finishes = propagated_finishes(&sub_fin, sub_body)
+    let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
+
+    // …AND the finishes the sub-shape itself HARVESTED from its OWN sub-instances —
+    // the grandchild look (`_eval_subshape_value:2596-2598`). Without this a 2+-level
+    // nesting drops them: the deeper part is realized but renders as clay.
+    //
+    // The reference re-enters `_assembly_graph_with_instances(sub, …,
+    // seed_own_finishes=False)` to get JUST the harvested set. `sub.finishes` already
+    // IS that set followed by the sub's own `finish` statements (`compile_static`:
+    // `h_finishes` then `shape_finishes(body)`), so the split is `len − sub_fin.len()`
+    // — measured against the RAW statement count, NOT `propagated_finishes(…).len()`,
+    // which expands an `all` target to one entry per part.
+    //
+    // Order is `fin + subg.assembly_finishes`: own-propagated FIRST, grandchild
+    // SECOND — the opposite of `AssetIR.finishes`' internal harvested-first order.
+    //
+    // NAMESPACING: the reference reads these off the sub's PRE-projection graph, so
+    // they keep every `::` (`beacon_top::stalk` → `tower_a::beacon_top::stalk`).
+    // Prefix WITHOUT `ns`'s `::`→`__` flattening. `ns` is right for PARTS — the
+    // reference's parts come out of `_project_assembly_graph` already flat and take a
+    // plain prefix, and flattening here reproduces that from our `::`-keyed
+    // `compile_static` asset — but applying it to a finish would give the right COUNT
+    // with the wrong bytes (`tower_a::beacon_top__stalk`). The mismatch between a
+    // `::` finish target and a `__` part id is INTENDED: they line up under
+    // `flat_name` (`ir.py:67`), the documented projection.
+    let ns_keep = |s: &str| format!("{prefix}{s}");
+    let grandchild = sub.finishes.len().saturating_sub(sub_fin.len());
+    for gf in &sub.finishes[..grandchild] {
+        let f: Geo = serde_json::from_value(gf.clone()).map_err(|e| e.to_string())?;
+        finishes.push(serde_json::to_value(ns_finish(&f, &ns_keep)).map_err(|e| e.to_string())?);
+    }
 
     // `local_owner` (`evaluator.py:4426`): the sub-rig's `part_owner` dict, re-keyed
     // through `ns`. Its ORDER is the rig dict's, not the part declaration order, and

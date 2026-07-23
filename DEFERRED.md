@@ -308,9 +308,22 @@ selector-`Call` targets whose region resolves through the chart kernel —
 `tubular` (swept-tube caps + rail), `cap`/`caps` (`capplanes`), and `faces
 from <solid>` provenance (embedded evaluated geo — none of the current fixtures
 gate it; tread_plate's are `_prov` stubs with no verts). These fall back to a
-whole-part `region` in the Rust port. Also deferred: grandchild (nested-instance)
-finish propagation (single-level only). (The `hinge_walker` 6 `<idx>__`-namespaced
+whole-part `region` in the Rust port. (The `hinge_walker` 6 `<idx>__`-namespaced
 finishes landed with the combinator slice.)
+
+LANDED (`s9-grandfinish`): GRANDCHILD (nested-instance) finish propagation.
+`harvest_copy` had ported only the first half of `_eval_subshape_value:2588-2598`
+— a sub-shape's OWN finishes — so a 2+-level nesting dropped the deeper look
+(`cooling_towers` emitted 21 finishes against the reference's 27). It now also
+appends the set the sub itself HARVESTED, read straight off `sub.finishes` (which
+is `h_finishes` then `shape_finishes(body)`, so the harvested prefix is
+`len − shape_finishes(sub).len()` — the RAW statement count, since `all` expands
+on the way out). Order is own-propagated FIRST then grandchild, and the grandchild
+targets keep their `::` (prefix without `ns`'s `::`→`__` flattening) so they line
+up with the flattened part ids under `flat_name`. Gated by
+`nested_finish_probe` (3 levels, `finish` at each, an `all` on the middle level,
+plus a `mirror` copy) — the corpus had no asset that separated the split-measure
+trap. `cooling_towers` leaves the `ir_equiv` FAIL bucket.
 
 ### IR chart-free combinators (C5) — landed; Phase A (C5) COMPLETE
 
@@ -345,7 +358,7 @@ Remaining for the roadmap (separate epics):
 - The Texture model (`TextureDef`) — texture-valued material channels; the Rust
   geo tree has no `Texture` variant.
 - `of [list]` cycling, `linear/grid` chart-free layouts, imported sub-shapes
-  (only local siblings today), grandchild (nested-instance) finish propagation.
+  (only local siblings today). (Grandchild finish propagation landed — see above.)
 
 ## `py_sq` depends on the HOST libm — ratification deferred (trigger: wasm, or cross-host goldens)
 
