@@ -2271,11 +2271,9 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
 //     grep -rn 'C4A_PENDING' rust/aitna-core/tests/    # the remaining switches
 //
 // SLICE S4 (the pipeline) turned the four `attach_probe` / `attach_chain_probe`
-// gates ON — both halves of each, byte-exact. The two `seat_joint_probe` gates
-// stay `#[ignore]`d: that probe is seated by a `joint … by:` MOUNT, which is the
-// desugar slice S5 owns (`evaluator.py:4199–4232`). Its attach half already
-// passes — `boss` is seated and `swing`'s pivot is the post-bake 0.55 that pins
-// the `env.cache` write-back — so S5 turns them on by deleting two attributes.
+// gates ON — both halves of each, byte-exact. SLICE S5 (the joint-`by:` mount
+// desugar, `evaluator.py:4199–4232`) turned the two `seat_joint_probe` gates on:
+// every switch in this battery is now live and the goldens were never regenerated.
 // =====================================================================
 
 /// the SMOKE gate. `attach_probe`: two direct parts, one seat,
@@ -2422,11 +2420,6 @@ fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///    half turn. Skip it and local(arm) picks one up; negate only the normal and
 ///    the determinant flips.
 #[test]
-#[ignore = "C4A_PENDING: needs the joint-`by:` MOUNT DESUGAR (slice S5). S4 landed \
-            the attach half — `boss` is seated and `swing`'s pivot is the post-bake \
-            0.55 this gate demands — but `arm` is seated by a `joint … by:`, which \
-            no pass registers yet, so `arm` reaches the wire un-seated and `tilt` is \
-            never re-posed."]
 fn seat_joint_probe_full_ir_matches_golden_modulo_provenance() {
     joint_struct_gate("eval__programs__seat_joint_probe.aitna", "seat_joint_probe");
 }
@@ -2434,8 +2427,6 @@ fn seat_joint_probe_full_ir_matches_golden_modulo_provenance() {
 /// half must pass regardless of libm; the only float subtleties are the
 /// `0.6699999999999999` finish-plane composition and the `-0.0` washout.
 #[test]
-#[ignore = "C4A_PENDING: needs the joint-`by:` MOUNT DESUGAR (slice S5) — see the \
-            struct gate above."]
 fn seat_joint_probe_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__seat_joint_probe.aitna",
@@ -2595,21 +2586,20 @@ fn chest_body_part_skip_provenance_matches_postfreeze_golden_byte_exact() {
 /// `_assembly_graph_with_instances`, evaluator.py:2565/2567/2596) and every pass
 /// appends to the same `EVAL_SKIPS` sink that `compile_ir` slices into the wire.
 ///
-/// RED / `#[ignore]`d: the shape's `joint pull = slide drawer(…) to:chest.track
-/// by:runner` is a joint-`by:`-as-mount desugar, the C4a mate-solver cluster
-/// (`C4A_MATE_SOLVER_PLAN.md`) — `joints[0].axis` comes back `[0,0,0]` instead of
-/// `[0, 0.15999999999999998, 0]`. The golden is minted from the REFERENCE, so this
-/// flips green when C4a lands; the skip law itself is already gated above.
+/// GREEN since C4a slice S5 (the joint-`by:` mount desugar): the shape's `joint
+/// pull = slide drawer(…) to:chest.track by:runner` seats an ANONYMOUS instance
+/// subject by its own `runner` port onto `chest.track`, so this also gates the
+/// instance PORT RECORD and the per-member seat bake — `joints[0].axis` was
+/// `[0,0,0]` before it and is `[0, 0.15999999999999998, 0]` now. The golden is
+/// minted from the REFERENCE and was never regenerated.
 #[test]
-#[ignore = "C4a: joint-`by:` mount desugar (joints[0].axis) — mate-solver slice"]
 fn parts_drawer_instance_skip_matches_golden_modulo_provenance() {
     joint_struct_gate("eval__programs__parts_drawer.aitna", "parts_drawer");
 }
 
-/// The LIVE half of the gate above: the whole-IR compare is red on the C4a mate
-/// solver, so pin the ×3 skip replication on its own. Nothing else in the corpus
-/// carries a skip through an instance boundary, and a `SUBSHAPE_EVAL_PASSES` of 1
-/// or 2 is otherwise invisible until the mate solver lands.
+/// The NARROW half of the gate above: pin the ×3 skip replication on its own, so a
+/// `SUBSHAPE_EVAL_PASSES` regression is named rather than buried in a whole-IR
+/// diff. Nothing else in the corpus carries a skip through an instance boundary.
 #[test]
 fn parts_drawer_replicates_the_subshape_skip_once_per_eval_pass() {
     let golden: Value = serde_json::from_str(
