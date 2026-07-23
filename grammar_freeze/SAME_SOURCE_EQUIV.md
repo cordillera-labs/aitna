@@ -150,10 +150,14 @@ so under probes-only a Rust parser that mapped `engrave` → `"emboss"` passed
 clean; the full sweep catches it in 22 corpus assets.
 
 Sweep coverage caveat: the corpus half parses each file with the **pre-freeze**
-reference parser and re-emits it post-freeze, so the 28 `#`-commented assets in
-`aitna/eval/programs/` are silently skipped (they lex-error pre-freeze — the same
-invisibility `CONTRIBUTING.md` step 1 warns about). 256 of 285 `.aitna` files are
-actually swept; migrating those probes to `--` comments widens the sweep for free.
+reference parser and re-emits it post-freeze, so post-freeze-AUTHORED assets in
+`aitna/eval/programs/` are silently skipped (the same invisibility
+`CONTRIBUTING.md` step 1 warns about). **262 of 285 `.aitna` files are swept as
+of 2026-07-23** (272 sources counting the 10 standalone probes), up from 257
+after five `#`-only probes were converted to `--`. The remaining 23 need a real
+source rewrite, not a marker swap: they use `f(args) on X` / `of { … }` /
+`along rail`, a parenthesized call + clause the pre-freeze parser has no rule
+for.
 
 ## Relationship to the other oracles
 

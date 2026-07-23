@@ -86,12 +86,32 @@ suites together, not in the implementation alone.
 A "probe" is a small `.aitna` asset minted to pin one construct byte-exactly.
 Every step below exists because skipping it has silently cost us coverage:
 
-1. **Author it in `aitna/eval/programs/` with `--` comments, never `#`.** The
-   *pre-freeze* reference parser rejects `#`, so a `#`-commented probe shows up
-   in `grammar_freeze/ir_equiv.py` as `ref-fail parse: LexError` and is
-   **invisible to the whole-corpus differential**. Thirteen legacy probes are
-   invisible this way — which is how a gap spanning 65 corpus shapes survived a
-   campaign that believed the construct was fully ported.
+1. **Author it in `aitna/eval/programs/` in PRE-freeze syntax: `--` comments,
+   never `#`, and juxtaposed calls (`grid rows:2 cols:6 on face of { … }`),
+   never a parenthesized call followed by a clause.** `aitna/eval/programs/`
+   is the *pre-freeze source* tree; the post-freeze spelling lives in the
+   generated twin (`corpus_postfreeze/`, `rust/aitna-core/tests/corpus/`).
+   A source the pre-freeze reference cannot read shows up in
+   `grammar_freeze/ir_equiv.py` as `ref-fail parse: …` and is **invisible to
+   the whole-corpus differential** — and to `oracle`, `stmt_equiv`,
+   `structural_equiv`, `comment_preserve`, `clause_binding`,
+   `same_source_equiv`, `migrate_check`, `import_check`, `import_equiv` and
+   `apply_codemod`, all of which enter through that parser. That invisibility
+   is how a gap spanning 65 corpus shapes survived a campaign that believed
+   the construct was fully ported.
+
+   **The comment marker is the cheap half of this rule; the call syntax is the
+   expensive half.** Measured 2026-07-23 over the 28 then-unreadable sources:
+   only 5 (`tex_channels/flow/grain/image/patterns_probe`) were pure
+   `#`-comment faults and converted cleanly. The other 23 (the 22 remaining
+   `#`-commented probes plus `sample_probe.aitna`, which has no comments at
+   all) fail on **`f(args) on X` / `f(args) of { … }` / `sweep(p) along rail`
+   — a parenthesized call followed by a clause, which is a post-freeze-ONLY
+   grammar shape.** Pre-freeze wants juxtaposition with space-separated named
+   args and no commas (`planar on panel normal:(0,0,1)`,
+   `grid rows:4 cols:3 on zone of { key }`). Converting those 23 is a real
+   source rewrite, not a marker swap — see DEFERRED.md, "Registering the 38
+   unregistered corpus twins".
 2. **Generate the post-freeze twin with
    `grammar_freeze.apply_codemod.migrate_one(source)`** — never hand-write it.
    The codemod also rewrites juxtaposition; a hand-written twin diverges from

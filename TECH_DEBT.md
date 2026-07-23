@@ -168,7 +168,8 @@ the script.
    `sem_parity.rs` and `gen_ast.py` have never seen them. Tracked as its own
    item — DEFERRED.md, "Registering the 38 unregistered corpus twins" — because
    whether they *should* be registered turns on a semantic question about
-   `#`-authored probes, not just on regenerating the expectation manifests.
+   post-freeze-authored probes, not just on regenerating the expectation
+   manifests.
    (Read 28 until 2026-07-23; `gen_conformance.py` computed the bucket in a
    branch that only non-regenerable twins reached — see (4).)
 2. ~~**13 committed twins differ from what `emit_postfreeze` now produces**, and
@@ -213,7 +214,8 @@ the script.
    stays deferred. The ten are `anchor_probe`, `anchor_center_probe`,
    `channel_probe`, `finish_probe`, `inst_finish_probe`, `instance_probe`,
    `joint_probe`, `overlap_relief_probe`, `slide_probe`, `travel_probe` — the
-   C1/C3/C5/C6 layer probes. They are NOT the 28 in (1): the pre-freeze reference
+   C1/C3/C5/C6 layer probes. They are NOT the post-freeze-authored group in (1):
+   the pre-freeze reference
    reads them fine, so `gen_conformance` mints rows for them and `--update` will
    REGISTER all 10 in one go, widening the `conformance` / `sem_parity` /
    `gen_ast` sweeps. Run `gen_sem.py` in the same sequence so their expectation
@@ -237,6 +239,41 @@ faults in committed probes, not port bugs — `anchor_probe`'s `tip` anchor is a
 rails on an `axis(…)` where a slide wants a translation `Path`. Registering those
 twins turns both into live corpus verdicts, so fix the assets in the same pass or
 the rows freeze the fault.
+
+**Update 2026-07-23b — the "28 `#`-commented probes" were never one class.**
+Converting them to `--` was assumed to be a marker swap that would hand the whole
+group back to the pre-freeze reference. It is not. Measured by converting the
+comments in memory and re-parsing pre-freeze: **5 of 27 parse; 22 do not.**
+The 22 (plus `sample_probe.aitna`, which carries no comment at all and was
+already known-different) all fail on the SAME construct — a **parenthesized call
+followed by a clause**: `cap(at:end) on post`, `grid(rows:2, cols:6) on wall of
+{ tile }`, `sweep(disc(0.2)) along rail`, `mirror(axis:x) of { leaf }`. The
+pre-freeze RD parser (`aitna/parser.py:216`, `unexpected 'on'/'of'/'along' in
+shape body`) has no rule for it; pre-freeze wants juxtaposition with
+space-separated named args and no commas (`grid rows:2 cols:6 on wall of
+{ tile }`, `planar on panel normal:(0,0,1)`). `parser_postfreeze` accepts the
+parenthesized form and REJECTS the juxtaposed one, so the two references are
+genuinely disjoint here — this is the same split TECH_DEBT "The pre/post-freeze
+parser split" tracks, not an authoring slip.
+
+Done: the 5 pure-comment sources (`tex_channels_probe`, `tex_flow_probe`,
+`tex_grain_probe`, `tex_image_probe`, `tex_patterns_probe`) are converted to
+`--`. AST-verified inert (`post_parse(old)` canon == `pre_parse(new)` canon for
+all 5); every golden byte-identical; `cargo test --release` unchanged; **no new
+`ir_equiv` FAIL** (still 10, same ten files). Coverage moved: `ir_equiv` ref-fail
+28 → 23 and PROV-ONLY 268 → 273; `oracle`/`migrate_check`/`import_check`/
+`import_equiv`/`comment_preserve`/`clause_binding` 257 → 262;
+`same_source_equiv` 267 → 272 sources (still 1 catalogued class, 0 novel);
+`gen_conformance` preserved 28 → 23.
+
+**Not done, and it is a DESIGN DECISION, not a chore:** converting the remaining
+23 means rewriting every parenthesized call in them to juxtaposition — reordering
+`planar(normal:…) on X` to `planar on X normal:…`, dropping argument commas.
+That is an authoring change to 23 committed probes whose twins those probes'
+byte-exact goldens hang off. The alternatives are (a) rewrite them pre-freeze,
+(b) declare `aitna/eval/programs/` allowed to hold post-freeze sources and give
+the pre-freeze-entry gates a documented, counted exclusion list, or (c) land the
+parser cutover and delete the split. Pick one deliberately.
 
 ## Corpus diagnostic parity still FILTERS the E tier
 
