@@ -50,6 +50,7 @@ pub mod relations;
 #[cfg(feature = "serde")]
 pub mod relief;
 pub mod rigmath;
+pub mod seat;
 pub mod sem;
 pub mod token;
 pub mod types;
