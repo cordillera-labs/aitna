@@ -1582,3 +1582,25 @@ fn scatter_dist_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/scatter_dist_probe.aitna",
     );
 }
+
+/// `align <frame>` gate — the GEOMETRIC half of `attach` (`_xf_align`,
+/// evaluator.py:2003-2015): `frame_mat(tgt) @ frame_inv(_make_frame((0,0,0),
+/// (0,0,1),(0,1,0)))`, baked as a pose Mat4 with NO relation edge. `_frame_inv` is
+/// a transpose-plus-negated-dot of an ORTHONORMAL basis, not a general inverse, and
+/// the multiply ORDER matters. `align_probe` covers a tilted anchor frame, the
+/// default frame, a chained `|> move`, a `surf @ (u,v)` sample and a
+/// `part @ center`; `stud_neg` pins the product itself — `frame_inv` of a zero
+/// origin carries a `-0.0` translation column, so a `-0.0` frame origin emerges as
+/// `+0.0`, which only happens if the matmul is really performed.
+#[test]
+fn align_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__align_probe.aitna", "align_probe");
+}
+#[test]
+fn align_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__align_probe.aitna",
+        "align_probe",
+        "aitna/eval/programs/align_probe.aitna",
+    );
+}

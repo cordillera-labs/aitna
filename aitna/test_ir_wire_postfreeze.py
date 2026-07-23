@@ -492,6 +492,16 @@ ASSETS = [
         "aitna/eval/programs/scatter_dist_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__scatter_dist_probe.aitna",
     ),
+    # `align <frame>` gate — `frame_mat(tgt) @ frame_inv(identity_frame)` baked as
+    # a pose Mat4 (no relation edge). Covers a tilted anchor frame, the default
+    # frame, a chained `|> move`, a `surf @ (u,v)` sample and a `part @ center`.
+    # `neg_origin_seat` pins the matmul itself: `_frame_inv` of a zero origin has a
+    # `-0.0` translation column, so a `-0.0` frame origin comes out `+0.0` — which
+    # only happens if the product is really formed, not short-cut to `frame_mat`.
+    (
+        "aitna/eval/programs/align_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__align_probe.aitna",
+    ),
 ]
 
 

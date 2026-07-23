@@ -1646,6 +1646,36 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
+            // `align <frame>` (`_xf_align`, evaluator.py:2003): the GEOMETRIC half of
+            // `attach` — pose the subject AT a frame (local +Z → the frame normal,
+            // origin → the frame origin) as a pure Mat4 baked into the part. NO
+            // relation edge: unlike `attach` the part does not become the target's
+            // child, so it is a resting pose, not tree membership.
+            "align" => {
+                let tgt = self.eval(&pos[0])?;
+                let Val::Frame { origin, normal, up, right } = tgt else {
+                    return Err(
+                        "E-SORT: `align` needs a Frame (e.g. `surf @ (u,v)`, `pivot`, \
+                         `part @ center`); for a plain translate use `move`"
+                            .into(),
+                    );
+                };
+                // src = `_make_frame((0,0,0), (0,0,1), (0,1,0))` — the part's own
+                // default frame. Every step is exact on these unit vectors:
+                //   n = norm3((0,0,1)) = (0,0,1);  ref = up = (0,1,0)
+                //   right = norm3(cross(ref, n)) = (1,0,0)
+                //   u     = cross(n, right)       = (0,1,0)
+                // (NOT `make_frame_val`, which picks its OWN reference axis — for
+                // n=(0,0,1) that is (1,0,0) and yields a 90°-rotated basis.)
+                //
+                // `_frame_inv(src)` is the identity EXCEPT for a `-0.0` translation
+                // column (`-dot3(x, (0,0,0))`), so the product is NOT simply
+                // `frame_mat(tgt)` — the matmul launders a `-0.0` frame origin into
+                // `+0.0`. Spell both matrices out and multiply, in this order.
+                let src = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+                let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
+                Ok(apply_mat(subj, mat))
+            }
             other => Err(format!("unsupported transform '{other}'")),
         }
     }
@@ -1959,6 +1989,47 @@ impl<'a> Env<'a> {
                     m = 0.0f64.copysign(b);
                 }
                 Ok(Val::Num(m))
+            }
+            // `frame origin: normal: up:` (`_call_frame`, evaluator.py:1498) and its
+            // sugar `pivot (p) about:(v)` (`_call_pivot`, :1507) as first-class
+            // VALUES. `compile_anchor` has its own copy for the anchor-NODE path;
+            // this is the expression path — e.g. `align (seat)` resolving an anchor
+            // name through the environment. Note the two heads default their origin
+            // in OPPOSITE order (`frame` prefers `origin:`, `pivot` prefers pos[0]).
+            "frame" | "pivot" => {
+                let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let origin = if head == "frame" {
+                    match g("origin") {
+                        Some(e) => self.eval(e)?.v3()?,
+                        None => match pos.first() {
+                            Some(e) => self.eval(e)?.v3()?,
+                            None => [0.0, 0.0, 0.0],
+                        },
+                    }
+                } else {
+                    match pos.first() {
+                        Some(e) => self.eval(e)?.v3()?,
+                        None => match g("origin") {
+                            Some(e) => self.eval(e)?.v3()?,
+                            None => [0.0, 0.0, 0.0],
+                        },
+                    }
+                };
+                let nkey = if head == "frame" {
+                    g("normal")
+                } else {
+                    g("about").or_else(|| g("normal"))
+                };
+                let normal = match nkey {
+                    Some(e) => self.eval(e)?.v3()?,
+                    None => [0.0, 0.0, 1.0],
+                };
+                // `pivot` never takes an `up:` — it is always the default reference.
+                let up = match (head == "frame").then(|| g("up")).flatten() {
+                    Some(e) => Some(self.eval(e)?.v3()?),
+                    None => None,
+                };
+                make_frame_val_up(origin, normal, up)
             }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
             // channels broadcast a scalar / hold a vec (or a Texture); scalar
@@ -2502,19 +2573,70 @@ fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
 /// as a `Val::Frame` (up = default reference transverse to n, right completes RH).
 /// Mirrors `compile::make_frame` but yields the eval-level frame value.
 fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
+    // `up = None` can never hit the degeneracy check, so the unwrap is total.
+    make_frame_val_up(origin, normal, None).expect("default reference axis is never degenerate")
+}
+
+/// `_make_frame` with an EXPLICIT `up:` — the authored rest-roll form. An `up`
+/// parallel to the normal yields a zero in-plane basis, which the reference rejects
+/// loudly rather than silently emitting a degenerate frame.
+fn make_frame_val_up(
+    origin: [f64; 3],
+    normal: [f64; 3],
+    up: Option<[f64; 3]>,
+) -> Result<Val, String> {
     let n = fnorm3(normal);
-    let reference = if n[2].abs() < 0.9 {
+    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
         [0.0, 0.0, 1.0]
     } else {
         [1.0, 0.0, 0.0]
-    };
-    let right = fnorm3(fcross3(reference, n));
+    });
+    let c = fcross3(reference, n);
+    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+        return Err(
+            "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate. \
+             Pick an `up` transverse to the normal (it sets the port's rest roll)"
+                .into(),
+        );
+    }
+    let right = fnorm3(c);
     let up = fcross3(n, right);
-    Val::Frame {
+    Ok(Val::Frame {
         origin,
         normal: n,
         up,
         right,
+    })
+}
+
+/// `_frame_mat` (`evaluator.py:1027`): the frame's basis as COLUMNS
+/// (col0 = right, col1 = up, col2 = normal, col3 = origin), row-major.
+fn frame_mat(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) -> Mat4 {
+    let (x, y, z) = (fnorm3(right), fnorm3(up), fnorm3(normal));
+    Mat4 {
+        m: [
+            x[0], y[0], z[0], origin[0], //
+            x[1], y[1], z[1], origin[1], //
+            x[2], y[2], z[2], origin[2], //
+            0.0, 0.0, 0.0, 1.0,
+        ],
+    }
+}
+
+/// `_frame_inv` (`evaluator.py:1039`): the basis TRANSPOSED with a
+/// negated-dot translation — the inverse of an ORTHONORMAL basis, not a general
+/// matrix inverse. `-dot3(x, origin)` yields `-0.0` at a zero origin; that signed
+/// zero is observable through a subsequent matmul, so it is not "cleaned up".
+fn frame_inv(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) -> Mat4 {
+    let (x, y, z) = (fnorm3(right), fnorm3(up), fnorm3(normal));
+    let dot = |a: [f64; 3]| a[0] * origin[0] + a[1] * origin[1] + a[2] * origin[2];
+    Mat4 {
+        m: [
+            x[0], x[1], x[2], -dot(x), //
+            y[0], y[1], y[2], -dot(y), //
+            z[0], z[1], z[2], -dot(z), //
+            0.0, 0.0, 0.0, 1.0,
+        ],
     }
 }
 
