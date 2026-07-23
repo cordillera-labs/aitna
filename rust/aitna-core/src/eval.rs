@@ -2316,18 +2316,109 @@ fn clamp01(x: f64) -> f64 {
 }
 
 /// `_scatter_coords` (`evaluator.py:2721`): chart `[0,1]²` samples by distribution.
-/// Only `jittered` (the default) is byte-verified + ported; `poisson`/`voronoi` are
-/// unported (their dart-throw / Lloyd-relaxation loops reach no golden) and error
-/// loudly rather than silently mis-scatter. Any other word falls to `jittered`
-/// (matching the reference's `else` arm).
+/// Any word other than `poisson`/`voronoi` falls to `jittered` (the reference's
+/// `else` arm), so an unknown distribution scatters rather than failing.
 fn scatter_coords(count: i64, density: f64, seed: f64, dist: &str) -> Result<Vec<(f64, f64)>, String> {
-    match dist {
-        "poisson" | "voronoi" => Err(format!(
-            "scatter dist:{dist} is not yet ported to the Rust IR — only `jittered` is \
-             byte-verified against the reference (TODO: port _{dist}_coords, evaluator.py)"
-        )),
-        _ => Ok(jittered_coords(count, density, seed)),
+    Ok(match dist {
+        "poisson" => poisson_coords(count, density, seed),
+        "voronoi" => voronoi_coords(count, density, seed),
+        _ => jittered_coords(count, density, seed),
+    })
+}
+
+/// Python's `x ** 2` on a float. CPython `float_pow` has NO integer-exponent
+/// shortcut — it makes a real libm `pow(x, 2.0)` call, and glibc's `pow` is not
+/// correctly rounded: it differs from the (correctly-rounded) `x * x` by 1 ULP on
+/// ~0.08% of inputs in `[-1, 1]`. Both scatter distributions compare squared
+/// distances, so a 1-ULP drift can flip a `>=` / `<` and change the whole point set.
+///
+/// The `black_box` on the EXPONENT is load-bearing: with a plain literal, LLVM
+/// folds `powf(2.0)` (and `powi(2)`) to `x * x`. Measured against CPython over
+/// 200 000 samples in `[-1, 1]`: black-boxed exponent 0 mismatches, literal
+/// exponent 170.
+#[inline]
+fn py_sq(x: f64) -> f64 {
+    std::hint::black_box(x).powf(std::hint::black_box(2.0f64))
+}
+
+/// `_poisson_coords` (`evaluator.py:2746`): blue-noise dart-throwing — hash-drawn
+/// candidates accepted only when no accepted point lies within `r = 0.72/√n`.
+/// Order-sensitive: the rejection scan runs in INSERTION order over the growing
+/// list and short-circuits, exactly like the reference's `all(...)` generator.
+fn poisson_coords(count: i64, density: f64, seed: f64) -> Vec<(f64, f64)> {
+    // `int(round(count * density))` — Python `round` is banker's rounding.
+    let n = ((count as f64 * density).round_ties_even() as i64).max(1);
+    let r = 0.72 / (n as f64).sqrt();
+    let r2 = r * r; // a plain product in the reference, NOT `r ** 2`
+    let mut pts: Vec<(f64, f64)> = Vec::new();
+    let (mut idx, mut attempts) = (0i64, 0i64);
+    while (pts.len() as i64) < n && attempts < n * 40 {
+        let u = clamp01(vocab::hash01(&[idx as f64, seed * 13.0 + 1.0]));
+        let v = clamp01(vocab::hash01(&[idx as f64, seed * 13.0 + 2.0]));
+        idx += 1;
+        attempts += 1;
+        if pts
+            .iter()
+            .all(|(pu, pv)| py_sq(u - pu) + py_sq(v - pv) >= r2)
+        {
+            pts.push((u, v));
+        }
     }
+    pts
+}
+
+/// `_voronoi_coords` (`evaluator.py:2762`): hash-seeded points relaxed toward their
+/// Voronoi centroids — exactly 3 Lloyd iterations sampled on a fixed 24×24 grid.
+/// Two order/precision details are load-bearing: the nearest-seed test is a STRICT
+/// `<`, so the FIRST minimum wins a tie; and the centroid accumulation is a NAIVE
+/// running total (the reference uses `+=`, not `sum()`), so `neumaier_sum` would be
+/// WRONG here. A cell that captured no grid sample keeps its previous point.
+fn voronoi_coords(count: i64, density: f64, seed: f64) -> Vec<(f64, f64)> {
+    let n = ((count as f64 * density).round_ties_even() as i64).max(1) as usize;
+    let mut pts: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            (
+                vocab::hash01(&[i as f64, seed * 17.0 + 1.0]),
+                vocab::hash01(&[i as f64, seed * 17.0 + 2.0]),
+            )
+        })
+        .collect();
+    const GR: usize = 24;
+    for _ in 0..3 {
+        let mut acc = vec![(0.0f64, 0.0f64, 0i64); n];
+        for gi in 0..GR {
+            let du = (gi as f64 + 0.5) / GR as f64;
+            for gj in 0..GR {
+                let dv = (gj as f64 + 0.5) / GR as f64;
+                let (mut best, mut bd) = (0usize, 1e18f64);
+                for (k, (pu, pv)) in pts.iter().enumerate() {
+                    let d = py_sq(du - pu) + py_sq(dv - pv);
+                    if d < bd {
+                        bd = d;
+                        best = k;
+                    }
+                }
+                acc[best].0 += du;
+                acc[best].1 += dv;
+                acc[best].2 += 1;
+            }
+        }
+        // The reference comprehension reads the OLD `pts` for the empty-cell
+        // fallback, so the new list must be built before it is rebound.
+        let next: Vec<(f64, f64)> = acc
+            .iter()
+            .enumerate()
+            .map(|(k, a)| {
+                if a.2 != 0 {
+                    (a.0 / a.2 as f64, a.1 / a.2 as f64)
+                } else {
+                    pts[k]
+                }
+            })
+            .collect();
+        pts = next;
+    }
+    pts.iter().map(|&(u, v)| (clamp01(u), clamp01(v))).collect()
 }
 
 /// `_jittered_coords` (`evaluator.py:2734`): a `⌈√count⌉` grid, each cell

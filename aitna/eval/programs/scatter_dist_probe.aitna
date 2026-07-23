@@ -1,0 +1,24 @@
+-- `scatter dist:` gate — the two non-default distributions.
+--   * poisson (`_poisson_coords`): dart-throwing, min spacing r = 0.72/√n. The
+--     rejection scan runs in INSERTION order over the growing accepted list and
+--     short-circuits, and the test is `>=` r². count:110 is dense enough that many
+--     candidates are REJECTED, so the accepted set depends on the scan order.
+--   * voronoi (`_voronoi_coords`): 3 Lloyd iterations on a fixed 24×24 grid. The
+--     nearest-seed test is a STRICT `<` (first minimum wins a tie) and the centroid
+--     accumulation is a NAIVE running total, not a compensated sum.
+-- Both are pure `_hash01` arithmetic, and both compare SQUARED distances written
+-- `**2` in the reference — a real libm `pow(x,2.0)`, which is not `x*x`.
+-- No corpus asset uses `dist:voronoi`, so this probe is its only coverage.
+
+scatter_dist_probe = shape {
+  let pebble: Solid = cyl 0.03 0.02
+
+  part base = cube (1.0, 1.0, 0.06)
+
+  surface top = planar on base normal:(0, 0, 1)
+
+  part poisson_dense = scatter on top of { pebble } count:110 dist:poisson seed:7
+  part poisson_thin  = scatter on top of { pebble } count:20 density:0.55 dist:poisson seed:3
+  part voronoi_even  = scatter on top of { pebble } count:14 dist:voronoi seed:5 yaw:free
+  part voronoi_sized = scatter on top of { pebble } count:9 density:0.8 dist:voronoi seed:2 scale:(0.8, 1.2)
+}

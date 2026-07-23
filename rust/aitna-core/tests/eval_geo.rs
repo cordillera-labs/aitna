@@ -1559,3 +1559,26 @@ fn sqrt_glyph_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/sqrt_glyph_probe.aitna",
     );
 }
+
+/// `scatter dist:` gate — the two non-default distributions
+/// (`_poisson_coords` / `_voronoi_coords`, evaluator.py:2746 / :2762). Poisson is
+/// dart-throwing whose rejection scan runs in INSERTION order and short-circuits on
+/// `>= r²`; voronoi is 3 Lloyd iterations on a fixed 24×24 grid with a STRICT-`<`
+/// nearest-seed tie-break (first minimum wins) and a NAIVE centroid accumulation
+/// (`neumaier_sum` would be WRONG — the reference uses `+=`, not `sum()`). Both
+/// compare squared distances written `**2`, i.e. a real libm `pow(x, 2.0)` that
+/// differs from `x * x` by 1 ULP on ~0.08% of inputs — a drift there can flip a
+/// comparison and change the whole point set, so byte-exactness here is a real gate.
+/// No corpus asset uses `dist:voronoi`; this probe is its only coverage.
+#[test]
+fn scatter_dist_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__scatter_dist_probe.aitna", "scatter_dist_probe");
+}
+#[test]
+fn scatter_dist_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__scatter_dist_probe.aitna",
+        "scatter_dist_probe",
+        "aitna/eval/programs/scatter_dist_probe.aitna",
+    );
+}

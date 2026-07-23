@@ -483,6 +483,15 @@ ASSETS = [
         "aitna/eval/programs/sqrt_glyph_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__sqrt_glyph_probe.aitna",
     ),
+    # `scatter dist:` gate — `poisson` (dart-throwing, insertion-order `>=` r²
+    # rejection scan, `attempts < n*40` cap) and `voronoi` (3 Lloyd iterations on
+    # a 24x24 grid, strict-`<` nearest-seed tie-break, NAIVE centroid accumulation).
+    # Both compare squared distances written `**2` in the reference — a real libm
+    # `pow(x, 2.0)`, which is NOT `x * x`. No corpus asset uses `dist:voronoi`.
+    (
+        "aitna/eval/programs/scatter_dist_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__scatter_dist_probe.aitna",
+    ),
 ]
 
 
