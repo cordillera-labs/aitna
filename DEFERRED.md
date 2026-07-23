@@ -374,3 +374,43 @@ different host/libm. At that point decide explicitly between faithful-to-CPython
 and host-independent, and record it in `DECISIONS.md` next to the wire-float
 entry (`DECISIONS.md:288`), which settled the neighbouring question the other
 way (digits sourced from `serde_json`, not the host).
+
+## Registering the 28 unregistered corpus twins — deferred, needs investigation first
+
+Twenty-eight `.aitna` twins sit in `rust/aitna-core/tests/corpus/` with **no
+`MANIFEST` row**. They are gated today by `eval_geo.rs` and
+`test_ir_wire_postfreeze.py`, which reference their paths directly — but
+`conformance.rs`, `sem_parity.rs` and `gen_ast.py` all iterate the MANIFEST, so
+none of those three has ever seen them. Surfaced by making `gen_conformance.py`
+report instead of silently deleting (`140564d`).
+
+Registering them is *probably* right and is cheap to execute — add the rows, run
+`gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT`,
+`gen_sem.py:491-521`), re-run `gen_ast.py`, triage what the widened sweeps report.
+Measured already: `conformance.rs` **passes** with all 28 registered; the two
+`sem_parity` sweeps **fail** until the expectation manifests are regenerated.
+
+**But it is deferred rather than done, because the semantics deserve a look
+first.** Every one of the 28 is authored in POST-freeze `#`-comment syntax. The
+corpus contract is "a twin is the post-freeze EMISSION of a pre-freeze source",
+and for these the source *is already* post-freeze — the pre-freeze reference
+cannot even lex it. So:
+
+- Is a `#`-authored probe a legitimate corpus member, or does it belong to a
+  separate fixture set that the MANIFEST-driven sweeps should treat differently?
+- `conformance.rs` asserts Rust's accept/reject matches the reference's verdict.
+  For these the verdict is derived from the twin itself, so the assertion is
+  Rust-vs-frozen-grammar, not Rust-vs-reference — a weaker claim wearing the
+  same name. Is that acceptable, or misleading?
+- `sem_parity` compares Python and Rust diagnostics. The Python side cannot
+  parse the pre-freeze source at all — so what exactly is being compared, and
+  is the answer meaningful?
+- Was the omission an oversight, or did someone decide this deliberately and not
+  write it down? (No note found either way.)
+
+**Trigger:** the next time corpus coverage is audited, or the first time one of
+these 28 probes regresses in a way the direct gates miss. Answer the four
+questions above, then register or document why not.
+
+Related: the same investigation should settle whether the `#`-vs-`--` split is
+worth keeping at all — see TECH_DEBT "The pre/post-freeze parser split".

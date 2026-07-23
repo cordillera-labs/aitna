@@ -154,13 +154,11 @@ reporter, and it immediately reported three pre-existing problems. None is
 caused by the fix; all were previously masked by the fact that nobody dared run
 the script.
 
-1. **28 twins on disk have no `MANIFEST` row.** They are gated by `eval_geo.rs`
-   and `test_ir_wire_postfreeze.py` (which reference paths directly) but are
-   invisible to `conformance.rs`, `sem_parity.rs` and `gen_ast.py`, which all
-   read the MANIFEST. Registering them is a real coverage win — `conformance`
-   passes with them added — but it also widens the sem-parity sweep, and they
-   currently lack `SEM_EXPECT`/`W_EXPECT` rows, so both sweeps fail until those
-   are generated. Deliberate follow-up, not a regeneration side effect.
+1. **28 twins on disk have no `MANIFEST` row**, so `conformance.rs`,
+   `sem_parity.rs` and `gen_ast.py` have never seen them. Tracked as its own
+   item — DEFERRED.md, "Registering the 28 unregistered corpus twins" — because
+   whether they *should* be registered turns on a semantic question about
+   `#`-authored probes, not just on regenerating the expectation manifests.
 2. **13 committed twins differ from what `emit_postfreeze` now produces**, and
    the difference is an EMITTER BUG, not staleness: juxtaposed clause syntax is
    mis-emitted, `0..tau rest: 0` → `0..tau(rest: 0)`, which rebinds `rest:` from

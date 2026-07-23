@@ -94,9 +94,9 @@ Every step below exists because skipping it has silently cost us coverage:
    way to see whether the corpus has drifted. `--update` applies the writes and
    `--prune` deletes orphans; both want a reviewed diff. (It used to `rm` the
    whole directory on every run, which ate the `#`-syntax probe twins and the
-   hand-maintained `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT`
-   manifests. It now owns only `*.aitna` + `MANIFEST` and never deletes a twin
-   it cannot regenerate.)
+   `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT` manifests that
+   `gen_sem.py` owns in the same directory. It now owns only `*.aitna` +
+   `MANIFEST` and never deletes a twin it cannot regenerate.)
 5. **A probe that carries ANY reference diagnostic needs a `corpus/W_EXPECT`
    row** — `gen_ast` will not supply it and `sem_parity::corpus_matches_w_expect`
    will fail. Prefer renaming a local (e.g. away from an operator head, which

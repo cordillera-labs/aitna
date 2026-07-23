@@ -14,18 +14,21 @@ and a `MANIFEST` of `<slug> <ACCEPT|REJECT>` lines. The Rust conformance test
 (`tests/conformance.rs`) parses each and asserts identical accept/reject — so the
 Rust parser is pinned to the Python reference without needing Python at test time.
 
-OWNERSHIP (this script is destructive — the boundary is load-bearing):
-  * it OWNS `<OUT_DIR>/*.aitna` and `<OUT_DIR>/MANIFEST`;
-  * it does NOT own the hand-maintained expectation manifests that live in the
-    same directory (`SEM_EXPECT`, `W_EXPECT`, `IMOUNT_EXPECT`, `IUNUSED_EXPECT`)
-    and never touches them.
+OWNERSHIP (two generators share this directory — the boundary is load-bearing):
+  * this script owns `<OUT_DIR>/*.aitna` and `<OUT_DIR>/MANIFEST`;
+  * `gen_sem.py` owns the four expectation manifests beside them — `SEM_EXPECT`,
+    `W_EXPECT`, `IMOUNT_EXPECT`, `IUNUSED_EXPECT` (gen_sem.py:491-521). This
+    script must never touch those: deleting them silently required a `gen_sem`
+    re-run that nothing prompted for.
 
 A source the PRE-freeze reference cannot parse (a probe authored in post-freeze
 `#`-comment syntax — 28 of them today) has its twin PRESERVED, not deleted: the
 twin is already post-freeze text and is what the differential actually consumes.
 It carries its EXISTING MANIFEST row forward; a twin with no row is REPORTED,
 not registered, because registering one widens the `conformance`/`sem_parity`/
-`gen_ast` sweeps and needs matching `SEM_EXPECT`/`W_EXPECT` rows.
+`gen_ast` sweeps and needs `gen_sem.py` re-run for its expectation rows. That is
+a deliberate coverage change — see DEFERRED.md, "Registering the 28 unregistered
+corpus twins".
 
 A DRY RUN BY DEFAULT. A committed fixture is a contract (CONTRIBUTING: "the
 golden files are contracts, not fixtures"), so a plain run writes NOTHING — it
