@@ -17,6 +17,13 @@ obvious, it points back there — this file does not re-litigate ratified decisi
                                             already reads it; interactive editing taps this seam)
 ```
 
+Two agreed-but-unimplemented design changes cut across this spine and are
+sequenced in `SORTS_AND_RECOVERY_PLAN.md`: **straightness as a facet of `PATH`**
+(so `slide` requires a straight rail and `segment(…)` is the checked coercion),
+and **diagnostic recovery modes** (one evaluation semantics, two exit policies —
+the prerequisite for incremental IDE editing). Both are normative-first:
+reference + spec + goldens, then the port.
+
 `AssetIR` is the backend-neutral contract. Everything LEFT of `evaluate` is
 deterministic descriptor/float data → gated **byte-exact** against the Python
 goldens. Everything from mesh baking RIGHT cannot reproduce Blender's CSG/bmesh
