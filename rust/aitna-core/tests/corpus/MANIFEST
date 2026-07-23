@@ -49,6 +49,7 @@ eval__programs__chain_tentacle.aitna ACCEPT
 eval__programs__chalice.aitna ACCEPT
 eval__programs__chamfered_hex_nut.aitna ACCEPT
 eval__programs__checker_pad.aitna ACCEPT
+eval__programs__circle_rail_probe.aitna ACCEPT
 eval__programs__cobble_tile.aitna ACCEPT
 eval__programs__console.aitna ACCEPT
 eval__programs__console_deck.aitna ACCEPT
@@ -155,6 +156,7 @@ eval__programs__reactor_core.aitna ACCEPT
 eval__programs__reactor_drum_label.aitna ACCEPT
 eval__programs__reactor_lid.aitna ACCEPT
 eval__programs__reactor_lid_v2.aitna ACCEPT
+eval__programs__rect_rail_probe.aitna ACCEPT
 eval__programs__relay_cabinet.aitna ACCEPT
 eval__programs__relay_mast_kit.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
