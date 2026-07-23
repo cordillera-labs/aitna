@@ -5165,18 +5165,28 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     surfaces = {s.name: s.expr
                 for s in sd.body if isinstance(s, A.SurfaceStmt)}
     # A `planar on P`/`cap on P` finish charts P's face in P's OWN frame; if P is
-    # `attach`ed, its realized faces are SEATED on the host, so the un-seated plane
-    # misses the plane-membership match. Compose the world attach seat into the plane
-    # (the same map the joint path uses). Gate on attach presence so the common
-    # no-attach shape doesn't rebuild the assembly; fall back to un-seated on any
-    # graph failure (preserves prior behaviour).
+    # SEATED (by an `attach` OR by a joint `by:` mount), its realized faces have
+    # moved onto the host, so the un-seated plane misses the plane-membership
+    # match. Compose the world seat into the plane (the same map the joint path
+    # uses). Gate on "the shape actually seats a part" — a bare `attach` statement
+    # OR a `by:` mount joint — so the common un-seated shape doesn't rebuild the
+    # assembly; fall back to un-seated on any graph failure.
+    #
+    # The `_full_assembly_graph` re-run re-evaluates every part/joint and would
+    # RE-APPEND their skip rows to the global `EVAL_SKIPS` sink (it is an internal
+    # re-run purely to recover `world_attach_mats`), so every skip would land on
+    # the wire twice. Snapshot the sink and truncate the re-run's additions.
     seat_mats: Dict[str, G.Mat4] = {}
-    if any(isinstance(s, A.AttachStmt) for s in sd.body):
+    if any(isinstance(s, A.AttachStmt)
+           or (isinstance(s, A.JointStmt) and s.by is not None)
+           for s in sd.body):
+        _skip_mark = len(EVAL_SKIPS)
         try:
             seat_mats = _full_assembly_graph(sd, params, program, base_dir,
                                              seed_own_finishes=False).world_attach_mats
         except EvalError:
             seat_mats = {}
+        del EVAL_SKIPS[_skip_mark:]
     def _as_material(node):
         """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
         m = env.eval(node)

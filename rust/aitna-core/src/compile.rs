@@ -1425,16 +1425,13 @@ pub fn compile_static<'a>(
     for name in seat_mats.keys() {
         env.unseat(name);
     }
-    // 🔴 …but `_seat_plane`'s map is gated on `if any(isinstance(s, A.AttachStmt) for
-    // s in sd.body)` (`evaluator.py:5175`), NOT on "this shape has seats". Since
-    // slice S5 a joint-`by:` mount seats a part with no `attach` in sight, and the
-    // reference's finish pass simply never builds a seat map for such a shape — its
-    // `planar on <seated part>` plane reaches the wire UN-seated. Verified against
-    // the reference: a `by:`-mounted `lid` at z+0.44 with `surface lid_top = planar
-    // on lid normal:(0,0,1)` emits the plane at `z = 0.04`, lid's OWN top, not 0.48.
-    // Composing here regardless would be a silent, invisible-in-the-corpus bug — see
-    // `by_joint_seat_does_not_reach_the_finish_plane`.
-    let finish_seats: HashMap<String, Mat4> = if has_attach_stmt(body) {
+    // The finish pass composes the seat for any shape that SEATS A PART — an
+    // `attach` OR a joint `by:` mount (`evaluator.py:5174`). A `planar on <seated
+    // part>` finish charts in the part's own frame; without the seat it reaches
+    // the wire un-seated and its plane misses the moved faces. (This gate was
+    // once `has_attach_stmt` alone, which left a by:-mounted part's finish plane
+    // un-seated — see `by_joint_seat_reaches_the_finish_plane`.)
+    let finish_seats: HashMap<String, Mat4> = if seats_a_part(body) {
         seat_mats.clone()
     } else {
         HashMap::new()
@@ -1456,28 +1453,17 @@ pub fn compile_static<'a>(
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
     // `eval_materials` needs `world_attach_mats` for `_seat_plane`, and it obtains
-    // them by re-running the ENTIRE assembly — `_full_assembly_graph` →
-    // `_assembly_graph_with_instances` → `_eval_assembly_graph` + `_eval_direct_joints`
-    // — which appends a second copy of every row to the same global `EVAL_SKIPS`
-    // sink that `ir.py:315–319` slices onto the wire. The gate is exactly
-    // `if any(isinstance(s, A.AttachStmt) for s in sd.body)`, so a shape with no
-    // `attach` is unaffected however many skips it has.
+    // them by re-running the ENTIRE assembly (`_full_assembly_graph`), which USED
+    // to re-append a second copy of every skip row to the global `EVAL_SKIPS` sink
+    // — every skip on the wire twice for any attach/mount-bearing shape. The
+    // reference now snapshots and truncates that internal re-run (`evaluator.py`,
+    // `_skip_mark`/`del EVAL_SKIPS[_skip_mark:]`), so the port must NOT double
+    // either. `SUBSHAPE_EVAL_PASSES` (the instance ×3) is a SEPARATE pass applied
+    // during harvest and is unaffected.
     //
-    // Same class as [`SUBSHAPE_EVAL_PASSES`], and it COMPOSES with it. Measured
-    // against the reference on a three-shape probe (a `widget` with one skipping
-    // attach, a `host` that only instances it, a `host2` that instances it AND has
-    // its own skipping attach):
-    //     widget  1 row  × 2                       =  2
-    //     host    2 rows × 3 (SUBSHAPE_EVAL_PASSES) =  6   (host itself: no attach)
-    //     host2  (6 + 1)  × 2                       = 14
-    // — 2 / 6 / 14, exactly what the reference emits. No corpus shape has both an
-    // `attach` and a skip, so `ir_equiv` measures neither choice; the probe is the
-    // evidence. Doubling the WHOLE list (harvested sub-shape rows included), in
-    // place, at the very end is what reproduces all three counts.
-    if has_attach_stmt(body) {
-        let second_pass = skips.clone();
-        skips.extend(second_pass);
-    }
+    // (Previously this doubled the whole list to match the reference's buggy
+    // 2/6/14 on a `widget`/`host`/`host2` probe; no corpus shape has both a skip
+    // and an attach, so the change is invisible to `ir_equiv`.)
 
     Ok(AssetIR {
         aitna_ir: IR_MAJOR,
@@ -1510,13 +1496,23 @@ pub fn compile_static<'a>(
 // subject are all C4b — each bails with a hard `Err`, which the whole-corpus
 // differential reports as an honest SKIP rather than a forged skip row.
 
-/// `any(isinstance(s, A.AttachStmt) for s in sd.body)` — the reference's own gate,
-/// used verbatim in TWO places (`evaluator.py:5175` for the finish pass's seat map,
-/// and the skip DOUBLING that re-running the assembly for it causes). It asks about
-/// the STATEMENT, never about whether the shape has seats: a joint-`by:` mount seats
-/// a part without one, and both behaviours stay off for such a shape.
+/// `any(isinstance(s, A.AttachStmt) for s in sd.body)` — one half of the
+/// reference's finish-pass seat-map gate (`evaluator.py:5174`).
 fn has_attach_stmt(body: &[Stmt]) -> bool {
     body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }))
+}
+
+/// The other half of that gate: `any(isinstance(s, A.JointStmt) and s.by is not
+/// None ...)`. A joint `by:` MOUNT seats a part just as an `attach` does, so the
+/// finish pass must compose the seat for such a shape too — otherwise a `planar
+/// on <seated part>` finish reaches the wire un-seated (the plane misses the
+/// moved faces). Matches the reference verbatim: any `by:`-bearing joint, no
+/// dead-joint filtering (a seat that failed to resolve simply isn't in the map).
+fn seats_a_part(body: &[Stmt]) -> bool {
+    has_attach_stmt(body)
+        || body
+            .iter()
+            .any(|st| matches!(&st.kind, StmtKind::Joint { by: Some(_), .. }))
 }
 
 /// `type(v).__name__` for the one message that interpolates it — `_coerce_source_frame`'s
@@ -6455,24 +6451,22 @@ mod tests {
         );
     }
 
-    /// 🔴 THE `_seat_plane` GATE (`evaluator.py:5175`) — `if any(isinstance(s,
-    /// A.AttachStmt) for s in sd.body)`, which asks about the STATEMENT, not about
-    /// whether the shape has seats.
+    /// THE `_seat_plane` GATE (`evaluator.py:5174`) seats the finish plane for any
+    /// shape that SEATS A PART — an `attach` OR a joint `by:` mount.
     ///
-    /// Slice S5 made that distinction observable for the first time: a joint-`by:`
-    /// mount seats a part with no `attach` anywhere in the body, and the reference's
-    /// finish pass then simply never builds a seat map — so a `planar on <that part>`
-    /// finish reaches the wire charted in the part's OWN frame, unseated, even though
-    /// its realized faces have moved. Composing the seat "because we have one" is the
-    /// natural mistake and no corpus shape catches it: every corpus shape with a
-    /// region finish on a seated part also carries an `attach`.
+    /// A joint-`by:` mount seats a part with no `attach` anywhere in the body. The
+    /// finish pass MUST compose that seat: a `planar on <that part>` finish charts
+    /// in the part's own frame, and without the seat its plane reaches the wire
+    /// un-seated and misses the moved faces (the paint vanishes). This once emitted
+    /// `(0, 0, 0.04)` — lid's OWN top — a latent bug no corpus shape caught, because
+    /// every corpus region-finish-on-a-seated-part also carries an `attach`.
     ///
     /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source: `lid` is
-    /// seated to `z + 0.44` and the finish plane point is `(0, 0, 0.04)` — lid's own
-    /// top — NOT the seated `0.48`.
+    /// seated to `z + 0.44` and the finish plane point is now `(0, 0, 0.48)` — the
+    /// SEATED top (0.44 + the centred cube's 0.04 half-height).
     #[cfg(feature = "serde")]
     #[test]
-    fn by_joint_seat_does_not_reach_the_finish_plane() {
+    fn by_joint_seat_reaches_the_finish_plane() {
         use crate::ast::StmtKind;
         use crate::compile::compile_static;
 
@@ -6516,11 +6510,57 @@ mod tests {
         );
         assert_eq!(
             v["finishes"][0]["target"][2]["point"],
-            serde_json::json!([0.0, 0.0, 0.04]),
-            "…and the finish plane must STILL be un-seated: the reference gates its \
-             seat map on an `attach` STATEMENT, which this shape does not have"
+            serde_json::json!([0.0, 0.0, 0.48]),
+            "…and the finish plane is SEATED to the lid's moved top: a `by:` mount \
+             seats the part, so the finish pass composes the seat (0.44 + 0.04)"
         );
         assert!(ir.skips.is_empty(), "unexpected skips: {:?}", ir.skips);
+    }
+
+    /// THE ATTACH SKIP DOUBLING (`evaluator.py`, the `_seat_plane` re-run). A shape
+    /// that seats a part re-runs the whole assembly to recover `world_attach_mats`;
+    /// that re-run once re-appended every skip row to the global sink, so an
+    /// attach/mount-bearing shape emitted each skip TWICE. The reference now
+    /// snapshots + truncates the re-run, and the port must NOT double either. Here:
+    /// one part carries a frozen-DOF skip (`-> angle = drive`, `drive` unbound) and
+    /// the body also has an `attach` — the skip must appear EXACTLY ONCE. Reverting
+    /// (re-adding the `skips.extend`) makes this 2 and fails.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_skip_is_not_doubled_by_a_co_occurring_attach() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "turntable = shape {\n  \
+             part base = cube((0.6, 0.6, 0.10))\n  \
+             part bolt = disc(0.03) |> extrude(0.06)\n  \
+             part platter = disc(0.28) |> extrude(0.04)\n  \
+             attach bolt to:(planar(normal: (0,0,1)) on base) at:(0.5, 0.5)\n  \
+             anchor spindle = axis((0,0,0.05), (0,0,0.09))\n  \
+             joint turn = hinge platter to:spindle -> angle = drive\n}\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "turntable" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "turntable",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        assert_eq!(
+            ir.skips.len(),
+            1,
+            "the frozen-DOF skip must appear ONCE, not doubled by the attach: {:?}",
+            ir.skips
+        );
     }
 
     /// 🔴 `_sample_mount_basis`'s PATH branch (`ir.py:455–462`): `plen` is a builtin

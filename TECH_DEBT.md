@@ -375,46 +375,38 @@ blast radius than the single matmul, and no corpus asset measures the difference
 either. Same decision available (flip for reference-faithfulness vs. leave as a
 latent one-ULP divergence); deferred, not decided.
 
-## OPEN DESIGN QUESTION — the port REPLICATES the reference's doubled skip rows
+## FIXED — the doubled skip rows (reference bug, was replicated by the port)
 
-The reference emits every skip row **twice** for a shape whose body contains an
-`attach`. `eval_materials` needs `world_attach_mats` for `_seat_plane` and gets
-them by re-running the whole assembly (`evaluator.py:5173-5179`), which appends a
-second copy of every row to the same global `EVAL_SKIPS` sink that `ir.py:315-319`
-slices onto the wire. The gate is the presence of the statement, so a shape with
-no `attach` is unaffected however many skips it has.
+**Status: fixed in both the reference and the port.** The reference emitted every
+skip row **twice** for a shape whose body seats a part: `eval_materials` recovers
+`world_attach_mats` for `_seat_plane` by re-running the whole assembly
+(`evaluator.py`), and that internal re-run re-appended a second copy of every skip
+to the global `EVAL_SKIPS` sink. The port replicated it (a `skips.extend` in
+`compile_static`).
 
-The port reproduces the doubling (`compile.rs:1466`), on precedent from the
-existing `SUBSHAPE_EVAL_PASSES = 3`, and it **composes** exactly with it —
-measured against the reference on a three-shape probe (a widget with one skipping
-attach; a host that only instances it; a host2 that instances it AND has its own
-skipping attach): 2 / 6 / 14 rows.
+**Fix:** the reference snapshots the sink before the re-run and truncates its
+additions (`_skip_mark` / `del EVAL_SKIPS[_skip_mark:]`); the port drops the
+`skips.extend`. The instance `SUBSHAPE_EVAL_PASSES` (×3) is a SEPARATE pass and is
+untouched — a `widget`/`host`/`host2` probe now reads **1 / 3 / 4** on BOTH sides
+(was 2 / 6 / 14). Latent for the corpus (no shape has an attach AND a skip), so
+`ir_equiv` held its baseline. Guard: `a_skip_is_not_doubled_by_a_co_occurring_attach`.
 
-**Undecided:** skips are wire data that `ir_equiv` byte-compares, so this is a
-real contract question, not an implementation detail. Replicate a reference bug
-for byte-exactness, or diverge and declare the duplicate rows an artifact? **No
-corpus shape has both an `attach` and a skip**, so the differential measures
-neither choice — whichever way it goes, the evidence has to be a minted probe.
+## FIXED — `_seat_plane`'s gate was on the STATEMENT, not on "seats a part"
 
-## OPEN DESIGN QUESTION — `_seat_plane`'s gate is on the STATEMENT, not on "has seats"
+**Status: fixed in both the reference and the port.** `eval_materials` built its
+seat map under `if any(isinstance(s, A.AttachStmt) ...)` — a test for the `attach`
+STATEMENT, not for "this shape seats a part". Since the joint-`by:` mount desugar,
+a part can be seated with no `attach`, and the finish pass then never built the
+map: a `planar on <that part>` finish reached the wire **un-seated** (`z = 0.04`
+for a `by:`-mounted lid, its own top, not the seated `0.48`), so the paint missed
+the moved faces and vanished from the render.
 
-`eval_materials` builds its seat map under
-`if any(isinstance(s, A.AttachStmt) for s in sd.body)` (`evaluator.py:5174`) —
-a test for the `attach` STATEMENT, not for "this shape has seated parts". Since
-the joint-`by:` mount desugar landed, a part can be seated with no `attach`
-anywhere in the body, and for such a shape the reference simply never builds the
-map: a `planar on <that part>` finish reaches the wire with an **un-seated**
-plane. Verified against the reference — a `by:`-mounted `lid` at z+0.44 with
-`surface lid_top = planar on lid normal:(0,0,1)` emits the plane at `z = 0.04`,
-the lid's own top, not 0.48.
-
-Reproduced verbatim (`compile.rs:1426`), because composing the seat "since we
-have one" would be a silent divergence invisible to the corpus. It looks like a
-latent reference bug. Pinned by `by_joint_seat_does_not_reach_the_finish_plane`,
-so whichever way it is decided the decision has to be explicit.
-
-(Note the code comments at `compile.rs:1418` and in the S5 commit message cite
-`evaluator.py:5175`; the `any(...)` line is 5174. Off by one, harmless.)
+**Fix:** the gate now also fires on a joint with a `by:` mount
+(`isinstance(s, A.JointStmt) and s.by is not None` in the reference;
+`seats_a_part(body)` in the port), so the seat composes and the plane lands on the
+seated faces. Latent for the corpus (every corpus region-finish-on-a-seated-part
+also carries an `attach`). Guard: `by_joint_seat_reaches_the_finish_plane` (now
+asserts the SEATED `0.48`).
 
 ## FIXED — degenerate arithmetic (÷0, 0/0, √neg, mod 0) now raises-and-skips
 
