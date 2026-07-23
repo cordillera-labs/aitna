@@ -2158,22 +2158,31 @@ fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// C4A_PENDING — the DAG FOLD gate. `attach_chain_probe`: `crown` seats onto
-/// `riser`, `riser` seats onto `deck`, so `world_attach_mat` composes
-/// `world(parent) @ local` (evaluator.py:4234-4256) instead of baking one local
-/// mate.
+/// C4A_PENDING — the DAG FOLD gate. `attach_chain_probe`: `pip` seats onto
+/// `crown`, `crown` onto `riser`, `riser` onto `deck`, so `world_attach_mat`
+/// composes `world(parent) @ local` (evaluator.py:4234-4256) RECURSIVELY instead
+/// of baking one local mate. Three seats and not two on purpose: with a single
+/// composition step a port that folds only one level up still passes.
 ///
-/// The witness is a single number. `crown`'s target charts `riser` while
-/// `env.cache["riser"]` still holds the UNSEATED riser (the geo bake runs after
-/// the WHOLE attach loop), so local(crown) has z = 0.25 — riser's own half
-/// height. The golden carries **0.30**: 0.25 plus riser's 0.05 deck-top seat,
-/// composed by the fold. A port that baked each seat as it solved it emits 0.25
-/// and passes every other assertion in the file.
+/// The witnesses are single numbers. Every target here is charted while
+/// `env.cache` still holds the UNSEATED host (the geo bake runs after the WHOLE
+/// attach loop), so each local seat is expressed in its parent's own frame:
+/// local(crown).z is 0.25 and the wire carries **0.30**; local(pip).z is 0.08
+/// and the wire carries **0.38** = 0.05 + 0.25 + 0.08, which only comes out
+/// right if `world_attach_mat` recurses. A port that baked each seat as it
+/// solved it emits 0.25 / 0.08 and passes every other assertion in the file.
 ///
-/// Target forms: `to:(planar on P normal:N) at:(u,v)` — the Surface arm, which
-/// REQUIRES `at:` — sampled OFF centre at (0.35, 0.6) so a u/v swap or a
-/// 0.5-hardcode diverges (translation lands at x=-0.12, y=0.06, not the centre);
-/// and `to:(<surface> @ center)` through `_ev_At`.
+/// Target forms — three DISTINCT evaluator paths, which the plan doc collapses
+/// into two bullets:
+///   * `to:(<selector>) at:(u,v)` — the SURFACE arm of `_attach_target_frame`,
+///     the only arm that reads `at:` and the only one that can raise
+///     "attach to:Surface needs `at:(u,v)`". Sampled OFF centre at (0.35, 0.6),
+///     so a u/v swap or a 0.5-hardcode diverges (x=-0.12, y=0.06).
+///   * `to:(<selector> @ center)` — `_ev_At`'s `@ center` arm.
+///   * `to:(<selector> @ (u,v))` — `_ev_At` -> `_surface_at`, which returns a
+///     FRAME, so `_attach_target_frame` takes its Frame branch and `at:` is
+///     never consulted. 13 corpus statements — the LARGEST bucket, and the one
+///     the plan's taxonomy hides behind the `at:` spelling.
 ///
 /// Deliberately minted coverage the corpus does NOT have (C4A_MATE_SOLVER_PLAN,
 /// "`roll:`/`flip` x0 — port them anyway"):

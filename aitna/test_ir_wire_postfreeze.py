@@ -678,17 +678,22 @@ ASSETS = [
         "aitna/eval/programs/attach_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__attach_probe.aitna",
     ),
-    # `attach_chain_probe`: CHAINED seats (crown -> riser -> deck) so the
-    # `world(parent) @ local` DAG fold (evaluator.py:4234-4256) is exercised, not
-    # just one local mate. `crown`'s local seat is charted on the UNSEATED riser
-    # (the geo bake runs after the whole attach loop) so its z is 0.25; the wire
-    # carries 0.30, the only difference being riser's own 0.05 deck seat composed
-    # in front. Covers `to:(planar on P normal:N) at:(u,v)` (the Surface arm, off
-    # centre at (0.35,0.6) so a u/v swap fails loudly) and `to:(<surface> @
-    # center)`. Mints the coverage the corpus does NOT have: `roll:` (a real
-    # `Mat4.axis_angle` round trip at tau/8 — note m[0] and m[4] are DIFFERENT
-    # doubles) and `flip` (`roll += math.pi`; crown's world rotation is 5*tau/8,
-    # i.e. the two rolls composed through the fold).
+    # `attach_chain_probe`: CHAINED seats (pip -> crown -> riser -> deck) so the
+    # `world(parent) @ local` DAG fold (evaluator.py:4234-4256) is exercised, and
+    # exercised RECURSIVELY — three seats, because with only one composition step
+    # a port that folds a single level up still passes. `crown`'s local seat is
+    # charted on the UNSEATED riser (the geo bake runs after the whole attach
+    # loop) so its z is 0.25 and the wire carries 0.30; `pip`'s local z is 0.08
+    # and the wire carries 0.38 = 0.05 + 0.25 + 0.08, reachable only by recursing.
+    # Covers the THREE distinct target paths the plan doc collapses into two:
+    # `to:(<selector>) at:(u,v)` (the Surface arm of `_attach_target_frame` — the
+    # only arm that reads `at:`; sampled off centre at (0.35,0.6) so a u/v swap
+    # fails loudly), `to:(<selector> @ center)`, and `to:(<selector> @ (u,v))`
+    # (`_ev_At` -> `_surface_at`, which returns a FRAME so `at:` is never
+    # consulted — 13 corpus statements, the largest bucket). Mints the coverage
+    # the corpus does NOT have: `roll:` (a real `Mat4.axis_angle` round trip at
+    # tau/8 — note m[0] and m[4] are DIFFERENT doubles) and `flip`
+    # (`roll += math.pi`; crown's world rotation is the two rolls composed).
     (
         "aitna/eval/programs/attach_chain_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__attach_chain_probe.aitna",
