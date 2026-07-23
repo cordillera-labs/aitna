@@ -390,26 +390,45 @@ and host-independent, and record it in `DECISIONS.md` next to the wire-float
 entry (`DECISIONS.md:288`), which settled the neighbouring question the other
 way (digits sourced from `serde_json`, not the host).
 
-## Registering the 28 unregistered corpus twins — deferred, needs investigation first
+## Registering the 38 unregistered corpus twins — deferred, needs investigation first
 
-Twenty-eight `.aitna` twins sit in `rust/aitna-core/tests/corpus/` with **no
+Thirty-eight `.aitna` twins sit in `rust/aitna-core/tests/corpus/` with **no
 `MANIFEST` row**. They are gated today by `eval_geo.rs` and
 `test_ir_wire_postfreeze.py`, which reference their paths directly — but
 `conformance.rs`, `sem_parity.rs` and `gen_ast.py` all iterate the MANIFEST, so
 none of those three has ever seen them. Surfaced by making `gen_conformance.py`
 report instead of silently deleting (`140564d`).
 
+The count is **38**, re-measured 2026-07-23 (298 twins on disk, 260 committed
+MANIFEST rows). It read 28 for a while because `gen_conformance.py` computed
+"unregistered" only inside the branch that PRESERVES a non-regenerable
+post-freeze twin, so the ten twins with a readable pre-freeze source could never
+reach that bucket — they surfaced (at best) as "differs from what the emitter now
+produces", a formatting note. The reporting hole is fixed; the buckets now
+overlap and each is complete. The ten it hid are the load-bearing layer probes:
+`anchor_probe`, `anchor_center_probe`, `joint_probe`, `slide_probe`,
+`travel_probe`, `instance_probe`, `finish_probe`, `inst_finish_probe`,
+`channel_probe`, `overlap_relief_probe` — C1/C3/C5/C6 core-layer coverage that
+`conformance.rs` / `sem_parity.rs` / `gen_ast` have never seen.
+
 Registering them is *probably* right and is cheap to execute — add the rows, run
 `gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT`), re-run `gen_ast.py`,
-triage what the widened sweeps report. (Count updated 2026-07-23: it is **38**, not
-28 — more post-freeze probes have landed since. `gen_sem.py` already writes rows for
+triage what the widened sweeps report. (`gen_sem.py` already writes rows for
 several of them, inert until a MANIFEST row exists: `anchor_probe`/`slide_probe` carry
 a reference E-SORT and `overlap_relief_probe` an I-LET.)
-Measured already: `conformance.rs` **passes** with all 28 registered; the two
-`sem_parity` sweeps **fail** until the expectation manifests are regenerated.
+Measured already: `conformance.rs` **passes** with all 28 post-freeze twins
+registered; the two `sem_parity` sweeps **fail** until the expectation manifests
+are regenerated.
+
+Note the trap while it stays deferred: the ten REGENERABLE twins get a MANIFEST
+row minted on every run, so a plain `gen_conformance.py --update` **registers
+them**, taking the deferred decision by accident. The dry-run report now says so
+explicitly ("`--update` WOULD register this one"). The 28 post-freeze twins do
+not have that hazard — they carry no minted row.
 
 **But it is deferred rather than done, because the semantics deserve a look
-first.** Every one of the 28 is authored in POST-freeze `#`-comment syntax. The
+first** — at least for the 28. Every one of those is authored in POST-freeze
+`#`-comment syntax. The
 corpus contract is "a twin is the post-freeze EMISSION of a pre-freeze source",
 and for these the source *is already* post-freeze — the pre-freeze reference
 cannot even lex it. So:

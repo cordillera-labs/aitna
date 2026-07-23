@@ -10,6 +10,7 @@ _neg_04.aitna REJECT
 _neg_05.aitna REJECT
 _neg_06.aitna REJECT
 _neg_07.aitna REJECT
+_neg_08.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__clevis_hinge.aitna ACCEPT

@@ -30,19 +30,29 @@ The old parser-equivalence oracle `structural_equiv` compares through `canon_ast
 (which erased the very fields the parsers disagreed on) and is EXPRESSION-ONLY
 (statement-level fields like `ReliefStmt.kind` / `AttachStmt.flip` are never
 compared there). `same_source_equiv` (lossless whole-statement schema) is the
-replacement and is wired as a `--strict --probes-only` gate in
-`rust/aitna-cli/tests/same_source_gate.rs`. `structural_equiv` / `stmt_equiv`
+replacement and is wired as a `--strict` **whole-corpus** gate in
+`rust/aitna-cli/tests/same_source_gate.rs` (promoted from `--probes-only`: the
+full sweep is 267 sources in ~3s and was already green, and probes-only was blind
+to the statement layer — `ReliefStmt.kind` has no standalone probe).
+`structural_equiv` / `stmt_equiv`
 survive only as the PRECEDENCE oracles; the debt is the two-oracle overlap until the
 precedence checks are folded in or clearly scoped.
 
-## `Num.ratio` representation residue in the same-source ALLOW list
+## ~~`Num.ratio` representation residue in the same-source ALLOW list~~ — CLOSED 2026-07-23
 
 All five load-bearing parser-divergence classes (param sorts, first-class range, let
-annotation, unary op-spelling, √/sqrt sugar) are reconciled and removed from ALLOW,
-so `--strict` fails on any revert. `Num.ratio` (`num`/`ratio` spelling of a numeric
-literal) is the one remaining representation-class residue still in ALLOW — tiny and
-benign, but it is un-gated divergence that should eventually be reconciled or
-audit-justified like the others.
+annotation, unary op-spelling, √/sqrt sugar) were reconciled and removed from ALLOW.
+`Num.ratio` (the `%` flag on a numeric literal) was the last representation-class
+residue. **Removed from ALLOW; `joint/spin-desugar` is now the sole entry, and it is
+permanent by design.**
+
+It needed no amendment — all three parsers already agreed on every `%` literal in
+the corpus and on the enriched `ratio_percent` probe. It was in ALLOW un-audited,
+which is precisely why removing it was worth doing: while the entry existed the
+class was EXCUSED, so forcing `ratio=False` in `parser_postfreeze.py:998` diverged
+at 126 sites and `--strict` still printed CLEAN and exited **0**. Without the entry
+the same perturbation is 1 novel class and exit **1**. The flag is load-bearing —
+the checker's `_inf_Num` returns RATIO vs SCALAR off it.
 
 ## No Python↔Rust IMPORT differential in the gate battery
 
@@ -154,11 +164,13 @@ reporter, and it immediately reported three pre-existing problems. None is
 caused by the fix; all were previously masked by the fact that nobody dared run
 the script.
 
-1. **28 twins on disk have no `MANIFEST` row**, so `conformance.rs`,
+1. **38 twins on disk have no `MANIFEST` row**, so `conformance.rs`,
    `sem_parity.rs` and `gen_ast.py` have never seen them. Tracked as its own
-   item — DEFERRED.md, "Registering the 28 unregistered corpus twins" — because
+   item — DEFERRED.md, "Registering the 38 unregistered corpus twins" — because
    whether they *should* be registered turns on a semantic question about
    `#`-authored probes, not just on regenerating the expectation manifests.
+   (Read 28 until 2026-07-23; `gen_conformance.py` computed the bucket in a
+   branch that only non-regenerable twins reached — see (4).)
 2. ~~**13 committed twins differ from what `emit_postfreeze` now produces**, and
    the difference is an EMITTER BUG…~~ **FIXED — and the diagnosis was wrong on
    two counts.** (a) It was not the emitter: `emit_postfreeze` reads
@@ -183,22 +195,37 @@ the script.
    `pre_parse -> emit -> grammar_peg.parse`, and a mis-parse of the INPUT is
    reproduced identically by the re-parse, so the round trip closes green on
    the wrong tree.
-3. **The oracle has grown a negative (`_neg_08`, `cube(1)`) that was never
-   committed** — so one "must reject" case has no fixture.
-4. **A FOURTH problem, surfaced while fixing (2): 10 REGENERABLE twins also have
-   no `MANIFEST` row** — `anchor_probe`, `anchor_center_probe`, `channel_probe`,
-   `finish_probe`, `inst_finish_probe`, `instance_probe`, `joint_probe`,
-   `overlap_relief_probe`, `slide_probe`, `travel_probe`. These are NOT the 28
-   in (1): the pre-freeze reference reads them fine, so `gen_conformance` mints
-   rows for them and `--update` will REGISTER all 10 (plus `_neg_08`) in one go,
-   widening the `conformance` / `sem_parity` / `gen_ast` sweeps. Run `gen_sem.py`
-   in the same sequence so their expectation rows exist. `--update` also RE-SORTS
-   the file: the committed `MANIFEST` is not sorted (`gallery__*` sits before
+3. ~~**The oracle has grown a negative (`_neg_08`, `cube(1)`) that was never
+   committed** — so one "must reject" case has no fixture.~~ **FIXED.**
+   `rust/aitna-core/tests/corpus/_neg_08.aitna` + its `REJECT` row are committed;
+   `conformance.rs` now pins 9 of 9 negatives (260 fixtures, 251 accept, 9
+   reject). Rust already rejected it, so the fixture went green on arrival.
+   Teeth: adding a bare-expr alternative to `parser.rs`'s `toplevel()` makes
+   `conformance` fail with exactly `[_neg_08.aitna] parsed OK but reference
+   REJECTS` (exit 101); with the row removed the same perturbation passes.
+   **Still open and NOT this fixture's problem:** `grammar_freeze/negatives_check.py`
+   exits 1 because `aitna.parser_postfreeze` ACCEPTS `cube(1)` at top level while
+   the frozen grammar has no top-level `ExprStmt`. Whether the migrating reference
+   parser should drop it is a contract question, not a bug to patch in passing.
+4. ~~**A FOURTH problem, surfaced while fixing (2): 10 REGENERABLE twins also have
+   no `MANIFEST` row**, and `gen_conformance.py` never REPORTED them as
+   unregistered.~~ **The reporting half is FIXED**; the registration decision
+   stays deferred. The ten are `anchor_probe`, `anchor_center_probe`,
+   `channel_probe`, `finish_probe`, `inst_finish_probe`, `instance_probe`,
+   `joint_probe`, `overlap_relief_probe`, `slide_probe`, `travel_probe` — the
+   C1/C3/C5/C6 layer probes. They are NOT the 28 in (1): the pre-freeze reference
+   reads them fine, so `gen_conformance` mints rows for them and `--update` will
+   REGISTER all 10 in one go, widening the `conformance` / `sem_parity` /
+   `gen_ast` sweeps. Run `gen_sem.py` in the same sequence so their expectation
+   rows exist. The dry run now names them in the unregistered bucket, tags each
+   `--update` WOULD register this one`, and itemises the MANIFEST diff by
+   row added / removed / verdict flipped. `--update` also RE-SORTS the file: the
+   committed `MANIFEST` is not sorted (`gallery__*` sits before
    `eval__programs__*`), so expect a large but purely-ordering hunk.
 
-Exit: (2) is done, so `gen_conformance.py --update` is now safe to run and
-review; then decide on (1) with the EXPECT rows generated alongside, and (3)+(4)
-land with the same regeneration.
+Exit: (2) and (3) are done and (4)'s reporting hole is closed, so
+`gen_conformance.py --update` is now safe to run and review; then decide on (1)
+and (4)'s registration together, with the EXPECT rows generated alongside.
 
 **Update 2026-07-23** (the diagnostic-parity widening below): the count in (1) is
 now **38**, not 28 — more post-freeze probes have landed. A `gen_sem.py` re-run

@@ -71,7 +71,14 @@ PROBES = {
     # glyph and the `boundary` keyword as Unary("∂"), in all three parsers.
     'neg_op':         's = shape {\n  param lean: angle in -0.5..0.5 = -0.2\n  part b = cube(1)\n}\n',
     'boundary_op':    's = shape {\n  part a = cube(1)\n  let e1 = boundary a\n  let e2 = ∂ a\n}\n',
-    'ratio_percent':  's = shape {\n  part b = cube(50%)\n}\n',
+    # ratio (%) flag guard: the `%` suffix must survive as a RATIO in all three
+    # parsers — RD carries `Num.ratio`, PEG/RUST keep the `%` in the raw literal
+    # and the encoders infer it. The checker's `_inf_Num` returns RATIO vs SCALAR
+    # off exactly this, so a dropped flag silently re-sorts the expression. Covers
+    # the three spellings the corpus actually uses: a bare call argument, a
+    # `param … = 20%` default, and a `%` on the right of a binary op.
+    'ratio_percent':  's = shape {\n  param frac: ratio in 0..1 = 20%\n'
+                      '  let w = 0.4 * 32%\n  part b = cube(50%)\n}\n',
     'attach_flip':    's = shape {\n  part a = cube(1)\n  anchor seat = point((0,0,1))\n  attach a to:seat flip\n}\n',
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
@@ -97,9 +104,15 @@ ALLOW = {
     # Unary("√") like PEG+RUST, and `sqrt(x)` stays a real Call in all three. The
     # `sugar` field is gone. Intentionally NOT in ALLOW so --strict fails if a
     # parser reverts √ to a Call.
-    'num/ratio':
-        'ratio (%) flag: RD carries Num.ratio; PEG/RUST infer it from the "%" suffix in the '
-        'raw literal. Checker _inf_Num returns RATIO vs SCALAR off it.',
+    # RECONCILED-BY-MEASUREMENT (2026-07-23): num/ratio — the ratio (%) flag. RD
+    # carries `Num.ratio`; PEG/RUST keep the `%` in the raw literal and the
+    # encoders infer it. All three AGREE on every `%` literal in the corpus (the
+    # gate sweeps 256 assets, and `%` is used freely — control_pedestal, cargo_drum,
+    # progress_sign, decal_placard, hazard_rail, …) and on the `ratio_percent`
+    # probe's three spellings (call arg / param default / RHS of a binary op).
+    # It was in ALLOW as un-audited representation residue, not because it fires.
+    # Intentionally NOT in ALLOW so --strict fails if a parser drops the flag —
+    # which matters because the checker's `_inf_Num` returns RATIO vs SCALAR off it.
     'joint/spin-desugar':
         'PEG is a pure grammar (jkind stays "spin", no implicit animate); RD+RUST run the '
         'parse-time spin desugar (kind->hinge + synthesized Animate). INTENTIONAL phase '

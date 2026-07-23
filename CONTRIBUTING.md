@@ -41,6 +41,17 @@ PYTHONPATH=. python3 grammar_freeze/comment_preserve.py   # comment fidelity
 PYTHONPATH=. python3 grammar_freeze/clause_binding.py     # a clause never binds as a call arg
 ```
 
+Three more oracles read a GENERATED, gitignored tree (`corpus_postfreeze/`) that
+does not exist in a fresh clone or a new worktree. Materialize it first, and
+re-materialize it after any change to the pre-freeze parser or the emitter — a
+snapshot left to rot reports drift that traces to the snapshot, not to the code:
+
+```bash
+PYTHONPATH=. python3 grammar_freeze/apply_codemod.py      # writes corpus_postfreeze/ + self-verifies
+PYTHONPATH=. python3 grammar_freeze/migrate_check.py      # pre- vs post-freeze front-end, AST-identical
+PYTHONPATH=. python3 grammar_freeze/import_check.py       # identical module graphs through both front-ends
+```
+
 The geometry backend needs [Blender](https://www.blender.org/) (5.x) and runs
 headless. It is optional — the parser, checker, IR, and rig math do not need it:
 
@@ -98,6 +109,11 @@ Every step below exists because skipping it has silently cost us coverage:
    `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT` manifests that
    `gen_sem.py` owns in the same directory. It now owns only `*.aitna` +
    `MANIFEST` and never deletes a twin it cannot regenerate.)
+   **Read the "no MANIFEST row" bucket, not just the drift one.** They overlap on
+   purpose — a twin appears in every list it qualifies for. A twin that is BOTH
+   unregistered and text-drifted used to surface only as drift, which is how ten
+   layer probes stayed invisible to `conformance.rs` / `sem_parity.rs` / `gen_ast`
+   while the tool reported 28 unregistered twins instead of 38.
 5. **A probe that carries ANY reference diagnostic needs its `corpus/*_EXPECT`
    row** — `SEM_EXPECT` for the E-tier, `W_EXPECT` for any `W-` row, `I_EXPECT`
    for any `I-` row (with its fire COUNT). `gen_ast` will not supply them and the

@@ -125,11 +125,17 @@ missing the §9 variant view); (3) a non-uniform `scale` did not drop the `Field
 facet. See `RESEARCH.md` (module-info envelope is load-bearing; flattened corpus
 twin can't resolve imports) and `DEFERRED.md` (rig-manifest comparison).
 
-Housekeeping (NOT part of this task): `corpus_postfreeze/` is stale — it has 2
-false `import_check.py` mismatches (`harbor_crane` + one more) because a codemod
-wasn't re-applied. Regenerate it with `python3 grammar_freeze/apply_codemod.py` so
-`import_check.py` is green again. (The new `import_equiv` gate is unaffected — it
-materializes its own twin.)
+~~Housekeeping (NOT part of this task): `corpus_postfreeze/` is stale…~~ **DONE
+2026-07-23.** Regenerated (257/257 faithful) — every "AST MISMATCH" row was a
+stale twin, not a codemod bug. But regeneration alone did NOT turn the gates
+green: `import_check` and `migrate_check` graded the 28 unmigratable
+`#`-commented probes as `missing corpus_postfreeze counterpart (run
+apply_codemod.py)`, which no amount of regenerating could fix — the codemod
+deliberately writes nothing for them. Both now ask
+`apply_codemod.out_of_scope()` (the single source of truth) and report those as
+out-of-scope rather than missing: **257/257, EXIT 0 for both.** A genuinely
+absent counterpart for a migratable file is still fatal.
+(`import_equiv` was unaffected throughout — it materializes its own twin.)
 
 ## geometry (charted markings §9): topology and cone-development layers
 

@@ -237,7 +237,17 @@ accepts + exact checker code); the two once-PENDING semantic rejects
 
       PYTHONPATH=. python3 grammar_freeze/gen_conformance.py
 
-  Regenerate whenever the corpus or the reference grammar changes.
+  Regenerate whenever the corpus or the reference grammar changes. **A DRY RUN
+  by default** — a plain invocation writes nothing and is the quickest way to see
+  corpus drift. Its buckets deliberately OVERLAP (a twin appears in every list it
+  qualifies for) and each is complete on its own: unregistered twins, text drift,
+  new fixtures, orphans, and an itemised MANIFEST diff (rows added / removed /
+  verdict flipped). They did not always: "unregistered" used to be computed only
+  in the branch that preserves a NON-regenerable post-freeze twin, so the ten
+  twins with a readable pre-freeze source — the C1/C3/C5/C6 layer probes
+  (`anchor_probe`, `joint_probe`, `travel_probe`, …) — were reported, if at all,
+  as mere formatting drift. That under-reported the unregistered count as 28 when
+  it is 38, and hid exactly the probes that matter.
 
 - **`gen_check.py`** — freezes the reference CHECKER's verdict on the four
   CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first
@@ -300,7 +310,17 @@ for the vertex oracle.
       PYTHONPATH=. python3 grammar_freeze/apply_codemod.py         # write + verify
       PYTHONPATH=. python3 grammar_freeze/apply_codemod.py --check # verify only
 
-  **Result: 213/213 files migrated faithfully.**
+  **Result (2026-07-23): 257/257 files migrated faithfully**, out of 285 corpus
+  files. The other 28 are the `#`-commented probes under `aitna/eval/programs/`:
+  the codemod's INPUT is the pre-freeze AST, so a post-freeze-authored source is
+  not migratable and gets no counterpart, deliberately. `apply_codemod.out_of_scope()`
+  is the single source of truth for that rule — the consuming gates ask it rather
+  than treating an absent file as a stale tree.
+
+  **The tree is gitignored, so it does not exist in a fresh clone or a new
+  worktree.** Run this before `migrate_check` / `import_check` / `vertex_oracle`,
+  and re-run it after any change to the pre-freeze parser or the emitter; a snapshot
+  left to rot reports drift that traces to the snapshot, not the codemod.
 
 - **`migrate_check.py`** — the parser-migration GATE (AST level). Per corpus
   file: `parse_old(original)` (pre-freeze `aitna.parser`) vs
@@ -310,7 +330,11 @@ for the vertex oracle.
 
       PYTHONPATH=. python3 grammar_freeze/migrate_check.py
 
-  **Result: 213/213 files parse AST-identical through both front-ends.**
+  **Result (2026-07-23): 257/257 in-scope files parse AST-identical through both
+  front-ends; EXIT 0.** The 28 unmigratable files are reported as out-of-scope
+  and do not fail the gate — they used to land in `missing corpus_postfreeze
+  counterpart (run apply_codemod.py)`, advice that could never work because
+  running the codemod is exactly what declines to write them.
 
 - **`vertex_oracle.py`** — the cross-front-end SEMANTIC seal. Now that a Python
   post-freeze front-end exists, a build diff finally crosses two DIFFERENT
@@ -345,9 +369,14 @@ for the vertex oracle.
 
       PYTHONPATH=. python3 grammar_freeze/import_check.py
 
-  **Result: 213/213 files load an identical module graph; 5 files exercise
-  import edges reaching 5 distinct libs (fasteners/idles/radar/sensor/turret);
-  the transitive `sensor_tower → radar → sensor` chain is included.**
+  **Result (2026-07-23): 257/257 in-scope files load an identical module graph;
+  EXIT 0.** 5 files exercise import edges reaching 5 distinct libs
+  (fasteners/idles/radar/sensor/turret); the transitive
+  `sensor_tower → radar → sensor` chain is included. Same out-of-scope handling as
+  `migrate_check`. A genuinely absent counterpart for a MIGRATABLE file is still
+  fatal, and so is a divergent import graph — deleting one counterpart, or nudging
+  a literal in `lib/fasteners.aitna`, exits 1 (the latter in TWO files, the lib and
+  its importer, which is the recursive edge doing its job).
 
 - **`negatives_check.py`** — the REJECTION gate (the mirror of `migrate_check`'s
   acceptance gate). The frozen grammar KILLS a family of pre-freeze spellings;

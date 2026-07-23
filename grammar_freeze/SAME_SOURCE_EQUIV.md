@@ -5,8 +5,8 @@ reports every place their ASTs disagree, with **near-zero normalization**. It
 exists because `structural_equiv` (the older PEG↔RD oracle) compares through a
 canonicaliser (`canon_ast`) that was tuned — rule by rule — to *erase* exactly
 the fields the parsers disagree on. Those erased fields (closure-param sort,
-Range-vs-Bin, and √-sugar — all since RECONCILED — plus `Num.ratio`) are each READ
-by a real consumer (the
+Range-vs-Bin, √-sugar and `Num.ratio` — all since reconciled or audited out) are
+each READ by a real consumer (the
 evaluator or the checker), so "structural_equiv green" does **not** imply "the
 production parser realises the same program". This tool inverts that: it keeps
 everything and lets the disagreements surface.
@@ -48,9 +48,10 @@ surfaces.
 
 ## Catalogued divergences (ALLOW)
 
-Run over the full corpus (213 assets) + curated probes, this is the **sole**
-class that exists today (`--strict` = 554 total, 0 novel, 1 class). `--strict`
-tolerates it and fails only on a NEW class.
+Run over the full corpus (256 assets) + 11 curated probes, this is the **sole**
+class that exists today (`--strict` = 267 sources, 610 total, 0 novel, 1 class).
+`--strict` tolerates it and fails only on a NEW class, and is wired as a
+`cargo test` gate (`rust/aitna-cli/tests/same_source_gate.rs`, ~3s).
 
 | class | count | kind | note |
 |---|---|---|---|
@@ -94,6 +95,18 @@ ALLOW entry is deleted and it becomes a hard gate.
   front-end gap class as E-PORT-PLACED. (The name is a misnomer: the sort is
   emit-injected as an explicit annotation, not inferred at parse time; RD merely
   retained it while the frozen grammar dropped it.)
+- `num/ratio` — the ratio (`%`) flag. RD carries `A.Num.ratio`; the PEG and Rust
+  keep the `%` in the raw literal and the oracle encoders infer the flag from it.
+  Unlike the others this needed **no amendment**: all three already agreed. It sat
+  in ALLOW as un-audited representation residue, which meant a parser that dropped
+  the flag was EXCUSED — measured: forcing `ratio=False` in
+  `parser_postfreeze.py:998` diverges at 126 sites and, with the ALLOW entry
+  present, `--strict` still reports CLEAN and exits **0**. Removing the entry turns
+  that into 1 novel class and exit 1. The flag is load-bearing: the checker's
+  `_inf_Num` returns RATIO vs SCALAR off it. The `ratio_percent` probe pins the
+  three spellings the corpus uses (call arg, `param … = 20%` default, RHS of a
+  binary op) and the corpus half sweeps the rest (`control_pedestal`, `cargo_drum`,
+  `progress_sign`, `decal_placard`, `hazard_rail`, …).
 - `unary/op-spelling` (the "reconcile to neg" amendment): unary negation `-` and
   the `boundary` keyword produced parser-specific spellings — RD's canonical
   `Unary.op` names are `neg` and `∂`, but the PEG and Rust parser passed the raw
@@ -123,6 +136,24 @@ PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict   # exit 1 on 
 
 Needs the Rust CLI built: `cargo build -p aitna-cli` (else the RUST axis reports
 a parse-error per source and only RD↔PEG is compared).
+
+### It is a `cargo test` gate over the WHOLE corpus
+
+`rust/aitna-cli/tests/same_source_gate.rs` runs `--strict` with **no**
+`--probes-only`, so every corpus asset is swept on every `cargo test`. Runtime is
+~3s for 267 sources (11 probes + 256 assets).
+
+`--probes-only` survives as a fast local loop, but do not wire a gate to it: the
+11 probes cover the divergence-prone *expression* nodes only. `ReliefStmt.kind`
+(emboss/engrave) needs surface-mounting scaffolding and has no standalone probe,
+so under probes-only a Rust parser that mapped `engrave` → `"emboss"` passed
+clean; the full sweep catches it in 22 corpus assets.
+
+Sweep coverage caveat: the corpus half parses each file with the **pre-freeze**
+reference parser and re-emits it post-freeze, so the 28 `#`-commented assets in
+`aitna/eval/programs/` are silently skipped (they lex-error pre-freeze — the same
+invisibility `CONTRIBUTING.md` step 1 warns about). 256 of 285 `.aitna` files are
+actually swept; migrating those probes to `--` comments widens the sweep for free.
 
 ## Relationship to the other oracles
 
