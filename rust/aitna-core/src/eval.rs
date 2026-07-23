@@ -103,9 +103,57 @@ fn mark_poly_2d(
     }
 }
 
+/// The `_maybe_distributed_mark` refusals for a mark body that carries its OWN
+/// `on <face>`/`@ (u,v)`. The reference raises TWO subtly different strings — the
+/// index-0 probe says "in S's chart", the per-index loop does not — so both are
+/// reproduced verbatim rather than folded into one.
+const NESTED_MARK_PROBE: &str =
+    "a mark inside a `<layout> on S of {…}` distribution must NOT carry its own \
+     `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)";
+const NESTED_MARK_IDX: &str =
+    "a mark inside a `<layout> on S of {…}` distribution must NOT carry its own \
+     `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)";
+
+/// One anchor's `(kind, params)` profile — the reference's `_as_mark_profile`
+/// 2-tuple `("disc", {"r": …})` / `("quad", {"w": …, "h": …})`, denormalized the
+/// same way [`Mark`] is (a disc also carries `w = h = 2r`).
+#[derive(Clone, Debug)]
+pub struct MarkProfile {
+    pub kind: String,
+    pub w: f64,
+    pub h: f64,
+    pub r: f64,
+}
+
+impl MarkProfile {
+    /// The reference's `p == variants[0]` — TUPLE equality of `(kind, params)`,
+    /// i.e. kind string equality plus per-key FLOAT equality of the params dict.
+    /// Only the keys the reference's dict actually carries are compared (`r` for a
+    /// disc; `w`/`h` for a quad), and the comparison is plain IEEE `==`, so
+    /// `-0.0 == 0.0` holds (a signed-zero variance collapses to `uniform`, which
+    /// is exactly what makes the wire drop `variants`) while `NaN != NaN` does not.
+    #[allow(clippy::float_cmp)]
+    fn same(&self, other: &MarkProfile) -> bool {
+        if self.kind != other.kind {
+            return false;
+        }
+        if self.kind == "disc" {
+            self.r == other.r
+        } else {
+            self.w == other.w && self.h == other.h
+        }
+    }
+}
+
 /// A charted mark (`disc r on <face> [@ (u%,v%)]`, §3.9) — a profile embedded in a
 /// host face's chart. Not a Geo node: `emboss`/`engrave` consume it (`Val::Mark`).
 /// Mirrors the reference `ChartedMark` (the byte-exact-relevant fields).
+///
+/// A mark may DISTRIBUTE over its host chart — `<grid|linear|ring|radial> … on S
+/// of { disc|quad … }` (§3.9, §4) lays several chart anchors and ONE mark
+/// instantiates at each. `anchors`/`variants`/`thetas` carry that distribution;
+/// every consumer iterates [`Mark::instances`] rather than reading `u`/`v`/`theta`
+/// directly, so the single-anchor and distributed spellings share one code path.
 #[derive(Clone, Debug)]
 pub struct Mark {
     pub kind: String, // "disc" | "quad"
@@ -116,7 +164,76 @@ pub struct Mark {
     pub host: Box<Geo>,
     pub u: f64,
     pub v: f64,
+    /// Chart anchors of a distribution, in LAYOUT order (= `coords` order).
+    /// `None` (and, matching Python truthiness, an empty vec) ⇒ the single `(u,v)`.
+    pub anchors: Option<Vec<(f64, f64)>>,
+    /// Per-anchor profile, parallel to `anchors` — only present when the
+    /// distribution is NOT uniform. `None` ⇒ every anchor reuses `(kind, w, h, r)`.
+    pub variants: Option<Vec<MarkProfile>>,
+    /// Per-anchor in-plane orientation θ (radians) from a `ring` layout, parallel
+    /// to `anchors`. `None` ⇒ every anchor uses the scalar `theta`.
+    pub thetas: Option<Vec<f64>>,
     pub theta: f64,
+}
+
+impl Mark {
+    /// `ChartedMark.positions` (`evaluator.py:58`): `self.anchors if self.anchors
+    /// else [(self.u, self.v)]` — note the PYTHON TRUTHINESS, so an empty anchor
+    /// list falls back to the scalar anchor rather than yielding no positions.
+    fn positions(&self) -> Vec<(f64, f64)> {
+        match &self.anchors {
+            Some(a) if !a.is_empty() => a.clone(),
+            _ => vec![(self.u, self.v)],
+        }
+    }
+
+    /// `ChartedMark.instances` (`evaluator.py:60`): one fully-resolved
+    /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
+    /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
+    /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
+    /// truthiness (an empty list behaves as `None`).
+    pub fn instances(&self) -> Vec<Mark> {
+        let pos = self.positions();
+        let variants = self.variants.as_ref().filter(|v| !v.is_empty());
+        let thetas = self.thetas.as_ref().filter(|t| !t.is_empty());
+        pos.into_iter()
+            .enumerate()
+            .map(|(i, (u, v))| {
+                let mut m = self.clone();
+                if let Some(vs) = variants {
+                    let p = &vs[i];
+                    m.kind = p.kind.clone();
+                    m.w = p.w;
+                    m.h = p.h;
+                    m.r = p.r;
+                }
+                m.u = u;
+                m.v = v;
+                m.theta = match thetas {
+                    Some(ts) => ts[i],
+                    None => self.theta,
+                };
+                m.anchors = None;
+                m.variants = None;
+                m.thetas = None;
+                m
+            })
+            .collect()
+    }
+
+    /// The mark's `MarkGeom` — the profile fields the relief/decal footprint math
+    /// reads. Call on an INSTANCE (`instances()`), never on a distribution head.
+    pub fn geom(&self) -> crate::relief::MarkGeom {
+        crate::relief::MarkGeom {
+            kind: self.kind.clone(),
+            w: self.w,
+            h: self.h,
+            r: self.r,
+            u: self.u,
+            v: self.v,
+            theta: self.theta,
+        }
+    }
 }
 
 /// An evaluated value.
@@ -772,6 +889,11 @@ impl<'a> Env<'a> {
             match &node.kind {
                 ExprKind::At(base, _) => node = base,
                 ExprKind::Pipe(base, _) => node = base,
+                // `<layout> … on <host> of { profile }` — a DISTRIBUTED mark. The
+                // reference AST is ONE `A.Call` whose `clause_expr["on"]` is read
+                // directly; the Rust AST nests `of` OUTSIDE `on`, so descend through
+                // the `of` clause to reach the same `on`.
+                ExprKind::Clause { word, head, .. } if word == "of" => node = head,
                 // `<sel> on <host>` — descend to the host (unwrap an inner `@`).
                 ExprKind::Clause { word, arg, .. } if word == "on" => {
                     node = match &arg.kind {
@@ -851,30 +973,32 @@ impl<'a> Env<'a> {
             if depth <= 0.0 {
                 return Err(format!("{kind} depth must be positive"));
             }
-            let mg = MarkGeom {
-                kind: mark.kind.clone(),
-                w: mark.w,
-                h: mark.h,
-                r: mark.r,
-                u: mark.u,
-                v: mark.v,
-                theta: mark.theta,
-            };
-            let fp = relief::relief_footprint(&ch, &mg, depth, kind);
             // `_span_of(st)` = (line, col, end_line, end_col) via the byte→line/col
             // mapper (matches `ir.py::_src`), the group path's per-face `MeshData` span.
             let (l, c) = crate::compile::byte_to_linecol(src, span.start);
             let (el, ec) = crate::compile::byte_to_linecol(src, span.end);
-            recs.push(GroupRec {
-                kind: kind.to_string(),
-                owner,
-                ch,
-                mg,
-                depth,
-                fp,
-                host: *mark.host,
-                spans: vec![json!([l, c, el, ec])],
-            });
+            // `_resolve_relief` yields ONE record PER ANCHOR (a per-anchor mark clone),
+            // all sharing the statement span so `finish <mark>` still paints every copy
+            // — the §3.9 region law composes them. A single-anchor mark yields exactly
+            // one instance, so this is the old path unchanged.
+            for m_i in mark.instances() {
+                let mg: MarkGeom = m_i.geom();
+                let fp = relief::relief_footprint(&ch, &mg, depth, kind);
+                recs.push(GroupRec {
+                    kind: kind.to_string(),
+                    owner: owner.clone(),
+                    // `Chart` boxes its sample/contains closures and so is not `Clone`;
+                    // it is a pure function of the host Geo, so each record re-charts
+                    // the SAME host instead (the reference shares one object — the
+                    // values are identical either way).
+                    ch: relief::chart_host(&mark.host),
+                    mg,
+                    depth,
+                    fp,
+                    host: (*mark.host).clone(),
+                    spans: vec![json!([l, c, el, ec])],
+                });
+            }
         }
 
         // `_merge_identical_marks`: reliefs whose footprints have IDENTICAL outlines
@@ -1303,6 +1427,9 @@ impl<'a> Env<'a> {
                         host: Box::new(host),
                         u: 0.5,
                         v: 0.5,
+                        anchors: None,
+                        variants: None,
+                        thetas: None,
                         theta: 0.0,
                     })));
                 }
@@ -1434,43 +1561,12 @@ impl<'a> Env<'a> {
         }
         // A CHARTED layout runs `_maybe_distributed_mark` FIRST (`_stamp_or_frames`):
         // when the body evaluates to a bare `disc`/`quad` PROFILE the construct is a
-        // DISTRIBUTED CHARTED MARK (§3.9), not a rigid seat — a separate slice.
-        // Classify by evaluating the body at index 0 exactly as
-        // `_eval_closure_body_at` does (first param bound to `0.0`).
+        // DISTRIBUTED CHARTED MARK (§3.9), not a rigid seat — ONE `Val::Mark`
+        // carrying every anchor, not N stamps. A Solid/part body returns `None`
+        // here and falls through to rigid seat stamping below.
         if charted {
-            let probe = match &body {
-                StampBody::Closure(params, result) => {
-                    let mut scope = HashMap::new();
-                    if let Some((pname, _)) = params.first() {
-                        scope.insert(pname.clone(), Val::Num(0.0));
-                    }
-                    self.locals.push(scope);
-                    let v = self.eval(result);
-                    self.locals.pop();
-                    v?
-                }
-                StampBody::Cycle(elems) => self.eval(elems[0])?,
-            };
-            match &probe {
-                Val::Mark(_) => {
-                    return Err(
-                        "a mark inside a `<layout> on S of {…}` distribution must NOT carry \
-                         its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)"
-                            .into(),
-                    )
-                }
-                Val::Geo(g) => {
-                    if let Geo::Prim { kind, .. } = g.as_ref() {
-                        if kind == "disc" || kind == "quad" {
-                            return Err(
-                                "a DISTRIBUTED charted mark (`<layout> on S of { disc|quad … }`, \
-                                 §3.9) is not ported to the Rust IR"
-                                    .into(),
-                            );
-                        }
-                    }
-                }
-                _ => {}
+            if let Some(m) = self.maybe_distributed_mark(head, &body)? {
+                return Ok(Val::Mark(Box::new(m)));
             }
         }
         // ---- the frames ----
@@ -1539,6 +1635,148 @@ impl<'a> Env<'a> {
             rig: None,
             stamps: vec![],
         })))
+    }
+
+    /// `_eval_closure_body_at` (`evaluator.py:3003`) generalized over both `of`
+    /// spellings: a closure body evaluated with its index binder bound to
+    /// `float(idx)` (a sort-less/`index` first param — the same back-compat rule the
+    /// seat stamper uses), or the `of [a, b, …]` cycle's `elems[idx % len]` (no
+    /// binder). The `Frame` binder stays parts-only in v1.
+    fn eval_stamp_body_at(&mut self, body: &StampBody, idx: usize) -> Result<Val, String> {
+        match body {
+            StampBody::Closure(params, result) => {
+                let mut scope = HashMap::new();
+                if let Some((pname, _)) = params.first() {
+                    scope.insert(pname.clone(), Val::Num(idx as f64));
+                }
+                self.locals.push(scope);
+                let v = self.eval(result);
+                self.locals.pop();
+                v
+            }
+            StampBody::Cycle(elems) => self.eval(elems[idx % elems.len()]),
+        }
+    }
+
+    /// `_as_mark_profile` (`evaluator.py:3018`): `(kind, params)` if `val` is a
+    /// mark-able 2-D profile — a BARE `disc`/`quad` Prim — else `None` (a
+    /// Solid/part/Group → a rigid seat). Mixed KINDS across one distribution are
+    /// allowed (the runtime is kind-agnostic); v1 footprints cover disc + quad.
+    /// A disc is denormalized to `w = h = 2r` exactly as the single-mark path does.
+    fn as_mark_profile(val: &Val) -> Option<MarkProfile> {
+        let Val::Geo(g) = val else { return None };
+        let Geo::Prim { kind, params, .. } = g.as_ref() else {
+            return None;
+        };
+        if kind == "disc" {
+            let r = params.get("r").and_then(Value::as_f64).unwrap_or(0.0);
+            return Some(MarkProfile {
+                kind: "disc".into(),
+                w: 2.0 * r,
+                h: 2.0 * r,
+                r,
+            });
+        }
+        if kind == "quad" {
+            let w = params.get("w").and_then(Value::as_f64).unwrap_or(0.0);
+            let h = params.get("h").and_then(Value::as_f64).unwrap_or(w);
+            return Some(MarkProfile {
+                kind: "quad".into(),
+                w,
+                h,
+                r: 0.0,
+            });
+        }
+        None
+    }
+
+    /// `_maybe_distributed_mark` (`evaluator.py:3029`): `<grid|linear|ring|radial>
+    /// … on S of { <profile> }` (or `of [p0, p1, …]`) — embed the profile(s) as ONE
+    /// DISTRIBUTED charted mark (§3.9, §4), one instance per chart anchor, reusing
+    /// the same chart layout that mounts seats. Returns `None` when the body is a
+    /// Solid/part, so the caller falls through to rigid seat stamping.
+    ///
+    /// Statement order mirrors the reference exactly: host FIRST, then the index-0
+    /// probe, then the chart gates, then the layout, then the per-index bodies.
+    fn maybe_distributed_mark(
+        &mut self,
+        head: &Expr,
+        body: &StampBody,
+    ) -> Result<Option<Mark>, String> {
+        let Some((layout, surf_expr, comb_call)) = crate::compile::chart_mount_of(head) else {
+            return Ok(None);
+        };
+        let host = self.eval(surf_expr)?.geo()?;
+        // classify by evaluating the body at index 0 (index bound so `of { i -> … }` works)
+        let probe = self.eval_stamp_body_at(body, 0)?;
+        if matches!(probe, Val::Mark(_)) {
+            return Err(NESTED_MARK_PROBE.into());
+        }
+        if Self::as_mark_profile(&probe).is_none() {
+            return Ok(None); // a Solid/part → rigid seat stamping
+        }
+        let ch = chart::surface_chart(&host);
+        if !ch.charted {
+            return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
+        }
+        if !ch.metric {
+            return Err(format!(
+                "E-CAP: distributing marks needs a METRIC chart (a flat face/cap or a \
+                 cylinder wall) — {}",
+                ch.metric_reason
+            ));
+        }
+        let mut skips = Vec::new();
+        let coords = crate::compile::chart_mark_coords(layout, comb_call, &ch, self, &mut skips)?;
+        self.skips.append(&mut skips);
+        // `variants[idx]` — index 0 reuses the probe; every later index re-evaluates.
+        let mut variants: Vec<MarkProfile> = Vec::with_capacity(coords.len());
+        for (idx, _) in coords.iter().enumerate() {
+            let val = if idx == 0 {
+                probe.clone()
+            } else {
+                self.eval_stamp_body_at(body, idx)?
+            };
+            if matches!(val, Val::Mark(_)) {
+                return Err(NESTED_MARK_IDX.into());
+            }
+            let Some(p) = Self::as_mark_profile(&val) else {
+                return Err(format!(
+                    "a distributed-mark body must be a `disc`/`quad` profile at every \
+                     index — index {idx} is not (§3.9)"
+                ));
+            };
+            variants.push(p);
+        }
+        // The reference indexes `variants[0]` / `anchors[0]` unguarded — a zero-count
+        // layout is an IndexError there, so refuse rather than invent a wire.
+        if variants.is_empty() {
+            return Err("a distributed charted mark needs at least one anchor (§3.9)".into());
+        }
+        let anchors: Vec<(f64, f64)> = coords.iter().map(|&(u, v, _)| (u, v)).collect();
+        let thetas: Vec<f64> = coords.iter().map(|&(_, _, t)| t).collect();
+        // `all(p == variants[0] for p in variants)` — FLOAT dict equality, so a
+        // signed-zero-only variance still reads uniform and the wire drops `variants`
+        // entirely (every instance then takes index 0's params).
+        let uniform = variants.iter().all(|p| p.same(&variants[0]));
+        // `thetas if any(abs(t) > 1e-12 for t in thetas) else None` — the ABS and the
+        // 1e-12 threshold both matter: a `radial`/`grid`/`linear` layout carries
+        // exact zeros and must NOT emit `thetas`, while a `ring` roll always does.
+        let any_theta = thetas.iter().any(|t| t.abs() > 1e-12);
+        let head0 = variants[0].clone();
+        Ok(Some(Mark {
+            kind: head0.kind,
+            w: head0.w,
+            h: head0.h,
+            r: head0.r,
+            host: Box::new(host),
+            u: anchors[0].0,
+            v: anchors[0].1,
+            anchors: Some(anchors),
+            variants: if uniform { None } else { Some(variants) },
+            thetas: if any_theta { Some(thetas) } else { None },
+            theta: 0.0,
+        }))
     }
 
     /// `_call_scatter` (`evaluator.py:2796`): a seeded random arrangement of a raw-geo

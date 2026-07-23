@@ -76,6 +76,7 @@ eval__programs__deco_relay_pylon.aitna ACCEPT
 eval__programs__diced_cargo_ingot.aitna ACCEPT
 eval__programs__dish_sensor_bowl.aitna ACCEPT
 eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
+eval__programs__dist_mark_probe.aitna ACCEPT
 eval__programs__dock_beacon.aitna ACCEPT
 eval__programs__draped_cable.aitna ACCEPT
 eval__programs__drawer_cabinet.aitna ACCEPT

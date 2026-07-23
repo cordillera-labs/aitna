@@ -1906,3 +1906,40 @@ fn emit_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/emit_probe.aitna",
     );
 }
+
+/// DISTRIBUTED charted marks gate — `<grid|linear|ring|radial> … on S of { disc |
+/// quad }` (`_maybe_distributed_mark`, evaluator.py:3029). The layout collapses to
+/// ONE `Mark` carrying `anchors`/`variants`/`thetas`; every consumer iterates
+/// `Mark::instances()`. `dist_mark_probe` pins the three wire axes independently:
+///   * `plate` — a uniform `grid`: 6 identical rivets. Every profile compares
+///     EQUAL (Python float dict equality, so a signed-zero variance would still
+///     read uniform), so `variants` is dropped and every instance reuses index 0's
+///     params; every θ is an exact 0, so `thetas` is dropped too.
+///   * `bar` — a `linear` whose closure reads its index binder: four DISTINCT disc
+///     radii (0.015 / 0.021 / 0.027 / 0.033), so `variants` must survive — a
+///     dropped `variants` would emit four copies of the first radius.
+///   * `dial` — a `ring`, whose layout rolls each mark by its polar angle φ. Only
+///     k = 0 has θ = 0, so `any(abs(t) > 1e-12)` fires and `thetas` rides; a
+///     dropped `thetas` leaves six axis-aligned ticks.
+///   * `plug` — a `ring` whose `start` puts EVERY anchor at a negative angle, so
+///     the ABS in that test is load-bearing: a bare `t > 1e-12` drops `thetas`
+///     and unrolls both quads.
+/// Two more parts pin the CONSUMERS, which now see N marks where they saw one:
+///   * `slab` — discs wider than the layout pitch, so consecutive anchors OVERLAP
+///     and the §3.9 region law must arrange them into ONE solid, not four.
+///   * `swatch` — an UN-raised distributed mark carrying a material: a flush
+///     DECAL record with one analytic footprint PER ANCHOR (6, not 1). Its host
+///     is a CYLINDER WALL, so the footprints ride the conformed/arc-length path
+///     and the decal record carries the wall `axis`.
+#[test]
+fn dist_mark_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__dist_mark_probe.aitna", "dist_mark_probe");
+}
+#[test]
+fn dist_mark_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__dist_mark_probe.aitna",
+        "dist_mark_probe",
+        "aitna/eval/programs/dist_mark_probe.aitna",
+    );
+}

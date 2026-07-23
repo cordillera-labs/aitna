@@ -2474,14 +2474,24 @@ fn finish_target(
     }
 }
 
-/// `_mark_expr`: if surface binding `sel` is a CHARTED MARK (`disc/quad on <face>
-/// [@ (u,v)]`), return its `on`-host Expr. Sees through the outer anchor `@`.
-/// `None` for a bare surface selector. (The distributed-layout spelling is not
-/// modeled as a Rust `Val::Mark`, so only the single disc/quad mark is detected.)
+/// `_mark_expr` (`evaluator.py:4893`): if surface binding `sel` is a CHARTED MARK,
+/// return its `on`-host Expr. Two spellings, both carrying the host face on the
+/// `on` clause so the decal host lookup stays uniform:
+///   * a SINGLE mark — `disc r on <face> [@ (u,v)]`;
+///   * a DISTRIBUTED mark — `<grid|linear|ring|radial> … on <face> of { disc|quad }`
+///     (or `of [profiles]`, checking the FIRST item's head).
+///
+/// Sees through the outer anchor `@`. `None` for a bare surface selector.
 fn mark_host(sel: &Expr) -> Option<&Expr> {
     let base = match &sel.kind {
         ExprKind::At(b, _) => b.as_ref(),
         _ => sel,
+    };
+    // A distributed mark's outermost node is the `of` clause; its head is the
+    // `<layout> … on <face>` mount. Unwrap it and test the `of` body's profile.
+    let (base, of_arg) = match &base.kind {
+        ExprKind::Clause { word, head, arg } if word == "of" => (head.as_ref(), Some(arg.as_ref())),
+        _ => (base, None),
     };
     let ExprKind::Clause { word, head, arg } = &base.kind else {
         return None;
@@ -2497,10 +2507,30 @@ fn mark_host(sel: &Expr) -> Option<&Expr> {
         ExprKind::Name(n) => n.as_str(),
         _ => return None,
     };
-    if hname == "disc" || hname == "quad" {
-        Some(arg)
-    } else {
-        None
+    match of_arg {
+        // single mark: `disc`/`quad on <face>`, no `of`.
+        None => (hname == "disc" || hname == "quad").then_some(arg.as_ref()),
+        Some(ofx) => {
+            if !matches!(hname, "grid" | "linear" | "ring" | "radial") {
+                return None;
+            }
+            // `of { <profile> }` — the closure's RESULT expression; `of [p0, …]` —
+            // the first item. Either way the head must be a `disc`/`quad` prim.
+            let profile = match &ofx.kind {
+                ExprKind::Closure { body, .. } => body.result.as_ref(),
+                ExprKind::List(items) => items.first()?,
+                _ => return None,
+            };
+            let pname = match &profile.kind {
+                ExprKind::Call { head, .. } => match &head.kind {
+                    ExprKind::Name(n) => n.as_str(),
+                    _ => return None,
+                },
+                ExprKind::Name(n) => n.as_str(),
+                _ => return None,
+            };
+            (pname == "disc" || pname == "quad").then_some(arg.as_ref())
+        }
     }
 }
 
@@ -2571,27 +2601,26 @@ fn mark_decal_region(
     if !ch.charted || !ch.metric {
         return empty();
     }
-    // ONE footprint per instance (a Rust `Val::Mark` is single-anchor).
-    let mg = crate::relief::MarkGeom {
-        kind: mark.kind.clone(),
-        w: mark.w,
-        h: mark.h,
-        r: mark.r,
-        u: mark.u,
-        v: mark.v,
-        theta: mark.theta,
-    };
-    let fp = crate::relief::relief_footprint(&ch, &mg, 0.0, "emboss");
-    let mark_rec = json!({
-        "kind": fp.kind,
-        "o": [fp.o[0], fp.o[1], fp.o[2]],
-        "n": [fp.n[0], fp.n[1], fp.n[2]],
-        "tu": [fp.tu[0], fp.tu[1], fp.tu[2]],
-        "tv": [fp.tv[0], fp.tv[1], fp.tv[2]],
-        "hw": fp.hw,
-        "hh": fp.hh,
-        "ztol": fp.ztol,
-    });
+    // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
+    // decal at each position, stacked on the host face (the render composites them).
+    // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
+    let mark_recs: Vec<Value> = mark
+        .instances()
+        .iter()
+        .map(|m_i| {
+            let fp = crate::relief::relief_footprint(&ch, &m_i.geom(), 0.0, "emboss");
+            json!({
+                "kind": fp.kind,
+                "o": [fp.o[0], fp.o[1], fp.o[2]],
+                "n": [fp.n[0], fp.n[1], fp.n[2]],
+                "tu": [fp.tu[0], fp.tu[1], fp.tu[2]],
+                "tv": [fp.tv[0], fp.tv[1], fp.tv[2]],
+                "hw": fp.hw,
+                "hh": fp.hh,
+                "ztol": fp.ztol,
+            })
+        })
+        .collect();
     // a cylinder-wall host develops to ARC-LENGTH coords, so the decal carries the
     // wall axis (`sel["axis"]` on a lateral host); a flat host has no axis.
     let axis = if host_sel.get("kind") == Some(&json!("lateral")) {
@@ -2601,7 +2630,7 @@ fn mark_decal_region(
     };
     host_sel.insert(
         "decal".to_string(),
-        json!({ "marks": [mark_rec], "axis": axis }),
+        json!({ "marks": mark_recs, "axis": axis }),
     );
     (json!(["region", host_owner, Value::Object(host_sel)]), 3)
 }
@@ -4116,6 +4145,31 @@ fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f
     ))
 }
 
+/// The `_chart_layout` + `_layout_overflow` pair a DISTRIBUTED CHARTED MARK needs
+/// (`_maybe_distributed_mark`, `evaluator.py:3070`): the raw `(u, v, θ)` chart
+/// coords, with any W-LAYOUT note pushed onto `skips`. [`chart_stamps`] calls it
+/// too — a mark distribution and a rigid seat distribution share ONE layout
+/// implementation, so the two cannot drift — but stops short of sampling the
+/// chart into frames (a mark carries chart coords, not world mats).
+pub(crate) fn chart_mark_coords(
+    head_name: &str,
+    comb_call: &Expr,
+    ch: &chart::Chart,
+    env: &mut Env,
+    skips: &mut Vec<String>,
+) -> Result<Vec<(f64, f64, f64)>, String> {
+    let coords = match head_name {
+        "grid" => chart_layout_grid(comb_call, ch, env)?,
+        "linear" => chart_layout_linear(comb_call, ch, env)?,
+        "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, ch, env)?,
+        other => return Err(format!("`{other} on S` chart layout is not ported")),
+    };
+    if let Some(msg) = layout_overflow(head_name, comb_call, ch, &coords) {
+        skips.push(msg);
+    }
+    Ok(coords)
+}
+
 /// `_chart_frames`: eval the `on` surface → chart → layout → per-coord
 /// tangent-basis stamp `translate(o) @ [t_u|t_v|n]`, rolling the basis by θ when
 /// the layout carries one (`ring`). `_relieved` is a pass-through here (no relief
@@ -4133,15 +4187,7 @@ fn chart_stamps(
     if !ch.charted {
         return Err(format!("E-CAP: cannot mount on this surface — {}", ch.reason));
     }
-    let coords = match head_name {
-        "grid" => chart_layout_grid(comb_call, &ch, env)?,
-        "linear" => chart_layout_linear(comb_call, &ch, env)?,
-        "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, &ch, env)?,
-        other => return Err(format!("`{other} on S` chart layout is not ported")),
-    };
-    if let Some(msg) = layout_overflow(head_name, comb_call, &ch, &coords) {
-        skips.push(msg);
-    }
+    let coords = chart_mark_coords(head_name, comb_call, &ch, env, skips)?;
     let mut mats = Vec::with_capacity(coords.len());
     for (u, v, th) in coords {
         let (o, n, mut tu, mut tv) = ch.sample(u, v);

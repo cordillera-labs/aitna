@@ -610,6 +610,17 @@ ASSETS = [
         "aitna/eval/programs/emit_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__emit_probe.aitna",
     ),
+    # DISTRIBUTED charted marks (`<layout> on S of { disc|quad }`, §3.9/§4) — one
+    # `ChartedMark` per layout, not N seats. The three parts pin the three wire
+    # axes independently: a uniform `grid` (anchors only — `variants` collapses
+    # because every profile compares equal, and every θ is an exact 0 so `thetas`
+    # is dropped), an index-varying `linear` (`variants` populated, one relief
+    # solid per DISTINCT radius), and a `ring` (θ = the polar angle, so every
+    # quad tick is rolled radially — the `any(abs(t) > 1e-12)` branch).
+    (
+        "aitna/eval/programs/dist_mark_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
+    ),
 ]
 
 

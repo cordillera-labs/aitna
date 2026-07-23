@@ -1,0 +1,58 @@
+-- Distributed charted marks (`<layout> on S of { disc|quad }`, §3.9/§4): ONE
+-- ChartedMark carrying every chart anchor, not N rigid seats. The first four parts
+-- pin the three wire axes INDEPENDENTLY:
+--   plate  — a uniform `grid` of identical discs: `anchors` only (every profile
+--            compares equal, so `variants` collapses to none) and every theta is
+--            an exact 0, so `thetas` stays absent too.
+--   bar    — a `linear` whose closure varies the disc radius with the index
+--            binder: `variants` is populated (and only that changes vs plate).
+--   dial   — a `ring`, which ROLLS each mark by its polar angle: `thetas` is
+--            populated (and only that changes vs plate).
+--   plug   — a `ring` whose `start` puts EVERY anchor at a negative angle, so
+--            `thetas` survives only if the emission test takes |θ| (a bare
+--            `θ > 1e-12` would drop it and leave both quads chart-axis-aligned).
+-- Two more parts pin the CONSUMERS, both of which now see N marks where they used
+-- to see one:
+--   slab   — discs wider than the layout pitch, so consecutive anchors OVERLAP:
+--            the §3.9 region law must arrange them into ONE solid, not four.
+--   swatch — an UN-raised distributed mark carrying a material: a flush DECAL
+--            record with one analytic footprint PER ANCHOR, on a CYLINDER WALL
+--            (the conformed / arc-length host, which also carries the wall axis).
+dist_mark_probe = shape {
+  let enamel: Material = material base_color:(0.8,0.2,0.1)
+
+  part plate = box (-0.3, -0.15, 0) (0.3, 0.15, 0.02)
+  surface plate_top = planar on plate normal:(0,0,1)
+  surface rivets = grid rows:2 cols:3 spread:(0.2..0.8, 0.25..0.75) on plate_top
+    of { disc 0.012 }
+  emboss rivets depth:0.005
+
+  part bar = box (-0.5, -0.06, 0.3) (0.5, 0.06, 0.32)
+  surface bar_top = planar on bar normal:(0,0,1)
+  surface studs = linear count:4 offset:0.2 on bar_top
+    of { i: index -> disc (0.015 + 0.006*i) }
+  emboss studs depth:0.004
+
+  part dial = disc 0.25 |> extrude 0.03 |> move (0, 0, 0.6)
+  surface dial_top = planar on dial normal:(0,0,1)
+  surface ticks = ring count:6 radius:0.16 on dial_top
+    of { quad 0.05 0.014 }
+  engrave ticks depth:0.006
+
+  part plug = box (-0.2, -0.2, 0.9) (0.2, 0.2, 0.92)
+  surface plug_top = planar on plug normal:(0,0,1)
+  surface keyway = ring count:2 radius:0.08 start:(-4.0) on plug_top
+    of { quad 0.06 0.02 }
+  engrave keyway depth:0.004
+
+  part slab = box (-0.3, -0.15, 1.2) (0.3, 0.15, 1.22)
+  surface slab_top = planar on slab normal:(0,0,1)
+  surface bumps = linear count:4 offset:0.08 on slab_top of { disc 0.06 }
+  emboss bumps depth:0.005
+
+  part swatch = cyl 0.2 0.3 |> move (0, 0, 1.5)
+  surface swatch_wall = cylindrical on swatch axis:(0,0,1)
+  surface dots = grid rows:2 cols:3 spread:(0.2..0.8, 0.25..0.75) on swatch_wall
+    of { disc 0.02 }
+  finish dots with:enamel
+}
