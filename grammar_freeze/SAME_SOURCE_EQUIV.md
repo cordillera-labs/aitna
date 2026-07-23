@@ -124,6 +124,24 @@ PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict   # exit 1 on 
 Needs the Rust CLI built: `cargo build -p aitna-cli` (else the RUST axis reports
 a parse-error per source and only RD↔PEG is compared).
 
+### It is a `cargo test` gate over the WHOLE corpus
+
+`rust/aitna-cli/tests/same_source_gate.rs` runs `--strict` with **no**
+`--probes-only`, so every corpus asset is swept on every `cargo test`. Runtime is
+~3s for 267 sources (11 probes + 256 assets).
+
+`--probes-only` survives as a fast local loop, but do not wire a gate to it: the
+11 probes cover the divergence-prone *expression* nodes only. `ReliefStmt.kind`
+(emboss/engrave) needs surface-mounting scaffolding and has no standalone probe,
+so under probes-only a Rust parser that mapped `engrave` → `"emboss"` passed
+clean; the full sweep catches it in 22 corpus assets.
+
+Sweep coverage caveat: the corpus half parses each file with the **pre-freeze**
+reference parser and re-emits it post-freeze, so the 28 `#`-commented assets in
+`aitna/eval/programs/` are silently skipped (they lex-error pre-freeze — the same
+invisibility `CONTRIBUTING.md` step 1 warns about). 256 of 285 `.aitna` files are
+actually swept; migrating those probes to `--` comments widens the sweep for free.
+
 ## Relationship to the other oracles
 
 - `structural_equiv` — PEG↔RD, EXPRESSION nodes only, THROUGH the lossy canon.

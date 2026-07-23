@@ -30,8 +30,11 @@ The old parser-equivalence oracle `structural_equiv` compares through `canon_ast
 (which erased the very fields the parsers disagreed on) and is EXPRESSION-ONLY
 (statement-level fields like `ReliefStmt.kind` / `AttachStmt.flip` are never
 compared there). `same_source_equiv` (lossless whole-statement schema) is the
-replacement and is wired as a `--strict --probes-only` gate in
-`rust/aitna-cli/tests/same_source_gate.rs`. `structural_equiv` / `stmt_equiv`
+replacement and is wired as a `--strict` **whole-corpus** gate in
+`rust/aitna-cli/tests/same_source_gate.rs` (promoted from `--probes-only`: the
+full sweep is 267 sources in ~3s and was already green, and probes-only was blind
+to the statement layer — `ReliefStmt.kind` has no standalone probe).
+`structural_equiv` / `stmt_equiv`
 survive only as the PRECEDENCE oracles; the debt is the two-oracle overlap until the
 precedence checks are folded in or clearly scoped.
 
