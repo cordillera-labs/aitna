@@ -410,3 +410,24 @@ suite NOT so wired (`oracle`, `structural_equiv`, `stmt_equiv`,
 
 Exit: one runner (`make check` or a `tools/` script) that runs the battery and
 returns a single status, so "the suites are green" is a claim someone can check.
+
+## `corpus_postfreeze/` is a gitignored generated input that goes stale silently
+
+`migrate_check` and `import_check` both read `corpus_postfreeze/`, which is
+**gitignored and generated** by `grammar_freeze/apply_codemod.py`. Nothing
+checks that it is newer than the sources it mirrors, so every time a probe
+lands both gates turn red with `missing corpus_postfreeze counterpart` and
+`AST MISMATCH` rows that look like codemod bugs but are stale twins.
+
+Observed twice on 2026-07-23: once as the pre-existing 63-file shortfall that
+regeneration fixed, and again the same night the moment five more probes landed.
+The fix each time is `PYTHONPATH=. python3 grammar_freeze/apply_codemod.py`, but
+nothing tells you that is what is wrong — the reported symptom points at the
+codemod, not at the snapshot.
+
+This is the SAME class as the stale Rust binary that `grammar_freeze/rust_bin.py`
+now refuses (a generated input silently accepted as current), and it wants the
+same treatment: compare the snapshot's mtime against the newest corpus source
+and refuse with the regeneration command, rather than grading against a stale
+mirror. Until then a red `migrate_check`/`import_check` should be regenerated
+before it is believed.
