@@ -1943,3 +1943,26 @@ fn dist_mark_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/dist_mark_probe.aitna",
     );
 }
+
+/// `dof frozen` gate — a joint whose DOF expression fails to EVALUATE freezes at
+/// rest 0 (`evaluator.py:4650–4656`) and the reference makes that LOUD by
+/// recording an EVAL_SKIPS row, which `ir.py:315–319` wraps onto the wire as
+/// `"<shape>:joint <name>: dof frozen: <err>"`. Freezing to the same number
+/// WITHOUT the diagnostic is byte-divergent even though every `joints` row
+/// matches — the shape that exposed this (`harbor_crane`, 17 followers driven by
+/// another joint's DOF name) had a wire-identical `joints` array and an empty
+/// `skips`. The strings, their ORDER, and the `unbound name '…'` spelling are all
+/// observable, so this pins a follower driven by a sibling joint's DOF name and a
+/// driver bound nowhere at all.
+#[test]
+fn dof_frozen_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__dof_frozen_probe.aitna", "dof_frozen_probe");
+}
+#[test]
+fn dof_frozen_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__dof_frozen_probe.aitna",
+        "dof_frozen_probe",
+        "aitna/eval/programs/dof_frozen_probe.aitna",
+    );
+}

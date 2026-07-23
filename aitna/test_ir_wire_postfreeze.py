@@ -621,6 +621,14 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # `dof frozen`: a joint whose DOF expr fails to evaluate freezes at rest 0 AND
+    # records an EVAL_SKIPS row, which `ir.py:315–319` wraps onto the wire as
+    # `"<shape>:joint <name>: dof frozen: <err>"`. Pins both the freeze and the
+    # DIAGNOSTIC (order + byte-exact text), which the `joints` rows cannot see.
+    (
+        "aitna/eval/programs/dof_frozen_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__dof_frozen_probe.aitna",
+    ),
 ]
 
 

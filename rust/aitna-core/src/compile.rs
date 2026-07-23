@@ -1082,7 +1082,7 @@ pub fn compile_static<'a>(
 
     // ---- joint layer (C3) ----
     let rel = relations::analyze_shape_relations(body);
-    let mut rows = eval_direct_joints(body, &mut env, &rel);
+    let mut rows = eval_direct_joints(shape, body, &mut env, &rel, &mut skips);
 
     // INLINE-INSTANCE joint subjects (`slide drawer(…) to:… by:runner`, `spin
     // searchlight_head to:… by:foot`): the subject is an instance that is NOT a
@@ -1815,9 +1815,11 @@ fn cyclic_flag(
 /// joint whose actuated part isn't attach-seated (all C3-gated cases). Instance
 /// joints, seat baking (C4), and channels are separate follow-ons.
 fn eval_direct_joints<'a>(
+    shape: &str,
     body: &'a [Stmt],
     env: &mut Env,
     rel: &relations::RelationAnalysis,
+    skips: &mut Vec<String>,
 ) -> Vec<JointRow<'a>> {
     let dm = sem::defmap(body);
     let subj = relations::attach_subject_names(body);
@@ -1902,8 +1904,16 @@ fn eval_direct_joints<'a>(
 
         let mut dof_value = 0.0;
         if let Some(node) = dof_expr.or(dof_default) {
-            if let Ok(Val::Num(n)) = env.eval(node) {
-                dof_value = n;
+            match env.eval(node) {
+                Ok(Val::Num(n)) => dof_value = n,
+                // A joint whose DOF expr fails to evaluate silently FREEZES at 0
+                // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
+                // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
+                // `"<shape>:joint <name>: dof frozen: <err>"`. The freeze itself
+                // was already ported; the DIAGNOSTIC is wire-visible (`.skips`),
+                // so it has to ride along byte-for-byte.
+                Err(e) => skips.push(format!("{shape}:joint {name}: dof frozen: {e}")),
+                Ok(_) => {}
             }
         }
 
