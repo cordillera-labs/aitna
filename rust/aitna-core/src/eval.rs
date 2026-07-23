@@ -337,7 +337,12 @@ impl<'a> Env<'a> {
                 let v = self.eval(x)?;
                 match op.as_str() {
                     "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
-                    // ∂/√/boundary are not part of the static geo subset yet.
+                    // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
+                    // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact, so
+                    // it is byte-identical to CPython on every input.
+                    "√" => Ok(Val::Num(v.as_f64()?.sqrt())),
+                    // ∂/boundary is not part of the static geo subset yet (it needs
+                    // a new edge-geometry wire variant).
                     _ => Err(format!("unsupported unary '{op}'")),
                 }
             }

@@ -1542,3 +1542,20 @@ fn mathfn_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/mathfn_probe.aitna",
     );
 }
+
+/// Unary `√` gate — the prefix-glyph spelling of `sqrt` (`_ev_Unary`,
+/// evaluator.py:304-305). `sqrt_glyph_probe` routes it through a `let`, a bare
+/// literal, a `move` component and a `scale` component. IEEE-exact, so the gate
+/// is about the glyph REACHING the arithmetic, not about ULPs.
+#[test]
+fn sqrt_glyph_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sqrt_glyph_probe.aitna", "sqrt_glyph_probe");
+}
+#[test]
+fn sqrt_glyph_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sqrt_glyph_probe.aitna",
+        "sqrt_glyph_probe",
+        "aitna/eval/programs/sqrt_glyph_probe.aitna",
+    );
+}

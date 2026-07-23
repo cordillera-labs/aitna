@@ -475,6 +475,14 @@ ASSETS = [
         "aitna/eval/programs/mathfn_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__mathfn_probe.aitna",
     ),
+    # Unary `√` gate — the prefix-glyph spelling of `sqrt` (`_ev_Unary`,
+    # evaluator.py:304), reached through a `let`, a `move` vector component and a
+    # `scale` component. IEEE-exact, so the gate is about the glyph reaching the
+    # arithmetic at all, not about ULPs.
+    (
+        "aitna/eval/programs/sqrt_glyph_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sqrt_glyph_probe.aitna",
+    ),
 ]
 
 
