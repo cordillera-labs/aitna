@@ -661,6 +661,62 @@ ASSETS = [
         "aitna/eval/programs/maintenance_gantry.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__maintenance_gantry.aitna",
     ),
+    # C4a MATE SOLVER gate battery (slice S3 — goldens minted from the REFERENCE
+    # BEFORE any Rust `attach` code exists, so the port cannot ratify its own
+    # bugs). Rust bails on `attach` today ("statement outside the static subset"),
+    # so the matching `eval_geo.rs` gates are `#[ignore]`d; slice S4 removes the
+    # attribute, it does not regenerate these files.
+    #
+    # `attach_probe`: the SMOKE gate — two direct parts, one seat, `to:<anchor-
+    # name>`. No `by:`, so `_frame_inv(source)` is a literal identity and the
+    # whole seat is `_frame_mat(target)`: a readable-by-hand Mat4 that pins
+    # `_make_frame`'s STRICT `abs(n[2]) < 0.9` transverse pick (right=(0,-1,0),
+    # up=(1,0,-0.0)) AND the fact that the product is really formed — up's `-0.0`
+    # washes to `+0.0` in the matmul, which short-cutting to `_frame_mat` misses.
+    # The unseated `base` must reach the wire un-wrapped (no `Xf`).
+    (
+        "aitna/eval/programs/attach_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__attach_probe.aitna",
+    ),
+    # `attach_chain_probe`: CHAINED seats (crown -> riser -> deck) so the
+    # `world(parent) @ local` DAG fold (evaluator.py:4234-4256) is exercised, not
+    # just one local mate. `crown`'s local seat is charted on the UNSEATED riser
+    # (the geo bake runs after the whole attach loop) so its z is 0.25; the wire
+    # carries 0.30, the only difference being riser's own 0.05 deck seat composed
+    # in front. Covers `to:(planar on P normal:N) at:(u,v)` (the Surface arm, off
+    # centre at (0.35,0.6) so a u/v swap fails loudly) and `to:(<surface> @
+    # center)`. Mints the coverage the corpus does NOT have: `roll:` (a real
+    # `Mat4.axis_angle` round trip at tau/8 — note m[0] and m[4] are DIFFERENT
+    # doubles) and `flip` (`roll += math.pi`; crown's world rotation is 5*tau/8,
+    # i.e. the two rolls composed through the fold).
+    (
+        "aitna/eval/programs/attach_chain_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__attach_chain_probe.aitna",
+    ),
+    # `seat_joint_probe`: the DOWNSTREAM half — what a seat does to the statements
+    # after it. `boss` is `attach`-seated with `to:(<path> @ t)`; `arm` is seated
+    # by a joint-as-mount (`joint … by:<inline Frame>`, evaluator.py:4199-4232),
+    # the ONLY spelling under which a part can be both seated and jointed (the
+    # relation-override rule kills an `attach` on a jointed part). Pins:
+    #   * `env.cache` write-back + PHASE ORDER — `swing`'s `to:` is ONE expression
+    #     evaluated TWICE: pre-bake inside `_attach_mat` (chart z=0.05, hence
+    #     local(arm) = a pure (0,0,0.11) translation) and post-bake in
+    #     `_eval_direct_joints` (chart z=0.55, the pivot on the wire). A lazily
+    #     memoizing Env returns one value for both reads and one of them is wrong.
+    #   * `_pose_anchor` (evaluator.py:4597-4606) BOTH ways: `swing` suppressed
+    #     (`st.by is not None`, and `target_on_sibling`), `tilt` RE-POSED — pivot
+    #     (0.2,0,0) -> (0,-0.2,0.61), axis (0,1,0) -> (1,0,0).
+    #   * `_seat_plane` (evaluator.py:4881-4892, :5168-5179) — both finish planes
+    #     are composed through `world_attach_mats` (boss 0.05->0.55, arm
+    #     0.06->0.6699999999999999); the gate is `any(AttachStmt …)`, so the
+    #     `attach boss` statement is load-bearing for ARM's plane too.
+    #   * `_mate_frame` (evaluator.py:1119-1131) — arm's (0,0,-1) underside mated
+    #     to boss's (0,0,1) top comes out a PURE TRANSLATION; without the
+    #     diag(1,-1,-1) the same seat acquires a half turn.
+    (
+        "aitna/eval/programs/seat_joint_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__seat_joint_probe.aitna",
+    ),
 ]
 
 

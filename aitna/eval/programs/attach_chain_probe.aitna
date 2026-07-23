@@ -1,0 +1,54 @@
+-- C4a slice S3 — CHAINED `attach` seats, so the seat DAG is exercised and not
+-- just one local mate. Three direct parts: `crown` seats onto `riser`, `riser`
+-- seats onto `deck`, `deck` is the unseated root.
+--
+--   world(deck)  = (no entry — never seated)
+--   world(riser) = local(riser)                     -- parent `deck` has no seat
+--   world(crown) = world(riser) @ local(crown)      -- evaluator.py:4234-4256
+--
+-- The fold is the whole point: `crown`'s target charts `riser` while
+-- `env.cache["riser"]` still holds the UNSEATED riser (the geo bake at
+-- evaluator.py:4258-4265 runs AFTER the whole attach loop), so local(crown) is
+-- expressed in riser's OWN frame and only becomes world-correct once the parent
+-- seat is composed in front of it. A port that baked each seat as it was solved
+-- would produce a `crown` that is right by accident here and wrong the moment
+-- the chain grows.
+--
+-- Target forms covered:
+--   `to:(planar on P normal:N) at:(u,v)` — the Surface arm of
+--       `_attach_target_frame` (10 corpus statements), which REQUIRES `at:` and
+--       samples `chart.surface_chart(...).sample(u,v)` -> ("frame", relieved o,
+--       nrm, tv, tu). Note the tangent SWAP: up = tv, right = tu.
+--   `to:(<surface> @ center)` — the same chart at (0.5,0.5) through `_ev_At`
+--       (8 corpus statements).
+--
+-- Deliberately minted coverage (the plan notes the corpus has NONE of either):
+--   `roll:` — `_roll_frame` rotates up/right about the target normal
+--       (evaluator.py:1051-1062). tau/8 is a real `Mat4.axis_angle` round trip,
+--       not the `abs(angle) < 1e-12` early-out that every roll-less attach takes.
+--   `flip`  — `roll += math.pi` inside `_attach_target_frame`, i.e. the SAME
+--       `_roll_frame` path with a half turn. `crown` therefore lands rotated a
+--       half turn in-plane relative to a plain seat; a port that treats `flip`
+--       as a normal negation (a reflection) gets det -1 and diverges.
+
+attach_chain_probe = shape {
+  let deck_x:     distance = 0.8
+  let deck_y:     distance = 0.6
+  let deck_z:     distance = 0.1
+  let riser_x:    distance = 0.3
+  let riser_y:    distance = 0.2
+  let riser_z:    distance = 0.5
+  let crown_side: distance = 0.16
+
+  -- every part is authored at its OWN origin; only the seats place them
+  part deck  = cube (deck_x, deck_y, deck_z)
+  part riser = cube (riser_x, riser_y, riser_z)
+  part crown = cube (crown_side, crown_side, crown_side)
+
+  -- Surface target + `at:(u,v)` + `roll:`. The (u,v) is deliberately OFF centre
+  -- so a u/v swap or a 0.5-hardcode fails loudly.
+  attach riser to:(planar on deck normal:(0,0,1)) at:(0.35, 0.6) roll:(tau / 8)
+
+  -- `(<surface> @ center)` target + `flip`, charted on the still-unseated riser
+  attach crown to:((planar on riser normal:(0,0,1)) @ center) flip
+}

@@ -2100,3 +2100,177 @@ fn bullseye_target_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/bullseye_target.aitna",
     );
 }
+
+// =====================================================================
+// C4a MATE SOLVER gate battery (slice S3 — NORMATIVE-FIRST).
+//
+// The goldens below were minted from the PYTHON REFERENCE and hand-verified
+// BEFORE any Rust `attach` support was written, so the implementation cannot
+// ratify its own bugs. `compile_static` currently rejects the statement
+// ("statement outside the static subset: attach", compile.rs), which makes
+// `compile_twin`'s `.expect("compile")` panic — so every gate here is
+// `#[ignore]`d.
+//
+// HOW SLICE S4 TURNS THESE ON: delete the `#[ignore]` + `C4A_PENDING` line from
+// each test below. Nothing else. Do NOT re-run
+// `python3 -m aitna.test_ir_wire_postfreeze --update` — the goldens are the
+// contract S4 is being measured against, and regenerating them from a green
+// Rust run is exactly the failure mode this ordering exists to prevent.
+//     grep -rn 'C4A_PENDING' rust/aitna-core/tests/    # the full switch list
+// =====================================================================
+
+/// C4A_PENDING — the SMOKE gate. `attach_probe`: two direct parts, one seat,
+/// `to:<anchor-name>` (the `pipe_gate_valve` shape, reduced). No `by:`, so
+/// `_attach_source_frame(None)` is the identity basis at the origin and
+/// `_frame_inv` of it is a literal identity Mat4 — the whole seat is
+/// `_frame_mat(target)`.
+///
+/// The seat is `[0,1,0,0, -1,0,0,0, 0,0,1,0.12, 0,0,0,1]` and every entry is
+/// load-bearing:
+///   * the rotation exists at all only because of `_make_frame`'s transverse
+///     reference pick — `(0,0,1)` when `abs(n[2]) < 0.9`, else `(1,0,0)`. A +Z
+///     anchor normal fails the test and takes `(1,0,0)`, giving
+///     right=(0,-1,0), up=(1,0,-0.0). A port that treats a +Z-normal seat as a
+///     pure translation emits an identity rotation here. (The BRANCH is pinned,
+///     not the `<`-vs-`<=` boundary; that wants a `seat.rs` unit test.)
+///   * `m[9]` is `+0.0`, NOT the `-0.0` that `up[2]` carries (and that the
+///     `anchors` block on the same wire still shows): `0.0 + (-0.0) == +0.0`,
+///     so it only comes out this way if the product is really formed instead of
+///     short-cut to `_frame_mat(target)`. Numerically `-0.0 == 0.0`, so this one
+///     is caught ONLY by the byte-exact provenance gate, never the struct gate.
+///   * `base` carries NO seat, so it must reach the wire un-wrapped — the bake
+///     loop only touches names in `local_attach_mats`, and `edges` stays empty
+///     (an anchor target references no part, so there is no `attach_parent`).
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn attach_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__attach_probe.aitna", "attach_probe");
+}
+/// C4A_PENDING — trig-free and sum-free (one `sqrt` on a unit vector), so the
+/// byte-exact half must pass regardless of libm.
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn attach_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__attach_probe.aitna",
+        "attach_probe",
+        "aitna/eval/programs/attach_probe.aitna",
+    );
+}
+
+/// C4A_PENDING — the DAG FOLD gate. `attach_chain_probe`: `crown` seats onto
+/// `riser`, `riser` seats onto `deck`, so `world_attach_mat` composes
+/// `world(parent) @ local` (evaluator.py:4234-4256) instead of baking one local
+/// mate.
+///
+/// The witness is a single number. `crown`'s target charts `riser` while
+/// `env.cache["riser"]` still holds the UNSEATED riser (the geo bake runs after
+/// the WHOLE attach loop), so local(crown) has z = 0.25 — riser's own half
+/// height. The golden carries **0.30**: 0.25 plus riser's 0.05 deck-top seat,
+/// composed by the fold. A port that baked each seat as it solved it emits 0.25
+/// and passes every other assertion in the file.
+///
+/// Target forms: `to:(planar on P normal:N) at:(u,v)` — the Surface arm, which
+/// REQUIRES `at:` — sampled OFF centre at (0.35, 0.6) so a u/v swap or a
+/// 0.5-hardcode diverges (translation lands at x=-0.12, y=0.06, not the centre);
+/// and `to:(<surface> @ center)` through `_ev_At`.
+///
+/// Deliberately minted coverage the corpus does NOT have (C4A_MATE_SOLVER_PLAN,
+/// "`roll:`/`flip` x0 — port them anyway"):
+///   * `roll:(tau/8)` — a REAL `Mat4.axis_angle` round trip through
+///     `_roll_frame`, not the `abs(angle) < 1e-12` early-out. Note that
+///     riser's `m[0]` (0.7071067811865476) and `m[4]` (0.7071067811865475) are
+///     DIFFERENT doubles: they come out of the rotation matrix and the
+///     `tip - zero` differencing, so a hand-built `Rz(theta)` shortcut with one
+///     shared `cos` value diverges in the last ULP.
+///   * `flip` — `roll += math.pi` on the TARGET frame. crown's world rotation is
+///     the two rolls composed (tau/8 + tau/2 = 5*tau/8, i.e. m[0] ~ -0.7071);
+///     a port that implements `flip` as a normal negation gets det -1 and a
+///     mirrored part.
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn attach_chain_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__attach_chain_probe.aitna",
+        "attach_chain_probe",
+    );
+}
+/// C4A_PENDING — carries `Mat4::axis_angle` trig (cos/sin of tau/8 and pi), so
+/// this half is kept SEPARATE from the struct gate: a last-ULP libm mismatch
+/// here must not be able to mask a fold bug the struct gate would catch.
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__attach_chain_probe.aitna",
+        "attach_chain_probe",
+        "aitna/eval/programs/attach_chain_probe.aitna",
+    );
+}
+
+/// C4A_PENDING — the DOWNSTREAM gate: what a seat does to the statements that
+/// run after it. `seat_joint_probe` seats `boss` with `attach … to:(<path> @ t)`
+/// and seats `arm` with a joint-as-mount (`joint … by:<inline Frame>`,
+/// evaluator.py:4199-4232). The mount spelling is forced, not stylistic: the
+/// relation-override rule (`relation_resolution.analyze_shape_relations`, last
+/// relation on a part wins) KILLS an `attach` on a part a joint later actuates,
+/// so `attach P` + `joint … P` cannot coexist and a `by:` mount is the only way
+/// a part is both seated and jointed. That also means this gate needs the
+/// joint-`by:` desugar (plan step 4), not just the seat solver (step 3).
+///
+/// Four things are pinned, each with a number that only comes out right one way:
+///
+/// 1. `env.cache` WRITE-BACK + PHASE ORDER (evaluator.py:4263-4265). `swing`'s
+///    `to:` is ONE expression evaluated TWICE:
+///      * inside `_attach_mat` during the mount loop, BEFORE the bake — `boss`
+///        still reads UNSEATED, chart centre z=0.05, so
+///        `local_attach_mats["arm"]` is a pure `(0,0,0.11)` TRANSLATION,
+///        expressed in boss's own frame, which is exactly what the fold expects;
+///      * again in `_eval_direct_joints`, AFTER the bake wrote the seated boss
+///        back — same text, chart centre z=**0.55**, and that is the pivot on
+///        the wire.
+///    A Rust `Env` that resolves lazily and memoizes returns ONE value for both
+///    reads: force `boss` early and local(arm) becomes (0,0,0.61) with pivot
+///    0.55; skip the write-back and the pivot becomes 0.05. Both keep the file
+///    compiling. 0.11-vs-0.55 IS the contract.
+///
+/// 2. `_pose_anchor` (evaluator.py:4597-4606), both sides of the seat-transport
+///    partition:
+///      * `swing` — SUPPRESSED (`st.by is not None`; `target_on_sibling` agrees,
+///        it reads `boss`), so the target is used verbatim.
+///      * `tilt` — RE-POSED. `pin` references no part and `arm` HAS a seat, so
+///        `part_mat` multiplies: pivot (0.2,0,0) -> (0,-0.2,0.61) and axis
+///        (0,1,0) -> (1,0,0). This is the ONLY branch that multiplies, and it
+///        cannot exist without a seated-AND-jointed part.
+///
+/// 3. `_seat_plane` (evaluator.py:4881-4892, :5168-5179). The finish pass builds
+///    its OWN `Env`, so `planar on <part>` charts UN-seated there and reaches the
+///    realized faces only by composing `world_attach_mats`: boss's plane point
+///    goes 0.05 -> 0.55, arm's 0.06 -> 0.6699999999999999 (the float artifact of
+///    0.61 + 0.06 — a recomputed 0.67 diverges). The gate is
+///    `any(isinstance(s, A.AttachStmt) …)`, so the `attach boss` statement is
+///    load-bearing for ARM's plane too.
+///
+/// 4. `_mate_frame` (evaluator.py:1119-1131), gated on the RAW `by:` tag. arm's
+///    `(0,0,-1)` underside mated to boss's `(0,0,1)` top is a pair of exactly
+///    opposed cardinal faces, so the seat comes out a PURE TRANSLATION —
+///    `diag(1,-1,-1)` negating up AND normal (det +1) is what cancels the
+///    half turn. Skip it and local(arm) picks one up; negate only the normal and
+///    the determinant flips.
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn seat_joint_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__seat_joint_probe.aitna", "seat_joint_probe");
+}
+/// C4A_PENDING — trig-free (every basis here is cardinal), so the byte-exact
+/// half must pass regardless of libm; the only float subtleties are the
+/// `0.6699999999999999` finish-plane composition and the `-0.0` washout.
+#[test]
+#[ignore = "C4A_PENDING: Rust cannot compile `attach` until slice S4"]
+fn seat_joint_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__seat_joint_probe.aitna",
+        "seat_joint_probe",
+        "aitna/eval/programs/seat_joint_probe.aitna",
+    );
+}
