@@ -526,6 +526,15 @@ ASSETS = [
         "aitna/eval/programs/catmull_elbow_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__catmull_elbow_probe.aitna",
     ),
+    # 2-D profile prims (`annulus`/`sector`/`ngon`/`polygon`) — the flat prims the
+    # chart/vocab tier already modelled before the builtins existed. Pins the
+    # `?`-optional sector defaults (a0=0.0, a1=TAU), the BANKER'S round on `ngon`
+    # sides (6.5 -> 6, 7.5 -> 8), `polygon`'s forced z=0, and that all four take
+    # colon-NAMED args (they route through `_pargs`, not raw positional reads).
+    (
+        "aitna/eval/programs/geo_prim2d_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__geo_prim2d_probe.aitna",
+    ),
 ]
 
 

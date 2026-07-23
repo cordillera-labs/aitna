@@ -1966,6 +1966,58 @@ impl<'a> Env<'a> {
                 let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
                 prim("disc", json!({"r": r}))
             }
+            // `annulus inner outer` — a flat washer (`_call_annulus`,
+            // `evaluator.py:847`). NOT simply connected (`PRIM_TRAITS`): the hole
+            // means a mount on it is E-CAP, and `annulus |> extrude` is the hollow
+            // band the `cylindrical` selector splits into outer/inner walls.
+            "annulus" => {
+                let i = self.parg(pos, named, 0, "inner")?.as_f64()?;
+                let o = self.parg(pos, named, 1, "outer")?.as_f64()?;
+                prim("annulus", json!({"inner": i, "outer": o}))
+            }
+            // `sector radius [a0] [a1]` — a filled pie wedge (`_call_sector`,
+            // `evaluator.py:852`). `a0`/`a1` are the `?`-optional params of
+            // `vocab.PRIM_PARAMS["sector"]`, so they take NAMED args too and default
+            // to 0 / τ (`std::f64::consts::TAU` is bit-identical to `2*math.pi`).
+            "sector" => {
+                let r = self.parg(pos, named, 0, "radius")?.as_f64()?;
+                let a0 = match self.parg(pos, named, 1, "a0") {
+                    Ok(v) => v.as_f64()?,
+                    Err(_) => 0.0,
+                };
+                let a1 = match self.parg(pos, named, 2, "a1") {
+                    Ok(v) => v.as_f64()?,
+                    Err(_) => std::f64::consts::TAU,
+                };
+                prim("sector", json!({"r": r, "a0": a0, "a1": a1}))
+            }
+            // `ngon sides radius` — a filled regular polygon (`_call_ngon`,
+            // `evaluator.py:858`). `sides` goes through Python's BANKER'S `round`.
+            "ngon" => {
+                let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;
+                let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
+                prim(
+                    "ngon",
+                    json!({"sides": sides.round_ties_even() as i64, "r": r}),
+                )
+            }
+            // `polygon [p0, p1, …]` — a filled irregular 2-D polygon
+            // (`_call_polygon`, `evaluator.py:862`). The points are read in the
+            // canonical XY plane and **z is forced to 0** (coplanar by
+            // construction), so a 3-component point's z is DISCARDED. The list is an
+            // AST-level read (`Val` has no list variant) — the `polyline` precedent.
+            "polygon" => {
+                let items = match pos.first().map(|e| &e.kind) {
+                    Some(ExprKind::List(items)) => items.as_slice(),
+                    _ => return Err("polygon needs a point list: polygon [p0, p1, …]".into()),
+                };
+                let mut pts = Vec::with_capacity(items.len());
+                for it in items {
+                    let p = self.eval(it)?.v3()?;
+                    pts.push(json!([p[0], p[1], 0.0]));
+                }
+                prim("polygon", json!({ "pts": pts }))
+            }
             // `circle r` — a closed OUTLINE (a Path), NOT a filled disc
             // (`_call_circle`, `evaluator.py:872`). The Path/Surface split is
             // load-bearing: extruding a Path gives a Surface shell, a Surface a

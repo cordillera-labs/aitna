@@ -1664,3 +1664,23 @@ fn catmull_elbow_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/catmull_elbow_probe.aitna",
     );
 }
+
+/// 2-D profile prim gate (`annulus`/`sector`/`ngon`/`polygon`) — the flat prims the
+/// chart/vocab tier modelled long before the builtins that produce them existed.
+/// `geo_prim2d_probe` pins the four hazards: the `?`-optional `sector` defaults
+/// (`a0` = 0.0, `a1` = TAU, and `a1` still defaults when only `a0` is given),
+/// Python's BANKER'S `round` on `ngon` sides (6.5 -> 6, 7.5 -> 8), `polygon`
+/// forcing z to 0 (a 3-component point loses its z), and that all four accept
+/// colon-NAMED args — they route through `_pargs`, not a raw positional read.
+#[test]
+fn geo_prim2d_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__geo_prim2d_probe.aitna", "geo_prim2d_probe");
+}
+#[test]
+fn geo_prim2d_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__geo_prim2d_probe.aitna",
+        "geo_prim2d_probe",
+        "aitna/eval/programs/geo_prim2d_probe.aitna",
+    );
+}
