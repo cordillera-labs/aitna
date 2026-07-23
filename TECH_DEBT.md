@@ -146,3 +146,30 @@ It documents the 60-FAIL state. At least one row is known wrong: the
 `bullseye_target` REAL-BUG entry (`:88`, RC4a finish-target host-part) is fixed —
 that asset's only remaining divergence was the two `ztol` float-format lines, now
 also fixed. Either re-triage against the current 10 FAILs or retire the file.
+
+## The conformance corpus is inconsistent with itself (surfaced by making `gen_conformance` safe)
+
+Fixing `gen_conformance.py`'s destructive regeneration turned it into an honest
+reporter, and it immediately reported three pre-existing problems. None is
+caused by the fix; all were previously masked by the fact that nobody dared run
+the script.
+
+1. **28 twins on disk have no `MANIFEST` row.** They are gated by `eval_geo.rs`
+   and `test_ir_wire_postfreeze.py` (which reference paths directly) but are
+   invisible to `conformance.rs`, `sem_parity.rs` and `gen_ast.py`, which all
+   read the MANIFEST. Registering them is a real coverage win — `conformance`
+   passes with them added — but it also widens the sem-parity sweep, and they
+   currently lack `SEM_EXPECT`/`W_EXPECT` rows, so both sweeps fail until those
+   are generated. Deliberate follow-up, not a regeneration side effect.
+2. **13 committed twins differ from what `emit_postfreeze` now produces**, and
+   the difference is an EMITTER BUG, not staleness: juxtaposed clause syntax is
+   mis-emitted, `0..tau rest: 0` → `0..tau(rest: 0)`, which rebinds `rest:` from
+   a joint clause to a call argument. A blind `--update` would corrupt all 13.
+   Fix the emitter before accepting that drift. (Independently hit while
+   authoring `where_probe` during the tail-port campaign, and worked around
+   there by dropping `rest:`.)
+3. **The oracle has grown a negative (`_neg_08`, `cube(1)`) that was never
+   committed** — so one "must reject" case has no fixture.
+
+Exit: fix the emitter (2), then regenerate with `--update` and review the diff,
+then decide on (1) with the EXPECT rows generated alongside.

@@ -89,9 +89,14 @@ Every step below exists because skipping it has silently cost us coverage:
    the MANIFEST row the conformance/AST sweeps never see it — and a later
    `gen_conformance.py` run, which rebuilds `tests/corpus` FROM the MANIFEST,
    **deletes the twin** and silently breaks whatever gate hangs off it.
-4. **Never run `gen_conformance.py` wholesale.** It wipes and regenerates
-   `tests/corpus`, destroying the `#`-syntax probes and the
-   `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT` manifests.
+4. **`gen_conformance.py` is a dry run by default** — it reports what it would
+   change and writes nothing, so running it is safe and is in fact the quickest
+   way to see whether the corpus has drifted. `--update` applies the writes and
+   `--prune` deletes orphans; both want a reviewed diff. (It used to `rm` the
+   whole directory on every run, which ate the `#`-syntax probe twins and the
+   hand-maintained `SEM_EXPECT`/`W_EXPECT`/`IMOUNT_EXPECT`/`IUNUSED_EXPECT`
+   manifests. It now owns only `*.aitna` + `MANIFEST` and never deletes a twin
+   it cannot regenerate.)
 5. **A probe that carries ANY reference diagnostic needs a `corpus/W_EXPECT`
    row** — `gen_ast` will not supply it and `sem_parity::corpus_matches_w_expect`
    will fail. Prefer renaming a local (e.g. away from an operator head, which
