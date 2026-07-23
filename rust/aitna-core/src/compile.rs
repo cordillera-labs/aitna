@@ -1036,6 +1036,10 @@ pub fn compile_static<'a>(
             // NOTHING to the wire: `A.WhereStmt` appears nowhere in the
             // reference evaluator/ir, and `AssetIR` has no predicate field.
             StmtKind::Where(_) => {}
+            // A `fn` declaration emits nothing on its own — it is a value binding
+            // the environment picks up (`Env::from_body_with_params`) and only its
+            // CALL SITES contribute geometry.
+            StmtKind::Fn { .. } => {}
             _ => {
                 return Err(format!(
                     "statement outside the static subset: {}",

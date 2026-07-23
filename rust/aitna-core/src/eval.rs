@@ -17,6 +17,7 @@
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde_json::{json, Value};
 
@@ -181,6 +182,20 @@ fn vec_json(v: [f64; 3]) -> Value {
     json!([v[0], v[1], v[2]])
 }
 
+/// A user `fn` declaration — the reference's `FnVal` (`evaluator.py:92`), which
+/// pairs the AST with the **defining** `Env` (a closure). The port keeps ONE flat
+/// `Env` per shape, so the closure environment is recorded as a flag instead: a
+/// file-level fn resolves names against the FILE scope, never the calling shape's
+/// body (`call_fn`, `evaluator.py:608–612` — "an imported fn resolves its own
+/// module's siblings, not the caller's"). `Rc` so `maybe_fn` hands back a cheap
+/// owned handle that outlives the `&self` borrow.
+struct FnDecl {
+    params: Vec<(String, Option<String>)>,
+    body: Expr,
+    /// declared at file level ⇒ its defining scope is the file scope.
+    file: bool,
+}
+
 /// A shape's evaluation environment: `let`/`part` bindings, `param` declarations
 /// (resolved to their compile-time binding or default), and a stack of local
 /// scopes, with on-demand resolution and memoization (mirrors `Env`).
@@ -201,6 +216,25 @@ pub struct Env<'a> {
     /// supplies its own `&mut Vec<String>`; a raw-geo stamp has no such caller,
     /// so it drains here and `compile_static` folds it into the asset's skips.
     skips: Vec<String>,
+    /// User `fn` declarations reachable from the SHAPE scope, innermost scope last
+    /// (index 0 = the shape body; a block body pushes one, `_ev_Block`). Swapped
+    /// out for the duration of a FILE-level fn body, which sees only `file_fns` —
+    /// the reference's separate file `Env` object.
+    fn_scopes: Vec<HashMap<String, Rc<FnDecl>>>,
+    /// Top-level `fn` declarations — the file scope's own (`_file_scope`,
+    /// `evaluator.py:3383`), reached by `_maybe_fn`'s `outer` fallthrough.
+    fn_file: HashMap<String, Rc<FnDecl>>,
+    /// Top-level `let`/`def` bindings kept UNMERGED (they are ALSO folded into
+    /// `defs` with body priority). A file-level fn body must read the FILE
+    /// binding even when the calling shape shadows the name.
+    defs_file: HashMap<String, &'a Expr>,
+    /// The file scope's own memo table (the reference file `Env.cache`), kept
+    /// apart from `cache` for exactly the same shadowing reason.
+    cache_file: HashMap<String, Val>,
+    /// `> 0` while a FILE-level fn body is evaluating: `lookup` then sees only the
+    /// call frame, the file scope's defs, and the built-in constants — no shape
+    /// param, `let`, or local.
+    file_depth: usize,
 }
 
 impl<'a> Env<'a> {
@@ -214,6 +248,7 @@ impl<'a> Env<'a> {
     pub fn from_body_with_params(body: &'a [Stmt], binding: HashMap<String, f64>) -> Env<'a> {
         let mut defs = HashMap::new();
         let mut params = HashMap::new();
+        let mut fns = HashMap::new();
         for st in body {
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
@@ -224,6 +259,15 @@ impl<'a> Env<'a> {
                 }
                 StmtKind::Param { name, default, .. } => {
                     params.insert(name.as_str(), default.as_ref());
+                }
+                // A `fn` is a VALUE binding in the reference (`VALUE_DEFS`,
+                // evaluator.py:77) but never a resolvable *value* here — no corpus
+                // fn is passed around as one — so it lands in its own table.
+                StmtKind::Fn { name, params: ps, body: b, .. } => {
+                    fns.insert(
+                        name.clone(),
+                        Rc::new(FnDecl { params: ps.clone(), body: b.clone(), file: false }),
+                    );
                 }
                 _ => {}
             }
@@ -237,6 +281,11 @@ impl<'a> Env<'a> {
             resolving: Vec::new(),
             locals: Vec::new(),
             skips: Vec::new(),
+            fn_scopes: vec![fns],
+            fn_file: HashMap::new(),
+            defs_file: HashMap::new(),
+            cache_file: HashMap::new(),
+            file_depth: 0,
         }
     }
 
@@ -254,6 +303,17 @@ impl<'a> Env<'a> {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     self.defs.entry(name.as_str()).or_insert(value);
+                    // …and again UNSHADOWED, for a file-level fn body (see `defs_file`).
+                    self.defs_file.insert(name.clone(), value);
+                }
+                // A top-level `fn` is reached only after the shape body's own
+                // (`_maybe_fn`'s `outer` fallthrough, evaluator.py:594), so it lives
+                // in a separate table rather than shadowing `fn_scopes[0]`.
+                StmtKind::Fn { name, params, body, .. } => {
+                    self.fn_file.insert(
+                        name.clone(),
+                        Rc::new(FnDecl { params: params.clone(), body: body.clone(), file: true }),
+                    );
                 }
                 _ => {}
             }
@@ -276,6 +336,23 @@ impl<'a> Env<'a> {
             if let Some(v) = sc.get(name) {
                 return Ok(v.clone());
             }
+        }
+        // Inside a FILE-level fn body we ARE the file `Env` (`call_fn` evaluates the
+        // body in `fn.env`): its `params` is empty and its `defs`/`cache` are the
+        // file's, so the shape's params/lets/locals are invisible and a file-level
+        // binding of the same name wins. `locals` above is the call frame only — it
+        // was swapped out on entry.
+        if self.file_depth > 0 {
+            if let Some(v) = self.cache_file.get(name) {
+                return Ok(v.clone());
+            }
+            if self.defs_file.contains_key(name) {
+                return self.resolve_file_def(name);
+            }
+            if let Some(c) = const_val(name) {
+                return Ok(Val::Num(c));
+            }
+            return Err(format!("unbound name '{name}'"));
         }
         if let Some(n) = self.binding.get(name) {
             return Ok(Val::Num(*n));
@@ -304,6 +381,123 @@ impl<'a> Env<'a> {
             None => Val::Num(0.0),
         };
         self.cache.insert(name.to_string(), v.clone());
+        Ok(v)
+    }
+
+    /// `_maybe_fn` (`evaluator.py:586`) — the user `fn` bound to `name`: innermost
+    /// declaring scope first, then the file scope (the `outer` fallthrough). The
+    /// reference's step (a) — a local holding an `FnVal` — has no analogue: no
+    /// `Val::Fn` exists, because no corpus fn is ever passed as a value.
+    fn maybe_fn(&self, name: &str) -> Option<Rc<FnDecl>> {
+        for sc in self.fn_scopes.iter().rev() {
+            if let Some(d) = sc.get(name) {
+                return Some(Rc::clone(d));
+            }
+        }
+        self.fn_file.get(name).map(Rc::clone)
+    }
+
+    /// `call_fn` (`evaluator.py:598`). Arguments evaluate in the CALLER's scope,
+    /// iterating the params in DECLARATION order — a named arg beats the positional
+    /// slot, a missing one is a hard error (so *which* arg is reported depends on
+    /// declaration order, which is observable through the skip list). The body then
+    /// evaluates in the fn's DEFINING scope, which for a file-level fn is the file
+    /// scope: `locals`/`fn_scopes` are swapped for empty ones and `file_depth` gates
+    /// `lookup` onto the file tables.
+    ///
+    /// `subject` carries a pipe's left-hand value, which the reference splices in as
+    /// positional arg 0 via an already-evaluated `_Lit` node (`evaluator.py:1645`).
+    fn call_user_fn(
+        &mut self,
+        name: &str,
+        decl: &FnDecl,
+        subject: Option<Val>,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Result<Val, String> {
+        let off = usize::from(subject.is_some());
+        let mut scope: HashMap<String, Val> = HashMap::new();
+        for (i, (pname, _ann)) in decl.params.iter().enumerate() {
+            let v = if let Some((_, e)) = named.iter().find(|(k, _)| k == pname) {
+                self.eval(e)?
+            } else if i == 0 && off == 1 {
+                subject.clone().unwrap()
+            } else if i >= off && i - off < pos.len() {
+                self.eval(&pos[i - off])?
+            } else {
+                return Err(format!("fn '{name}' missing arg '{pname}'"));
+            };
+            scope.insert(pname.clone(), v);
+        }
+        let saved = if decl.file {
+            self.file_depth += 1;
+            Some((
+                std::mem::take(&mut self.locals),
+                std::mem::take(&mut self.fn_scopes),
+            ))
+        } else {
+            None
+        };
+        self.locals.push(scope);
+        let out = self.eval(&decl.body);
+        self.locals.pop();
+        if let Some((l, f)) = saved {
+            self.locals = l;
+            self.fn_scopes = f;
+            self.file_depth -= 1;
+        }
+        out
+    }
+
+    /// `_ev_Block` (`evaluator.py:355`) — a `{ … result … }` body used as a value.
+    /// ONE scope is pushed; `let` and nested `fn` locals bind SEQUENTIALLY (a later
+    /// local sees the earlier ones); then `result` is evaluated and the scope pops.
+    fn eval_block(&mut self, blk: &crate::ast::Block) -> Result<Val, String> {
+        self.locals.push(HashMap::new());
+        self.fn_scopes.push(HashMap::new());
+        let out = self.eval_block_body(blk);
+        self.fn_scopes.pop();
+        self.locals.pop();
+        out
+    }
+
+    fn eval_block_body(&mut self, blk: &crate::ast::Block) -> Result<Val, String> {
+        for st in &blk.locals {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } => {
+                    let v = self.eval(value)?;
+                    self.locals.last_mut().unwrap().insert(name.clone(), v);
+                }
+                StmtKind::Fn { name, params, body, .. } => {
+                    // A block-local fn closes over the SAME env (`FnVal(st, self)`),
+                    // so it is never a file-scope fn.
+                    let d = Rc::new(FnDecl {
+                        params: params.clone(),
+                        body: body.clone(),
+                        file: false,
+                    });
+                    self.fn_scopes.last_mut().unwrap().insert(name.clone(), d);
+                }
+                _ => {}
+            }
+        }
+        self.eval(&blk.result)
+    }
+
+    /// `_resolve_def` on the FILE `Env` — a top-level `let`/`def` resolved (and
+    /// memoized) in the file scope's own tables. The cycle guard is keyed apart
+    /// from the shape's so a shadowed name cannot false-trip it.
+    fn resolve_file_def(&mut self, name: &str) -> Result<Val, String> {
+        let key = format!("file:{name}");
+        if self.resolving.contains(&key) {
+            return Err(format!("cyclic definition '{name}'"));
+        }
+        let expr = *self.defs_file.get(name).unwrap();
+        self.resolving.push(key);
+        let out = self.eval(expr);
+        self.resolving.pop();
+        let v = out?;
+        self.cache_file.insert(name.to_string(), v.clone());
         Ok(v)
     }
 
@@ -364,7 +558,9 @@ impl<'a> Env<'a> {
                 // `let r: FrameSet = ring …` and `place`'s operand get their value.
                 // (`place`/`map` are excluded: both REQUIRE an `of` and raise without
                 // one, so a bare call keeps erroring exactly as the reference does.)
-                if matches!(name, "grid" | "linear" | "ring" | "radial") {
+                if matches!(name, "grid" | "linear" | "ring" | "radial")
+                    && self.maybe_fn(name).is_none()
+                {
                     let mut skips = Vec::new();
                     let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
                     self.skips.append(&mut skips);
@@ -378,6 +574,12 @@ impl<'a> Env<'a> {
             // A trailing relation clause. The static geo subset only consumes
             // `<selector> on <solid>` → a `SurfaceSel` mount value.
             ExprKind::Clause { word, head, arg } => self.eval_clause(word, head, arg),
+            // A parameterless `{ … result … }` is a BLOCK BODY (the reference parses
+            // it as `A.Block`, evaluated by `_ev_Block`) — the shape a `fn f() = {…}`
+            // body takes here, since `fn_stmt` parses its body with plain `expr()`.
+            // A closure WITH binders (`{ i -> … }`) is a combinator body: its host
+            // consumes the AST directly and it is never evaluated as a value.
+            ExprKind::Closure { params, body } if params.is_empty() => self.eval_block(body),
             other => Err(format!("cannot evaluate {other:?}")),
         }
     }
@@ -1676,7 +1878,18 @@ impl<'a> Env<'a> {
                 let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
                 Ok(apply_mat(subj, mat))
             }
-            other => Err(format!("unsupported transform '{other}'")),
+            // A user fn used in a pipe (`apply_transform`, evaluator.py:1645): the
+            // subject becomes positional arg 0. The reference checks the `_xf_*`
+            // transforms first and the fn only after — matched here by testing it in
+            // the fallthrough arm. (The reference then falls through to the piped
+            // BUILD ops, which this match folds in above; a user fn named `extrude`
+            // would therefore lose here and win there. No corpus collision exists.)
+            other => {
+                if let Some(decl) = self.maybe_fn(other) {
+                    return self.call_user_fn(other, &decl, Some(subj), pos, named);
+                }
+                Err(format!("unsupported transform '{other}'"))
+            }
         }
     }
 
@@ -1697,6 +1910,14 @@ impl<'a> Env<'a> {
         pos: &[Expr],
         named: &[(String, Expr)],
     ) -> Result<Val, String> {
+        // A user `fn` (`call`, evaluator.py:533–555). Dispatch order is load-bearing:
+        // a sibling/imported SHAPE of the same name WINS over a fn — that resolution
+        // happens upstream (`compile.rs::part_instance`), never reaching here — while
+        // a fn WINS over every builtin, so a user `fn sin(...)`/`fn disc(...)` shadows
+        // the builtin. Hence: first thing in this function, ahead of the whole match.
+        if let Some(decl) = self.maybe_fn(head) {
+            return self.call_user_fn(head, &decl, None, pos, named);
+        }
         let prim = |kind: &str, params: Value| {
             Ok(Val::Geo(Box::new(Geo::Prim {
                 kind: kind.to_string(),

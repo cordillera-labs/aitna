@@ -502,6 +502,18 @@ ASSETS = [
         "aitna/eval/programs/align_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__align_probe.aitna",
     ),
+    # `fn` gate — a user fn is a CLOSURE (`FnVal`, evaluator.py:92): arguments
+    # evaluate in the CALLER's scope, the body in the fn's DEFINING scope. The
+    # file-level `stack_lift` reads a `bay_gap` the shape ALSO binds, so the
+    # `stacked` part's Z column (0.5, not 8.0) is the byte-exact witness for the
+    # scoping law. Also covers a block body (`let` locals + `result` union), a
+    # fn→fn call, a piped fn (subject → positional arg 0), named args in reverse
+    # declaration order, a zero-arg fn, and an expression-body fn driving a
+    # coupled joint DOF.
+    (
+        "aitna/eval/programs/fn_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__fn_probe.aitna",
+    ),
 ]
 
 

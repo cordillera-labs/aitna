@@ -1604,3 +1604,28 @@ fn align_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/align_probe.aitna",
     );
 }
+
+/// `fn` gate — user-defined functions. A fn is a CLOSURE (`FnVal`,
+/// evaluator.py:92): `call_fn` (evaluator.py:598-615) evaluates the ARGUMENTS in
+/// the caller's scope but the BODY in the fn's DEFINING scope, so an imported /
+/// file-level fn resolves its own module's siblings, never the caller's. The
+/// file-level `stack_lift` in this probe reads a `bay_gap` the shape ALSO binds,
+/// and the `stacked` part's Z column is the witness: 1 * 0.25 * 2 = 0.5 from the
+/// FILE binding, versus 1 * 4.0 * 2 = 8.0 from the caller's — a silent wrong
+/// answer with no other symptom. Also covered: a block body (`let` locals bound
+/// sequentially then a `result` union), a fn calling a fn, a fn used in a pipe
+/// (the subject splices in as positional arg 0, evaluator.py:1645), both args
+/// passed NAMED in reverse declaration order, a zero-arg fn, and an
+/// expression-body fn driving a coupled joint DOF (`rest` 0.55).
+#[test]
+fn fn_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__fn_probe.aitna", "fn_probe");
+}
+#[test]
+fn fn_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__fn_probe.aitna",
+        "fn_probe",
+        "aitna/eval/programs/fn_probe.aitna",
+    );
+}

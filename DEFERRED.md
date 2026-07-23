@@ -90,6 +90,20 @@ Single-shape solid/surface `offset` is native to every backend and shipped
 (NOT Field-gated — see DECISIONS.md). Path offset stays deferred: a 3-D space
 curve has no canonical offset normal.
 
+## Cross-module `fn` in the Rust port — deferred (rides the imported-sub-shape epic)
+
+The `fn` statement is ported (`eval.rs`: `FnDecl`/`maybe_fn`/`call_user_fn`/
+`eval_block`), covering same-shape, block-bodied, fn→fn, piped and file-level fns.
+What is NOT ported is a fn reached through a module alias — `hw.flange(0.05, 8)`
+(`aitna/eval/programs/mounted_bracket.aitna:9-14`), which the reference dispatches
+via the `@apply` module-member arm (`evaluator.py:544-550`). Three things are
+missing at once: `head_name` rejects a `Field(...)` call head, `modules.rs` does not
+hand the evaluator a module `Env` to resolve the member against, and `@apply` needs
+a real closure `Val::Fn` (the corpus otherwise never passes a fn as a value, so the
+port deliberately keeps fns out of `Val`). It fails cleanly today — "unsupported
+call head Field(…)" → the asset SKIPs — and belongs with the imported-sub-shape
+work, which needs the same module-`Env` plumbing.
+
 ## `pow` / `^` operator — deferred
 
 No exponentiation operator yet. Deferred; no blocker recorded.
