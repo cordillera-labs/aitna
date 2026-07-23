@@ -102,7 +102,9 @@ hand the evaluator a module `Env` to resolve the member against, and `@apply` ne
 a real closure `Val::Fn` (the corpus otherwise never passes a fn as a value, so the
 port deliberately keeps fns out of `Val`). It fails cleanly today — "unsupported
 call head Field(…)" → the asset SKIPs — and belongs with the imported-sub-shape
-work, which needs the same module-`Env` plumbing.
+work, which needs the same module-`Env` plumbing. Since C4a completed this is
+**3 of the 12 remaining `ir_equiv` SKIPs** (`mounted_bracket`, `sensor_tower`,
+`spaceship_patrol`) — the largest non-C4b bucket left.
 
 ## `pow` / `^` operator — deferred
 
@@ -351,9 +353,11 @@ instances (instance_probe), the finish layer (inst_finish_probe), and
 mirror/radial combinators (hinge_walker/spectrum_ring) all gate byte-exact.
 
 Remaining for the roadmap (separate epics):
-- **C4 seat-baking** — `world_attach_mats` non-empty → `_pose_anchor` non-identity;
-  seated integration (`instance-parent`/root-seat provenance, `attach … to:(… on
-  body …)`). All instancing today is UNSEATED (host_part/host_owner None).
+- ~~**C4 seat-baking**~~ — LANDED as C4a; see the next section. (`world_attach_mats`
+  is non-empty, `_pose_anchor` is live with its full suppression partition, and a
+  single-level instance is seated by a `by:` mount, with the `instance-parent`
+  edge and root-seat provenance. What is still UNSEATED is the C4b half — every
+  case reached through an `attach` STATEMENT on a non-direct part.)
 - **C0 charting** — surface-mounted combinators (`grid/ring/radial … on S`),
   selector finish targets (`planar/faces/cap … normal:/axis:`), `@`-sample
   placements/mounts, and the keypad's `grid on keypad_zone`.
@@ -361,6 +365,71 @@ Remaining for the roadmap (separate epics):
   geo tree has no `Texture` variant.
 - `of [list]` cycling, `linear/grid` chart-free layouts, imported sub-shapes
   (only local siblings today). (Grandchild finish propagation landed — see above.)
+  `of [list]` is the last remaining `ir_equiv` SKIP outside C4b and the module
+  tier: `orbital_dock`'s `part pad_ring = ring count:6 radius:0.34 of [nav_beacon,
+  squat_beacon]`, which surfaces as `unbound name 'nav_beacon'` because the list
+  members are sibling SHAPE names the harvest never binds.
+
+### IR seat baking (C4a) — LANDED; C4b (distributed seats) deferred
+
+`compile_static` runs the reference's seat pass (`evaluator.py:4143-4270`) and
+`ir_equiv` FAIL is **0**. `seat.rs` ports the mate primitives (`_norm3` Neumaier /
+`_dot3` naive, `_make_frame`, `_frame_mat`/`_frame_inv`, `_roll_frame`,
+`_mate_frame`, `_subject_port`, `_attach_mat`); `relief.rs` ports `_relieved`;
+`compile.rs` grows the world-seat DAG fold, the `Xf` bake, `_pose_anchor` with
+its full suppression partition, the joint-`by:`-as-mount desugar
+(`evaluator.py:4199-4238`), `cap`/`caps` finish regions, and seated-instance
+provenance (`instance-parent` edge, `host_part`/`host_owner`). Gated by
+`attach_probe` / `attach_chain_probe` / `seat_joint_probe` plus in-crate unit
+tests for the branches the corpus cannot reach.
+
+Three hazards it is worth not rediscovering, each pinned by a minted test:
+- the **exact-identity gate** (`evaluator.py:4263`) is a 16-element float `==`; a
+  seat landing on bit-exact identity emits no `Xf` at all;
+- the **`env.cache` write-back** (`:4265`) is why the phase order is a contract —
+  a later `surface`/`joint` charts the SEATED geometry, and the finish pass then
+  runs in a FRESH env and re-composes through `_seat_plane`;
+- `world(parent) @ local` and `frame_mat(tgt) @ frame_inv(src)` both go through
+  `seat::matmul_ref` (compensated), not `Mat4::matmul` — see TECH_DEBT's open
+  question on that pair.
+
+Three branches stay UNMEASURABLE and are recorded rather than papered over:
+loosening the exact-identity gate to an epsilon (nothing in the corpus lands
+within 1e-12 of identity without being identity); `matmul_ref` → naive in the
+world fold (TECH_DEBT's open question); and the `path @ t` Range guard — no asset
+spells `@ lo..hi` on a spine.
+
+Corrections to the retired plan's slicing, recorded so they are not re-derived:
+`roll:`/`flip` have zero corpus statements and were ported with deliberately
+minted coverage (`eval_geo.rs`, the crown/riser probe). And **a part is never
+both `attach`-seated and jointed** — `relation_resolution` makes the LAST
+relation on a part win, so `attach P` followed by `joint … P` kills the attach
+(`W-REL-OVERRIDE`) and the reverse kills the joint. `_pose_anchor`'s re-posing
+branch — the only one that multiplies — is therefore unreachable through
+`attach` at all, and only the joint-`by:` mount can gate it.
+
+**Deferred — C4b, the 8 remaining `ir_equiv` SKIPs.** All are `attach` (the
+joint-`by:` mount path already handles single-copy instance subjects):
+- **stamped subject → `_distribute_attach`** (`evaluator.py:4171-4187`): 1 shape,
+  `mirror_scan_rig`'s `part pods = mirror axis:x of {…}`. Genuinely unported —
+  the seat has to be conjugated through each copy's stamp map.
+- **a declared single-copy INSTANCE subject**: 3 shapes — `relay_mast_kit::head`,
+  `stacked_silo_kit::middle`, `twin_pod_hauler::big_pod`. Note the Rust bail
+  labels these `_distribute_attach` too, which is **misleading**: the reference
+  gates `_distribute_attach` on `subj.stamps`, and a single-copy instance has
+  none, so it takes the ordinary `_attach_mat` arm and `_apply_mat` distributes
+  over the rig members. This is the arm the `by:` mount pass already grew in S5
+  (`slot(n).is_some() || boundary(n)` + the `PortRec`); the `attach` loop just
+  never got it.
+- **an anonymous instance subject**: 4 shapes — `cabinet_lamp_unit`, `frigate`,
+  `mining_crawler`, `water_tower_kit`. **This bail is now stale.** The reference
+  harvests anonymous `AttachStmt` and `JointStmt` subjects in the same loop
+  (`evaluator.py:4112-4134`); slice S5 ported only the `JointStmt` half
+  (`compile.rs:1284`), which is how `parts_drawer_v2` and `harbor_searchlight`
+  went green. The `attach` half wants the same `subj_names` mint, the same
+  `harvest_instance`, and the same `PortRec` for `by:<port>` — plausibly ~10
+  lines. Left undone deliberately: it is C4b by the retired plan's own table and
+  could surface new FAILs, so it wants its own slice and its own ratchet move.
 
 ## `py_sq` depends on the HOST libm — ratification deferred (trigger: wasm, or cross-host goldens)
 
