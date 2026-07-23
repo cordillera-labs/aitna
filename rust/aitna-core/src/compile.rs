@@ -2119,10 +2119,22 @@ fn resolve_joint_membership(
             .iter()
             .filter(|k| k.part.as_ref().is_some_and(|p| qclo.contains(p)))
             .collect();
-        if let Some(best) = owners
-            .iter()
-            .max_by_key(|k| (closures[&k.name].len(), tree_depth(&k.name)))
-        {
+        // TIE-BREAK: `evaluator.py:4318` selects with Python's `max(owners, key=…)`,
+        // which keeps the FIRST maximal element (declaration order wins a tie).
+        // Rust's `Iterator::max_by_key` documents the opposite — it keeps the LAST —
+        // and `min_by_key`'s first-wins is about the MINIMUM, so neither adaptor
+        // expresses "first maximum". Spell the scan out: replace only on a STRICTLY
+        // greater key, so an equal key never displaces the earlier candidate.
+        // (Two joints on the same part with equal (closure-size, tree-depth) is real:
+        // `harbor_crane`'s `spreader_side_a` is the subject of two such joints.)
+        let mut best: Option<(&JointRow, (usize, usize))> = None;
+        for k in &owners {
+            let key = (closures[&k.name].len(), tree_depth(&k.name));
+            if best.is_none_or(|(_, bk)| key > bk) {
+                best = Some((k, key));
+            }
+        }
+        if let Some((best, _)) = best {
             part_owner.insert(name.clone(), best.name.clone());
         }
     }
