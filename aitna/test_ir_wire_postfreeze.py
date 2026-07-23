@@ -535,6 +535,16 @@ ASSETS = [
         "aitna/eval/programs/geo_prim2d_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__geo_prim2d_probe.aitna",
     ),
+    # Symbolic geo ops: the CALL forms of `extrude`/`thicken`/`shell`/`bridge`
+    # (positional-only in the reference), `|> shell`, `group`, and `double_sided` —
+    # an IDENTITY that must emit NO node on either the call or the pipe path (the
+    # three `slab_*` parts must be the same tree). Also pins the chart tier's
+    # `Group` arm: marking a group of surfaces is E-CAP with the map-over-faces
+    # steer, which rides the wire in `skips`.
+    (
+        "aitna/eval/programs/geo_ops_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__geo_ops_probe.aitna",
+    ),
 ]
 
 

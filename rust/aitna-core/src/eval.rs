@@ -1823,13 +1823,52 @@ impl<'a> Env<'a> {
                     segments,
                 })))
             }
-            "extrude" | "thicken" => {
+            "extrude" => {
                 let h = self.eval(&pos[0])?.as_f64()?;
                 Ok(Val::Geo(Box::new(Geo::Extrude {
                     profile: Some(Box::new(subj.geo()?)),
                     height: h,
                 })))
             }
+            // `|> thicken t?` (`_build_piped`, evaluator.py:2071): an Extrude with a
+            // sheet-metal DEFAULT thickness — unlike `extrude`, the arg is optional.
+            "thicken" => {
+                let t = if pos.is_empty() {
+                    0.04
+                } else {
+                    self.eval(&pos[0])?.as_f64()?
+                };
+                Ok(Val::Geo(Box::new(Geo::Extrude {
+                    profile: Some(Box::new(subj.geo()?)),
+                    height: t,
+                })))
+            }
+            // `|> shell t?` (`_xf_shell`, evaluator.py:2046 / `_build_piped`:2074) —
+            // hollow a solid to a wall; `t` defaults to 0.04.
+            "shell" => {
+                let t = if pos.is_empty() {
+                    0.04
+                } else {
+                    self.eval(&pos[0])?.as_f64()?
+                };
+                Ok(Val::Geo(Box::new(Geo::Shell {
+                    child: Some(Box::new(subj.geo()?)),
+                    thickness: t,
+                })))
+            }
+            // `a |> bridge b` (`_build_piped` bridge, evaluator.py:2084): the piped
+            // subject is the first solid.
+            "bridge" => {
+                let b = self.eval(&pos[0])?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Bridge {
+                    a: Some(Box::new(subj.geo()?)),
+                    b: Some(Box::new(b)),
+                })))
+            }
+            // `|> double_sided` (`_xf_double_sided`, evaluator.py:728) — marks a
+            // one-sided surface as two-sided. Geometrically a PASSTHROUGH: it must
+            // emit NO node, or the wire grows a wrapper the reference never writes.
+            "double_sided" => Ok(subj),
             // `profile |> revolve(angle?)` (`_build_piped` revolve): angle defaults
             // to τ (a full revolution). Same fold as the call form.
             "revolve" => {
@@ -2204,6 +2243,87 @@ impl<'a> Env<'a> {
                 Ok(Val::Geo(Box::new(Geo::Loft {
                     a: Some(Box::new(a)),
                     b: Some(Box::new(b)),
+                })))
+            }
+            // The CALL forms of the build ops. Every one of these reads `n.pos[i]`
+            // POSITIONALLY in the reference — no `_parg`, so no named fallback:
+            // routing them through `parg` would silently accept `extrude(height:…)`
+            // that the reference rejects.
+            //
+            // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
+            // pipe form `|> extrude h` is the same node.
+            "extrude" => {
+                let profile = self.eval(&pos[0])?.geo()?;
+                let h = self.eval(&pos[1])?.as_f64()?;
+                Ok(Val::Geo(Box::new(Geo::Extrude {
+                    profile: Some(Box::new(profile)),
+                    height: h,
+                })))
+            }
+            // `thicken(profile, t?)` (`_call_thicken`, evaluator.py:2180) — an
+            // Extrude with the sheet-metal default thickness 0.04.
+            "thicken" => {
+                let profile = self.eval(&pos[0])?.geo()?;
+                let t = if pos.len() > 1 {
+                    self.eval(&pos[1])?.as_f64()?
+                } else {
+                    0.04
+                };
+                Ok(Val::Geo(Box::new(Geo::Extrude {
+                    profile: Some(Box::new(profile)),
+                    height: t,
+                })))
+            }
+            // `shell(x, t?)` (`_call_shell`, evaluator.py:2185) — hollow a solid to a
+            // wall; `t` defaults to 0.04.
+            "shell" => {
+                let child = self.eval(&pos[0])?.geo()?;
+                let t = if pos.len() > 1 {
+                    self.eval(&pos[1])?.as_f64()?
+                } else {
+                    0.04
+                };
+                Ok(Val::Geo(Box::new(Geo::Shell {
+                    child: Some(Box::new(child)),
+                    thickness: t,
+                })))
+            }
+            // `bridge(a, b)` (`_call_bridge`, evaluator.py:2206) — a zero-DOF
+            // auto-face loft between two built SOLIDS: no profiles, no args beyond
+            // the two solids. The face pick + skin live in the realizer.
+            "bridge" => {
+                let a = self.eval(&pos[0])?.geo()?;
+                let b = self.eval(&pos[1])?.geo()?;
+                Ok(Val::Geo(Box::new(Geo::Bridge {
+                    a: Some(Box::new(a)),
+                    b: Some(Box::new(b)),
+                })))
+            }
+            // `double_sided x` (`_call_double_sided`, evaluator.py:724) — marks a
+            // one-sided surface two-sided. Geometrically a PASSTHROUGH: it emits NO
+            // node, so the subject's tree reaches the wire unwrapped.
+            "double_sided" => self.eval(&pos[0]),
+            // `group [g0, g1, …]` (`_call_group`, evaluator.py:3254) — collect raw
+            // geo into one `Group` VALUE (`rig` null, `stamps` empty — `geo_to_json`
+            // walks every dataclass field, so both ride the wire regardless). A
+            // NON-list argument is wrapped in a one-item Group, not passed through.
+            "group" => {
+                let mut items: Vec<Geo> = Vec::new();
+                match pos.first() {
+                    None => {}
+                    Some(e) => match &e.kind {
+                        ExprKind::List(elems) => {
+                            for it in elems {
+                                items.push(self.eval(it)?.geo()?);
+                            }
+                        }
+                        _ => items.push(self.eval(e)?.geo()?),
+                    },
+                }
+                Ok(Val::Geo(Box::new(Geo::Group {
+                    items,
+                    rig: None,
+                    stamps: Vec::new(),
                 })))
             }
             // `plane s` — a `s×s` filled quad (`_call_plane`).

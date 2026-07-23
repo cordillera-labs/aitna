@@ -1684,3 +1684,50 @@ fn geo_prim2d_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/geo_prim2d_probe.aitna",
     );
 }
+
+/// Symbolic geo-op gate — the build ops whose CALL forms were never dispatched
+/// (`extrude`/`thicken`/`shell`/`bridge`, all POSITIONAL-only in the reference:
+/// `_call_extrude` reads `n.pos[0]`/`n.pos[1]` with no named fallback), the missing
+/// `|> shell`, `group`, and `double_sided` — an IDENTITY that must emit NO node on
+/// either path, which the three identical `slab_*` trees pin. `thicken`/`shell`
+/// default their thickness to 0.04. The `badge` mark pins the chart tier's `Group`
+/// arm: a group of surfaces has many charts, so the mount is E-CAP with the
+/// map-over-faces steer (the message rides the wire in `skips`).
+#[test]
+fn geo_ops_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__geo_ops_probe.aitna", "geo_ops_probe");
+}
+#[test]
+fn geo_ops_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__geo_ops_probe.aitna",
+        "geo_ops_probe",
+        "aitna/eval/programs/geo_ops_probe.aitna",
+    );
+}
+
+/// `surface_chart(Group)` — the chart tier's `Group` arm (`chart.py:999`). A group
+/// of surfaces has MANY charts, so mounting on one is E-CAP, and the reason names
+/// the steer (map the mount over the faces). Without the arm a `Group` fell through
+/// to the generic "not a charted surface", losing the steer.
+///
+/// This is gated here rather than from a probe because the reference records a
+/// failed relief in `skips` and keeps compiling, while the Rust port propagates it
+/// as a hard compile error — so a probe carrying the `emboss` would not build.
+#[test]
+fn group_surface_chart_is_ecap_with_the_map_over_faces_steer() {
+    let g = Geo::Group {
+        items: vec![Geo::Prim {
+            kind: "quad".into(),
+            params: serde_json::json!({"w": 0.2, "h": 0.2}),
+        }],
+        rig: None,
+        stamps: vec![],
+    };
+    let ch = aitna_core::chart::surface_chart(&g);
+    assert!(!ch.charted, "a Group of surfaces has no single chart");
+    assert_eq!(
+        ch.reason,
+        "a group of surfaces has many charts — map the mount over the faces instead"
+    );
+}

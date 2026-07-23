@@ -1718,6 +1718,12 @@ pub fn surface_chart(geo: &Geo) -> Chart {
             "a holed / boolean face has no single chart — mount a world-space `ring`, or \
              a hole-free sub-range",
         ),
+        // A `Group` of surfaces (`chart.py:999`): many charts, no single one — the
+        // steer is to MAP the mount over the faces instead. Without this arm a group
+        // fell through to the generic "not a charted surface", losing the steer.
+        Geo::Group { .. } => uncharted(
+            "a group of surfaces has many charts — map the mount over the faces instead",
+        ),
         _ => uncharted("not a charted surface"),
     }
 }

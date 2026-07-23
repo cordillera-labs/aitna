@@ -157,3 +157,48 @@ fn geo_typed_roundtrip_matches_wire() {
         diffs.join("\n")
     );
 }
+
+/// Round-trip cases for the `Geo` variants added after the pre-freeze
+/// `golden/ir_wire` set was frozen. `geo_typed_roundtrip_matches_wire` sweeps only
+/// those goldens, so a NEW node kind has no coverage there — and `Geo`
+/// deserialization is documented to loud-error on an unmodeled tag, which is
+/// exactly the failure this pins. Each literal below is the wire the REFERENCE
+/// emits (`geo_to_json` walks every dataclass field, so `None`/empty fields ride
+/// too).
+#[cfg(feature = "serde")]
+#[test]
+fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
+    use aitna_core::geo::Geo;
+    use serde_json::Value;
+
+    let cases: &[(&str, &str)] = &[
+        // `bridge(a, b)` — a zero-DOF auto-face loft between two SOLIDS.
+        (
+            "Bridge",
+            r#"{"$": "Bridge",
+                "a": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.1}},
+                "b": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.06}}}"#,
+        ),
+        // A `Bridge` with both slots empty — the dataclass defaults are `None`.
+        ("Bridge/empty", r#"{"$": "Bridge", "a": null, "b": null}"#),
+    ];
+
+    let mut diffs = Vec::new();
+    for (label, text) in cases {
+        let original: Value = serde_json::from_str(text).expect("case parses");
+        match serde_json::from_value::<Geo>(original.clone()) {
+            Ok(g) => {
+                let back = serde_json::to_value(&g).expect("geo serializes");
+                if back != original {
+                    diffs.push(format!("{label}: round-trip differs\n  got {back}"));
+                }
+            }
+            Err(e) => diffs.push(format!("{label}: deserialize failed: {e}")),
+        }
+    }
+    assert!(
+        diffs.is_empty(),
+        "post-freeze Geo node kinds diverged:\n{}",
+        diffs.join("\n")
+    );
+}

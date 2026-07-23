@@ -92,6 +92,7 @@ eval__programs__gantry_dolly.aitna ACCEPT
 eval__programs__gauge_tick_dial.aitna ACCEPT
 eval__programs__gauges.aitna ACCEPT
 eval__programs__gear_spinner_beacon.aitna ACCEPT
+eval__programs__geo_ops_probe.aitna ACCEPT
 eval__programs__geo_prim2d_probe.aitna ACCEPT
 eval__programs__gimbal_lamp.aitna ACCEPT
 eval__programs__glowing_bore_bushing.aitna ACCEPT

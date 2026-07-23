@@ -124,6 +124,17 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
+    /// A zero-DOF auto-face loft between two built SOLIDS (`geo.py:339` — `a`/`b`):
+    /// each solid's nearest usable flat face is picked and a wall skinned between
+    /// them, with no author-supplied profiles. Symbolic here — the face pick and the
+    /// skin live in the realizer.
+    Bridge {
+        #[serde(default)]
+        a: Option<Box<Geo>>,
+        #[serde(default)]
+        b: Option<Box<Geo>>,
+    },
+
     /// Hollow a Solid to a wall (Solidify, offset inward): the OUTER wall stays,
     /// a real INNER wall appears at `outer − thickness`. Mirrors `geo.py:312`
     /// (`child`/`thickness`). Only reached as a `cylindrical`-selector host (a
