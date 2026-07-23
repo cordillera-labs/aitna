@@ -21,20 +21,27 @@ authoritative from the Python reference (`check_text`):
      file exactly — a genuine cross-parser oracle despite the pre/post-freeze
      split (the reference cannot parse the post-freeze corpus directly).
 
+  2b. The companion W_EXPECT (the FULL per-asset warning verdict — every W- row,
+     unfiltered) and I_EXPECT (the FULL per-asset INFO verdict as `CODE:count`
+     pairs). `sem_parity.rs` compares BOTH sides unfiltered, so an over-emission
+     is as visible as an under-emission. I_EXPECT supersedes the older ad-hoc
+     IMOUNT_EXPECT / IUNUSED_EXPECT pair, which gated 2 of the 20 I-codes.
+
   3. BOUNDARY positives — small programs that parse under BOTH front ends and for
      which the reference emits a specific E-NAME / E-SORT / E-DOF. Written to
      `rust/aitna-core/tests/sem_cases/<slug>` with a `MANIFEST` of `<slug> <code>`
      lines, each verified to actually emit that code via `check_text`.
 
 The Rust test (`tests/sem_parity.rs`) asserts its `sem::check` agrees: E-NAME
-clean over the corpus, the E-SORT/E-DOF EXPECT reproduced per file, and the
-target code on each boundary case.
+clean over the corpus, the E-SORT/E-DOF EXPECT reproduced per file, the full
+W-/I-verdicts reproduced per file, and the target code on each boundary case.
 
 Run from the repo root:  PYTHONPATH=. python3 grammar_freeze/gen_sem.py
 """
 from __future__ import annotations
 import glob
 import os
+from collections import Counter
 
 from aitna.checker import check_text
 
@@ -448,18 +455,16 @@ def main() -> int:
     ename_dirty: list[str] = []
     sem_expect: list[tuple[str, str]] = []
     w_expect: list[tuple[str, str]] = []
-    # I-MOUNT is CORPUS-PRESENT (unlike the other info rows) — 10 assets carry it,
-    # 260 fires in all, harbor_crane alone accounts for 175. So instead of a bare
-    # cleanliness guard we freeze a per-slug COUNT: `sem::check` over each frozen
-    # post-freeze twin must reproduce the reference's I-MOUNT count exactly (a
-    # genuine cross-parser oracle for the pairwise rig-connectivity lint).
-    imount_expect: list[tuple[str, int]] = []
-    # I-UNUSED-PARAM is also CORPUS-PRESENT (spiral_conduit alone carries 2 — a
-    # helix whose radius/height params were left dangling after the knots were
-    # hardcoded). Same treatment as I-MOUNT: a per-slug COUNT the Rust twin must
-    # reproduce exactly (a cross-parser oracle for `suggest_unused_params`' body
-    # walk), rather than a bare cleanliness guard.
-    iunused_expect: list[tuple[str, int]] = []
+    # The FULL I-tier verdict, per slug, as CODE:count pairs. The info rows are
+    # richly corpus-present (I-MOUNT alone fires 260× across 10 assets, 175 of
+    # them on harbor_crane) and none of them is in `SEM_CODES`/`IMPLEMENTED_W`,
+    # so the E-/W- multiset guards never see them: without this manifest an
+    # over- OR under-emission anywhere in the 20-code I tier is invisible. A
+    # COUNT (not a set) is the right granularity — these are per-site nudges, so
+    # dropping 174 of harbor_crane's 175 I-MOUNTs must still be a failure. Any
+    # slug absent from the file must emit ZERO info rows.
+    # (Supersedes the old ad-hoc IMOUNT_EXPECT / IUNUSED_EXPECT pair.)
+    i_expect: list[tuple[str, str]] = []
     for path in files:
         res = check_text(open(path).read(), name=path)
         if not res.parsed:
@@ -474,12 +479,10 @@ def main() -> int:
         ws = sorted(d.code for d in res.diagnostics if d.code.startswith("W-"))
         if ws:
             w_expect.append((slug(path), ",".join(ws)))
-        nmount = sum(1 for d in res.diagnostics if d.code == "I-MOUNT")
-        if nmount:
-            imount_expect.append((slug(path), nmount))
-        nunused = sum(1 for d in res.diagnostics if d.code == "I-UNUSED-PARAM")
-        if nunused:
-            iunused_expect.append((slug(path), nunused))
+        infos = Counter(d.code for d in res.diagnostics if d.code.startswith("I-"))
+        if infos:
+            i_expect.append((slug(path),
+                             ",".join(f"{c}:{infos[c]}" for c in sorted(infos))))
     if ename_dirty:
         print(f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):")
         for d in ename_dirty:
@@ -503,25 +506,26 @@ def main() -> int:
     for name, cs in w_expect:
         print(f"  {name} -> {cs}")
 
-    imount_expect.sort()
-    with open(os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"), "w") as fh:
-        for name, n in imount_expect:
-            fh.write(f"{name} {n}\n")
-    total_mount = sum(n for _, n in imount_expect)
-    print(f"wrote IMOUNT_EXPECT: {len(imount_expect)} corpus asset(s), "
-          f"{total_mount} I-MOUNT fires total")
-    for name, n in imount_expect:
-        print(f"  {name} -> {n}")
-
-    iunused_expect.sort()
-    with open(os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"), "w") as fh:
-        for name, n in iunused_expect:
-            fh.write(f"{name} {n}\n")
-    total_unused = sum(n for _, n in iunused_expect)
-    print(f"wrote IUNUSED_EXPECT: {len(iunused_expect)} corpus asset(s), "
-          f"{total_unused} I-UNUSED-PARAM fires total")
-    for name, n in iunused_expect:
-        print(f"  {name} -> {n}")
+    i_expect.sort()
+    with open(os.path.join(CORPUS_DIR, "I_EXPECT"), "w") as fh:
+        for name, cs in i_expect:
+            fh.write(f"{name} {cs}\n")
+    i_tally: Counter[str] = Counter()
+    for _, cs in i_expect:
+        for pair in cs.split(","):
+            code, n = pair.rsplit(":", 1)
+            i_tally[code] += int(n)
+    print(f"wrote I_EXPECT: {len(i_expect)} corpus asset(s) carry an info row, "
+          f"{sum(i_tally.values())} fires total across {len(i_tally)} code(s)")
+    for code in sorted(i_tally):
+        print(f"  {code} -> {i_tally[code]} fire(s)")
+    # the two ad-hoc predecessors are now subsumed by I_EXPECT — remove them so a
+    # stale copy can't keep a deleted gate alive.
+    for stale in ("IMOUNT_EXPECT", "IUNUSED_EXPECT"):
+        p = os.path.join(CORPUS_DIR, stale)
+        if os.path.exists(p):
+            os.remove(p)
+            print(f"removed superseded {stale}")
 
     # 3. BOUNDARY positives.
     os.makedirs(OUT_DIR, exist_ok=True)

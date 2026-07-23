@@ -8,7 +8,7 @@
 //! arguments). Planar-weld coplanarity stays deferred (it needs symbolic
 //! coordinate evaluation).
 //!
-//! Five contracts, all pinned by `grammar_freeze/gen_sem.py`:
+//! Six contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
 //! 1. E-NAME CLEAN over the corpus — every committed, buildable asset resolves
 //!    every name. The synthetic `_boundary_*`/`_neg_*` fixtures are excluded.
@@ -18,21 +18,31 @@
 //!    almost all clean; the few that legitimately carry a diagnostic (e.g. a
 //!    `cap` reaching into a sub-shape instance) are listed and must match.
 //! 3. WARNING EXPECT reproduced — the reference's per-asset W-verdict
-//!    (`tests/corpus/W_EXPECT`), FILTERED to the W-codes the checker has ported,
-//!    is reproduced likewise. Unlike the error rows the corpus is NOT clean of
-//!    warnings (idiomatic assets shadow operator heads, e.g. a `part hull`), so
-//!    this is a positive-bearing multiset match. A later W-slice widens the
-//!    filter (`IMPLEMENTED_W`) without regenerating W_EXPECT.
-//! 4. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
+//!    (`tests/corpus/W_EXPECT`), UNFILTERED: every W-code either side emits is
+//!    compared. Unlike the error rows the corpus is NOT clean of warnings
+//!    (idiomatic assets shadow operator heads, e.g. a `part hull`), so this is a
+//!    positive-bearing multiset match. It used to filter BOTH sides down to the
+//!    W-codes Rust had ported (`IMPLEMENTED_W`), which made a Rust-side
+//!    OVER-emission of any other W-code invisible — that is how a correct
+//!    `W-POLYGON-FLAT` on `geo_prim2d_probe` sat unrecorded in a stale W_EXPECT.
+//!    The filter is gone; re-run `gen_sem.py` when a new W-code lands.
+//! 4. INFO EXPECT reproduced — the reference's per-asset I-verdict as per-code
+//!    COUNTS (`tests/corpus/I_EXPECT`, `<slug> CODE:n[,CODE:n…]`), likewise
+//!    unfiltered and likewise both-ways. Counts, not sets: the info rows are
+//!    per-site nudges (`harbor_crane` alone carries 175 I-MOUNTs), so emitting
+//!    one where the reference emits 175 must fail. Supersedes the ad-hoc
+//!    `IMOUNT_EXPECT`/`IUNUSED_EXPECT` pair, which gated 2 of the 20 I-codes.
+//! 5. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
 //!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME / W-RANGE / W-CONST /
 //!    W-EASE / W-POLYGON-FLAT). The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
-//!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE /
-//!    W-POLYGON-FLAT are CORPUS-ABSENT (no committed asset trips them), so they
-//!    are NOT in `IMPLEMENTED_W` and are verified only here + by sem.rs units.
-//! 5. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
+//!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE are
+//!    CORPUS-ABSENT (no committed asset trips them) and are verified only here +
+//!    by sem.rs units; W-POLYGON-FLAT is corpus-PRESENT (`geo_prim2d_probe`) and
+//!    so is additionally pinned by contract 3.
+//! 6. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
 //!    typing, unknown-member E-NAME, E-IMPORT for a missing file / cycle /
@@ -179,32 +189,34 @@ fn corpus_matches_sem_expect() {
     );
 }
 
-/// The WARNING rows `sem::check` has ported so far. `W_EXPECT` records each
-/// asset's FULL reference W-verdict; this parity filters BOTH sides to the codes
-/// below, so a later W-slice extends this set (and re-runs green) without
-/// touching `W_EXPECT`.
-const IMPLEMENTED_W: &[&str] = &[
-    "W-SHADOW-HEAD",
-    "W-NAME-CONST",
-    "W-RESULT-NAME",
-    "W-RANGE",
-    "W-DOF-UNITS",
-    "W-REVOLVE-FLAT",
-    "W-ANIM-LCM",
-    "W-ANIM-MULTI",
-    "W-REL-OVERRIDE",
-];
-
 /// The Rust `sem::check` reproduces the reference's per-asset WARNING verdict
-/// (`W_EXPECT`), restricted to the ported W-codes — the corpus is NOT warning-
-/// clean (idiomatic assets shadow operator heads), so this is a positive-bearing
-/// multiset match, not a clean guard.
+/// (`W_EXPECT`) — the corpus is NOT warning-clean (idiomatic assets shadow
+/// operator heads), so this is a positive-bearing multiset match, not a clean
+/// guard.
+///
+/// UNFILTERED, both ways. This used to project both sides through an
+/// `IMPLEMENTED_W` list of "the 9 W-codes Rust has ported", which meant a Rust
+/// over-emission of any of the other 10 was invisible AND a stale W_EXPECT could
+/// hide a Rust row that was in fact CORRECT (`W-POLYGON-FLAT` on
+/// `geo_prim2d_probe`: reference emits it, the frozen manifest predated the
+/// asset, the filter swallowed the mismatch). The list had also gone stale in
+/// its own terms — by the time it was removed all 19 W-codes had live `self.err`
+/// sites in `sem.rs`, so it excluded nothing that was actually unported. Both
+/// sides now compare every `W-`-prefixed code, so the manifest is the single
+/// source of truth and a new W-port is a `gen_sem.py` re-run, not a hand-edited
+/// allowlist. Verified with `grammar_freeze/diag_surface.py`, which compares the
+/// FULL diagnostic surface (every code, counted) across the corpus.
+///
+/// This also subsumes what a handful of the CORPUS-ABSENT cleanliness guards
+/// below assert about W-codes (`W-REL-OPAQUE`, `W-REL-STAMP`, `W-WHERE-REST`,
+/// `W-ANIM-DEAD`, `W-DETACH`); those are kept because they additionally pin
+/// error-tier codes and name the reason each row is absent.
 #[test]
 fn corpus_matches_w_expect() {
     let dir = manifest_dir().join("tests/corpus");
     let expect_txt = fs::read_to_string(dir.join("W_EXPECT"))
         .expect("corpus/W_EXPECT missing — run grammar_freeze/gen_sem.py");
-    // `<slug> CODE[,CODE...]`, filtered to the implemented set; absent files clean.
+    // `<slug> CODE[,CODE...]` — the FULL W-verdict; absent files are warning-clean.
     let mut expect: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for line in expect_txt.lines() {
         let line = line.trim();
@@ -214,15 +226,13 @@ fn corpus_matches_w_expect() {
         let (name, cs) = line
             .rsplit_once(' ')
             .unwrap_or_else(|| panic!("bad W_EXPECT line: {line:?}"));
-        let mut codes: Vec<String> = cs
-            .split(',')
-            .filter(|c| IMPLEMENTED_W.contains(c))
-            .map(|s| s.to_string())
-            .collect();
+        let mut codes: Vec<String> = cs.split(',').map(|s| s.to_string()).collect();
         codes.sort();
-        if !codes.is_empty() {
-            expect.insert(name.to_string(), codes);
-        }
+        assert!(
+            codes.iter().all(|c| c.starts_with("W-")),
+            "non-warning code in W_EXPECT line: {line:?}"
+        );
+        expect.insert(name.to_string(), codes);
     }
 
     let mut checked = 0usize;
@@ -233,7 +243,7 @@ fn corpus_matches_w_expect() {
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         let mut got: Vec<String> = sem::check(&prog)
             .into_iter()
-            .filter(|d| IMPLEMENTED_W.contains(&d.code))
+            .filter(|d| d.code.starts_with("W-"))
             .map(|d| d.code.to_string())
             .collect();
         got.sort();
@@ -252,17 +262,19 @@ fn corpus_matches_w_expect() {
         );
     }
     eprintln!(
-        "warning verdict reproduced over {checked} corpus assets ({} carry a ported warning)",
+        "warning verdict reproduced over {checked} corpus assets ({} carry a warning)",
         expect.len()
     );
 }
 
 /// The relation-resolution HARD errors (E-RESEAT / E-REL-OVERRIDE) are
 /// CORPUS-ABSENT: no committed, buildable asset trips them. They aren't in
-/// `SEM_CODES`/`IMPLEMENTED_W`, so the multiset-parity guards can't catch an
-/// over-emission — this explicit guard does. (W-REL-OVERRIDE is corpus-present
-/// via reactor_lid and guarded positively by `corpus_matches_w_expect`; here we
-/// only assert no OTHER asset emits it either.)
+/// `SEM_CODES`, so the E-tier multiset-parity guard can't catch an over-emission
+/// — this explicit guard does. (Its W-tier companions ARE covered now that
+/// `corpus_matches_w_expect` compares unfiltered: W-REL-OVERRIDE is corpus-
+/// present via reactor_lid and W-REL-OPAQUE/W-REL-STAMP corpus-absent, all three
+/// gated by `W_EXPECT`. The stray-W arm below is kept as a named, local
+/// statement of the same fact.)
 #[test]
 fn corpus_is_relation_hard_error_clean() {
     let mut checked = 0usize;
@@ -312,8 +324,8 @@ fn corpus_is_relation_hard_error_clean() {
 /// E-PORT-MISSING / E-PORT-VARIANT / E-PORT-PLACED / E-PORT-SUBJECT) are
 /// CORPUS-ABSENT: the Python reference emits none of the six on any committed,
 /// buildable asset (verified 0/213 for all six over `aitna/**/*.aitna`). None is
-/// in `SEM_CODES`/`IMPLEMENTED_W`, so the multiset-parity guards FILTER them out
-/// and cannot catch an over-emission — this explicit guard does (the relation-
+/// in `SEM_CODES`, so the E-tier multiset-parity guard FILTERS them out and
+/// cannot catch an over-emission — this explicit guard does (the relation-
 /// hard-error precedent). The corpus DOES carry rich `attach`/joint-mount
 /// relations with real `to:`/`by:` ports, frame-placed stamps, variant cycles,
 /// and imported instances, so this is a LIVE exercise of the whole port-spelling
@@ -366,9 +378,10 @@ fn corpus_is_port_spelling_clean() {
 /// `aperture` param hand-drives a `rotz` on a `ring`-replicated blade fan. The
 /// INFO code I-ANIM-OVER (an `over lo..hi` that merely repeats the channel's
 /// declared domain) is present on EXACTLY SEVEN assets. Neither info row is in
-/// `SEM_CODES`/`IMPLEMENTED_W`, and no `SEM_EXPECT`/`W_EXPECT` line ever
-/// recorded them (I-/N- rows are never frozen), so the multiset-parity guards
-/// cannot catch a spurious fire — this explicit guard pins the reproduction.
+/// `SEM_CODES`, so the E-tier multiset-parity guard cannot catch a spurious
+/// fire. Both footprints are now ALSO frozen per-asset in `I_EXPECT`; this guard
+/// is kept because it additionally pins the five HARD codes and names the reason
+/// each info row sits where it does.
 /// (The over-domain / timebase E-SORT is corpus-absent too but IS in
 /// `SEM_CODES`, so `corpus_matches_sem_expect` already guards it. The `animate`
 /// name-gate E-NAME is covered by `corpus_is_ename_clean`.)
@@ -434,9 +447,9 @@ fn corpus_is_animate_channel_clean() {
 
 /// W-WHERE-REST is CORPUS-ABSENT — no committed asset carries a `where`
 /// constraint that folds to FALSE at its own param defaults (the reference emits
-/// it nowhere over `aitna/**/*.aitna`). It is NOT in `IMPLEMENTED_W`, so
-/// `corpus_matches_w_expect` FILTERS it out and can't catch a spurious fire (a
-/// buggy folder that reads a valid `where` as False) — this explicit guard does.
+/// it nowhere over `aitna/**/*.aitna`). `corpus_matches_w_expect` now compares
+/// W-codes unfiltered, so a spurious fire (a buggy folder that reads a valid
+/// `where` as False) fails there too; this guard names the fact locally.
 /// Corpus assets DO carry foldable `where`s (that fold to True or to None), so
 /// this is a live exercise of `scalar_fold`, not a vacuous scan.
 #[test]
@@ -465,9 +478,9 @@ fn corpus_is_where_rest_clean() {
 /// assets (`check_text` over `aitna/**/*.aitna`; the pre-fix conveyor_bend cleat
 /// that motivated it was segmented, and every shipped travel part is either a
 /// non-static `map`/`sweep` or rides a straight/sharp-cornered path). It is an
-/// INFO row, so it is NOT in `IMPLEMENTED_W` and the parity multiset guard never
-/// sees it — a spurious fire (the static-AABB folder or the turn integrator
-/// misreading a benign path) could only be caught here. The corpus DOES carry
+/// INFO row, so `corpus_matches_i_expect`'s absent-⇒-zero rule now catches a
+/// spurious fire (the static-AABB folder or the turn integrator misreading a
+/// benign path) too; this guard names the fact locally. The corpus DOES carry
 /// travel joints on arcs and polylines, so this is a live exercise of
 /// `check_travel_seg` / `static_aabb` / the pathmath port, not a vacuous scan.
 #[test]
@@ -498,8 +511,8 @@ fn corpus_is_travel_seg_clean() {
 /// E-CONSTR, and 0 E-CONSTR of any kind). A binding cycle is a `let`/`part`/
 /// `surface` whose defining expression transitively reads its own name; such a
 /// shape would not build, so no shipped asset carries one. `E-CONSTR` is NOT in
-/// `SEM_CODES`/`IMPLEMENTED_W`, so the `sem_parity`/`w_parity` multiset guards
-/// FILTER it — they cannot catch a spurious binding-cycle E-CONSTR over the
+/// `SEM_CODES`, so the E-tier multiset-parity guard FILTERS it — it cannot
+/// catch a spurious binding-cycle E-CONSTR over the
 /// corpus (a buggy graph/DFS that reads a benign acyclic chain as a cycle). This
 /// explicit guard does. The corpus DOES carry rich `let`/`part`/`surface` chains
 /// (including `double_sided front:/back:` side-handles that legitimately point
@@ -541,8 +554,8 @@ fn corpus_is_binding_cycle_clean() {
 /// running `check_text` over all 213 `aitna/**/*.aitna` assets: 0 where-predicate
 /// E-CONSTR). Every shipped `where` is a valid boolean predicate (comparisons and
 /// their logical combinations), so no asset carries a non-boolean `where`. Like
-/// the binding-cycle case, `E-CONSTR` is NOT in `SEM_CODES`/`IMPLEMENTED_W`, so
-/// the `sem_parity`/`w_parity` multiset guards FILTER it — they cannot catch a
+/// the binding-cycle case, `E-CONSTR` is NOT in `SEM_CODES`, so the E-tier
+/// multiset-parity guard FILTERS it — it cannot catch a
 /// spurious where-predicate E-CONSTR over the corpus (e.g. an `infer` that mis-
 /// sorts a valid comparison as non-Bool). This explicit guard does. The corpus
 /// carries real `where` predicates, so this exercises the Bool/Any exemption.
@@ -581,8 +594,8 @@ fn corpus_is_where_predicate_clean() {
 /// assets: 0 default-outside-domain E-CONSTR). Real assets never ship a default
 /// that contradicts its own `in …` declaration (a range interval or a choice
 /// set). Like the binding-cycle / where-predicate cases, `E-CONSTR` is NOT in
-/// `SEM_CODES`/`IMPLEMENTED_W`, so the `sem_parity`/`w_parity` multiset guards
-/// FILTER it — they cannot catch a spurious default-in-domain E-CONSTR over the
+/// `SEM_CODES`, so the E-tier multiset-parity guard FILTERS it — it cannot
+/// catch a spurious default-in-domain E-CONSTR over the
 /// corpus (e.g. a `range_bounds`/`const_fold` misfold, a broken reversed-range
 /// span, or a choice-membership inversion). This explicit guard does. The corpus
 /// DOES carry rich param/DOF domains with in-range defaults (angle/ratio/count
@@ -624,10 +637,10 @@ fn corpus_is_param_default_domain_clean() {
 /// over `aitna/**/*.aitna` (0 fires each; every shipped rigged stamp uses a
 /// real count and couples its driver to a moving DOF, so no `map`-fed-FrameSet
 /// and no inert driver survives). E-INSTANCE is an error but is NOT in the
-/// `sem_codes` multiset filter, and I-INERT is an INFO row outside
-/// `IMPLEMENTED_W`, so the multiset-parity guards never see either — a spurious
-/// fire (`resolve_shape_call`/`instanced_subshape` misreading a corpus of-body,
-/// or the coupled/animated test inverting) could only be caught here. The corpus
+/// `sem_codes` multiset filter, so the E-tier parity guard never sees it — a
+/// spurious E-INSTANCE (`resolve_shape_call`/`instanced_subshape` misreading a
+/// corpus of-body) could only be caught here. (I-INERT is covered by
+/// `corpus_matches_i_expect`'s absent-⇒-zero rule; kept here for the pair.) The corpus
 /// DOES carry rigged sub-shape stamps driven by animated params (a live exercise
 /// of the whole `instancing` port), so this is not a vacuous scan.
 ///
@@ -662,138 +675,117 @@ fn corpus_is_instance_clean() {
     eprintln!("E-INSTANCE / I-INERT clean over {checked} corpus assets");
 }
 
-/// I-MOUNT is CORPUS-PRESENT — the reference emits it on 10 committed assets
-/// (260 fires in all; harbor_crane alone carries 175). Unlike the other info
-/// rows this warrants a positive COUNT oracle, not a cleanliness guard:
-/// `sem::check` over each frozen post-freeze twin must reproduce the reference's
-/// per-slug I-MOUNT count (`IMOUNT_EXPECT`) exactly — a genuine cross-parser
-/// check of `suggest_joint_mounts` / `subtree` / `ref_closure` over the real
-/// multi-joint rigs. An asset absent from `IMOUNT_EXPECT` must emit zero.
+/// The FULL INFO verdict — the reference's per-asset I-tier fire COUNTS
+/// (`I_EXPECT`, `<slug> CODE:n[,CODE:n…]`), reproduced by `sem::check` over each
+/// frozen post-freeze twin. A slug absent from the manifest must emit ZERO info
+/// rows of any code.
+///
+/// The I tier has 20 codes and is richly corpus-present: 11 of them fire over
+/// the committed assets, 441 fires across 79 assets, `harbor_crane` alone
+/// carrying 175 I-MOUNTs. None of them is in `SEM_CODES` and none is a `W-` row,
+/// so the E-/W- multiset guards never see them — before this manifest the whole
+/// tier was gated by two hand-rolled single-code count files (`IMOUNT_EXPECT`,
+/// 10 rows; `IUNUSED_EXPECT`, 1 row) plus a scatter of cleanliness guards, and
+/// the remaining 9 corpus-present codes were ungated in both directions. That is
+/// how `I-LABEL-NAME` diverged unnoticed: Rust's `ARG_LABELS` had transcribed 28
+/// of `checker._ARG_LABELS`' 30 words, so `segments`/`cuts` never fired
+/// (`cracked_hull_plate`, `millipede_drone`).
+///
+/// COUNTS, not sets, because the info rows are per-SITE nudges: a walk that
+/// found one of `harbor_crane`'s 175 mounts would pass a set comparison. The
+/// per-asset count is a genuine cross-parser oracle for `suggest_joint_mounts` /
+/// `suggest_unused_params` / `suggest_carry` / the I-LET CSE detector and the
+/// rest of the `improve` layer.
+///
+/// (Several CORPUS-ABSENT cleanliness guards below — I-TRAVEL-SEG, I-CARRY,
+/// I-INERT — are now implied by this manifest's "absent ⇒ zero" rule. They are
+/// kept: each names WHY its row is absent and several also pin an error-tier
+/// code the manifest does not carry.)
 #[test]
-fn corpus_matches_imount_expect() {
+fn corpus_matches_i_expect() {
     let dir = manifest_dir().join("tests/corpus");
-    let expect_txt = fs::read_to_string(dir.join("IMOUNT_EXPECT"))
-        .expect("corpus/IMOUNT_EXPECT missing — run grammar_freeze/gen_sem.py");
-    // `<slug> <count>` lines; files absent from it must emit zero.
-    let mut expect: BTreeMap<String, usize> = BTreeMap::new();
+    let expect_txt = fs::read_to_string(dir.join("I_EXPECT"))
+        .expect("corpus/I_EXPECT missing — run grammar_freeze/gen_sem.py");
+    // `<slug> CODE:n[,CODE:n...]` lines; slugs absent from it must emit zero.
+    let mut expect: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     for line in expect_txt.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        let (name, n) = line
+        let (name, cs) = line
             .rsplit_once(' ')
-            .unwrap_or_else(|| panic!("bad IMOUNT_EXPECT line: {line:?}"));
-        expect.insert(
-            name.to_string(),
-            n.parse().unwrap_or_else(|_| panic!("bad IMOUNT_EXPECT count: {line:?}")),
-        );
+            .unwrap_or_else(|| panic!("bad I_EXPECT line: {line:?}"));
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for pair in cs.split(',') {
+            let (code, n) = pair
+                .rsplit_once(':')
+                .unwrap_or_else(|| panic!("bad I_EXPECT pair {pair:?} in {line:?}"));
+            assert!(
+                code.starts_with("I-"),
+                "non-info code in I_EXPECT line: {line:?}"
+            );
+            let n: usize = n
+                .parse()
+                .unwrap_or_else(|_| panic!("bad I_EXPECT count in {line:?}"));
+            assert!(n > 0, "zero count in I_EXPECT line: {line:?}");
+            counts.insert(code.to_string(), n);
+        }
+        expect.insert(name.to_string(), counts);
     }
 
     let mut checked = 0usize;
+    let mut carriers = 0usize;
     let mut total = 0usize;
+    let mut want_total = 0usize;
     let mut diverged: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
         let prog = parse(&src)
             .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
-        let got = sem::check(&prog).iter().filter(|d| d.code == "I-MOUNT").count();
-        total += got;
-        let want = expect.get(&name).copied().unwrap_or(0);
+        let mut got: BTreeMap<String, usize> = BTreeMap::new();
+        for d in sem::check(&prog) {
+            if d.code.starts_with("I-") {
+                *got.entry(d.code.to_string()).or_default() += 1;
+            }
+        }
+        total += got.values().sum::<usize>();
+        let want = expect.get(&name).cloned().unwrap_or_default();
+        // Totalled over the VISITED slugs only: `gen_sem.py` writes a row for
+        // every reference-readable asset, but `corpus_accepts()` iterates the
+        // MANIFEST, and some assets still have no registered twin (DEFERRED.md,
+        // "Registering the 28 unregistered corpus twins"). Their rows are inert.
+        if !want.is_empty() {
+            carriers += 1;
+            want_total += want.values().sum::<usize>();
+        }
         if got != want {
-            diverged.push(format!("  [{name}] got {got}, reference {want}"));
+            diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
         }
     }
     assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !diverged.is_empty() {
         panic!(
-            "{}/{} corpus assets diverge from the reference I-MOUNT count:\n{}",
+            "{}/{} corpus assets diverge from the reference INFO verdict:\n{}",
             diverged.len(),
             checked,
             diverged.join("\n")
         );
     }
-    let want_total: usize = expect.values().sum();
-    assert_eq!(total, want_total, "total I-MOUNT fire count drifted");
+    assert_eq!(total, want_total, "total info-row fire count drifted");
     eprintln!(
-        "I-MOUNT count reproduced over {checked} corpus assets \
-         ({} carry it, {total} fires total)",
-        expect.len()
-    );
-}
-
-/// I-UNUSED-PARAM is CORPUS-PRESENT — the reference emits it exactly twice, both
-/// on `spiral_conduit` (its helix radius/height params were left dangling after
-/// the knots were hardcoded), and zero on every other asset. Like I-MOUNT this
-/// warrants a positive per-slug COUNT oracle, not a cleanliness guard: `sem::check`
-/// over each frozen post-freeze twin must reproduce the reference's
-/// I-UNUSED-PARAM count (`IUNUSED_EXPECT`) exactly — the real over-emission guard
-/// for `suggest_unused_params`' whole-body reference walk, since I-UNUSED-PARAM
-/// is an INFO row absent from `SEM_CODES` (the multiset-parity guards never see
-/// it). An asset absent from `IUNUSED_EXPECT` must emit zero.
-#[test]
-fn corpus_matches_iunused_expect() {
-    let dir = manifest_dir().join("tests/corpus");
-    let expect_txt = fs::read_to_string(dir.join("IUNUSED_EXPECT"))
-        .expect("corpus/IUNUSED_EXPECT missing — run grammar_freeze/gen_sem.py");
-    // `<slug> <count>` lines; files absent from it must emit zero.
-    let mut expect: BTreeMap<String, usize> = BTreeMap::new();
-    for line in expect_txt.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let (name, n) = line
-            .rsplit_once(' ')
-            .unwrap_or_else(|| panic!("bad IUNUSED_EXPECT line: {line:?}"));
-        expect.insert(
-            name.to_string(),
-            n.parse().unwrap_or_else(|_| panic!("bad IUNUSED_EXPECT count: {line:?}")),
-        );
-    }
-
-    let mut checked = 0usize;
-    let mut total = 0usize;
-    let mut diverged: Vec<String> = Vec::new();
-    for (name, src) in corpus_accepts() {
-        let prog = parse(&src)
-            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
-        checked += 1;
-        let got = sem::check(&prog)
-            .iter()
-            .filter(|d| d.code == "I-UNUSED-PARAM")
-            .count();
-        total += got;
-        let want = expect.get(&name).copied().unwrap_or(0);
-        if got != want {
-            diverged.push(format!("  [{name}] got {got}, reference {want}"));
-        }
-    }
-    assert!(checked > 200, "expected the full corpus, checked only {checked}");
-    if !diverged.is_empty() {
-        panic!(
-            "{}/{} corpus assets diverge from the reference I-UNUSED-PARAM count:\n{}",
-            diverged.len(),
-            checked,
-            diverged.join("\n")
-        );
-    }
-    let want_total: usize = expect.values().sum();
-    assert_eq!(total, want_total, "total I-UNUSED-PARAM fire count drifted");
-    eprintln!(
-        "I-UNUSED-PARAM count reproduced over {checked} corpus assets \
-         ({} carry it, {total} fires total)",
-        expect.len()
+        "info verdict reproduced over {checked} corpus assets \
+         ({carriers} carry an info row, {total} fires total)"
     );
 }
 
 /// I-CARRY is CORPUS-ABSENT — the reference emits it on ZERO committed assets
 /// (`check_text` over `aitna/**/*.aitna`; every shipped rig expresses part↔joint
 /// membership with `attach`/`joint`, never bare coordinates, so nothing rides a
-/// moving target from outside the chain). It is an INFO row, so it is NOT in
-/// `IMPLEMENTED_W` and the multiset-parity guards never see it — a spurious fire
+/// moving target from outside the chain). It is an INFO row, so
+/// `corpus_matches_i_expect`'s absent-⇒-zero rule now catches a spurious fire
 /// (the `attach_parent` walk or `subtree`/`ref_closure` misreading a genuinely-
-/// carried part) could only be caught here. The corpus DOES carry joints with
+/// carried part) too; this guard names the fact locally. The corpus DOES carry joints with
 /// attaches and parts (a live exercise of `suggest_carry`), so this is not a
 /// vacuous scan.
 #[test]

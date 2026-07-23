@@ -16,10 +16,11 @@ Rust parser is pinned to the Python reference without needing Python at test tim
 
 OWNERSHIP (two generators share this directory — the boundary is load-bearing):
   * this script owns `<OUT_DIR>/*.aitna` and `<OUT_DIR>/MANIFEST`;
-  * `gen_sem.py` owns the four expectation manifests beside them — `SEM_EXPECT`,
-    `W_EXPECT`, `IMOUNT_EXPECT`, `IUNUSED_EXPECT` (gen_sem.py:491-521). This
-    script must never touch those: deleting them silently required a `gen_sem`
-    re-run that nothing prompted for.
+  * `gen_sem.py` owns the expectation manifests beside them — `SEM_EXPECT`,
+    `W_EXPECT`, `I_EXPECT`. This script must never touch those: deleting them
+    silently required a `gen_sem` re-run that nothing prompted for.
+    (`I_EXPECT` replaced the old `IMOUNT_EXPECT`/`IUNUSED_EXPECT` pair when the
+    I-tier gate was widened from 2 codes to all 20.)
 
 A source the PRE-freeze reference cannot parse (a probe authored in post-freeze
 `#`-comment syntax — 28 of them today) has its twin PRESERVED, not deleted: the

@@ -737,8 +737,8 @@ Run its scripts as files with the repo root on the path:
 
 `gen_conformance.main()` does `for f in glob(OUT_DIR/*): os.remove(f)` before writing,
 and it only writes the `.aitna` fixtures + `MANIFEST`. The four expectation files that
-live in the same directory — `SEM_EXPECT`, `W_EXPECT`, `IMOUNT_EXPECT`,
-`IUNUSED_EXPECT`, produced by `gen_sem.py` / `gen_check.py` — are collateral. So
+live in the same directory — `SEM_EXPECT`, `W_EXPECT`, `I_EXPECT`, produced by
+`gen_sem.py` / `gen_check.py` — are collateral. So
 `gen_conformance.py` is **not** a standalone command: run the other generators after
 it, or you hand the Rust suite a corpus with its expectations missing.
 

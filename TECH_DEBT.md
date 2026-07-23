@@ -199,3 +199,37 @@ the script.
 Exit: (2) is done, so `gen_conformance.py --update` is now safe to run and
 review; then decide on (1) with the EXPECT rows generated alongside, and (3)+(4)
 land with the same regeneration.
+
+**Update 2026-07-23** (the diagnostic-parity widening below): the count in (1) is
+now **38**, not 28 — more post-freeze probes have landed. A `gen_sem.py` re-run
+already emitted the EXPECT rows for three of the (4) group, which sit inert until
+their MANIFEST rows exist: `anchor_probe` and `slide_probe` each carry a reference
+`E-SORT`, `overlap_relief_probe` an `I-LET`. The two E-SORTs are real authoring
+faults in committed probes, not port bugs — `anchor_probe`'s `tip` anchor is a
+`Vec` where §10 wants Frame/Axis/Path/Surface, and `slide_probe`'s `ride` joint
+rails on an `axis(…)` where a slide wants a translation `Path`. Registering those
+twins turns both into live corpus verdicts, so fix the assets in the same pass or
+the rows freeze the fault.
+
+## Corpus diagnostic parity still FILTERS the E tier
+
+`sem_parity::corpus_matches_sem_expect` compares only the four `SEM_CODES`
+(E-SORT / E-DOF / E-CAP / E-ARG), so an over-emission of any OTHER `E-` code is
+invisible to it. The W and I tiers no longer have this hole — `IMPLEMENTED_W` is
+gone and `corpus_matches_w_expect` / `corpus_matches_i_expect` both compare their
+whole tier, unfiltered, in both directions — but the E tier still leans on a
+scatter of hand-written CORPUS-ABSENT cleanliness guards (relation hard errors,
+D9 port spellings, the three `E-CONSTR` families, `E-INSTANCE`), each of which
+exists only because the multiset guard cannot see its code. Widening `SEM_EXPECT`
+to carry every `E-` code collapses most of them.
+
+Cost is believed to be zero: `grammar_freeze/diag_surface.py` — which compares
+EVERY diagnostic code, counted, over all 238 assets with a registered twin — is
+green as of 2026-07-23, so the widening should be a pure test-side change. Run it
+after touching either checker; it is the only audit that sees a code no
+expectation manifest happens to mention.
+
+Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
+two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
+`I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
+delete the hardcoded halves when the E-tier widening rewrites those guards.

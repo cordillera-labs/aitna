@@ -7940,7 +7940,7 @@ const BOOLS: &[&str] = &["true", "false"];
 const ARG_LABELS: &[&str] = &[
     "radius", "height", "width", "depth", "size", "count", "sides", "rows", "cols", "gap",
     "offset", "step", "seed", "start", "r_base", "r_top", "inner", "outer", "min", "max", "at",
-    "normal", "up", "origin", "fillet", "axis", "roll", "face_out",
+    "normal", "up", "origin", "fillet", "axis", "roll", "face_out", "segments", "cuts",
 ];
 /// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
 const EASING_FAMILIES: &[&str] = &[
