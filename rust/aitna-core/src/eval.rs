@@ -1865,6 +1865,34 @@ impl<'a> Env<'a> {
                     b: Some(Box::new(b)),
                 })))
             }
+            // `|> fracture dist: count: nx: ny: nz: gap: seed:` (`_xf_fracture`,
+            // evaluator.py:1938) — destructively split a solid into a Group of
+            // fragment solids. PIPE-ONLY: there is no `_call_fracture`.
+            //
+            // `dist:voronoi|poisson` does NOT drag in the seeded Voronoi cell
+            // machinery — that lives in `_xf_panel` and the realizer. This transform
+            // only RECORDS its parameters, so byte-exactness here is param copying.
+            // The counts go through Python's BANKER'S `round`, and `dist` comes from
+            // `_enum_word`: a literal AST `Name`, NEVER resolved through the
+            // environment (so `dist:` bound to a string variable falls back to the
+            // default). `seed` is `float(...)` in the reference, hence f64.
+            "fracture" => {
+                let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
+                    Some(ExprKind::Name(id)) => id.clone(),
+                    _ => "grid".to_string(),
+                };
+                let cnt = |v: f64| (v.round_ties_even() as i64).max(1);
+                Ok(Val::Geo(Box::new(Geo::Fracture {
+                    child: Some(Box::new(subj.geo()?)),
+                    dist,
+                    count: cnt(self.named_num(named, "count", 12.0)?),
+                    nx: cnt(self.named_num(named, "nx", 2.0)?),
+                    ny: cnt(self.named_num(named, "ny", 1.0)?),
+                    nz: cnt(self.named_num(named, "nz", 1.0)?),
+                    gap: self.named_num(named, "gap", 0.0)?,
+                    seed: self.named_num(named, "seed", 0.0)?,
+                })))
+            }
             // `|> double_sided` (`_xf_double_sided`, evaluator.py:728) — marks a
             // one-sided surface as two-sided. Geometrically a PASSTHROUGH: it must
             // emit NO node, or the wire grows a wrapper the reference never writes.

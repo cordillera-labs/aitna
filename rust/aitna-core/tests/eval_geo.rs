@@ -1731,3 +1731,23 @@ fn group_surface_chart_is_ecap_with_the_map_over_faces_steer() {
         "a group of surfaces has many charts — map the mount over the faces instead"
     );
 }
+
+/// `|> fracture` gate — the 3-D sibling of `panel`, PIPE-only (`_xf_fracture`,
+/// evaluator.py:1938; there is no `_call_fracture`). `dist:voronoi|poisson` names a
+/// distribution but drags in NO cell machinery — the transform only RECORDS its
+/// parameters and the realizer does the work — so the whole contract is how the
+/// params are read: `dist` via `_enum_word` (a literal AST `Name`, never resolved
+/// through the environment), count/nx/ny/nz through Python's BANKER'S round then a
+/// `max(1, …)` floor, and `gap`/`seed` as floats (`seed:3` rides as `3.0`).
+#[test]
+fn fracture_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__fracture_probe.aitna", "fracture_probe");
+}
+#[test]
+fn fracture_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__fracture_probe.aitna",
+        "fracture_probe",
+        "aitna/eval/programs/fracture_probe.aitna",
+    );
+}

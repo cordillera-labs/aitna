@@ -181,6 +181,16 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
         ),
         // A `Bridge` with both slots empty — the dataclass defaults are `None`.
         ("Bridge/empty", r#"{"$": "Bridge", "a": null, "b": null}"#),
+        // `|> fracture` — a pure param record. `seed` is a FLOAT (the evaluator
+        // always writes `float(...)`), the four counts are ints.
+        (
+            "Fracture",
+            r#"{"$": "Fracture",
+                "child": {"$": "Prim", "kind": "cyl", "params": {"h": 0.3, "r": 0.2}},
+                "dist": "poisson", "count": 7,
+                "nx": 2, "ny": 1, "nz": 1,
+                "gap": 0.008, "seed": 3.0}"#,
+        ),
     ];
 
     let mut diffs = Vec::new();

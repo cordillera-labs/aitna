@@ -135,6 +135,24 @@ pub enum Geo {
         b: Option<Box<Geo>>,
     },
 
+    /// Destructively split ONE solid into a Group of fragment solids — the 3-D
+    /// sibling of `panel` (`geo.py:345`). `dist` is `grid` (nx/ny/nz block dice) or
+    /// `voronoi`/`poisson` (`count` organic shards); `gap` is the kerf. RECORDING
+    /// only: `_xf_fracture` copies its params and defers every bmesh decision to the
+    /// realizer — the seeded Voronoi machinery belongs to `panel`, not here. `seed`
+    /// rides as a float because the evaluator always writes `float(...)`.
+    Fracture {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        dist: String,
+        count: i64,
+        nx: i64,
+        ny: i64,
+        nz: i64,
+        gap: f64,
+        seed: f64,
+    },
+
     /// Hollow a Solid to a wall (Solidify, offset inward): the OUTER wall stays,
     /// a real INNER wall appears at `outer − thickness`. Mirrors `geo.py:312`
     /// (`child`/`thickness`). Only reached as a `cylindrical`-selector host (a

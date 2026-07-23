@@ -545,6 +545,15 @@ ASSETS = [
         "aitna/eval/programs/geo_ops_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__geo_ops_probe.aitna",
     ),
+    # `|> fracture` — PIPE-only, and a pure param RECORD (the Voronoi machinery it
+    # names lives in `_xf_panel` + the realizer, not here). Pins `_enum_word`'s
+    # literal-Name read of `dist:`, the BANKER'S round + max(1, …) floor on
+    # count/nx/ny/nz, the float-ness of `gap`/`seed` (`seed:3` -> 3.0), and every
+    # default (grid / 12 / 2 / 1 / 1 / 0.0 / 0.0).
+    (
+        "aitna/eval/programs/fracture_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__fracture_probe.aitna",
+    ),
 ]
 
 
