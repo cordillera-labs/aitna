@@ -653,6 +653,14 @@ ASSETS = [
         "aitna/eval/programs/anchor_kind_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__anchor_kind_probe.aitna",
     ),
+    # THREE levels of instancing (`service_cage` in `arm_module` in `upper_assembly`
+    # in `maintenance_gantry`) — the namespacing law, and the two per-instance
+    # metadata lookups that MISS below the first level. Gated from the corpus asset
+    # itself: a probe would just be a smaller copy of it.
+    (
+        "aitna/eval/programs/maintenance_gantry.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__maintenance_gantry.aitna",
+    ),
 ]
 
 

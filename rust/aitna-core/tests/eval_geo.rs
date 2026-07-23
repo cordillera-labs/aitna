@@ -2044,3 +2044,36 @@ fn anchor_kind_probe_provenance_matches_postfreeze_golden_byte_exact() {
         "aitna/eval/programs/anchor_kind_probe.aitna",
     );
 }
+
+/// Nested-instance namespacing gate — `maintenance_gantry` stacks THREE levels
+/// (`service_cage` in `arm_module` in `upper_assembly` in the gantry) and pins all
+/// three consequences of the reference's projection law:
+///
+///  1. A sub-shape instanced as a VALUE goes through `_project_assembly_graph`
+///     (`evaluator.py:4485`), which flattens every `::` to `__`. Only the shape
+///     being COMPILED keeps `::`, for its own direct members. So the deep member is
+///     `upper::arm__service__floor` — ONE `::`, however deep the nesting.
+///  2. `_inst_joint_meta` / `_inst_part_meta` (`ir.py:826–848`) re-split a harvested
+///     id on `::` and look the tail up in the sub asset — which still keys its own
+///     members with `::`. Below the first level the lookup MISSES, and the reference
+///     falls through to the direct branch: a doubly nested joint loses ALL its mount
+///     metadata, and a doubly nested part reports the INSTANCING statement's
+///     placement (`|> move (…)`) instead of its own.
+///  3. `local_owner` (`evaluator.py:4426`) is the sub rig's `part_owner` DICT — in
+///     dict order, not part order, and keyed by more than parts: a nested instance's
+///     BOUNDARY node owns a joint too, and that edge must be emitted.
+#[test]
+fn maintenance_gantry_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate(
+        "eval__programs__maintenance_gantry.aitna",
+        "maintenance_gantry",
+    );
+}
+#[test]
+fn maintenance_gantry_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__maintenance_gantry.aitna",
+        "maintenance_gantry",
+        "aitna/eval/programs/maintenance_gantry.aitna",
+    );
+}

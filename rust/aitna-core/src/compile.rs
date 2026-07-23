@@ -973,7 +973,7 @@ pub fn compile_static<'a>(
                     }
                 } else if let Some(inst) = instance_of(value, program) {
                     Some(harvest_instance(
-                        name, &inst, program, src, source, &mut env, body, &cls,
+                        name, value, &inst, program, src, source, &mut env, body, &cls,
                     )?)
                 } else {
                     None
@@ -1128,7 +1128,7 @@ pub fn compile_static<'a>(
         }
         let StmtKind::Joint { of, .. } = &rows[i].stmt.kind else { continue };
         let Some(inst) = instance_of(of, program) else { continue };
-        let h = harvest_instance(&pname, &inst, program, src, source, &mut env, body, &cls)?;
+        let h = harvest_instance(&pname, of, &inst, program, src, source, &mut env, body, &cls)?;
         parts.extend(h.parts);
         h_joints.extend(h.joints);
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
@@ -3243,6 +3243,11 @@ struct HarvestCopy {
     joints: Vec<JointNode>,
     anchors: Vec<AnchorNode>,
     finishes: Vec<Value>,
+    /// `local_owner = {ns(p): ns(o) for p, o in val.rig.part_owner.items()}`
+    /// (`evaluator.py:4426`), IN THE RIG'S DICT ORDER — which is not the part
+    /// declaration order, and whose keys are not all parts (a nested instance's
+    /// BOUNDARY node owns a joint too).
+    owners: Vec<(String, String)>,
 }
 
 /// One harvested instance boundary's data, captured at harvest time and turned
@@ -3257,10 +3262,17 @@ struct InstanceBlock {
     parts: Vec<(String, Option<String>)>,
     /// `(joint id, parent, part)` in declaration order.
     joints: Vec<(String, Option<String>, Option<String>)>,
+    /// The sub-rig's `part_owner` rows in DICT order — see [`HarvestCopy::owners`].
+    owners: Vec<(String, String)>,
 }
 
 /// Snapshot a harvested copy's parts + joints into an `InstanceBlock`.
-fn make_block(instance_id: &str, parts: &[PartNode], joints: &[JointNode]) -> InstanceBlock {
+fn make_block(
+    instance_id: &str,
+    parts: &[PartNode],
+    joints: &[JointNode],
+    owners: Vec<(String, String)>,
+) -> InstanceBlock {
     InstanceBlock {
         st_name: instance_id.to_string(),
         parts: parts.iter().map(|p| (p.id.clone(), p.owner.clone())).collect(),
@@ -3268,6 +3280,7 @@ fn make_block(instance_id: &str, parts: &[PartNode], joints: &[JointNode]) -> In
             .iter()
             .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
             .collect(),
+        owners,
     }
 }
 
@@ -3339,20 +3352,21 @@ fn instance_block_edges(
             }
         });
     }
-    // part-owner: internal owners first (rig `part_owner` order), then the
-    // propagated `own` for every sub-part still lacking one (dict `setdefault`).
+    // part-owner: the sub-rig's own `part_owner` rows first, IN ITS DICT ORDER (not
+    // part declaration order, and NOT restricted to parts — a nested instance's
+    // BOUNDARY node carries an owner too, and the reference emits an edge for it),
+    // then the propagated `own` for every sub-PART still lacking one (`setdefault`
+    // over `val.rig.parts`).
     let mut owned: HashSet<&str> = HashSet::new();
-    for (pid, iowner) in &block.parts {
-        if let Some(o) = iowner {
-            owned.insert(pid.as_str());
-            edges.push(EdgeRec {
-                kind: "part-owner".into(),
-                child: pid.clone(),
-                parent: Some(o.clone()),
-                part: Some(pid.clone()),
-                host_part: host(),
-            });
-        }
+    for (pid, o) in &block.owners {
+        owned.insert(pid.as_str());
+        edges.push(EdgeRec {
+            kind: "part-owner".into(),
+            child: pid.clone(),
+            parent: Some(o.clone()),
+            part: Some(pid.clone()),
+            host_part: host(),
+        });
     }
     if let Some(own) = &own {
         for (pid, _) in &block.parts {
@@ -3396,8 +3410,22 @@ fn harvest_copy(
     source: Option<&str>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
+    // The INSTANCING part's own `part_extra` — what the reference falls back to for a
+    // DOUBLY nested member, whose per-instance metadata lookup misses (see below).
+    // The stamping combinators overwrite every member's extra wholesale, so they
+    // pass `None`.
+    outer_extra: Option<&BTreeMap<String, Value>>,
 ) -> Result<HarvestCopy, String> {
-    let ns = |s: &str| format!("{prefix}{s}");
+    // The sub-shape is instanced as a VALUE, and a value goes through
+    // `_project_assembly_graph` (`evaluator.py:4485`) — which runs
+    // `_export_graph_name` over every name, flattening `::` to `__`. Only the shape
+    // being COMPILED keeps `::` for its own direct instance members
+    // (`compile_ir` reads the PRE-projection graph). So a sub-shape's own instance
+    // members arrive here already flat, and this prefix adds the one live `::`:
+    // `service::floor` inside `arm_module` becomes `arm::service__floor` one level
+    // up, and `upper::arm__service__floor` the level above that. Prefixing without
+    // flattening produced `arm::service::floor` — a `::` per nesting level.
+    let ns = |s: &str| format!("{prefix}{}", s.replace("::", "__"));
 
     // A combinator copy binds its closure index (`i`) while evaluating the args
     // and pose (so `leg(swing: stride + (1 - i) * 2.3)` differs per copy).
@@ -3472,13 +3500,24 @@ fn harvest_copy(
     for sp in &sub.parts {
         let local = ns(&sp.id);
         let owner_j = sp.owner.as_ref().map(|o| ns(o));
+        // `_inst_part_meta` (`ir.py:826`) has the SAME miss as `_inst_joint_meta`: it
+        // re-splits the harvested id on `::` and asks the sub asset for the tail, but
+        // the projection already flattened the sub's own instance members to `__`. A
+        // DOUBLY nested part therefore falls through to the direct branch, where
+        // `part_stmt.get(n) or part_stmt.get(root)` lands on the INSTANCING statement
+        // — so it reports that statement's placement (`|> move (…)`) and source_ref,
+        // not the sub-part's own.
+        let extra = match (sp.id.contains("::"), outer_extra) {
+            (true, Some(oe)) => oe.clone(),
+            _ => sp.extra.clone(),
+        };
         parts.push(PartNode {
             id: local.clone(),
             geo: pose_geo(&mats, sp.geo.clone()),
             owner: owner_j.clone(),
             attach_parent: None, // unseated: no host seat
             instance: Some(st_name.to_string()),
-            extra: sp.extra.clone(),
+            extra,
         });
     }
 
@@ -3520,13 +3559,32 @@ fn harvest_copy(
                 drivers.extend(refs.iter().cloned());
             }
         }
-        let mount = sj.mount.as_ref().map(|m| {
+        let mut mount = sj.mount.as_ref().map(|m| {
             if anchor_ids.contains(m.as_str()) || part_ids.contains(m.as_str()) {
                 ns(m)
             } else {
                 m.clone()
             }
         });
+        // A DOUBLY nested joint loses its mount metadata, and that is the REFERENCE's
+        // behaviour, not an approximation. `_inst_joint_meta` (`ir.py:838`) re-splits
+        // the harvested id on `::` and looks the tail up in the sub-shape's asset —
+        // but the projection flattened the sub's own instance members to `__`, so
+        // `arm::service__flap_pivot` asks `arm_module` for `service__flap_pivot` while
+        // its asset keys that joint `service::flap_pivot`. The lookup MISSES, the
+        // reference falls through to the non-instance branch, and there is no joint
+        // STATEMENT by that name either — so every `mount*` field comes out null and
+        // `source_ref` falls back to `_local_ref`'s root lookup: the instancing PART's
+        // declaration. `combinator_joint_extra` is exactly that null-mount shape.
+        let mut jextra = sj.extra.clone(); // mount_* + source_ref/mount_source_ref inherited
+        if sj.id.contains("::") {
+            if let Some(oe) = outer_extra {
+                mount = None;
+                jextra = combinator_joint_extra(
+                    oe.get("source_ref").cloned().unwrap_or(Value::Null),
+                );
+            }
+        }
         joints.push(JointNode {
             id: local_name.clone(),
             kind: sj.kind.clone(),
@@ -3542,7 +3600,7 @@ fn harvest_copy(
             cyclic: sj.cyclic,
             drivers: drivers.into_iter().collect(),
             path,
-            extra: sj.extra.clone(), // mount_* + source_ref/mount_source_ref inherited
+            extra: jextra,
         });
     }
     let _ = st_name; // edges (incl. part-owner) are built once per boundary by the caller.
@@ -3566,11 +3624,24 @@ fn harvest_copy(
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
 
+    // `local_owner` (`evaluator.py:4426`): the sub-rig's `part_owner` dict, re-keyed
+    // through `ns`. Its ORDER is the rig dict's, not the part declaration order, and
+    // its keys include the sub's own nested-instance BOUNDARY nodes — neither of
+    // which can be recovered from `sub.parts`. The sub's `part-owner` EDGES are that
+    // dict, emitted in order, so read them back.
+    let owners: Vec<(String, String)> = sub
+        .edges
+        .iter()
+        .filter(|e| e.kind == "part-owner")
+        .filter_map(|e| e.parent.as_ref().map(|p| (ns(&e.child), ns(p))))
+        .collect();
+
     Ok(HarvestCopy {
         parts,
         joints,
         anchors,
         finishes,
+        owners,
     })
 }
 
@@ -3592,6 +3663,7 @@ fn instance_node(st_name: &str, cls: &Classifier) -> InstanceNode {
 #[allow(clippy::too_many_arguments)]
 fn harvest_instance(
     st_name: &str,
+    value: &Expr,
     inst: &InstanceRef,
     program: &[Stmt],
     src: &str,
@@ -3601,6 +3673,7 @@ fn harvest_instance(
     cls: &Classifier,
 ) -> Result<Harvest, String> {
     let prefix = format!("{st_name}::");
+    let outer_extra = cls.part_extra(value, st_name, parent_env);
     let c = harvest_copy(
         st_name,
         &prefix,
@@ -3616,8 +3689,9 @@ fn harvest_instance(
         source,
         parent_env,
         parent_body,
+        Some(&outer_extra),
     )?;
-    let block = make_block(st_name, &c.parts, &c.joints);
+    let block = make_block(st_name, &c.parts, &c.joints, c.owners.clone());
     Ok(Harvest {
         parts: c.parts,
         joints: c.joints,
@@ -4370,6 +4444,7 @@ fn harvest_combinator(
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
+    let mut owners: Vec<(String, String)> = Vec::new();
     for (idx, stamp) in stamps.iter().enumerate() {
         let prefix = format!("{st_name}::{idx}__");
         let c = harvest_copy(
@@ -4387,10 +4462,12 @@ fn harvest_combinator(
             source,
             parent_env,
             parent_body,
+            None,
         )?;
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
+        owners.extend(c.owners);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
     }
     // combinator provenance: members inherit the instancing part decl.
@@ -4403,7 +4480,7 @@ fn harvest_combinator(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints);
+    let block = make_block(st_name, &parts, &joints, owners);
     Ok(Harvest {
         parts,
         joints,
@@ -4541,6 +4618,7 @@ fn harvest_chain(
     let mut parts = Vec::new();
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
+    let mut owners: Vec<(String, String)> = Vec::new();
     let mut acc_z = 0.0f64; // the running top of the laid-down chain (segment bases)
     let mut prev_leaf: Option<String> = None; // previous copy's leaf joint (namespaced)
     for idx in 0..count.max(0) {
@@ -4573,6 +4651,7 @@ fn harvest_chain(
             source,
             parent_env,
             parent_body,
+            None,
         )?;
         // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
         //    re-parent, so it reflects the copy's own tree), then re-seat this
@@ -4589,6 +4668,7 @@ fn harvest_chain(
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
+        owners.extend(c.owners);
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
         acc_z += (zmax - zmin) + gap;
     }
@@ -4602,7 +4682,7 @@ fn harvest_chain(
         j.extra = jextra.clone();
         j.mount = None;
     }
-    let block = make_block(st_name, &parts, &joints);
+    let block = make_block(st_name, &parts, &joints, owners);
     Ok(Harvest {
         parts,
         joints,
