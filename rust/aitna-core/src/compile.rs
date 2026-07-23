@@ -994,6 +994,17 @@ const UNSUPPORTED_HEAD: &str = "unsupported head '";
 /// position, not that the head is unknown. Only a head callable on NEITHER side
 /// earns a skip.
 fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
+    // Degenerate float ops the reference raises on (÷0, mod 0, √neg): the message
+    // is already the reference's `f"{type(e).__name__}: {e}"` note verbatim
+    // (`eval::ERR_DIV_ZERO`/`ERR_SQRT_DOMAIN`/the `mod` arm), so pass it straight
+    // through — the part is dropped and one skip row is recorded, exactly as the
+    // reference does, instead of `inf`/`NaN` serialising as a `null` matrix slot.
+    if err == crate::eval::ERR_DIV_ZERO
+        || err == crate::eval::ERR_SQRT_DOMAIN
+        || err == "ZeroDivisionError: float modulo"
+    {
+        return Some(err.to_string());
+    }
     let head = err.strip_prefix(UNSUPPORTED_HEAD)?.strip_suffix('\'')?;
     let callable = |s: &Stmt| match &s.kind {
         StmtKind::Shape { name, .. } | StmtKind::Fn { name, .. } => name == head,
@@ -6152,8 +6163,36 @@ fn stmt_kind(s: &Stmt) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::byte_to_linecol;
+    use super::{byte_to_linecol, ref_eval_skip};
     use crate::mat4::Mat4;
+
+    /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a
+    /// skip — the reference raises and skips per-part, so a bare fatal abort (mod)
+    /// or a `null` matrix slot (÷/√) diverges. `ref_eval_skip` recognises the three
+    /// messages verbatim (they already carry the reference exception prefix) and
+    /// passes them through; everything ELSE stays fatal (an unported construct must
+    /// keep reporting SKIP, not be laundered into a forged skip row). This locks the
+    /// whitelist — reverting it makes these three become fatal again and this fails.
+    #[test]
+    fn ref_eval_skip_degrades_degenerate_ops_but_not_unported_ones() {
+        let none: &[super::Stmt] = &[];
+        // the three degenerate messages pass through verbatim as the skip note
+        for msg in [
+            crate::eval::ERR_DIV_ZERO,
+            crate::eval::ERR_SQRT_DOMAIN,
+            "ZeroDivisionError: float modulo",
+        ] {
+            assert_eq!(ref_eval_skip(msg, none, none).as_deref(), Some(msg));
+        }
+        // `unsupported head` for a head callable on NEITHER side still degrades,
+        // wrapped as the reference's EvalError note (existing behaviour preserved)
+        assert_eq!(
+            ref_eval_skip("unsupported head 'height'", none, none).as_deref(),
+            Some("EvalError: unsupported head 'height'"),
+        );
+        // an arbitrary error (an unported construct) stays FATAL — NOT a skip
+        assert_eq!(ref_eval_skip("some unported thing", none, none), None);
+    }
 
     /// `linear_stamps`/`grid_stamps` build each copy map as `translate(pos) @ IDENT`,
     /// NOT a bare `translate(pos)`, because the reference's `Frame.mat()`

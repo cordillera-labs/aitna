@@ -416,7 +416,25 @@ so whichever way it is decided the decision has to be explicit.
 (Note the code comments at `compile.rs:1418` and in the S5 commit message cite
 `evaluator.py:5175`; the `any(...)` line is 5174. Off by one, harmless.)
 
-## OPEN — degenerate arithmetic (÷0, 0/0, √neg) diverges, and emits `null` geometry
+## FIXED — degenerate arithmetic (÷0, 0/0, √neg, mod 0) now raises-and-skips
+
+**Status: fixed.** All four ops now match the reference per-part-skip contract
+byte-for-byte (verified on `degprobe`/`modprobe`: identical `parts` and `skips`
+rows). The fix, in `eval.rs`:
+- division routes through `num_or_vec_div`, which raises `ERR_DIV_ZERO`
+  (`"ZeroDivisionError: float division by zero"`) on a zero divisor, per
+  component, first-zero-wins — matching Python `/`;
+- `sqrt`/`√` route through `sqrt_checked`, raising `ERR_SQRT_DOMAIN`
+  (`"ValueError: math domain error"`) for a negative, while `√(-0.0)` still
+  returns `-0.0` (−0 is not < 0, as in CPython);
+- `mod`-by-zero's message changed to `"ZeroDivisionError: float modulo"`.
+
+`ref_eval_skip` (`compile.rs`) whitelists these three exact messages, so the part
+is dropped with one skip row instead of a `null` matrix slot (÷/√) or a fatal
+shape abort (mod). Guards: `eval::degenerate_tests` (helpers + byte-exact
+messages). Ratchet held byte-identical (no corpus asset reaches these).
+
+The original divergence, kept for context:
 
 The reference raises a Python exception on a degenerate float operation, and the
 part/geo carrying it is caught PER PART and SKIPPED (dropped from the wire, one
@@ -448,12 +466,10 @@ unreachable from source at all, because the lexer rejects scientific notation
 (`1e300` fails to parse), so a value that magnitude cannot be authored; only
 arithmetic could reach `inf`, and that is the `÷0` row above.
 
-**Undecided:** make Rust raise-and-skip on the same degenerate ops the reference
-does (a per-op guard, as `mod` already has, so the port drops the part and emits
-the matching skip row), OR at minimum refuse to serialise a non-finite `f64`
-onto the wire (a `null` in a Mat4 is never valid IR). The first is the
-reference-faithful choice; the second is the floor. Either way, author a probe
-FIRST — the current behaviour is untested because the corpus can't reach it.
+**Resolution taken:** the reference-faithful choice — Rust raises-and-skips on
+the same ops. (OVERFLOW/UNDERFLOW remain unreachable from source: the lexer
+rejects scientific notation, so no literal that magnitude can be authored; only
+arithmetic could reach `inf`, and division is now guarded.)
 
 ## The Python gate battery has no runner
 

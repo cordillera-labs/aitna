@@ -688,9 +688,10 @@ impl<'a> Env<'a> {
                 match op.as_str() {
                     "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
-                    // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact, so
-                    // it is byte-identical to CPython on every input.
-                    "√" => Ok(Val::Num(v.as_f64()?.sqrt())),
+                    // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact on the
+                    // domain, and RAISES on a negative like CPython (`sqrt(-0.0)` is
+                    // NOT negative, so it passes through as `-0.0`).
+                    "√" => Ok(Val::Num(sqrt_checked(v.as_f64()?)?)),
                     // `∂ x` — BOUNDARY (`_ev_Unary`, evaluator.py:306): the rim of a
                     // FACE selector becomes real edge geometry (a Group of Paths).
                     // Anything else — a closed solid, an already-edge value — passes
@@ -2343,11 +2344,18 @@ impl<'a> Env<'a> {
         // scalar/vector arithmetic (num_or_vec)
         let a = self.eval(l)?;
         let b = self.eval(r)?;
+        // Division is the one arithmetic op that can RAISE: the reference is Python
+        // `x / y`, which throws `ZeroDivisionError` on a zero divisor (`_num_or_vec`,
+        // evaluator.py:340). A bare `x / y` in Rust would instead yield `inf`/`NaN`
+        // and serialise as JSON `null` — a wire the reference never emits. Match the
+        // raise (per component, first zero wins) so `ref_eval_skip` degrades the part.
+        if op == "/" {
+            return num_or_vec_div(&a, &b);
+        }
         let f: fn(f64, f64) -> f64 = match op {
             "+" => |x, y| x + y,
             "-" => |x, y| x - y,
             "*" => |x, y| x * y,
-            "/" => |x, y| x / y,
             _ => return Err(format!("unsupported binary op '{op}'")),
         };
         Ok(num_or_vec(&a, &b, f))
@@ -3191,7 +3199,7 @@ impl<'a> Env<'a> {
             "cos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.cos())),
             "tan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.tan())),
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
-            "sqrt" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sqrt())),
+            "sqrt" => Ok(Val::Num(sqrt_checked(self.parg(pos, named, 0, "x")?.as_f64()?)?)),
             "asin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.asin())),
             "acos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.acos())),
             "atan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.atan())),
@@ -3228,7 +3236,9 @@ impl<'a> Env<'a> {
                 let a = self.parg(pos, named, 0, "a")?.as_f64()?;
                 let b = self.parg(pos, named, 1, "b")?.as_f64()?;
                 if b == 0.0 {
-                    return Err("float modulo by zero".into()); // CPython ZeroDivisionError
+                    // Byte-identical to CPython's `f"{type(e).__name__}: {e}"` so
+                    // `ref_eval_skip` degrades the part instead of aborting the shape.
+                    return Err("ZeroDivisionError: float modulo".into());
                 }
                 let mut m = a % b; // Rust `%` on f64 IS C `fmod`
                 if m != 0.0 {
@@ -4065,6 +4075,41 @@ fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
     }
 }
 
+/// `math.sqrt` domain: CPython raises `ValueError` for a NEGATIVE argument, but
+/// `sqrt(-0.0)` returns `-0.0` (−0 is not < 0). Guard on `x < 0.0` so `-0.0`
+/// passes through to `f64::sqrt` (which yields `-0.0`, matching CPython). The note
+/// carries the `ValueError:` prefix so `ref_eval_skip` degrades the part.
+pub(crate) const ERR_SQRT_DOMAIN: &str = "ValueError: math domain error";
+fn sqrt_checked(x: f64) -> Result<f64, String> {
+    if x < 0.0 { Err(ERR_SQRT_DOMAIN.to_string()) } else { Ok(x.sqrt()) }
+}
+
+/// The message CPython raises for `x / 0.0` — the reference lets it propagate and
+/// `_eval_assembly_graph` records it as `f"{type(e).__name__}: {e}"`, so the note
+/// must carry the `ZeroDivisionError:` prefix verbatim (`ref_eval_skip` passes it
+/// through). Any sign of zero divides-by-zero (Python `y == 0.0` covers `-0.0`).
+pub(crate) const ERR_DIV_ZERO: &str = "ZeroDivisionError: float division by zero";
+
+/// Division twin of [`num_or_vec`] that RAISES on a zero divisor exactly where the
+/// reference's Python `/` does: componentwise, the FIRST zero divisor in output
+/// order wins (a vec broadcasts the scalar divisor to every slot).
+fn num_or_vec_div(a: &Val, b: &Val) -> Result<Val, String> {
+    let div = |x: f64, y: f64| if y == 0.0 { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x / y) };
+    match (a, b) {
+        (Val::Vec(x), Val::Vec(y)) => {
+            x.iter().zip(y).map(|(u, v)| div(*u, *v)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
+        }
+        (Val::Vec(x), Val::Num(y)) => {
+            x.iter().map(|u| div(*u, *y)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
+        }
+        (Val::Num(x), Val::Vec(y)) => {
+            y.iter().map(|v| div(*x, *v)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
+        }
+        (Val::Num(x), Val::Num(y)) => div(*x, *y).map(Val::Num),
+        _ => Ok(Val::Num(f64::NAN)), // non-numeric: unreachable in the static subset
+    }
+}
+
 /// `_make_frame` (`evaluator.py:1011`): orthonormal basis from origin + normal,
 /// as a `Val::Frame` (up = default reference transverse to n, right completes RH).
 /// Mirrors `compile::make_frame` but yields the eval-level frame value.
@@ -4367,5 +4412,53 @@ mod fold_tests {
     fn open_path_meridian_never_folds() {
         let path = Geo::Path { pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]) };
         assert!(matches!(revolve_or_fold(path, TAU), Geo::Revolve { .. }));
+    }
+}
+
+#[cfg(test)]
+mod degenerate_tests {
+    //! The reference RAISES on degenerate float ops (÷0, √neg, mod 0) and the part
+    //! is skipped; the port used to compute inf/NaN and serialise a `null` matrix
+    //! slot (÷0, √neg) or abort the whole shape (mod). These lock the raise, its
+    //! exact reference-format message, and the sign-of-zero edge `√(-0.0) = -0.0`.
+    use super::{num_or_vec_div, sqrt_checked, Val, ERR_DIV_ZERO, ERR_SQRT_DOMAIN};
+
+    fn div_err(a: &Val, b: &Val) -> Option<String> {
+        num_or_vec_div(a, b).err()
+    }
+    fn div_num(a: f64, b: f64) -> f64 {
+        match num_or_vec_div(&Val::Num(a), &Val::Num(b)) {
+            Ok(Val::Num(n)) => n,
+            other => panic!("expected Ok(Num), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn division_by_zero_raises_the_reference_message() {
+        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        // -0.0 divisor raises too (python `y == 0.0` covers -0.0)
+        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(-0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        // vec / 0 raises on the FIRST component, in output order
+        assert_eq!(div_err(&Val::Vec(vec![2.0, 4.0]), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
+        // a good division still divides
+        assert_eq!(div_num(6.0, 2.0), 3.0);
+    }
+
+    #[test]
+    fn sqrt_raises_on_negative_but_passes_negative_zero() {
+        assert_eq!(sqrt_checked(-1.0).err().as_deref(), Some(ERR_SQRT_DOMAIN));
+        // √(-0.0) is NOT a domain error in CPython — it returns -0.0
+        let r = sqrt_checked(-0.0).expect("sqrt(-0.0) must not raise");
+        assert_eq!(r, 0.0);
+        assert!(r.is_sign_negative(), "sqrt(-0.0) must stay -0.0");
+        assert_eq!(sqrt_checked(4.0).expect("sqrt(4) ok"), 2.0);
+    }
+
+    #[test]
+    fn messages_are_byte_identical_to_cpython() {
+        // These strings are compared against the reference wire — a typo here would
+        // silently diverge a future probe. Pin them literally.
+        assert_eq!(ERR_DIV_ZERO, "ZeroDivisionError: float division by zero");
+        assert_eq!(ERR_SQRT_DOMAIN, "ValueError: math domain error");
     }
 }
