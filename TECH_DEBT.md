@@ -333,14 +333,31 @@ changes nothing but which spellings it can read.)
     ast_canon.py`), repoint the four importers; (2) then delete the gate `__main__`
     logic (subsumed by same_source_equiv). It is coupled to `apply_codemod`-last (still
     a consumer) and forces a rethink of `canon_completeness` (whose whole PURPOSE is
-    auditing THAT canon's completeness). **This is a design decision (canon module
-    structure + canon_completeness's fate), not a mechanical retirement — left for an
-    explicit call.** The plan's "delete after same_source green" did not account for
-    the canon exports.
-  - **Remaining S3 after the above:** the canon-extraction refactor (structural/stmt),
-    `comment_preserve`, and `apply_codemod` LAST are now a single COUPLED tail (shared
-    canon + codemod + comment fidelity), not clean leaves — take as one deliberate
-    step, likely alongside the S4 flip that removes `corpus_postfreeze` entirely.
+    auditing THAT canon's completeness).
+  - **S3 (partial) — canon extraction DONE (2026-07-24, Option 2a); gate deletion
+    still deferred.** Step (1) above is landed: `grammar_freeze/ast_canon.py` now
+    holds the whole canon (`canon_ast`/`canon_peg` + call/local helpers,
+    `canon_ast_stmt`/`canon_peg_stmt` + dom/dof/opt helpers, `_first_diff`, and the
+    shared `SKIP`). All four importers repointed there — `fuzz_equiv` (keeper),
+    `apply_codemod`, `canon_completeness`, and `stmt_equiv`←(was structural). The two
+    gate files keep ONLY their corpus walk + `main()`, importing canon from the module.
+    **canon_completeness KEPT and repointed (the 2a call):** it audits a property
+    `same_source_equiv` does not (that the canon fuzz_equiv relies on drops no
+    geometry-affecting field), so it survives as long as the canon + fuzz_equiv do.
+    Verified green post-move: structural_equiv 33336/0, stmt_equiv 521/0,
+    canon_completeness COMPLETE, fuzz_equiv 5000/0, apply_codemod faithful.
+    This deliberately did NOT delete the gate `__main__`s — that step (2) stays
+    coupled to the S4 flip (see below), because it's an irreversible retirement best
+    taken with `apply_codemod`/`comment_preserve`/`corpus_postfreeze` in one motion.
+    The extraction was the safe, never-wasted prefix (`ast_canon.py` is the canon's
+    permanent home regardless of when the gates die); it removes the bad inversion
+    where a keeper imported canon from a doomed gate file.
+  - **Remaining S3 after the above:** the gate `__main__` DELETION for
+    structural/stmt (step 2 — subsumed by same_source_equiv), `comment_preserve`, and
+    `apply_codemod` LAST are a single COUPLED tail (codemod + comment fidelity + the
+    two now-thin gates), not clean leaves — take as one deliberate step alongside the
+    S4 flip that removes `corpus_postfreeze` entirely. `ast_canon.py` and
+    `canon_completeness` are PERMANENT and stay.
 
   **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
   the resolution rides the flip instead of being re-litigated. Both were bound to

@@ -101,7 +101,12 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   `..`-Bin, ratio nums -> floats, the call/clause postfix spine -> a flat CALL
   record, zero-local block == its result) so only genuine STRUCTURAL
   disagreement (a precedence/associativity/greed mismatch the two might jointly
-  hold) surfaces.
+  hold) surfaces. The `canon` itself lives in **`ast_canon.py`** (shared with
+  `stmt_equiv`, the `fuzz_equiv` keeper, and `canon_completeness`); this file is
+  only the expression-corpus walk around it. As a GATE it is subsumed by
+  `same_source_equiv --strict` (lossless three-way, strictly stronger) and loses
+  its `__main__` at the S4 flip — the canon was extracted first so that stays a
+  leaf deletion (TECH_DEBT, "S3 BLOCKER … canon-extraction refactor").
 
       python3 -m grammar_freeze.structural_equiv
       python3 -m grammar_freeze.structural_equiv -v   # mismatches in full

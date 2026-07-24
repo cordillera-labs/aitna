@@ -33,7 +33,7 @@ import sys
 from aitna.parser import parse as pre_parse
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
-from grammar_freeze.stmt_equiv import canon_ast_stmt, canon_peg_stmt, _first_diff
+from grammar_freeze.ast_canon import canon_ast_stmt, canon_peg_stmt, _first_diff
 
 # Same corpus discovery + exclusion as oracle.py / stmt_equiv.py.
 SKIP = {'designs/robot_penny.aitna'}

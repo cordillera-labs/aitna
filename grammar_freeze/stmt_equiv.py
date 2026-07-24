@@ -16,11 +16,14 @@ up expression-locally. Here we compare the WHOLE program tree:
         assert canon_ast_stmt(a) == canon_peg_stmt(p)   # same STRUCTURE?
 
 canon recurses into shape bodies, so a divergence anywhere in a shape surfaces.
-Statement canon reuses the expression canon (canon_ast/canon_peg from
-structural_equiv) for every expression slot, and normalizes each statement to a
-common tuple: keyword clauses -> named fields, domains (`<a,b>` choice vs range)
--> a tagged form, DOF (`-> n = expr` derived vs `-> n: k in d rest: v` param) ->
-a tagged form. Only genuine STRUCTURAL disagreement shows up.
+The statement + expression `canon` (and `_first_diff`) live in
+`grammar_freeze.ast_canon`, shared with the expression gate, `fuzz_equiv`, and
+`canon_completeness`; this file is only the whole-program walk + report.
+
+RETIREMENT: like structural_equiv, this GATE is subsumed by
+`same_source_equiv --strict` and loses its `__main__` at the S4 flip; the canon
+was extracted to `ast_canon.py` first so that stays a leaf deletion (see
+TECH_DEBT, "S3 BLOCKER … canon-extraction refactor").
 
 Run:  python3 -m grammar_freeze.stmt_equiv
       python3 -m grammar_freeze.stmt_equiv -v    # first divergence path per site
@@ -30,129 +33,9 @@ import glob
 import sys
 
 from aitna.parser import parse as pre_parse
-from aitna import ast as A
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
-from grammar_freeze.structural_equiv import canon_ast, canon_peg, SKIP
-
-
-# ------------------------------------------------------------ canon(AST stmt)
-def _opt_a(x):
-    return canon_ast(x) if x is not None else None
-
-
-def _dom_a(d):
-    if d is None:
-        return None
-    if isinstance(d, A.ChoiceSet):
-        return ('choice', tuple(canon_ast(x) for x in d.items))
-    return canon_ast(d)
-
-
-def _dof_a(s):
-    if s.dof_expr is not None:
-        return ('dof-expr', s.dof_name, canon_ast(s.dof_expr))
-    if s.dof_name:
-        return ('dof', s.dof_name, s.dof_kind or None,
-                _dom_a(s.dof_domain), _opt_a(s.dof_default))
-    return None
-
-
-def canon_ast_stmt(s):
-    T = type(s).__name__
-    if T == 'ImportStmt': return ('import', s.path, s.alias or None)
-    if T == 'LetStmt':    return ('let', s.name, canon_ast(s.expr))
-    if T == 'FnStmt':     return ('fn', s.name, tuple(p for p, _ in s.params), canon_ast(s.body))
-    if T == 'ParamStmt':  return ('param', s.name, s.kind or None, _dom_a(s.domain), _opt_a(s.default))
-    if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
-    if T == 'AnimateStmt':
-        return ('animate', s.name, _dom_a(s.domain), s.mode or None,
-                _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease))
-    if T == 'PartStmt':   return ('part', s.name, canon_ast(s.expr))
-    if T == 'AnchorStmt': return ('anchor', s.name, canon_ast(s.expr))
-    if T == 'SurfaceStmt':return ('surface', s.name, canon_ast(s.expr))
-    if T == 'JointStmt':
-        return ('joint', s.name, s.jkind, canon_ast(s.of), _opt_a(s.on),
-                _opt_a(s.to), _opt_a(s.by), bool(s.reversed), _dof_a(s))
-    if T == 'AttachStmt':
-        return ('attach', canon_ast(s.shape), _opt_a(s.to), _opt_a(s.by),
-                _opt_a(s.at), _opt_a(s.roll), bool(s.flip))
-    if T == 'FinishStmt': return ('finish', canon_ast(s.target), _opt_a(s.material), s.uv or None)
-    if T == 'ReliefStmt':
-        return ('relief', s.kind, canon_ast(s.target), _opt_a(s.depth), _opt_a(s.material))
-    if T == 'EmitStmt':
-        if s.expr is not None:
-            return ('emit', canon_ast(s.expr))
-        return ('emit', ('list', tuple(canon_ast(x) for x in s.items)))
-    if T == 'ShapeDef':   return ('shape', s.name, tuple(canon_ast_stmt(x) for x in s.body))
-    if T == 'ExprStmt':   return ('expr', canon_ast(s.expr))
-    raise NotImplementedError(f'canon_ast_stmt: {T}')
-
-
-# ------------------------------------------------------------ canon(PEG stmt)
-def _opt_p(x):
-    return canon_peg(x) if x is not None else None
-
-
-def _dom_p(d):
-    if d is None:
-        return None
-    if d[0] == 'choice':
-        return ('choice', tuple(canon_peg(x) for x in d[1]))
-    return canon_peg(d)
-
-
-def _dof_p(d):
-    if d is None:
-        return None
-    if d[0] == 'dof-expr':
-        return ('dof-expr', d[1], canon_peg(d[2]))
-    return ('dof', d[1], d[2] or None, _dom_p(d[3]), _opt_p(d[4]))
-
-
-def canon_peg_stmt(t):
-    tag = t[0]
-    if tag == 'import': return ('import', t[1], t[2])
-    # let is now 4-wide ('let', name, sort, expr); def stays ('def', name, expr).
-    # This PRECEDENCE oracle drops the let sort symmetrically (canon_ast_stmt does
-    # too) — the annotation is same_source_equiv's job. Expr is the LAST element.
-    if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
-    if tag == 'fn':     return ('fn', t[1], tuple(p for p, _ in t[2]), canon_peg(t[-1]))
-    if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
-    if tag == 'where':  return ('where', canon_peg(t[1]))
-    if tag == 'animate':
-        return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]), _opt_p(t[6]))
-    if tag == 'part':   return ('part', t[1], canon_peg(t[2]))
-    if tag == 'anchor': return ('anchor', t[1], canon_peg(t[2]))
-    if tag == 'surface':return ('surface', t[1], canon_peg(t[2]))
-    if tag == 'joint':
-        return ('joint', t[1], t[2], canon_peg(t[3]), _opt_p(t[4]),
-                _opt_p(t[5]), _opt_p(t[6]), bool(t[7]), _dof_p(t[8]))
-    if tag == 'attach':
-        return ('attach', canon_peg(t[1]), _opt_p(t[2]), _opt_p(t[3]),
-                _opt_p(t[4]), _opt_p(t[5]), bool(t[6]))
-    if tag == 'finish': return ('finish', canon_peg(t[1]), _opt_p(t[2]), t[3])
-    if tag == 'relief': return ('relief', t[1], canon_peg(t[2]), _opt_p(t[3]), _opt_p(t[4]))
-    if tag == 'emit':   return ('emit', canon_peg(t[1]))
-    if tag == 'shape':  return ('shape', t[1], tuple(canon_peg_stmt(x) for x in t[2]))
-    raise NotImplementedError(f'canon_peg_stmt: {tag}')
-
-
-# ------------------------------------------------------------ diff for reports
-def _first_diff(a, b, path=''):
-    """Return a short path string to the first structural divergence, or None."""
-    if a == b:
-        return None
-    if isinstance(a, tuple) and isinstance(b, tuple):
-        if a and b and isinstance(a[0], str) and isinstance(b[0], str) and a[0] != b[0]:
-            return f'{path}: {a[0]!r} vs {b[0]!r}'
-        for k in range(max(len(a), len(b))):
-            if k >= len(a) or k >= len(b):
-                return f'{path}[{k}]: arity {len(a)} vs {len(b)}'
-            d = _first_diff(a[k], b[k], f'{path}[{k}]')
-            if d:
-                return d
-    return f'{path}: {a!r} vs {b!r}'
+from grammar_freeze.ast_canon import canon_ast_stmt, canon_peg_stmt, _first_diff, SKIP
 
 
 def main():

@@ -32,7 +32,7 @@ import random
 from aitna import ast as A
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
-from grammar_freeze.stmt_equiv import canon_ast_stmt, canon_peg_stmt, _first_diff
+from grammar_freeze.ast_canon import canon_ast_stmt, canon_peg_stmt, _first_diff
 
 # ---- non-reserved token pools (synthetic prefixes never collide with keywords) ----
 NAMES = ['v0', 'v1', 'v2', 'v3', 'v4', 'aa', 'bb', 'cc', 'hull', 'ring']

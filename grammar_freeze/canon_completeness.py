@@ -34,8 +34,7 @@ import dataclasses as dc
 import sys
 
 from aitna import ast as A
-from grammar_freeze.structural_equiv import canon_ast
-from grammar_freeze.stmt_equiv import canon_ast_stmt
+from grammar_freeze.ast_canon import canon_ast, canon_ast_stmt
 
 # ---- provenance fields every Node carries; never geometry, always dropped ----
 PROVENANCE = {'line', 'col', 'end_line', 'end_col'}
