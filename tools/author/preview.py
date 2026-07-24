@@ -28,7 +28,7 @@ if REPO not in sys.path:
 import bpy                                                    # noqa: E402
 from mathutils import Vector                                  # noqa: E402
 
-from aitna.parser import parse                                # noqa: E402
+from aitna.parse_any import parse                             # noqa: E402  (post-freeze-first, pre-freeze fallback)
 from aitna.bpy import render as RD                            # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
