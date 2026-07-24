@@ -2,16 +2,17 @@
 """
 import_equiv — Python↔Rust IMPORT-SURFACE differential.
 
-Where `import_check.py` is a py-vs-py check (the two Python front ends resolve
-identical module GRAPHS via `modules.load`, comparing parse-level canon AST), this
-diffs the two CHECKERS across the import boundary: for every corpus file it
-compares the importer-facing SURFACE the Python reference computes against the
-Rust port's `aitna module-info --json`:
+Where the retired `import_check.py` was a py-vs-py construction check (the two
+Python front ends resolve identical module GRAPHS via `modules.load`, comparing
+parse-level canon AST — spent once post-freeze became authoritative), this diffs
+the two CHECKERS across the import boundary and is the PERMANENT keeper: for every
+corpus file it compares the importer-facing SURFACE the Python reference computes
+against the Rust port's `aitna module-info --json`:
 
   * export_types — {exported member -> canonical Type}. The TYPED surface an
-    importer resolves `p.member` against. (import_check compares the export
-    STATEMENT's AST, never its inferred TYPE; the vertex oracle only exercises
-    libs some program happens to build; sem_modules is a tiny curated set.)
+    importer resolves `p.member` against. (The old import_check compared the export
+    STATEMENT's AST, never its inferred TYPE; the retired vertex oracle only
+    exercised libs some program happens to build; sem_modules is a tiny curated set.)
   * shape_sigs — {shape -> sorted drivable keys} = params + INDEPENDENT joint
     DOFs of SURVIVING joints. The keys an imported instance binds
     (`r.scanner(az:…)`); a divergence here is an E-NAME split on imported/local

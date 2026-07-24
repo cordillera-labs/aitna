@@ -348,27 +348,17 @@ for the vertex oracle.
   hard-failing on the 23 unmigratable probes as `missing corpus_postfreeze
   counterpart` — the exact stale advice `migrate_check` was already fixed to drop.
 
-- **`import_check.py`** — verifies the post-freeze front-end handles IMPORTS
-  directly. A build oracle only exercises libs some program consumes (e.g.
-  `lib/materials` is imported by nobody), so this drives the evaluator's import
-  machinery (`modules.load`, which resolves + recursively parses the whole import
-  graph) over EVERY corpus file through both front-ends and asserts the resolved
-  module graphs are identical — same exported symbols (each canon-equal) and the
-  same recursively-resolved imports. So a lib's parse AND its
-  consumption-through-import are both covered, importer or not. `modules.parse`
-  is swapped per side (as at cutover).
-
-      PYTHONPATH=. python3 grammar_freeze/import_check.py
-
-  **Result (2026-07-23): 257/257 in-scope files load an identical module graph;
-  EXIT 0.** 5 files exercise import edges reaching 5 distinct libs
-  (fasteners/idles/radar/sensor/turret); the transitive
-  `sensor_tower → radar → sensor` chain is included. Same out-of-scope handling
-  (via `apply_codemod.out_of_scope`) as the other front-end gates. A genuinely
-  absent counterpart for a MIGRATABLE file is still
-  fatal, and so is a divergent import graph — deleting one counterpart, or nudging
-  a literal in `lib/fasteners.aitna`, exits 1 (the latter in TWO files, the lib and
-  its importer, which is the recursive edge doing its job).
+- **`import_check.py`** — RETIRED 2026-07-24 (S3). It was the py-vs-py IMPORT
+  construction gate: `modules.load` resolves + recursively parses each corpus
+  file's whole import graph through BOTH front-ends, asserted identical (same
+  exported symbols, same recursively-resolved imports; last 257/257, EXIT 0). The
+  pre↔post graph-identity was construction scaffolding — proving the post-freeze
+  front-end resolves imports the same as pre-freeze. That is spent now that
+  post-freeze is authoritative, and **`import_equiv`** subsumes the live coverage:
+  it exercises the SAME import-resolution machinery over a superset of the corpus
+  (288 files, 13 import-edge files vs 5) and asserts the ongoing contract — the
+  Python post-freeze import SURFACE matches the Rust port's `module-info`. No code
+  imported it; no CI/Rust wiring.
 
 - **`negatives_check.py`** — the REJECTION gate (the acceptance side is the
   retired `migrate_check` / the surviving `parser_swap_ir_equiv`). The frozen

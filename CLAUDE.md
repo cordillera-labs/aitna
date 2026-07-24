@@ -27,9 +27,10 @@ a design call → DECISIONS, a parked idea → DEFERRED, a known shortcut → TE
 rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
 `grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
 `ide/` browser editor · `corpus_postfreeze/` the post-freeze corpus (GITIGNORED
-and GENERATED — `python3 grammar_freeze/apply_codemod.py` before running
-`migrate_check` / `import_check`, and again after touching the
-pre-freeze parser or the emitter). See the README's "What's here" table for detail.
+and GENERATED — `python3 grammar_freeze/apply_codemod.py` before running the
+front-end gates that read it (`parser_swap_ir_equiv`, `structural_equiv`,
+`stmt_equiv`, `comment_preserve`), and again after touching the pre-freeze parser
+or the emitter). See the README's "What's here" table for detail.
 
 ## Commands
 

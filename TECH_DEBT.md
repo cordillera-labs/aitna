@@ -288,6 +288,19 @@ changes nothing but which spellings it can read.)
     `comment_preserve`; `apply_codemod` LAST. These are the trickier calls (the
     provenance-machinery coupling; the same-source prerequisites) — take them
     deliberately, not as a batch.
+  - **S3 (partial) — `import_check` RETIRED (2026-07-24).** The py-vs-py IMPORT
+    construction gate (`modules.load` resolves each file's recursive import graph
+    through both front-ends, asserted identical; last 257/257, EXIT 0). Same spent-
+    scaffolding pattern as `migrate_check`: keeper `import_equiv` re-verified green
+    and SUBSUMES it — it exercises the same import-resolution machinery over a
+    SUPERSET of the corpus (288 files, 13 import-edge files vs import_check's 5) and
+    asserts the ongoing contract (Python post-freeze import surface == Rust
+    `module-info`), not the spent pre↔post comparison. No importers, no CI/Rust
+    wiring. Docs updated (README entry, `import_equiv` docstring, CONTRIBUTING run-
+    list + enumeration, CLAUDE.md `corpus_postfreeze` note — which also dropped the
+    stale `migrate_check` mention). **Remaining S3:** `parser_swap_ir_equiv` (+ the
+    `ir_equiv` provenance machinery), `structural_equiv`/`stmt_equiv` (after
+    `same_source_equiv` green), `comment_preserve`, `apply_codemod` last.
 
   **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
   the resolution rides the flip instead of being re-litigated. Both were bound to
