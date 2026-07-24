@@ -29,7 +29,7 @@ SKILL = os.path.dirname(os.path.dirname(HERE))
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
-from aitna.parser import parse                       # noqa: E402
+from aitna.parse_any import parse                    # noqa: E402  (migration bridge: post-freeze-first, pre-freeze fallback)
 from aitna import ast as A                           # noqa: E402
 from aitna import ir as AIR                          # noqa: E402
 from aitna import modules as MOD                     # noqa: E402

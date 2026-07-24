@@ -62,7 +62,7 @@ from . import ir
 from . import modules
 from . import edit as _edit          # pure-python source-mutation seam (finish/naming)
 from .checker import check_text
-from .parser import parse
+from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
 # span-exact source rewrites (AST-located literals; no pattern matching) --
 # re-exported under the same names the endpoints and tests call
 from .rewrite import (

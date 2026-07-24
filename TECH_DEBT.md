@@ -25,10 +25,15 @@ variants, glued-vs-spaced `place(X) of {…}`) unit-tested against reference twi
 rather than exercised by the shared corpus.
 
 **Migration underway (staged) — 2026-07-23.** The swap is being done in reversible
-stages, each proven behaviour-preserving. It is safe because the grammar is
-ISOLATED to the parser: `checker.py`, `ir.py`, `rigmath.py`, `bpy/evaluator.py`,
-`bpy/geo.py` import no parser and consume `aitna.ast` only, and both parsers share
-the signature `parse(src) -> List[A.Node]`.
+stages, each proven behaviour-preserving. It is safe because everything DOWNSTREAM
+of the parser consumes `aitna.ast` only — `ir.py`, `rigmath.py`, `bpy/evaluator.py`,
+`bpy/geo.py` import no parser — and both parsers share the signature
+`parse(src) -> List[A.Node]`. (Correction to an earlier claim: the **checker**
+DOES import the parser, via a relative `from .parser import parse` that an
+`from aitna.parser` grep missed; so do `modules`, `rewrite`, `outline`, `cli`,
+`service`. Those are the parse hub, migrated in stage 2 — but the checker's
+DIAGNOSTIC logic is still pure-AST, so routing its parse through `parse_any`
+changes nothing but which spellings it can read.)
 
 * **Stage 1 — DONE.** The batch Blender render/export entry points (`bpy/render.py`,
   `bpy/export.py`) now parse via `aitna/parse_any.py` — a transitional
@@ -42,16 +47,31 @@ the signature `parse(src) -> List[A.Node]`.
   (pre-freeze original) and the primary path (post-freeze twin). NOTE the SwiftShader
   VM renderer is nondeterministic run-to-run, so PNG-hash comparison is invalid here
   — the IR-identity gate is the deterministic proof, part-count is the spot-check.
-* **Deferred to later stages** (each its own coherent unit, NOT a mechanical import
-  swap): the interactive face-paint/edit stack (`bpy/synth.py`, `edit.py`,
-  `bpy/ide_worker.py`) — `synth.py` AUTHORS pre-freeze juxtaposition selector text
-  (`planar on deck normal:(…)`, `faces from name normal:(…)`) and both parses AND
-  writes it, so it needs its whole selector-template family regenerated to
-  post-freeze and the generate-and-test round-trip re-verified; `library_compat.py`
-  (inline pre-freeze fixtures — `cube 0.2`, `move (0,0,…)`); the geometry oracles
-  (`bpy/test_geo.py` ~545 inline pre-freeze source lines, `test_rig_parity.py`,
-  `fuzz_build.py`) which stay pre-freeze as the safety net; then retire `parser.py`
-  to a shim and collapse the twin-corpus tooling.
+* **Stage 2 — DONE.** The check / edit / IDE runtime hub now parses via `parse_any`:
+  `checker.py`, `rewrite.py`, `modules.py`, `outline.py`, `service.py`,
+  `bpy/ide_worker.py`. So `check_text` / `check_file` and the `edit.py` insertion
+  gate accept post-freeze source. `bpy/synth.py` (the face-paint selector
+  synthesizer) now AUTHORS post-freeze selector text — its four juxtaposition
+  templates became `planar(normal:(…)) on X`, `f(axis:(…)) on X`,
+  `faces from N(normal:(…))`, `faces(N, normal:(…))`, obtained from the codemod and
+  proven to yield target ASTs structurally identical to the pre-freeze spellings
+  (so the forward resolver `_finish_target`/`_select_polys` is untouched). The two
+  synth Blender tests that WRITE source (`test_selector_synth`, `test_naming_path`)
+  got post-freeze fixtures; the read-only synth tests were unaffected. Verified: all
+  6 synth Blender tests pass; 489 checker tests, `oracle`, `negatives_check`,
+  `check_regressions` (py==rust), `diag_surface` (0 divergent), `ir_equiv` (ratchet
+  holds) all green; test_geo 156/159 (the 3 fails are PRE-EXISTING material-anim
+  issues, identical on clean HEAD). Edge left for stage 4: `add_finish` into a NOT-yet
+  migrated pre-freeze source produces a MIXED-dialect file `parse_any` can't read —
+  harmless once the corpus is post-freeze.
+* **Deferred to later stages** (each its own coherent unit): `library_compat.py`
+  inline pre-freeze fixtures (`cube 0.2`, `move (0,0,…)`) — its `_fixture_sources`
+  need re-spelling (post-freeze forms already worked out); `cli.py`, `fuzz.py`,
+  `bpy/dump.py` (independent runtime entry points, trivial `parse_any` swaps); the
+  geometry oracles (`bpy/test_geo.py` ~545 inline pre-freeze source lines,
+  `bpy/test_eval.py`, `test_rig_parity.py`, `fuzz_build.py`) which stay pre-freeze as
+  the safety net; then stage 4 — flip the canonical corpus to post-freeze, retire
+  `parser.py` to a shim, collapse the twin-corpus tooling, and delete `parse_any`.
 
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 

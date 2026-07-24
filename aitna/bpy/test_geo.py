@@ -2293,14 +2293,14 @@ def test_selector_synth():
     # provenance face → a `faces from <op>` selector; author it; rebuild and assert it
     # paints; PERTURB a param, rebuild, assert the SAME selector text still paints.
     import aitna.bpy.synth as SY
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse  # migration: reads the post-freeze fixture + authored post-freeze finish
     import mathutils
 
     SRC = """synthbox = shape {
       param h: distance in 1.0..1.8 = 1.4
-      let peg: Solid = cyl 0.18 h
-      part body = (cube 1) ∪ peg
-      let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
+      let peg: Solid = cyl(0.18, h)
+      part body = cube(1) ∪ peg
+      let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
     }"""
     # a point on the PEG wall where it protrudes above the cube (cube top = +0.5; the
     # cyl of radius 0.18, height h≥1.0 pokes out past ±0.5) — a genuine provenance face.
@@ -2467,14 +2467,14 @@ def test_naming_path():
     # add_finish authors, and which paints stably across a param change. Proves the seam
     # turns an un-nameable face into a named, reparameterization-stable finish.
     import aitna.bpy.synth as SY
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse  # migration: reads the post-freeze fixture + hoisted/authored post-freeze source
     from aitna import ast as A
     import mathutils
 
     SRC = """namingbox = shape {
       param h: distance in 1.0..1.8 = 1.4
-      part body = (cube 1) ∪ (cyl 0.18 h)
-      let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
+      part body = cube(1) ∪ (cyl(0.18, h))
+      let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
     }"""
     HIT = (0.18, 0.0, 0.62)   # the inline cyl wall where it protrudes past the cube top
 

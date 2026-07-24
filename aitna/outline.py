@@ -11,7 +11,8 @@ from __future__ import annotations
 from . import ast as A
 from . import vocab
 from .lexer import LexError
-from .parser import parse, ParseError
+from .parser import ParseError
+from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
 
 # heads that multiply / arrange copies of their operand (one authored node,
 # many stamps) — `mirror` is not a stamp head in vocab but behaves like one

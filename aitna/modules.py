@@ -20,7 +20,8 @@ import threading
 from typing import Dict, List, Optional
 
 from . import ast as A
-from .parser import parse, ParseError
+from .parser import ParseError
+from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
 from .lexer import LexError
 
 

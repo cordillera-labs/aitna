@@ -22,7 +22,7 @@ import math
 import bpy
 import mathutils
 
-from aitna.parser import parse
+from aitna.parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
 from aitna import ast as A
 from aitna.bpy import geo as G
 from aitna.bpy import evaluator as E
@@ -311,14 +311,14 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
         if hp is not None and hp["name"] in named:
             named.remove(hp["name"]); named.insert(0, hp["name"])
         for name in named:
-            try_candidate(f"faces from {name} normal:{_vec_text(snapped)}",
+            try_candidate(f"faces from {name}(normal: {_vec_text(snapped)})",
                           "provenance", False)
             try_candidate(f"faces from {name}", "provenance", True)
 
         # 2) PLANAR — a flat face of the part, named in its own frame. Forward-tested, so
         #    a transformed part where the world normal ≠ the local one self-rejects (a
         #    peeled-local emission is a later refinement; not needed for the slice).
-        try_candidate(f"planar on {part_name} normal:{_vec_text(snapped)}",
+        try_candidate(f"planar(normal: {_vec_text(snapped)}) on {part_name}",
                       "planar", False)
 
         # 3) CURVED WALL — a click on a cyl/cone/sphere/prism part's lateral face gets the
@@ -327,7 +327,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
         host = _prim_host(geo)
         if host is not None:
             head, axis = host
-            try_candidate(f"{head} on {part_name} axis:{_vec_text(_snap_normal(axis))}",
+            try_candidate(f"{head}(axis: {_vec_text(_snap_normal(axis))}) on {part_name}",
                           head, True)
 
         # 4) DOUBLE-SIDED SIDE — a thin slab's broad front/back face. Gated on thinness
@@ -339,7 +339,7 @@ def synthesize(sd, params, part_name, point, normal=None, program=None, base_dir
             try_candidate(f"{part_name}.back", "side", False)
 
         # 5) FACES family by world normal — every coplanar-normal face on the part.
-        try_candidate(f"faces {part_name} normal:{_vec_text(snapped)}",
+        try_candidate(f"faces({part_name}, normal: {_vec_text(snapped)})",
                       "faces", True)
 
         # narrowest first; on a tie an instance (¬family) ranks above its family
