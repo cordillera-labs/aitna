@@ -3546,7 +3546,7 @@ def _import_tests():
 
         # the imported fn actually EVALUATES (geometry resolves cross-file)
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(good).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3870,7 +3870,7 @@ def _import_tests():
         want("warning-only imported library does not escalate to E-IMPORT",
              "E-IMPORT" not in {x.code for x in r.errors}, r.report())
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3888,7 +3888,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper carry evaluates", False, repr(ex))
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_swivel).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3909,7 +3909,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper + joint carry evaluates", False, repr(ex))
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_ref).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3924,7 +3924,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file shape-ref carry evaluates", False, repr(ex))
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_capsule).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3949,7 +3949,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file multi-layer wrapper carry evaluates", False, repr(ex))
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_bank).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -3967,7 +3967,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file combinator imported carry evaluates", False, repr(ex))
         try:
-            from .parser import parse
+            from .parse_any import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_twins).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4412,7 +4412,7 @@ dock = shape {
     # evaluator lays in the chart (the pure-Python backend that the mesh realizer
     # then meshes — so this IS the backend-geometry check, no Blender needed).
     import math as _m
-    from .parser import parse as _parse
+    from .parse_any import parse as _parse
     from .bpy import evaluator as _E
     from .bpy import geo as _G
 
