@@ -166,6 +166,69 @@ changes nothing but which spellings it can read.)
     then rename `parser_postfreeze`->`parser`, `lexer_postfreeze`->`lexer`, and DELETE
     `parse_any` (revert the stage 1-3 imports). Full suite green after each rename.
 
+  **Execution log — 2026-07-24 (autonomous session).** S0 + the mechanical parts of
+  S1/S2 landed; the destructive retirements (S3), the corpus flip (S4), and the
+  decisions below are NOT done.
+  - **S0 DONE** (`fc4c4d2`): baseline snapshot of all 20 gates in
+    `grammar_freeze/STAGE4_BASELINE.md`. 18 green; the one finding (gen_sem +14/-0)
+    is a decision below.
+  - **S1 mechanical retargets DONE.** Only two gates actually carried a pre-freeze
+    `aitna.parser` coupling of the ir_equiv shape; both retargeted:
+    - `ir_equiv` (`ff969a2`): Python side reads the materialized post-freeze twin via
+      `parser_postfreeze`. PASS 6->351, PROV-ONLY 304->0, ref-fail 23->0. PROV-ONLY
+      now gated at 0. The is_prov/_canon_spans MACHINERY stays (parser_swap_ir_equiv
+      still imports it) — remove at S3 when that scaffold retires.
+    - `import_equiv` (`0d3f054`): `reference_surface` reads the twin via
+      `parser_postfreeze`. 265/265 -> 288/288.
+    - `diag_surface`, `check_regressions`, `gen_ast` need NO retarget — they read
+      post-freeze already via the stage-2 `check_text`->parse_any swap / grammar_peg.
+      Verified green.
+  - **S2 DONE** (`69e405f`): `clause_binding`'s corpus sweep anchored on
+    `parser_postfreeze` reading the twin; teeth reconfirmed by perturbation. Probes
+    keep their pre_parse cross-check until S7.
+  - **Stage-3 runtime leftovers swept to parse_any:** author tools
+    `tools/author/{measure,preview}.py` (`0d1bd9c`); core IR file-parsers
+    `test_ir`/`test_ir_wire`/`test_rigmath` (`cd32e9f`); `test_eval` corpus loop
+    (`b0eb054`) — the last FIXED 21 pre-existing fails (pre-freeze parser LexError'd
+    on the `#`-comment post-freeze-native probes; 736/21 -> 757/0).
+
+  **Two decisions parked for review (NOT auto-resolved):**
+  1. **`gen_conformance` retarget is architectural, not mechanical.** It is the twin
+     PRODUCER (`pre_parse` + `emit_postfreeze` -> writes `rust/.../corpus/`). "Same
+     source" for it means reading the committed twin as authoritative instead of
+     regenerating from pre-freeze — that is the S5 move ("reads post-freeze corpus
+     directly, no emit"), coupled to the S4 flip. Left for the flip.
+  2. **`gen_sem` 6-probe coverage expansion.** gen_sem already reads post-freeze (via
+     `check_text`->parse_any), so it has no parser retarget — but it wants +14/-0
+     SEM/W/I rows for six post-freeze-native probes (cap/loft/map/planar_cut/revolve/
+     sweep_tube) the migration unlocked. Registering them widens the Rust sem-parity
+     sweep and needs matching Rust-side handling — a deliberate coverage change to
+     make with the S1 `sem_parity` step, not a silent regen.
+
+  **Remaining pre-freeze surface still to convert (full audit, 2026-07-24):**
+  - `run_tests.py` — 7 cross-file eval tests (parse fixture files, safe parse_any
+    swap) MIXED with parser/lexer-BEHAVIOUR tests (L4056 ratio, L4113 range, L4243
+    juxtaposition-swallow, L4282 spaced-reparse reject, L4324 pipe-lexer unicode).
+    The behaviour tests exercise the PRE-FREEZE parser on purpose; they retire with
+    it at S7 or get deliberately retargeted to post-freeze. All-green today, so no
+    fix pressure — left whole for S7 to avoid a half-conversion.
+  - `aitna/fuzz.py` — EMITS pre-freeze source (juxtaposition: `cube (0.3)`,
+    `grid rows:1 cols:3 … of {…}`, `box (…) (…)`). Truly retiring it means rewriting
+    the generator templates to post-freeze so `fuzz_build.py` (its consumer) parses
+    post-freeze. Large + coordinated; not started. (`fuzz_equiv`/`fuzz_sem` are
+    already post-freeze — they build AST + emit_postfreeze.)
+  - Blender-only tests `bpy/test_geo.py` (~540 inline pre-freeze lines, ~80 imports),
+    `bpy/test_rig_parity.py`, `bpy/fuzz_build.py` — need a Blender run to verify;
+    Blender 5.2.0 is installed at /snap/bin/blender. Not converted.
+  - `test_eval.py` parser-INTERNAL tests still on `..parser`: jkind dispatch (L4146),
+    ANIM_MODES identity (L4166 — safe to point at `parser_postfreeze.ANIM_MODES`,
+    which is the same `vocab.ANIM_MODES`), parenthesisation error messages (L4184,
+    parser-error-specific). Left with the run_tests behaviour tests for S7.
+  - Legit KEEPS (not to convert): `checker/modules/outline/rewrite` import only
+    `ParseError`/`LexError` classes; `parse_any`, `parser.py`, and the differential
+    keepers `same_source_equiv`/`oracle`/`apply_codemod`/`emit_postfreeze` use
+    pre_parse by design until S4/S7.
+
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 
 The old parser-equivalence oracle `structural_equiv` compares through `canon_ast`
