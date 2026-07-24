@@ -26,7 +26,7 @@ import os
 
 from . import ast as A
 from . import ir, pathmath, rigmath
-from .parser import parse
+from .parse_any import parse  # post-freeze-first bridge (pre-freeze fallback for the not-yet-flipped corpus)
 from .bpy.geo import Mat4
 
 HERE = os.path.dirname(os.path.abspath(__file__))

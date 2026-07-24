@@ -26,7 +26,7 @@ import json
 import os
 import sys
 
-from .parser import parse
+from .parse_any import parse  # post-freeze-first bridge (pre-freeze fallback for the not-yet-flipped corpus)
 from . import ast as A
 from . import ir
 
