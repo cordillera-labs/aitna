@@ -1,6 +1,6 @@
 slide_probe = shape {
   param drive: ratio in 0..1 = 0.25
   part car = cube((0.2, 0.1, 0.1))
-  anchor rail = axis(segment((0, 0, 0), (2, 0, 0)))
+  anchor rail = segment((0, 0, 0), (2, 0, 0))
   joint ride = slide car to:rail -> p = drive
 }

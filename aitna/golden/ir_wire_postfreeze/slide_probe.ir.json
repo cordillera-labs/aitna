@@ -1,48 +1,7 @@
 {
   "aitna_ir": 2,
   "aitna_ir_minor": 1,
-  "anchors": [
-    {
-      "axis": [
-        2.0,
-        0.0,
-        0.0
-      ],
-      "axis_end_x_source_ref": null,
-      "axis_end_y_source_ref": null,
-      "axis_end_z_source_ref": null,
-      "axis_start_x_source_ref": null,
-      "axis_start_y_source_ref": null,
-      "axis_start_z_source_ref": null,
-      "axis_x_source_ref": null,
-      "axis_y_source_ref": null,
-      "axis_z_source_ref": null,
-      "id": "rail",
-      "kind": "axis",
-      "origin": [
-        1.0,
-        0.0,
-        0.0
-      ],
-      "origin_x_source_ref": null,
-      "origin_y_source_ref": null,
-      "origin_z_source_ref": null,
-      "right": null,
-      "source_ref": {
-        "col": 3,
-        "end_col": 52,
-        "end_line": 4,
-        "kind": "anchor",
-        "line": 4,
-        "name": "rail",
-        "path": "aitna/eval/programs/slide_probe.aitna"
-      },
-      "up": null,
-      "up_x_source_ref": null,
-      "up_y_source_ref": null,
-      "up_z_source_ref": null
-    }
-  ],
+  "anchors": [],
   "channels": [],
   "drivers": {
     "drive": [
@@ -101,7 +60,7 @@
       "mount_origin_z_source_ref": null,
       "mount_source_ref": {
         "col": 3,
-        "end_col": 52,
+        "end_col": 46,
         "end_line": 4,
         "kind": "anchor",
         "line": 4,
