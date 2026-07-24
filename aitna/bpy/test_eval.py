@@ -9,7 +9,7 @@ import glob
 import math
 import os
 
-from ..parser import parse
+from ..parse_any import parse  # post-freeze-first bridge (reads the post-freeze-native corpus probes + pre-freeze inline fixtures)
 from .. import ast as A
 from ..checker import scan_suppressions
 from . import evaluator as E
@@ -151,7 +151,7 @@ def test_corpus_smoke():
     for p in progs:
         name = os.path.basename(p)
         try:
-            from ..parser import parse
+            from ..parse_any import parse
             nodes = parse(open(p).read())
             sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
             # STRICT: a part that fails to evaluate re-raises (not a silent skip),
