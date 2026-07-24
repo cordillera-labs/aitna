@@ -325,23 +325,19 @@ for the vertex oracle.
   than treating an absent file as a stale tree.
 
   **The tree is gitignored, so it does not exist in a fresh clone or a new
-  worktree.** Run this before `migrate_check` / `import_check`,
+  worktree.** Run this before `parser_swap_ir_equiv` / `import_check`,
   and re-run it after any change to the pre-freeze parser or the emitter; a snapshot
   left to rot reports drift that traces to the snapshot, not the codemod.
 
-- **`migrate_check.py`** — the parser-migration GATE (AST level). Per corpus
-  file: `parse_old(original)` (pre-freeze `aitna.parser`) vs
-  `parse_new(corpus_postfreeze/…)` (`aitna.parser_postfreeze`), asserted
-  canon-equal per top-level statement. Starts red mid-migration and turns green
-  construct-by-construct — it IS the worklist.
-
-      PYTHONPATH=. python3 grammar_freeze/migrate_check.py
-
-  **Result (2026-07-23): 262/262 in-scope files parse AST-identical through both
-  front-ends; EXIT 0.** The 23 unmigratable files are reported as out-of-scope
-  and do not fail the gate — they used to land in `missing corpus_postfreeze
-  counterpart (run apply_codemod.py)`, advice that could never work because
-  running the codemod is exactly what declines to write them.
+- **`migrate_check.py`** — RETIRED 2026-07-24 (S3). It was the AST-level
+  construction gate — `parse_old(original)` (pre-freeze `aitna.parser`) vs
+  `parse_new(corpus_postfreeze/…)` (`aitna.parser_postfreeze`), canon-equal per
+  top-level statement, the migration worklist (last: 262/262, EXIT 0). Its job was
+  proving the twins we generated match the pre-freeze sources — a one-time
+  construction proof, now spent: the twins are committed and guarded ongoing by
+  `ir_equiv` (twin↔Rust, byte-exact) + `parser_swap_ir_equiv` (pre-freeze source vs
+  post-freeze twin → identical wire IR, strictly stronger than the AST check). No
+  code imported it; no CI wiring.
 
 - **`vertex_oracle.py`** — RETIRED 2026-07-24. It cross-checked
   `compile_ir(parse_old(original))` vs `compile_ir(parse_new(migrated))` (pre-freeze
@@ -367,14 +363,16 @@ for the vertex oracle.
   **Result (2026-07-23): 257/257 in-scope files load an identical module graph;
   EXIT 0.** 5 files exercise import edges reaching 5 distinct libs
   (fasteners/idles/radar/sensor/turret); the transitive
-  `sensor_tower → radar → sensor` chain is included. Same out-of-scope handling as
-  `migrate_check`. A genuinely absent counterpart for a MIGRATABLE file is still
+  `sensor_tower → radar → sensor` chain is included. Same out-of-scope handling
+  (via `apply_codemod.out_of_scope`) as the other front-end gates. A genuinely
+  absent counterpart for a MIGRATABLE file is still
   fatal, and so is a divergent import graph — deleting one counterpart, or nudging
   a literal in `lib/fasteners.aitna`, exits 1 (the latter in TWO files, the lib and
   its importer, which is the recursive edge doing its job).
 
-- **`negatives_check.py`** — the REJECTION gate (the mirror of `migrate_check`'s
-  acceptance gate). The frozen grammar KILLS a family of pre-freeze spellings;
+- **`negatives_check.py`** — the REJECTION gate (the acceptance side is the
+  retired `migrate_check` / the surviving `parser_swap_ir_equiv`). The frozen
+  grammar KILLS a family of pre-freeze spellings;
   this asserts `aitna.parser_postfreeze` PARSE-rejects each. Reuses `oracle.py`'s
   own NEGATIVES + BOUNDARY lists so the references can't drift. NEGATIVES must be
   rejected; BOUNDARY strings must PARSE (the shared checker rejects them) and are
@@ -385,7 +383,7 @@ for the vertex oracle.
   **Result: 8/8 pre-freeze spellings rejected** (juxtaposition `cyl 0.3 0.2`,
   spaced-call-paren `cyl (…)`, chained compare `a < b < c`, `empty Solid`, `=`
   DOF default, the two animate greedy-`..` cases, and cross-line absorption).
-  The migrating parser adds, on top of `migrate_check`'s acceptance work:
+  The migrating parser adds, on top of the acceptance work (`parser_swap_ir_equiv`):
   parenthesised-only calls (juxtaposition retired → a bare NUM/SORT or spaced
   `(`/`[` after an operand is a loud error), non-associative comparison,
   `empty(Solid)`, significant NEWLINE (the logical-line rule — a statement ends

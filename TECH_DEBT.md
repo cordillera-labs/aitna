@@ -271,6 +271,23 @@ changes nothing but which spellings it can read.)
     288/288, clause_binding 288/288, parser_swap 322/322, same_source 0-novel,
     structural/stmt 0-mismatch, oracle/negatives/diag_surface/check_regressions/
     gen_ast clean, both fuzzers 0-divergence.
+  - **S3 (partial) — `migrate_check` RETIRED (2026-07-24).** The AST-level
+    construction gate (pre-freeze source AST == post-freeze twin AST, per stmt;
+    last 262/262, EXIT 0). Verified green immediately before removal; keeper
+    `parser_swap_ir_equiv` re-verified green (322/322, wire-IR identity — strictly
+    stronger, the same pre↔post equivalence one level up) and `ir_equiv` (twin↔Rust,
+    351/351) is the permanent ongoing guard. Its coverage was construction-time
+    scaffolding (validating that the committed twins match their pre-freeze sources);
+    the twins are now committed artifacts guarded by ir_equiv, so the proof is spent.
+    No code imported it, no CI/Rust wiring — doc refs updated (`parser_postfreeze.py`
+    docstring, README gate list + `import_check`/`negatives_check` cross-refs,
+    CONTRIBUTING run-list + gate enumeration). **Remaining S3 (in order):**
+    `parser_swap_ir_equiv` (retire WITH the `ir_equiv` `is_prov`/`_canon_spans`
+    provenance machinery it still imports); `import_check` (after `import_equiv`
+    green — it is); `structural_equiv`/`stmt_equiv` (after `same_source_equiv` green);
+    `comment_preserve`; `apply_codemod` LAST. These are the trickier calls (the
+    provenance-machinery coupling; the same-source prerequisites) — take them
+    deliberately, not as a batch.
 
   **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
   the resolution rides the flip instead of being re-litigated. Both were bound to
