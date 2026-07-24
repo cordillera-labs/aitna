@@ -4242,11 +4242,11 @@ a = shape {
     # mode word / keyarg must not juxtapose into a call and get swallowed (review
     # c1331f3): assert (domain-node-kind, mode, has-period) for each ordering.
     try:
-        from .parser import parse as _parse_ov
+        from .parser_postfreeze import parse as _parse_ov  # animate clause-order on the surviving parser
         def _anim(stmt):
             src = ("t = shape { param x: angle in 0..tau = 0\n"
                    "  let dom = 0..(tau/2)\n"
-                   "  part p = cyl 0.3 0.2 |> rotz x\n"
+                   "  part p = cyl(0.3, 0.2) |> rotz(x)\n"
                    f"  {stmt} }}")
             an = next(s for s in _parse_ov(src)[0].body
                       if type(s).__name__ == "AnimateStmt")
@@ -4281,11 +4281,12 @@ a = shape {
     # spaced-token reparse class the freeze exists to kill). Legit bare ranges and the
     # permissive `over` path (a bound name / arithmetic) must still parse.
     try:
-        from .parser import parse as _parse_bd, ParseError as _PE_bd
+        # the frozen grammar IS post-freeze — this locks its reject/accept set
+        from .parser_postfreeze import parse as _parse_bd, ParseError as _PE_bd
         def _parses_bd(stmt):
             src = ("t = shape { param x: angle in 0..tau = 0\n"
                    "  let base = 0.0\n  let trim = 0..1\n"
-                   "  part p = cyl 0.3 0.2 |> rotz x\n"
+                   "  part p = cyl(0.3, 0.2) |> rotz(x)\n"
                    f"  {stmt} }}")
             try:
                 _parse_bd(src)
@@ -4323,8 +4324,8 @@ a = shape {
     # lexer normalizes both unicode spellings, and all three parse to structurally
     # identical `Pipe` trees.
     try:
-        from .lexer import lex as _lex_pipe
-        from .parser import parse as _parse_pipe
+        from .lexer_postfreeze import lex as _lex_pipe
+        from .parser_postfreeze import parse as _parse_pipe
         def _sym_vals(src):
             return [t.val for t in _lex_pipe(src) if t.kind == 'SYM']
         # lexer normalizes ▷ and ⧐ to "|>"
