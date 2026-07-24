@@ -4143,7 +4143,7 @@ def test_joint_kind_single_source():
     # sugar, sugar desugars, and a bogus kind is rejected — so the set can't drift from
     # the checker/eval/realize dispatch.
     from .. import vocab
-    from ..parser import parse as _parse, ParseError
+    from ..parser_postfreeze import parse as _parse, ParseError  # the surviving parser gates joint kinds
     def jkind(kw):
         src = f"t = shape {{ part b = cube 1\n anchor a = axis (segment (0,0,0) (0,0,1))\n joint j = {kw} b to:a -> d: angle in 0..tau = 0 }}"
         sd = _shape(src)
@@ -4153,7 +4153,7 @@ def test_joint_kind_single_source():
     for sugar, target in vocab.JOINT_KIND_SUGAR.items():
         ok(f"joint sugar '{sugar}' desugars to '{target}'", jkind(sugar) == target, jkind(sugar))
     try:
-        _parse("t = shape { part b = cube 1\n joint j = wobble b to:b -> d: angle = 0 }")
+        _parse("t = shape { part b = cube(1)\n joint j = wobble b to:b -> d: angle in 0..tau rest: 0 }")
         ok("bogus joint kind rejected", False, "no ParseError")
     except ParseError as e:
         ok("bogus joint kind rejected", "joint must be" in str(e), str(e))
@@ -4180,8 +4180,15 @@ def test_anim_mode_single_source():
 def test_compound_arg_hint():
     """A split compound argument (`head a/b (x,y,z)`) gives a tailored parse error
     naming the parenthesisation fix (head-specific where useful), not a bare
-    `unexpected '('`. The canonical parenthesised forms still parse."""
-    from ..parser import parse, ParseError
+    `unexpected '('`. The canonical parenthesised forms still parse.
+
+    STAYS on the PRE-FREEZE parser BY DESIGN (retires with it at S7): this covers
+    the pre-freeze juxtaposition-splitting error UX, which has no post-freeze analog
+    — post-freeze has no juxtaposition, so it rejects these forms with a generic
+    `juxtaposed arguments are retired` message instead of the tailored hint, and
+    even the `rotate (pi/2) (0,0,1)` "canonical" form here is a juxtaposition it
+    rejects. The last surviving direct pre-freeze-parser test in the bpy tier."""
+    from ..parser import parse, ParseError  # pre-freeze-specific UX; see docstring
 
     def msg(src):
         try:
