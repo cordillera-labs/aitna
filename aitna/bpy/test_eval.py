@@ -4163,7 +4163,7 @@ def test_anim_mode_single_source():
     # animate modes live ONCE in vocab (parser gate == checker validation).
     from .. import vocab
     from ..checker import check_text
-    from ..parser import ANIM_MODES as _p
+    from ..parser_postfreeze import ANIM_MODES as _p  # the surviving parser reads the same vocab set
     ok("anim modes: parser reads the vocab set", _p is vocab.ANIM_MODES)
     for m in vocab.ANIM_MODES:
         src = f"t = shape {{ param a: angle in 0..tau = 0\n part b = cube 1 |> rotz a\n animate a {m} }}"
