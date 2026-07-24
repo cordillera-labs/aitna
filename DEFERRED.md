@@ -483,11 +483,20 @@ overlap and each is complete. The ten it hid are the load-bearing layer probes:
 Registering them is *probably* right and is cheap to execute — add the rows, run
 `gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT`), re-run `gen_ast.py`,
 triage what the widened sweeps report. (`gen_sem.py` already writes rows for
-several of them, inert until a MANIFEST row exists: `anchor_probe`/`slide_probe` carry
-a reference E-SORT and `overlap_relief_probe` an I-LET.)
+several of them, inert until a MANIFEST row exists: `overlap_relief_probe` an I-LET.
+`anchor_probe`/`slide_probe` USED to carry a reference E-SORT — those were real
+authoring faults, now **FIXED 2026-07-24** (`tip` → `point(…)`, `rail` → `segment(…)`;
+their stale inert `E-SORT` rows removed from `SEM_EXPECT`), so registering them now
+records clean assets. See TECH_DEBT "The conformance corpus is inconsistent with
+itself", Update 2026-07-24.)
 Measured already: `conformance.rs` **passes** with all the post-freeze twins
 registered; the two `sem_parity` sweeps **fail** until the expectation manifests
-are regenerated.
+are regenerated. **Rust-parity spot-check 2026-07-24** of the six `gen_sem`-unlocked
+probes (cap/loft/map/planar_cut/revolve/sweep_tube): five are already byte-exact
+Python↔Rust; **`sweep_tube_probe` is not** — Rust under-emits one E-SORT (misses the
+cascading `on tube` "mounts on a Surface; got Solid" after the `let tube: Surface =
+<Solid>` annotation mismatch). Fix Rust's cascade or simplify that probe before
+registering it, or its `sem_parity` row will fail.
 
 Note the trap while it stays deferred: the REGENERABLE twins get a MANIFEST
 row minted on every run, so a plain `gen_conformance.py --update` **registers

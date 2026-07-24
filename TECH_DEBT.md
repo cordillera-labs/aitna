@@ -207,18 +207,45 @@ changes nothing but which spellings it can read.)
     structural/stmt 0-mismatch, oracle/negatives/diag_surface/check_regressions/
     gen_ast clean, both fuzzers 0-divergence.
 
-  **Two decisions parked for review (NOT auto-resolved):**
-  1. **`gen_conformance` retarget is architectural, not mechanical.** It is the twin
-     PRODUCER (`pre_parse` + `emit_postfreeze` -> writes `rust/.../corpus/`). "Same
-     source" for it means reading the committed twin as authoritative instead of
-     regenerating from pre-freeze — that is the S5 move ("reads post-freeze corpus
-     directly, no emit"), coupled to the S4 flip. Left for the flip.
-  2. **`gen_sem` 6-probe coverage expansion.** gen_sem already reads post-freeze (via
-     `check_text`->parse_any), so it has no parser retarget — but it wants +14/-0
-     SEM/W/I rows for six post-freeze-native probes (cap/loft/map/planar_cut/revolve/
-     sweep_tube) the migration unlocked. Registering them widens the Rust sem-parity
-     sweep and needs matching Rust-side handling — a deliberate coverage change to
-     make with the S1 `sem_parity` step, not a silent regen.
+  **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
+  the resolution rides the flip instead of being re-litigated. Both were bound to
+  MANIFEST registration, which is the S4 decision; so they land at S4, not before.
+  1. **`gen_conformance` retarget → FOLD INTO S4 (deferred, do not do early).** It is
+     the twin PRODUCER (`pre_parse` + `emit_postfreeze` -> writes `rust/.../corpus/`).
+     "Same source" for it means reading the committed twin as authoritative instead
+     of regenerating from pre-freeze — that is the S5 move ("reads post-freeze corpus
+     directly, no emit"), coupled to the S4 flip. Retargeting it early is throwaway:
+     the flip forces this exact change, and the alternatives (register-now with an
+     exclusion list, or rewrite the 23 back to pre-freeze juxtaposition) are both work
+     the flip would undo. Left for the flip.
+  2. **`gen_sem` 6-probe expansion → OWNED BY the sem_parity retarget step, LANDS at
+     S4.** gen_sem already reads post-freeze, so the six (cap/loft/map/planar_cut/
+     revolve/sweep_tube) produce SEM/W/I verdicts today — but they are a subset of the
+     23 unregistered post-freeze-authored twins, and **`sem_parity.rs` iterates the
+     MANIFEST** (`corpus_accepts()` reads ACCEPT rows; SEM_EXPECT is a lookup, so rows
+     for unregistered files sit inert). So the expansion cannot execute without a
+     MANIFEST row, and a MANIFEST row registers a file into `conformance.rs`,
+     `sem_parity.rs` AND `gen_ast` at once — i.e. it *is* the decision-1 registration.
+     The expansion therefore rides the S4 flip's registration, not a separate early
+     regen. **DO NOT `gen_sem.py --update` before S4** — it globs `aitna/**/*.aitna`
+     (not the MANIFEST) and would silently add all six rows, taking the deferred
+     registration by accident.
+
+     **Prep DONE 2026-07-24 (so S4 registration is mechanical).** Measured
+     Python-reference vs Rust `sem::check` over each twin (the exact codes
+     `sem_parity` compares):
+     - **5 of 6 already byte-exact** (`cap_probe`, `loft_probe`, `map_probe`,
+       `planar_cut_probe`, `revolve_probe`) — register + `gen_sem`/`gen_ast` regen and
+       they go green on arrival.
+     - **`sweep_tube_probe` is a BLOCKER — a real Rust-side gap, not a row-add.** The
+       reference emits **2× E-SORT**: `23:3` "'tube' annotated Surface but RHS is
+       Solid" (the `let tube: Surface = sweep(…) along rail` annotation mismatch) AND
+       `24:15` "`… on S` mounts on a Surface; got Solid" at the downstream `part band =
+       grid(…) on tube of {…}` use. Rust emits **only the first** — after the
+       annotation mismatch it trusts the annotation (binds `tube` as Surface), so the
+       `on tube` mount site is not re-flagged. Registering as-is FAILS `sem_parity`.
+       Fix before S4: make Rust's post-annotation-mismatch cascade follow the ACTUAL
+       RHS sort (Solid) so the `on tube` use also errors, OR simplify/split the probe.
 
   **Test-tier conversions DONE (2026-07-24, verified):** the Blender tests
   `bpy/test_geo.py` (82 imports, `156/3` under Blender 5.2.0 — the 3 are the
@@ -497,6 +524,21 @@ faults in committed probes, not port bugs — `anchor_probe`'s `tip` anchor is a
 rails on an `axis(…)` where a slide wants a translation `Path`. Registering those
 twins turns both into live corpus verdicts, so fix the assets in the same pass or
 the rows freeze the fault.
+
+**Update 2026-07-24 — the two E-SORT authoring faults are FIXED.** `anchor_probe`'s
+`tip` is now `point((0, 0, 1))` (a Point anchor; the checker accepts Point, and eval
+already resolved the bare `Vec` to a point — so the wire IR is unchanged bar the
+`tip` source-ref `end_col` 25→32). `slide_probe`'s `rail` is now `segment((0,0,0),
+(2,0,0))` (a Path — the checker's own hint), so the slide rides a translation Path;
+the joint's geometry is unchanged (axis `[2,0,0]`, pivot `[1,0,0]`, rest `0.5`, car
+at ratio 0.25 → x=0.5), only the standalone `rail` anchor drops out of the wire
+`anchors[]` (paths aren't among the emitted anchor value-shapes — see `ir.py`
+`direct_anchors`; general pre-existing behaviour, geometry is carried in the joint
+mount). Both check VALID; goldens regenerated from the reference
+(`ir_wire{,_postfreeze}`); Rust `eval_geo` byte-exact; the two now-stale inert
+`E-SORT` rows removed from `tests/corpus/SEM_EXPECT`. `overlap_relief_probe`'s
+`I-LET` is an improvement hint, not a fault — left as-is. So when these two twins are
+registered at S4 their rows will reflect clean assets, not a frozen fault.
 
 **Update 2026-07-23b — the "28 `#`-commented probes" were never one class.**
 Converting them to `--` was assumed to be a marker swap that would hand the whole
