@@ -229,16 +229,21 @@ changes nothing but which spellings it can read.)
   Every test that parses source only to FEED the checker/evaluator now reads
   post-freeze-first; `run_tests` 489/0, `test_eval` 757/0, `test_ir*` green.
 
-  **Remaining pre-freeze surface (audit refined 2026-07-24) — each needs judgment
-  or a large verified rewrite, NOT a mechanical swap:**
-  - **Parser/lexer-BEHAVIOUR tests** — genuinely test the PRE-FREEZE front end, so a
-    blanket parse_any swap is WRONG (its fallback would accept freeze-rejected input,
-    inverting the assertion). Per-test S7 call: retarget to `parser_postfreeze`
-    directly, or retire with the parser. In `run_tests.py`: L4056 `%` ratio-literal,
-    L4113 range-endpoint kinds, L4243 mode-word juxtaposition-not-swallowed, L4282
-    spaced-token reparse REJECTION, L4324/25 pipe-lexer unicode. In `test_eval.py`:
-    L4146 bogus-joint-kind REJECT, L4184 compound-arg parenthesisation error messages
-    (no post-freeze analog — juxtaposition splitting doesn't exist there). All green.
+  **Parser/lexer-BEHAVIOUR tests — RESOLVED 2026-07-24.** Each was checked
+  individually (a blanket parse_any swap would be WRONG — its fallback accepts
+  freeze-rejected input, inverting a REJECT assertion). Verdict per test:
+  - RETARGETED to post-freeze (they assert the FROZEN grammar's own contract, so
+    post-freeze is the more-correct target; each verified case-for-case identical):
+    `run_tests` L4056 `%` ratio (source -> `cube((…))`), L4113 range kinds, L4243
+    animate clause-order (-> post-freeze source), L4282 bare-domain reject set
+    (-> parser_postfreeze + its ParseError), L4324 pipe-lexer (-> lexer_postfreeze);
+    `test_eval` L4166 ANIM_MODES identity, L4146 bogus-joint-kind reject. run_tests
+    now has ZERO pre-freeze imports; both suites green (489/0, 757/0).
+  - STAYS on pre-freeze BY DESIGN (retires with the parser at S7): `test_eval` L4184
+    compound-arg parenthesisation-hint — pre-freeze juxtaposition-splitting error UX
+    with NO post-freeze analog (post-freeze rejects with a generic "juxtaposed
+    arguments are retired" and rejects even the "canonical" `rotate (pi/2) (…)` form).
+    Marked in its docstring. The last direct pre-freeze-parser test in the tree.
   - **`aitna/fuzz.py` — emits pre-freeze source, 91 juxtaposition spots across ~8
     generators + shared helpers** (`_solid`/`_body_solid`/`_solid_prim`/`_edged_prim`/
     `_mount_layout` + inline f-strings: `cube (x)`, `box (a) (b)`, `cyl a b`,
