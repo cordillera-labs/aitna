@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 from aitna import ast as A                    # noqa: E402
 from aitna import rigmath                     # noqa: E402
-from aitna.parser import parse                # noqa: E402
+from aitna.parse_any import parse             # noqa: E402  (post-freeze-first bridge; pre-freeze fallback for the not-yet-flipped corpus)
 from aitna.bpy import evaluator as E          # noqa: E402
 from aitna.bpy import realize as R            # noqa: E402
 from aitna.bpy import render as RD            # noqa: E402

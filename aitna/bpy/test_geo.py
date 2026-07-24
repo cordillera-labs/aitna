@@ -18,7 +18,7 @@ SKILL = os.path.dirname(os.path.dirname(HERE))
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
-from aitna.parser import parse                       # noqa: E402
+from aitna.parse_any import parse                       # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 
 PASS, FAIL = [], []
@@ -334,7 +334,7 @@ def _best_frame(part, nframes):
 
 def test_chain_composition():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(CHAIN)
@@ -377,7 +377,7 @@ GRIPPER = """t = shape {
 
 def test_coupled_composition():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(GRIPPER)
@@ -472,7 +472,7 @@ def test_geo_review_keeps_subshape_scope():
 
 
 def test_polygon_realizes():
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         # an L-shaped (non-convex, 6-point) polygon extruded to a solid
@@ -496,7 +496,7 @@ def _neck(o):
     return (max(zs) - min(zs)) if zs else 0.0
 
 def test_smoothmin_bulges():
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     SPH = "sphere 0.5 |> move ({0}0.35,0,0)"
     try:
         Rnd.clear_scene()
@@ -517,7 +517,7 @@ def test_smoothmin_bulges():
 def test_weld_coplanarity():
     # coplanar planar surfaces weld fine; non-coplanar ones are rejected at build
     # (the type says Planar but can't verify it — realize must enforce).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     COP = "t = shape { part p = weld [quad 1 1, disc 0.3 |> move (0.2,0,0)] }"
     NON = "t = shape { part p = weld [quad 1 1, disc 0.3 |> rotx 0.8 |> move (0,0,0.3)] }"
     try:
@@ -545,7 +545,7 @@ SWEEP_DIST = """t = shape {
 
 
 def test_sweep_respects_distance_domain():
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         sd = next(n for n in _parse(SWEEP_DIST) if n.__class__.__name__ == "ShapeDef")
@@ -583,7 +583,7 @@ strider = shape {
 
 def test_instanced_rig_animates():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -664,7 +664,7 @@ def test_rest_pose_dof_baked():
     # radar's `elevate` (el default 0.35) rest-rotates its empty, so a still shows
     # the dish tilted (parity with how a geometry param's value shapes the mesh).
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         path = os.path.join(SKILL, "aitna", "eval", "programs", "lib", "radar.aitna")
@@ -812,7 +812,7 @@ gauge_post = shape {
 
 def test_instanced_idle_channel():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(IDLE_INST)
@@ -862,7 +862,7 @@ tentacle = shape {
 
 def test_chain_tentacle_curls():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -918,7 +918,7 @@ rig = shape {
 def test_travel_follows_curve():
     import bpy
     from mathutils import Vector
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(LTRACK)
@@ -970,7 +970,7 @@ chain_loop = shape {
 
 def test_chain_circulates():
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -1006,7 +1006,7 @@ def test_sweep_arbitrary_profile():
     # polygon → that polygon's section, an annulus → a hollow pipe (the hole rides
     # through). The profile's vert count drives the section, so a disc tube has many
     # more cross-section verts than a quad bar, and an annulus has TWO boundary loops.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     RAIL = "polyline [(0,0,0),(0.5,0,0),(1,0,0.3)]"
     try:
         def sweep_counts(prof):
@@ -1034,7 +1034,7 @@ def test_sweep_open_profile_ribbon():
     # lofts to a watertight TUBE (no boundary). Before this, realize(Path)→None sent
     # every Path profile to the square fallback, ignoring the profile entirely.
     import bmesh
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def boundary_edges(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1082,7 +1082,7 @@ def test_extrude_linear_sweep():
     # (outline) → a Surface WALL — a closed outline (circle) is a tube SHELL (open, no
     # caps); a Surface (disc) → a Solid. Want a solid cylinder? extrude the filled disc.
     import bmesh
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def topo(src):
         Rnd.clear_scene()
@@ -1116,7 +1116,7 @@ def test_sweep_along_segment():
     # (segment …)` must build a straight tube (the checker types segment as a Path; eval
     # used to reject it as a rail — a checker↔eval drift). Also `@ t` samples the segment.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "segsweep"
         objs, _ = Rnd.build(_parse("""segsweep = shape {
@@ -1217,7 +1217,7 @@ def test_sweep_no_self_intersection():
     # We sweep a disc 0.1 around a 90° corner of radius ~0.12 (≈ the profile radius)
     # and assert the result has NO self-intersecting face pairs.
     import bmesh, mathutils
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def self_intersections(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1256,7 +1256,7 @@ def test_planar_csg_dispatch():
     # clean annular ring: flat, with a hole) instead of the degenerate coplanar 3-D
     # boolean. `cyl ∖ cyl` is a real solid → it stays on the 3-D boolean path.
     import bmesh
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def loops_and_flat(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1306,7 +1306,7 @@ def test_annulus_subsumed_by_csg():
     # washer (equal volume, both have a through-hole). If this ever diverges, the
     # "annulus is just sugar" rationale is broken and the deferral must be revisited.
     import bmesh
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     i, o, h = 0.15, 0.30, 0.20
 
     def washer(src):
@@ -1342,7 +1342,7 @@ def test_realizer_ops():
     # The five ops the broadened fuzzer found had no realizer (checker-accepted, dropped
     # at build): shell / offset / hull / loft / section. Each must now BUILD non-empty
     # geometry with the right character.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def build1(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -1429,7 +1429,7 @@ def test_materials_finish():
     # onto each part by name (geometry IR untouched). Assert each part carries its own
     # material with the right flat colour + metallic, and that an emissive material
     # actually sets emission on the Principled node (the EEVEE/PBR path).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """matpart = shape {
       part hull  = cube 1
       part lamp  = sphere 0.3 |> move (0,0,0.9)
@@ -1471,7 +1471,7 @@ def test_uv_chart():
     # cylinder wall wraps u a full turn with v scaled by circumference (square tiles,
     # seam-correct). Assert the `aitna_chart` UV layer exists on both painted parts
     # with the right coordinate ranges, and that a uv:box control does NOT bake it.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """uvpart = shape {
       part plate = box (-1,-1,-0.1) (1,1,0.1)
       part post  = cyl 0.5 2 |> move (3,0,1)
@@ -1528,7 +1528,7 @@ def test_channel_texture():
     # normal:texture wires a bump. Assert the Principled Roughness input is LINKED to a
     # MapRange (the remap), Metallic stays a scalar const, the Normal input is linked
     # (bump), and the driving textures read the aitna_chart UV (uv:chart composes).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """chanpart = shape {
       part plate = box (-1,-1,-0.1) (1,1,0.1)
       let worn: Material = material base_color:(0.55,0.58,0.62) metallic:1.0
@@ -1581,7 +1581,7 @@ def test_pattern_nodes():
     # repeats-across-the-region everywhere. Wave's node Scale is s/π (the node
     # has an internal π band frequency).
     import math
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """pats = shape {
       part p_checker = box (0,0,0) (1,1,0.1)
       part p_grid = box (2,0,0) (3,1,0.1)
@@ -1678,7 +1678,7 @@ def test_flush_decal():
     # (2) that UV is CENTRED on the mark (footprint verts straddle 0 in both axes);
     # (3) an emboss+finish on the SAME mark is orthogonal — it paints RELIEF faces, no
     # decal layer (the two consumers don't collide).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """decpart = shape {
       part slab = box (-1,-1,-0.1) (1,1,0.1)
       surface top = planar on slab normal:(0,0,1)
@@ -1736,7 +1736,7 @@ def test_inline_image_decal():
     # well as an external path — `_load_image` decodes the data URI to a temp file and
     # loads it. Assert an inline-image decal builds a material carrying a TEX_IMAGE node
     # (the picture actually decoded + wired), not a dropped/None texture.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
           "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
     src = ("""imgpart = shape {
@@ -1766,7 +1766,7 @@ def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
     # for the intended look. Assert the material carries a TEX_CHECKER whose Color1 is magenta.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """misstex = shape {
       part slab = box (-1,-1,-0.1) (1,1,0.1)
       finish (planar on slab normal:(0,0,1)) with:(texture image:"nope/does_not_exist.png")
@@ -1801,7 +1801,7 @@ def test_distributed_marks():
     # combinator hosts a `disc`/`quad` profile → N charted marks — the SAME machinery that
     # mounts parts on a surface — placing the mark at N chart positions: `emboss` → N reliefs,
     # `finish` → N flush decals (§3.9). `of { i -> … }` varies size per index; a ring orients.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         # distributed EMBOSS: a grid of studs — the raised region must SPAN the grid, not sit
         # as one centred bump (proves the anchors distributed, via real relief geometry).
@@ -1902,7 +1902,7 @@ def test_distribution_of_list_cycle():
     # `<layout> … of [a, b, …]` cycles the entries over the frames (the SAME law as
     # material cycles / scatter kits): the mounted thing's KIND varies per copy, so a
     # distribution can alternate mark profiles OR seat sub-shapes. list<N repeats.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     import math as _m
     try:
         # (a) MARK cycle: `of [disc, quad]` embossed — BOTH footprints must appear (a
@@ -2037,7 +2037,7 @@ def test_surface_offset():
     # along its normals (parallel surface). Regression — a planar/curved surface used
     # to inflate into a slab via the solid SDF offset.
     import bmesh
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def stats(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -2100,7 +2100,7 @@ def test_precise_face_finish():
     # finish must paint ONLY its faces (its own material slot), not the whole part —
     # exercised on the hard shapes (cube face, cylinder wall, cone slope, sphere,
     # boolean provenance, double_sided side).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def slots_used(o):                       # distinct material indices actually on faces
         return {p.material_index for p in o.data.polygons}
@@ -2361,7 +2361,7 @@ def test_synth_tris():
     # face-index mapping across the export's triangulation. Assert every candidate's tris are
     # well-formed (multiple of 9 floats, non-empty) and consistent with its `faces` count.
     import aitna.bpy.synth as SY
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     SRC = """synthbox = shape {
       param h: distance in 1.0..1.8 = 1.4
@@ -2412,7 +2412,7 @@ def test_selector_synth_tiers():
     # FLAT face); a flat prim face gets `planar` (exactly one face); a click where the
     # normal names TWO disjoint coplanar faces gets NO `planar` (ambiguous) — only a family.
     import aitna.bpy.synth as SY
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def synth(src, part, pt):
         prog = _parse(src)
@@ -2544,7 +2544,7 @@ def test_provenance_substrate():
     # not proximity; (b) forward `faces from X` resolves by id; (c) reverse `_hit_prov`
     # maps a hit on a NAMED operand back to its name (no isolable offered).
     import aitna.bpy.synth as SY
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna import ast as A
     from aitna.bpy import evaluator as E, geo as G, realize as R
 
@@ -2613,7 +2613,7 @@ def test_material_cycle():
     # array merges to one mesh, so the cycle is applied per-item BEFORE the join — the
     # merged mesh ends with one slot per distinct material and faces split evenly.
     from collections import Counter
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def build(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -2650,7 +2650,7 @@ def test_subshape_finish_inherit_override():
     # look), and a composition-site finish OVERRIDES them — incl. a per-copy cycle on
     # a sub-part. The button bank: base inherits gunmetal, cap default red is overridden
     # per-button by a cycling list.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def build(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "bank"
@@ -2712,7 +2712,7 @@ def test_material_channel_anim():
     # (2) drive_materials keyframes the Emission Strength socket, and (3) the socket
     # sweeps its declared range (0.5 → 8.5) across the frame loop.
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """beacon = shape {
       param pulse: ratio in 0..1 = 0.0
       part dome = sphere 0.4
@@ -2766,7 +2766,7 @@ def test_material_cycle_anim():
     # phase). Assert the two cycle materials keyframe in ANTI-PHASE (when entry 0 is
     # bright, entry 1 is dim, and vice versa), proving the per-element wave is live.
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """panel = shape {
       param wave: ratio in 0..1 = 0
       let tile = cube 0.2
@@ -2826,7 +2826,7 @@ def test_cycle_survives_transform():
     # (`linear … of {…} |> move`) must still cycle — the Group is inside an Xf, so a
     # bare-Group check would collapse the whole merged bank to the first material.
     # Regression for the indicator-console eval finding (unwrap_group).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """panel = shape {
       let tile = cube 0.1
       part bank = linear count:4 offset:(0.3,0,0) of { tile } |> move (0,0,0.5)
@@ -2862,7 +2862,7 @@ def test_periodic_mount_wraps():
     # u=0. Regression for the orbital_ring eval — pods clustered on one arc because the
     # placement clamped negative u instead of wrapping.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """ring = shape {
       let torus = sweep (disc 0.08) along (circle 1.2)
       part ringbody = torus
@@ -2904,7 +2904,7 @@ def test_surf_at_mount():
     # surf-mount fuzz FOUND: a metric pitch (`gap`/`offset`) on a curved surface — or its
     # `@`-sub-patch, which inherits the curvature — must E-CAP at CHECK, not drop at build.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """t = shape {
       part base = quad 1.4 1.4
       part seat = sphere 0.06 |> move ((quad 1.4 1.4) @ (0.3, 0.7))
@@ -2965,7 +2965,7 @@ def test_mount_on_extruded_band():
     # must chart as a cylinder wall so a ring of fittings mounts flush + outward-facing at a
     # chosen height (was a checker-pass / build-E-CAP divergence — only a bare `cyl` charted).
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = """t = shape {
       let band = (annulus 0.44 0.5) |> extrude 0.24
       part ring = band
@@ -3003,7 +3003,7 @@ def test_planar_chart_tracks_rotation():
     # work with no hand-trig: `attach key to:(panel @ (u,v))` + `joint slide of key to:(panel @
     # (u,v))` both read the tilted frame. Axis-aligned hosts are unchanged (world-Z).
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
 
     def seat_axis(host):                               # world long-axis of a marker seated on the face
@@ -3063,7 +3063,7 @@ def test_facing_inner_outer_wall():
     # inward → fittings seat on the inner radius facing the axis; finish inward → only the bore
     # faces paint. A solid host has no bore → `facing:inward` E-CAPs.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
 
     def mount_radial(facing):
@@ -3125,7 +3125,7 @@ def test_align_poses_without_parenting():
     # normal) AND translate onto the frame origin, as a pure pipe transform — but it creates
     # NO parent/child edge (unlike `attach`), so the part stays independent (a resting pose,
     # not tree membership). A robot arm can rest on a stand without the stand carrying it.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna import relation_resolution as _RR
     F = "(planar on (cube 1) normal:(1,0,0)) @ (0.5,0.5)"
 
@@ -3184,7 +3184,7 @@ def test_tubular_finish_facing():
     # (bore = inner, outer = outer) — a clean bimodal split. A SOLID (disc) tube: outward =
     # whole skin, inward = nothing.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def glow_radii(target, facing):
         fc = f" facing:{facing}" if facing else ""
@@ -3226,7 +3226,7 @@ def test_facing_shell_and_revolve():
     # `revolve` shell (a vase/lathe) is a direct surface whose concave INNER side is reached by
     # `facing:inward` on the MOUNT combinator (`grid … on (revolve …) facing:inward`).
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def shell_radial(facing):
         SH = "cyl 0.5 1.0 |> shell 0.06"          # outer 0.50, bore 0.44
@@ -3279,7 +3279,7 @@ def test_annulus_sweep_mounts_outer_wall():
     # sibling of `annulus |> extrude`. Fittings must sit on the OUTER wall, not the inner.
     # (Was uncharted: `_prim_rim` has no annulus loop → the section wasn't a closed loop.)
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     host = "sweep (annulus 0.15 0.3) along (circle 1.0)"
     src = (f"t = shape {{ part body = {host}\n"
            f"  part m = grid rows:2 cols:8 spread:(0.3,0.3) on (tubular on ({host})) "
@@ -3315,7 +3315,7 @@ def test_boolean_wall_not_charted():
     # INNER radius). The analytic chart can't prove the wall survives, so it must E-CAP loudly,
     # never silently mount onto a wall that isn't there. The sound hollow-band form
     # (`annulus |> extrude`, whose outer wall IS real material) still charts — that's the fix.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import evaluator as _E
     def mount_drops(host):
         src = (f"t = shape {{ part body = {host}\n"
@@ -3348,7 +3348,7 @@ def test_seat_attach_orients_move_translates():
     # `attach e to:(surf @ (u,v))` seats e ORIENTED (e's +Z → the face normal); a plain
     # `e |> move (surf @ (u,v))` only translates (e keeps world orientation). A cone (long
     # axis +Z) on a +X side face: attach → long axis X (points out); move → long axis Z.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     def long_axis(part_src):
         src = ("t = shape {\n  part body = cube 1\n  " + part_src + "\n}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -3382,7 +3382,7 @@ def test_charted_marks():
     # `finish <mark>` paints exactly the relief's faces via boolean provenance —
     # including on an ATTACHED (seated) host, the class the seat-aware finish
     # work exists for.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     import bmesh as _bmesh
 
     def build(src):
@@ -3687,7 +3687,7 @@ def test_relief_fuzz():
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector as _V
     import bmesh as _bm3
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     fails = []
     for seed in range(10):
         r = _rnd.Random(1000 + seed)
@@ -3847,7 +3847,7 @@ def test_frame_joint_poses():
     # to the Blender empty — its location is the frame origin and its rest rotation
     # is about the frame normal by the DOF default.
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -3886,7 +3886,7 @@ def test_frame_binder_places():
     # ~1), not doubled (~2) nor stacked at the origin (~0). A closure that IGNORES the
     # frame is still posed as before.
     import math as _m
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "fb"
         objs, _ = Rnd.build(_parse("""fb = shape {
@@ -3918,7 +3918,7 @@ def test_edges():
     # connectivity (M1): a direction/normal family stays disjoint; a face rim (`∂`) is
     # one closed loop; `∂A ∩ ∂B` is the shared edge. Bare edges render nothing (like a
     # Path); solid `∩` still booleans (regression).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import realize as _RZ
     from aitna.bpy import evaluator as _E
 
@@ -4040,7 +4040,7 @@ def test_curved_boundary():
     # a strip of facets; the region-boundary rule (edges on exactly one selected facet)
     # then merges that strip into ONE clean rim and drops the interior tessellation seams
     # — the same fix that excludes boolean seams. Asserts real geometry, not facet counts.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     from aitna.bpy import realize as _RZ
     from aitna.bpy import evaluator as _E
     import math
@@ -4091,7 +4091,7 @@ def test_edge_wireframe_anim():
     # a bright band along the tube's arc-length U — an `aitna_flow` Value node keyframed
     # per frame (native EEVEE shader, no mesh rebuild; exports as a scrolling emissive).
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         # (1) pulsing wireframe
         pulse_src = """glow = shape {
@@ -4152,7 +4152,7 @@ def test_selective_bevel():
     # against the solid's bmesh by exact position match. Must handle corners where several
     # selected edges meet AND partial corners (only some edges selected). Global bevel
     # (all edges) is unchanged.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
@@ -4188,7 +4188,7 @@ def test_selective_bevel():
 def test_bridge():
     # E7 P3: `bridge a b` auto-skins a zero-DOF wall between two built solids' nearest
     # usable faces and returns ONE solid spanning both — no profile/face args.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = ('bt = shape {\n'
            '  let a: Solid = cyl radius:0.3 height:0.5\n'
            '  let b: Solid = cyl radius:0.3 height:0.5 |> move (1.6, 0, 0)\n'
@@ -4230,7 +4230,7 @@ def test_fill_and_faces():
     # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
     # bounds); `faces(solid)[k]` → the k-th face as a Surface (subscript). Both were
     # checker-accepted but realizer-dropped (found by the fuzzer); now realized.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def build(src, part="p"):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4278,7 +4278,7 @@ def test_detail_ops():
     # `panel`/`inset` are SUGAR: additive composites on a cardinal face (from the
     # analytic AABB), not booleans. panel dist:grid = rows×cols raised plates; panel
     # dist:voronoi = organic cells (half-plane-clip → inset → extrude); inset = a frame.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4316,7 +4316,7 @@ def test_fracture():
     # (the 3-D sibling of `panel`). dist:grid dices the bbox into nx×ny×nz blocks;
     # dist:voronoi / dist:poisson carve organic shards (solid ∩ Voronoi-cell per seed).
     # Correctness = the mesh really separates into N connected components (islands).
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     import bmesh as _bmesh
 
     def islands(src):
@@ -4365,7 +4365,7 @@ def test_fracture():
 def test_scatter():
     # scatter: a structured random arrangement of an element (or kit) on a face —
     # jittered/density-culled/flush, deterministic per seed.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def counts(src):
         # capture (nfaces, nverts) IMMEDIATELY — a later build clears the scene and
@@ -4400,7 +4400,7 @@ def test_scatter():
 def test_map_element():
     # element-wise functional `map`: the closure gets each VALUE (a face-Surface, a
     # group member) — distinct from indexed `map count:` and frame-driven `place`.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
 
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4431,7 +4431,7 @@ def test_map_element():
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     src = ('mn = shape {\n'
            '  part hull = cube 1\n'
            '  part lamp = sphere 0.3 |> move (0,0,0.9)\n'
@@ -4483,7 +4483,7 @@ def test_mirror_pose_world_symmetry():
     # pseudovectors, the reflected copy swung the opposite way (anti-mirror)
     # and its blade ended up at a different height.
     import bpy
-    from aitna.parser import parse as _parse
+    from aitna.parse_any import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(MIRROR_PADDLES)
@@ -4560,7 +4560,7 @@ def test_mirror_winding_outward():
 
 
 def _parse_src(src):
-    from aitna.parser import parse as _p
+    from aitna.parse_any import parse as _p
     return _p(src)
 
 
