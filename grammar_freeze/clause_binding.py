@@ -33,13 +33,18 @@ clause into a call argument, which a blind `gen_conformance --update` would
 have committed to the corpus. (Diagnosed as an emitter bug in TECH_DEBT; it was
 in fact `aitna/parser.py`, whose `_gather_args` had no stop for `rest:`.)
 
-Three guarantees:
+Three guarantees (the corpus sweep is anchored on `parser_postfreeze` reading the
+post-freeze twin — the source the surviving parser will consume in production once
+the corpus flips; a pre-freeze mis-bind still surfaces transitively, since the
+codemod would emit `head(rest: …)` into the twin and post_parse binds it as a call
+arg):
 
-  1. AST      — for every corpus source the pre-freeze reference accepts, no
+  1. AST      — for every corpus twin `parser_postfreeze` accepts, no
                 `A.Call.named` holds a reserved clause keyword.
-  2. PEG      — nor does any call in the frozen grammar's parse of that source's
-                post-freeze re-emit. (Guards the emitter as well as the parser:
-                an emitter that spelled a clause as `head(kw: v)` fails here.)
+  2. PEG      — nor does any call in the frozen grammar's parse of that twin.
+                (Guards the emitter as well as the parser: the twin is the
+                codemod's `emit_postfreeze` output, so an emitter that spelled a
+                clause as `head(kw: v)` fails here.)
   3. PROBES   — pinned source-to-binding facts, asserted under BOTH reference
                 parsers (`aitna.parser` pre-freeze and `aitna.parser_postfreeze`)
                 and through the emitter: the default lands in `dof_default` with
@@ -58,6 +63,7 @@ from aitna.parser_postfreeze import parse as post_parse
 from aitna import ast as A
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
+from grammar_freeze import apply_codemod as CM
 
 # Keywords the post-freeze grammar reserves for a CLAUSE slot. A named argument
 # is never spelled with one of these, so seeing one in a call's `named` map is a
@@ -109,24 +115,31 @@ def _peg_offenders(t, out):
 
 
 def check(path: str):
-    src = open(path).read()
+    """Anchor guarantees #1/#2 on the POST-FREEZE twin — the source
+    `parser_postfreeze` will parse in production once the corpus flips. A
+    post-freeze-native file is its own twin. A pre-freeze mis-bind still surfaces:
+    the codemod would emit `head(rest: …)` into the twin, and post_parse binds it
+    as a call arg, which `_ast_offenders` catches."""
     try:
-        prog = pre_parse(src)
-    except Exception:          # noqa: BLE001 — post-freeze-authored source; not ours
+        twin, _ = CM.migrate_one(path)
+    except Exception:          # noqa: BLE001 — pre-freeze can't read it: post-freeze-native (its own twin)
+        twin = open(path).read()
+    try:
+        prog = post_parse(twin)
+    except Exception:          # noqa: BLE001 — neither dialect: not ours
         return ('skip', '')
     bad = []
     for st in prog:
         _ast_offenders(st, bad)
     if bad:
-        return ('fail', f'pre-freeze AST binds a clause as a call arg: {bad[0]}')
+        return ('fail', f'post-freeze AST binds a clause as a call arg: {bad[0]}')
     try:
-        emitted = E.emit_program(prog)
-        peg = G.parse(emitted)
+        peg = G.parse(twin)
     except SyntaxError as ex:
-        return ('fail', f're-emit REJECTED by the frozen grammar: {ex}')
+        return ('fail', f'twin REJECTED by the frozen grammar: {ex}')
     bad = _peg_offenders(peg, [])
     if bad:
-        return ('fail', f'post-freeze re-emit binds a clause as a call arg: {bad[0]}')
+        return ('fail', f'frozen-grammar parse binds a clause as a call arg: {bad[0]}')
     return ('ok', '')
 
 
