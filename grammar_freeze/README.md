@@ -325,7 +325,7 @@ for the vertex oracle.
   than treating an absent file as a stale tree.
 
   **The tree is gitignored, so it does not exist in a fresh clone or a new
-  worktree.** Run this before `migrate_check` / `import_check` / `vertex_oracle`,
+  worktree.** Run this before `migrate_check` / `import_check`,
   and re-run it after any change to the pre-freeze parser or the emitter; a snapshot
   left to rot reports drift that traces to the snapshot, not the codemod.
 
@@ -343,29 +343,17 @@ for the vertex oracle.
   counterpart (run apply_codemod.py)`, advice that could never work because
   running the codemod is exactly what declines to write them.
 
-- **`vertex_oracle.py`** — the cross-front-end SEMANTIC seal. Now that a Python
-  post-freeze front-end exists, a build diff finally crosses two DIFFERENT
-  parsers, so it earns its keep (the closing caveat of the previous README
-  revision — "belongs to the Rust cutover" — is now satisfied here). Per file:
-  `compile_ir(parse_old(original))` vs `compile_ir(parse_new(migrated))`,
-  asserted identical modulo provenance (`source`, line/col, and MeshData
-  `spans` — per-element `[line,col,line,col]` source spans; the geometry is
-  verts + faces). Imported files under `corpus_postfreeze/` are post-freeze too,
-  so `modules.parse` is swapped to the post-freeze parser for the NEW compile
-  (what happens naturally at cutover).
-
-      PYTHONPATH=. python3 grammar_freeze/vertex_oracle.py
-
-  **Result: 209/209 buildable assets compile to byte-identical IR through both
-  front-ends** (4 files are `fn`/`param` libraries with no shape to build
-  standalone — verified by `import_check` below). A same-parser build diff would
-  validate nothing (geometry is a deterministic function of the AST → it reduces
-  to the round-trip `structural_equiv` / `stmt_equiv` / `canon_completeness`
-  already prove); this one is real because the two builds cross the pre-freeze
-  and post-freeze parsers.
+- **`vertex_oracle.py`** — RETIRED 2026-07-24. It cross-checked
+  `compile_ir(parse_old(original))` vs `compile_ir(parse_new(migrated))` (pre-freeze
+  IR vs post-freeze-twin IR). That coverage is subsumed byte-for-byte by
+  `parser_swap_ir_equiv` (322/322 render-identical, wire-level, and it handles the
+  post-freeze-native probes as their own lane instead of hard-failing on them), and
+  the twin↔Rust half is now `ir_equiv` (351/351). It was also the last gate still
+  hard-failing on the 23 unmigratable probes as `missing corpus_postfreeze
+  counterpart` — the exact stale advice `migrate_check` was already fixed to drop.
 
 - **`import_check.py`** — verifies the post-freeze front-end handles IMPORTS
-  directly. The vertex oracle only exercises libs some program consumes (e.g.
+  directly. A build oracle only exercises libs some program consumes (e.g.
   `lib/materials` is imported by nobody), so this drives the evaluator's import
   machinery (`modules.load`, which resolves + recursively parses the whole import
   graph) over EVERY corpus file through both front-ends and asserts the resolved

@@ -28,7 +28,7 @@ rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
 `grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
 `ide/` browser editor · `corpus_postfreeze/` the post-freeze corpus (GITIGNORED
 and GENERATED — `python3 grammar_freeze/apply_codemod.py` before running
-`migrate_check` / `import_check` / `vertex_oracle`, and again after touching the
+`migrate_check` / `import_check`, and again after touching the
 pre-freeze parser or the emitter). See the README's "What's here" table for detail.
 
 ## Commands

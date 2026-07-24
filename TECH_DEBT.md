@@ -191,6 +191,21 @@ changes nothing but which spellings it can read.)
     `test_ir`/`test_ir_wire`/`test_rigmath` (`cd32e9f`); `test_eval` corpus loop
     (`b0eb054`) — the last FIXED 21 pre-existing fails (pre-freeze parser LexError'd
     on the `#`-comment post-freeze-native probes; 736/21 -> 757/0).
+  - **S3 (partial) — `vertex_oracle` RETIRED** (this commit). Surfaced by a full
+    regression re-run: `vertex_oracle` exits 1 (pre-existing, file byte-identical to
+    baseline — S0 MISREPORTED it green because the subagent captured exit via
+    `… | tail; echo $status`, which reports tail's exit, not the gate's; the other
+    S0 exit-0s carry the same caveat, though re-running the battery confirmed all
+    others genuinely green). Its coverage (pre-freeze IR == post-freeze-twin IR) is
+    subsumed byte-for-byte by the green `parser_swap_ir_equiv` (322/322, wire-level,
+    tolerates the 23 probes) + `ir_equiv` (351/351, twin↔Rust) + `migrate_check`
+    (AST-identity). No importers, no Rust/CI wiring — only doc refs, updated. This
+    is the S3-first-batch retire; `migrate_check`/`parser_swap_ir_equiv` (both green,
+    also pre-freeze users) remain for the rest of S3.
+    FULL REGRESSION BATTERY otherwise green (17/17): ir_equiv 351/351, import_equiv
+    288/288, clause_binding 288/288, parser_swap 322/322, same_source 0-novel,
+    structural/stmt 0-mismatch, oracle/negatives/diag_surface/check_regressions/
+    gen_ast clean, both fuzzers 0-divergence.
 
   **Two decisions parked for review (NOT auto-resolved):**
   1. **`gen_conformance` retarget is architectural, not mechanical.** It is the twin
