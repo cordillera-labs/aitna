@@ -6,6 +6,14 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
+## Q1 flat vector args, general fix — see TECH_DEBT
+
+`point(x, y, z)` now coerces (2026-07-24); `move`/`scale`/`cube`/… still require the
+tuple. The general fix is SEQUENCED in TECH_DEBT "Q1 flat vector args are only
+half-implemented": (1) helper extraction (table-driven arity/sort, post-S3), (2) the
+accept-flat-everywhere capability (own PR, corpus-neutral so no S4 dependency),
+(3) optional corpus reflow (fold into S4 or skip + amend spec). No forcing function.
+
 ## fuzz_sem ledger burndown — DONE (2026-07-21)
 
 RESOLVED per Alex's call: `fuzz_sem` is now a strict-SUPERSET gate

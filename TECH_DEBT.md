@@ -35,16 +35,40 @@ silent trap introduced, but not validated either (the checker does not arity-che
 
 **Still debt:**
 - Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
-  they require the explicit tuple. Finishing it means: the checker's scalar→vector
-  arity/sort rule, matching evaluator + Rust coercion per head, a working
-  `emit_postfreeze` flattener, and a corpus reflow — a corpus-wide, byte-exact
-  change best folded into the S4 flip (which already rewrites the corpus).
+  they require the explicit tuple (they `E-ARG` on the flat form).
 - The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
   scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
 
-**Exit:** either finish Q1 corpus-wide at S4, or amend the spec to record that the
-flat form is deliberately unimplemented and tuple-form is canonical. Pick one; the
-current "spec says X, corpus/impl do Y" split is the actual debt.
+**Exit — SEQUENCED (agreed 2026-07-24). The general fix splits in two with different
+timing/risk; do NOT do it as one corpus-wide pass, and there is NO forcing function
+(`point`'s silent trap is closed; every other head fails loud), so this is
+schedule-when-convenient.**
+
+1. **Helper extraction (behaviour-preserving refactor; safe to start FIRST, after the
+   S3 retirements settle so it doesn't collide with in-flight gate retargets).**
+   Consolidate the scattered per-head arity/sort checks into ONE table-driven
+   validator keyed on the SAME param spec the evaluator reads (`vocab.PRIM_PARAMS` /
+   `_pargs`; the checker already has a partial version in `check_prim_args`). Root
+   cause of the whole "`point` vs `move` disagree" class is that arity/sort is
+   checked per-site: `move` routes through arity validation, `point` through neither.
+   One table = checker, reference eval, and Rust `sem::check`/eval can't diverge per
+   head. Zero golden impact — pure refactor. This is what turns step 2 into a
+   localized edit instead of 20 sites.
+
+2. **The capability: accept + coerce flat vector args for EVERY head (its own PR,
+   post-S3, does NOT need to wait for S4).** Add the scalar→vector coercion at the
+   shared helper + matching reference/Rust eval per head. **Corpus-NEUTRAL:** existing
+   tuple-form assets evaluate identically, so every current golden stays
+   byte-identical — the whole differential IS the safety net. Because it doesn't touch
+   the corpus it is decoupled from the migration; slot it in at any at-rest
+   checkpoint. Also add the `point` arity validation from "Still debt".
+
+3. **The corpus reflow to flat form (OPTIONAL, S4-coupled).** Rewriting the ~1,005
+   sites to the flat end-state is the ONLY part that churns goldens (source-ref
+   columns) and is purely cosmetic — tuple form stays valid regardless. Fold into the
+   S4 flip (which reflows the corpus anyway) OR skip entirely and amend the spec to
+   record that tuple-form is canonical and the flat form is an accepted-but-not-
+   preferred alias. Either resolves the "spec says X, corpus does Y" split.
 
 ---
 
