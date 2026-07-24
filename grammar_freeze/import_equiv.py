@@ -21,11 +21,16 @@ So a library whose exported member gets a DIFFERENT inferred type or drivable
 signature in Rust than in Python is caught here — an export-surface divergence no
 other gate sees, on ALL corpus libs (imported or not), not just the 5 that import.
 
-The reference reads the ORIGINAL (pre-freeze) tree. The Rust CLI reads a
-post-freeze twin MATERIALIZED ON THE FLY into a tempdir (real subdirs preserved so
-`import "lib/x"` resolves) — deliberately NOT the gitignored, regenerate-prone
-`corpus_postfreeze/`. One batch subprocess (`module-info --json <dir>` → NDJSON)
-covers the whole corpus.
+Both sides read the SAME post-freeze twin MATERIALIZED ON THE FLY into a tempdir
+(real subdirs preserved so `import "lib/x"` resolves) — deliberately NOT the
+gitignored, regenerate-prone `corpus_postfreeze/`. The reference parses the twin
+via `parser_postfreeze` and resolves its imports through the sibling twins; the
+Rust CLI reads the same tree via one batch subprocess (`module-info --json <dir>`
+→ NDJSON). (Before the S1 retarget the reference read the pre-freeze original and
+resolved imports through pre-freeze libs while Rust read the twins — a source
+split; now there is one source.) A post-freeze-native probe is its own twin
+(`materialize` copies it through), so the files the pre-freeze reference could
+never read are in scope too.
 
   PYTHONPATH=. AITNA_RUST_BIN=rust/target/debug/aitna \\
       python3 -m grammar_freeze.import_equiv          # whole corpus
@@ -43,7 +48,7 @@ import subprocess
 import sys
 import tempfile
 
-from aitna.parser import parse as parse_old
+from aitna.parser_postfreeze import parse as parse_post
 from aitna.checker import Checker
 from grammar_freeze import apply_codemod as CM
 
@@ -65,13 +70,18 @@ def rust_bin() -> str | None:
     return cand if os.path.exists(cand) else None
 
 
-def reference_surface(relpath: str):
+def reference_surface(relpath: str, root: str):
     """The Python reference's {exports, sigs} for a corpus file, or ('LOAD', msg)
-    on failure. Reads the ORIGINAL tree; imports resolve relative to the file."""
-    abspath = os.path.join(REPO, relpath)
-    src = open(abspath).read()
+    on failure. Reads the SAME post-freeze twin under `root` that the Rust side
+    reads (parsed via `parser_postfreeze`); imports resolve through the sibling
+    twins, so both fronts see one source."""
+    abspath = os.path.join(root, relpath)
     try:
-        nodes = parse_old(src)
+        src = open(abspath).read()
+    except FileNotFoundError:
+        return ("LOAD", "twin not materialized")
+    try:
+        nodes = parse_post(src)
         c = Checker(abspath, base_dir=os.path.dirname(abspath))
         c.run(nodes)
     except Exception as ex:  # noqa: BLE001 — any front-end/checker fault is a load fail
@@ -84,12 +94,18 @@ def reference_surface(relpath: str):
 def materialize(files: list[str], root: str):
     """Emit each corpus file's post-freeze source under `root`, preserving relative
     paths so `import "lib/x"` resolves. Returns the set of relpaths written."""
+    from aitna.parser_postfreeze import parse as parse_post
+
     written = set()
     for rel in files:
         try:
             out_src, _ = CM.migrate_one(os.path.join(REPO, rel))
-        except Exception:  # noqa: BLE001 — a file that won't migrate is skipped (reported)
-            continue
+        except Exception:  # noqa: BLE001 — pre-freeze can't read it: native post-freeze twin, or genuinely broken
+            out_src = open(os.path.join(REPO, rel)).read()
+            try:
+                parse_post(out_src)  # confirm it really is post-freeze source
+            except Exception:  # noqa: BLE001 — neither dialect: skip (reported)
+                continue
         disk = os.path.join(root, rel)
         os.makedirs(os.path.dirname(disk), exist_ok=True)
         with open(disk, "w") as fh:
@@ -157,7 +173,7 @@ def main() -> int:
             if rel not in written:
                 load_fail.append((rel, "post-freeze migration failed"))
                 continue
-            ref = reference_surface(rel)
+            ref = reference_surface(rel, tmp)
             if isinstance(ref, tuple):
                 load_fail.append((rel, ref[1]))
                 continue
