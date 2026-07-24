@@ -80,7 +80,56 @@ changes nothing but which spellings it can read.)
   differential leans on, retired last.
 * **Stage 4 (the finale, NOT yet done):** flip the canonical corpus to post-freeze,
   retire `parser.py` to a shim, collapse the twin-corpus tooling and the
-  grammar_freeze differential, and delete `parse_any`.
+  grammar_freeze differential, and delete `parse_any`. Splits into three separable
+  sub-stages: **4a** flip `eval/programs` (+ gallery/assets/showcase/lib) to committed
+  post-freeze (codemod-faithful; the 301 Rust twins already exist); **4b** rebase the
+  differential onto same-source (Python "reference" reads via `parser_postfreeze`, no
+  twin/codemod) — coupled to 4a, land together; **4c** (optional, expensive) retire
+  `parser.py`, blocked by ~2,300 inline pre-freeze source lines in the test tier
+  (`run_tests` ~1,130, `test_geo` ~540, `test_eval` ~531) — convert, or keep
+  `parser.py` dormant as a `legacy_parser` fixture reader.
+
+  **The differential-script retire/keep/retarget table (VERIFIED 2026-07-23, corrects
+  an earlier over-claim).** "Redundant" means a NAMED keeper absorbs the coverage and
+  is proven green on same-source — never assumed. Retire a script only after that
+  proof; two below have NO keeper and must be retargeted, not dropped.
+
+  RETIRES — coverage vacuous (two-parser agreement) or provably subsumed:
+  - `migrate_check` — two-parser AST agreement → vacuous with one grammar.
+  - `vertex_oracle` — two-parser IR agreement → vacuous.
+  - `parser_swap_ir_equiv` — the stage-1 proof; same shape → retires.
+  - `apply_codemod` — twin MATERIALIZATION, unneeded when source IS post-freeze (its
+    emitter `emit_postfreeze` survives separately).
+  - `import_check` — two-parser module-graph agreement; the "every lib loads" exercise
+    is preserved by `import_equiv` over the same files.
+  - `structural_equiv`, `stmt_equiv` — SUBSUMED by `same_source_equiv` (lossless
+    three-way RD/PEG/Rust; it inverts their canon-hides-divergence trap). Verify
+    same_source green on same-source before deleting.
+  - `comment_preserve` — codemod comment-fidelity; its only emitter-consumers
+    (`gen_conformance`, `apply_codemod`) are themselves retiring machinery.
+
+  STAYS / RETARGET — real coverage with no other keeper (earlier WRONGLY bucketed as
+  retiring):
+  - `import_equiv` — Python↔Rust import-surface byte-exactness (`export_types`,
+    `shape_sigs` vs Rust `module-info`), NOT a two-parser check. Retarget the Python
+    side to post-freeze; keep.
+  - `clause_binding` — SPEC-anchored clause-vs-arg invariant that catches a class
+    round-trips can't; `same_source_equiv` only catches it if the three parsers
+    DISagree (a shared blind spot slips through). Retarget the anchor to
+    `parser_postfreeze`; keep.
+  - `emit_postfreeze` — the AST→post-freeze printer; load-bearing for `fuzz_equiv`,
+    `fuzz_sem`, `same_source_equiv`, `oracle`. Keep.
+  - `fuzz_equiv`, `fuzz_sem` — post-freeze-native fuzzers, NO pre-freeze dependency;
+    keep. `fuzz_sem`'s common-subset sanitizer is now conservative (checker reads
+    post-freeze) — stage-4 opportunity to WIDEN coverage (generator-gap already 0).
+
+  RETARGETS & simplifies (Rust byte-exactness, permanent — now same-source, no twins):
+  `ir_equiv`, `gen_conformance`/`conformance`, `gen_sem`/`sem_parity`,
+  `gen_ast`/`ast_parity`, `diag_surface`, `check_regressions`/`gen_regressions`.
+  KEEP as-is: `grammar_peg` (executable spec grammar), `same_source_equiv`, `oracle`
+  (retargeted to read post-freeze source directly). Each retargeted gate's provenance
+  handling (span-canonicalization / PROV-ONLY logic that excused pre↔post line/col
+  shifts) tightens once both sides read one source — rework per gate.
 
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 
