@@ -4,9 +4,11 @@ During the parser migration the front end must read BOTH spellings: post-freeze
 source (the target — `#` comments, parenthesized calls, `f(args) on X` clauses)
 and the legacy pre-freeze corpus (`--` comments, juxtaposition). Both parsers
 emit the SAME `aitna.ast` vocabulary — proven IR-identical over the whole render
-corpus by `grammar_freeze/parser_swap_ir_equiv.py` — so everything downstream
-(the checker's diagnostics, `aitna.ir.compile_ir`, the bpy evaluator) is
-unaffected by which front end reads the source.
+corpus during the migration (the now-retired `parser_swap_ir_equiv`; the
+guarantee is frozen in the committed twins and held ongoing by `ir_equiv`
+twin↔Rust) — so everything downstream (the checker's diagnostics,
+`aitna.ir.compile_ir`, the bpy evaluator) is unaffected by which front end reads
+the source.
 
 `parse` prefers the POST-freeze parser and falls back to pre-freeze only when
 post-freeze cannot read the source (a legacy-only spelling). When BOTH reject,

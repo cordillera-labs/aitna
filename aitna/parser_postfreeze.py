@@ -5,12 +5,13 @@ test suite + the grammar-freeze oracles keep running on the pre-freeze corpus)
 until the atomic cutover. This sibling is the route-A hand-migration of that RD
 parser to the frozen grammar: parenthesized-only calls, `#` comments,
 significant NEWLINE (logical-line rule), `empty(Solid)`, whitespace-insensitive
-`√` prefix. The pre↔post equivalence that BUILT the twins is now guarded by the
-committed twins themselves: `ir_equiv` (twin↔Rust, byte-exact) is the permanent
-keeper, and `grammar_freeze/parser_swap_ir_equiv.py` still proves pre-freeze
-source and post-freeze twin compile to identical wire IR. (The construction-time
-`migrate_check` AST gate and the geometry `vertex_oracle` were retired once the
-twins landed — S3.) At cutover this file becomes `aitna/parser.py`.
+`√` prefix. The pre↔post equivalence that BUILT the twins was construction
+scaffolding, now spent — proven at the time by `migrate_check` (AST) and
+`parser_swap_ir_equiv` (wire IR), both RETIRED (S3), along with the geometry
+`vertex_oracle`. The committed twins are authoritative and guarded ongoing by
+`ir_equiv` (twin↔Rust, byte-exact — the permanent keeper) and
+`test_ir_wire_postfreeze` (each twin compiles byte-exact to its golden). At
+cutover this file becomes `aitna/parser.py`.
 """
 from __future__ import annotations
 from typing import List

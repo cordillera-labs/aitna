@@ -6,8 +6,9 @@ The frozen grammar KILLS a family of pre-freeze spellings (juxtaposition, spaced
 call paren, chained compare, `empty Solid`, `=` DOF default, cross-line
 absorption, …). `grammar_freeze/oracle.py` already asserts `grammar_peg` rejects
 them; this asserts the migrating `aitna.parser_postfreeze` does too — the
-rejection half of the migration (the acceptance half is `parser_swap_ir_equiv`;
-the retired `migrate_check` was its AST-level predecessor).
+rejection half of the migration. (The acceptance half was construction scaffolding
+— the retired `migrate_check` / `parser_swap_ir_equiv` — now frozen in the committed
+twins and guarded ongoing by `ir_equiv` + `test_ir_wire_postfreeze`.)
 
 Reuses the oracle's own NEGATIVES + BOUNDARY lists so the two references cannot
 drift. NEGATIVES must be PARSE-rejected. BOUNDARY strings must PARSE (permissive

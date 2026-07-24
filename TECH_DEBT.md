@@ -301,6 +301,25 @@ changes nothing but which spellings it can read.)
     stale `migrate_check` mention). **Remaining S3:** `parser_swap_ir_equiv` (+ the
     `ir_equiv` provenance machinery), `structural_equiv`/`stmt_equiv` (after
     `same_source_equiv` green), `comment_preserve`, `apply_codemod` last.
+  - **S3 (partial) — `parser_swap_ir_equiv` RETIRED (2026-07-24).** The stage-1
+    proof that `parse_any` renders both dialects to identical wire IR (pre-freeze
+    source vs post-freeze twin, 322/322 provenance-only) plus a compile smoke-check
+    of the 23 post-freeze-native probes. Two coverage legs, both accounted for:
+    (a) the pre↔post IR identity is construction scaffolding, spent (twins committed
+    + authoritative); (b) the 23-probe compile check is subsumed BYTE-EXACT (stronger)
+    by `test_ir_wire_postfreeze` — VERIFIED all 23 carry a postfreeze golden (23/23),
+    and that gate passes 86/86. Ongoing guards: `ir_equiv` (twin↔Rust) +
+    `test_ir_wire_postfreeze` (twin↔golden) + `same_source_equiv`. Clean leaf (no code
+    imported it). **CORRECTION to the earlier plan note:** the `is_prov`/`_canon_spans`
+    machinery was expected to be removed here — it is NOT, because `ir_equiv` uses it
+    INTERNALLY (its own PROV-ONLY partition at `ir_equiv.py:292`/`:580`/`:160`), so it
+    is live code, not parser_swap scaffolding. Whether those internal uses are now
+    vestigial post-same-source is a SEPARATE question (touches the permanent keeper's
+    compare logic) — not bundled here. This retires the LAST pre↔post equivalence
+    gate; that whole property is now spent construction scaffolding. Docs reframed
+    accordingly (parse_any / parser_postfreeze docstrings, README, CLAUDE.md,
+    CONTRIBUTING, negatives_check). **Remaining S3:** `structural_equiv`/`stmt_equiv`
+    (after `same_source_equiv` green), `comment_preserve`, `apply_codemod` last.
 
   **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
   the resolution rides the flip instead of being re-litigated. Both were bound to

@@ -48,7 +48,7 @@ snapshot left to rot reports drift that traces to the snapshot, not to the code:
 
 ```bash
 PYTHONPATH=. python3 grammar_freeze/apply_codemod.py          # writes corpus_postfreeze/ + self-verifies
-PYTHONPATH=. python3 grammar_freeze/parser_swap_ir_equiv.py   # pre- vs post-freeze front-end → identical wire IR
+PYTHONPATH=. python3 grammar_freeze/structural_equiv.py       # front-end structural agreement over corpus_postfreeze
 PYTHONPATH=. python3 grammar_freeze/import_equiv.py           # Python↔Rust import surface (same import machinery)
 ```
 
@@ -95,7 +95,7 @@ Every step below exists because skipping it has silently cost us coverage:
    `grammar_freeze/ir_equiv.py` as `ref-fail parse: …` and is **invisible to
    the whole-corpus differential** — and to `oracle`, `stmt_equiv`,
    `structural_equiv`, `comment_preserve`, `clause_binding`,
-   `same_source_equiv`, `parser_swap_ir_equiv`, `import_equiv` and
+   `same_source_equiv`, `import_equiv` and
    `apply_codemod`, all of which enter through that parser. That invisibility
    is how a gap spanning 65 corpus shapes survived a campaign that believed
    the construct was fully ported.

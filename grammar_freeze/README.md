@@ -325,9 +325,10 @@ for the vertex oracle.
   than treating an absent file as a stale tree.
 
   **The tree is gitignored, so it does not exist in a fresh clone or a new
-  worktree.** Run this before `parser_swap_ir_equiv` / `import_check`,
-  and re-run it after any change to the pre-freeze parser or the emitter; a snapshot
-  left to rot reports drift that traces to the snapshot, not the codemod.
+  worktree.** Run this before the front-end gates that still read it
+  (`structural_equiv`, `stmt_equiv`, `comment_preserve`), and re-run it after any
+  change to the pre-freeze parser or the emitter; a snapshot left to rot reports
+  drift that traces to the snapshot, not the codemod.
 
 - **`migrate_check.py`** — RETIRED 2026-07-24 (S3). It was the AST-level
   construction gate — `parse_old(original)` (pre-freeze `aitna.parser`) vs
@@ -335,18 +336,29 @@ for the vertex oracle.
   top-level statement, the migration worklist (last: 262/262, EXIT 0). Its job was
   proving the twins we generated match the pre-freeze sources — a one-time
   construction proof, now spent: the twins are committed and guarded ongoing by
-  `ir_equiv` (twin↔Rust, byte-exact) + `parser_swap_ir_equiv` (pre-freeze source vs
-  post-freeze twin → identical wire IR, strictly stronger than the AST check). No
-  code imported it; no CI wiring.
+  `ir_equiv` (twin↔Rust, byte-exact) + `test_ir_wire_postfreeze` (each twin compiles
+  byte-exact to its golden). No code imported it; no CI wiring.
 
 - **`vertex_oracle.py`** — RETIRED 2026-07-24. It cross-checked
   `compile_ir(parse_old(original))` vs `compile_ir(parse_new(migrated))` (pre-freeze
-  IR vs post-freeze-twin IR). That coverage is subsumed byte-for-byte by
-  `parser_swap_ir_equiv` (322/322 render-identical, wire-level, and it handles the
-  post-freeze-native probes as their own lane instead of hard-failing on them), and
-  the twin↔Rust half is now `ir_equiv` (351/351). It was also the last gate still
-  hard-failing on the 23 unmigratable probes as `missing corpus_postfreeze
-  counterpart` — the exact stale advice `migrate_check` was already fixed to drop.
+  IR vs post-freeze-twin IR). At retirement its coverage was subsumed by
+  `parser_swap_ir_equiv` (wire-level pre↔post) + `ir_equiv` (twin↔Rust); with
+  `parser_swap` now also retired (below), the pre↔post half is spent construction
+  scaffolding and the live half is `ir_equiv` (351/351) + `test_ir_wire_postfreeze`.
+
+- **`parser_swap_ir_equiv.py`** — RETIRED 2026-07-24 (S3). It was the stage-1
+  proof that the `parse_any` shim renders BOTH dialects identically: for every
+  corpus shape, pre-freeze source and post-freeze twin compile to identical wire IR
+  (322/322, provenance-only diffs), plus a compile smoke-check of the 23 post-freeze-
+  native probes. The pre↔post IR identity was construction scaffolding — spent now
+  that the twins are committed and authoritative. The 23-probe compile check is
+  subsumed byte-exact (stronger) by `test_ir_wire_postfreeze` — all 23 carry a
+  postfreeze golden. Ongoing guards: `ir_equiv` (twin↔Rust) + `test_ir_wire_postfreeze`
+  (twin↔golden) + `same_source_equiv` (RD/PEG/Rust on one source). No code imported
+  it; no CI/Rust wiring. NOTE: the `is_prov`/`_canon_spans` provenance helpers stay
+  in `ir_equiv.py` — an earlier note expected to remove them here, but `ir_equiv`
+  still uses them internally (its own PROV-ONLY partition), so they are live code,
+  not parser_swap scaffolding.
 
 - **`import_check.py`** — RETIRED 2026-07-24 (S3). It was the py-vs-py IMPORT
   construction gate: `modules.load` resolves + recursively parses each corpus
@@ -361,7 +373,8 @@ for the vertex oracle.
   imported it; no CI/Rust wiring.
 
 - **`negatives_check.py`** — the REJECTION gate (the acceptance side is the
-  retired `migrate_check` / the surviving `parser_swap_ir_equiv`). The frozen
+  the retired construction gates `migrate_check` / `parser_swap_ir_equiv`; the
+  ongoing acceptance guard is the twins' own golden gates + `ir_equiv`). The frozen
   grammar KILLS a family of pre-freeze spellings;
   this asserts `aitna.parser_postfreeze` PARSE-rejects each. Reuses `oracle.py`'s
   own NEGATIVES + BOUNDARY lists so the references can't drift. NEGATIVES must be
@@ -373,7 +386,8 @@ for the vertex oracle.
   **Result: 8/8 pre-freeze spellings rejected** (juxtaposition `cyl 0.3 0.2`,
   spaced-call-paren `cyl (…)`, chained compare `a < b < c`, `empty Solid`, `=`
   DOF default, the two animate greedy-`..` cases, and cross-line absorption).
-  The migrating parser adds, on top of the acceptance work (`parser_swap_ir_equiv`):
+  The migrating parser adds, on top of the acceptance work (proven during the
+  migration by the now-retired `parser_swap_ir_equiv`, frozen in the committed twins):
   parenthesised-only calls (juxtaposition retired → a bare NUM/SORT or spaced
   `(`/`[` after an operand is a loud error), non-associative comparison,
   `empty(Solid)`, significant NEWLINE (the logical-line rule — a statement ends
