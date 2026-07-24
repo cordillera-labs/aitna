@@ -3766,6 +3766,64 @@ impl Sem {
         }
     }
 
+    /// `_check_mount` (checker.py 422) — the statically-decidable HOST-sort gate
+    /// for a mounting layout (`grid`/`linear`/`ring`/`radial`/`map`/`scatter`
+    /// `… on S`): the host must chart to a Surface (a face/ribbon/shell), else
+    /// E-SORT. A `faces … from …` provenance selector is exempt — it is a
+    /// Group(Surface), but a mount on it selects the single provenance face
+    /// (§3.8/§10). Only the E-SORT host-sort branch is ported here; the
+    /// reference's downstream E-CAP branches (closed-shell / holed-flat / metric
+    /// curvature) are not yet in this common-subset checker — a pre-existing gap,
+    /// not widened by this port.
+    fn check_mount_host(&mut self, clauses: &[(String, Expr)]) {
+        let Some(host) = Self::clause(clauses, "on") else {
+            return;
+        };
+        if self.host_is_faces_prov(host) {
+            return;
+        }
+        let ht = self.infer(host);
+        if !matches!(ht.sort.as_str(),
+            s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
+        {
+            self.err(
+                "E-SORT",
+                format!(
+                    "`… on S` mounts on a Surface (a face/ribbon/shell); got {}. \
+                     A group of surfaces? map the mount over `faces` (§3.8)",
+                    ht.sort
+                ),
+            );
+        }
+    }
+
+    /// Is the mount host a `faces … from …` provenance selector — directly, or
+    /// through one `let`/`surface` binding hop in the current shape body?
+    /// (checker.py 434-440: `refgraph.defmap` one-hop, then `head == "faces"` with
+    /// a `from` clause.) Such a host is a Group(Surface) but charts to its single
+    /// provenance face, so it passes the Surface gate.
+    fn host_is_faces_prov(&self, host: &Expr) -> bool {
+        let resolved: &Expr = match &host.kind {
+            ExprKind::Name(id) => self
+                .shape_body
+                .as_ref()
+                .and_then(|b| defmap(b).get(id.as_str()).copied())
+                .unwrap_or(host),
+            _ => host,
+        };
+        let mut has_from = false;
+        let mut cur = resolved;
+        while let ExprKind::Clause { word, head, .. } = &cur.kind {
+            if word == "from" {
+                has_from = true;
+            }
+            cur = head;
+        }
+        // `cur` is the base head, a bare `Name("faces")` (`faces from X`) or a
+        // `Call` with head faces (`faces(…) from X`); `peeled_head` reads both.
+        has_from && peeled_head(cur) == Some("faces")
+    }
+
     /// One shape-body / block-local statement: infer its expression(s) for name
     /// resolution and bind any name it introduces (mirrors `check_member`, 2027+
     /// — the sort-specific lints there belong to later rows; here we only build
@@ -7081,6 +7139,10 @@ impl Sem {
             // ---- arrays / pose (coarse group return sorts) ----
             "scatter" | "fracture" => {
                 self.infer_call_args(pos, named, clauses, &[]);
+                // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
+                if h == "scatter" {
+                    self.check_mount_host(clauses);
+                }
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
             "radial" | "grid" | "linear" | "map" | "place" | "chain" | "connect" => {
@@ -7095,6 +7157,11 @@ impl Sem {
                     }
                 }
                 self.infer_call_args(pos, named, clauses, &[]);
+                // `radial`/`grid`/`linear`/`map … on S` mount on a chartable
+                // Surface (checker.py 5583); `place`/`chain`/`connect` do not gate.
+                if matches!(h, "radial" | "grid" | "linear" | "map") {
+                    self.check_mount_host(clauses);
+                }
                 // I-UNIFORM (checker.py 5406): `map` is the per-instance (non-uniform)
                 // tier — if its `of {…}` closure ignores the index, the copies are
                 // identical and a Uniform combinator (`radial`/`place`) is better.
@@ -7125,6 +7192,7 @@ impl Sem {
             }
             "ring" => {
                 self.infer_call_args(pos, named, clauses, &[]);
+                self.check_mount_host(clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
                     group_of(Type::new(ANY), &[UNIFORM])
                 } else {
@@ -10931,6 +10999,44 @@ mod tests {
     fn top_level_let_ann_mismatch_is_esort() {
         // the top-level `let` path also validates the annotation.
         assert_eq!(esort("let x: Path = cube(1)"), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn mount_on_non_surface_host_is_esort() {
+        // `grid`/`ring`/`radial`/`linear`/`map`/`scatter … on <Solid>` mounts on a
+        // non-Surface host → E-SORT (`_check_mount`, checker.py 442). A Solid is
+        // not a chartable face.
+        assert_eq!(
+            esort("s = shape {\n  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }\n}"),
+            vec!["E-SORT"]
+        );
+        assert_eq!(
+            esort("s = shape {\n  part b = ring(count:4, radius:1) on cube((1,1,1)) of { cube(1) }\n}"),
+            vec!["E-SORT"]
+        );
+        assert_eq!(
+            esort("s = shape {\n  part b = scatter(count:4) on cube((1,1,1)) of { cube(1) }\n}"),
+            vec!["E-SORT"]
+        );
+    }
+
+    #[test]
+    fn mount_ungated_head_and_faces_prov_are_clean() {
+        // `place`/`chain`/`connect` are NOT mount-host gated (checker.py runs
+        // `_check_mount` only for scatter/radial/grid/linear/map/ring) — no mount
+        // E-SORT even on a Solid host (an unrelated E-ARG may co-fire; filter to
+        // E-SORT).
+        assert!(esort(
+            "s = shape {\n  part b = place(at:(0,0,0)) on cube((1,1,1)) of { cube(1) }\n}"
+        )
+        .is_empty());
+        // a `faces from <Solid>` provenance host is EXEMPT — it is a Group(Surface)
+        // but charts to its single provenance face (is_faces_prov, checker.py
+        // 434-440). Resolved here through one `surface` binding hop.
+        assert!(esort(
+            "s = shape {\n  let blk: Solid = halfspace(normal:(0,0,1))\n  surface f = faces from blk\n  part b = grid(rows:2, cols:2) on f of { cube(1) }\n}"
+        )
+        .is_empty());
     }
 
     #[test]

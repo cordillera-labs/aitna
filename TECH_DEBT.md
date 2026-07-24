@@ -389,15 +389,27 @@ changes nothing but which spellings it can read.)
      - **5 of 6 already byte-exact** (`cap_probe`, `loft_probe`, `map_probe`,
        `planar_cut_probe`, `revolve_probe`) — register + `gen_sem`/`gen_ast` regen and
        they go green on arrival.
-     - **`sweep_tube_probe` is a BLOCKER — a real Rust-side gap, not a row-add.** The
+     - **`sweep_tube_probe` BLOCKER — RESOLVED 2026-07-24 (Rust gap ported).** The
        reference emits **2× E-SORT**: `23:3` "'tube' annotated Surface but RHS is
        Solid" (the `let tube: Surface = sweep(…) along rail` annotation mismatch) AND
        `24:15` "`… on S` mounts on a Surface; got Solid" at the downstream `part band =
-       grid(…) on tube of {…}` use. Rust emits **only the first** — after the
-       annotation mismatch it trusts the annotation (binds `tube` as Surface), so the
-       `on tube` mount site is not re-flagged. Registering as-is FAILS `sem_parity`.
-       Fix before S4: make Rust's post-annotation-mismatch cascade follow the ACTUAL
-       RHS sort (Solid) so the `on tube` use also errors, OR simplify/split the probe.
+       grid(…) on tube of {…}` use. Rust emitted **only the first**. The root cause was
+       NOT the annotation cascade (the doc's earlier guess) — `walk_member` already
+       binds `tube` to the actual inferred RHS sort (Solid), same as the reference.
+       The real gap: Rust's `sem::check` never ported `_check_mount`'s HOST-sort
+       E-SORT at all (proven by `grid … on cube(…)` — no let, no annotation — where
+       ref emits E-SORT and Rust was silent). **Fix:** `Sem::check_mount_host` +
+       `host_is_faces_prov` (sem.rs), wired into exactly the reference's gated heads
+       {scatter, radial, grid, linear, map, ring}; ports the E-SORT host-must-be-a-
+       Surface branch and the `faces from X` provenance exemption (one let/surface
+       hop; the base head is a bare `Name`, read via `peeled_head`, not `ref_call_head`
+       which only sees Call heads). The downstream E-CAP branches (closed-shell /
+       holed-flat / metric curvature) remain unported — a pre-existing common-subset
+       gap, NOT widened. Verified: sweep_tube twin now 2× E-SORT + 2× I-LET (matches
+       ref); `diag_surface` 250 assets 0 divergent; all 293 non-negative corpus twins
+       0 divergent; `cargo test -p aitna-core` green (sem_parity 47) + 2 new unit
+       tests. Registering the probe in MANIFEST remains the S4 mechanical step (do NOT
+       `gen_sem --update` before S4).
 
   **Test-tier conversions DONE (2026-07-24, verified):** the Blender tests
   `bpy/test_geo.py` (82 imports, `156/3` under Blender 5.2.0 — the 3 are the

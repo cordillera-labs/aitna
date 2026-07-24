@@ -347,6 +347,32 @@ distinguishes this." Also note: `structural_equiv` is EXPRESSION-ONLY, so
 statement-level fields (`ReliefStmt.kind`, `AttachStmt.flip`) are never compared
 there — `same_source_equiv` is whole-statement and is the one that catches them.
 
+### `ref_call_head` is Call-only — a bare `Name` head (`faces from X`) reads as None
+
+`sem::ref_call_head` returns the head word of a `Call`/`Clause`, but its base case
+is `ExprKind::Call { head: Name(h) }` — a **bare `Name`** expr returns `None`. In the
+Rust AST a headword with NO parens and only a trailing clause parses as
+`Clause { word, head: Name("faces"), arg }` — the head is a `Name`, not a `Call`. So
+`ref_call_head("faces from X")` is `None`, and any head-keyed check (e.g. the
+`faces from` provenance exemption in `_check_mount`) silently misfires. Use
+`peeled_head` (which returns `Some(n)` for a `Name` and unwraps `Clause`/`Call`
+otherwise) when the head may be paren-less. Bit the mount-host E-SORT port (§ below).
+
+### The mount-host E-SORT (`_check_mount`) was wholly unported to `sem::check`
+
+`grid`/`ring`/`radial`/`linear`/`map`/`scatter … on <host>` requires the host to
+chart to a Surface; a non-Surface host is E-SORT (`_check_mount`, checker.py 442).
+The Rust common-subset checker never ported this gate — a `grid … on cube(…)` (no
+`let`, no annotation) was silent while the reference flagged it. It surfaced only
+via `sweep_tube_probe`'s doubled E-SORT (an annotated-let mismatch THEN a downstream
+`on tube` mount), which mis-led the earlier diagnosis toward an "annotation cascade"
+bug — but `walk_member` already binds the actual inferred RHS sort, same as the
+reference. The real fix was porting the missing check (`Sem::check_mount_host`),
+gated on EXACTLY the reference's head set {scatter, radial, grid, linear, map, ring}
+— `place`/`chain`/`connect` deliberately do NOT gate. Lesson: a "cascade only emits
+half" symptom can be an entirely absent downstream rule, not a truncated one — check
+the simplest isolated case (`grid on cube`) before theorizing about interactions.
+
 ### New E-codes must be registered in `checker.HARD` or they are silently suppressible
 
 A hard error code that isn't in `checker.HARD` is treated as a suppressible lint
