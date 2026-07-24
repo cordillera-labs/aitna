@@ -27,7 +27,7 @@ def _manifests(files):
     """`--manifest`: emit the serializable rig manifest (per-copy joint tree, DOF
     domains/cyclic, driver fan-out, channels) for every shape — a consuming
     engine's view of the rig (§4.10)."""
-    from .parser import parse
+    from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
     from . import ast as A
     from .bpy.evaluator import build_manifest
     out = []
@@ -44,7 +44,7 @@ def _manifests(files):
 def _asset_irs(files):
     """`--ir`: emit the canonical backend-neutral asset IR (versioned JSON wire
     format) for every shape — the compiler's public boundary (aitna/ir.py)."""
-    from .parser import parse
+    from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
     from . import ast as A
     from . import ir
     out = []

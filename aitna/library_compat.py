@@ -25,7 +25,7 @@ if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
 from aitna import ast as A  # noqa: E402
-from aitna.parser import parse  # noqa: E402
+from aitna.parse_any import parse  # noqa: E402  (migration bridge: post-freeze-first, pre-freeze fallback)
 from aitna.checker import check_file  # noqa: E402
 from aitna.bpy import evaluator as E  # noqa: E402
 
@@ -45,42 +45,42 @@ def _fixture_sources():
         "fasteners": f'''import "{fasteners}" as hw
 fixture = shape {{
   part bolt = hw.bolt(0.08, 0.2)
-  part ring = hw.flange(0.4, 4) |> move (0,0,-0.03)
-  anchor top = point (0,0,0.03)
+  part ring = hw.flange(0.4, 4) |> move((0, 0, -0.03))
+  anchor top = point((0, 0, 0.03))
 }}''',
         "idles": f'''import "{idles}" as fx
 fixture = shape {{
   param phase: angle in 0..tau = 0.2
-  part body = cube 0.2 |> rotz phase
+  part body = cube(0.2) |> rotz(phase)
   animate phase pingpong period: 2.0 ease: fx.scan
 }}''',
         "materials": f'''import "{materials}" as mat
 fixture = shape {{
-  part hull = cube 0.3
-  part canopy = sphere 0.12 |> move (0,0,0.22)
+  part hull = cube(0.3)
+  part canopy = sphere(0.12) |> move((0, 0, 0.22))
   finish hull with:mat.brushed_steel
   finish canopy with:mat.tinted_canopy
 }}''',
         "radar": f'''import "{radar}" as radar
 fixture = shape {{
-  part deck = cube 0.5
+  part deck = cube(0.5)
   part scanner = radar.scanner(az: 0.2, el: 0.3)
-  surface top = planar on deck normal:(0,0,1)
-  attach scanner to:top at:(0.5,0.5)
+  surface top = planar(normal: (0, 0, 1)) on deck
+  attach scanner to:top at:(0.5, 0.5)
 }}''',
         "sensor": f'''import "{sensor}" as sensor_lib
 fixture = shape {{
   param alert: angle in -0.6..0.6 = 0.1
-  part mast = cube 0.3
+  part mast = cube(0.3)
   part head = sensor_lib.sensor_head(pan_angle: alert, tilt_angle: deg(-12))
-  anchor tip = point (0,0,0.5)
+  anchor tip = point((0, 0, 0.5))
 }}''',
         "turret": f'''import "{turret}" as turret
 fixture = shape {{
-  part deck = cube 0.6
+  part deck = cube(0.6)
   part gun = turret.cannon(yaw: 0.25, pitch: 0.3)
-  surface top = planar on deck normal:(0,0,1)
-  attach gun to:top at:(0.5,0.5)
+  surface top = planar(normal: (0, 0, 1)) on deck
+  attach gun to:top at:(0.5, 0.5)
 }}''',
     }
 

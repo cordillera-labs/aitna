@@ -64,14 +64,23 @@ changes nothing but which spellings it can read.)
   issues, identical on clean HEAD). Edge left for stage 4: `add_finish` into a NOT-yet
   migrated pre-freeze source produces a MIXED-dialect file `parse_any` can't read —
   harmless once the corpus is post-freeze.
-* **Deferred to later stages** (each its own coherent unit): `library_compat.py`
-  inline pre-freeze fixtures (`cube 0.2`, `move (0,0,…)`) — its `_fixture_sources`
-  need re-spelling (post-freeze forms already worked out); `cli.py`, `fuzz.py`,
-  `bpy/dump.py` (independent runtime entry points, trivial `parse_any` swaps); the
-  geometry oracles (`bpy/test_geo.py` ~545 inline pre-freeze source lines,
-  `bpy/test_eval.py`, `test_rig_parity.py`, `fuzz_build.py`) which stay pre-freeze as
-  the safety net; then stage 4 — flip the canonical corpus to post-freeze, retire
-  `parser.py` to a shim, collapse the twin-corpus tooling, and delete `parse_any`.
+* **Stage 3 (runtime cleanup) — DONE.** The remaining runtime entry points parse
+  via `parse_any`: `cli.py` (`--ir` / `--manifest`), `fuzz.py` (`finish_coverage`),
+  `bpy/dump.py`, and `library_compat.py` — whose six inline fixtures were re-spelled
+  to post-freeze (`cube(0.2)`, `move((0,0,…))`, `planar(normal:(…)) on X`, …).
+  Verified: `library_compat` 19/19; `cli --ir` reads both a post-freeze twin and a
+  pre-freeze original (fallback); `fuzz.finish_coverage` clean; 489 core + oracle +
+  ir_equiv still green. Every non-test runtime module in `aitna/` now reads
+  post-freeze.
+* **Still pre-freeze BY DESIGN (the safety net):** the geometry/rig oracles
+  (`bpy/test_geo.py` ~545 inline pre-freeze source lines, `bpy/test_eval.py`,
+  `bpy/test_rig_parity.py`, `bpy/fuzz_build.py`) and the core test suites
+  (`test_ir.py`, `test_rigmath.py`, `test_ir_wire.py`, `run_tests.py`) keep their
+  own `from aitna.parser import parse` — they are the pre-freeze reference the
+  differential leans on, retired last.
+* **Stage 4 (the finale, NOT yet done):** flip the canonical corpus to post-freeze,
+  retire `parser.py` to a shim, collapse the twin-corpus tooling and the
+  grammar_freeze differential, and delete `parse_any`.
 
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 

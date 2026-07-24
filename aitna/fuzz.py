@@ -1319,7 +1319,7 @@ def finish_coverage(n: int = 300):
     """Audit finish propagation through nesting. Returns (checked, failures) with
     failures = [(seed, unfinished_parts, src)]. `checked` counts checker-valid
     generated programs (invalid random combos are skipped, like the other audits)."""
-    from .parser import parse
+    from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
     from .bpy import evaluator as E
     checked, failures = 0, []
     for s in range(n):
