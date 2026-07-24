@@ -8,20 +8,30 @@ goldens, this diffs `compile_ir` across the language boundary on EVERY asset und
 top-level shape it compares the wire the Python REFERENCE compiles against the wire
 the Rust port's new `aitna compile --json` emits.
 
-  * PYTHON side (in-process): the reference front end (`aitna.parser.parse`) +
-    `ir.compile_ir` on the ORIGINAL pre-freeze source, `source=<repo-relpath>`.
+  * PYTHON side (in-process): the reference front end (`aitna.parser_postfreeze`)
+    + `ir.compile_ir` on the POST-FREEZE TWIN — the SAME materialized source the
+    Rust side compiles — `source=<repo-relpath>`.
   * RUST side (subprocess): a post-freeze twin of the WHOLE corpus is materialized
     on the fly into a tempdir (real subdirs preserved so `import "lib/x"` resolves —
     exactly as `import_equiv` does), then one batch `aitna compile --json <tmp>` →
     NDJSON → {(relpath, shape): wire}.
 
+Both fronts now consume the IDENTICAL post-freeze twin at the same `source=rel`
+(the S1 retarget — previously Python compiled the pre-freeze ORIGINAL while Rust
+compiled the codemod twin, so line/col provenance MUST differ). With one source,
+byte-exactness is the contract and line/col provenance matches too, so PROV-ONLY
+is expected to be ZERO and is gated there (see `--gate`). A post-freeze-native
+probe is its own twin — `materialize` copies it through — so the ~23 files the
+pre-freeze reference could never read are now in scope.
+
 Per shape the verdict is one of:
   * PASS      — Rust wire == Python wire BYTE-EXACT.
   * PROV-ONLY — bytes differ, but every differing leaf is PROVENANCE (the root
     `source` key, a `*source_ref` subtree, or a `spans` line/col shift that
-    survives `_canon_spans`). Expected to be the COMMON case — the reference
-    compiles PRE-freeze source while Rust compiles the codemod twin, so line/col
-    MUST differ. PROV-ONLY is the correct steady state, not a bug bucket.
+    survives `_canon_spans`). Since both sides now compile the same source this
+    should be EMPTY; the ratchet gates it at 0, so any reappearance (a real
+    line/col bug, or a reintroduced source split) is a reviewable regression
+    rather than a silently-absorbed steady state.
   * SKIP      — Rust returned a structured error (a construct outside the ported
     surface, or a parse reject of the twin). Grouped by construct in the report.
   * FAIL      — a differing leaf that is NOT provenance: a real byte-exactness bug
@@ -287,16 +297,24 @@ def selftest() -> list[str]:
 
 
 # --------------------------------------------------------------- python side
-def python_wires(rel: str) -> dict:
+def python_wires(rel: str, root: str) -> dict:
     """{shape_name: wire_str}  |  {shape_name: ('REF-FAIL', msg)}  for a target
     file, or {'__parse__': msg} if the reference can't even parse it. Compiles the
-    ORIGINAL (pre-freeze) source through the reference front end + `compile_ir`."""
-    from aitna.parser import parse as parse_ref
+    POST-FREEZE TWIN — the SAME materialized source under `root` that the Rust side
+    compiles — through the post-freeze reference front end + `compile_ir`. Both
+    sides now read byte-identical source at the same `source=rel`, so line/col
+    provenance MATCHES (the old pre-freeze/twin split is gone)."""
+    from aitna.parser_postfreeze import parse as parse_ref
     from aitna import ast as A
     from aitna import ir as IR
 
-    abspath = os.path.join(REPO, rel)
-    src = open(abspath).read()
+    abspath = os.path.join(root, rel)
+    try:
+        src = open(abspath).read()
+    except FileNotFoundError:
+        # the file did not materialize (neither codemod-migratable nor post-freeze
+        # parseable) — a genuine reference-side absence, reported as ref-fail.
+        return {"__parse__": "twin not materialized"}
     try:
         nodes = parse_ref(src)
     except Exception as ex:  # noqa: BLE001 — any front-end fault is a reference load fail
@@ -318,15 +336,25 @@ def python_wires(rel: str) -> dict:
 # ----------------------------------------------------------------- rust side
 def materialize(files: list[str], root: str) -> set[str]:
     """Emit each corpus file's post-freeze twin under `root`, preserving relpaths
-    so imports resolve. Returns the relpaths written."""
+    so imports resolve. A file the codemod cannot read is ALREADY post-freeze (a
+    `#`-commented native probe): it is its OWN twin, so it is copied through
+    verbatim once confirmed it parses post-freeze — this is what brings the
+    post-freeze-native probes into scope. A file that reads under NEITHER dialect
+    is genuinely unparseable and stays skipped (reported by absence). Returns the
+    relpaths written."""
     from grammar_freeze import apply_codemod as CM
+    from aitna.parser_postfreeze import parse as parse_post
 
     written: set[str] = set()
     for rel in files:
         try:
             out_src, _ = CM.migrate_one(os.path.join(REPO, rel))
-        except Exception:  # noqa: BLE001 — a file that won't migrate is skipped (reported by absence)
-            continue
+        except Exception:  # noqa: BLE001 — pre-freeze can't read it: native post-freeze twin, or genuinely broken
+            out_src = open(os.path.join(REPO, rel)).read()
+            try:
+                parse_post(out_src)  # confirm it really is post-freeze source
+            except Exception:  # noqa: BLE001 — neither dialect: skip (reported by absence)
+                continue
         disk = os.path.join(root, rel)
         os.makedirs(os.path.dirname(disk), exist_ok=True)
         with open(disk, "w") as fh:
@@ -378,15 +406,18 @@ def skip_group(msg: str) -> str:
 
 
 # ------------------------------------------------------------------- baseline
-# The counts are a RATCHET, not a target. PROV-ONLY is the correct steady state
-# (the reference compiles pre-freeze source, so line/col provenance MUST differ) —
-# it is recorded but never gated on its own, because it also moves whenever the
-# corpus grows. The gated directions are the ones that can only mean something:
+# The counts are a RATCHET, not a target. Since the S1 retarget both fronts
+# compile the IDENTICAL post-freeze twin, so line/col provenance matches and
+# PROV-ONLY is expected to be 0 — it is now GATED at 0 (may not rise), so a
+# reappearing provenance difference is a reviewable regression instead of a
+# silently-absorbed steady state. The gated directions are the ones that can
+# only mean something:
 #   PASS may not FALL, PASS+PROV-ONLY (structurally-OK) may not FALL,
-#   SKIP / FAIL / ref-fail may not RISE.
+#   PROV-ONLY / SKIP / FAIL / ref-fail may not RISE.
 _GATED = (
     ("pass", "up", "PASS"),
     ("struct_ok", "up", "PASS+PROV-ONLY"),
+    ("prov_only", "down", "PROV-ONLY"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail"),
@@ -513,7 +544,7 @@ def main() -> int:
         rust_shapes, rust_parse_errs = rust_wires(binary, tmp)
 
         for rel in targets:
-            py = python_wires(rel)
+            py = python_wires(rel, tmp)
             if "__parse__" in py:
                 ref_fails.append((rel, f"parse: {py['__parse__']}"))
                 continue
