@@ -4,9 +4,17 @@ fuzz_sem — randomized Python<->Rust SEMANTIC-CHECKER differential fuzzer.
 
 Where `fuzz_equiv` diffs the Python AST parser against the frozen PEG (a
 Python<->Python *parser* check), this diffs the two *checkers*: the Python
-reference (`aitna.checker.check_text`, pre-freeze front end) against the Rust
-port (`aitna check --json`, post-freeze front end). It reuses `fuzz_equiv`'s
-generator wholesale:
+reference (`aitna.checker.check_text`) against the Rust port
+(`aitna check --json`, post-freeze front end). It reuses `fuzz_equiv`'s
+generator wholesale.
+
+NOTE (parser migration, 2026-07-23): `check_text` now parses via `parse_any`
+(post-freeze-first — see aitna/parse_any.py), so it reads the FULL post-freeze
+grammar the generator targets. The `common-subset sanitizer` below is therefore
+now CONSERVATIVE, not required — measured generator-gap is 0 (every generated
+program parses under both front ends). Widening/removing the sanitizer to fuzz
+the full post-freeze grammar against Rust is a stage-4 opportunity (TECH_DEBT
+"the pre/post-freeze parser split").
 
     prog  = fuzz_equiv.gen_program(Random(seed))   # a random structurally-valid AST
     src   = emit_postfreeze.emit_program(prog)      # print it as post-freeze source
@@ -148,12 +156,15 @@ def classify(py_parsed, py_c, rs_parsed, rs_c):
 
 # --------------------------------------------------- common-subset sanitizer
 # `fuzz_equiv.gen_program` targets the FULL post-freeze grammar (the Rust
-# front end). The reference `check_text` uses the older PRE-freeze parser, which
-# accepts only a narrower COMMON SUBSET. Feeding raw generated source to
-# check_text rejects ~90% (all "generator strayed outside the common subset",
-# not port bugs), starving the checker comparison. This sanitizer rewrites a
+# front end). HISTORICALLY the reference `check_text` used the PRE-freeze parser,
+# which accepted only a narrower COMMON SUBSET, so feeding raw generated source
+# rejected ~90% ("generator strayed outside the common subset", not port bugs),
+# starving the checker comparison — hence this sanitizer, which rewrites a
 # generated AST into that common subset so most programs parse under BOTH front
-# ends — every rule below was pinned empirically (grammar_freeze probes) to a
+# ends. As of the parser migration (check_text -> parse_any, post-freeze) the
+# reference reads the full grammar too, so this narrowing is now CONSERVATIVE
+# (generator-gap measured 0); it is retained until stage-4 lets it be relaxed to
+# widen coverage. Every rule below was pinned empirically (grammar_freeze probes) to a
 # pre-freeze rejection. Each is a documented generator constraint (Slice 2):
 #
 #   1. EmptyLit sort — post-freeze `empty(Angle)`; pre-freeze has no sorted
