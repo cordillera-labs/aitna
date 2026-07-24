@@ -131,6 +131,41 @@ changes nothing but which spellings it can read.)
   handling (span-canonicalization / PROV-ONLY logic that excused pre↔post line/col
   shifts) tightens once both sides read one source — rework per gate.
 
+  **Slice sequencing (the execution order — start here).** Guiding principle: make
+  the ONE irreversible step (the corpus flip) as small as possible by doing all
+  reversible prep first, and prove each keeper green BEFORE deleting anything it
+  subsumes. `parse_any` stays until the very end — it is what keeps both dialects
+  readable mid-transition. Prereqs every gate run: `AITNA_RUST_BIN=rust/target/release/aitna`
+  + rebuild after any Rust edit (stale-binary guard).
+  - **S0 Baseline.** Snapshot every gate's green state (ir_equiv ratchet, conformance
+    counts, sem_parity, diag_surface). Non-destructive.
+  - **S1 Retarget the Rust byte-exactness keepers to same-source, one gate/commit.**
+    Python-reference side `aitna.parser`(pre-freeze original) -> `parser_postfreeze`(the
+    committed post-freeze twin in `rust/aitna-core/tests/corpus/`), collapse the
+    provenance-excusing (same-source ⇒ no line/col shift, comparison tightens). Order:
+    `ir_equiv` FIRST (anchor, richest PROV logic), then `conformance`, `sem_parity`,
+    `ast_parity`, `diag_surface`, `check_regressions`, then `import_equiv`.
+  - **S2 Retarget `clause_binding`** to anchor on `parser_postfreeze`; perturb to confirm teeth.
+  - **S3 Prove-then-retire the subsumed scripts, one/commit**, keeper's green run in the
+    message. Order by dependency: `migrate_check`, `vertex_oracle`, `parser_swap_ir_equiv`
+    first (no dependents); then `import_check` (after `import_equiv` green);
+    `structural_equiv`/`stmt_equiv` (after `same_source_equiv` green); `comment_preserve`;
+    `apply_codemod` LAST (loses callers only once S1 stops materializing twins through it).
+  - **S4 THE FLIP (4a, point of no return, now tiny).** Every gate already reads
+    post-freeze: replace `eval/programs` (+ gallery/assets/showcase/lib) with their
+    post-freeze twins in place, repoint gates twin-path -> `eval/programs`, delete
+    `corpus_postfreeze/` + gitignore + materialization. One coordinated commit.
+  - **S5 Retire last machinery + docs.** `oracle`/`gen_conformance` read post-freeze
+    corpus directly (no emit); rewrite the CONTRIBUTING "author pre-freeze + codemod"
+    recipe (steps 1-2) to "author post-freeze."
+  - **S6 Bonus: widen `fuzz_sem`.** Relax the now-conservative common-subset sanitizer;
+    prove Rust stays strict-superset on the full grammar.
+  - **S7 (optional 4c, last, separable) Retire `parser.py`.** Convert test-tier inline
+    sources smallest-first (`test_ir` ~84 -> `test_geo` ~540 -> `test_eval` ~531 ->
+    `run_tests` ~1,130) OR rename `parser.py`->`legacy_parser` for the test tier only;
+    then rename `parser_postfreeze`->`parser`, `lexer_postfreeze`->`lexer`, and DELETE
+    `parse_any` (revert the stage 1-3 imports). Full suite green after each rename.
+
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 
 The old parser-equivalence oracle `structural_equiv` compares through `canon_ast`
