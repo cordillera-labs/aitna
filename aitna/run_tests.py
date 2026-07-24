@@ -4053,10 +4053,12 @@ def main():
     # `%` RATIO LITERAL: `20%` parses to 0.2 with ratio=True and sorts as Ratio
     # (not Scalar), so a fraction reads itself inline. Pure — no bpy.
     try:
-        from .parser import parse as _parse
+        from .parser_postfreeze import parse as _parse
         from . import ast as _A
         from .checker import Checker as _Chk
-        _nodes = _parse("t = shape { part p = cube (20%, 12.5%, 100%) }")
+        # post-freeze: `cube((...))` — outer call parens + inner tuple (pre-freeze
+        # spelled this `cube (...)`, one juxtaposed tuple arg; same AST/ratio flags)
+        _nodes = _parse("t = shape { part p = cube((20%, 12.5%, 100%)) }")
         _vec = next(s for s in _nodes[0].body if getattr(s, "name", None) == "p").expr.pos[0]
         _got = [(round(it.val, 4), it.ratio) for it in _vec.items]
         if _got == [(0.2, True), (0.125, True), (1.0, True)]:
@@ -4110,7 +4112,7 @@ def main():
     # kind; endpoint-wise R±R / R*k / R/k; bound ranges work in domain positions;
     # everything else is a LOUD error. Pure checker — no bpy.
     try:
-        from .parser import parse as _parse_r
+        from .parser_postfreeze import parse as _parse_r  # common-subset range exprs; post-freeze parses them identically
         from .checker import Checker as _ChkR
         from . import types as _TYR
 
