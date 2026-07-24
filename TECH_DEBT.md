@@ -220,29 +220,49 @@ changes nothing but which spellings it can read.)
      sweep and needs matching Rust-side handling — a deliberate coverage change to
      make with the S1 `sem_parity` step, not a silent regen.
 
-  **Remaining pre-freeze surface still to convert (full audit, 2026-07-24):**
-  - `run_tests.py` — 7 cross-file eval tests (parse fixture files, safe parse_any
-    swap) MIXED with parser/lexer-BEHAVIOUR tests (L4056 ratio, L4113 range, L4243
-    juxtaposition-swallow, L4282 spaced-reparse reject, L4324 pipe-lexer unicode).
-    The behaviour tests exercise the PRE-FREEZE parser on purpose; they retire with
-    it at S7 or get deliberately retargeted to post-freeze. All-green today, so no
-    fix pressure — left whole for S7 to avoid a half-conversion.
-  - `aitna/fuzz.py` — EMITS pre-freeze source (juxtaposition: `cube (0.3)`,
-    `grid rows:1 cols:3 … of {…}`, `box (…) (…)`). Truly retiring it means rewriting
-    the generator templates to post-freeze so `fuzz_build.py` (its consumer) parses
-    post-freeze. Large + coordinated; not started. (`fuzz_equiv`/`fuzz_sem` are
-    already post-freeze — they build AST + emit_postfreeze.)
-  - Blender-only tests `bpy/test_geo.py` (~540 inline pre-freeze lines, ~80 imports),
-    `bpy/test_rig_parity.py`, `bpy/fuzz_build.py` — need a Blender run to verify;
-    Blender 5.2.0 is installed at /snap/bin/blender. Not converted.
-  - `test_eval.py` parser-INTERNAL tests still on `..parser`: jkind dispatch (L4146),
-    ANIM_MODES identity (L4166 — safe to point at `parser_postfreeze.ANIM_MODES`,
-    which is the same `vocab.ANIM_MODES`), parenthesisation error messages (L4184,
-    parser-error-specific). Left with the run_tests behaviour tests for S7.
+  **Test-tier conversions DONE (2026-07-24, verified):** the Blender tests
+  `bpy/test_geo.py` (82 imports, `156/3` under Blender 5.2.0 — the 3 are the
+  pre-existing geometry fails), `bpy/test_rig_parity.py` (ALL PASSED), and
+  `bpy/fuzz_build.py` (--degen/--uvchart clean) route through `parse_any`
+  (`74e4fb0`, `902f356`). `run_tests.py`'s 8 downstream eval feeds and `test_eval`'s
+  ANIM_MODES-identity test (now on `parser_postfreeze`) done (`fa6b470`, `28bddba`).
+  Every test that parses source only to FEED the checker/evaluator now reads
+  post-freeze-first; `run_tests` 489/0, `test_eval` 757/0, `test_ir*` green.
+
+  **Remaining pre-freeze surface (audit refined 2026-07-24) — each needs judgment
+  or a large verified rewrite, NOT a mechanical swap:**
+  - **Parser/lexer-BEHAVIOUR tests** — genuinely test the PRE-FREEZE front end, so a
+    blanket parse_any swap is WRONG (its fallback would accept freeze-rejected input,
+    inverting the assertion). Per-test S7 call: retarget to `parser_postfreeze`
+    directly, or retire with the parser. In `run_tests.py`: L4056 `%` ratio-literal,
+    L4113 range-endpoint kinds, L4243 mode-word juxtaposition-not-swallowed, L4282
+    spaced-token reparse REJECTION, L4324/25 pipe-lexer unicode. In `test_eval.py`:
+    L4146 bogus-joint-kind REJECT, L4184 compound-arg parenthesisation error messages
+    (no post-freeze analog — juxtaposition splitting doesn't exist there). All green.
+  - **`aitna/fuzz.py` — emits pre-freeze source, 91 juxtaposition spots across ~8
+    generators + shared helpers** (`_solid`/`_body_solid`/`_solid_prim`/`_edged_prim`/
+    `_mount_layout` + inline f-strings: `cube (x)`, `box (a) (b)`, `cyl a b`,
+    `halfspace (plane normal:… at:…)`, `hull (group […])`, `sweep (…) along (…)`).
+    VERIFICATION HARNESS proven: for each generator, generate N seeds and assert
+    `parser_postfreeze.parse` + `check_text` accept — any missed/mis-spelled spot
+    reddens it (all 8 are 0/N post-freeze today). Two conversion routes, both
+    S7-scale: (a) rewrite the 91 templates to post-freeze by hand (risk: wrong
+    spelling for `halfspace`/`sweep`/`group` degrades coverage silently — the harness
+    catches it but it is a lot of fiddly edits); (b) wrap each VALID generator's
+    output through the codemod `emit_postfreeze(pre_parse(src))` (exact spelling,
+    low-risk, harness-verifiable, but adds an `aitna -> grammar_freeze` dependency and
+    keeps a pre_parse caller until S7 — same tier as `apply_codemod`). `generate_invalid`
+    (malformed-input fuzzer) can't codemod and stays. NOT done — needs a focused
+    session with full fuzz_build (Blender) + checker-validity verification. Its valid
+    output is already consumed fine via `parse_any`, so nothing is broken meanwhile.
+    (`fuzz_equiv`/`fuzz_sem` are already post-freeze — they build AST + emit_postfreeze.)
   - Legit KEEPS (not to convert): `checker/modules/outline/rewrite` import only
-    `ParseError`/`LexError` classes; `parse_any`, `parser.py`, and the differential
-    keepers `same_source_equiv`/`oracle`/`apply_codemod`/`emit_postfreeze` use
-    pre_parse by design until S4/S7.
+    `ParseError`/`LexError` classes (parse_any raises the pre-freeze ones on
+    double-failure — the caller contract; renames at S7); `parse_any`, `parser.py`,
+    and the differential keepers `same_source_equiv`/`oracle`/`apply_codemod`/
+    `emit_postfreeze`/`clause_binding`-probes/`migrate_check`/`parser_swap_ir_equiv`/
+    `import_check`/`structural_equiv`/`stmt_equiv`/`comment_preserve`/`harness` use
+    pre_parse by design until S3-retire / S4-flip / S7.
 
 ## `structural_equiv` is being retired in favour of `same_source_equiv`
 
