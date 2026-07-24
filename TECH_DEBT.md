@@ -320,6 +320,27 @@ changes nothing but which spellings it can read.)
     accordingly (parse_any / parser_postfreeze docstrings, README, CLAUDE.md,
     CONTRIBUTING, negatives_check). **Remaining S3:** `structural_equiv`/`stmt_equiv`
     (after `same_source_equiv` green), `comment_preserve`, `apply_codemod` last.
+  - **S3 BLOCKER found (2026-07-24) — `structural_equiv`/`stmt_equiv` cannot be
+    DELETED; they need a canon-extraction refactor first.** Their GATE role IS
+    subsumed — `same_source_equiv --strict` is green (614 divergences, 0 novel, EXIT 0;
+    lossless three-way RD/PEG/Rust, strictly stronger than the canon-collapsed pairwise
+    check). BUT the two files also DEFINE the shared canon machinery (`canon_ast`,
+    `canon_peg`, `SKIP` in structural; `canon_ast_stmt`, `canon_peg_stmt`, `_first_diff`
+    in stmt), imported by **`fuzz_equiv` (a KEEPER — 5000 programs, 0 disagreement)**,
+    `apply_codemod` (retires LAST), `canon_completeness`, and stmt_equiv←structural.
+    Deleting the files breaks the keeper. So retiring these is NOT a deletion:
+    (1) extract the canon into a permanent shared module (e.g. `grammar_freeze/
+    ast_canon.py`), repoint the four importers; (2) then delete the gate `__main__`
+    logic (subsumed by same_source_equiv). It is coupled to `apply_codemod`-last (still
+    a consumer) and forces a rethink of `canon_completeness` (whose whole PURPOSE is
+    auditing THAT canon's completeness). **This is a design decision (canon module
+    structure + canon_completeness's fate), not a mechanical retirement — left for an
+    explicit call.** The plan's "delete after same_source green" did not account for
+    the canon exports.
+  - **Remaining S3 after the above:** the canon-extraction refactor (structural/stmt),
+    `comment_preserve`, and `apply_codemod` LAST are now a single COUPLED tail (shared
+    canon + codemod + comment fidelity), not clean leaves — take as one deliberate
+    step, likely alongside the S4 flip that removes `corpus_postfreeze` entirely.
 
   **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
   the resolution rides the flip instead of being re-litigated. Both were bound to
