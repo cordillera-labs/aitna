@@ -3120,9 +3120,19 @@ impl<'a> Env<'a> {
                 })))
             }
             "point" => {
-                // an anchor point value — a bare 3-vector (`_call_point` = `_v3`).
-                let v = self.eval(&pos[0])?.v3()?;
-                Ok(Val::Vec(v.to_vec()))
+                // an anchor point value: an explicit 3-vector (`point((x,y,z))` /
+                // `point(pos)`) or the Q1-coerced flat form of exactly three scalars
+                // (`point(x, y, z)`) — a real call grammar drops the inner tuple parens.
+                // Other arities keep the lone-arg `v3` path (mirrors `_call_point`).
+                if pos.len() == 3 {
+                    let x = self.eval(&pos[0])?.as_f64()?;
+                    let y = self.eval(&pos[1])?.as_f64()?;
+                    let z = self.eval(&pos[2])?.as_f64()?;
+                    Ok(Val::Vec(vec![x, y, z]))
+                } else {
+                    let v = self.eval(&pos[0])?.v3()?;
+                    Ok(Val::Vec(v.to_vec()))
+                }
             }
             "prism" => {
                 let sides = self.parg(pos, named, 0, "sides")?.as_f64()?;

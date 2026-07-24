@@ -2314,7 +2314,18 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
             let ExprKind::Call { pos, .. } = &expr.kind else {
                 unreachable!()
             };
-            Ok(AnchorGeom::Point(eval_v3(&pos[0], env)?))
+            // `point(x, y, z)` (Q1 flat form) coerces exactly three scalars; the
+            // lone-arg form (`point((x,y,z))` / `point(pos)`) stays on `eval_v3`.
+            // Mirrors `_call_point` (evaluator.py) and the `"point"` eval head.
+            if pos.len() == 3 {
+                Ok(AnchorGeom::Point([
+                    eval_num(&pos[0], env)?,
+                    eval_num(&pos[1], env)?,
+                    eval_num(&pos[2], env)?,
+                ]))
+            } else {
+                Ok(AnchorGeom::Point(eval_v3(&pos[0], env)?))
+            }
         }
         Some("axis") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
@@ -2415,6 +2426,15 @@ fn eval_v3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
         Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
         Val::Num(n) => Ok([n, n, n]),
         other => Err(format!("expected a 3-vector, got {other:?}")),
+    }
+}
+
+/// A single scalar component (reference `float(val)`; mirrors `Val::as_f64`) —
+/// used for the flat `point(x, y, z)` form, one arg per component.
+fn eval_num(expr: &Expr, env: &mut Env) -> Result<f64, String> {
+    match env.eval(expr)? {
+        Val::Num(n) => Ok(n),
+        other => Err(format!("expected a scalar, got {other:?}")),
     }
 }
 

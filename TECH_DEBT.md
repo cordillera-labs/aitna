@@ -7,6 +7,47 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Q1 flat vector args are only half-implemented (`point` coerces; the rest don't)
+
+GRAMMAR_SPEC §3.7 / §8 Q1 (RESOLVED 2026-07-13) says two-or-more positional
+scalars filling a single vector-typed parameter coerce to a vector —
+`move(0, 0, 1)` ≡ `move((0, 0, 1))` — and claims the codemod flattens 1,005
+single-vector call sites. **None of that shipped.** The committed corpus is 100%
+tuple-form (0 flat vector calls; e.g. 38 `move((…))`, 0 `move(N,N,N)`),
+`emit_postfreeze` does NOT flatten (it emits `frame(origin: (…))` etc.), and the
+evaluator/checker reject or mis-handle the flat form:
+
+- `move(0, 0, 1)`: BOTH checker and evaluator raise `E-ARG` (arity: takes 1, got
+  3). Loud, at least — a wrong-but-not-silent failure.
+- `point(0, 0, 1)` (before 2026-07-24): the checker accepted it CLEAN but the
+  evaluator silently dropped y,z → `(0, 0, 0)` (`_v3` broadcasts the lone `pos[0]`
+  scalar). A silent-correctness trap.
+
+**FIXED for `point` only (2026-07-24).** `_call_point` (`bpy/evaluator.py`) and the
+two Rust point paths (`eval.rs` `"point"` head + `compile.rs` `eval_anchor`) now
+coerce exactly three positional scalars to `(x, y, z)`; the lone-arg form
+(`point((x,y,z))` / `point(pos)`) is unchanged. Locked by `eval_geo`'s
+`flat_point_args_coerce_like_the_tuple_form` + `anchor_probe` (which now authors the
+flat form, so the whole differential covers it byte-exact). Other flat counts
+(`point(0,0)`, `point(0,0,1,2)`) still fall to the lone-arg `_v3` path — no NEW
+silent trap introduced, but not validated either (the checker does not arity-check
+`point` at all).
+
+**Still debt:**
+- Q1 is unimplemented for every OTHER vector head (`move`, `scale`, `cube`, …) —
+  they require the explicit tuple. Finishing it means: the checker's scalar→vector
+  arity/sort rule, matching evaluator + Rust coercion per head, a working
+  `emit_postfreeze` flattener, and a corpus reflow — a corpus-wide, byte-exact
+  change best folded into the S4 flip (which already rewrites the corpus).
+- The checker accepts any `point` arity clean; ideally it validates "1 vector or 3
+  scalars" and rejects `point(0, 0)` loudly (with matching Rust `sem::check`).
+
+**Exit:** either finish Q1 corpus-wide at S4, or amend the spec to record that the
+flat form is deliberately unimplemented and tuple-form is canonical. Pick one; the
+current "spec says X, corpus/impl do Y" split is the actual debt.
+
+---
+
 ## The pre/post-freeze parser split (Python reference vs Rust core)
 
 The Python reference parser is **pre-freeze** (`--` line comments, the richer
@@ -526,9 +567,11 @@ twins turns both into live corpus verdicts, so fix the assets in the same pass o
 the rows freeze the fault.
 
 **Update 2026-07-24 — the two E-SORT authoring faults are FIXED.** `anchor_probe`'s
-`tip` is now `point((0, 0, 1))` (a Point anchor; the checker accepts Point, and eval
-already resolved the bare `Vec` to a point — so the wire IR is unchanged bar the
-`tip` source-ref `end_col` 25→32). `slide_probe`'s `rail` is now `segment((0,0,0),
+`tip` is now `point(0, 0, 1)` (a Point anchor; the checker accepts Point, and eval
+resolves the point value — so the wire IR is unchanged bar the `tip` source-ref
+`end_col`). It uses the Q1 FLAT form (three scalars, no inner tuple parens), which
+required the point-coercion fix below — see "Q1 flat vector args are only
+half-implemented". `slide_probe`'s `rail` is now `segment((0,0,0),
 (2,0,0))` (a Path — the checker's own hint), so the slide rides a translation Path;
 the joint's geometry is unchanged (axis `[2,0,0]`, pivot `[1,0,0]`, rest `0.5`, car
 at ratio 0.25 → x=0.5), only the standalone `rail` anchor drops out of the wire

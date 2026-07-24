@@ -956,6 +956,12 @@ class Env:
         return "end"
 
     def _call_point(self, n: A.Call):
+        # a point value: an explicit vector (`point((x, y, z))` / `point(pos)`) or the
+        # Q1-coerced flat form of exactly three scalars (`point(x, y, z)`) — a real
+        # call grammar drops the inner tuple parens (§3.7). Other arities keep the
+        # lone-arg `_v3` path (a bare `point(pos)` frame/axis resolves to its origin).
+        if len(n.pos) == 3:
+            return tuple(float(self.eval(p)) for p in n.pos)
         return self._v3(self.eval(n.pos[0]))
 
     def _call_segment(self, n: A.Call):

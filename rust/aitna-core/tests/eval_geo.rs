@@ -2615,3 +2615,46 @@ fn parts_drawer_replicates_the_subshape_skip_once_per_eval_pass() {
         "parts_drawer skip rows diverged from the reference"
     );
 }
+
+/// Q1 flat vector args (§3.7): `point(x, y, z)` — three positional scalars — coerces
+/// to the same anchor origin as the explicit `point((x, y, z))` tuple, NOT the old
+/// broadcast of the first component. Regression for the silent trap where the checker
+/// accepted `point(1, 2, 3)` but eval dropped y/z to give (1, 1, 1). Both Rust point
+/// paths (`compile::eval_anchor` exercised here; the `eval` `"point"` head for value
+/// context) mirror the reference `_call_point`. `anchor_probe` uses the flat form, so
+/// the full differential (ir_equiv / ir_wire / eval_geo byte-exact) also covers it;
+/// this pins the coercion in isolation with an explicit value.
+#[test]
+fn flat_point_args_coerce_like_the_tuple_form() {
+    use aitna_core::compile::compile_static;
+    let src = "pt = shape {\n  part b = cube((1, 1, 0.2))\n  anchor flat = point(1, 2, 3)\n  anchor tup = point((1, 2, 3))\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .rev()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "pt" => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let ir = compile_static(
+        "pt",
+        body,
+        src,
+        None,
+        &std::collections::BTreeMap::new(),
+        &prog,
+    )
+    .expect("compile");
+    let origin = |id: &str| {
+        ir.anchors
+            .iter()
+            .find(|a| a.id == id)
+            .unwrap_or_else(|| panic!("no anchor {id}"))
+            .origin
+            .clone()
+    };
+    assert_eq!(origin("flat"), vec![1.0, 2.0, 3.0], "flat point(1, 2, 3) must coerce to (1, 2, 3), not broadcast (1, 1, 1)");
+    assert_eq!(origin("tup"), vec![1.0, 2.0, 3.0], "tuple point((1, 2, 3)) must stay (1, 2, 3)");
+    assert_eq!(origin("flat"), origin("tup"), "flat and tuple point forms must agree");
+}
