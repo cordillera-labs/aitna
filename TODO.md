@@ -362,13 +362,20 @@ Four separate gaps hide behind those columns:
      keywords (`grid`/`ring`/`radial`/…), so `<layout> on <non-Surface>` is
      structurally ungeneratable no matter how the sanitizer is relaxed. Proven:
      with `sem.rs` reverted to pre-mount-fix, the stock fuzzer stays green at
-     N=2000×2, while a prototype lever surfaces 148 `missing E-SORT`. So the
-     remaining work is a **sort-perturbation lever in `fuzz_equiv.gen_call`**: a
-     low-probability branch emitting a mount head with a deliberately non-Surface
-     `on` host (a numeric literal or a solid primitive — NOT a bare name/empty,
-     which are Any/Empty and allowed). **Caveat:** `_sanitize` rule 5 strips the
-     `on` clause, so the lever must hook AFTER `_sanitize` (in `fuzz_sem.gen_src`)
-     or ship with a rule-5 mount-head exemption. This is the concrete next slice.
+     N=2000×2, while a prototype lever surfaces 148 `missing E-SORT`.
+
+     **Lever SHIPPED (2026-07-24).** `fuzz_sem._inject_mount_probe` appends one
+     deliberately mis-sorted mount `part` to each program's shape body POST-
+     `_sanitize` (so rule 5 keeps the `on` clause), with host variety: a scalar
+     and a solid primitive (→ host-sort **E-SORT**) and a `∂ solid` closed shell
+     (a Surface, but chartless → **E-CAP**). The closed-shell E-CAP branch was
+     unported and the lever immediately caught it (`missing E-CAP`) — now ported
+     (`check_mount_host`, checker.py 447) with a `sem_cases` fixture + unit test.
+     Green at N=8000×2. **Remaining mount-family E-CAP branches still unported**
+     (and so NOT emitted by the lever yet): holed-flat non-convex host (checker.py
+     460) and metric pitch on a curved face (checker.py 474) — both need the
+     `vocab` surface-selector resolution ported first; broaden the lever's host
+     set once they land. That is the next mount-family slice.
 
 ### Structural exclusions — decide these FIRST, they bound "full"
 

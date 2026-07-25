@@ -237,9 +237,54 @@ def _sanitize(node):
     return node
 
 
+# ---------------------------------------------------- mount sort-perturbation lever
+# The base generator (`fuzz_equiv.gen_program`) only ever emits the call heads in
+# `fuzz_equiv.HEADS` (`h0…gen`) and NEVER the mount/layout heads (`grid`/`ring`/…),
+# so the whole `_check_mount` HOST-sort family is unreachable by plain sanitizer
+# relaxation — the mount-host E-SORT gap shipped unported precisely because nothing
+# generated `<layout> on <non-Surface>`. This lever injects one deliberately
+# mis-sorted mount into a program's shape body, POST-`_sanitize` (so rule 5 does not
+# strip the `on` clause), exercising the ported host-sort E-SORT and closed-shell
+# E-CAP branches under the strict-superset gate. The remaining `_check_mount` E-CAP
+# hosts (holed-flat non-convex; metric pitch on a curved face) are NOT emitted yet —
+# their Rust branches are still unported (see TECH_DEBT / the fuzz_sem TODO), so
+# generating them would trip a KNOWN `missing E-CAP` rather than hunt a new gap.
+_MOUNT_HEADS = ["grid", "ring", "radial", "linear", "map", "scatter"]
+
+
+def _cube(size=1.0):
+    v = A.VecLit(items=[A.Num(val=size), A.Num(val=size), A.Num(val=size)])
+    return A.Call(head="cube", pos=[v], named={}, clause_expr={}, blocks={})
+
+
+def _mount_host(rng):
+    """A host the mount gate must reject: a non-Surface (→ E-SORT) or a closed shell
+    (`∂ solid` — a Surface, but chartless → E-CAP)."""
+    k = rng.randrange(3)
+    if k == 0:
+        return A.Num(val=F.pick(rng, [1, 2, 0.5]))          # scalar → E-SORT
+    if k == 1:
+        return _cube()                                      # Solid → E-SORT
+    return A.Unary(op="∂", operand=_cube())                 # closed shell → E-CAP
+
+
+def _inject_mount_probe(prog, rng):
+    """Append a mis-sorted mount `part` to the program's shape body (`gen_program`
+    always ends with exactly one ShapeDef)."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+    call = A.Call(head=F.pick(rng, _MOUNT_HEADS), pos=[], named={},
+                  clause_expr={"on": _mount_host(rng)},
+                  blocks={"of": A.Closure(params=[], body=_cube(0.1))})
+    shape.body.append(A.PartStmt(name="_mnt", expr=call))
+
+
 # ------------------------------------------------------------ one program
 def gen_src(seed: int) -> str:
-    prog = [_sanitize(s) for s in F.gen_program(Random(seed))]
+    rng = Random(seed)
+    prog = [_sanitize(s) for s in F.gen_program(rng)]
+    _inject_mount_probe(prog, rng)   # POST-sanitize: the `on` clause survives rule 5
     return E.emit_program(prog)
 
 
