@@ -416,16 +416,115 @@ def _inject_csg_probe(prog, rng):
 
 
 # ------------------------------------------------------------ one program
+# ---------------------------------------------------- finish / relief lever
+# Third sibling of the mount / CSG levers, for the finish/relief STATEMENT-validation
+# family (`check_finish` / `check_relief`) PLUS the adjacent charted-mark host gates
+# (`_inf_charted_embed`) that feed relief. Unlike the single-expression mount/CSG
+# probes, these statements reference NAMED things that must be in scope, so the probe
+# appends a SELF-CONTAINED cluster (unique `_fr*` names) to the shape body: a part, a
+# face selector, a valid charted mark, a material — then ONE deliberately-malformed
+# statement rotating the invalid dimension. All names are AST-built POST-`_sanitize`
+# (the `on`/`@` clauses would otherwise be stripped by rule 5). The gates hit:
+#   finish uv:<bad>            → E-DELIM  (check_finish)
+#   emboss/engrave depth:<=0   → E-CONSTR (check_relief)
+#   emboss depth:<animated>    → E-ANIM   (check_relief)
+#   emboss on a Surface-shell  → E-CAP    (check_relief host-part)
+#   mark on a whole Solid      → E-SORT   (_inf_charted_embed)
+#   mark on a non-Surface      → E-SORT   (_inf_charted_embed)
+#   mark profile ≠ disc/quad   → E-CAP    (_inf_charted_embed)
+#   mark on a closed shell     → E-CAP    (_inf_charted_embed)
+def _fr_vec(*xs):
+    return A.VecLit(items=[A.Num(val=x) for x in xs])
+
+
+def _fr_call(head, pos=None, named=None, clause=None):
+    return A.Call(head=head, pos=pos or [], named=named or {},
+                  clause_expr=clause or {}, blocks={})
+
+
+def _fr_planar_on(part_name):
+    """A `planar(normal:(0,0,1)) on <part>` FACE selector — a chartable Surface."""
+    return _fr_call("planar", named={"normal": _fr_vec(0, 0, 1)},
+                    clause={"on": A.Name(id=part_name)})
+
+
+def _fr_mark(profile, host_name, at=(0.5, 0.5)):
+    """A charted mark `(<profile> on <host>) @ (u,v)`."""
+    prof = _fr_call(profile, pos=[A.Num(val=0.2)]) if profile == "disc" \
+        else _fr_call(profile, pos=[A.Num(val=0.2), A.Num(val=0.4)])
+    prof.clause_expr = {"on": A.Name(id=host_name)}
+    return A.At(base=prof, coord=_fr_vec(*at))
+
+
+def _inject_finish_relief_probe(prog, rng):
+    """Append a self-contained finish/relief probe cluster to the shape body,
+    rotating which validation dimension is malformed (see the family table above)."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+    body = shape.body
+    part = A.PartStmt(name="_frb", expr=_fr_call("cube", pos=[_fr_vec(1, 1, 1)]))
+    top = A.SurfaceStmt(name="_frtop", expr=_fr_planar_on("_frb"))
+    mat = A.LetStmt(name="_frm", ann=None,
+                    expr=_fr_call("material", named={"name": A.Str(val="m")}))
+
+    k = rng.randrange(8)
+    if k == 0:                                       # finish uv:<bad> → E-DELIM
+        bad = F.pick(rng, ["wobble", "spherical", "planar", "xyz"])
+        body += [part, mat, A.FinishStmt(target=A.Name(id="_frb"),
+                                         material=A.Name(id="_frm"), uv=bad)]
+    elif k == 1:                                      # depth <= 0 → E-CONSTR
+        mk = A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frtop"))
+        kind = F.pick(rng, ["emboss", "engrave"])
+        d = F.pick(rng, [A.Num(val=0.0),
+                         A.Unary(op="neg", operand=A.Num(val=F.pick(rng, [0.1, 1, 0.5])))])
+        body += [part, top, mk,
+                 A.ReliefStmt(kind=kind, target=A.Name(id="_frmk"), depth=d, material=None)]
+    elif k == 2:                                      # animated depth → E-ANIM
+        param = A.ParamStmt(name="_frd", kind="distance",
+                            domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                            default=A.Num(val=0.2))
+        anim = A.AnimateStmt(name="_frd", domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                             mode="", period=A.Num(val=1), rate=None, ease=None)
+        mk = A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frtop"))
+        body += [param, anim, part, top, mk,
+                 A.ReliefStmt(kind="emboss", target=A.Name(id="_frmk"),
+                              depth=A.Name(id="_frd"), material=None)]
+    elif k == 3:                                      # Surface-shell host → E-CAP
+        shell = A.PartStmt(name="_frsh", expr=_fr_call("quad", pos=[A.Num(val=2), A.Num(val=2)]))
+        stop = A.SurfaceStmt(name="_frtop", expr=_fr_planar_on("_frsh"))
+        mk = A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frtop"))
+        body += [shell, stop, mk,
+                 A.ReliefStmt(kind="emboss", target=A.Name(id="_frmk"),
+                              depth=A.Num(val=0.1), material=None)]
+    elif k == 4:                                      # mark on whole Solid → E-SORT
+        body += [part, A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frb"))]
+    elif k == 5:                                      # mark on non-Surface → E-SORT
+        arc = _fr_call("arc", pos=[A.Num(val=1), A.Num(val=0), A.Num(val=1)])
+        prof = _fr_call("disc", pos=[A.Num(val=0.2)], clause={"on": arc})
+        body += [A.SurfaceStmt(name="_frmk", expr=A.At(base=prof, coord=_fr_vec(0.5, 0.5)))]
+    elif k == 6:                                      # profile ≠ disc/quad → E-CAP
+        prof = F.pick(rng, ["annulus", "sector"])
+        body += [part, top, A.SurfaceStmt(name="_frmk", expr=_fr_mark(prof, "_frtop"))]
+    else:                                             # mark on closed shell → E-CAP
+        shell = A.SurfaceStmt(name="_frsh", expr=A.Unary(op="∂", operand=A.Name(id="_frb")))
+        body += [part, shell, A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frsh"))]
+
+
 def gen_src(seed: int) -> str:
     rng = Random(seed)
     prog = [_sanitize(s) for s in F.gen_program(rng)]
     # Per-seed choose which operand-family lever to inject (POST-sanitize, so the
-    # probe's clauses/args survive rule 5): the mount HOST-sort family or the CSG /
-    # shape-op family. Both drive the strict-superset gate.
-    if rng.random() < 0.5:
+    # probe's clauses/args survive rule 5): the mount HOST-sort family, the CSG /
+    # shape-op family, or the finish/relief statement family. All drive the
+    # strict-superset gate.
+    r = rng.random()
+    if r < 0.34:
         _inject_mount_probe(prog, rng)
-    else:
+    elif r < 0.67:
         _inject_csg_probe(prog, rng)
+    else:
+        _inject_finish_relief_probe(prog, rng)
     return E.emit_program(prog)
 
 
