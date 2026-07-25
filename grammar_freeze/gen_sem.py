@@ -119,6 +119,18 @@ BOUNDARY = [
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
     ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
+    # `loft` profiles must agree TOPOLOGICALLY — both open Paths or both closed
+    # loops (a Surface or a closed Path); mixing an open curve with a closed loop
+    # is ill-posed → E-CAP (`_inf_Call` loft, checker.py 5279). A distinct
+    # capability site from the surface-op E-CAPs above; surfaced by the fuzz_sem
+    # CSG lever (was unported to sem.rs — loft had no topological gate).
+    ("loft_topology_mismatch", "d = loft(arc(1, 0, 1), disc(1))\n", "E-CAP"),
+    # E-BIND (`faces from X` provenance must NAME the operand)
+    # `faces from <INLINE constructor>` — an inline `cube(1)` is a distinct object
+    # from the one a boolean consumed, so it can't be tracked to its cut → E-BIND
+    # (`faces from` provenance, checker.py 5371). Surfaced by the fuzz_sem CSG
+    # lever; the Rust port omitted the named-ref check entirely.
+    ("faces_from_inline_operand", "d = faces from cube(1)\n", "E-BIND"),
     # `<layout> on (∂ solid)` mounts on a CLOSED shell — a Surface, but with no
     # single chart → E-CAP (`_check_mount`, checker.py 447). A distinct capability
     # site from the surface-op E-CAPs above; surfaced by the fuzz_sem mount lever.

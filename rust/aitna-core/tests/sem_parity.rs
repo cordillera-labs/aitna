@@ -836,6 +836,7 @@ fn boundary_positives() {
                     | "E-DOF"
                     | "E-CAP"
                     | "E-ARG"
+                    | "E-BIND"
                     | "E-CALL"
                     | "W-SHADOW-HEAD"
                     | "W-NAME-CONST"

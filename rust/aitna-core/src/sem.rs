@@ -6941,7 +6941,23 @@ impl Sem {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                if a.sort == SURFACE && b.sort == SURFACE {
+                // TOPOLOGY must agree (you bridge like loops): both open chains or
+                // both closed loops. An open chain is an open Path; a closed loop is
+                // a Surface region OR a closed Path. Mixing them is ill-posed → E-CAP
+                // (checker.py 5279-5288). Unknown (Any/Empty) operands tolerate.
+                let is_open = |x: &Type| x.sort == PATH && !x.has(CLOSED);
+                let unknown = matches!(a.sort.as_str(), s if s == ANY || s == crate::types::EMPTY)
+                    || matches!(b.sort.as_str(), s if s == ANY || s == crate::types::EMPTY);
+                if !unknown && is_open(&a) != is_open(&b) {
+                    self.err(
+                        "E-CAP",
+                        "loft profiles must agree topologically: both open Paths or \
+                         both closed loops (a Surface or a closed Path) — can't loft a \
+                         closed loop to an open curve"
+                            .into(),
+                    );
+                    t(SURFACE, &[ONESIDED, EDGES])
+                } else if a.sort == SURFACE && b.sort == SURFACE {
                     t(SOLID, &[FIELD, EDGES])
                 } else {
                     t(SURFACE, &[ONESIDED, EDGES])
@@ -7011,6 +7027,30 @@ impl Sem {
             // ---- extract down ----
             "faces" => {
                 if let Some(src) = Self::clause(clauses, "from") {
+                    // provenance keys on the operand's IDENTITY, so `from X` must NAME
+                    // the operand (a `let`/part) — a `.member`, or `<name>` optionally
+                    // carrying a normal:/axis: filter (`notch axis:(…)` parses head=notch).
+                    // An INLINE constructor (`halfspace …`, `cube 1`) is a distinct object
+                    // from the one the boolean consumed, so it matches no face and can't be
+                    // tracked to its cut → E-BIND (checker.py 5371-5381).
+                    let named_ref = match &src.kind {
+                        ExprKind::Field(..) => true,
+                        ExprKind::Name(id) => self.lookup(id).is_some(),
+                        ExprKind::Call { .. } => {
+                            matches!(ref_call_head(src), Some(h) if self.lookup(h).is_some())
+                        }
+                        _ => false,
+                    };
+                    if !named_ref {
+                        self.err(
+                            "E-BIND",
+                            "`faces from X` needs X to NAME the operand (a `let`/part) — \
+                             bind it (`let cutter = halfspace …`, `part w = solid ∩ cutter`) \
+                             then `faces from cutter`. An inline expression is a different \
+                             object than the one the boolean used, so it selects nothing"
+                                .into(),
+                        );
+                    }
                     let st = self.infer(src);
                     if !matches!(st.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
                     {
@@ -11190,6 +11230,40 @@ mod tests {
                 .iter()
                 .all(|c| *c != "E-CAP")
         );
+    }
+
+    #[test]
+    fn loft_topology_mismatch_is_ecap() {
+        // `loft` profiles must agree topologically — both open Paths or both closed
+        // loops (a Surface or a closed Path). An open curve lofted to a closed loop
+        // is ill-posed → E-CAP (checker.py 5279). Surfaced by the fuzz_sem CSG lever.
+        assert_eq!(codes("d = loft(arc(1, 0, 1), disc(1))"), vec!["E-CAP"]);
+        assert_eq!(codes("d = loft(circle(1), segment((0,0,0), (1,0,0)))"), vec!["E-CAP"]);
+        // matching topology is clean: two open Paths, or two closed loops.
+        assert!(codes("d = loft(arc(1, 0, 1), segment((0,0,0), (1,0,0)))")
+            .iter()
+            .all(|c| *c != "E-CAP"));
+        assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
+        // an Any/unknown operand tolerates (no false positive).
+        assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
+            .iter()
+            .all(|c| *c != "E-CAP"));
+    }
+
+    #[test]
+    fn faces_from_inline_operand_is_ebind() {
+        // `faces from X` provenance keys on the operand's IDENTITY, so X must NAME
+        // the operand (a `let`/part). An inline constructor is a distinct object
+        // from the one a boolean consumed → E-BIND (checker.py 5371).
+        assert_eq!(codes("d = faces from cube(1)"), vec!["E-BIND"]);
+        // a bound reference (a `let`) is clean — it names the operand.
+        assert!(codes("s = shape {\n  let cutter = cube(1)\n  part w = faces from cutter\n}")
+            .iter()
+            .all(|c| *c != "E-BIND"));
+        // an inline NON-Solid also trips the sort gate — E-BIND co-fires with E-SORT.
+        let cs = codes("d = faces from disc(1)");
+        assert!(cs.contains(&"E-BIND"), "expected E-BIND, got {cs:?}");
+        assert!(cs.contains(&"E-SORT"), "expected E-SORT too, got {cs:?}");
     }
 
     #[test]

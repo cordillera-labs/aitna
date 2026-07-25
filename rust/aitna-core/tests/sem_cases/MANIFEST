@@ -24,12 +24,14 @@ dof_units_undecidable.aitna W-DOF-UNITS
 ease_control_point_out_of_band.aitna W-EASE
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
+faces_from_inline_operand.aitna E-BIND
 faces_smoothed_solid.aitna E-CAP
 fill_open_path.aitna E-CAP
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
+loft_topology_mismatch.aitna E-CAP
 material_bare.aitna E-ARG
 material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
