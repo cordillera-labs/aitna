@@ -364,18 +364,21 @@ Four separate gaps hide behind those columns:
      with `sem.rs` reverted to pre-mount-fix, the stock fuzzer stays green at
      N=2000×2, while a prototype lever surfaces 148 `missing E-SORT`.
 
-     **Lever SHIPPED (2026-07-24).** `fuzz_sem._inject_mount_probe` appends one
-     deliberately mis-sorted mount `part` to each program's shape body POST-
-     `_sanitize` (so rule 5 keeps the `on` clause), with host variety: a scalar
-     and a solid primitive (→ host-sort **E-SORT**) and a `∂ solid` closed shell
-     (a Surface, but chartless → **E-CAP**). The closed-shell E-CAP branch was
-     unported and the lever immediately caught it (`missing E-CAP`) — now ported
-     (`check_mount_host`, checker.py 447) with a `sem_cases` fixture + unit test.
-     Green at N=8000×2. **Remaining mount-family E-CAP branches still unported**
-     (and so NOT emitted by the lever yet): holed-flat non-convex host (checker.py
-     460) and metric pitch on a curved face (checker.py 474) — both need the
-     `vocab` surface-selector resolution ported first; broaden the lever's host
-     set once they land. That is the next mount-family slice.
+     **Lever SHIPPED + mount family CLOSED (2026-07-24).**
+     `fuzz_sem._inject_mount_probe` appends one deliberately mis-sorted mount
+     `part` to each program's shape body POST-`_sanitize` (so rule 5 keeps the `on`
+     clause), rotating through all four `_check_mount` rejection branches: a scalar
+     / solid host (host-sort **E-SORT**), and three **E-CAP** hosts — a `∂ solid`
+     closed shell, an `annulus`/`sector` holed-flat, and a metric `gap:` on a
+     conical/spherical/tubular curved selector. Each branch it reached was unported
+     and it caught them in turn (`missing E-CAP`); all four are now in
+     `check_mount_host` (E-SORT + closed-shell + holed-flat + metric-curvature,
+     checker.py 442/447/460/465), with `sem_cases` fixtures + unit tests, verified
+     `diag_surface` 250/0 and the lever GREEN at N=8000×2. The mount-host family is
+     now fully differential-covered — the exemplar for the generative approach: a
+     construct the base generator can't reach, injected by a targeted lever, closing
+     every gap it exposes. Apply the same shape (generate → catch missing → port)
+     to the next unfuzzable family.
 
 ### Structural exclusions — decide these FIRST, they bound "full"
 

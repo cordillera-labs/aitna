@@ -257,25 +257,50 @@ def _cube(size=1.0):
     return A.Call(head="cube", pos=[v], named={}, clause_expr={}, blocks={})
 
 
-def _mount_host(rng):
-    """A host the mount gate must reject: a non-Surface (→ E-SORT) or a closed shell
-    (`∂ solid` — a Surface, but chartless → E-CAP)."""
-    k = rng.randrange(3)
-    if k == 0:
-        return A.Num(val=F.pick(rng, [1, 2, 0.5]))          # scalar → E-SORT
-    if k == 1:
-        return _cube()                                      # Solid → E-SORT
-    return A.Unary(op="∂", operand=_cube())                 # closed shell → E-CAP
+def _cyl():
+    return A.Call(head="cyl", pos=[A.Num(val=1), A.Num(val=2)],
+                  named={}, clause_expr={}, blocks={})
+
+
+def _selector_host(rng):
+    """A curved surface SELECTOR (`conical|spherical|tubular on <solid>`) — a Surface
+    whose chart is normalized-only, so a metric `gap:` on the mount is E-CAP."""
+    sel = F.pick(rng, ["conical", "spherical", "tubular"])
+    return A.Call(head=sel, pos=[], named={}, clause_expr={"on": _cyl()}, blocks={})
+
+
+def _holed_host(rng):
+    """A holed / non-convex flat Surface (annulus / sector) — a Surface, but its
+    chart centre is in the void → E-CAP."""
+    if rng.random() < 0.5:
+        return A.Call(head="annulus", pos=[A.Num(val=0.5), A.Num(val=1)],
+                      named={}, clause_expr={}, blocks={})
+    return A.Call(head="sector", pos=[A.Num(val=1), A.Num(val=0), A.Num(val=1.5)],
+                  named={}, clause_expr={}, blocks={})
 
 
 def _inject_mount_probe(prog, rng):
-    """Append a mis-sorted mount `part` to the program's shape body (`gen_program`
-    always ends with exactly one ShapeDef)."""
+    """Append one deliberately mis-sorted mount `part` to the program's shape body
+    (`gen_program` always ends with exactly one ShapeDef), exercising one of the
+    four `_check_mount` rejection branches: non-Surface host (E-SORT), closed shell,
+    holed-flat, and metric-`gap`-on-a-curved-selector (all E-CAP)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    call = A.Call(head=F.pick(rng, _MOUNT_HEADS), pos=[], named={},
-                  clause_expr={"on": _mount_host(rng)},
+    head = F.pick(rng, _MOUNT_HEADS)
+    named = {}
+    k = rng.randrange(4)
+    if k == 0:                                              # non-Surface → E-SORT
+        host = A.Num(val=F.pick(rng, [1, 2, 0.5])) if rng.random() < 0.5 else _cube()
+    elif k == 1:                                            # closed shell → E-CAP
+        host = A.Unary(op="∂", operand=_cube())
+    elif k == 2:                                            # holed-flat → E-CAP
+        host = _holed_host(rng)
+    else:                                                   # metric on curved → E-CAP
+        head = "grid"                                       # a head that accepts `gap:`
+        named = {"gap": A.Num(val=0.1)}
+        host = _selector_host(rng)
+    call = A.Call(head=head, pos=[], named=named, clause_expr={"on": host},
                   blocks={"of": A.Closure(params=[], body=_cube(0.1))})
     shape.body.append(A.PartStmt(name="_mnt", expr=call))
 
