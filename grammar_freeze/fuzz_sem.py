@@ -511,20 +511,209 @@ def _inject_finish_relief_probe(prog, rng):
         body += [part, shell, A.SurfaceStmt(name="_frmk", expr=_fr_mark("disc", "_frsh"))]
 
 
+# ---------------------------------------------------- primitive arg-sort lever
+# Fourth sibling of the mount / CSG / finish-relief levers, for the primitive
+# ARG-SORT family (`_check_prim_arg_sorts` + the `_PRIM_ARG_SORT` slot table): a
+# scalar in a vec slot (`box 0.5 0.4` — the `box w d h` mistake), a vector in a
+# num slot (`sphere (1,2,3)`), or a Solid operand where a size number is wanted.
+# The base generator's `h0…gen` operands type as Any (permissive — no sort check
+# fires), so this injects `part _pm = <prim>(<REAL mis-typed literal>)` POST-
+# `_sanitize`, feeding a genuine number / vector / Solid so the per-slot E-SORT
+# gate actually trips. One slot is perturbed; the other slots stay VALID so the
+# signal reads as a single E-SORT. Positional AND named forms are exercised.
+_PRIM_SLOTS = {
+    # prim -> [(slot_name, category, [valid other positional args as builders])]
+    # category: "num" | "vec" | "num|vec"; we perturb ONE slot, keep the rest valid.
+    "sphere": [("radius", "num")],
+    "cube":   [("size", "num|vec")],
+    "box":    [("min", "vec"), ("max", "vec")],
+    "cyl":    [("radius", "num"), ("height", "num")],
+    "cone":   [("r_base", "num"), ("height", "num"), ("r_top", "num")],
+    "prism":  [("sides", "num"), ("radius", "num"), ("height", "num")],
+}
+# a VALID literal for each slot category (fills the untouched slots).
+_PRIM_VALID = {"num": lambda: A.Num(val=1), "vec": lambda: _fr_vec(1, 1, 1),
+               "num|vec": lambda: A.Num(val=1)}
+
+
+def _prim_bad(cat, rng):
+    """A REAL typed literal that VIOLATES slot category `cat` (a genuine other
+    sort, never Any): a vector for a `num` slot, a number for a `vec` slot, and a
+    Solid primitive for `num|vec` (only a non-number/non-vector fails that one)."""
+    solid = _fr_call("sphere", pos=[A.Num(val=1)])
+    if cat == "num":
+        return F.pick(rng, [lambda: _fr_vec(1, 2, 3), lambda: solid])()
+    if cat == "vec":
+        return F.pick(rng, [lambda: A.Num(val=0.5), lambda: solid])()
+    return solid                                   # num|vec — only a Solid trips it
+
+
+def _inject_prim_probe(prog, rng):
+    """Append one `part _pm = <prim>(<one mis-typed slot, rest valid>)` to the shape
+    body, rotating prim × slot × (positional | named) so the per-slot E-SORT gate
+    (`_check_prim_arg_sorts`) fires cleanly on a genuinely mis-sorted argument."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+    head = F.pick(rng, list(_PRIM_SLOTS))
+    slots = _PRIM_SLOTS[head]
+    bad_i = rng.randrange(len(slots))
+    bad_name, bad_cat = slots[bad_i]
+    if rng.random() < 0.5:                          # positional: bad in slot, rest valid
+        pos = [_prim_bad(cat, rng) if i == bad_i else _PRIM_VALID[cat]()
+               for i, (_, cat) in enumerate(slots)]
+        expr = _fr_call(head, pos=pos)
+    else:                                           # named: only the bad slot, by name
+        expr = _fr_call(head, named={bad_name: _prim_bad(bad_cat, rng)})
+    shape.body.append(A.PartStmt(name="_pm", expr=expr))
+
+
+# ---------------------------------------------------- combinator / pipe-op lever
+# Fifth sibling, for the combinator / pipe-op named-arg family (E-ARG, in
+# `_inf_Call`): a frame combinator (ring/radial/linear/grid/map/place, closed set
+# `vocab.COMBINATOR_PARAMS`) with a typo'd `name:`, and a face/solid pipe op
+# (panel/inset/fracture, `vocab.PIPE_OP_PARAMS` — read every knob by NAME) with a
+# POSITIONAL-where-named arg or a typo'd `name:`. The evaluator silently DROPS a
+# bad named / stray positional, so the checker's closed-set validation is the only
+# guard. Combinators need an `of { … }` body; pipe ops sit after a `|>` subject.
+_COMBINATORS = ["ring", "radial", "linear", "grid", "map", "place"]
+_PIPE_OPS = ["panel", "inset", "fracture"]
+
+
+def _inject_combinator_probe(prog, rng):
+    """Append one combinator/pipe-op probe rotating the E-ARG dimension: a typo'd
+    combinator `name:`, the ring/radial `gap`/`spread` special-hint, a stray
+    pipe-op positional, or a typo'd pipe-op `name:`."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+    k = rng.randrange(4)
+    if k == 0:                                      # combinator typo'd named arg
+        h = F.pick(rng, _COMBINATORS)
+        call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.1))})
+        expr = call
+    elif k == 1:                                    # ring/radial gap|spread (§3.8 hint)
+        h = F.pick(rng, ["ring", "radial"])
+        bad = F.pick(rng, ["gap", "spread"])
+        expr = A.Call(head=h, pos=[], named={bad: A.Num(val=1)}, clause_expr={},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.1))})
+    elif k == 2:                                    # pipe-op stray positional (dropped)
+        h = F.pick(rng, _PIPE_OPS)
+        op = A.Call(head=h, pos=[A.Num(val=0.2)], named={}, clause_expr={}, blocks={})
+        expr = A.Pipe(left=_cube(), right=op)
+    else:                                           # pipe-op typo'd named arg
+        h = F.pick(rng, _PIPE_OPS)
+        op = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={}, blocks={})
+        expr = A.Pipe(left=_cube(), right=op)
+    shape.body.append(A.PartStmt(name="_cm", expr=expr))
+
+
+# ---------------------------------------------------- animate / joint lever
+# Sixth sibling, for the animation-channel + joint-DOF family (`check_animate` /
+# `_check_timebase` / `_check_over_domain` and `check_joint`). Both reference NAMED
+# things in scope, so the probe appends a SELF-CONTAINED cluster (unique `_am*` /
+# `_jm*` names): for animate, a real `param` + a part it drives (so no W-ANIM-DEAD)
+# + one malformed `animate`; for joint, a real part + an axis anchor + one
+# malformed `joint`. The DERIVED DOF form (`-> d = expr`) is used throughout — the
+# `-> d: kind` param-kind form is generator-gap territory (sanitizer rule 6), so it
+# would only add residue, not coverage. Modes are NOT perturbed by string: a bad
+# mode word (`animate a wobble`) is rejected at PARSE by both front ends (agreement,
+# no E-DELIM reaches the checker from emitted source), so it earns no signal.
+def _am_axis():
+    """An `axis(segment …)` anchor expr — a rotation line for hinge, plus the
+    slide/travel mis-sort targets."""
+    seg = _fr_call("segment", pos=[_fr_vec(0, 0, 0), _fr_vec(1, 0, 0)])
+    return _fr_call("axis", pos=[seg])
+
+
+def _inject_animate_joint_probe(prog, rng):
+    """Append a self-contained animate OR joint probe cluster, rotating which
+    validation dimension is malformed across `check_animate`/`_check_timebase`/
+    `_check_over_domain` and `check_joint`."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+    body = shape.body
+    if rng.random() < 0.5:
+        # animate family. A real angle param driven by a part (rotz) so the channel
+        # reaches output; then one malformed `animate`.
+        param = A.ParamStmt(name="_amp", kind="angle",
+                            domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                            default=A.Num(val=0.2))
+        part = A.PartStmt(name="_amq",
+                          expr=A.Pipe(left=_cube(), right=_fr_call("rotz", pos=[A.Name(id="_amp")])))
+        k = rng.randrange(5)
+        if k == 0:                                  # over <non-range> → E-SORT
+            over = F.pick(rng, [_fr_vec(1, 2, 3), A.Num(val=2)])
+            anim = A.AnimateStmt(name="_amp", domain=over, mode="loop")
+        elif k == 1:                                # period: + rate: → E-ANIM
+            anim = A.AnimateStmt(name="_amp", mode="loop",
+                                 period=A.Num(val=1), rate=A.Num(val=2))
+        elif k == 2:                                # period: <= 0 → E-CONSTR
+            neg = A.Unary(op="neg", operand=A.Num(val=F.pick(rng, [1, 0.5, 2])))
+            anim = A.AnimateStmt(name="_amp", mode="loop",
+                                 period=F.pick(rng, [neg, A.Num(val=0)]))
+        elif k == 3:                                # period:/rate:/ease: mis-sort → E-SORT
+            lbl = F.pick(rng, ["period", "rate", "ease"])
+            bad = _fr_vec(1, 2, 3) if lbl != "ease" else A.Num(val=1)
+            kw = {lbl: bad, "mode": "loop"}
+            anim = A.AnimateStmt(name="_amp", **kw)
+        else:                                       # drive a NON-existent channel → E-NAME
+            anim = A.AnimateStmt(name="_amnope", mode="loop")
+        body += [param, part, anim]
+    else:
+        # joint family. A real part + an axis anchor; then one malformed `joint`
+        # (DERIVED DOF form to stay out of the param-kind generator gap).
+        part = A.PartStmt(name="_jmp", expr=_cube())
+        ax = A.AnchorStmt(name="_jmx", expr=_am_axis())
+        dof = dict(dof_name="_jmd", dof_expr=A.Num(val=0.5))
+        k = rng.randrange(5)
+        if k == 0:                                  # hinge to a Solid (not an axis) → E-DOF
+            j = A.JointStmt(name="_jm", jkind="hinge", of=A.Name(id="_jmp"),
+                            to=A.Name(id="_jmp"), **dof)
+            body += [part, j]
+        elif k == 1:                                # travel with a `by:` mount → E-DOF
+            j = A.JointStmt(name="_jm", jkind="travel", of=A.Name(id="_jmp"),
+                            to=A.Name(id="_jmx"), by=A.Name(id="_jmx"), **dof)
+            body += [part, ax, j]
+        elif k == 2:                                # slide onto an axis anchor → E-SORT
+            j = A.JointStmt(name="_jm", jkind="slide", of=A.Name(id="_jmp"),
+                            to=A.Name(id="_jmx"), **dof)
+            body += [part, ax, j]
+        elif k == 3:                                # hinge with no DOF accounted → E-DOF
+            j = A.JointStmt(name="_jm", jkind="hinge", of=A.Name(id="_jmp"),
+                            to=A.Name(id="_jmx"))
+            body += [part, ax, j]
+        else:                                       # instance-call subject, no `by:` → E-REL-SUBJECT
+            j = A.JointStmt(name="_jm", jkind="hinge",
+                            of=_fr_call("cube", pos=[_fr_vec(1, 1, 1)]),
+                            to=A.Name(id="_jmx"), **dof)
+            body += [part, ax, j]
+
+
 def gen_src(seed: int) -> str:
     rng = Random(seed)
     prog = [_sanitize(s) for s in F.gen_program(rng)]
     # Per-seed choose which operand-family lever to inject (POST-sanitize, so the
-    # probe's clauses/args survive rule 5): the mount HOST-sort family, the CSG /
-    # shape-op family, or the finish/relief statement family. All drive the
-    # strict-superset gate.
+    # probe's clauses/args survive rule 5). Six sibling levers rotate across the
+    # checker's real-operation families: the mount HOST-sort family, the CSG /
+    # shape-op family, the finish/relief statement family, the primitive arg-sort
+    # family, the combinator/pipe-op named-arg family, and the animate/joint-DOF
+    # family. All drive the strict-superset gate.
     r = rng.random()
-    if r < 0.34:
+    if r < 1 / 6:
         _inject_mount_probe(prog, rng)
-    elif r < 0.67:
+    elif r < 2 / 6:
         _inject_csg_probe(prog, rng)
-    else:
+    elif r < 3 / 6:
         _inject_finish_relief_probe(prog, rng)
+    elif r < 4 / 6:
+        _inject_prim_probe(prog, rng)
+    elif r < 5 / 6:
+        _inject_combinator_probe(prog, rng)
+    else:
+        _inject_animate_joint_probe(prog, rng)
     return E.emit_program(prog)
 
 
