@@ -89,6 +89,13 @@ BOUNDARY = [
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),
     ("range_bound_nonnum", "d = cube(1)..2\n", "E-SORT"),
+    # `<layout> on S` mounts on a chartable Surface (`_check_mount`, checker.py
+    # 442); a Solid host is not a face → E-SORT. Guards the mount-HOST sort gate,
+    # a distinct E-SORT emission SITE from the arg/annotation cases above (it was
+    # unported to sem.rs until 2026-07-24 — no boundary fixture exercised it).
+    ("mount_grid_on_solid",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }\n}\n",
+     "E-SORT"),
     # A fn REFERENCED AS A VALUE (not called) types as its annotated return sort
     # (`ann_type(ret)`), so a mismatched annotation on the receiving `let` is
     # E-SORT — at top level (`run` pre-bind) and inside a shape (`prebind_member`

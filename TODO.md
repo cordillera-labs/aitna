@@ -315,7 +315,7 @@ suites (`bpy/test_geo.py`, `fuzz_build.py`, `test_eval.py`), and
 | `S-` style | 8 | 8 | 0 |
 | `B-` build/geometry | 14 | 11 | 0 |
 
-Three separate gaps hide behind those columns:
+Four separate gaps hide behind those columns:
 
 1. **Convergence, not existence.** 88/91 codes have *a* fixture, but only 20 of the
    77 non-`B-` codes are gated Python↔Rust. The other 57 are exercised on ONE front
@@ -331,6 +331,29 @@ Three separate gaps hide behind those columns:
 3. **Positives without negatives.** 77 codes have a fires-case; only 18 have a
    must-NOT-fire case. A rule with no negative case is one refactor away from
    becoming unconditional without any test noticing.
+4. **Per-CODE coverage is not per-SITE coverage — the finer, harder gap.** The
+   plan above ("a fixture for every diagnostic *code*") is necessary but NOT
+   sufficient. A single code is emitted from MANY distinct call sites: `E-SORT`
+   fires from ~20 `self.err("E-SORT")` sites in `checker.py` (arg-sort, let
+   annotation, boolean/arith operands, mount host, fn-value return, …). Once ANY
+   one has a fixture, the per-code gate is green — so a port gap at a DIFFERENT
+   site sails through. **Concrete instance (2026-07-24):** the mount-host E-SORT
+   (`<layout> on <non-Surface>`, `_check_mount`) was entirely unported to
+   `sem.rs`; `E-SORT` already had 10 `sem_cases` fixtures, so no per-code check
+   would ever have flagged it. Found only by isolating `grid on cube` by hand.
+   The immediate patch (a `mount_grid_on_solid` boundary fixture) landed with the
+   fix, but the general lesson is: enumerate by **emission site**, not by code.
+   Two ways to make site coverage real, in increasing power:
+   - **Static:** a check that every `self.err("CODE")` / `"code": "CODE"` SITE
+     (keyed by code + a site tag, not code alone) has at least one fixture —
+     stronger than step 5's per-code gate, but needs a site inventory to enforce.
+   - **Generative (the durable answer):** widen `fuzz_sem`'s common-subset
+     sanitizer (S6) so it synthesizes mis-sorted constructs — a mis-typed mount
+     host, a wrong-sort operand, etc. Because `fuzz_sem` asserts
+     `python_codes ⊆ rust_codes`, a Rust-MISSING code at any site is a violation
+     the moment the generator reaches that site — no per-site enumeration needed.
+     This is the only approach that catches the NEXT unported site automatically;
+     the mount-host gap is the argument for prioritizing the S6 widening.
 
 ### Structural exclusions — decide these FIRST, they bound "full"
 

@@ -1,0 +1,3 @@
+s = shape {
+  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }
+}
