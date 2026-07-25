@@ -347,13 +347,28 @@ Four separate gaps hide behind those columns:
    - **Static:** a check that every `self.err("CODE")` / `"code": "CODE"` SITE
      (keyed by code + a site tag, not code alone) has at least one fixture —
      stronger than step 5's per-code gate, but needs a site inventory to enforce.
-   - **Generative (the durable answer):** widen `fuzz_sem`'s common-subset
-     sanitizer (S6) so it synthesizes mis-sorted constructs — a mis-typed mount
-     host, a wrong-sort operand, etc. Because `fuzz_sem` asserts
-     `python_codes ⊆ rust_codes`, a Rust-MISSING code at any site is a violation
-     the moment the generator reaches that site — no per-site enumeration needed.
-     This is the only approach that catches the NEXT unported site automatically;
-     the mount-host gap is the argument for prioritizing the S6 widening.
+   - **Generative (the durable answer):** make `fuzz_sem` synthesize mis-sorted
+     constructs — a mis-typed mount host, a wrong-sort operand, etc. Because it
+     asserts `python_codes ⊆ rust_codes`, a Rust-MISSING code at any site is a
+     violation the moment the generator reaches that site — no per-site
+     enumeration needed. The only approach that catches the NEXT unported site
+     automatically.
+
+     **Recon outcome (2026-07-24).** A fuzz recon settled WHERE the lever goes.
+     Relaxing the `_sanitize` common-subset rules is NOT enough: the obsolete
+     ones (1/4/7) were retired (they widen structural coverage, validated clean
+     at N=8000×2) — DONE — but the base generator `fuzz_equiv.gen_program` only
+     ever emits call heads from a fixed set (`h0…gen`) and NEVER the mount/layout
+     keywords (`grid`/`ring`/`radial`/…), so `<layout> on <non-Surface>` is
+     structurally ungeneratable no matter how the sanitizer is relaxed. Proven:
+     with `sem.rs` reverted to pre-mount-fix, the stock fuzzer stays green at
+     N=2000×2, while a prototype lever surfaces 148 `missing E-SORT`. So the
+     remaining work is a **sort-perturbation lever in `fuzz_equiv.gen_call`**: a
+     low-probability branch emitting a mount head with a deliberately non-Surface
+     `on` host (a numeric literal or a solid primitive — NOT a bare name/empty,
+     which are Any/Empty and allowed). **Caveat:** `_sanitize` rule 5 strips the
+     `on` clause, so the lever must hook AFTER `_sanitize` (in `fuzz_sem.gen_src`)
+     or ship with a rule-5 mount-head exemption. This is the concrete next slice.
 
 ### Structural exclusions — decide these FIRST, they bound "full"
 

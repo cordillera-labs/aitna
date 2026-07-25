@@ -162,37 +162,45 @@ def classify(py_parsed, py_c, rs_parsed, rs_c):
 # starving the checker comparison — hence this sanitizer, which rewrites a
 # generated AST into that common subset so most programs parse under BOTH front
 # ends. As of the parser migration (check_text -> parse_any, post-freeze) the
-# reference reads the full grammar too, so this narrowing is now CONSERVATIVE
-# (generator-gap measured 0); it is retained until stage-4 lets it be relaxed to
-# widen coverage. Every rule below was pinned empirically (grammar_freeze probes) to a
-# pre-freeze rejection. Each is a documented generator constraint (Slice 2):
+# reference reads the full grammar too, so several of these narrowings became
+# CONSERVATIVE (generator-gap measured 0). The obsolete ones — 1, 4, 7 below —
+# were RETIRED 2026-07-24 after a fuzz recon confirmed the strict-superset
+# invariant still holds without them at N=8000×2 (both style modes); dropping
+# them widens coverage. The rest remain: each was pinned empirically
+# (grammar_freeze probes) to a real front-end divergence and relaxing it only
+# yields `generator-gap` residue (2/3/6) or an emit crash (5), OR masks a genuine
+# reference-parser defect (8). Numbering is kept STABLE (the `# (N)` code tags
+# reference it) — the retired numbers are simply gone.
 #
-#   1. EmptyLit sort — post-freeze `empty(Angle)`; pre-freeze has no sorted
-#      empty-literal call form (bare `empty` only). Drop the sort.
+#   1. RETIRED 2026-07-24 (was: strip EmptyLit sort). The reference now accepts
+#      the sorted `empty(Sort)` call form, so keeping the sort round-trips clean.
 #   2. Closures as values — post-freeze has first-class `{ x -> … }` closure
-#      literals; pre-freeze does not accept a closure in expression position.
-#      Replace every Closure with a plain name.
+#      literals; the reference still rejects a closure in expression position, so
+#      relaxing this only adds generator-gap residue. Replace every Closure with
+#      a plain name.
 #   3. `param name: Sort` — SORTs are capitalized reserved words post-freeze but
-#      the pre-freeze `param` grammar wants a lowercase IDENT kind, so no
-#      capital-Sort param round-trips. Rewrite the ParamStmt as a plain `let`.
-#   4. Fn param annotations — the reference REQUIRES every `fn` param to carry a
-#      sort annotation (§16.1 → E-BIND if missing); the generator makes them
-#      optional. Capital-Sort annotations round-trip through both front ends, so
-#      ANNOTATE every unannotated param (never strip) to avoid manufacturing a
-#      spurious E-BIND that has nothing to do with the semantic port.
+#      the `param` grammar wants a lowercase IDENT kind, so no capital-Sort param
+#      round-trips (generator-gap). Rewrite the ParamStmt as a plain `let`.
+#   4. RETIRED 2026-07-24 (was: annotate every unannotated fn param to avoid a
+#      spurious E-BIND). Both front ends now emit E-BIND for an unannotated param,
+#      so the superset holds and the annotation is no longer needed.
 #   5. Nested clauses / of-blocks — a call's `on/along/from/with` clause or
-#      `of { … }` block only attaches at a statement's top operand in pre-freeze;
-#      nested inside a bigger expression it rejects. Strip call clauses/blocks.
-#   6. Param-kind joint DOF (`-> d: Sort`) — SORT-casing again; keep the derived
-#      DOF form (`-> d = expr`) only.
-#   7. Double negation — `- -x` emits glued as `--x`, which the pre-freeze lexer
-#      reads as a `--` line comment. Collapse `neg(neg(x))` to `x`.
-#   8. Bare-result fn block body — pre-freeze mis-parses `fn f() = { result X }`
-#      (a block whose only statement is the result) — it reads `result` as a name
-#      (spurious E-NAME) and never sees X's structure, so any diagnostic inside X
-#      (e.g. E-RANGE-CHAIN) drops out. Collapse a fn's block body to its bare
-#      result expression (`fn f() = X`), which both front ends parse identically.
-_NEG = {"neg"}
+#      `of { … }` block only attaches at a statement's top operand; nested inside
+#      a bigger expression the reference rejects (residue), and an of-block body
+#      is a Closure that rule 2's rewrite turns into a Name the emitter chokes on.
+#      Strip call clauses/blocks. (Widening the mount `on`-clause family for
+#      SORT-rejection coverage is a GENERATOR change, not a sanitizer relax —
+#      see the fuzz_sem TODO.)
+#   6. Param-kind joint DOF (`-> d: Sort`) — SORT-casing again (generator-gap);
+#      keep the derived DOF form (`-> d = expr`) only.
+#   7. RETIRED 2026-07-24 (was: collapse `neg(neg(x))`). The post-freeze lexer no
+#      longer reads glued `--x` as a `--` line comment, so double negation
+#      round-trips.
+#   8. Bare-result fn block body — the reference mis-parses a SINGLETON block
+#      `fn f() = { result X }` as a `result(...)` CALL (spurious E-NAME), never
+#      seeing X's structure. This is a `parser_postfreeze` defect, not a semantic
+#      one; the rule masks it (collapse to `fn f() = X`) until the parser is
+#      fixed — see RESEARCH.md.
 
 
 def _sanitize(node):
@@ -201,17 +209,11 @@ def _sanitize(node):
     if not isinstance(node, A.Node):
         return node
     t = type(node).__name__
-    if t == "EmptyLit":                                 # (1)
-        node.sort = None
-        return node
     if t == "Closure":                                  # (2)
         return A.Name(id="v0")
     if t == "ParamStmt":                                # (3)
         val = node.default if node.default is not None else A.Num(val=1)
         return A.LetStmt(name=node.name, ann=None, expr=_sanitize(val))
-    if t == "Unary" and node.op in _NEG and isinstance(node.operand, A.Node) \
-            and type(node.operand).__name__ == "Unary" and node.operand.op in _NEG:
-        return _sanitize(node.operand.operand)          # (7)
     for f, v in list(vars(node).items()):
         if f in ("line", "col"):
             continue
@@ -221,9 +223,8 @@ def _sanitize(node):
             setattr(node, f, [_sanitize(x) for x in v])
         elif isinstance(v, dict):
             setattr(node, f, {k: _sanitize(x) for k, x in v.items()})
-    if t == "FnStmt":                                   # (4)
-        node.params = [(nm, ann or "Ratio") for nm, ann in node.params]
-        if type(node.body).__name__ == "Block":         # (8)
+    if t == "FnStmt":                                   # (8)
+        if type(node.body).__name__ == "Block":
             node.body = node.body.result
     if t == "Call":                                     # (5)
         node.clause_expr = {}

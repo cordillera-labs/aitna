@@ -556,6 +556,19 @@ LEXER eats `1.` as the float `1.0`. These two emitter fixes collapsed the CSG /
 where-boolean / surface-region / S-ANNOTATE "divergence" clusters AND drove
 generator-gaps to zero — they were all one parser-precedence family.
 
+### `parser_postfreeze` mis-parses a SINGLETON `{ result X }` block as a `result(…)` call
+
+A block whose ONLY statement is the result — `fn f() = { result X }` — is mis-parsed
+by the post-freeze REFERENCE parser (`parser_postfreeze`, reached via `parse_any`) as
+`Call(head="result", pos=[X])`: it reads `result X` as a juxtaposition call and never
+sees X's structure. It emits a spurious `E-NAME` ("unknown operator 'result'") and
+drops any diagnostic inside X. Rust parses the same source CORRECTLY as a Block
+(result body), so in `fuzz_sem` this shows up as a phantom `missing E-NAME` — a
+REFERENCE-PARSER bug, NOT a Rust port gap (do NOT port it to `sem.rs`). Add ANY
+preceding statement (`{ let a=1  result X }`) and both sides parse it as a Block. Found
+by the 2026-07-24 fuzz_sem recon; `_sanitize` rule 8 collapses `{ result X }` → `X` to
+mask it. The real fix (when pursued) is in the parser, not the checker.
+
 ### A joint does NOT bind its name (or its DOF name) into the value scope early
 
 `prebind_member` binds a joint's NAME (order-independent, like `_joint_names`) but
