@@ -35,7 +35,9 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+mount_grid_metric_on_conical.aitna E-CAP
 mount_grid_on_closed_shell.aitna E-CAP
+mount_grid_on_holed_flat.aitna E-CAP
 mount_grid_on_solid.aitna E-SORT
 mount_shared_dependency_split_subtrees.aitna I-MOUNT
 noncallable_applied.aitna E-CALL

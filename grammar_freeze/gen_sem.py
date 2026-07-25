@@ -125,6 +125,16 @@ BOUNDARY = [
     ("mount_grid_on_closed_shell",
      "s = shape {\n  part b = grid(rows:2, cols:2) on (∂ cube((1,1,1))) of { cube(1) }\n}\n",
      "E-CAP"),
+    # `<layout> on <annulus|sector>` — a flat but HOLED / non-convex Surface, chart
+    # centre in the void → E-CAP (`_check_mount`, checker.py 460).
+    ("mount_grid_on_holed_flat",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on annulus(0.5, 1) of { cube(1) }\n}\n",
+     "E-CAP"),
+    # a metric `gap:` on a normalized-only curved selector (conical/spherical/
+    # tubular) → E-CAP (`_check_mount`, checker.py 465).
+    ("mount_grid_metric_on_conical",
+     "s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}\n",
+     "E-CAP"),
     # E-ARG (arity / unknown channel / positional-where-named / enum-word slot)
     # material/texture channels use the GLUED-call form here so the fixture parses
     # under BOTH front ends (the post-freeze parser attaches named args only via a

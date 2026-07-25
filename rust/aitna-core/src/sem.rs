@@ -3771,12 +3771,13 @@ impl Sem {
     /// `… on S`): the host must chart to a Surface (a face/ribbon/shell), else
     /// E-SORT. A `faces … from …` provenance selector is exempt — it is a
     /// Group(Surface), but a mount on it selects the single provenance face
-    /// (§3.8/§10). Ports the E-SORT host-sort branch and the closed-shell E-CAP
-    /// branch (a `∂ solid` has no single chart). The reference's other E-CAP
-    /// branches (holed-flat non-convex host; metric pitch on a curved face) need
-    /// the vocab surface-selector resolution and are not yet in this common-subset
-    /// checker — a pre-existing gap, not widened by this port.
-    fn check_mount_host(&mut self, clauses: &[(String, Expr)]) {
+    /// (§3.8/§10). Ports the statically-decidable `_check_mount` branches: the
+    /// host-sort E-SORT, and three E-CAP capability checks — closed-shell
+    /// (`∂ solid`), holed-flat (annulus/sector), and metric pitch (`gap`/`offset`)
+    /// on a normalized-only curved selector (conical/spherical/tubular). The
+    /// build-time charted/metric checks that measure the actual geometry stay in
+    /// the backend (chart.py), as in the reference.
+    fn check_mount_host(&mut self, named: &[(String, Expr)], clauses: &[(String, Expr)]) {
         let Some(host) = Self::clause(clauses, "on") else {
             return;
         };
@@ -3806,6 +3807,85 @@ impl Sem {
                     .into(),
             );
         }
+        // checker.py 460: a HOLED / non-convex flat host (annulus / sector) has its
+        // chart centre in the void — no single chart. (`prim_kind` flat-but-not-
+        // simply-connected reduces to exactly {annulus, sector}; the aliased flat
+        // kinds — circle→disc, rect→quad — are all chartable, so a raw head check
+        // is equivalent.)
+        if let Some(hd) = self.mount_host_head(host) {
+            if matches!(hd.as_str(), "annulus" | "sector") {
+                self.err(
+                    "E-CAP",
+                    format!(
+                        "a {hd} is holed / non-convex — its chart centre is in the \
+                         void; use a standalone `radial count:N radius:r of {{…}}` \
+                         (no `on`), or a hole-free sub-range `S @ (a..b, c..d)` (§3.8)"
+                    ),
+                );
+            }
+        }
+        // checker.py 465: a metric pitch (`gap`/`offset`) needs a metric-rectangular
+        // chart; a conical/spherical/tubular selector face is normalized-only
+        // (circumference/curvature varies). Resolve the selector head THROUGH
+        // `@`-sub-patch, `.front`/`.back`, and one let-hop — all inherit the parent's
+        // curvature. planar/cylindrical are metric and never fire.
+        let metric_kw = if named.iter().any(|(k, _)| k == "gap") {
+            Some("gap")
+        } else if named.iter().any(|(k, _)| k == "offset") {
+            Some("offset")
+        } else {
+            None
+        };
+        if let Some(mk) = metric_kw {
+            if let Some(cd) = self.mount_curved_head(host) {
+                if matches!(cd.as_str(), "conical" | "spherical" | "tubular") {
+                    self.err(
+                        "E-CAP",
+                        format!(
+                            "metric `{mk}` needs a metric-rectangular surface — a {cd} \
+                             face is normalized-only (circumference/curvature varies); \
+                             use `spread` (a sub-patch `S @ (…)` inherits this) (§3.8)"
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The head word of a mount host for the holed-flat check: the host's own head
+    /// (`annulus(…)`), resolved through ONE `let`/`surface` binding hop for a bare
+    /// Name (checker.py 454-458). `None` if it is not a headed call.
+    fn mount_host_head(&self, host: &Expr) -> Option<String> {
+        let resolved = match &host.kind {
+            ExprKind::Name(id) => self
+                .shape_body
+                .as_ref()
+                .and_then(|b| defmap(b).get(id.as_str()).copied())?,
+            _ => host,
+        };
+        peeled_head(resolved).map(str::to_string)
+    }
+
+    /// The surface-SELECTOR head of a mount host for the metric check, seen through
+    /// `@`-sub-patch and `.front`/`.back` wrappers and up to 8 let-hops — all of
+    /// which INHERIT the parent surface's curvature (`_mount_curved_head`, checker.py
+    /// 574). `None` if the chain does not bottom out in a headed selector call.
+    fn mount_curved_head(&self, host: &Expr) -> Option<String> {
+        let mut cur = host;
+        for _ in 0..8 {
+            match &cur.kind {
+                ExprKind::At(base, _) => cur = base,
+                ExprKind::Field(base, name) if name == "front" || name == "back" => cur = base,
+                ExprKind::Name(id) => {
+                    cur = self
+                        .shape_body
+                        .as_ref()
+                        .and_then(|b| defmap(b).get(id.as_str()).copied())?;
+                }
+                _ => return base_head(cur).map(str::to_string),
+            }
+        }
+        None
     }
 
     /// Is the mount host a `faces … from …` provenance selector — directly, or
@@ -7152,7 +7232,7 @@ impl Sem {
                 self.infer_call_args(pos, named, clauses, &[]);
                 // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
                 if h == "scatter" {
-                    self.check_mount_host(clauses);
+                    self.check_mount_host(named, clauses);
                 }
                 group_of(t(SOLID, &[FIELD, FACES, EDGES]), &[])
             }
@@ -7171,7 +7251,7 @@ impl Sem {
                 // `radial`/`grid`/`linear`/`map … on S` mount on a chartable
                 // Surface (checker.py 5583); `place`/`chain`/`connect` do not gate.
                 if matches!(h, "radial" | "grid" | "linear" | "map") {
-                    self.check_mount_host(clauses);
+                    self.check_mount_host(named, clauses);
                 }
                 // I-UNIFORM (checker.py 5406): `map` is the per-instance (non-uniform)
                 // tier — if its `of {…}` closure ignores the index, the copies are
@@ -7203,7 +7283,7 @@ impl Sem {
             }
             "ring" => {
                 self.infer_call_args(pos, named, clauses, &[]);
-                self.check_mount_host(clauses); // `ring … on S` mounts (checker.py 5604)
+                self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
                     group_of(Type::new(ANY), &[UNIFORM])
                 } else {
@@ -7781,6 +7861,26 @@ fn peeled_head(e: &Expr) -> Option<&str> {
     match &e.kind {
         ExprKind::Name(n) => Some(n.as_str()),
         _ => ref_call_head(e),
+    }
+}
+
+/// The base head word of an expression, unwrapping the `Clause` chain the Rust AST
+/// uses for trailing relation clauses (`conical on X`, `faces from Y`) down to its
+/// base — which may be a bare `Name` (`conical`) or a headed `Call`. Unlike
+/// `ref_call_head`/`peeled_head`, this reads a bare-Name clause base, which the
+/// selector forms (`conical on …`) always have.
+fn base_head(e: &Expr) -> Option<&str> {
+    let mut cur = e;
+    while let ExprKind::Clause { head, .. } = &cur.kind {
+        cur = head;
+    }
+    match &cur.kind {
+        ExprKind::Name(n) => Some(n.as_str()),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(n) => Some(n.as_str()),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -11058,6 +11158,37 @@ mod tests {
         assert_eq!(
             codes("s = shape {\n  part b = grid(rows:2, cols:2) on (∂ cube((1,1,1))) of { cube(1) }\n}"),
             vec!["E-CAP"]
+        );
+    }
+
+    #[test]
+    fn mount_on_holed_flat_is_ecap() {
+        // `<layout> on <annulus|sector>` — a flat Surface but holed / non-convex, so
+        // its chart centre is in the void → E-CAP (checker.py 460).
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(rows:2, cols:2) on annulus(0.5, 1) of { cube(1) }\n}"),
+            vec!["E-CAP"]
+        );
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(rows:2, cols:2) on sector(1, 0, 1.5) of { cube(1) }\n}"),
+            vec!["E-CAP"]
+        );
+    }
+
+    #[test]
+    fn mount_metric_pitch_on_curved_selector_is_ecap() {
+        // a metric `gap:` on a normalized-only curved selector (conical/spherical/
+        // tubular) → E-CAP (checker.py 465); the selector head is resolved through
+        // the `on`-clause spine.
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}"),
+            vec!["E-CAP"]
+        );
+        // a metric-capable selector (cylindrical) does NOT fire.
+        assert!(
+            codes("s = shape {\n  part b = grid(gap:0.1) on (cylindrical on cyl(1, 2)) of { cube(1) }\n}")
+                .iter()
+                .all(|c| *c != "E-CAP")
         );
     }
 
