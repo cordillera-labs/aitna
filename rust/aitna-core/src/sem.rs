@@ -3721,6 +3721,40 @@ impl Sem {
         false
     }
 
+    /// `_relief_host_part` (checker.py 4842): the name of the PART a charted-mark
+    /// binding ultimately marks — the first part-name reachable through the mark's
+    /// `on <face-selector>` host chain (selector `on` hosts + one binding hop at a
+    /// time). Mirrors the reference walk: strip an outer `@ coord`, then at most 8
+    /// hops through `Clause`/`Call` (the `on` arg, else the base call's first
+    /// positional), `At` (base), and `Name` (a bound `part` → return it, else follow
+    /// its definition). Any other node, or an unbound name, ends the walk (`None`).
+    fn relief_host_part<'a>(
+        &self,
+        binding: &'a Expr,
+        dm: &HashMap<&'a str, &'a Expr>,
+    ) -> Option<String> {
+        let mut node: &'a Expr = binding;
+        if let ExprKind::At(base, _) = &node.kind {
+            node = base;
+        }
+        for _ in 0..8 {
+            match &node.kind {
+                ExprKind::At(base, _) => node = base,
+                ExprKind::Name(id) => {
+                    if matches!(self.lookup(id), Some((form, _)) if form == "part") {
+                        return Some(id.clone());
+                    }
+                    node = dm.get(id.as_str()).copied()?;
+                }
+                ExprKind::Clause { .. } | ExprKind::Call { .. } => {
+                    node = relief_next(node)?;
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+
     /// `check_let_ann` (checker.py 742): a `let name: Sort = rhs` whose declared
     /// sort contradicts the inferred RHS sort → E-SORT. Only the geometry sorts
     /// (Solid/Surface/Path/Frame/FrameSet/Group) and the numeric kinds are
@@ -4060,7 +4094,7 @@ impl Sem {
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Finish { subject, material, uv } => {
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
                 // Group region (E-SORT), and `with:` a Material/Texture (or a list).
@@ -4107,6 +4141,19 @@ impl Sem {
                         }
                     }
                 }
+                // `check_finish` (4738): a `uv:` mode outside the closed delimiter
+                // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
+                // parsed keyword, not an expression — no inference needed.
+                if let Some(mode) = uv {
+                    if !matches!(mode.as_str(), "box" | "triplanar" | "generated" | "chart") {
+                        self.err(
+                            "E-DELIM",
+                            format!(
+                                "finish uv: must be one of box, chart, generated, triplanar, got '{mode}'"
+                            ),
+                        );
+                    }
+                }
             }
             StmtKind::Relief { kind, subject, depth, material } => {
                 // `check_relief` (4611): depth None → E-RELIEF-NODEPTH (other row).
@@ -4135,8 +4182,7 @@ impl Sem {
                 // facet alone misses distributed marks). A bound name that is NOT a
                 // charted mark (and not Any/Empty) is E-SORT, and — like the
                 // reference — we return WITHOUT the depth/material checks (those
-                // apply only to a real charted target). The host-must-be-SOLID E-CAP
-                // check (4665-4671) needs `_relief_host_part` and is still deferred.
+                // apply only to a real charted target).
                 if !self.is_charted_binding(&name) {
                     let tt = self.infer(subject);
                     if tt.sort != ANY && tt.sort != EMPTY {
@@ -4151,12 +4197,79 @@ impl Sem {
                     }
                     return;
                 }
+                // `check_relief` (4665): the ultimate host must be a SOLID part — a
+                // relief boolean against an open Surface shell is degenerate → E-CAP.
+                // The host is reached from the charted-mark binding through
+                // `_relief_host_part` (the `on <face>` host chain, one binding hop at
+                // a time). Runs BEFORE the (mut-borrowing) depth checks, matching the
+                // reference's order.
+                if let Some(body) = self.shape_body.clone() {
+                    let dm = defmap(&body);
+                    if let Some(binding) = dm.get(name.as_str()).copied() {
+                        if let Some(hostp) = self.relief_host_part(binding, &dm) {
+                            if matches!(self.lookup(&hostp), Some((_, ty)) if ty.sort == SURFACE) {
+                                self.err(
+                                    "E-CAP",
+                                    format!(
+                                        "{kind} needs a SOLID host — '{hostp}' is a Surface shell \
+                                         (a relief boolean against an open shell is degenerate); \
+                                         `extrude`/`thicken` it first (§3.9)"
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
                 if let Some(d) = depth {
                     let dt = self.infer(d);
                     if dt.sort != ANY && !is_numeric(&dt.sort) {
                         self.err(
                             "E-SORT",
                             format!("{kind} depth: must be a number (a distance along the host normal), got {}", dt.sort),
+                        );
+                    }
+                    // `check_relief` (4680): a non-positive depth LITERAL is E-CONSTR
+                    // (relief raises/recesses BY depth — the other direction is the
+                    // sister op). A literal or negated-literal only — NOT a general
+                    // const-fold (matches the reference's `A.Num` / `neg` gate).
+                    let lit = match &d.kind {
+                        ExprKind::Num(s) => const_num(s),
+                        ExprKind::Unary(op, inner) if op == "neg" || op == "-" => match &inner.kind {
+                            ExprKind::Num(s) => const_num(s).map(|v| -v),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if matches!(lit, Some(l) if l <= 0.0) {
+                        let (verb, sister) = if kind == "emboss" {
+                            ("raises", "`engrave`")
+                        } else {
+                            ("recesses", "`emboss`")
+                        };
+                        self.err(
+                            "E-CONSTR",
+                            format!(
+                                "{kind} depth: must be positive ({kind} {verb} by depth; \
+                                 use {sister} for the other direction)"
+                            ),
+                        );
+                    }
+                    // `check_relief` (4689): relief is a TOPOLOGY change — its depth
+                    // cannot read an ANIMATED param (topology params are build-time
+                    // knobs, not animation channels) → E-ANIM.
+                    let mut refd: HashSet<String> = HashSet::new();
+                    refd_names(d, &mut refd);
+                    let mut animated: Vec<&String> =
+                        refd.iter().filter(|n| self.param_is_animated(n)).collect();
+                    animated.sort();
+                    if let Some(first) = animated.first() {
+                        self.err(
+                            "E-ANIM",
+                            format!(
+                                "{kind} depth reads '{first}', which is animated — relief is a \
+                                 topology change and cannot animate; drive a joint or a material \
+                                 channel instead"
+                            ),
                         );
                     }
                 }
@@ -6635,7 +6748,7 @@ impl Sem {
             "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
                 if Self::clause(clauses, "on").is_some() {
                     // charted mark (§3.9): embeds in the host face's chart.
-                    return Some(self.infer_charted_embed(pos, named, clauses));
+                    return Some(self.infer_charted_embed(h, pos, named, clauses));
                 }
                 if h == "polygon" {
                     self.lint_polygon_flat(pos);
@@ -7790,20 +7903,72 @@ impl Sem {
         Type::new(TEXTURE)
     }
 
-    /// `_inf_charted_embed` (462): a `disc/quad … on <face>` charted mark. The
-    /// value is the profile carrying the `Charted` facet (§3.9). The host + coord
-    /// resolution + E-SORT on a non-surface host is a mark-specific concern; we
-    /// resolve names and tag Charted so downstream `emboss`/`finish` type right.
+    /// `_inf_charted_embed` (checker.py 480): a `disc/quad … on <face>` charted
+    /// mark. The value is the profile carrying the `Charted` facet (§3.9). Enforces
+    /// the mark's own gates: the PROFILE must be a `disc`/`quad` kind (v1 — an
+    /// `ngon`/`annulus`/`sector`/`polygon` mark is a planned extension → E-CAP); the
+    /// `on <face>` HOST must be a single-chart Surface — a whole Solid is not a face
+    /// (E-SORT), a non-Surface host is E-SORT, and a closed shell has no single
+    /// chart (E-CAP); and only `on <face>` (+ `@ (u%,v%)`) is accepted (E-ARG).
     fn infer_charted_embed(
         &mut self,
+        h: &str,
         pos: &[Expr],
         named: &[(String, Expr)],
         clauses: &[(String, Expr)],
     ) -> Type {
+        // the profile must resolve to a `disc`/`quad` kind (checker.py 487). The
+        // reference gate is `vocab.prim_kind(h) in ("disc","quad")`; the disc/quad
+        // sugar heads (circle/rect/square/plane) alias into it.
+        if !matches!(h, "disc" | "quad" | "circle" | "rect" | "square" | "plane") {
+            self.err(
+                "E-CAP",
+                format!(
+                    "`{h} … on <face>` — charted marks take a `disc` or `quad` profile for now \
+                     (an {h} mark is a planned extension); compose marks from those, or select \
+                     and finish the whole face"
+                ),
+            );
+        }
         for p in pos {
             self.infer(p);
         }
-        self.infer_named_and_clauses(named, clauses, &[]);
+        for (_, v) in named {
+            self.infer(v);
+        }
+        // the `on <face>` host (checker.py 496): SOLID → not a face (E-SORT);
+        // non-Surface → E-SORT; a closed shell (`∂ solid`) has no single chart
+        // (E-CAP). Infer every clause once, capturing the `on` host's type.
+        let mut host_ty: Option<Type> = None;
+        for (w, a) in clauses {
+            let ty = self.infer(a);
+            if w == "on" && host_ty.is_none() {
+                host_ty = Some(ty);
+            }
+        }
+        if let Some(ht) = host_ty {
+            if ht.sort == SOLID {
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "a mark embeds on a FACE, not a whole solid — select one: \
+                         `{h} … on (cap on <part> at:end)` / \
+                         `on (planar on <part> normal:(0,0,1))` (§3.9)"
+                    ),
+                );
+            } else if !(ht.sort == SURFACE || ht.sort == ANY || ht.sort == crate::types::EMPTY) {
+                self.err(
+                    "E-SORT",
+                    format!("`{h} … on S` embeds in a Surface's chart; got {} (§3.9)", ht.sort),
+                );
+            } else if ht.has(CLOSED) {
+                self.err(
+                    "E-CAP",
+                    "a closed shell (`∂ solid`) has no single chart — select one face to mark (§3.9)"
+                        .into(),
+                );
+            }
+        }
         // a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call);
         // any other clause/block is E-ARG.
         let extra: BTreeSet<&str> =
@@ -7872,6 +8037,27 @@ type PeeledCall<'a> = (Option<&'a Expr>, &'a [Expr], &'a [(String, Expr)], Vec<(
 /// `cyl(1) on face along rail` parses as
 /// `Clause{along, Clause{on, Call{cyl,[1]}, face}, rail}`, which peels to
 /// `(Some(Call{cyl,[1]}), [1], [], [("on",face), ("along",rail)])`.
+/// The single host node a relief-mark call hands to `_relief_host_part`'s walk:
+/// the `on <face>` clause arg if any (the reference's `clause_expr.get("on")`),
+/// else the base call's first positional (`node.pos[0]`). `on` clauses are
+/// `Clause` wrappers around the base `Call`, so peel the chain, preferring `on`.
+fn relief_next(node: &Expr) -> Option<&Expr> {
+    let mut cur = node;
+    let mut on_arg: Option<&Expr> = None;
+    loop {
+        match &cur.kind {
+            ExprKind::Clause { word, head, arg } => {
+                if word == "on" && on_arg.is_none() {
+                    on_arg = Some(arg);
+                }
+                cur = head;
+            }
+            ExprKind::Call { pos, .. } => return on_arg.or_else(|| pos.first()),
+            _ => return on_arg,
+        }
+    }
+}
+
 fn peel_clauses(e: &Expr) -> PeeledCall<'_> {
     let mut clauses: Vec<(String, Expr)> = Vec::new();
     let mut cur = e;
@@ -11821,9 +12007,85 @@ mod tests {
     fn charted_mark_stays_surface_not_frame() {
         // a `disc … on <face> @ (u,v)` is a charted mark (Surface), so a
         // `surface` member holding it is clean — not a Frame (E-SORT regression).
+        // The host must be a FACE (a `planar on …` selector), not the whole solid —
+        // a mark on a whole Solid is itself E-SORT (`_inf_charted_embed`).
         let src = "s = shape {\n  part base = cube(1)\n  \
-                   surface m = disc(0.1) on base @ (50%, 50%)\n}";
+                   surface top = planar(normal: (0, 0, 1)) on base\n  \
+                   surface m = disc(0.1) on top @ (50%, 50%)\n}";
         assert!(codes(src).is_empty());
+    }
+
+    #[test]
+    fn charted_mark_host_gates() {
+        // `_inf_charted_embed` (checker.py 480) host/profile gates.
+        // a mark on a whole Solid is not a face → E-SORT.
+        assert_eq!(
+            esort("s = shape {\n  part b = cube(1)\n  \
+                   surface m = disc(0.1) on b @ (50%, 50%)\n}"),
+            vec!["E-SORT"]
+        );
+        // a mark on a non-Surface (a Path) → E-SORT.
+        assert_eq!(
+            esort("s = shape {\n  surface m = disc(0.1) on arc(1, 0, 1) @ (50%, 50%)\n}"),
+            vec!["E-SORT"]
+        );
+        // a non-disc/quad profile (annulus) → E-CAP.
+        let closed = codes("s = shape {\n  part b = cube(1)\n  \
+                            surface top = planar(normal: (0, 0, 1)) on b\n  \
+                            surface m = annulus(0.1, 0.2) on top @ (50%, 50%)\n}");
+        assert!(closed.contains(&"E-CAP"), "annulus mark → E-CAP, got {closed:?}");
+        // a closed shell (`∂ solid`) has no single chart → E-CAP.
+        let shell = codes("s = shape {\n  part b = cube(1)\n  \
+                           surface sh = ∂ b\n  \
+                           surface m = disc(0.1) on sh @ (50%, 50%)\n}");
+        assert!(shell.contains(&"E-CAP"), "closed-shell mark → E-CAP, got {shell:?}");
+    }
+
+    #[test]
+    fn finish_uv_bad_mode_is_edelim() {
+        // `check_finish` (checker.py 4738): a `uv:` mode outside box/triplanar/
+        // generated/chart is E-DELIM.
+        assert_eq!(
+            codes("s = shape {\n  part b = cube(1)\n  \
+                   finish b with:material(name: \"m\") uv:wobble\n}"),
+            vec!["E-DELIM"]
+        );
+        // a valid mode is clean.
+        assert!(codes(
+            "s = shape {\n  part b = cube(1)\n  \
+             finish b with:material(name: \"m\") uv:triplanar\n}"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn relief_depth_constr_anim_cap() {
+        // valid mark host used across the relief-gate cases.
+        let mk = |body: &str| {
+            format!(
+                "s = shape {{\n  part b = cube(1)\n  \
+                 surface top = planar(normal: (0, 0, 1)) on b\n  \
+                 surface m = disc(0.2) on top @ (50%, 50%)\n{body}\n}}"
+            )
+        };
+        // a valid emboss is clean.
+        assert!(codes(&mk("  emboss m depth:0.1")).is_empty());
+        // a non-positive depth literal → E-CONSTR (both emboss and engrave).
+        assert_eq!(codes(&mk("  emboss m depth:-0.1")), vec!["E-CONSTR"]);
+        assert_eq!(codes(&mk("  engrave m depth:0")), vec!["E-CONSTR"]);
+        // a mark whose ultimate host is a Surface-shell part → E-CAP.
+        let shell = "s = shape {\n  part sh = quad(2, 2)\n  \
+                     surface top = planar(normal: (0, 0, 1)) on sh\n  \
+                     surface m = disc(0.2) on top @ (50%, 50%)\n  \
+                     emboss m depth:0.1\n}";
+        assert!(codes(shell).contains(&"E-CAP"), "surface-shell host → E-CAP, got {:?}", codes(shell));
+        // an ANIMATED depth param → E-ANIM.
+        let anim = "s = shape {\n  param dd: distance in 0..1 = 0.2\n  \
+                    animate dd over 0..1 period:1\n  part b = cube(1)\n  \
+                    surface top = planar(normal: (0, 0, 1)) on b\n  \
+                    surface m = disc(0.2) on top @ (50%, 50%)\n  \
+                    emboss m depth:dd\n}";
+        assert!(codes(anim).contains(&"E-ANIM"), "animated depth → E-ANIM, got {:?}", codes(anim));
     }
 
     // ---------------- E-ARG (arity / channels / enum-word slots) ----------------

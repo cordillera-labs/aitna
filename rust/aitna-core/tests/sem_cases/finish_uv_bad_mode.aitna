@@ -1,0 +1,4 @@
+s = shape {
+  part b = cube((1, 1, 1))
+  finish b with:material(name: "m") uv:wobble
+}

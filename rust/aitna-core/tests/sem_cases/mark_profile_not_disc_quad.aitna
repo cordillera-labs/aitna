@@ -1,0 +1,5 @@
+s = shape {
+  part b = cube((1, 1, 1))
+  surface top = planar(normal: (0, 0, 1)) on b
+  surface m = (annulus(0.2, 0.4) on top) @ (0.5, 0.5)
+}

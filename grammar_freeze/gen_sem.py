@@ -147,6 +147,70 @@ BOUNDARY = [
     ("mount_grid_metric_on_conical",
      "s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}\n",
      "E-CAP"),
+    # ---- finish / relief STATEMENT-validation family + charted-mark host gates ----
+    # (`check_finish` / `check_relief` / `_inf_charted_embed`; surfaced by the
+    # fuzz_sem finish/relief lever. Each was unported to sem.rs until 2026-07-24.)
+    # `finish … uv:<mode>` outside box/triplanar/generated/chart → E-DELIM
+    # (`check_finish`, checker.py 4738). A distinct delimiter site from `animate`'s.
+    ("finish_uv_bad_mode",
+     's = shape {\n  part b = cube((1, 1, 1))\n'
+     '  finish b with:material(name: "m") uv:wobble\n}\n',
+     "E-DELIM"),
+    # a non-positive relief depth LITERAL → E-CONSTR (`check_relief`, checker.py
+    # 4680); relief raises/recesses BY depth, so 0 / negative is ill-posed.
+    ("relief_depth_nonpositive",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:-0.1\n}\n",
+     "E-CONSTR"),
+    # a relief depth that reads an ANIMATED param → E-ANIM (`check_relief`,
+    # checker.py 4689); relief is a topology change, not an animation channel. The
+    # param drives a rigid `move` too, so the animate reaches an output (no
+    # W-ANIM-DEAD) — the E-ANIM is the relief-depth site specifically.
+    ("relief_depth_animated",
+     "s = shape {\n  param r: distance in 0.01..1 = 0.2\n"
+     "  part b = cube((1, 1, 1)) |> move((r, 0, 0))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:r\n  animate r loop period: 1\n}\n",
+     "E-ANIM"),
+    # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
+    # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
+    # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)
+    ("relief_host_surface_shell",
+     "s = shape {\n  part sh = quad(2, 2)\n"
+     "  surface top = planar(normal: (0, 0, 1)) on sh\n"
+     "  surface m = (disc(0.2) on top) @ (0.5, 0.5)\n"
+     "  emboss m depth:0.1\n}\n",
+     "E-CAP"),
+    # a charted mark whose `on` host is a WHOLE Solid (not a face) → E-SORT
+    # (`_inf_charted_embed`, checker.py 496). A distinct E-SORT site from the
+    # mount-host / arg-sort cases.
+    ("mark_on_whole_solid",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface m = (disc(0.2) on b) @ (0.5, 0.5)\n}\n",
+     "E-SORT"),
+    # a charted mark whose `on` host is a non-Surface (a Path) → E-SORT
+    # (`_inf_charted_embed`, checker.py 500).
+    ("mark_on_nonsurface_host",
+     "s = shape {\n  surface m = (disc(0.2) on arc(1, 0, 1)) @ (0.5, 0.5)\n}\n",
+     "E-SORT"),
+    # a charted-mark profile that is not disc/quad (v1) → E-CAP
+    # (`_inf_charted_embed`, checker.py 487); an annulus mark is a planned extension.
+    ("mark_profile_not_disc_quad",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  surface m = (annulus(0.2, 0.4) on top) @ (0.5, 0.5)\n}\n",
+     "E-CAP"),
+    # a charted mark whose `on` host is a CLOSED shell (`∂ solid`) → E-CAP
+    # (`_inf_charted_embed`, checker.py 503); no single chart. Distinct site from
+    # the mount closed-shell E-CAP.
+    ("mark_on_closed_shell",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface sh = ∂ b\n"
+     "  surface m = (disc(0.2) on sh) @ (0.5, 0.5)\n}\n",
+     "E-CAP"),
     # E-ARG (arity / unknown channel / positional-where-named / enum-word slot)
     # material/texture channels use the GLUED-call form here so the fixture parses
     # under BOTH front ends (the post-freeze parser attaches named args only via a

@@ -27,11 +27,16 @@ extrude_solid.aitna E-SORT
 faces_from_inline_operand.aitna E-BIND
 faces_smoothed_solid.aitna E-CAP
 fill_open_path.aitna E-CAP
+finish_uv_bad_mode.aitna E-DELIM
 fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
 loft_topology_mismatch.aitna E-CAP
+mark_on_closed_shell.aitna E-CAP
+mark_on_nonsurface_host.aitna E-SORT
+mark_on_whole_solid.aitna E-SORT
+mark_profile_not_disc_quad.aitna E-CAP
 material_bare.aitna E-ARG
 material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
@@ -69,6 +74,9 @@ rel_opaque_userfn_wrapper.aitna W-REL-OPAQUE
 rel_override_joint_replaces_attach.aitna W-REL-OVERRIDE
 rel_reseat_two_attaches.aitna E-RESEAT
 rel_subject_attach_field.aitna E-REL-SUBJECT
+relief_depth_animated.aitna E-ANIM
+relief_depth_nonpositive.aitna E-CONSTR
+relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 round_curved_surface.aitna E-CAP
