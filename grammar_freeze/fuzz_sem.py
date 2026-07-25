@@ -305,11 +305,127 @@ def _inject_mount_probe(prog, rng):
     shape.body.append(A.PartStmt(name="_mnt", expr=call))
 
 
+# ---------------------------------------------------- CSG sort/cap lever
+# Sibling of the mount lever, for the CSG / shape-operation operand family (the big
+# `match h` in sem.rs `_inf_Call` + the boolean Bin/Unary). Same rationale: the base
+# generator's operands are heads `h0…gen` that type as **Any**, and Any is permissive
+# — no sort/cap check ever fires on them. So this injects a `part _csg = <op>(<REAL
+# typed primitives>)` POST-`_sanitize`, feeding genuine Solid / flat-Surface / Path
+# operands so the two-part CSG contract actually trips: wrong operand SORT (E-SORT)
+# and missing facet CAPABILITY (E-CAP / E-BIND). Each primitive's sort was verified
+# against the reference before wiring.
+def _p_solid(rng):
+    """A Solid primitive (Field-carrying: cube/sphere carry FIELD, cyl too)."""
+    return F.pick(rng, [
+        lambda: A.Call(head="cube",
+                       pos=[A.VecLit(items=[A.Num(val=1), A.Num(val=1), A.Num(val=1)])],
+                       named={}, clause_expr={}, blocks={}),
+        lambda: A.Call(head="cyl", pos=[A.Num(val=1), A.Num(val=2)],
+                       named={}, clause_expr={}, blocks={}),
+        lambda: A.Call(head="sphere", pos=[A.Num(val=1)],
+                       named={}, clause_expr={}, blocks={}),
+    ])()
+
+
+def _p_surface(rng):
+    """A flat (Planar) Surface region."""
+    return F.pick(rng, [
+        lambda: A.Call(head="disc", pos=[A.Num(val=1)], named={}, clause_expr={}, blocks={}),
+        lambda: A.Call(head="quad", pos=[A.Num(val=1), A.Num(val=1)],
+                       named={}, clause_expr={}, blocks={}),
+        lambda: A.Call(head="annulus", pos=[A.Num(val=0.5), A.Num(val=1)],
+                       named={}, clause_expr={}, blocks={}),
+    ])()
+
+
+def _p_open_path(rng):
+    """An OPEN Path (not Closed)."""
+    return F.pick(rng, [
+        lambda: A.Call(head="arc", pos=[A.Num(val=1), A.Num(val=0), A.Num(val=1)],
+                       named={}, clause_expr={}, blocks={}),
+        lambda: A.Call(head="segment",
+                       pos=[A.VecLit(items=[A.Num(val=0), A.Num(val=0), A.Num(val=0)]),
+                            A.VecLit(items=[A.Num(val=1), A.Num(val=0), A.Num(val=0)])],
+                       named={}, clause_expr={}, blocks={}),
+    ])()
+
+
+def _p_closed_path(rng):
+    """A CLOSED Path (a loop)."""
+    return A.Call(head="circle", pos=[A.Num(val=1)], named={}, clause_expr={}, blocks={})
+
+
+def _p_any(rng):
+    """Any of the four typed operand families — for uniform head × sort rotation."""
+    return F.pick(rng, [_p_solid, _p_surface, _p_open_path, _p_closed_path])(rng)
+
+
+def _inject_csg_probe(prog, rng):
+    """Append one `part _csg = <csg-op>(<real typed operands>)` to the shape body,
+    rotating head × operand-sort combos across the CSG contract. Covers unary `∂`,
+    binary `∪/∩/∖` (mixed sorts), and the prefix heads — the sort gates (E-SORT) and
+    the facet-capability gates (E-CAP/E-BIND)."""
+    shape = prog[-1]
+    if type(shape).__name__ != "ShapeDef":
+        return
+
+    def call(head, pos, named=None, clause=None):
+        return A.Call(head=head, pos=pos, named=named or {},
+                      clause_expr=clause or {}, blocks={})
+
+    k = rng.randrange(13)
+    if k == 0:      # loft topological agreement — open Path vs closed loop / Surface
+        a = _p_open_path(rng)
+        b = F.pick(rng, [_p_closed_path, _p_surface])(rng)
+        if rng.random() < 0.5:
+            a, b = b, a
+        expr = call("loft", [a, b])
+    elif k == 1:    # faces from <INLINE operand> — not a named ref → E-BIND (+E-SORT if !Solid)
+        src = _p_any(rng)
+        expr = call("faces", [], clause={"from": src})
+    elif k == 2:    # faces <non-solid> → E-CAP/E-SORT ; faces <solid> ok
+        expr = call("faces", [_p_any(rng)])
+    elif k == 3:    # extrude / thicken / shell / fill — build-up sort gates
+        head = F.pick(rng, ["extrude", "thicken", "shell", "fill"])
+        expr = call(head, [_p_any(rng)])
+    elif k == 4:    # boolean ∪/∩/∖ over two typed operands (mixed sorts)
+        op = F.pick(rng, ["∪", "∩", "∖"])
+        expr = A.Bin(op=op, left=_p_any(rng), right=_p_any(rng))
+    elif k == 5:    # boundary ∂ of a typed operand
+        expr = A.Unary(op="∂", operand=_p_any(rng))
+    elif k == 6:    # smoothmin — Field-operand gate (a non-field solid → E-CAP)
+        expr = call("smoothmin", [_p_solid(rng), _p_solid(rng)])
+    elif k == 7:    # weld — uniform-group / planar-surface / rounded-field gates
+        a, b = _p_any(rng), _p_any(rng)
+        named = {"fillet": A.Num(val=0.1)} if rng.random() < 0.5 else {}
+        expr = call("weld", [a, b], named=named)
+    elif k == 8:    # bridge — needs two Solids
+        expr = call("bridge", [_p_any(rng), _p_any(rng)])
+    elif k == 9:    # cap / caps — end cap of a Solid host
+        host = _p_any(rng)
+        expr = call(F.pick(rng, ["cap", "caps"]), [], clause={"on": host})
+    elif k == 10:   # sweep — profile along a rail (Path wanted)
+        expr = call("sweep", [_p_any(rng)], clause={"along": _p_any(rng)})
+    elif k == 11:   # revolve / round / offset / hull / bounds / section
+        head = F.pick(rng, ["revolve", "round", "offset", "hull", "bounds", "section"])
+        expr = call(head, [_p_any(rng)])
+    else:           # curved-face selector on a host
+        head = F.pick(rng, ["cylindrical", "conical", "spherical", "tubular"])
+        expr = call(head, [], clause={"on": _p_any(rng)})
+    shape.body.append(A.PartStmt(name="_csg", expr=expr))
+
+
 # ------------------------------------------------------------ one program
 def gen_src(seed: int) -> str:
     rng = Random(seed)
     prog = [_sanitize(s) for s in F.gen_program(rng)]
-    _inject_mount_probe(prog, rng)   # POST-sanitize: the `on` clause survives rule 5
+    # Per-seed choose which operand-family lever to inject (POST-sanitize, so the
+    # probe's clauses/args survive rule 5): the mount HOST-sort family or the CSG /
+    # shape-op family. Both drive the strict-superset gate.
+    if rng.random() < 0.5:
+        _inject_mount_probe(prog, rng)
+    else:
+        _inject_csg_probe(prog, rng)
     return E.emit_program(prog)
 
 
