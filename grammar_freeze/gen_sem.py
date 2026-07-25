@@ -119,6 +119,12 @@ BOUNDARY = [
     ("bevel_smoothed_solid", "d = bevel(sphere(1), 0.1)\n", "E-CAP"),
     ("faces_smoothed_solid", "d = faces(sphere(1))\n", "E-CAP"),
     ("round_curved_surface", "d = round(cylindrical on cyl(1,2))\n", "E-CAP"),
+    # `<layout> on (∂ solid)` mounts on a CLOSED shell — a Surface, but with no
+    # single chart → E-CAP (`_check_mount`, checker.py 447). A distinct capability
+    # site from the surface-op E-CAPs above; surfaced by the fuzz_sem mount lever.
+    ("mount_grid_on_closed_shell",
+     "s = shape {\n  part b = grid(rows:2, cols:2) on (∂ cube((1,1,1))) of { cube(1) }\n}\n",
+     "E-CAP"),
     # E-ARG (arity / unknown channel / positional-where-named / enum-word slot)
     # material/texture channels use the GLUED-call form here so the fixture parses
     # under BOTH front ends (the post-freeze parser attaches named args only via a

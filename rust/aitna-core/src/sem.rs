@@ -3771,10 +3771,11 @@ impl Sem {
     /// `… on S`): the host must chart to a Surface (a face/ribbon/shell), else
     /// E-SORT. A `faces … from …` provenance selector is exempt — it is a
     /// Group(Surface), but a mount on it selects the single provenance face
-    /// (§3.8/§10). Only the E-SORT host-sort branch is ported here; the
-    /// reference's downstream E-CAP branches (closed-shell / holed-flat / metric
-    /// curvature) are not yet in this common-subset checker — a pre-existing gap,
-    /// not widened by this port.
+    /// (§3.8/§10). Ports the E-SORT host-sort branch and the closed-shell E-CAP
+    /// branch (a `∂ solid` has no single chart). The reference's other E-CAP
+    /// branches (holed-flat non-convex host; metric pitch on a curved face) need
+    /// the vocab surface-selector resolution and are not yet in this common-subset
+    /// checker — a pre-existing gap, not widened by this port.
     fn check_mount_host(&mut self, clauses: &[(String, Expr)]) {
         let Some(host) = Self::clause(clauses, "on") else {
             return;
@@ -3793,6 +3794,16 @@ impl Sem {
                      A group of surfaces? map the mount over `faces` (§3.8)",
                     ht.sort
                 ),
+            );
+            return; // E-SORT and the capability checks are mutually exclusive (checker.py 446)
+        }
+        // checker.py 447: a CLOSED shell (`∂ solid`) has no single chart to mount on.
+        if ht.has(CLOSED) {
+            self.err(
+                "E-CAP",
+                "a closed shell (`∂ solid`) has no single chart — select one face \
+                 to mount on (§3.8)"
+                    .into(),
             );
         }
     }
@@ -11037,6 +11048,17 @@ mod tests {
             "s = shape {\n  let blk: Solid = halfspace(normal:(0,0,1))\n  surface f = faces from blk\n  part b = grid(rows:2, cols:2) on f of { cube(1) }\n}"
         )
         .is_empty());
+    }
+
+    #[test]
+    fn mount_on_closed_shell_is_ecap() {
+        // `<layout> on (∂ solid)` — the host IS a Surface but a CLOSED shell with no
+        // single chart → E-CAP (checker.py 447), NOT E-SORT (the two are mutually
+        // exclusive). This case is what the fuzz_sem mount lever surfaced.
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(rows:2, cols:2) on (∂ cube((1,1,1))) of { cube(1) }\n}"),
+            vec!["E-CAP"]
+        );
     }
 
     #[test]
