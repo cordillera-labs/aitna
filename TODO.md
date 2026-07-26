@@ -6,6 +6,121 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
+## bug: `map (faces s)`'s element type inherits `Closed` from the parent shell
+
+A single face of a closed shell is not itself closed, but the closure element is
+typed as if it were. Measured 2026-07-26:
+
+```aitna
+part blk       = cube (0.5, 0.5, 0.5)
+part panels    = map (faces blk) of { f: Surface -> f |> thicken 0.01 }        -- VALID
+surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }   -- E-CAP
+--   "a closed shell (`∂ solid`) has no single chart — select one face to mark (§3.9)"
+```
+
+The documented panelling idiom (`aitna_cheatsheet.md:366`) works only because
+`thicken` does not gate on `Closed`. Anything that *does* gate on it —a mark host
+(`_check_mount` → `checker.py:506-508`), `extrude`, `fill` — refuses a per-face
+element that is provably a single open patch. So the diagnostic is loud (good) but
+wrong (bad): it describes the parent, not the element.
+
+Narrow and independent of any design call: the element type minted for a `map
+(faces …)` / `map (edges …)` closure should DROP `Closed` (a face is a patch), while
+keeping `Planar`/`Incident` as the underlying face warrants. Check the same question
+for the `Faces`/`Edges` element construction in `_map_elements`
+(`evaluator.py:3116-3130`), which mints one single-face node per face — the runtime
+side already treats them as individual faces, so this is a checker-only divergence.
+
+Note this is only *half* of why `map … of { … mark … }` fails; the other half —
+`emboss`/`engrave`/`finish` not accepting a Group of marks — is a real design
+question, in `PATH_LAYOUT_AND_FRIEZE_PLAN.md` F-e.
+
+## bug: `mirror normal:(…)` is NOT a reflection off the cardinal axes
+
+`mirror normal:(1,1,0) of { … }` checks **VALID with no diagnostics** and emits
+`diag(−1,−1,1)` — determinant **+1**, i.e. a **180° rotation about Z**. It is not a
+reflection at all: a chiral part comes back with its handedness unchanged, and
+because the pseudovector hinge law keys on `det = −1` (§3.2.1) it never fires, so a
+rigged mirror across an oblique plane is silently wrong in geometry *and* rig.
+Measured 2026-07-26.
+
+Mechanism: `_mirror_scale` (`evaluator.py:3315-3325`) builds a **diagonal scale** by
+negating every non-zero component of `normal:`:
+
+| spelling | matrix | what it is |
+|---|---|---|
+| `axis:x` / `normal:(1,0,0)` | `diag(−1,1,1)` | correct |
+| `normal:(1,1,0)` | `diag(−1,−1,1)`, det +1 | a rotation |
+| `normal:(1,1,1)` | `diag(−1,−1,−1)` | point inversion, not a plane reflection |
+
+A diagonal matrix **cannot** represent a reflection about an oblique plane, so the
+fix is a representation change: a Householder reflection `I − 2n̂n̂ᵀ`. The same change
+is what `mirror at:(p)` needs (a plane not through the origin — a legitimate and
+frequently-wanted ask; today only reachable by rebasing the whole stamp with a
+pipeline `|> move`), since that is `T(p) · (I − 2n̂n̂ᵀ) · T(−p)`. Do them together.
+
+Interim, if the fix is not immediate: **refuse a non-cardinal `normal:`** with a loud
+diagnostic rather than silently returning a rotation. A wrong-but-valid reflection is
+the worse failure — `strider_body`-style rigs mirror silently.
+
+Plane-spec design (`normal:`+`at:` vs accepting a `plane` value) is in
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b. Needs a corpus fixture
+(`oblique_mirror_probe`) and the Rust port in the same slice.
+
+## bug: bare `grid` SILENTLY DROPS the z of `gap:` — and the corpus never tests a 3-tuple gap
+
+`grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }` checks **VALID with no
+diagnostics** and builds a FLAT 2×2 at z=0. Measured 2026-07-26 (IR translations:
+`(±0.15, ±0.15, 0.0)` — the `0.9` vanishes).
+
+Mechanism: `_frames_for` coerces the gap with `_v3` (`evaluator.py:2673`) and then
+`_frames_grid` slices it to two components (`evaluator.py:2367-2368`,
+`gx, gy = (…)[:2]`). `COMBINATOR_PARAMS["grid"]` (`vocab.py:246`) validates the
+NAME `gap`, never the value's arity, and `PRIM_PARAMS`-style arity checking doesn't
+reach combinator tuple args.
+
+**`gap:` is load-bearing, so this is not a cosmetic dropped arg.** `gap:` IS the
+metric-pitch mechanism: a chart-free `grid rows:2 cols:2 of { cube 0.05 }` does not
+say where the row and column lines *are*. A grid gets its metric exactly two ways —
+from a **charted host** (or a sub-patch, which supplies the extent the layout
+divides) or from an **explicit `gap:`** between frame positions. So the defect is in
+the pitch mechanism on its own terms. It is NOT the same question as a third grid
+axis: a `rows`×`cols` lattice has no third axis for a z pitch to price, so a
+3-tuple should be **refused loudly** today. (If a `layers:` axis later lands — see
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` Part C.3 — the z slot acquires a meaning it does
+not have now. That is a separate feature and must not be a prerequisite for fixing
+this.)
+
+**How it got missed — a corpus arg-combination hole, and it is systemic.** The
+cheatsheet's own combinator table advertises the 3-tuple form
+(`aitna_cheatsheet.md:345`: `grid rows:4 cols:3 gap:(2,2,0) of { tile }`) and
+**not one corpus asset passes a 3-tuple `gap`** — every use is a 2-tuple (swept
+`eval/programs/*.aitna` + `assets/`, 2026-07-26). Even the advertised example
+would not have caught it: its z is `0`. So the gate battery covers the arg
+*names* thoroughly and the arg *shapes* thinly.
+
+Two decisions, then the work:
+1. **Refuse the 3-tuple** with `E-ARG` ("a bare `grid` is a 2-D lattice — a
+   3-tuple `gap` has no third axis to price"). Cheap, correct now, and forecloses
+   nothing.
+2. **Widen the arg-shape coverage generally.** This class — a named arg accepted
+   with the wrong arity and silently truncated — is the same family as the
+   `panel 0.2` positional drop and the `sector`/`halfspace` named-vs-positional
+   drift already recorded in TECH_DEBT/`vocab.py:145-152`. Worth a sweep: for
+   every combinator/pipe-op arg, one corpus or fuzz case per accepted SHAPE
+   (scalar / 2-tuple / 3-tuple / range), asserting each is either honoured or
+   refused — never truncated. `fuzz_sem`'s arg-family levers are the natural
+   home (recent commits already added prim/combinator arg-family levers).
+
+## language: the 1-D placement domain + frieze symmetry — see PATH_LAYOUT_AND_FRIEZE_PLAN.md
+
+A path as a placement domain (`linear count:12 along seam of { rivet }`), symmetry
+generators on the layout (`glide:`/`mirror:`/`turn:` → the frieze groups), and
+`S @ <chart-path>` to reach the 2-D texturing case. Design SKETCH with live open
+questions, sequenced in `PATH_LAYOUT_AND_FRIEZE_PLAN.md`; nothing ratified. Part A
+discharges an existing spec promise (`aitna_language_brief_v2_3.md:1514` specifies
+`place (along p count:n)`, unimplemented). Not a blocker for anything.
+
 ## Q1 flat vector args, general fix — see TECH_DEBT
 
 `point(x, y, z)` now coerces (2026-07-24); `move`/`scale`/`cube`/… still require the

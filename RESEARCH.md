@@ -849,3 +849,39 @@ The Python reference is pre-freeze (`--` comments); the Rust core is post-freeze
 post-freeze twins. Boundary fixtures must be COMMON-SUBSET (parse on both sides);
 parser-disjoint forms are unit-tested against reference twins instead. See
 TECH_DEBT.md for the split itself.
+
+## `sweep` and `travel` frame the same rail DIFFERENTLY (two path-framing laws)
+
+Aitna has **two** unrelated path-framing conventions, and they disagree on the
+same curve:
+
+- **`sweep`** — `bpy/realize.py:168-200` (`_section_frames`): a parallel-transport
+  / rotation-minimizing frame, seeded from a world-up reference, each frame the
+  previous one rotated by the minimal rotation aligning successive tangents, plus a
+  holonomy-closing pass on closed rails (the residual drift is unwound linearly by
+  arc-length so the section lands back on the seed at the seam).
+- **`travel`** — `rigmath.py:84-118` (`track_z_y`): a per-sample track quaternion
+  (`+Z` on the tangent, `+Y`-up-ish roll), a verbatim port of Blender's *object
+  constraint* utility `to_track_quat("Z","Y")`. No continuity guarantee; its own
+  docstring says "this roll is heuristic, not parallel transport — keep travel-path
+  tangents away from ±Z".
+
+So a part SWEPT along a rail and a part TRAVELLING along the same rail get
+different orientations. The trap is that `_section_frames` already records the bug
+the RMF fixed — "the old per-point world-up reference flipped (z→x) the instant the
+tangent passed ~63° off horizontal, snapping the section ~90°" — i.e. the *same*
+failure class `travel` still carries, fixed on one side only.
+
+Architectural inversion worth knowing: the BETTER law lives in the non-portable,
+non-golden-pinned Blender backend; the WORSE one is the pinned cross-language
+contract (`golden/rigmath_golden.json`, re-implemented in `ide/src/pose.mjs`). So
+"port the framing" and "fix the framing" point in opposite directions until they
+are unified.
+
+Also note a residual discontinuity in the RMF's SEED (not its transport):
+`ref = (0,0,1) if |t0.z| < 0.9 else (1,0,0)` (`realize.py:187`) is a hard branch —
+two nearly-identical rails either side of the threshold get frames ~90° apart.
+
+Unification is planned in `PATH_LAYOUT_AND_FRIEZE_PLAN.md` Part G.1 (adopt the RMF
+everywhere, retire `track_z_y`, re-mint). Until it lands, do not assume a rail's
+frame is consistent across consumers.

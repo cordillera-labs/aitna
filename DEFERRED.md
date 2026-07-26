@@ -547,3 +547,101 @@ Related: the same investigation should settle whether the pre/post-freeze source
 split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser split".
 Note the split is **not** just `#` vs `--`; it is also parenthesized-call-plus-
 clause vs juxtaposition, which is the construct that actually blocks these 23.
+
+## Rig diagnostics don't see INSIDE a stamping combinator — deferred, needs a fix
+
+`check_instances` (`checker.py:1120-1167`) is the gate for `E-INSTANCE` and
+`I-INERT` — "this instanced sub-shape can't move". It misses two shapes of
+stamp, so an inert rig ships with **zero diagnostics**:
+
+1. **`mirror` is not in the gate's head set.** The guard is
+   `self._is_stamp_head(call.head)` with the `mirror` flag DEFAULTED OFF
+   (`checker.py:1136`), and `vocab.STAMP_HEADS` (`vocab.py:94`) does not list
+   `mirror`. Several other call sites pass `mirror=True` deliberately
+   (`checker.py:3763`, `:3804`, `:3846`), so the omission here reads as an
+   oversight, not a decision. `mirror axis:x of { leg(lift: gait) }` over an
+   uncoupled sub-shape gets no I-INERT.
+2. **A NESTED stamp is invisible.** The check reads
+   `_instanced_subshape(block.body)`, which looks for a sub-shape CALL directly
+   in the `of` body. When the body is another combinator
+   (`mirror axis:x of { linear count:3 … of { leg(lift: gait) } }`) it finds a
+   `Call` whose head is `linear`, not a sub-shape, and returns nothing — so the
+   inner instance is never examined at any depth.
+
+Measured 2026-07-26: `mirror axis:x of { linear count:3 offset:(0.16,0.26,0) of
+{ leg(lift: gait) } }` over a sub-shape with an INDEPENDENT DOF checks **VALID,
+no diagnostics**, and compiles to six visibly frozen legs. The same body under a
+bare `linear` correctly earns I-INERT. Nothing about the geometry is wrong — the
+nested stamp itself works (six copies, mirrored pivots, pseudovector-preserved
+hinge axes, and with a COUPLED sub-shape the driver fans out to all six) — it is
+purely the diagnostic that stops at the first combinator.
+
+Why this is not merely cosmetic: nested stampers are how the language expresses
+composed symmetry (`mirror ∘ linear` = a frieze, `mirror ∘ mirror` = a corner
+group — `eval/programs/strider_body.aitna:36-42` is exactly this form). If
+composition is the answer to "how do I express a symmetric rig", then the
+diagnostics must see through composition, or the idiomatic spelling is the one
+with the weakest static analysis.
+
+**Fix shape:** pass `mirror=True` at `checker.py:1136`, and make
+`_instanced_subshape` descend through a stamp-headed body (bounded depth, the
+same hop budget the other resolvers use). Both are small; the reason this is
+parked rather than done is that it wants a fixture per nesting shape in the
+diagnostic-coverage matrix (see TODO "tests: a fixture for EVERY diagnostic
+code"), and the Rust port must gain the same reach in the same slice or
+`fuzz_sem`'s superset property papers over it.
+
+**Trigger:** the diagnostic-coverage campaign reaching I-INERT/E-INSTANCE, or
+the first author-facing report of a silently frozen replicated rig. Related:
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md`, which depends on this reach.
+
+## Language-surface coverage tester — WANTED, not built
+
+We have no measurement of **how much of the language surface the examples corpus
+actually exercises**, and the gap that exposed it was embarrassing: bare `grid`
+silently drops `gap:`'s z component, and the reason nobody noticed is that **not
+one corpus asset passes a 3-tuple `gap`** — every use is a 2-tuple (swept
+2026-07-26). The cheatsheet's own combinator table advertises the 3-tuple form
+(`aitna_cheatsheet.md:345`), and even that example would not have caught it: its z
+is `0`. See TODO "bare `grid` SILENTLY DROPS the z of `gap:`".
+
+The existing gates measure adjacent-but-different things:
+
+- `grammar_freeze/oracle.py` — corpus **acceptance** (does it parse?), not which
+  constructs appear.
+- `grammar_freeze/canon_completeness.py` — canonicalizer coverage over AST node
+  kinds.
+- `fuzz_sem` — generated programs vs the Rust port; a **superset** property over
+  diagnostics, not a statement about the hand-authored corpus.
+- the diagnostic-coverage matrix (TODO "a fixture for EVERY diagnostic code") —
+  coverage of *codes*, not of *constructs*.
+
+None answers "which language surface has no example at all". Wanted: a tester
+that walks the corpus ASTs and reports coverage against the vocabulary's own
+single-source tables — `PRIM_PARAMS`, `TRANSFORM_SIG`, `COMBINATOR_PARAMS`,
+`PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, `STAMP_HEADS`, `MATH1`/`MATH2`/`MATHV`,
+statement kinds, clause words, joint kinds, anim modes, easing names — at the
+granularity that would have caught this one:
+
+1. **head / statement / clause** — is the construct used at all?
+2. **argument NAME** — is each named arg exercised? (well covered today)
+3. **argument SHAPE** — for each arg, is each accepted shape exercised: scalar /
+   2-tuple / 3-tuple / range / named-vs-positional / present-vs-omitted? **This
+   is the tier that is thin, and it is where the silent-truncation class lives**
+   (the `gap` z-drop, the `panel 0.2` positional drop, the `sector`/`halfspace`
+   named-vs-positional drift already in RESEARCH/TECH_DEBT).
+4. **combination** — pairs that interact (a combinator × `on` vs `along` vs bare;
+   a mark × each layout head; `facing:` × each selector).
+
+Two design calls before building it: (a) is it a **report** (a coverage number and
+a gap list, run on demand, like a linter) or a **gate** (fails CI below a
+threshold — risks corpus padding for its own sake); and (b) does it live in
+`grammar_freeze/` beside the other sweeps, or in `tools/`? Tier 3 arguably belongs
+in `fuzz_sem` as arg-family levers instead of in a corpus report — the recent
+prim/combinator/animate-joint arg-family levers are the start of exactly that, so
+the split of responsibility needs deciding rather than duplicating.
+
+**Trigger:** the next silent-truncation or unexercised-construct bug (this will
+recur), or the diagnostic-coverage campaign, whichever comes first. A cheap first
+step that needs no design call: a one-off script that answers "which entries in
+the vocab tables appear zero times in the corpus", run once, findings filed.

@@ -17,9 +17,11 @@ rules. This file is the fast orientation.
 | [TODO.md](TODO.md) | active / planned work. |
 | [AUTHOR_FEEDBACK.md](AUTHOR_FEEDBACK.md) | **untriaged inbox** — problems hit while *authoring an asset* (as opposed to working on the implementation), each with its repro and a proposed fix. Entries leave here on triage, into whichever doc above owns them. |
 | [spec/](spec/) | **normative**: `GRAMMAR_SPEC.md`, `aitna_operational_semantics.md`, `aitna_asset_ir.md`, `aitna_cheatsheet.md`. Behavior changes land in the spec + conformance suites, not the implementation alone. |
+| `*_PLAN.md` | **design threads too large for one entry above** — a surveyed design with its evidence, work breakdown and LIVE open questions. Each Part retires into DECISIONS (ratified) or DEFERRED (parked); the file is deleted when empty. Current: [SORTS_AND_RECOVERY_PLAN.md](SORTS_AND_RECOVERY_PLAN.md) (path sorts + diagnostic recovery), [PATH_LAYOUT_AND_FRIEZE_PLAN.md](PATH_LAYOUT_AND_FRIEZE_PLAN.md) (symmetry as language machinery: path domains, lattices/bonds, phase, marks-as-heightmaps, path framing). **Nothing in a plan file is ratified** — do not implement from one without checking its Status. |
 
 Keep these current as part of the change, not after it: a new gotcha → RESEARCH,
-a design call → DECISIONS, a parked idea → DEFERRED, a known shortcut → TECH_DEBT.
+a design call → DECISIONS, a parked idea → DEFERRED, a known shortcut → TECH_DEBT,
+a large unratified design → a `*_PLAN.md`.
 
 ## Layout
 
