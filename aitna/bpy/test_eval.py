@@ -17,10 +17,26 @@ from . import geo as G
 
 PASS = []
 FAIL = []
+XFAIL = []  # known-broken behavior pinned on purpose — each entry names its TODO exit
 
 
 def ok(name, cond, detail=""):
     (PASS if cond else FAIL).append(name + (f"  — {detail}" if detail and not cond else ""))
+
+
+def xfail(name, fn):
+    """A test that must FAIL until a tracked bug is fixed. `fn` returns truthy when
+    the CORRECT behavior is observed (raising counts as still-broken). While red it
+    records to XFAIL — the suite stays green; the moment the behavior is fixed it
+    lands in FAIL demanding promotion to ok(), so a fix cannot land silently."""
+    try:
+        fixed = bool(fn())
+    except Exception:
+        fixed = False
+    if fixed:
+        FAIL.append(name + "  — XPASS: behavior is now correct; promote this xfail to ok()")
+    else:
+        XFAIL.append(name)
 
 
 def _shape(src):
@@ -593,6 +609,57 @@ def test_mirror_rig():
     ok("mirror-with: per-side phase (antiphase bends)",
        b0 is not None and b1 is not None and abs(b0 + b1) < 1e-6 and abs(b0 - 0.4) < 1e-6,
        f"{b0} vs {b1}")
+
+
+def _mirror_pair(normal):
+    # one raw-geo mirror pair, evaluated through Env directly — eval_shape
+    # catches EvalError per part (skip + warn), which would swallow the guard.
+    # items[1] is Xf(reflect, subj), so .mat IS the reflect matrix on its own
+    # (the cube's move stays in the child).
+    sd = _shape("t = shape { part pair = mirror normal:" + normal +
+                " of { cube (0.1, 0.1, 0.1) |> move (0.5, 0, 0.3) } }")
+    env = E.Env(sd, {})
+    part = next(s for s in sd.body if isinstance(s, A.PartStmt))
+    return env.eval(part.expr).items[1].mat
+
+
+def test_mirror_normal_guard():
+    # A diagonal scale reflects ONLY across a cardinal plane. An oblique
+    # `normal:` used to negate every non-zero component — det +1, a silent
+    # ROTATION (handedness kept, the §3.2.1 pseudovector hinge law never fires)
+    # — so the evaluator now refuses anything but exactly one non-zero
+    # component (TODO.md "mirror normal:"). Cardinal normals still reflect.
+    m = _mirror_pair("(0, 0, -1)")
+    ok("mirror-normal: cardinal normal still reflects",
+       m.xform_point((0.5, 0, 0.3)) == (0.5, 0.0, -0.3), str(m.xform_point((0.5, 0, 0.3))))
+    ok("mirror-normal: cardinal reflection is improper (det<0)",
+       m.linear_det() < 0, str(m.linear_det()))
+
+    for bad in ["(1, 1, 0)", "(1, 1, 1)", "(0, 0, 0)"]:
+        try:
+            _mirror_pair(bad)
+            ok(f"mirror-normal: oblique {bad} refused", False, "no error raised")
+        except E.EvalError as e:
+            ok(f"mirror-normal: oblique {bad} refused",
+               "cardinal-plane" in str(e), str(e))
+
+
+def test_mirror_oblique_householder():
+    # THE REAL FIX (TODO.md "mirror normal:"): an oblique mirror must be the
+    # Householder reflection I − 2n̂n̂ᵀ. For n̂ = (1,1,0)/√2 that maps the cube
+    # center (0.5, 0, 0.3) to (0, −0.5, 0.3) with det −1 (handedness flips).
+    # Today the interim guard refuses the oblique normal, so this is XFAIL;
+    # making it pass means implementing the Householder form (with `mirror at:`
+    # riding the same change), removing the guard, promoting this to ok(), and
+    # landing the Rust port + an oblique_mirror_probe corpus fixture in the
+    # same slice (un-ignore `mirror_oblique_normal_is_a_true_reflection` in
+    # rust/aitna-core/tests/eval_geo.rs).
+    def correct():
+        m = _mirror_pair("(1, 1, 0)")
+        c = m.xform_point((0.5, 0.0, 0.3))
+        return (abs(c[0]) < 1e-9 and abs(c[1] + 0.5) < 1e-9
+                and abs(c[2] - 0.3) < 1e-9 and m.linear_det() < 0)
+    xfail("mirror-normal: oblique (1,1,0) is a true Householder reflection", correct)
 
 
 def test_rig_teeth():
@@ -4525,10 +4592,15 @@ def main():
     test_revolve_flat_fold()
     test_dof_units_by_sort()
     test_const_shadowing_flip()
+    test_mirror_normal_guard()
+    test_mirror_oblique_householder()
     for f in FAIL:
         print("  FAIL", f)
+    for f in XFAIL:
+        print("  XFAIL (expected — tracked in TODO.md)", f)
     print("=" * 60)
-    print(f"eval/parser/suppression tests: {len(PASS)} passed, {len(FAIL)} failed")
+    print(f"eval/parser/suppression tests: {len(PASS)} passed, {len(FAIL)} failed"
+          + (f", {len(XFAIL)} expected-fail" if XFAIL else ""))
     print("=" * 60)
     return 1 if FAIL else 0
 

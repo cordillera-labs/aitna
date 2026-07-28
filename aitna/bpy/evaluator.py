@@ -3320,7 +3320,20 @@ class Env:
                 return {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id]
         if "normal" in n.named:
             v = self._v3(self.eval(n.named["normal"]))
-            return tuple(-1.0 if abs(c) > 1e-6 else 1.0 for c in v)
+            live = [abs(c) > 1e-6 for c in v]
+            if sum(live) != 1:
+                # A diagonal scale reflects ONLY across a cardinal plane:
+                # negating two components is det +1 (a rotation, handedness
+                # preserved — the §3.2.1 pseudovector law keyed on det<0 never
+                # fires), three is a point inversion. Refuse rather than emit
+                # the wrong transform; the Householder form (I − 2n̂n̂ᵀ) is the
+                # real fix — TODO.md "mirror normal:".
+                raise EvalError(
+                    f"mirror normal:{v} is not a cardinal-plane reflection — "
+                    "an oblique mirror needs the Householder form, which is "
+                    "not implemented yet; give a normal with exactly one "
+                    "non-zero component, or axis:x|y|z")
+            return tuple(-1.0 if hit else 1.0 for hit in live)
         return (-1, 1, 1)
 
     # =================== smooth / weld ===================

@@ -2168,9 +2168,13 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// `_mirror_scale` (`evaluator.py:3309`): the reflect scale vector for
-    /// `mirror(axis:x|y|z)` (a named principal axis) or `mirror(normal:(v))` (−1 on
-    /// each non-zero component). A missing/unrecognized axis falls through to the
+    /// `_mirror_scale` (`evaluator.py:3315`): the reflect scale vector for
+    /// `mirror(axis:x|y|z)` (a named principal axis) or `mirror(normal:(v))` with a
+    /// CARDINAL normal (exactly one non-zero component → −1 in that lane). An
+    /// oblique normal is REFUSED, matching the reference guard: a diagonal scale
+    /// cannot reflect across an oblique plane (two negated lanes is a det +1
+    /// rotation, three a point inversion) — the Householder form is the real fix
+    /// (TODO.md "mirror normal:"). A missing/unrecognized axis falls through to the
     /// default x-reflection (matching the reference — it does NOT error here).
     fn mirror_scale(&mut self, head: &Expr) -> Result<[f64; 3], String> {
         let named = clause_head_named(head);
@@ -2186,10 +2190,20 @@ impl<'a> Env<'a> {
         }
         if let Some((_, e)) = named.iter().find(|(k, _)| k == "normal") {
             let v = self.eval(e)?.v3()?;
+            let live = [v[0].abs() > 1e-6, v[1].abs() > 1e-6, v[2].abs() > 1e-6];
+            if live.iter().filter(|&&hit| hit).count() != 1 {
+                return Err(format!(
+                    "mirror normal:({}, {}, {}) is not a cardinal-plane reflection — \
+                     an oblique mirror needs the Householder form, which is not \
+                     implemented yet; give a normal with exactly one non-zero \
+                     component, or axis:x|y|z",
+                    v[0], v[1], v[2]
+                ));
+            }
             return Ok([
-                if v[0].abs() > 1e-6 { -1.0 } else { 1.0 },
-                if v[1].abs() > 1e-6 { -1.0 } else { 1.0 },
-                if v[2].abs() > 1e-6 { -1.0 } else { 1.0 },
+                if live[0] { -1.0 } else { 1.0 },
+                if live[1] { -1.0 } else { 1.0 },
+                if live[2] { -1.0 } else { 1.0 },
             ]);
         }
         Ok([-1.0, 1.0, 1.0])

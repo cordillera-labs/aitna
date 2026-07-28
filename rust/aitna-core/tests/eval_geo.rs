@@ -1233,6 +1233,87 @@ fn mirror_geo_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// The raw-geo mirror pair for a given `mirror(…)` head spelling: parse, eval the
+/// single part through `eval_mirror_geo`, return the MIRRORED side (`items[1]`,
+/// an `Xf(reflect, subj)` — the outer mat is the reflect stamp on its own).
+fn mirror_pair(head: &str) -> Result<Geo, String> {
+    let src = format!(
+        "t = shape {{\n  part pair = {head} of {{ cube((0.1, 0.1, 0.1)) |> move((0.5, 0, 0.3)) }}\n}}\n"
+    );
+    let prog = aitna_core::parse(&src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { name, body } if name == "t" => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let mut env = Env::from_body(body);
+    let part = body
+        .iter()
+        .find_map(|st| match &st.kind {
+            StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+            _ => None,
+        })
+        .expect("part");
+    let geo = env.eval(part)?.geo()?;
+    match geo {
+        Geo::Group { mut items, .. } if items.len() == 2 => Ok(items.remove(1)),
+        other => Err(format!("expected a 2-item Group, got {other:?}")),
+    }
+}
+
+/// The outer reflect stamp of a mirrored side as a `Mat4`.
+fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
+    let Geo::Xf { mat, .. } = side else {
+        panic!("mirrored side is not an Xf: {side:?}")
+    };
+    let Geo::Mat4 { m } = *mat else { panic!("Xf mat is not a Mat4") };
+    aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
+}
+
+/// GREEN — the interim oblique-`normal:` guard (reference `_mirror_scale` parity,
+/// TODO.md "mirror normal:"): a diagonal scale reflects only across a CARDINAL
+/// plane — negating two components is a det +1 ROTATION (handedness kept, the
+/// §3.2.1 pseudovector hinge law never fires), three a point inversion — so
+/// anything but exactly one non-zero component refuses loudly instead of silently
+/// emitting the wrong transform. A cardinal `normal:` still reflects. (The
+/// instance tier's `compile::mirror_stamps` refuses ALL `normal:` spellings
+/// independently.)
+#[test]
+fn mirror_oblique_normal_is_refused() {
+    for bad in [
+        "mirror(normal: (1, 1, 0))",
+        "mirror(normal: (1, 1, 1))",
+        "mirror(normal: (0, 0, 0))",
+    ] {
+        let err = mirror_pair(bad).expect_err("oblique normal must refuse");
+        assert!(err.contains("cardinal-plane"), "wrong error for {bad}: {err}");
+    }
+    let m = reflect_mat(mirror_pair("mirror(normal: (0, 0, -1))").expect("cardinal normal evals"));
+    assert_eq!(m.xform_point([0.5, 0.0, 0.3]), [0.5, 0.0, -0.3]);
+    assert!(m.linear_det() < 0.0, "cardinal reflection must be improper");
+}
+
+/// RED — the REAL oblique-mirror fix (TODO.md "mirror normal:"): an oblique
+/// `normal:` must produce the Householder reflection I − 2n̂n̂ᵀ — for n̂ = (1,1,0)/√2
+/// the reflect stamp maps (0.5, 0, 0.3) → (0, −0.5, 0.3) with det −1 (handedness
+/// flips). Un-ignoring this is part of the fix slice: implement Householder on
+/// BOTH front ends (+ `mirror at:`, same representation change), drop the interim
+/// guards, promote the test_eval xfail to ok(), add the oblique_mirror_probe
+/// corpus fixture.
+#[test]
+#[ignore = "interim guard refuses oblique mirror normals — un-ignore with the Householder fix (TODO.md \"mirror normal:\")"]
+fn mirror_oblique_normal_is_a_true_reflection() {
+    let m = reflect_mat(mirror_pair("mirror(normal: (1, 1, 0))").expect("oblique normal must evaluate"));
+    let c = m.xform_point([0.5, 0.0, 0.3]);
+    assert!(
+        (c[0]).abs() < 1e-9 && (c[1] + 0.5).abs() < 1e-9 && (c[2] - 0.3).abs() < 1e-9,
+        "Householder image of the cube center is wrong: {c:?}"
+    );
+    assert!(m.linear_det() < 0.0, "an oblique mirror must be improper (det<0)");
+}
+
 /// RED — `linear(count:3, offset:(0,0,0.3)) of { seg }`: a CHART-FREE linear
 /// replicator baking `row::N__bar` instance parts. Rust `combinator_of` harvests
 /// only `linear ON S` flat charts plus chart-free `mirror`/`place(radial|ring)`;

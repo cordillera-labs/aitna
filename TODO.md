@@ -59,13 +59,21 @@ is what `mirror at:(p)` needs (a plane not through the origin — a legitimate a
 frequently-wanted ask; today only reachable by rebasing the whole stamp with a
 pipeline `|> move`), since that is `T(p) · (I − 2n̂n̂ᵀ) · T(−p)`. Do them together.
 
-Interim, if the fix is not immediate: **refuse a non-cardinal `normal:`** with a loud
-diagnostic rather than silently returning a rotation. A wrong-but-valid reflection is
-the worse failure — `strider_body`-style rigs mirror silently.
+**Interim guard LANDED 2026-07-28**: both evaluators now refuse a `normal:` without
+exactly one non-zero component (`_mirror_scale` raises EvalError; Rust
+`eval::mirror_scale` errors — the instance tier's `compile::mirror_stamps` already
+refused all `normal:` spellings). The silent-rotation failure mode is closed; the
+Householder fix remains open, with the failing tests already planted:
+- `test_eval` `test_mirror_oblique_householder` — XFAIL asserting the true
+  Householder image + det −1; flips to a hard FAIL demanding promotion the moment
+  the behavior is correct.
+- `rust/aitna-core/tests/eval_geo.rs` `mirror_oblique_normal_is_a_true_reflection`
+  — same assertions, `#[ignore]`d; un-ignore as part of the fix.
 
 Plane-spec design (`normal:`+`at:` vs accepting a `plane` value) is in
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b. Needs a corpus fixture
-(`oblique_mirror_probe`) and the Rust port in the same slice.
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b. The fix slice: Householder `I − 2n̂n̂ᵀ` in
+both front ends (+ `mirror at:`, same representation change), remove the interim
+guards, promote both tests, corpus fixture (`oblique_mirror_probe`).
 
 ## bug: bare `grid` SILENTLY DROPS the z of `gap:` — and the corpus never tests a 3-tuple gap
 
