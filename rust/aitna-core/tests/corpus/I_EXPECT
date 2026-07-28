@@ -8,6 +8,7 @@ eval__programs__beam_scanner.aitna I-LET:1
 eval__programs__bench_grinder.aitna I-LET:1
 eval__programs__boom_crane.aitna I-ANIM-OVER:1,I-LET:1
 eval__programs__booster_tile.aitna I-HOLLOW:1,I-LET:1
+eval__programs__cap_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
 eval__programs__centrifuge.aitna I-MOUNT:1
@@ -41,6 +42,8 @@ eval__programs__iris_hatch.aitna I-ANIM-OVER:1,I-RIG:1
 eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
+eval__programs__loft_probe.aitna I-LET:1
+eval__programs__map_probe.aitna I-UNIFORM:1
 eval__programs__mathfn_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__millipede_drone.aitna I-LABEL-NAME:1
 eval__programs__mining_crawler.aitna I-ARRAY:1,I-LABEL-NAME:1,I-LET:1
@@ -52,9 +55,11 @@ eval__programs__parked_tool_arm.aitna I-LET:1,I-MIRROR:1
 eval__programs__parts_drawer.aitna I-HOLLOW:2,I-LABEL-NAME:7
 eval__programs__parts_drawer_v2.aitna I-HOLLOW:2,I-LABEL-NAME:7
 eval__programs__pile_driver.aitna I-ARRAY:2,I-LET:1
+eval__programs__planar_cut_probe.aitna I-LET:1
 eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2
 eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
 eval__programs__reactor_core.aitna I-MIRROR:1
+eval__programs__revolve_probe.aitna I-LET:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
 eval__programs__scanner_pylon.aitna I-LET:1
 eval__programs__semaphore_signal.aitna I-LET:1
@@ -64,6 +69,7 @@ eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1
 eval__programs__strider_body.aitna I-ANIM-OVER:1
 eval__programs__sweep_scanner.aitna I-LET:1
+eval__programs__sweep_tube_probe.aitna I-LET:2
 eval__programs__telescoping_mast.aitna I-MOUNT:10
 eval__programs__tower_crane.aitna I-LET:9,I-MOUNT:61
 eval__programs__traction_plate.aitna I-LET:1

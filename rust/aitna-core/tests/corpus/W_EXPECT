@@ -1,5 +1,6 @@
 eval__programs__airlock_keypad.aitna W-RANGE,W-SHADOW-HEAD
 eval__programs__banked_racetrack.aitna W-SHADOW-HEAD
+eval__programs__cap_probe.aitna W-SHADOW-HEAD
 eval__programs__centrifuge.aitna W-ANIM-LCM
 eval__programs__gantry_arm.aitna W-RANGE,W-RANGE,W-SHADOW-HEAD
 eval__programs__gear_spinner_beacon.aitna W-ANIM-LCM
@@ -8,6 +9,7 @@ eval__programs__hull_detail_panel.aitna W-SHADOW-HEAD
 eval__programs__idle_beacon.aitna W-ANIM-MULTI
 eval__programs__indicator_console.aitna W-SHADOW-HEAD
 eval__programs__iris_vent.aitna W-SHADOW-HEAD
+eval__programs__keypad_grid_probe.aitna W-RANGE,W-SHADOW-HEAD
 eval__programs__landing_halo.aitna W-SHADOW-HEAD
 eval__programs__lib__turret.aitna W-SHADOW-HEAD
 eval__programs__loader_arm.aitna W-DOF-UNITS
@@ -17,13 +19,17 @@ eval__programs__ornithopter_drone.aitna W-SHADOW-HEAD,W-SHADOW-HEAD
 eval__programs__parked_tool_arm.aitna W-SHADOW-HEAD
 eval__programs__radiator_bank.aitna W-SHADOW-HEAD
 eval__programs__reactor_lid.aitna W-REL-OVERRIDE
+eval__programs__revolve_probe.aitna W-SHADOW-HEAD
 eval__programs__riveted_bulkhead.aitna W-SHADOW-HEAD
+eval__programs__sample_probe.aitna W-SHADOW-HEAD,W-SHADOW-HEAD
 eval__programs__semaphore_signal.aitna W-SHADOW-HEAD
 eval__programs__sensor_dome.aitna W-REVOLVE-FLAT
 eval__programs__service_bot.aitna W-SHADOW-HEAD
 eval__programs__spaceship_patrol.aitna W-SHADOW-HEAD
+eval__programs__sphere_grid_probe.aitna W-SHADOW-HEAD
 eval__programs__strider_body.aitna W-SHADOW-HEAD
 eval__programs__sweep_scanner.aitna W-ANIM-LCM,W-ANIM-MULTI
+eval__programs__tex_image_probe.aitna W-SHADOW-HEAD
 eval__programs__tuned_silo.aitna W-SHADOW-HEAD
 eval__programs__twin_pod_hauler.aitna W-SHADOW-HEAD
 eval__programs__work_lamp.aitna W-SHADOW-HEAD

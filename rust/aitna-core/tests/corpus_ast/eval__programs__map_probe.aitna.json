@@ -1,0 +1,1 @@
+[["shape","seg",[["part","bar",["pipe",["call",["name","cube"],[["vec",[["num","0.1"],["num","0.1"],["num","0.2"]]]],[]],["call",["name","move"],[["vec",[["num","0"],["num","0"],["num","0.1"]]]],[]]]]]],["shape","map_probe",[["part","stack",["clause","of",["call",["name","map"],[],[["count",["num","2"]]]],["closure",[["i","index"]],["block",[],["name","seg"]]]]]]]]
