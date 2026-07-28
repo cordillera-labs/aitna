@@ -1,52 +1,39 @@
 coral_heatsink = shape {
-  -- A coral-like heat exchanger: warm "grown" metal branches rising from a
-  -- cold, crisply machined base plate. Branches blend into their parent with
-  -- smooth (filleted) unions so the whole organic mass reads as grown, not bolted.
-
-  param arms:       count    in <3,4,5>   = 4
-  param trunk_base: distance in 0.10..0.18 = 0.14
-  param seam:       distance in 0.04..0.10 = 0.07   -- the "grown" blend radius
-
-  -- A single tapering branch arm, grown around its own local origin and pointing
-  -- up (+Z). Thicker at the base, thinner at the tip; itself a smooth blend of a
-  -- short trunk segment and a forked pair so even one arm reads as coral.
-  -- `lift` sets the base radius (so child arms are thinner than the parent),
-  -- `len` the reach, `lean` how far it splays outward.
-  fn arm(lift: distance, len: length, lean: distance): Solid = {
-    -- main tapering stalk: a frustum (cone with a top radius) = thick base, thin tip
-    let stalk: Solid = cone lift len (lift * 0.45)
-    -- two smaller forked tips splaying out near the top
-    let fork_a: Solid = cone (lift * 0.5) (len * 0.55) (lift * 0.2)
-      |> roty (deg(32))
-      |> move (lean, 0, len * 0.82)
-    let fork_b: Solid = cone (lift * 0.5) (len * 0.55) (lift * 0.2)
-      |> roty (deg(-32))
-      |> move (-lean, 0, len * 0.82)
-    -- smooth blends: each fork grows seamlessly out of the stalk
-    let forked: Solid = smoothmin(stalk, fork_a, k:seam)
-    result smoothmin(forked, fork_b, k:seam)
-  }
-
-  -- central trunk the whole coral grows from
-  let trunk: Solid = cone trunk_base 0.9 (trunk_base * 0.55)
-
-  -- the branch arms, splayed around the trunk on a ring, each turned outward
-  let arm_frames: FrameSet = ring count:arms radius:0.16 at:(0, 0, 0.32)
+  # A coral-like heat exchanger: warm "grown" metal branches rising from a
+  # cold, crisply machined base plate. Branches blend into their parent with
+  # smooth (filleted) unions so the whole organic mass reads as grown, not bolted.
+  param arms: count in <3, 4, 5> = 4
+  param trunk_base: distance in 0.1..0.18 = 0.14
+  param seam: distance in 0.04..0.1 = 0.07  # the "grown" blend radius
+  # A single tapering branch arm, grown around its own local origin and pointing
+  # up (+Z). Thicker at the base, thinner at the tip; itself a smooth blend of a
+  # short trunk segment and a forked pair so even one arm reads as coral.
+  # `lift` sets the base radius (so child arms are thinner than the parent),
+  # `len` the reach, `lean` how far it splays outward.
+  fn arm(lift: distance, len: length, lean: distance): Solid = { 
+  # main tapering stalk: a frustum (cone with a top radius) = thick base, thin tip
+  let stalk: Solid = cone(lift, len, lift * 0.45)
+  # two smaller forked tips splaying out near the top
+  let fork_a: Solid = cone(lift * 0.5, len * 0.55, lift * 0.2) |> roty(deg(32)) |> move((lean, 0, len * 0.82))
+  let fork_b: Solid = cone(lift * 0.5, len * 0.55, lift * 0.2) |> roty(deg(-32)) |> move((-lean, 0, len * 0.82))
+  # smooth blends: each fork grows seamlessly out of the stalk
+  let forked: Solid = smoothmin(stalk, fork_a, k: seam)
+  result smoothmin(forked, fork_b, k: seam)
+}
+  # central trunk the whole coral grows from
+  let trunk: Solid = cone(trunk_base, 0.9, trunk_base * 0.55)
+  # the branch arms, splayed around the trunk on a ring, each turned outward
+  let arm_frames: FrameSet = ring(count: arms, radius: 0.16, at: (0, 0, 0.32))
   let branch: Solid = arm(lift: trunk_base * 0.7, len: 0.7, lean: 0.12)
-  let branches: Group = place arm_frames of { branch }
-
-  -- rounded (smooth-union) weld of the arm array → one grown field solid
-  let arm_mass: Solid = weld branches fillet:seam
-
-  -- crisp machined base plate (cold industrial contrast) with a beveled rim
-  part base = box (-0.5, -0.5, 0) (0.5, 0.5, 0.12) |> bevel 0.02
-
-  -- a low machined collar fitting where the coral meets the plate
-  part collar = cyl 0.22 0.06 |> move (0, 0, 0.12) |> bevel 0.015
-
-  -- the grown coral mass: trunk + arm array, smooth-blended into one organic body
-  part coral = smoothmin(trunk, arm_mass, k:seam) |> move (0, 0, 0.16)
-
-  anchor top   = point (0, 0, 1.3)
-  surface mount = planar on base normal:(0, 0, 1)
+  let branches: Group = place(arm_frames) of { branch }
+  # rounded (smooth-union) weld of the arm array → one grown field solid
+  let arm_mass: Solid = weld(branches, fillet: seam)
+  # crisp machined base plate (cold industrial contrast) with a beveled rim
+  part base = box((-0.5, -0.5, 0), (0.5, 0.5, 0.12)) |> bevel(0.02)
+  # a low machined collar fitting where the coral meets the plate
+  part collar = cyl(0.22, 0.06) |> move((0, 0, 0.12)) |> bevel(0.015)
+  # the grown coral mass: trunk + arm array, smooth-blended into one organic body
+  part coral = smoothmin(trunk, arm_mass, k: seam) |> move((0, 0, 0.16))
+  anchor top = point((0, 0, 1.3))
+  surface mount = planar(normal: (0, 0, 1)) on base
 }

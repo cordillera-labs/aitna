@@ -1,40 +1,30 @@
 cargo_drum = shape {
   param drum_radius: distance in 0.3..0.6 = 0.42
   param drum_height: distance in 0.8..1.4 = 1.1
-
-  -- broad cylinder, standing upright, base flush on the ground
-  part drum_body = disc drum_radius |> extrude drum_height
-
-  surface drum_wall = cylindrical on drum_body axis:(0,0,1)
-  surface drum_top  = planar on drum_body normal:(0,0,1)
-
-  let badge_size: distance  = 0.16
+  # broad cylinder, standing upright, base flush on the ground
+  part drum_body = disc(drum_radius) |> extrude(drum_height)
+  surface drum_wall = cylindrical(axis: (0, 0, 1)) on drum_body
+  surface drum_top = planar(normal: (0, 0, 1)) on drum_body
+  let badge_size: distance = 0.16
   let badge_depth: distance = 0.012
-
-  -- square inspection badge: proud of the curved wall, conforms to it, fuses in
-  surface badge_face = quad badge_size badge_size on drum_wall @ (0%, 50%)
+  # square inspection badge: proud of the curved wall, conforms to it, fuses in
+  surface badge_face = (quad(badge_size, badge_size) on drum_wall) @ (0%, 50%)
   emboss badge_face depth:badge_depth
-
-  let slot_width: distance  = 0.22
+  let slot_width: distance = 0.22
   let slot_height: distance = 0.06
-  let slot_depth: distance  = 0.01
-
-  -- short horizontal inventory slot, opposite the badge (u+50%), pressed in shallow
-  surface slot_face = quad slot_width slot_height on drum_wall @ (50%, 50%)
+  let slot_depth: distance = 0.01
+  # short horizontal inventory slot, opposite the badge (u+50%), pressed in shallow
+  surface slot_face = (quad(slot_width, slot_height) on drum_wall) @ (50%, 50%)
   engrave slot_face depth:slot_depth
-
   let boss_radius: distance = 0.14
-  let boss_depth: distance  = 0.02
-
-  -- raised circular lid boss on the flat top, fused
-  surface lid_boss_face = disc boss_radius on drum_top @ center
+  let boss_depth: distance = 0.02
+  # raised circular lid boss on the flat top, fused
+  surface lid_boss_face = (disc(boss_radius) on drum_top) @ center
   emboss lid_boss_face depth:boss_depth
-
-  let drum_paint: Material   = material base_color:(0.45,0.47,0.50) metallic:0.5 roughness:0.45
-  let signal_paint: Material = material base_color:(0.95,0.25,0.02) roughness:0.35
-  let slot_paint: Material   = material base_color:(0.03,0.03,0.03) roughness:0.7
-
-  finish all        with:drum_paint
-  finish badge_face  with:signal_paint
-  finish slot_face   with:slot_paint
+  let drum_paint: Material = material(base_color: (0.45, 0.47, 0.5), metallic: 0.5, roughness: 0.45)
+  let signal_paint: Material = material(base_color: (0.95, 0.25, 0.02), roughness: 0.35)
+  let slot_paint: Material = material(base_color: (0.03, 0.03, 0.03), roughness: 0.7)
+  finish all with:drum_paint
+  finish badge_face with:signal_paint
+  finish slot_face with:slot_paint
 }

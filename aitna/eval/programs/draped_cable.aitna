@@ -1,78 +1,40 @@
--- Draped power cable / hose run
--- Two anchor bracket posts with cables sagging in catenary curves between them.
--- Posts sit at x = -1.2 and x = +1.2; cables droop down to about z = -0.25 at mid-span.
--- Low-poly future-industrial aesthetic.
-
+# Draped power cable / hose run
+# Two anchor bracket posts with cables sagging in catenary curves between them.
+# Posts sit at x = -1.2 and x = +1.2; cables droop down to about z = -0.25 at mid-span.
+# Low-poly future-industrial aesthetic.
 draped_cable = shape {
-  -- Cable profile: thin round tube cross-section
-  let cable_profile: Surface = disc 0.025
-
-  -- Primary cable: catenary-like droop from left bracket top to right bracket top
-  -- Points: left attach → two intermediate sag points → right attach
-  let primary_rail: Path = catmull [
-    (-1.2, 0.0, 0.9),
-    (-0.6, 0.0, 0.55),
-    ( 0.0, 0.0, 0.38),
-    ( 0.6, 0.0, 0.55),
-    ( 1.2, 0.0, 0.9)
-  ]
-
-  -- Secondary cable offset slightly in Y for a bundled-run look
-  let secondary_rail: Path = catmull [
-    (-1.2, 0.06, 0.9),
-    (-0.6, 0.06, 0.56),
-    ( 0.0, 0.06, 0.4),
-    ( 0.6, 0.06, 0.56),
-    ( 1.2, 0.06, 0.9)
-  ]
-
-  -- Third cable (thicker conduit / hose), droops lower
-  let hose_profile: Surface = disc 0.04
-  let hose_rail: Path = catmull [
-    (-1.2, -0.07, 0.88),
-    (-0.6, -0.07, 0.5),
-    ( 0.0, -0.07, 0.3),
-    ( 0.6, -0.07, 0.5),
-    ( 1.2, -0.07, 0.88)
-  ]
-
-  -- Anchor bracket post: vertical pillar with a collar at top where cables attach
-  let post_shaft: Solid  = cyl 0.06 0.9
-  let post_collar: Solid = cyl 0.1 0.08 |> move (0.0, 0.0, 0.44)
-  let post_base: Solid   = cyl 0.12 0.05 |> move (0.0, 0.0, -0.45)
-  let bracket_arm: Solid = box (-0.005, -0.08, 0.82) (0.005, 0.08, 0.92)
-
-  -- Single bracket assembly (centred at origin, foot at z = -0.45)
+  # Cable profile: thin round tube cross-section
+  let cable_profile: Surface = disc(0.025)
+  # Primary cable: catenary-like droop from left bracket top to right bracket top
+  # Points: left attach → two intermediate sag points → right attach
+  let primary_rail: Path = catmull([(-1.2, 0, 0.9), (-0.6, 0, 0.55), (0, 0, 0.38), (0.6, 0, 0.55), (1.2, 0, 0.9)])
+  # Secondary cable offset slightly in Y for a bundled-run look
+  let secondary_rail: Path = catmull([(-1.2, 0.06, 0.9), (-0.6, 0.06, 0.56), (0, 0.06, 0.4), (0.6, 0.06, 0.56), (1.2, 0.06, 0.9)])
+  # Third cable (thicker conduit / hose), droops lower
+  let hose_profile: Surface = disc(0.04)
+  let hose_rail: Path = catmull([(-1.2, -0.07, 0.88), (-0.6, -0.07, 0.5), (0, -0.07, 0.3), (0.6, -0.07, 0.5), (1.2, -0.07, 0.88)])
+  # Anchor bracket post: vertical pillar with a collar at top where cables attach
+  let post_shaft: Solid = cyl(0.06, 0.9)
+  let post_collar: Solid = cyl(0.1, 0.08) |> move((0, 0, 0.44))
+  let post_base: Solid = cyl(0.12, 0.05) |> move((0, 0, -0.45))
+  let bracket_arm: Solid = box((-0.005, -0.08, 0.82), (0.005, 0.08, 0.92))
+  # Single bracket assembly (centred at origin, foot at z = -0.45)
   let bracket: Solid = post_shaft ∪ post_collar ∪ post_base ∪ bracket_arm
-
-  -- Saddle clamps: small nubs on the bracket arm where each cable seats
-  let clamp_shape: Solid = cyl 0.035 0.04
-
-  let left_clamp_primary:   Solid = clamp_shape |> move (-1.2,  0.0,  0.9)
-  let left_clamp_secondary: Solid = clamp_shape |> move (-1.2,  0.06, 0.9)
-  let left_clamp_hose:      Solid = clamp_shape |> move (-1.2, -0.07, 0.88)
-
-  let right_clamp_primary:   Solid = clamp_shape |> move (1.2,  0.0,  0.9)
-  let right_clamp_secondary: Solid = clamp_shape |> move (1.2,  0.06, 0.9)
-  let right_clamp_hose:      Solid = clamp_shape |> move (1.2, -0.07, 0.88)
-
-  -- Output parts
-  part cable_primary   = sweep cable_profile along primary_rail
-  part cable_secondary = sweep cable_profile along secondary_rail
-  part cable_hose      = sweep hose_profile along hose_rail
-
-  part post_left  = bracket |> move (-1.2, 0.0, 0.0)
-  part post_right = bracket |> move ( 1.2, 0.0, 0.0)
-
-  part clamps = group [
-    left_clamp_primary,
-    left_clamp_secondary,
-    left_clamp_hose,
-    right_clamp_primary,
-    right_clamp_secondary,
-    right_clamp_hose
-  ]
-
-  anchor left_attach  = point (-1.2, 0.0, 0.9)
-  anchor right_attach = point ( 1.2, 0.0, 0.9)
+  # Saddle clamps: small nubs on the bracket arm where each cable seats
+  let clamp_shape: Solid = cyl(0.035, 0.04)
+  let left_clamp_primary: Solid = clamp_shape |> move((-1.2, 0, 0.9))
+  let left_clamp_secondary: Solid = clamp_shape |> move((-1.2, 0.06, 0.9))
+  let left_clamp_hose: Solid = clamp_shape |> move((-1.2, -0.07, 0.88))
+  let right_clamp_primary: Solid = clamp_shape |> move((1.2, 0, 0.9))
+  let right_clamp_secondary: Solid = clamp_shape |> move((1.2, 0.06, 0.9))
+  let right_clamp_hose: Solid = clamp_shape |> move((1.2, -0.07, 0.88))
+  # Output parts
+  part cable_primary = sweep(cable_profile) along primary_rail
+  part cable_secondary = sweep(cable_profile) along secondary_rail
+  part cable_hose = sweep(hose_profile) along hose_rail
+  part post_left = bracket |> move((-1.2, 0, 0))
+  part post_right = bracket |> move((1.2, 0, 0))
+  part clamps = group([left_clamp_primary, left_clamp_secondary, left_clamp_hose, right_clamp_primary, right_clamp_secondary, right_clamp_hose])
+  anchor left_attach = point((-1.2, 0, 0.9))
+  anchor right_attach = point((1.2, 0, 0.9))
 }

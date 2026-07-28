@@ -1,33 +1,25 @@
 reactor_lid_v2 = shape {
-  param vessel_radius: distance in 0.4..0.9  = 0.6
-  param vessel_height: distance in 0.2..0.6  = 0.35
-
+  param vessel_radius: distance in 0.4..0.9 = 0.6
+  param vessel_height: distance in 0.2..0.6 = 0.35
   param stem_radius: distance in 0.05..0.15 = 0.09
   param stem_height: distance in 0.08..0.22 = 0.14
-
-  param wheel_radius:      distance in 0.15..0.35 = 0.24
+  param wheel_radius: distance in 0.15..0.35 = 0.24
   param wheel_tube_radius: distance in 0.02..0.05 = 0.028
-
-  let hazard_coat:  Material = material base_color:(0.95,0.55,0.05) roughness:0.55
-  let hull_steel:   Material = material base_color:(0.52,0.55,0.58) metallic:1.0 roughness:0.35
-  let wheel_finish: Material = material base_color:(0.75,0.76,0.78) metallic:0.9  roughness:0.25
-
-  -- squat vessel standing on its flat bottom end (base at z=0, top at z=vessel_height)
-  part vessel = cyl vessel_radius vessel_height |> move (0,0, vessel_height/2)
-  surface vessel_top = planar on vessel normal:(0,0,1)
-
-  -- stem and wheel both derive their height from vessel_height, so they stay seated
-  -- on the exact same top face vessel_top names, even as vessel_height is tuned
-  part stem = cyl stem_radius stem_height |> move (0,0, vessel_height + stem_height/2)
-
-  part wheel = sweep (disc wheel_tube_radius) along (circle wheel_radius)
-    |> move (0,0, vessel_height + stem_height)
-
-  anchor stem_axis = axis (segment (0,0,vessel_height) (0,0, vessel_height + stem_height))
-  joint hub = spin wheel to:stem_axis
-
+  let hazard_coat: Material = material(base_color: (0.95, 0.55, 0.05), roughness: 0.55)
+  let hull_steel: Material = material(base_color: (0.52, 0.55, 0.58), metallic: 1, roughness: 0.35)
+  let wheel_finish: Material = material(base_color: (0.75, 0.76, 0.78), metallic: 0.9, roughness: 0.25)
+  # squat vessel standing on its flat bottom end (base at z=0, top at z=vessel_height)
+  part vessel = cyl(vessel_radius, vessel_height) |> move((0, 0, vessel_height / 2))
+  surface vessel_top = planar(normal: (0, 0, 1)) on vessel
+  # stem and wheel both derive their height from vessel_height, so they stay seated
+  # on the exact same top face vessel_top names, even as vessel_height is tuned
+  part stem = cyl(stem_radius, stem_height) |> move((0, 0, vessel_height + stem_height / 2))
+  part wheel = (sweep(disc(wheel_tube_radius)) along circle(wheel_radius)) |> move((0, 0, vessel_height + stem_height))
+  anchor stem_axis = axis(segment((0, 0, vessel_height), (0, 0, vessel_height + stem_height)))
+  joint hub = hinge wheel to:stem_axis -> hub: angle in 0..tau
   finish vessel_top with:hazard_coat
-  finish (cylindrical on vessel axis:(0,0,1)) with:hull_steel
-  finish stem  with:hull_steel
+  finish (cylindrical(axis: (0, 0, 1)) on vessel) with:hull_steel
+  finish stem with:hull_steel
   finish wheel with:wheel_finish
+  animate hub loop
 }

@@ -48,10 +48,8 @@ import subprocess
 import sys
 
 from aitna.parser_postfreeze import parse as rd_parse
-from aitna.parser import parse as pre_parse
 from aitna import ast as A
 from grammar_freeze import grammar_peg as G
-from grammar_freeze import emit_postfreeze as EM
 from grammar_freeze import rust_bin as RB
 
 RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
@@ -686,15 +684,10 @@ def main():
 
     sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
     if not probes_only:
-        # corpus: pre-freeze source -> emit post-freeze -> feed identically to all 3
+        # corpus: post-freeze source (the S4 flip) fed identically to all 3
         files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
         for f in files:
-            try:
-                prog = pre_parse(open(f).read())
-                src = EM.emit_program(prog)
-            except Exception:
-                continue
-            sources.append((f'corpus:{os.path.basename(f)}', src))
+            sources.append((f'corpus:{os.path.basename(f)}', open(f).read()))
 
     findings, perrs = run(sources)
 

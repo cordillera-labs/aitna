@@ -1,34 +1,30 @@
--- A gun turret — a reusable, ANIMATED background asset.  The body TRAVERSES
--- (yaw about Z) on its ring and the barrels ELEVATE (pitch) on the body.  Both
--- are COUPLED DOFs for mounting:
---
---     import "lib/turret" as turret
---     part gun = turret.cannon(yaw: bearing, pitch: 0.3) |> move (0, 0.6, -0.3)
---
--- Modelled base-up from z = 0; barrels point +Y (forward).  cyl/cone/prism are
--- CENTRED on the origin, so each is placed by its centre; boxes take corners.
+# A gun turret — a reusable, ANIMATED background asset.  The body TRAVERSES
+# (yaw about Z) on its ring and the barrels ELEVATE (pitch) on the body.  Both
+# are COUPLED DOFs for mounting:
+#
+#     import "lib/turret" as turret
+#     part gun = turret.cannon(yaw: bearing, pitch: 0.3) |> move (0, 0.6, -0.3)
+#
+# Modelled base-up from z = 0; barrels point +Y (forward).  cyl/cone/prism are
+# CENTRED on the origin, so each is placed by its centre; boxes take corners.
 cannon = shape {
-  param yaw:   angle in 0..tau    = 0
+  param yaw: angle in 0..tau = 0
   param pitch: angle in -0.2..0.9 = 0.25
-
-  -- fixed ring seated on the host hull (z 0..0.05), no motion.
-  let ring: Solid = cyl 0.22 0.05 |> move (0, 0, 0.025)
-  part base = ring |> bevel 0.01
-
-  -- the traversing body (a faceted dome z 0.05..0.17 + a front cheek), yaws Z.
-  let dome:  Solid = prism 8 0.18 0.12 |> move (0, 0, 0.11)
-  let cheek: Solid = box (-0.10, -0.16, 0.05) (0.10, 0.02, 0.15)
-  part body = (dome ∪ cheek) |> bevel 0.008
-
-  -- twin barrels elevating out the front (+Y), centred at the body height.
-  let bl: Solid = cyl 0.02 0.5 |> rotx (-pi/2) |> move (-0.05, 0.20, 0.11)
-  let br: Solid = cyl 0.02 0.5 |> rotx (-pi/2) |> move ( 0.05, 0.20, 0.11)
-  part guns = (bl ∪ br) |> bevel 0.004
-
-  -- yaw axis = vertical through the ring centre; pitch axis = horizontal across
-  -- the body.  elevate rides traverse (`on`) so the barrels swing WITH the body.
-  anchor yaw_ax   = axis (segment (0, 0, 0.0) (0, 0, 0.18))
-  anchor pitch_ax = axis (segment (-0.12, 0, 0.11) (0.12, 0, 0.11))
-  joint traverse = hinge body to:yaw_ax               -> y = yaw
-  joint elevate  = hinge guns on traverse to:pitch_ax -> p = pitch
+  # fixed ring seated on the host hull (z 0..0.05), no motion.
+  let ring: Solid = cyl(0.22, 0.05) |> move((0, 0, 0.025))
+  part base = ring |> bevel(0.01)
+  # the traversing body (a faceted dome z 0.05..0.17 + a front cheek), yaws Z.
+  let dome: Solid = prism(8, 0.18, 0.12) |> move((0, 0, 0.11))
+  let cheek: Solid = box((-0.1, -0.16, 0.05), (0.1, 0.02, 0.15))
+  part body = dome ∪ cheek |> bevel(0.008)
+  # twin barrels elevating out the front (+Y), centred at the body height.
+  let bl: Solid = cyl(0.02, 0.5) |> rotx(-pi / 2) |> move((-0.05, 0.2, 0.11))
+  let br: Solid = cyl(0.02, 0.5) |> rotx(-pi / 2) |> move((0.05, 0.2, 0.11))
+  part guns = bl ∪ br |> bevel(0.004)
+  # yaw axis = vertical through the ring centre; pitch axis = horizontal across
+  # the body.  elevate rides traverse (`on`) so the barrels swing WITH the body.
+  anchor yaw_ax = axis(segment((0, 0, 0), (0, 0, 0.18)))
+  anchor pitch_ax = axis(segment((-0.12, 0, 0.11), (0.12, 0, 0.11)))
+  joint traverse = hinge body to:yaw_ax -> y = yaw
+  joint elevate = hinge guns on traverse to:pitch_ax -> p = pitch
 }

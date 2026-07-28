@@ -1,75 +1,52 @@
--- `catmull [...]` + `elbow` gate — the two remaining Path constructors
--- (`_call_catmull` / `_call_elbow`, evaluator.py:1517 / :1540).
---
--- catmull is a UNIFORM Catmull-Rom with ENDPOINT DOUBLING, delegated to
--- `pathmath.catmull_rom`: `(len(P) - 1) * 10 + 1` sampled points. Its basis is a
--- left-to-right `+` chain (`2*p1`, then the t, t² and t³ terms, each coefficient
--- itself a left fold) and float `+` is not associative, so the ORDER is
--- load-bearing — a Horner factoring, or merely commuting `4*p2` ahead of `-5*p1`,
--- shifts the last ULP. A travel joint carries its whole sampled curve on the wire
--- as `path`, so every one of those points is gated here.
---
--- `loop_rail` REPEATS its first control point, so the sampled polyline's first and
--- last points coincide and `pathmath.sample_polyline` takes its CLOSED branch
--- (`t % 1.0`) instead of clamping. `circulate` sits at t = 1: on a closed path that
--- wraps to 0, so the joint `axis` is the FIRST segment's tangent — a clamping
--- (open) reading would hand back the LAST segment's. That is the cyclic-travel
--- discriminator, and the arc-length walk it runs is where the `math.dist` /
--- Neumaier determinism bug lived.
---
--- elbow bare is its 3 points verbatim; `fillet:` trims each leg back to
--- `min(fillet, L/2)` from the corner and rounds with a 9-point quadratic Bézier
--- (11 points total). `_trim`'s `L = math.sqrt(sum(x * x for x in d))` is the
--- BUILTIN `sum()` — Neumaier-compensated, NOT a naive fold and NOT `math.dist`.
--- No corpus asset takes the `fillet:` arm; `rounded_duct` / `fillet_ride` are its
--- only coverage.
-
+# `catmull [...]` + `elbow` gate — the two remaining Path constructors
+# (`_call_catmull` / `_call_elbow`, evaluator.py:1517 / :1540).
+#
+# catmull is a UNIFORM Catmull-Rom with ENDPOINT DOUBLING, delegated to
+# `pathmath.catmull_rom`: `(len(P) - 1) * 10 + 1` sampled points. Its basis is a
+# left-to-right `+` chain (`2*p1`, then the t, t² and t³ terms, each coefficient
+# itself a left fold) and float `+` is not associative, so the ORDER is
+# load-bearing — a Horner factoring, or merely commuting `4*p2` ahead of `-5*p1`,
+# shifts the last ULP. A travel joint carries its whole sampled curve on the wire
+# as `path`, so every one of those points is gated here.
+#
+# `loop_rail` REPEATS its first control point, so the sampled polyline's first and
+# last points coincide and `pathmath.sample_polyline` takes its CLOSED branch
+# (`t % 1.0`) instead of clamping. `circulate` sits at t = 1: on a closed path that
+# wraps to 0, so the joint `axis` is the FIRST segment's tangent — a clamping
+# (open) reading would hand back the LAST segment's. That is the cyclic-travel
+# discriminator, and the arc-length walk it runs is where the `math.dist` /
+# Neumaier determinism bug lived.
+#
+# elbow bare is its 3 points verbatim; `fillet:` trims each leg back to
+# `min(fillet, L/2)` from the corner and rounds with a 9-point quadratic Bézier
+# (11 points total). `_trim`'s `L = math.sqrt(sum(x * x for x in d))` is the
+# BUILTIN `sum()` — Neumaier-compensated, NOT a naive fold and NOT `math.dist`.
+# No corpus asset takes the `fillet:` arm; `rounded_duct` / `fillet_ride` are its
+# only coverage.
 catmull_elbow_probe = shape {
-  param phase:    ratio in 0..1 = 1
+  param phase: ratio in 0..1 = 1
   param travel_t: ratio in 0..1 = 0.37
-
-  -- An OPEN rail, deliberately irregular so no coordinate is representable and
-  -- no two spline segments share arithmetic.
-  let open_rail: Path = catmull [
-    (-0.7, 0.13, 0.0),
-    (-0.25, -0.31, 0.42),
-    (0.1, 0.37, 0.19),
-    (0.63, -0.07, 0.55),
-    (0.91, 0.29, 0.03)
-  ]
-
-  -- A CLOSED loop — the first control point repeated as the last.
-  let loop_rail: Path = catmull [
-    (0.5, 0.0, 0.0),
-    (0.17, 0.44, 0.12),
-    (-0.41, 0.29, -0.08),
-    (-0.41, -0.29, 0.06),
-    (0.17, -0.44, -0.13),
-    (0.5, 0.0, 0.0)
-  ]
-
-  part rail_tube = sweep (circle 0.02) along open_rail
-  part loop_tube = sweep (circle 0.015) along loop_rail
-
-  part carrier    = cube (0.1, 0.07, 0.07)
-  part chain_link = cube (0.05, 0.05, 0.05)
-
-  joint traverse  = travel carrier    to:open_rail -> u = travel_t
+  # An OPEN rail, deliberately irregular so no coordinate is representable and
+  # no two spline segments share arithmetic.
+  let open_rail: Path = catmull([(-0.7, 0.13, 0), (-0.25, -0.31, 0.42), (0.1, 0.37, 0.19), (0.63, -0.07, 0.55), (0.91, 0.29, 0.03)])
+  # A CLOSED loop — the first control point repeated as the last.
+  let loop_rail: Path = catmull([(0.5, 0, 0), (0.17, 0.44, 0.12), (-0.41, 0.29, -0.08), (-0.41, -0.29, 0.06), (0.17, -0.44, -0.13), (0.5, 0, 0)])
+  part rail_tube = sweep(circle(0.02)) along open_rail
+  part loop_tube = sweep(circle(0.015)) along loop_rail
+  part carrier = cube((0.1, 0.07, 0.07))
+  part chain_link = cube((0.05, 0.05, 0.05))
+  joint traverse = travel carrier to:open_rail -> u = travel_t
   joint circulate = travel chain_link to:loop_rail -> t = phase
-
-  -- Bare elbow: the 3 corner points verbatim.
-  let corner: Path = elbow from:(-0.6, 0.0, 0.9) via:(0.0, 0.0, 0.9) to:(0.0, 0.45, 0.31)
-  -- Filleted elbow: trimmed legs + the 9-point quadratic Bézier corner.
-  -- The `to:` leg is SHORTER than 2*fillet, so its trim clamps at L/2 while the
-  -- `from:` leg trims at the full fillet — both branches of `min` in one probe.
-  let rounded: Path = elbow from:(-0.6, 0.0, 1.4) via:(0.0, 0.0, 1.4) to:(0.0, 0.11, 1.33) fillet:0.17
-
-  part duct         = sweep (circle 0.03) along corner
-  part rounded_duct = sweep (circle 0.03) along rounded
-
-  part elbow_car  = cube (0.06, 0.06, 0.06)
-  part fillet_car = cube (0.06, 0.06, 0.06)
-
-  joint corner_ride = travel elbow_car  to:corner  -> c: ratio in 0..1 = 0.62
-  joint fillet_ride = travel fillet_car to:rounded -> f: ratio in 0..1 = 0.75
+  # Bare elbow: the 3 corner points verbatim.
+  let corner: Path = elbow(from: (-0.6, 0, 0.9), via: (0, 0, 0.9), to: (0, 0.45, 0.31))
+  # Filleted elbow: trimmed legs + the 9-point quadratic Bézier corner.
+  # The `to:` leg is SHORTER than 2*fillet, so its trim clamps at L/2 while the
+  # `from:` leg trims at the full fillet — both branches of `min` in one probe.
+  let rounded: Path = elbow(from: (-0.6, 0, 1.4), via: (0, 0, 1.4), to: (0, 0.11, 1.33), fillet: 0.17)
+  part duct = sweep(circle(0.03)) along corner
+  part rounded_duct = sweep(circle(0.03)) along rounded
+  part elbow_car = cube((0.06, 0.06, 0.06))
+  part fillet_car = cube((0.06, 0.06, 0.06))
+  joint corner_ride = travel elbow_car to:corner -> c: ratio in 0..1 rest: 0.62
+  joint fillet_ride = travel fillet_car to:rounded -> f: ratio in 0..1 rest: 0.75
 }

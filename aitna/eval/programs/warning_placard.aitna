@@ -1,28 +1,20 @@
--- A small flat hazard plaque: a square steel plate with a warning-triangle
--- icon printed flush on its front face. The icon artwork is embedded as an
--- inline base64 PNG (with its own alpha-masked triangle) so this file is the
--- WHOLE asset — no sibling image file needed.
-
+# A small flat hazard plaque: a square steel plate with a warning-triangle
+# icon printed flush on its front face. The icon artwork is embedded as an
+# inline base64 PNG (with its own alpha-masked triangle) so this file is the
+# WHOLE asset — no sibling image file needed.
 warning_placard = shape {
-  param plate_size:     distance in 0.15..0.4  = 0.24
+  param plate_size: distance in 0.15..0.4 = 0.24
   param plate_thickness: distance in 0.008..0.03 = 0.015
-  param icon_coverage:  ratio    in 40%..90%   = 70%
-  param edge_chamfer:   distance in 0.001..0.006 = 0.002
-
-  -- the warning-triangle artwork, hoisted so the big blob lives in one place
+  param icon_coverage: ratio in 40%..90% = 70%
+  param edge_chamfer: distance in 0.001..0.006 = 0.002
+  # the warning-triangle artwork, hoisted so the big blob lives in one place
   let icon_data: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAnklEQVR42mNgGAVDHXw9q/GfEv1M1LCcEkcwDXQIMlEr6MkNhaEZArh8S04oDL0QIORLUkOBhVyXy7u/wRB7uFOEtiFArO9ICQUmaltOqvqhkQjJLWSI0Tf4Q4DS2o6Q/sEdApT6nhhzmGhtOSHzBjwKGOnhe2TAbXyDcXDXBbT0PTbzB1c2pLXvsdlDdhogJ77xhgC9fD9Q9o0CnAAAs0FaedlyboIAAAAASUVORK5CYII="
-
-  let dark_steel: Material = material base_color:(0.12,0.13,0.15) metallic:0.85 roughness:0.45
-
+  let dark_steel: Material = material(base_color: (0.12, 0.13, 0.15), metallic: 0.85, roughness: 0.45)
   let plate_icon_size: distance = plate_size * icon_coverage
-
-  -- box(min,max) so the plate's BACK sits flush at z=0 (a mountable base)
-  part plate = box (-plate_size/2, -plate_size/2, 0) (plate_size/2, plate_size/2, plate_thickness)
-    |> round edge_chamfer
-
-  surface plate_front  = planar on plate normal:(0,0,1)
-  surface warning_icon = quad plate_icon_size plate_icon_size on plate_front @ center
-
-  finish plate        with:dark_steel               -- back + edges + front all start bare dark steel
-  finish warning_icon with:(texture image:icon_data) -- flush painted decal, no raised geometry
+  # box(min,max) so the plate's BACK sits flush at z=0 (a mountable base)
+  part plate = box((-plate_size / 2, -plate_size / 2, 0), (plate_size / 2, plate_size / 2, plate_thickness)) |> round(edge_chamfer)
+  surface plate_front = planar(normal: (0, 0, 1)) on plate
+  surface warning_icon = (quad(plate_icon_size, plate_icon_size) on plate_front) @ center
+  finish plate with:dark_steel  # back + edges + front all start bare dark steel
+  finish warning_icon with:texture(image: icon_data)  # flush painted decal, no raised geometry
 }

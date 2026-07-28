@@ -1,34 +1,30 @@
--- SPIKE Phase B (multi-DOF mounts) asset 1: octopod-style stacked joints where
--- the SUBJECT is a whole unit instance seated by its port. pan = the by: mount
--- (DOF about the target port normal); tilt = a second hinge ON pan, about the
--- unit's OWN in-plane Axis port. Creak candidates: (a) legality of a stacked
--- non-by: joint on a by:-mounted instance, (b) does head.tilt_ax ride the seat,
--- (c) does the tilt axis rotate with pan at pose time.
-
+# SPIKE Phase B (multi-DOF mounts) asset 1: octopod-style stacked joints where
+# the SUBJECT is a whole unit instance seated by its port. pan = the by: mount
+# (DOF about the target port normal); tilt = a second hinge ON pan, about the
+# unit's OWN in-plane Axis port. Creak candidates: (a) legality of a stacked
+# non-by: joint on a by:-mounted instance, (b) does head.tilt_ax ride the seat,
+# (c) does the tilt axis rotate with pan at pose time.
 sentry_head = shape {
-  part yoke    = box (-0.12, -0.09, 0)    (0.12, 0.09, 0.06)
-  part housing = box (-0.10, -0.07, 0.06) (0.10, 0.07, 0.24)
-  part barrel  = cyl 0.03 0.24 |> rotx (-pi/2) |> move (0, 0.18, 0.15)
-
-  anchor foot    = planar on yoke normal:(0,0,-1) @ center   -- underside, outward
-  anchor tilt_ax = axis (segment (-0.13, 0, 0.15) (0.13, 0, 0.15))  -- in-plane, through the housing
+  part yoke = box((-0.12, -0.09, 0), (0.12, 0.09, 0.06))
+  part housing = box((-0.1, -0.07, 0.06), (0.1, 0.07, 0.24))
+  part barrel = cyl(0.03, 0.24) |> rotx(-pi / 2) |> move((0, 0.18, 0.15))
+  anchor foot = (planar(normal: (0, 0, -1)) on yoke) @ center  # underside, outward
+  anchor tilt_ax = axis(segment((-0.13, 0, 0.15), (0.13, 0, 0.15)))  # in-plane, through the housing
 }
 
 sentry_mast = shape {
   param mast_h: distance in 0.4..1.2 = 0.7
-  part pole = cyl 0.06 mast_h |> move (0, 0, mast_h/2)
-  part base = cyl 0.16 0.06 |> move (0, 0, 0.03)
-  anchor top = (cap on pole at:end) @ center     -- measured off the BUILT top
+  part pole = cyl(0.06, mast_h) |> move((0, 0, mast_h / 2))
+  part base = cyl(0.16, 0.06) |> move((0, 0, 0.03))
+  anchor top = (cap(at: end) on pole) @ center  # measured off the BUILT top
 }
 
 pan_tilt_sentry = shape {
   param mast_h: distance in 0.4..1.2 = 0.7
-  param phase:  angle    in 0..tau   = 0
-  animate phase loop period:6
-
+  param phase: angle in 0..tau = 0
+  animate phase loop period: 6
   part mast = sentry_mast(mast_h: mast_h)
   part head = sentry_head()
-
-  joint pan  = spin  head to:mast.top     by:foot -> az = phase
-  joint tilt = hinge head on pan to:head.tilt_ax  -> el = 0.3 * sin(2*phase)
+  joint pan = hinge head to:mast.top by:foot -> az = phase
+  joint tilt = hinge head on pan to:head.tilt_ax -> el = 0.3 * sin(2 * phase)
 }

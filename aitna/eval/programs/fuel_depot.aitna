@@ -1,61 +1,44 @@
 fuel_depot = shape {
-  -- Skid base: low beveled rectangular platform
-  part skid = cube (1.6, 0.9, 0.12) |> bevel 0.04 |> move (0, 0, 0.06)
-
-  -- Cradle supports: two short bracket blocks under each tank
-  let cradle_block: Solid = cube (0.18, 0.22, 0.18) |> bevel 0.03
-
-  let cradle_left_a: Solid  = cradle_block |> move (-0.24, -0.16, 0.21)
-  let cradle_left_b: Solid  = cradle_block |> move ( 0.24, -0.16, 0.21)
-  let cradle_right_a: Solid = cradle_block |> move (-0.24,  0.16, 0.21)
-  let cradle_right_b: Solid = cradle_block |> move ( 0.24,  0.16, 0.21)
-
+  # Skid base: low beveled rectangular platform
+  part skid = cube((1.6, 0.9, 0.12)) |> bevel(0.04) |> move((0, 0, 0.06))
+  # Cradle supports: two short bracket blocks under each tank
+  let cradle_block: Solid = cube((0.18, 0.22, 0.18)) |> bevel(0.03)
+  let cradle_left_a: Solid = cradle_block |> move((-0.24, -0.16, 0.21))
+  let cradle_left_b: Solid = cradle_block |> move((0.24, -0.16, 0.21))
+  let cradle_right_a: Solid = cradle_block |> move((-0.24, 0.16, 0.21))
+  let cradle_right_b: Solid = cradle_block |> move((0.24, 0.16, 0.21))
   part cradles = cradle_left_a ∪ cradle_left_b ∪ cradle_right_a ∪ cradle_right_b
-
-  -- Horizontal capsule tanks: cylinders with hemispherical ends, lying on their sides
-  -- Modeled as a cyl plus two sphere caps to suggest a capsule silhouette
-  let tank_body: Solid   = cyl 0.18 0.88 |> roty (pi / 2)
-  let tank_cap_pos: Solid = sphere 0.18 |> move ( 0.44, 0, 0)
-  let tank_cap_neg: Solid = sphere 0.18 |> move (-0.44, 0, 0)
+  # Horizontal capsule tanks: cylinders with hemispherical ends, lying on their sides
+  # Modeled as a cyl plus two sphere caps to suggest a capsule silhouette
+  let tank_body: Solid = cyl(0.18, 0.88) |> roty(pi / 2)
+  let tank_cap_pos: Solid = sphere(0.18) |> move((0.44, 0, 0))
+  let tank_cap_neg: Solid = sphere(0.18) |> move((-0.44, 0, 0))
   let tank_capsule: Solid = tank_body ∪ tank_cap_pos ∪ tank_cap_neg
-
-  -- Two tanks side by side (offset in Y)
-  part tank_left  = tank_capsule |> move (0, -0.22, 0.42)
-  part tank_right = tank_capsule |> move (0,  0.22, 0.42)
-
-  -- Banding straps over each tank: flat rings around the cylinder
-  let strap_ring: Solid = cyl 0.20 0.06 |> roty (pi / 2)
-
-  let strap_left_a: Solid  = strap_ring |> move (-0.22, -0.22, 0.42)
-  let strap_left_b: Solid  = strap_ring |> move ( 0.22, -0.22, 0.42)
-  let strap_right_a: Solid = strap_ring |> move (-0.22,  0.22, 0.42)
-  let strap_right_b: Solid = strap_ring |> move ( 0.22,  0.22, 0.42)
-
+  # Two tanks side by side (offset in Y)
+  part tank_left = tank_capsule |> move((0, -0.22, 0.42))
+  part tank_right = tank_capsule |> move((0, 0.22, 0.42))
+  # Banding straps over each tank: flat rings around the cylinder
+  let strap_ring: Solid = cyl(0.2, 0.06) |> roty(pi / 2)
+  let strap_left_a: Solid = strap_ring |> move((-0.22, -0.22, 0.42))
+  let strap_left_b: Solid = strap_ring |> move((0.22, -0.22, 0.42))
+  let strap_right_a: Solid = strap_ring |> move((-0.22, 0.22, 0.42))
+  let strap_right_b: Solid = strap_ring |> move((0.22, 0.22, 0.42))
   part straps = strap_left_a ∪ strap_left_b ∪ strap_right_a ∪ strap_right_b
-
-  -- Vertical riser pipe: tall narrow cylinder rising from the skid center-rear
-  let riser_pipe: Solid = cyl 0.055 0.78
-
-  part riser = riser_pipe |> move (0.54, 0, 0.51)
-
-  -- Pipe elbow connector at the base of the riser (short horizontal segment)
-  let elbow_pipe: Solid = cyl 0.055 0.22 |> roty (pi / 2)
-
-  part pipe_elbow = elbow_pipe |> move (0.43, 0, 0.16)
-
-  -- Valve wheel: flat spoked disc — modeled as a thin cylinder with cross spokes
-  let wheel_rim: Solid   = cyl 0.18 0.03
-  let wheel_hub: Solid   = cyl 0.045 0.05
-  let spoke_h: Solid     = cube (0.36, 0.03, 0.03)
-  let spoke_v: Solid     = cube (0.03, 0.36, 0.03)
-
+  # Vertical riser pipe: tall narrow cylinder rising from the skid center-rear
+  let riser_pipe: Solid = cyl(0.055, 0.78)
+  part riser = riser_pipe |> move((0.54, 0, 0.51))
+  # Pipe elbow connector at the base of the riser (short horizontal segment)
+  let elbow_pipe: Solid = cyl(0.055, 0.22) |> roty(pi / 2)
+  part pipe_elbow = elbow_pipe |> move((0.43, 0, 0.16))
+  # Valve wheel: flat spoked disc — modeled as a thin cylinder with cross spokes
+  let wheel_rim: Solid = cyl(0.18, 0.03)
+  let wheel_hub: Solid = cyl(0.045, 0.05)
+  let spoke_h: Solid = cube((0.36, 0.03, 0.03))
+  let spoke_v: Solid = cube((0.03, 0.36, 0.03))
   let valve_wheel: Solid = wheel_rim ∪ wheel_hub ∪ spoke_h ∪ spoke_v
-
-  part valve = valve_wheel |> move (0.54, 0, 0.94)
-
-  -- Small output nozzle at the base front of the riser
-  let nozzle_body: Solid = cyl 0.045 0.18 |> roty (pi / 2)
-  let nozzle_tip: Solid  = cone 0.045 0.09 0.03 |> roty (pi / 2) |> move (-0.09, 0, 0)
-
-  part nozzle = (nozzle_body ∪ nozzle_tip) |> move (0.34, 0, 0.16)
+  part valve = valve_wheel |> move((0.54, 0, 0.94))
+  # Small output nozzle at the base front of the riser
+  let nozzle_body: Solid = cyl(0.045, 0.18) |> roty(pi / 2)
+  let nozzle_tip: Solid = cone(0.045, 0.09, 0.03) |> roty(pi / 2) |> move((-0.09, 0, 0))
+  part nozzle = nozzle_body ∪ nozzle_tip |> move((0.34, 0, 0.16))
 }

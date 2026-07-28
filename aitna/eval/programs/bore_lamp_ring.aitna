@@ -1,30 +1,24 @@
 bore_lamp_ring = shape {
-  param outer_radius:  distance in 0.4..0.9  = 0.6
-  param inner_radius:  distance in 0.2..0.7  = 0.4
+  param outer_radius: distance in 0.4..0.9 = 0.6
+  param inner_radius: distance in 0.2..0.7 = 0.4
   param collar_height: distance in 0.12..0.4 = 0.22
-  param lamp_count:    count    in <6,8,10,12> = 8
-
+  param lamp_count: count in <6, 8, 10, 12> = 8
   where inner_radius < outer_radius
-
   let fitting_housing_radius: distance = 0.035
   let fitting_housing_length: distance = 0.06
   let fitting_bulb_radius: distance = 0.045
-
-  -- lamp fitting template: base-at-origin so it seats flush on the wall it mounts to,
-  -- and grows along its own +Z, which becomes the inward wall normal once seated.
-  let fitting_housing: Solid = disc fitting_housing_radius |> extrude fitting_housing_length
-  let fitting_bulb: Solid = sphere fitting_bulb_radius |> move (0, 0, fitting_housing_length)
+  # lamp fitting template: base-at-origin so it seats flush on the wall it mounts to,
+  # and grows along its own +Z, which becomes the inward wall normal once seated.
+  let fitting_housing: Solid = disc(fitting_housing_radius) |> extrude(fitting_housing_length)
+  let fitting_bulb: Solid = sphere(fitting_bulb_radius) |> move((0, 0, fitting_housing_length))
   let lamp_fitting: Solid = fitting_housing ∪ fitting_bulb
-
-  -- the collar itself: a flat annulus profile raised into a short hollow band.
-  part collar = annulus inner_radius outer_radius |> extrude collar_height
-
-  -- the collar's INNER bore wall, charted (u = angle around, v = axial height).
-  surface bore_wall = cylindrical on collar facing:inward
-
-  -- an evenly-spaced ring of lamp fittings around the full circumference, pinned
-  -- to mid-height on the band; each one seats +Z to the wall's inward normal, so
-  -- it sits on the inner wall and points in toward the centerline. The outer wall
-  -- is never selected/mounted on, so it stays clean.
-  part lamps = linear count:lamp_count on (bore_wall @ (0..1, 0.5..0.5)) of { lamp_fitting }
+  # the collar itself: a flat annulus profile raised into a short hollow band.
+  part collar = annulus(inner_radius, outer_radius) |> extrude(collar_height)
+  # the collar's INNER bore wall, charted (u = angle around, v = axial height).
+  surface bore_wall = cylindrical(facing: inward) on collar
+  # an evenly-spaced ring of lamp fittings around the full circumference, pinned
+  # to mid-height on the band; each one seats +Z to the wall's inward normal, so
+  # it sits on the inner wall and points in toward the centerline. The outer wall
+  # is never selected/mounted on, so it stays clean.
+  part lamps = linear(count: lamp_count) on (bore_wall @ (0..1, 0.5..0.5)) of { lamp_fitting }
 }

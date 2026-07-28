@@ -1,55 +1,31 @@
--- Combinator-level `facing:` gate — a DIRECT surface mount carries the side on
--- the COMBINATOR, not on a selector.
---
--- `_chart_frames` charts the `on` surface with
---   `surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`
--- (`evaluator.py:2695`), so `radial … on (revolve …) facing:inward` charts the
--- CONCAVE side of the shell. Charting the `"outward"` default there instead
--- negates the u and normal basis COLUMNS of every stamp matrix — the placement
--- still lands on the surface, so nothing but the matrix signs gives it away.
---
--- `facing:` is read by `_enum_word`: a literal AST `Name`, never resolved through
--- the environment. A selector host (`cylindrical on …`) carries its OWN `facing:`
--- in its params, and `chart.py:963` lets that one WIN over the combinator's — the
--- `bore_pins` part below pins that precedence in the direction that matters
--- (selector `outward` beating combinator `inward`).
-
+# Combinator-level `facing:` gate — a DIRECT surface mount carries the side on
+# the COMBINATOR, not on a selector.
+#
+# `_chart_frames` charts the `on` surface with
+#   `surface_chart(self, surf, self._enum_word(n, "facing", "outward"))`
+# (`evaluator.py:2695`), so `radial … on (revolve …) facing:inward` charts the
+# CONCAVE side of the shell. Charting the `"outward"` default there instead
+# negates the u and normal basis COLUMNS of every stamp matrix — the placement
+# still lands on the surface, so nothing but the matrix signs gives it away.
+#
+# `facing:` is read by `_enum_word`: a literal AST `Name`, never resolved through
+# the environment. A selector host (`cylindrical on …`) carries its OWN `facing:`
+# in its params, and `chart.py:963` lets that one WIN over the combinator's — the
+# `bore_pins` part below pins that precedence in the direction that matters
+# (selector `outward` beating combinator `inward`).
 facing_probe = shape {
-  let stud: Solid = cyl 0.03 0.05 |> move (0, 0, 0.025)
-
-  -- an open meridian revolved a full turn → a bare SHELL surface with a concave
-  -- inner face and a convex outer face, both mountable
-  let bowl_profile: Path = catmull [
-    (0.5, 0, 0.3),
-    (0.4, 0, 0.16),
-    (0.22, 0, 0.05),
-    (0.1, 0, 0)
-  ]
-  let bowl: Surface = bowl_profile |> revolve tau
-
-  part wall = bowl |> thicken 0.02
-
-  -- the same mount, twice, differing ONLY in the combinator's `facing:` word
-  part inner_studs = radial count:6 radius:0.12
-    on (bowl)
-    facing:inward
-    at:(0.5, 0.6)
-    of { stud }
-  part outer_studs = radial count:6 radius:0.12
-    on (bowl)
-    facing:outward
-    at:(0.5, 0.6)
-    of { stud }
-  -- no `facing:` at all → the `"outward"` default
-  part default_studs = radial count:6 radius:0.12
-    on (bowl)
-    at:(0.5, 0.3)
-    of { stud }
-
-  -- a hollow post: the SELECTOR's `facing:` wins over the combinator's
-  let post: Solid = cyl 0.18 0.5 |> shell 0.06
-  part bore_pins = grid rows:1 cols:4
-    on (cylindrical on post facing:outward)
-    facing:inward
-    of { stud }
+  let stud: Solid = cyl(0.03, 0.05) |> move((0, 0, 0.025))
+  # an open meridian revolved a full turn → a bare SHELL surface with a concave
+  # inner face and a convex outer face, both mountable
+  let bowl_profile: Path = catmull([(0.5, 0, 0.3), (0.4, 0, 0.16), (0.22, 0, 0.05), (0.1, 0, 0)])
+  let bowl: Surface = bowl_profile |> revolve(tau)
+  part wall = bowl |> thicken(0.02)
+  # the same mount, twice, differing ONLY in the combinator's `facing:` word
+  part inner_studs = radial(count: 6, radius: 0.12, facing: inward, at: (0.5, 0.6)) on bowl of { stud }
+  part outer_studs = radial(count: 6, radius: 0.12, facing: outward, at: (0.5, 0.6)) on bowl of { stud }
+  # no `facing:` at all → the `"outward"` default
+  part default_studs = radial(count: 6, radius: 0.12, at: (0.5, 0.3)) on bowl of { stud }
+  # a hollow post: the SELECTOR's `facing:` wins over the combinator's
+  let post: Solid = cyl(0.18, 0.5) |> shell(0.06)
+  part bore_pins = grid(rows: 1, cols: 4, facing: inward) on (cylindrical(facing: outward) on post) of { stud }
 }

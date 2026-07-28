@@ -1,8 +1,8 @@
--- TEXTURE flow coverage: `flow` + `flow_width` — the travelling-emissive trace.
--- These are SCALAR MaterialDef channels (flow a unit ratio, flow_width an
--- absolute width), NOT texture channels, so they carry as plain numbers on the
--- MaterialDef wire. Paired with an emissive base so the trace has a channel to
--- travel along.
+# TEXTURE flow coverage: `flow` + `flow_width` — the travelling-emissive trace.
+# These are SCALAR MaterialDef channels (flow a unit ratio, flow_width an
+# absolute width), NOT texture channels, so they carry as plain numbers on the
+# MaterialDef wire. Paired with an emissive base so the trace has a channel to
+# travel along.
 tex_flow_probe = shape {
   let trace: Material = material(
     base_color: (0.1, 0.8, 0.9),

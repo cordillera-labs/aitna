@@ -1,40 +1,25 @@
--- A horizontal wall-mounted status bar: a long slim backing bar with one
--- small indicator block seated on its front face, 1/5 of the way along
--- from the left end and centred top-to-bottom. Purely static geometry —
--- the brief describes a fixed indicator position, not motion, so no
--- joints are declared.
-
+# A horizontal wall-mounted status bar: a long slim backing bar with one
+# small indicator block seated on its front face, 1/5 of the way along
+# from the left end and centred top-to-bottom. Purely static geometry —
+# the brief describes a fixed indicator position, not motion, so no
+# joints are declared.
 progress_sign = shape {
-  param bar_length: distance in 1.0..2.4  = 1.6
-  param bar_depth:  distance in 0.04..0.1 = 0.06
+  param bar_length: distance in 1..2.4 = 1.6
+  param bar_depth: distance in 0.04..0.1 = 0.06
   param bar_height: distance in 0.12..0.4 = 0.22
-
-  param indicator_width:  distance in 0.05..0.16 = 0.11
+  param indicator_width: distance in 0.05..0.16 = 0.11
   param indicator_height: distance in 0.05..0.16 = 0.11
-  param indicator_proud:  distance in 0.01..0.05 = 0.025
-
+  param indicator_proud: distance in 0.01..0.05 = 0.025
   param indicator_offset: ratio in 0..1 = 20%
-
   where indicator_height < bar_height
-
-  let bar_material: Material =
-    material base_color:(0.15,0.16,0.18) metallic:0.4 roughness:0.5
-  let indicator_material: Material =
-    material base_color:(0.15,0.9,0.35) emission:(0.15,0.9,0.35) emission_strength:2.5
-
-  part backing_bar = cube (bar_length, bar_depth, bar_height) |> bevel 0.01
-
-  -- Modelled with its own back face at local z=0 (the mount idiom: base at
-  -- z=0 sits ON the surface) so the block extends outward along the face
-  -- normal once attached, rather than being embedded in the bar.
-  part indicator_block =
-    box (-indicator_width/2, -indicator_height/2, 0)
-        (indicator_width/2, indicator_height/2, indicator_proud)
-    |> bevel 0.006
-
-  attach indicator_block to:(planar on backing_bar normal:(0,1,0))
-    at:(indicator_offset, 50%)
-
+  let bar_material: Material = material(base_color: (0.15, 0.16, 0.18), metallic: 0.4, roughness: 0.5)
+  let indicator_material: Material = material(base_color: (0.15, 0.9, 0.35), emission: (0.15, 0.9, 0.35), emission_strength: 2.5)
+  part backing_bar = cube((bar_length, bar_depth, bar_height)) |> bevel(0.01)
+  # Modelled with its own back face at local z=0 (the mount idiom: base at
+  # z=0 sits ON the surface) so the block extends outward along the face
+  # normal once attached, rather than being embedded in the bar.
+  part indicator_block = box((-indicator_width / 2, -indicator_height / 2, 0), (indicator_width / 2, indicator_height / 2, indicator_proud)) |> bevel(0.006)
+  attach indicator_block to:(planar(normal: (0, 1, 0)) on backing_bar) at:(indicator_offset, 50%)
   finish backing_bar with:bar_material
   finish indicator_block with:indicator_material
 }

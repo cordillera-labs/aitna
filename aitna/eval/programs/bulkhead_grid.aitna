@@ -1,18 +1,14 @@
--- Rectangular bulkhead panel with a regular grid of raised plates and recessed seams.
--- The slab stands upright (tall × wide face facing +Y, thin in Z depth).
--- `panel` tiles the face in rows × cols raised rectangular sub-plates; gaps form the seams.
-
+# Rectangular bulkhead panel with a regular grid of raised plates and recessed seams.
+# The slab stands upright (tall × wide face facing +Y, thin in Z depth).
+# `panel` tiles the face in rows × cols raised rectangular sub-plates; gaps form the seams.
 bulkhead_grid = shape {
-  -- Overall slab proportions: 2.0 wide × 2.8 tall × 0.12 deep
-  let slab: Solid = cube (2.0, 0.12, 2.8)
-
-  -- Tile the front face with a 4 × 6 grid of raised plates.
-  -- `depth:` sets the raise height above the base face; `gap:` is the seam width.
-  part body = slab |> panel on (planar on slab normal:(0, 1, 0)) rows:6 cols:4 gap:0.06
-
-  let panel_steel: Material  = material base_color:(0.52, 0.56, 0.60) metallic:0.8 roughness:0.45
-  let seam_dark:   Material  = material base_color:(0.18, 0.20, 0.22) metallic:0.5 roughness:0.70
-
+  # Overall slab proportions: 2.0 wide × 2.8 tall × 0.12 deep
+  let slab: Solid = cube((2, 0.12, 2.8))
+  # Tile the front face with a 4 × 6 grid of raised plates.
+  # `depth:` sets the raise height above the base face; `gap:` is the seam width.
+  part body = slab |> (panel(rows: 6, cols: 4, gap: 0.06) on (planar(normal: (0, 1, 0)) on slab))
+  let panel_steel: Material = material(base_color: (0.52, 0.56, 0.6), metallic: 0.8, roughness: 0.45)
+  let seam_dark: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.5, roughness: 0.7)
   finish body with:panel_steel
-  finish (planar on body normal:(0, -1, 0)) with:seam_dark   -- back face: darker recess read
+  finish (planar(normal: (0, -1, 0)) on body) with:seam_dark  # back face: darker recess read
 }

@@ -1,21 +1,16 @@
--- tank_bridge: two coolant drums linked by a zero-DOF bridge crossover (ROADMAP E2).
--- The crossover wall is auto-skinned between the drums' nearest usable faces — no
--- profile or face args — so the ONLY free DOF is the drum separation. A deliberately
--- low-DOF composition: the connector adds no parameters of its own, only the poses do.
-
+# tank_bridge: two coolant drums linked by a zero-DOF bridge crossover (ROADMAP E2).
+# The crossover wall is auto-skinned between the drums' nearest usable faces — no
+# profile or face args — so the ONLY free DOF is the drum separation. A deliberately
+# low-DOF composition: the connector adds no parameters of its own, only the poses do.
 tank_bridge = shape {
-  -- how far apart the two drums sit (the only DOF; the link is derived from the poses)
-  param separation: length in 0.8..2.0 = 1.2
-
-  -- two upright coolant drums (filled discs → solid cylinders)
-  let drum_a: Solid = cyl radius:0.35 height:0.8
-  let drum_b: Solid = cyl radius:0.35 height:0.8 |> move (separation, 0, 0)
-
-  -- the crossover: a wall auto-skinned between the drums → one solid spanning both
-  part crossover = bridge drum_a drum_b
-
-  -- a NAMED material so the export slot binds to a runtime palette by name (E7 P1)
-  let tank_steel: Material = material name:"TankSteel"
-    base_color:(0.5, 0.53, 0.57) metallic:0.8 roughness:0.4
+  # how far apart the two drums sit (the only DOF; the link is derived from the poses)
+  param separation: length in 0.8..2 = 1.2
+  # two upright coolant drums (filled discs → solid cylinders)
+  let drum_a: Solid = cyl(radius: 0.35, height: 0.8)
+  let drum_b: Solid = cyl(radius: 0.35, height: 0.8) |> move((separation, 0, 0))
+  # the crossover: a wall auto-skinned between the drums → one solid spanning both
+  part crossover = bridge(drum_a, drum_b)
+  # a NAMED material so the export slot binds to a runtime palette by name (E7 P1)
+  let tank_steel: Material = material(name: "TankSteel", base_color: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
   finish crossover with:tank_steel
 }

@@ -1,60 +1,48 @@
--- raw_stamp_probe: the RAW-GEO STAMP BRIDGE gate.
---
--- Every stamping combinator (`grid`/`linear`/`ring`/`radial`/`place`) whose
--- `of` body is RAW GEOMETRY (a let-bound solid, a prim call, a piped geo) —
--- as opposed to a sibling sub-shape instance, which takes the harvest path.
--- A raw-geo stamp bakes a plain part whose geo is `Group{items:[Xf…]}` with
--- `rig: null`, `stamps: []` and no assembly edges.
---
--- Covered here:
---   A  chart-free bare  : grid / linear / ring / radial / place (ring …)
---   B  on-chart seat    : grid / linear / ring on a flat chart, grid on a
---                         cylindrical (curved) chart
---   D  place <Name>     : a `let`-bound FrameSet resolved by name
---   E  of [list] cycle  : elems[idx % len] per frame, no binder
---   binders             : `of { i -> … }` (index) and `of { f: Frame -> … }`
---                         (a Frame binder the body never reads — so the stamp
---                         still poses by the frame)
-
+# raw_stamp_probe: the RAW-GEO STAMP BRIDGE gate.
+#
+# Every stamping combinator (`grid`/`linear`/`ring`/`radial`/`place`) whose
+# `of` body is RAW GEOMETRY (a let-bound solid, a prim call, a piped geo) —
+# as opposed to a sibling sub-shape instance, which takes the harvest path.
+# A raw-geo stamp bakes a plain part whose geo is `Group{items:[Xf…]}` with
+# `rig: null`, `stamps: []` and no assembly edges.
+#
+# Covered here:
+#   A  chart-free bare  : grid / linear / ring / radial / place (ring …)
+#   B  on-chart seat    : grid / linear / ring on a flat chart, grid on a
+#                         cylindrical (curved) chart
+#   D  place <Name>     : a `let`-bound FrameSet resolved by name
+#   E  of [list] cycle  : elems[idx % len] per frame, no binder
+#   binders             : `of { i -> … }` (index) and `of { f: Frame -> … }`
+#                         (a Frame binder the body never reads — so the stamp
+#                         still poses by the frame)
 raw_stamp_probe = shape {
-  let bolt:  Solid = cyl 0.02 0.05
-  let rivet: Solid = sphere 0.026
-  let stud:  Solid = cube (0.03, 0.03, 0.03)
-
-  -- ── A — chart-free bare replicators over raw geo ─────────────────────────
-  part a_grid   = grid 2 3 gap:(0.2, 0.15) of { stud }
-  part a_linear = linear count:3 offset:(0.25, 0, 0) of { bolt }
-  part a_ring   = ring count:4 radius:0.3 of { bolt }
-  part a_radial = radial count:5 radius:0.22 of { rivet }
-  part a_place  = place (ring count:6 radius:0.18 start:0.3) of { rivet }
-
-  -- ── D — `place <let-bound FrameSet>` (a bare Name, not a call) ───────────
-  let seat_ring: FrameSet = ring count:3 radius:0.27 at:(0, 0, 0.4)
-  part d_place_name = place seat_ring of { stud }
-
-  -- ── binders ─────────────────────────────────────────────────────────────
-  -- an index binder: the copy index drives the body
-  part bind_index = linear count:3 offset:(0, 0.2, 0) of { i ->
-    bolt |> rotz (i * 0.4)
-  }
-  -- a `Frame` binder the body NEVER references: `frame_placed` stays false, so
-  -- no Frame value is materialized and the copy is posed by the frame as usual
-  part bind_frame = place (ring count:4 radius:0.24 at:(0, 0, 0.8)) of { f: Frame ->
-    bolt |> roty pi
-  }
-
-  -- ── E — `of [a, b]` cycle (raw-geo entries, no binder) ───────────────────
-  part e_cycle = linear count:5 offset:(0.12, 0, 0) of [bolt, rivet]
-
-  -- ── B — on-chart seats ──────────────────────────────────────────────────
-  part plate = cube (1.0, 0.6, 0.05)
-  surface plate_top = planar on plate normal:(0, 0, 1)
-
-  part b_grid_on   = grid rows:2 cols:3 on plate_top of { stud }
-  part b_linear_on = linear count:4 offset:0.18 on plate_top of [bolt, rivet]
-  part b_ring_on   = ring count:5 radius:0.12 on plate_top of { rivet }
-
-  -- a CURVED host chart (cylindrical wall) — hypot/dist tier
-  part post = cyl 0.18 0.7 |> move (0, 0, 0.6)
-  part b_grid_cyl = grid rows:2 cols:4 on (cylindrical on post axis:(0, 0, 1)) of { stud }
+  let bolt: Solid = cyl(0.02, 0.05)
+  let rivet: Solid = sphere(0.026)
+  let stud: Solid = cube((0.03, 0.03, 0.03))
+  # ── A — chart-free bare replicators over raw geo ─────────────────────────
+  part a_grid = grid(2, 3, gap: (0.2, 0.15)) of { stud }
+  part a_linear = linear(count: 3, offset: (0.25, 0, 0)) of { bolt }
+  part a_ring = ring(count: 4, radius: 0.3) of { bolt }
+  part a_radial = radial(count: 5, radius: 0.22) of { rivet }
+  part a_place = place(ring(count: 6, radius: 0.18, start: 0.3)) of { rivet }
+  # ── D — `place <let-bound FrameSet>` (a bare Name, not a call) ───────────
+  let seat_ring: FrameSet = ring(count: 3, radius: 0.27, at: (0, 0, 0.4))
+  part d_place_name = place(seat_ring) of { stud }
+  # ── binders ─────────────────────────────────────────────────────────────
+  # an index binder: the copy index drives the body
+  part bind_index = linear(count: 3, offset: (0, 0.2, 0)) of { i -> bolt |> rotz(i * 0.4) }
+  # a `Frame` binder the body NEVER references: `frame_placed` stays false, so
+  # no Frame value is materialized and the copy is posed by the frame as usual
+  part bind_frame = place(ring(count: 4, radius: 0.24, at: (0, 0, 0.8))) of { f: Frame -> bolt |> roty(pi) }
+  # ── E — `of [a, b]` cycle (raw-geo entries, no binder) ───────────────────
+  part e_cycle = linear(count: 5, offset: (0.12, 0, 0)) of [bolt, rivet]
+  # ── B — on-chart seats ──────────────────────────────────────────────────
+  part plate = cube((1, 0.6, 0.05))
+  surface plate_top = planar(normal: (0, 0, 1)) on plate
+  part b_grid_on = grid(rows: 2, cols: 3) on plate_top of { stud }
+  part b_linear_on = linear(count: 4, offset: 0.18) on plate_top of [bolt, rivet]
+  part b_ring_on = ring(count: 5, radius: 0.12) on plate_top of { rivet }
+  # a CURVED host chart (cylindrical wall) — hypot/dist tier
+  part post = cyl(0.18, 0.7) |> move((0, 0, 0.6))
+  part b_grid_cyl = grid(rows: 2, cols: 4) on (cylindrical(axis: (0, 0, 1)) on post) of { stud }
 }

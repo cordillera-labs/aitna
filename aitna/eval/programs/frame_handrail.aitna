@@ -1,20 +1,15 @@
--- Safety-railing frame: a round metal pipe bent continuously along the edges
--- of a rectangular frame opening. A disc profile swept along a rect rail gives
--- a solid tube that follows the four sides as one continuous piece.
-
+# Safety-railing frame: a round metal pipe bent continuously along the edges
+# of a rectangular frame opening. A disc profile swept along a rect rail gives
+# a solid tube that follows the four sides as one continuous piece.
 frame_handrail = shape {
-  let frame_width: distance  = 1.2    -- outer width of the rectangular opening
-  let frame_height: distance = 0.8    -- outer height of the rectangular opening
-  let pipe_radius: distance  = 0.035  -- cross-section radius of the round pipe
-
-  -- A rect Path is a closed loop; sweeping a filled disc along it produces
-  -- a solid tube that traces all four edges without gaps or caps.
-  let rail: Path   = rect frame_width frame_height
-  let profile: Surface = disc pipe_radius
-
-  part tube = sweep profile along rail
-
-  let steel: Material = material base_color:(0.55, 0.58, 0.62) metallic:1.0 roughness:0.3
-
+  let frame_width: distance = 1.2  # outer width of the rectangular opening
+  let frame_height: distance = 0.8  # outer height of the rectangular opening
+  let pipe_radius: distance = 0.035  # cross-section radius of the round pipe
+  # A rect Path is a closed loop; sweeping a filled disc along it produces
+  # a solid tube that traces all four edges without gaps or caps.
+  let rail: Path = rect(frame_width, frame_height)
+  let profile: Surface = disc(pipe_radius)
+  part tube = sweep(profile) along rail
+  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
   finish tube with:steel
 }

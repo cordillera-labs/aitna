@@ -1,58 +1,38 @@
--- Banked (cambered) race-track corner segment
--- Driving surface: a tilted cross-section swept along a quarter-circle arc
--- The camber tilts the band inward (high outer edge, low inner edge)
--- Details: outer safety rail, vertical support struts at each end
-
+# Banked (cambered) race-track corner segment
+# Driving surface: a tilted cross-section swept along a quarter-circle arc
+# The camber tilts the band inward (high outer edge, low inner edge)
+# Details: outer safety rail, vertical support struts at each end
 banked_curve = shape {
-  -- Track geometry parameters
-  param inner_radius: distance in 2.0..5.0 = 3.0
-  param track_width:  distance in 1.0..3.0 = 2.0
-  param camber_rise:  distance in 0.1..0.8 = 0.35   -- how much the outer edge rises above inner
-
-  -- Arc spans a quarter turn (90 degrees of corner)
-  let arc_angle: distance = tau / 4.0
-
-  -- The corner rail path: quarter-circle arc at mid-track radius, in the XY plane
-  let mid_radius: distance = inner_radius + track_width / 2.0
+  # Track geometry parameters
+  param inner_radius: distance in 2..5 = 3
+  param track_width: distance in 1..3 = 2
+  param camber_rise: distance in 0.1..0.8 = 0.35  # how much the outer edge rises above inner
+  # Arc spans a quarter turn (90 degrees of corner)
+  let arc_angle: distance = tau / 4
+  # The corner rail path: quarter-circle arc at mid-track radius, in the XY plane
+  let mid_radius: distance = inner_radius + track_width / 2
   let outer_radius: distance = inner_radius + track_width
-
-  -- Corner arc along which we sweep: centred at origin, in XY plane, from +X toward +Y
-  let sweep_rail: Path = arc (0, 0, 0) mid_radius 0.0 (tau / 4.0)
-
-  -- Banked cross-section: a line from inner-low to outer-high
-  -- Inner edge at y=0 (ground level), outer edge raised by camber_rise
-  -- Width runs along X axis; after sweep this becomes the radial direction
-  let cross_section: Path = polyline [
-    (-(track_width / 2.0), 0.0, 0.0),
-    ( (track_width / 2.0), 0.0, camber_rise)
-  ]
-
-  -- Main driving surface: sweep the banked cross-section along the corner arc
-  -- open profile along open path → Surface (a ribbon)
-  part driving_surface = sweep cross_section along sweep_rail
-
-  -- Outer safety rail: a small circular rod swept along the outer-edge arc
-  -- The outer arc is at outer_radius, same angular span
-  let outer_rail_path: Path = arc (0, 0, 0) outer_radius 0.0 (tau / 4.0)
-  let rail_profile: Path = circle 0.06
-
-  part outer_rail = sweep rail_profile along outer_rail_path
-    |> move (0.0, 0.0, camber_rise)
-
-  -- Support struts at start and end of the corner, connecting surface underside to base
-  -- Strut at the start of the arc (along +X axis): a thin vertical box
+  # Corner arc along which we sweep: centred at origin, in XY plane, from +X toward +Y
+  let sweep_rail: Path = arc((0, 0, 0), mid_radius, 0, tau / 4)
+  # Banked cross-section: a line from inner-low to outer-high
+  # Inner edge at y=0 (ground level), outer edge raised by camber_rise
+  # Width runs along X axis; after sweep this becomes the radial direction
+  let cross_section: Path = polyline([(-(track_width / 2), 0, 0), (track_width / 2, 0, camber_rise)])
+  # Main driving surface: sweep the banked cross-section along the corner arc
+  # open profile along open path → Surface (a ribbon)
+  part driving_surface = sweep(cross_section) along sweep_rail
+  # Outer safety rail: a small circular rod swept along the outer-edge arc
+  # The outer arc is at outer_radius, same angular span
+  let outer_rail_path: Path = arc((0, 0, 0), outer_radius, 0, tau / 4)
+  let rail_profile: Path = circle(0.06)
+  part outer_rail = (sweep(rail_profile) along outer_rail_path) |> move((0, 0, camber_rise))
+  # Support struts at start and end of the corner, connecting surface underside to base
+  # Strut at the start of the arc (along +X axis): a thin vertical box
   let strut_height: distance = 0.4
   let strut_thickness: distance = 0.08
-
-  part strut_start = box
-    (inner_radius,            -strut_thickness / 2.0, -strut_height)
-    (outer_radius,             strut_thickness / 2.0,  0.0)
-
-  -- Strut at the end of the arc (along +Y axis, 90 deg rotated)
-  part strut_end = box
-    (-strut_thickness / 2.0,  inner_radius,            -strut_height)
-    ( strut_thickness / 2.0,  outer_radius,             0.0)
-
-  -- Anchor point at the centroid of the arc (useful for placement)
-  anchor track_center = point (mid_radius * cos(tau / 8.0), mid_radius * sin(tau / 8.0), 0.0)
+  part strut_start = box((inner_radius, -strut_thickness / 2, -strut_height), (outer_radius, strut_thickness / 2, 0))
+  # Strut at the end of the arc (along +Y axis, 90 deg rotated)
+  part strut_end = box((-strut_thickness / 2, inner_radius, -strut_height), (strut_thickness / 2, outer_radius, 0))
+  # Anchor point at the centroid of the arc (useful for placement)
+  anchor track_center = point((mid_radius * cos(tau / 8), mid_radius * sin(tau / 8), 0))
 }

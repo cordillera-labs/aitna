@@ -1,36 +1,31 @@
--- A patrol craft assembled from IMPORTED, animated subsystems: a scanning radar
--- on the spine and a traversing turret under the nose, each authored in its own
--- file and MOUNTED here with a transform.  One animated param `scan` drives both
--- the radar azimuth and the turret traverse — the imported rigs' coupled DOFs are
--- bound to it, so the whole craft animates from one clock and each subsystem's
--- motion is preserved across the import boundary.
-import "lib/radar"  as radar
+# A patrol craft assembled from IMPORTED, animated subsystems: a scanning radar
+# on the spine and a traversing turret under the nose, each authored in its own
+# file and MOUNTED here with a transform.  One animated param `scan` drives both
+# the radar azimuth and the turret traverse — the imported rigs' coupled DOFs are
+# bound to it, so the whole craft animates from one clock and each subsystem's
+# motion is preserved across the import boundary.
+import "lib/radar" as radar
+
 import "lib/turret" as turret
 
 spaceship_patrol = shape {
   param scan: angle in 0..tau = 0
-  animate scan loop period: 6.0
-
-  -- fuselage along +Y: a hex spine, a pointed nose, a tapered tail.
-  let spine: Solid = prism 6 0.28 1.6 |> rotx (-pi/2) |> move (0, -0.8, 0)
-  let nose:  Solid = cone 0.28 0.5 0.0 |> rotx (-pi/2) |> move (0,  0.8, 0)
-  let tail:  Solid = cone 0.28 0.3 0.12 |> rotx (pi/2) |> move (0, -0.8, 0)
-  part hull = (spine ∪ nose ∪ tail) |> bevel 0.02
-
-  -- two engine pods slung either side.
-  let pod_l: Solid = cyl 0.09 0.8 |> rotx (-pi/2) |> move (-0.34, -0.45, -0.06)
-  let pod_r: Solid = cyl 0.09 0.8 |> rotx (-pi/2) |> move ( 0.34, -0.45, -0.06)
-  part pods = (pod_l ∪ pod_r) |> bevel 0.01
-
-  -- MOUNTED radar on the spine: azimuth driven by `scan`, a fixed up-tilt.
-  part dish = radar.scanner(az: scan, el: 0.4) |> move (0, 0.0, 0.24)
-
-  -- MOUNTED turret as a CHIN gun: traverses OPPOSITE the radar (counter-sweep).
-  -- `roty pi` hangs it under the hull (ring flush to the belly, dome + barrels
-  -- below) while keeping the barrels pointing forward (+Y) — `rotx pi` would
-  -- reverse them.
-  part gun = turret.cannon(yaw: -scan, pitch: 0.25)
-             |> roty pi |> move (0, 0.45, -0.24)
-
-  anchor mast = point (0, 0.0, 0.9)
+  animate scan loop period: 6
+  # fuselage along +Y: a hex spine, a pointed nose, a tapered tail.
+  let spine: Solid = prism(6, 0.28, 1.6) |> rotx(-pi / 2) |> move((0, -0.8, 0))
+  let nose: Solid = cone(0.28, 0.5, 0) |> rotx(-pi / 2) |> move((0, 0.8, 0))
+  let tail: Solid = cone(0.28, 0.3, 0.12) |> rotx(pi / 2) |> move((0, -0.8, 0))
+  part hull = spine ∪ nose ∪ tail |> bevel(0.02)
+  # two engine pods slung either side.
+  let pod_l: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((-0.34, -0.45, -0.06))
+  let pod_r: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((0.34, -0.45, -0.06))
+  part pods = pod_l ∪ pod_r |> bevel(0.01)
+  # MOUNTED radar on the spine: azimuth driven by `scan`, a fixed up-tilt.
+  part dish = radar.scanner(az: scan, el: 0.4) |> move((0, 0, 0.24))
+  # MOUNTED turret as a CHIN gun: traverses OPPOSITE the radar (counter-sweep).
+  # `roty pi` hangs it under the hull (ring flush to the belly, dome + barrels
+  # below) while keeping the barrels pointing forward (+Y) — `rotx pi` would
+  # reverse them.
+  part gun = turret.cannon(yaw: -scan, pitch: 0.25) |> roty(pi) |> move((0, 0.45, -0.24))
+  anchor mast = point((0, 0, 0.9))
 }

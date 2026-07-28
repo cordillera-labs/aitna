@@ -1,70 +1,42 @@
--- pile_driver.aitna
---
--- A construction pile-driver: a tall open guide frame (4 corner legs + ladder
--- rungs + a base plate + a head housing) with a heavy ram block that rides
--- inside it on a slide joint. The ram's stroke is a fixed engineering figure
--- (exactly 0.45 units of lift from rest) that must NOT drift if the guide
--- frame is built taller or resized — so the slide anchor is a UNIT-length
--- segment (0,0,0)->(0,0,1): the joint's `distance` DOF then reads as a raw
--- absolute length (per the cheatsheet's slide-units note), completely
--- decoupled from `frame_height`. The frame geometry (legs/rungs/housing)
--- scales with `frame_height`; the ram's stroke deliberately does not.
-
+# pile_driver.aitna
+#
+# A construction pile-driver: a tall open guide frame (4 corner legs + ladder
+# rungs + a base plate + a head housing) with a heavy ram block that rides
+# inside it on a slide joint. The ram's stroke is a fixed engineering figure
+# (exactly 0.45 units of lift from rest) that must NOT drift if the guide
+# frame is built taller or resized — so the slide anchor is a UNIT-length
+# segment (0,0,0)->(0,0,1): the joint's `distance` DOF then reads as a raw
+# absolute length (per the cheatsheet's slide-units note), completely
+# decoupled from `frame_height`. The frame geometry (legs/rungs/housing)
+# scales with `frame_height`; the ram's stroke deliberately does not.
 pile_driver = shape {
-  param frame_height: distance in 2.5..5.0   = 3.6
-  param leg_spacing:  distance in 0.5..0.9   = 0.6
-  param leg_radius:   distance in 0.035..0.07 = 0.045
-  param rung_count:   count    in <4,5,6,7,8> = 6
-
+  param frame_height: distance in 2.5..5 = 3.6
+  param leg_spacing: distance in 0.5..0.9 = 0.6
+  param leg_radius: distance in 0.035..0.07 = 0.045
+  param rung_count: count in <4, 5, 6, 7, 8> = 6
   let rung_gap: distance = frame_height / rung_count
-  let ram_span: distance = leg_spacing - 2*leg_radius - 0.05
-
-  let steel_frame: Material = material base_color:(0.4,0.42,0.45) metallic:0.85 roughness:0.4
-  let ram_iron:    Material = material base_color:(0.12,0.12,0.13) metallic:0.9  roughness:0.3
-
-  -- guide frame: base, four corner legs, ladder rungs on all four faces, head housing
-  part base_plate = cube (leg_spacing + 0.3, leg_spacing + 0.3, 0.08)
-    |> move (0, 0, 0.04)
-    |> bevel 0.02
-
-  part leg_front_left  = cyl leg_radius frame_height
-    |> move (-leg_spacing/2, -leg_spacing/2, frame_height/2)
-  part leg_front_right = cyl leg_radius frame_height
-    |> move ( leg_spacing/2, -leg_spacing/2, frame_height/2)
-  part leg_back_left   = cyl leg_radius frame_height
-    |> move (-leg_spacing/2,  leg_spacing/2, frame_height/2)
-  part leg_back_right  = cyl leg_radius frame_height
-    |> move ( leg_spacing/2,  leg_spacing/2, frame_height/2)
-
-  let rung_along_x: Solid = box (-leg_spacing/2 - leg_radius, -leg_radius, -0.015)
-                                 ( leg_spacing/2 + leg_radius,  leg_radius,  0.015)
-  let rung_along_y: Solid = box (-leg_radius, -leg_spacing/2 - leg_radius, -0.015)
-                                 ( leg_radius,  leg_spacing/2 + leg_radius,  0.015)
-
-  part rungs_front = linear count:rung_count offset:(0,0,rung_gap) of { rung_along_x }
-    |> move (0, -leg_spacing/2, rung_gap/2)
-  part rungs_back  = linear count:rung_count offset:(0,0,rung_gap) of { rung_along_x }
-    |> move (0,  leg_spacing/2, rung_gap/2)
-  part rungs_left  = linear count:rung_count offset:(0,0,rung_gap) of { rung_along_y }
-    |> move (-leg_spacing/2, 0, rung_gap/2)
-  part rungs_right = linear count:rung_count offset:(0,0,rung_gap) of { rung_along_y }
-    |> move ( leg_spacing/2, 0, rung_gap/2)
-
-  part head_housing = cube (leg_spacing + 0.2, leg_spacing + 0.2, 0.25)
-    |> move (0, 0, frame_height - 0.125)
-    |> bevel 0.02
-
-  -- the ram: rests low in the frame, lifts along a UNIT-length anchor so its
-  -- stroke is an absolute 0..0.45, never a fraction of frame_height
-  part ram = cube (ram_span, ram_span, 0.5)
-    |> move (0, 0, 0.55)
-    |> bevel 0.02
-
-  anchor ram_rail = segment (0, 0, 0) (0, 0, 1)
-
-  joint ram_lift = slide ram to:ram_rail -> stroke: distance in 0..0.45 = 0
-  animate ram_lift pingpong period:1.6 ease:sine.inOut
-
+  let ram_span: distance = leg_spacing - 2 * leg_radius - 0.05
+  let steel_frame: Material = material(base_color: (0.4, 0.42, 0.45), metallic: 0.85, roughness: 0.4)
+  let ram_iron: Material = material(base_color: (0.12, 0.12, 0.13), metallic: 0.9, roughness: 0.3)
+  # guide frame: base, four corner legs, ladder rungs on all four faces, head housing
+  part base_plate = cube((leg_spacing + 0.3, leg_spacing + 0.3, 0.08)) |> move((0, 0, 0.04)) |> bevel(0.02)
+  part leg_front_left = cyl(leg_radius, frame_height) |> move((-leg_spacing / 2, -leg_spacing / 2, frame_height / 2))
+  part leg_front_right = cyl(leg_radius, frame_height) |> move((leg_spacing / 2, -leg_spacing / 2, frame_height / 2))
+  part leg_back_left = cyl(leg_radius, frame_height) |> move((-leg_spacing / 2, leg_spacing / 2, frame_height / 2))
+  part leg_back_right = cyl(leg_radius, frame_height) |> move((leg_spacing / 2, leg_spacing / 2, frame_height / 2))
+  let rung_along_x: Solid = box((-leg_spacing / 2 - leg_radius, -leg_radius, -0.015), (leg_spacing / 2 + leg_radius, leg_radius, 0.015))
+  let rung_along_y: Solid = box((-leg_radius, -leg_spacing / 2 - leg_radius, -0.015), (leg_radius, leg_spacing / 2 + leg_radius, 0.015))
+  part rungs_front = (linear(count: rung_count, offset: (0, 0, rung_gap)) of { rung_along_x }) |> move((0, -leg_spacing / 2, rung_gap / 2))
+  part rungs_back = (linear(count: rung_count, offset: (0, 0, rung_gap)) of { rung_along_x }) |> move((0, leg_spacing / 2, rung_gap / 2))
+  part rungs_left = (linear(count: rung_count, offset: (0, 0, rung_gap)) of { rung_along_y }) |> move((-leg_spacing / 2, 0, rung_gap / 2))
+  part rungs_right = (linear(count: rung_count, offset: (0, 0, rung_gap)) of { rung_along_y }) |> move((leg_spacing / 2, 0, rung_gap / 2))
+  part head_housing = cube((leg_spacing + 0.2, leg_spacing + 0.2, 0.25)) |> move((0, 0, frame_height - 0.125)) |> bevel(0.02)
+  # the ram: rests low in the frame, lifts along a UNIT-length anchor so its
+  # stroke is an absolute 0..0.45, never a fraction of frame_height
+  part ram = cube((ram_span, ram_span, 0.5)) |> move((0, 0, 0.55)) |> bevel(0.02)
+  anchor ram_rail = segment((0, 0, 0), (0, 0, 1))
+  joint ram_lift = slide ram to:ram_rail -> stroke: distance in 0..0.45 rest: 0
+  animate ram_lift pingpong period: 1.6 ease: sine.inOut
   finish all with:steel_frame
   finish ram with:ram_iron
 }

@@ -228,10 +228,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 69,
-        "end_line": 14,
+        "end_col": 77,
+        "end_line": 11,
         "kind": "part",
-        "line": 14,
+        "line": 11,
         "name": "body",
         "path": "aitna/gallery/hazard_bollard.aitna"
       }
@@ -321,10 +321,10 @@
       "scale_kind": "vec",
       "scale_source_ref": {
         "col": 3,
-        "end_col": 25,
-        "end_line": 21,
+        "end_col": 82,
+        "end_line": 14,
         "kind": "part",
-        "line": 19,
+        "line": 14,
         "name": "dome",
         "path": "aitna/gallery/hazard_bollard.aitna"
       },
@@ -333,10 +333,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 25,
-        "end_line": 21,
+        "end_col": 82,
+        "end_line": 14,
         "kind": "part",
-        "line": 19,
+        "line": 14,
         "name": "dome",
         "path": "aitna/gallery/hazard_bollard.aitna"
       }

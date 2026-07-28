@@ -1,90 +1,69 @@
 telescoping_mast = shape {
-  param extend: ratio in 0..1 = 0        -- ONE control: 0 = fully stowed, 1 = fully raised
-
-  -- the ONE shared law: every segment above is this fraction of the one
-  -- below it, in BOTH outer radius and length — no hand-picked per-segment sizes
+  param extend: ratio in 0..1 = 0  # ONE control: 0 = fully stowed, 1 = fully raised
+  # the ONE shared law: every segment above is this fraction of the one
+  # below it, in BOTH outer radius and length — no hand-picked per-segment sizes
   let taper_ratio = 0.8
-
   let drum_radius = 0.55
   let drum_height = 0.3
-
   let outer_radius_0 = 0.42
-  let segment_length_0 = 1.0
+  let segment_length_0 = 1
   let wall_thickness_0 = 0.05
-
-  -- a fixed sliver of each segment's own length that stays visible above
-  -- the segment below it even when fully stowed (so the taper still reads)
+  # a fixed sliver of each segment's own length that stays visible above
+  # the segment below it even when fully stowed (so the taper still reads)
   let reveal_fraction = 0.18
-
-  -- ONE segment body, written once: a tube of `length` with `thickness` walls,
-  -- based at `base_z`. Every stage below is this same fn at different numbers, so
-  -- a change to how a segment is BUILT reaches all five — it cannot reach four of
-  -- them and miss the fifth, which is what hand-copied stage bodies invite.
-  fn tube(outer_radius: distance, thickness: distance,
-          length: distance, base_z: distance): Solid =
-      extrude (annulus (outer_radius - thickness) outer_radius) length
-      |> move (0, 0, base_z)
-
-  -- how far one segment rises at full extension: its own length, less the sliver
-  -- that stays engaged in the segment below it. A shape-body `fn` sees the shape's
-  -- lets, so `reveal_fraction` needs no threading through the call.
+  # ONE segment body, written once: a tube of `length` with `thickness` walls,
+  # based at `base_z`. Every stage below is this same fn at different numbers, so
+  # a change to how a segment is BUILT reaches all five — it cannot reach four of
+  # them and miss the fifth, which is what hand-copied stage bodies invite.
+  fn tube(outer_radius: distance, thickness: distance, length: distance, base_z: distance): Solid = extrude(annulus(outer_radius - thickness, outer_radius), length) |> move((0, 0, base_z))
+  # how far one segment rises at full extension: its own length, less the sliver
+  # that stays engaged in the segment below it. A shape-body `fn` sees the shape's
+  # lets, so `reveal_fraction` needs no threading through the call.
   fn stroke(length: distance): distance = length * (1 - reveal_fraction)
-
-  -- and the rail it slides along, from its stowed base up by that stroke
-  fn rail_from(base_z: distance, length: distance): Path =
-      segment (0, 0, base_z) (0, 0, base_z + stroke(length))
-
+  # and the rail it slides along, from its stowed base up by that stroke
+  fn rail_from(base_z: distance, length: distance): Path = segment((0, 0, base_z), (0, 0, base_z + stroke(length)))
   let outer_radius_1 = outer_radius_0 * taper_ratio
   let outer_radius_2 = outer_radius_1 * taper_ratio
   let outer_radius_3 = outer_radius_2 * taper_ratio
   let outer_radius_4 = outer_radius_3 * taper_ratio
-
   let segment_length_1 = segment_length_0 * taper_ratio
   let segment_length_2 = segment_length_1 * taper_ratio
   let segment_length_3 = segment_length_2 * taper_ratio
   let segment_length_4 = segment_length_3 * taper_ratio
-
   let wall_thickness_1 = wall_thickness_0 * taper_ratio
   let wall_thickness_2 = wall_thickness_1 * taper_ratio
   let wall_thickness_3 = wall_thickness_2 * taper_ratio
   let wall_thickness_4 = wall_thickness_3 * taper_ratio
-
-  part base = cyl drum_radius drum_height |> bevel 0.02
-
-  -- stowed base height of each segment (sunk into the one below it,
-  -- leaving only reveal_fraction of its own length poking out at rest)
+  part base = cyl(drum_radius, drum_height) |> bevel(0.02)
+  # stowed base height of each segment (sunk into the one below it,
+  # leaving only reveal_fraction of its own length poking out at rest)
   let stow_z_0 = drum_height
   let stow_z_1 = stow_z_0 + segment_length_0 * reveal_fraction
   let stow_z_2 = stow_z_1 + segment_length_1 * reveal_fraction
   let stow_z_3 = stow_z_2 + segment_length_2 * reveal_fraction
   let stow_z_4 = stow_z_3 + segment_length_3 * reveal_fraction
-
   part segment_0 = tube(outer_radius_0, wall_thickness_0, segment_length_0, stow_z_0)
   part segment_1 = tube(outer_radius_1, wall_thickness_1, segment_length_1, stow_z_1)
   part segment_2 = tube(outer_radius_2, wall_thickness_2, segment_length_2, stow_z_2)
   part segment_3 = tube(outer_radius_3, wall_thickness_3, segment_length_3, stow_z_3)
   part segment_4 = tube(outer_radius_4, wall_thickness_4, segment_length_4, stow_z_4)
-
   anchor rail_0 = rail_from(stow_z_0, segment_length_0)
   anchor rail_1 = rail_from(stow_z_1, segment_length_1)
   anchor rail_2 = rail_from(stow_z_2, segment_length_2)
   anchor rail_3 = rail_from(stow_z_3, segment_length_3)
   anchor rail_4 = rail_from(stow_z_4, segment_length_4)
-
-  -- five slide joints, all driven by the same `extend` param — one control,
-  -- each segment's rise proportional to its own stroke length. Chained with
-  -- `on` so each upper segment rides the segment below it: sliding segment_0
-  -- carries segment_1 (and everything above it) along for the ride, which
-  -- then adds its OWN slide on top — true compounding telescoping instead of
-  -- five independent joints that only share a driver value.
-  joint raise_0 = slide segment_0                to:rail_0 -> s = extend
-  joint raise_1 = slide segment_1 on raise_0     to:rail_1 -> s = extend
-  joint raise_2 = slide segment_2 on raise_1     to:rail_2 -> s = extend
-  joint raise_3 = slide segment_3 on raise_2     to:rail_3 -> s = extend
-  joint raise_4 = slide segment_4 on raise_3     to:rail_4 -> s = extend
-
+  # five slide joints, all driven by the same `extend` param — one control,
+  # each segment's rise proportional to its own stroke length. Chained with
+  # `on` so each upper segment rides the segment below it: sliding segment_0
+  # carries segment_1 (and everything above it) along for the ride, which
+  # then adds its OWN slide on top — true compounding telescoping instead of
+  # five independent joints that only share a driver value.
+  joint raise_0 = slide segment_0 to:rail_0 -> s = extend
+  joint raise_1 = slide segment_1 on raise_0 to:rail_1 -> s = extend
+  joint raise_2 = slide segment_2 on raise_1 to:rail_2 -> s = extend
+  joint raise_3 = slide segment_3 on raise_2 to:rail_3 -> s = extend
+  joint raise_4 = slide segment_4 on raise_3 to:rail_4 -> s = extend
   animate extend pingpong period: 6 ease: sine.inOut
-
-  let mast_finish: Material = material base_color:(0.62, 0.65, 0.68) metallic:0.85 roughness:0.35
+  let mast_finish: Material = material(base_color: (0.62, 0.65, 0.68), metallic: 0.85, roughness: 0.35)
   finish all with:mast_finish
 }

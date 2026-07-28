@@ -1,28 +1,24 @@
--- `placement_anchor_kind` gate — the kind of the ANCHOR NODE, not of its syntax.
---
--- `_classify_part_placement` reads `anchor_kind_map.get(expr.id)`, and that map is
--- `{a.id: a.kind for a in direct_anchors}` (`ir.py:606`) — the kind of the COMPILED
--- anchor, i.e. of the value the anchor expression EVALUATES to.
---
--- `deck_seat` below is the trap: its constructor head is `@`, so any structural
--- read of the syntax calls it a point, but a cap sample carries a basis and the
--- anchor node it builds is a FRAME. `spot` pins a kind whose head DOES say what
--- it is, so a fix cannot just hard-code `"frame"`.
---
--- (An `axis` anchor would be the third kind, but `move (<axis anchor>)` needs an
--- `axis` arm in the general evaluator — `_v3` resolves an `("axis", o, d)` tuple to
--- its origin — which is not ported yet.)
-
+# `placement_anchor_kind` gate — the kind of the ANCHOR NODE, not of its syntax.
+#
+# `_classify_part_placement` reads `anchor_kind_map.get(expr.id)`, and that map is
+# `{a.id: a.kind for a in direct_anchors}` (`ir.py:606`) — the kind of the COMPILED
+# anchor, i.e. of the value the anchor expression EVALUATES to.
+#
+# `deck_seat` below is the trap: its constructor head is `@`, so any structural
+# read of the syntax calls it a point, but a cap sample carries a basis and the
+# anchor node it builds is a FRAME. `spot` pins a kind whose head DOES say what
+# it is, so a fix cannot just hard-code `"frame"`.
+#
+# (An `axis` anchor would be the third kind, but `move (<axis anchor>)` needs an
+# `axis` arm in the general evaluator — `_v3` resolves an `("axis", o, d)` tuple to
+# its origin — which is not ported yet.)
 anchor_kind_probe = shape {
-  let core: Solid = cone r_base:0.4 height:0.8 r_top:0.15 |> move (0, 0, 0.4)
-
+  let core: Solid = cone(r_base: 0.4, height: 0.8, r_top: 0.15) |> move((0, 0, 0.4))
   part trunk = core
-
-  -- head is `@` — the anchor NODE is a frame
-  anchor deck_seat = (cap on core at:end) @ center
-  -- a head that says what it is
-  anchor spot = point (0.2, 0, 0.9)
-
-  part deck = (disc 0.3 |> extrude 0.05) |> move (deck_seat)
-  part pin  = cyl 0.02 0.1 |> move (spot)
+  # head is `@` — the anchor NODE is a frame
+  anchor deck_seat = (cap(at: end) on core) @ center
+  # a head that says what it is
+  anchor spot = point((0.2, 0, 0.9))
+  part deck = disc(0.3) |> extrude(0.05) |> move(deck_seat)
+  part pin = cyl(0.02, 0.1) |> move(spot)
 }

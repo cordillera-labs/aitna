@@ -1,31 +1,43 @@
--- lib/materials.aitna — a preset palette of Materials (the appearance counterpart
--- of lib/idles.aitna for eases). Import and apply by name:
---   import "lib/materials" as mat
---   finish hull with:mat.brushed_steel
--- Each is a plain top-level `let` of sort Material, so it imports like any value.
--- Override a channel by writing your own `material …` inline instead.
+# lib/materials.aitna — a preset palette of Materials (the appearance counterpart
+# of lib/idles.aitna for eases). Import and apply by name:
+#   import "lib/materials" as mat
+#   finish hull with:mat.brushed_steel
+# Each is a plain top-level `let` of sort Material, so it imports like any value.
+# Override a channel by writing your own `material …` inline instead.
+# ── metals (metallic 1, varying roughness) ──────────────────────────────────
+let brushed_steel: Material = material(base_color: (0.56, 0.58, 0.62), metallic: 1, roughness: 0.34)
 
--- ── metals (metallic 1, varying roughness) ──────────────────────────────────
-let brushed_steel: Material = material base_color:(0.56,0.58,0.62) metallic:1.0 roughness:0.34
-let polished_chrome: Material = material base_color:(0.70,0.72,0.75) metallic:1.0 roughness:0.08
-let dark_iron: Material = material base_color:(0.18,0.19,0.21) metallic:1.0 roughness:0.55
-let brass: Material = material base_color:(0.71,0.54,0.21) metallic:1.0 roughness:0.30
-let copper: Material = material base_color:(0.72,0.38,0.24) metallic:1.0 roughness:0.28
-let gold: Material = material base_color:(0.83,0.66,0.29) metallic:1.0 roughness:0.22
+let polished_chrome: Material = material(base_color: (0.7, 0.72, 0.75), metallic: 1, roughness: 0.08)
 
--- ── dielectrics (non-metal: paints, plastics, rubber) ───────────────────────
-let matte_plastic: Material = material base_color:(0.82,0.82,0.84) metallic:0.0 roughness:0.65
-let rubber: Material = material base_color:(0.06,0.06,0.07) metallic:0.0 roughness:0.85
-let hazard_yellow: Material = material base_color:(0.86,0.66,0.05) metallic:0.0 roughness:0.5
-let warning_red: Material = material base_color:(0.70,0.08,0.06) metallic:0.0 roughness:0.5
-let deck_grey: Material = material base_color:(0.30,0.31,0.33) metallic:0.0 roughness:0.7
+let dark_iron: Material = material(base_color: (0.18, 0.19, 0.21), metallic: 1, roughness: 0.55)
 
--- ── glass / transmissive ────────────────────────────────────────────────────
-let glass: Material = material base_color:(0.55,0.70,0.82) roughness:0.04 transmission:0.92 ior:1.45 alpha:0.4
-let tinted_canopy: Material = material base_color:(0.20,0.35,0.45) roughness:0.06 transmission:0.8 alpha:0.55
+let brass: Material = material(base_color: (0.71, 0.54, 0.21), metallic: 1, roughness: 0.3)
 
--- ── emissive (neon — Wipeout-deck glow; emission_strength sets brightness) ───
-let neon_cyan: Material = material base_color:(0.1,0.8,0.9) emission:(0.1,0.9,1.0) emission_strength:7.0
-let neon_magenta: Material = material base_color:(0.9,0.1,0.7) emission:(1.0,0.1,0.7) emission_strength:7.0
-let neon_amber: Material = material base_color:(1.0,0.55,0.1) emission:(1.0,0.5,0.1) emission_strength:6.0
-let panel_lamp: Material = material base_color:(0.95,0.95,0.85) emission:(1.0,0.97,0.9) emission_strength:3.0
+let copper: Material = material(base_color: (0.72, 0.38, 0.24), metallic: 1, roughness: 0.28)
+
+let gold: Material = material(base_color: (0.83, 0.66, 0.29), metallic: 1, roughness: 0.22)
+
+# ── dielectrics (non-metal: paints, plastics, rubber) ───────────────────────
+let matte_plastic: Material = material(base_color: (0.82, 0.82, 0.84), metallic: 0, roughness: 0.65)
+
+let rubber: Material = material(base_color: (0.06, 0.06, 0.07), metallic: 0, roughness: 0.85)
+
+let hazard_yellow: Material = material(base_color: (0.86, 0.66, 0.05), metallic: 0, roughness: 0.5)
+
+let warning_red: Material = material(base_color: (0.7, 0.08, 0.06), metallic: 0, roughness: 0.5)
+
+let deck_grey: Material = material(base_color: (0.3, 0.31, 0.33), metallic: 0, roughness: 0.7)
+
+# ── glass / transmissive ────────────────────────────────────────────────────
+let glass: Material = material(base_color: (0.55, 0.7, 0.82), roughness: 0.04, transmission: 0.92, ior: 1.45, alpha: 0.4)
+
+let tinted_canopy: Material = material(base_color: (0.2, 0.35, 0.45), roughness: 0.06, transmission: 0.8, alpha: 0.55)
+
+# ── emissive (neon — Wipeout-deck glow; emission_strength sets brightness) ───
+let neon_cyan: Material = material(base_color: (0.1, 0.8, 0.9), emission: (0.1, 0.9, 1), emission_strength: 7)
+
+let neon_magenta: Material = material(base_color: (0.9, 0.1, 0.7), emission: (1, 0.1, 0.7), emission_strength: 7)
+
+let neon_amber: Material = material(base_color: (1, 0.55, 0.1), emission: (1, 0.5, 0.1), emission_strength: 6)
+
+let panel_lamp: Material = material(base_color: (0.95, 0.95, 0.85), emission: (1, 0.97, 0.9), emission_strength: 3)

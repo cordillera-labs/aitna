@@ -1,40 +1,26 @@
--- glowing_bore_bushing: a short heavy hollow cylinder (bushing / collar).
--- The inner bore wall glows with a bright emissive coating;
--- the outer wall and flat end faces stay dull matte metal.
---
--- Construction: subtract a named bore cylinder from a named outer body,
--- then use `faces from bore` provenance to paint ONLY the cut face
--- (the bore's cylindrical wall as it intersects the solid).
-
+# glowing_bore_bushing: a short heavy hollow cylinder (bushing / collar).
+# The inner bore wall glows with a bright emissive coating;
+# the outer wall and flat end faces stay dull matte metal.
+#
+# Construction: subtract a named bore cylinder from a named outer body,
+# then use `faces from bore` provenance to paint ONLY the cut face
+# (the bore's cylindrical wall as it intersects the solid).
 glowing_bore_bushing = shape {
   let bushing_outer_radius: distance = 0.32
-  let bushing_bore_radius: distance  = 0.14
-  let bushing_height: distance       = 0.22
-
-  -- Named operands so provenance tracking can isolate the bore wall.
-  let outer_body: Solid = cyl radius:bushing_outer_radius height:bushing_height
-  let bore: Solid       = cyl radius:bushing_bore_radius  height:(bushing_height + 0.01)
-                            -- slightly taller to guarantee a clean through-cut
-
+  let bushing_bore_radius: distance = 0.14
+  let bushing_height: distance = 0.22
+  # Named operands so provenance tracking can isolate the bore wall.
+  let outer_body: Solid = cyl(radius: bushing_outer_radius, height: bushing_height)
+  let bore: Solid = cyl(radius: bushing_bore_radius, height: bushing_height + 0.01)
+  # slightly taller to guarantee a clean through-cut
   part bushing = outer_body ∖ bore
-
-  -- Materials
-  let matte_metal: Material = material
-    base_color:(0.52, 0.54, 0.56)
-    metallic:0.9
-    roughness:0.72
-
-  let bore_glow: Material = material
-    base_color:(0.18, 0.72, 0.98)
-    emission:(0.18, 0.72, 0.98)
-    emission_strength:7.0
-    roughness:0.25
-
-  -- Base coat: entire bushing in matte metal
+  # Materials
+  let matte_metal: Material = material(base_color: (0.52, 0.54, 0.56), metallic: 0.9, roughness: 0.72)
+  let bore_glow: Material = material(base_color: (0.18, 0.72, 0.98), emission: (0.18, 0.72, 0.98), emission_strength: 7, roughness: 0.25)
+  # Base coat: entire bushing in matte metal
   finish bushing with:matte_metal
-
-  -- Override ONLY the bore wall using boolean provenance.
-  -- `faces from bore` resolves to the cylindrical interior surface
-  -- that the subtraction shares with the `bore` operand — the hole wall.
+  # Override ONLY the bore wall using boolean provenance.
+  # `faces from bore` resolves to the cylindrical interior surface
+  # that the subtraction shares with the `bore` operand — the hole wall.
   finish (faces from bore) with:bore_glow
 }

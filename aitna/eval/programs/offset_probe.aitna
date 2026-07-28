@@ -1,32 +1,27 @@
--- `offset` gate — grow (d>0) or shrink (d<0) a solid by a uniform distance
--- (a B-rep Minkowski / SDF offset), `geo.py:323`.
---
---   offset(x, d?)  → Offset{child:x, distance:d}   (`_call_offset`, ev.py:2189)
---   x |> offset d  → the SAME node                 (`_xf_offset`,   ev.py:2050)
---
--- Both spellings read `d` POSITIONALLY and default it to 0.0 when omitted — an
--- offset of nothing is still a recorded node, not a passthrough. `offset` is a
--- real `_xf_` transform, so in pipe position it is resolved before the
--- piped-BUILD path (and before a same-named user `fn`).
---
--- Symbolic at the IR tier: the actual grow/shrink belongs to the realizer, so
--- the node only records child + distance.
-
+# `offset` gate — grow (d>0) or shrink (d<0) a solid by a uniform distance
+# (a B-rep Minkowski / SDF offset), `geo.py:323`.
+#
+#   offset(x, d?)  → Offset{child:x, distance:d}   (`_call_offset`, ev.py:2189)
+#   x |> offset d  → the SAME node                 (`_xf_offset`,   ev.py:2050)
+#
+# Both spellings read `d` POSITIONALLY and default it to 0.0 when omitted — an
+# offset of nothing is still a recorded node, not a passthrough. `offset` is a
+# real `_xf_` transform, so in pipe position it is resolved before the
+# piped-BUILD path (and before a same-named user `fn`).
+#
+# Symbolic at the IR tier: the actual grow/shrink belongs to the realizer, so
+# the node only records child + distance.
 offset_probe = shape {
-  let block: Solid = cube (0.4, 0.4, 0.4)
-  let rod: Solid = cyl 0.1 0.6
-
-  -- the call form, and the same thing piped
+  let block: Solid = cube((0.4, 0.4, 0.4))
+  let rod: Solid = cyl(0.1, 0.6)
+  # the call form, and the same thing piped
   part grown = offset(block, 0.03)
-  part grown_piped = block |> offset 0.03 |> move (0, 1.0, 0)
-
-  -- a NEGATIVE distance shrinks
-  part shrunk = rod |> offset (-0.02) |> move (0, 2.0, 0)
-
-  -- the distance is optional in BOTH forms and defaults to 0.0
-  part zero_call = offset(block) |> move (0, 3.0, 0)
-  part zero_piped = block |> offset |> move (0, 4.0, 0)
-
-  -- offset composes: it nests under a bevel and over a boolean
-  part nested = (block ∖ rod) |> offset 0.015 |> bevel 0.01 |> move (0, 5.0, 0)
+  part grown_piped = block |> offset(0.03) |> move((0, 1, 0))
+  # a NEGATIVE distance shrinks
+  part shrunk = rod |> offset(-0.02) |> move((0, 2, 0))
+  # the distance is optional in BOTH forms and defaults to 0.0
+  part zero_call = offset(block) |> move((0, 3, 0))
+  part zero_piped = block |> offset |> move((0, 4, 0))
+  # offset composes: it nests under a bevel and over a boolean
+  part nested = block ∖ rod |> offset(0.015) |> bevel(0.01) |> move((0, 5, 0))
 }

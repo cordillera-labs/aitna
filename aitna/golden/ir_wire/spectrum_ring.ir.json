@@ -772,10 +772,10 @@
       "parent_part": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -843,10 +843,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 46,
-        "end_line": 18,
+        "end_col": 51,
+        "end_line": 15,
         "kind": "part",
-        "line": 18,
+        "line": 15,
         "name": "dais",
         "path": "aitna/gallery/spectrum_ring.aitna"
       },
@@ -872,10 +872,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 46,
-        "end_line": 18,
+        "end_col": 51,
+        "end_line": 15,
         "kind": "part",
-        "line": 18,
+        "line": 15,
         "name": "dais",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -978,10 +978,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1084,10 +1084,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1190,10 +1190,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1296,10 +1296,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1402,10 +1402,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1508,10 +1508,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1614,10 +1614,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1720,10 +1720,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1826,10 +1826,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -1932,10 +1932,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2038,10 +2038,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2144,10 +2144,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2250,10 +2250,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2356,10 +2356,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2462,10 +2462,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2568,10 +2568,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2674,10 +2674,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }
@@ -2780,10 +2780,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 74,
-        "end_line": 24,
+        "end_col": 124,
+        "end_line": 19,
         "kind": "part",
-        "line": 23,
+        "line": 19,
         "name": "bars",
         "path": "aitna/gallery/spectrum_ring.aitna"
       }

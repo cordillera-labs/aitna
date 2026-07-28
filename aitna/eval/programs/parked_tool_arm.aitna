@@ -1,127 +1,85 @@
--- parked_tool_arm: a small articulated tool arm resting in its docking cradle.
--- The cradle is a U-shaped saddle seat; the arm is an independent jointed unit
--- that sits in the saddle via `align` (pose, not parenting). The arm's joints
--- let it swing up and away on its own — lifting the cradle would not carry the arm.
-
+# parked_tool_arm: a small articulated tool arm resting in its docking cradle.
+# The cradle is a U-shaped saddle seat; the arm is an independent jointed unit
+# that sits in the saddle via `align` (pose, not parenting). The arm's joints
+# let it swing up and away on its own — lifting the cradle would not carry the arm.
 parked_tool_arm = shape {
-
-  -- ── Materials ──────────────────────────────────────────────────────────────
-  let cradle_mat: Material = material base_color:(0.28, 0.30, 0.34) metallic:0.8 roughness:0.35
-  let arm_mat:    Material = material base_color:(0.22, 0.38, 0.55) metallic:0.9 roughness:0.25
-  let accent_mat: Material = material base_color:(0.80, 0.50, 0.10) metallic:0.6 roughness:0.45
-  let tool_mat:   Material = material base_color:(0.60, 0.62, 0.65) metallic:1.0 roughness:0.20
-
-  -- ── Cradle geometry ────────────────────────────────────────────────────────
-  -- Base plate that the cradle stands on
-  part cradle_base = cube (0.50, 0.30, 0.06)
-                     |> bevel 0.008
-                     |> move (0, 0, 0.03)
-
-  -- Left upright of the U-cradle
-  let cradle_upright: Solid = cube (0.06, 0.28, 0.18)
-                              |> bevel 0.006
-                              |> move (0, 0, 0.09 + 0.06)
-
-  part cradle_left  = cradle_upright |> move (-0.18, 0, 0)
-  part cradle_right = cradle_upright |> move ( 0.18, 0, 0)
-
-  -- Saddle: a cylindrical cradle seat between the two uprights — the arm rests here
-  -- A half-cylinder trough cut from a block gives a concave seat
-  let saddle_block: Solid  = cube (0.36, 0.18, 0.10) |> move (0, 0, 0.18 + 0.06 + 0.05)
-  let saddle_bore:  Solid  = cyl radius:0.07 height:0.40
-                             |> roty (pi/2)
-                             |> move (0, 0, 0.18 + 0.06 + 0.12)
+  # ── Materials ──────────────────────────────────────────────────────────────
+  let cradle_mat: Material = material(base_color: (0.28, 0.3, 0.34), metallic: 0.8, roughness: 0.35)
+  let arm_mat: Material = material(base_color: (0.22, 0.38, 0.55), metallic: 0.9, roughness: 0.25)
+  let accent_mat: Material = material(base_color: (0.8, 0.5, 0.1), metallic: 0.6, roughness: 0.45)
+  let tool_mat: Material = material(base_color: (0.6, 0.62, 0.65), metallic: 1, roughness: 0.2)
+  # ── Cradle geometry ────────────────────────────────────────────────────────
+  # Base plate that the cradle stands on
+  part cradle_base = cube((0.5, 0.3, 0.06)) |> bevel(0.008) |> move((0, 0, 0.03))
+  # Left upright of the U-cradle
+  let cradle_upright: Solid = cube((0.06, 0.28, 0.18)) |> bevel(0.006) |> move((0, 0, 0.09 + 0.06))
+  part cradle_left = cradle_upright |> move((-0.18, 0, 0))
+  part cradle_right = cradle_upright |> move((0.18, 0, 0))
+  # Saddle: a cylindrical cradle seat between the two uprights — the arm rests here
+  # A half-cylinder trough cut from a block gives a concave seat
+  let saddle_block: Solid = cube((0.36, 0.18, 0.1)) |> move((0, 0, 0.18 + 0.06 + 0.05))
+  let saddle_bore: Solid = cyl(radius: 0.07, height: 0.4) |> roty(pi / 2) |> move((0, 0, 0.18 + 0.06 + 0.12))
   part cradle_saddle = saddle_block ∖ saddle_bore
-
-  -- Small rubber bumper pads inside the saddle (static detail)
-  let bumper_pad: Solid = cyl radius:0.015 height:0.012 |> bevel 0.003
-  part cradle_bumpers = place (ring count:4 radius:0.055 at:(0, 0, 0.18 + 0.06 + 0.12))
-                        of { bumper_pad }
-
-  -- Locking latch stub on the front of the cradle (purely visual — static prop)
-  part cradle_latch = cube (0.04, 0.04, 0.06)
-                      |> bevel 0.005
-                      |> move (0, -0.17, 0.18 + 0.06 + 0.03)
-
-  -- ── Tool arm geometry ──────────────────────────────────────────────────────
-  -- The arm has three segments:
-  --   arm_base_block: the pivot block that sits in the saddle
-  --   arm_upper:      the upper arm link
-  --   arm_fore:       the forearm + tool head
-
-  -- Pivot block — sits in the cradle saddle; the shoulder hinge pivots about its
-  -- centre Y-axis.  Modelled at the origin; placed into the saddle via align below.
-  part arm_base_block = cyl radius:0.065 height:0.16
-                        |> roty (pi/2)
-                        |> bevel 0.006
-
-  -- Upper arm: extends upward from the pivot block
-  part arm_upper = box (-0.030, -0.030, 0.0) (0.030, 0.030, 0.42)
-                   |> bevel 0.007
-                   |> move (0, 0, 0.08)
-
-  -- Forearm: extends from the elbow; ends in a tool head
-  part arm_fore = box (-0.022, -0.022, 0.0) (0.022, 0.022, 0.32)
-                  |> bevel 0.005
-                  |> move (0, 0, 0.50 + 0.08)
-
-  -- Tool head: a small nozzle/gripper tip at the end of the forearm
-  let tool_nozzle: Solid = cyl radius:0.028 height:0.06 |> bevel 0.005
-  let tool_jaw_a:  Solid = cube (0.012, 0.04, 0.05) |> bevel 0.004 |> move (-0.022, 0, 0.03)
-  let tool_jaw_b:  Solid = cube (0.012, 0.04, 0.05) |> bevel 0.004 |> move ( 0.022, 0, 0.03)
-  part arm_tool_head = (tool_nozzle ∪ tool_jaw_a ∪ tool_jaw_b)
-                       |> move (0, 0, 0.50 + 0.08 + 0.32)
-
-  -- ── Anchors for the arm joints ─────────────────────────────────────────────
-  -- Shoulder: pivot at the base block Y-axis (the cylindrical axis of arm_base_block)
-  anchor shoulder_axis = axis (segment (-0.10, 0, 0) (0.10, 0, 0))
-
-  -- Elbow: pivot at the top of the upper arm
-  anchor elbow_axis = axis (segment (-0.08, 0, 0.50 + 0.08) (0.08, 0, 0.50 + 0.08))
-
-  -- ── Arm joints ─────────────────────────────────────────────────────────────
-  -- shoulder: lifts the whole arm up from the parked (near-horizontal) pose
-  -- Default angle = 0 = arm resting horizontally in the saddle (parked pose)
-  joint shoulder = hinge arm_upper to:shoulder_axis
-                   -> lift: angle in 0.0..1.8 = 0.0
-
-  -- elbow: bends the forearm relative to the upper arm; chain on shoulder so it rides it
-  -- Default angle = 0 = forearm extended straight (parked, folded along upper arm)
-  joint elbow = hinge arm_fore on shoulder to:elbow_axis
-                -> bend: angle in 0.0..2.2 = 0.0
-
-  -- tool_head rides the elbow chain
-  joint wrist = hinge arm_tool_head on elbow to:elbow_axis
-                -> flex: angle in -0.4..0.4 = 0.0
-
-  -- ── Place the arm into the cradle saddle (INDEPENDENT — not a child) ───────
-  -- The cradle saddle's geometric centre is at (0, 0, 0.18 + 0.06 + 0.12).
-  -- `align` orients arm_base_block's +Z to the saddle seat frame's normal AND
-  -- translates it there — this is a resting POSE, not parenting.
-  -- (The arm and cradle are sibling parts in one shape; lifting the cradle parts
-  --  would not carry the arm — the arm has its own free joints.)
-  anchor saddle_seat_frame = frame origin:(0, 0, 0.312) normal:(0, 0, 1) up:(0, 1, 0)
-
-  -- Arm base sits IN the saddle bore: shift it down so it nestles in the trough
-  -- The cylinder axis (roty pi/2) lies along X; it rests horizontally in the U-seat.
-  -- `align` puts its local +Z onto the frame normal, then we shift -Z to seat it.
-  part arm_base_seated = arm_base_block |> align (saddle_seat_frame) |> move (0, 0, -0.065)
-
-  -- ── Materials ──────────────────────────────────────────────────────────────
-  finish cradle_base    with:cradle_mat
-  finish cradle_left    with:cradle_mat
-  finish cradle_right   with:cradle_mat
-  finish cradle_saddle  with:cradle_mat
+  # Small rubber bumper pads inside the saddle (static detail)
+  let bumper_pad: Solid = cyl(radius: 0.015, height: 0.012) |> bevel(0.003)
+  part cradle_bumpers = place(ring(count: 4, radius: 0.055, at: (0, 0, 0.18 + 0.06 + 0.12))) of { bumper_pad }
+  # Locking latch stub on the front of the cradle (purely visual — static prop)
+  part cradle_latch = cube((0.04, 0.04, 0.06)) |> bevel(0.005) |> move((0, -0.17, 0.18 + 0.06 + 0.03))
+  # ── Tool arm geometry ──────────────────────────────────────────────────────
+  # The arm has three segments:
+  #   arm_base_block: the pivot block that sits in the saddle
+  #   arm_upper:      the upper arm link
+  #   arm_fore:       the forearm + tool head
+  # Pivot block — sits in the cradle saddle; the shoulder hinge pivots about its
+  # centre Y-axis.  Modelled at the origin; placed into the saddle via align below.
+  part arm_base_block = cyl(radius: 0.065, height: 0.16) |> roty(pi / 2) |> bevel(0.006)
+  # Upper arm: extends upward from the pivot block
+  part arm_upper = box((-0.03, -0.03, 0), (0.03, 0.03, 0.42)) |> bevel(0.007) |> move((0, 0, 0.08))
+  # Forearm: extends from the elbow; ends in a tool head
+  part arm_fore = box((-0.022, -0.022, 0), (0.022, 0.022, 0.32)) |> bevel(0.005) |> move((0, 0, 0.5 + 0.08))
+  # Tool head: a small nozzle/gripper tip at the end of the forearm
+  let tool_nozzle: Solid = cyl(radius: 0.028, height: 0.06) |> bevel(0.005)
+  let tool_jaw_a: Solid = cube((0.012, 0.04, 0.05)) |> bevel(0.004) |> move((-0.022, 0, 0.03))
+  let tool_jaw_b: Solid = cube((0.012, 0.04, 0.05)) |> bevel(0.004) |> move((0.022, 0, 0.03))
+  part arm_tool_head = tool_nozzle ∪ tool_jaw_a ∪ tool_jaw_b |> move((0, 0, 0.5 + 0.08 + 0.32))
+  # ── Anchors for the arm joints ─────────────────────────────────────────────
+  # Shoulder: pivot at the base block Y-axis (the cylindrical axis of arm_base_block)
+  anchor shoulder_axis = axis(segment((-0.1, 0, 0), (0.1, 0, 0)))
+  # Elbow: pivot at the top of the upper arm
+  anchor elbow_axis = axis(segment((-0.08, 0, 0.5 + 0.08), (0.08, 0, 0.5 + 0.08)))
+  # ── Arm joints ─────────────────────────────────────────────────────────────
+  # shoulder: lifts the whole arm up from the parked (near-horizontal) pose
+  # Default angle = 0 = arm resting horizontally in the saddle (parked pose)
+  joint shoulder = hinge arm_upper to:shoulder_axis -> lift: angle in 0..1.8 rest: 0
+  # elbow: bends the forearm relative to the upper arm; chain on shoulder so it rides it
+  # Default angle = 0 = forearm extended straight (parked, folded along upper arm)
+  joint elbow = hinge arm_fore on shoulder to:elbow_axis -> bend: angle in 0..2.2 rest: 0
+  # tool_head rides the elbow chain
+  joint wrist = hinge arm_tool_head on elbow to:elbow_axis -> flex: angle in -0.4..0.4 rest: 0
+  # ── Place the arm into the cradle saddle (INDEPENDENT — not a child) ───────
+  # The cradle saddle's geometric centre is at (0, 0, 0.18 + 0.06 + 0.12).
+  # `align` orients arm_base_block's +Z to the saddle seat frame's normal AND
+  # translates it there — this is a resting POSE, not parenting.
+  # (The arm and cradle are sibling parts in one shape; lifting the cradle parts
+  #  would not carry the arm — the arm has its own free joints.)
+  anchor saddle_seat_frame = frame(origin: (0, 0, 0.312), normal: (0, 0, 1), up: (0, 1, 0))
+  # Arm base sits IN the saddle bore: shift it down so it nestles in the trough
+  # The cylinder axis (roty pi/2) lies along X; it rests horizontally in the U-seat.
+  # `align` puts its local +Z onto the frame normal, then we shift -Z to seat it.
+  part arm_base_seated = arm_base_block |> align(saddle_seat_frame) |> move((0, 0, -0.065))
+  # ── Materials ──────────────────────────────────────────────────────────────
+  finish cradle_base with:cradle_mat
+  finish cradle_left with:cradle_mat
+  finish cradle_right with:cradle_mat
+  finish cradle_saddle with:cradle_mat
   finish cradle_bumpers with:accent_mat
-  finish cradle_latch   with:accent_mat
-
-  finish arm_base_block  with:arm_mat
+  finish cradle_latch with:accent_mat
+  finish arm_base_block with:arm_mat
   finish arm_base_seated with:arm_mat
-  finish arm_upper       with:arm_mat
-  finish arm_fore        with:arm_mat
-  finish arm_tool_head   with:tool_mat
-
-  -- ── Named anchors for external scene placement ─────────────────────────────
-  anchor world_base   = point (0, 0, 0)
-  anchor tool_tip     = point (0, 0, 0.50 + 0.08 + 0.32 + 0.06)
+  finish arm_upper with:arm_mat
+  finish arm_fore with:arm_mat
+  finish arm_tool_head with:tool_mat
+  # ── Named anchors for external scene placement ─────────────────────────────
+  anchor world_base = point((0, 0, 0))
+  anchor tool_tip = point((0, 0, 0.5 + 0.08 + 0.32 + 0.06))
 }

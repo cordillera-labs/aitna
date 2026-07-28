@@ -1,68 +1,48 @@
 boom_crane = shape {
-  -- Base pivot housing: a static drum the whole boom assembly rests on.
+  # Base pivot housing: a static drum the whole boom assembly rests on.
   let housing_radius: distance = 0.35
   let housing_height: distance = 0.4
-  part pivot_housing = cyl radius:housing_radius height:housing_height |> move (0, 0, housing_height / 2)
-
-  -- Three nested boom sections, each 0.75x the size of the one it rides in.
-  -- All three share one local X axis (the boom's extend direction) and sit
-  -- centred on top of the housing.
+  part pivot_housing = cyl(radius: housing_radius, height: housing_height) |> move((0, 0, housing_height / 2))
+  # Three nested boom sections, each 0.75x the size of the one it rides in.
+  # All three share one local X axis (the boom's extend direction) and sit
+  # centred on top of the housing.
   let nesting_ratio: ratio = 0.75
-
   let boom_a_length: distance = 1.6
-  let boom_a_width:  distance = 0.30
+  let boom_a_width: distance = 0.3
   let boom_a_height: distance = 0.26
-
   let boom_b_length: distance = boom_a_length * nesting_ratio
-  let boom_b_width:  distance = boom_a_width  * nesting_ratio
+  let boom_b_width: distance = boom_a_width * nesting_ratio
   let boom_b_height: distance = boom_a_height * nesting_ratio
-
   let boom_c_length: distance = boom_b_length * nesting_ratio
-  let boom_c_width:  distance = boom_b_width  * nesting_ratio
+  let boom_c_width: distance = boom_b_width * nesting_ratio
   let boom_c_height: distance = boom_b_height * nesting_ratio
-
   let boom_axis_z: distance = housing_height + boom_a_height / 2
-
-  -- Each section's own extend stroke is a fixed fraction of ITS OWN length,
-  -- so the reach compounds naturally when the sections are chained on:each other.
+  # Each section's own extend stroke is a fixed fraction of ITS OWN length,
+  # so the reach compounds naturally when the sections are chained on:each other.
   let extend_fraction: ratio = 0.8
   let boom_b_stroke: distance = boom_b_length * extend_fraction
   let boom_c_stroke: distance = boom_c_length * extend_fraction
-
-  -- Keep the machine assembled: every stroke must leave overlap inside its
-  -- carrier, and every section must actually be smaller than its carrier.
+  # Keep the machine assembled: every stroke must leave overlap inside its
+  # carrier, and every section must actually be smaller than its carrier.
   where boom_b_stroke < boom_a_length
   where boom_c_stroke < boom_b_length
-  where boom_b_width  < boom_a_width
+  where boom_b_width < boom_a_width
   where boom_b_height < boom_a_height
-  where boom_c_width  < boom_b_width
+  where boom_c_width < boom_b_width
   where boom_c_height < boom_b_height
-
-  -- Section A: the outermost/base section, rigidly fixed to the pivot housing.
-  part boom_section_a =
-    box (0, -boom_a_width / 2, -boom_a_height / 2) (boom_a_length, boom_a_width / 2, boom_a_height / 2)
-    |> move (0, 0, boom_axis_z)
-
-  -- Section B: rides inside A, telescopes out along +X.
-  part boom_section_b =
-    box (0, -boom_b_width / 2, -boom_b_height / 2) (boom_b_length, boom_b_width / 2, boom_b_height / 2)
-    |> move (0, 0, boom_axis_z)
-
-  -- Section C: rides inside B, telescopes out along +X, chained on B's slide.
-  part boom_section_c =
-    box (0, -boom_c_width / 2, -boom_c_height / 2) (boom_c_length, boom_c_width / 2, boom_c_height / 2)
-    |> move (0, 0, boom_axis_z)
-
-  anchor rail_b = segment (0, 0, boom_axis_z) (boom_b_stroke, 0, boom_axis_z)
-  anchor rail_c = segment (0, 0, boom_axis_z) (boom_c_stroke, 0, boom_axis_z)
-
-  -- One extend control drives both telescoping joints; C rides ON B's joint
-  -- (the cross-copy `on`-link) so B's motion carries C along, and the two
-  -- strokes compound into the total reach.
+  # Section A: the outermost/base section, rigidly fixed to the pivot housing.
+  part boom_section_a = box((0, -boom_a_width / 2, -boom_a_height / 2), (boom_a_length, boom_a_width / 2, boom_a_height / 2)) |> move((0, 0, boom_axis_z))
+  # Section B: rides inside A, telescopes out along +X.
+  part boom_section_b = box((0, -boom_b_width / 2, -boom_b_height / 2), (boom_b_length, boom_b_width / 2, boom_b_height / 2)) |> move((0, 0, boom_axis_z))
+  # Section C: rides inside B, telescopes out along +X, chained on B's slide.
+  part boom_section_c = box((0, -boom_c_width / 2, -boom_c_height / 2), (boom_c_length, boom_c_width / 2, boom_c_height / 2)) |> move((0, 0, boom_axis_z))
+  anchor rail_b = segment((0, 0, boom_axis_z), (boom_b_stroke, 0, boom_axis_z))
+  anchor rail_c = segment((0, 0, boom_axis_z), (boom_c_stroke, 0, boom_axis_z))
+  # One extend control drives both telescoping joints; C rides ON B's joint
+  # (the cross-copy `on`-link) so B's motion carries C along, and the two
+  # strokes compound into the total reach.
   param extend: ratio in 0..1 = 0
-
-  joint boom_b_slide = slide boom_section_b            to:rail_b -> s = extend
+  joint boom_b_slide = slide boom_section_b to:rail_b -> s = extend
   joint boom_c_slide = slide boom_section_c on boom_b_slide to:rail_c -> s = extend
-
-  animate extend over 0..1 pingpong period: 4.0 ease: sine.inOut
+  animate extend over 0..1 pingpong period: 4 ease: sine.inOut
 }

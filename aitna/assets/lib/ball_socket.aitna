@@ -1,68 +1,59 @@
--- ball_socket — a reusable ball-and-socket: a retained ball stud articulating
--- in a socket cup, rigged as TWO stacked hinges through the ball's centre
--- (swivel about the vertical, tilt about the horizontal — the same multi-DOF
--- law an octopod hip uses; a real ball joint has no actuated twist, so two
--- concentric DOFs are the complete articulation). The geometry is honestly
--- retained: the spherical cavity cut alone forms the cup mouth, whose radius
--- is SMALLER than the ball (it cannot escape) yet clears the stud through the
--- whole bounded tilt range — the socket's mouth IS the range limit, as in real
--- hardware. Running clearance 0.003 everywhere; nothing interpenetrates at any
--- pose. Mount by `foot`, hang payloads on `tip`, drive `turn` and `lean`:
---
---     import "ball_socket" as bs
---     attach bs.ball_stud(turn: wobble, lean: sin(wobble) * 0.45)
---         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+# ball_socket — a reusable ball-and-socket: a retained ball stud articulating
+# in a socket cup, rigged as TWO stacked hinges through the ball's centre
+# (swivel about the vertical, tilt about the horizontal — the same multi-DOF
+# law an octopod hip uses; a real ball joint has no actuated twist, so two
+# concentric DOFs are the complete articulation). The geometry is honestly
+# retained: the spherical cavity cut alone forms the cup mouth, whose radius
+# is SMALLER than the ball (it cannot escape) yet clears the stud through the
+# whole bounded tilt range — the socket's mouth IS the range limit, as in real
+# hardware. Running clearance 0.003 everywhere; nothing interpenetrates at any
+# pose. Mount by `foot`, hang payloads on `tip`, drive `turn` and `lean`:
+#
+#     import "ball_socket" as bs
+#     attach bs.ball_stud(turn: wobble, lean: sin(wobble) * 0.45)
+#         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
+let steel: Material = material(name: "SocketSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let steel: Material = material name:"SocketSteel" base_color:(0.60, 0.63, 0.68) metallic:1.0 roughness:0.35
-let amber: Material = material name:"StudAmber" base_color:(0.90, 0.55, 0.15) roughness:0.5
-let slate: Material = material name:"BenchSlate" base_color:(0.28, 0.30, 0.34) roughness:0.65
+let amber: Material = material(name: "StudAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+
+let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
 
 ball_stud = shape {
-  param turn: angle in 0..tau = 0          -- swivel about the vertical
-  param lean: angle in -0.5..0.5 = 0.2     -- tilt off vertical, bounded by the mouth
-
-  -- socket: base flange + tapered cup, hollowed by the ball cavity. The
-  -- cavity (r 0.038) reaches past the cup top (0.022 above the ball centre),
-  -- so the cut itself opens the mouth: radius 0.031 — under the ball's 0.035
-  -- (retained) and over the stud's swept envelope at full lean (clears).
-  let centre: Vec3 = (0, 0, 0.06)          -- the ball's centre — everything keys off it
-  let flange: Solid = cyl 0.07 0.02 |> move (0, 0, 0.01)
-  let cup:    Solid = cone 0.062 0.062 0.048 |> move (0, 0, 0.051)
-  let cavity: Solid = sphere 0.038 |> move (centre)
-  part socket = (flange ∪ cup) ∖ cavity
-
-  -- stud: the ball, its shank rising through the mouth, and a tip pad to
-  -- build onto — one rigid body
-  let ball:  Solid = sphere 0.035 |> move (centre)
-  let shank: Solid = cyl 0.012 0.1 |> move (0, 0, 0.11)
-  let pad:   Solid = cyl 0.02 0.012 |> move (0, 0, 0.166)
+  param turn: angle in 0..tau = 0  # swivel about the vertical
+  param lean: angle in -0.5..0.5 = 0.2  # tilt off vertical, bounded by the mouth
+  # socket: base flange + tapered cup, hollowed by the ball cavity. The
+  # cavity (r 0.038) reaches past the cup top (0.022 above the ball centre),
+  # so the cut itself opens the mouth: radius 0.031 — under the ball's 0.035
+  # (retained) and over the stud's swept envelope at full lean (clears).
+  let centre: Vec3 = (0, 0, 0.06)  # the ball's centre — everything keys off it
+  let flange: Solid = cyl(0.07, 0.02) |> move((0, 0, 0.01))
+  let cup: Solid = cone(0.062, 0.062, 0.048) |> move((0, 0, 0.051))
+  let cavity: Solid = sphere(0.038) |> move(centre)
+  part socket = flange ∪ cup ∖ cavity
+  # stud: the ball, its shank rising through the mouth, and a tip pad to
+  # build onto — one rigid body
+  let ball: Solid = sphere(0.035) |> move(centre)
+  let shank: Solid = cyl(0.012, 0.1) |> move((0, 0, 0.11))
+  let pad: Solid = cyl(0.02, 0.012) |> move((0, 0, 0.166))
   part stud = ball ∪ shank ∪ pad
-
-  -- both axes pass through the BALL CENTRE (concentric — that is the ball
-  -- joint): swivel is the outer DOF, tilt rides it
-  anchor swivel_ax = axis (segment (0, 0, 0.02) (0, 0, 0.1))
-  anchor tilt_ax   = axis (segment (-0.05, 0, 0.06) (0.05, 0, 0.06))
-  anchor foot      = planar on socket normal:(0,0,-1) @ center
-  anchor tip       = planar on stud normal:(0,0,1) @ center
-
+  # both axes pass through the BALL CENTRE (concentric — that is the ball
+  # joint): swivel is the outer DOF, tilt rides it
+  anchor swivel_ax = axis(segment((0, 0, 0.02), (0, 0, 0.1)))
+  anchor tilt_ax = axis(segment((-0.05, 0, 0.06), (0.05, 0, 0.06)))
+  anchor foot = (planar(normal: (0, 0, -1)) on socket) @ center
+  anchor tip = (planar(normal: (0, 0, 1)) on stud) @ center
   joint swivel = hinge stud to:swivel_ax -> p = turn
-  joint tilt   = hinge stud on swivel to:tilt_ax -> a = lean
-
+  joint tilt = hinge stud on swivel to:tilt_ax -> a = lean
   finish socket with:steel
   finish stud with:amber
 }
 
--- showcase demo: the stud precessing a cone on a bench — one driver sweeps
--- the swivel full-circle while the lean breathes inside the mouth's range
+# showcase demo: the stud precessing a cone on a bench — one driver sweeps
+# the swivel full-circle while the lean breathes inside the mouth's range
 ball_socket = shape {
   param wobble: angle in 0..tau = 0
-
-  part bench = box (-0.12, -0.12, -0.02) (0.12, 0.12, 0)
-
-  attach ball_stud(turn: wobble, lean: 0.25 + sin(wobble) * 0.2)
-      to:(planar on bench normal:(0,0,1) @ center) by:foot
-
+  part bench = box((-0.12, -0.12, -0.02), (0.12, 0.12, 0))
+  attach ball_stud(turn: wobble, lean: 0.25 + sin(wobble) * 0.2) to:((planar(normal: (0, 0, 1)) on bench) @ center) by:foot
   finish bench with:slate
-
-  animate wobble loop period: 4.0
+  animate wobble loop period: 4
 }

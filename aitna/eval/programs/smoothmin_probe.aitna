@@ -1,37 +1,31 @@
--- `smoothmin` gate — the binary smooth-minimum of two fields (`geo.py:286`):
--- an ORGANIC blend, not a boolean.
---
---   smoothmin(a, b, k:)  → Smin{a, b, k}   (`_call_smoothmin`, ev.py:3348)
---   a |> smoothmin b k:  → the SAME node   (`_build_piped`,    ev.py:2079)
---
--- Both operands are read POSITIONALLY. `k` is the smoothness AMOUNT — NOT a
--- geometric radius — and is read as `float(self.named(n, "k", 0.05) or 0.05)`.
--- That `or` is LOAD-BEARING and is the whole reason this probe exists: Python's
--- `or` is falsy-based, so an explicit `k:0` ALSO lands on the 0.05 default. A
--- naive "named-with-default" read would write 0.0 and silently diverge.
---
--- Symbolic at the IR tier: the field blend belongs to the realizer, so the node
--- only records the two operands and k.
---
--- (`smoothmin` draws the reference's S-SMOOTH style nudge — the low-poly look
--- prefers a hard boolean — which is a style row, not a W-/E- verdict.)
-
+# `smoothmin` gate — the binary smooth-minimum of two fields (`geo.py:286`):
+# an ORGANIC blend, not a boolean.
+#
+#   smoothmin(a, b, k:)  → Smin{a, b, k}   (`_call_smoothmin`, ev.py:3348)
+#   a |> smoothmin b k:  → the SAME node   (`_build_piped`,    ev.py:2079)
+#
+# Both operands are read POSITIONALLY. `k` is the smoothness AMOUNT — NOT a
+# geometric radius — and is read as `float(self.named(n, "k", 0.05) or 0.05)`.
+# That `or` is LOAD-BEARING and is the whole reason this probe exists: Python's
+# `or` is falsy-based, so an explicit `k:0` ALSO lands on the 0.05 default. A
+# naive "named-with-default" read would write 0.0 and silently diverge.
+#
+# Symbolic at the IR tier: the field blend belongs to the realizer, so the node
+# only records the two operands and k.
+#
+# (`smoothmin` draws the reference's S-SMOOTH style nudge — the low-poly look
+# prefers a hard boolean — which is a style row, not a W-/E- verdict.)
 smoothmin_probe = shape {
-  let trunk: Solid = cyl 0.12 0.7
-  let bulb: Solid = sphere 0.2 |> move (0, 0, 0.4)
-  let stub: Solid = cyl 0.07 0.4 |> rotx 1.2 |> move (0.16, 0, 0.25)
-
-  -- the call form with an explicit k
-  part blended = smoothmin(trunk, bulb, k:0.09)
-
-  -- the DEFAULT k (0.05) and the `k:0` case, which is ALSO 0.05
-  part default_k = smoothmin(trunk, stub) |> move (1.0, 0, 0)
-  part zero_k = smoothmin(trunk, stub, k:0) |> move (2.0, 0, 0)
-
-  -- the pipe form: the subject is operand `a`
-  part piped = trunk |> smoothmin bulb k:0.04 |> move (3.0, 0, 0)
-
-  -- nesting: a blend of a blend, and a blend under a transform
-  part chained = smoothmin(smoothmin(trunk, bulb, k:0.06), stub, k:0.03)
-                 |> move (4.0, 0, 0)
+  let trunk: Solid = cyl(0.12, 0.7)
+  let bulb: Solid = sphere(0.2) |> move((0, 0, 0.4))
+  let stub: Solid = cyl(0.07, 0.4) |> rotx(1.2) |> move((0.16, 0, 0.25))
+  # the call form with an explicit k
+  part blended = smoothmin(trunk, bulb, k: 0.09)
+  # the DEFAULT k (0.05) and the `k:0` case, which is ALSO 0.05
+  part default_k = smoothmin(trunk, stub) |> move((1, 0, 0))
+  part zero_k = smoothmin(trunk, stub, k: 0) |> move((2, 0, 0))
+  # the pipe form: the subject is operand `a`
+  part piped = trunk |> smoothmin(bulb, k: 0.04) |> move((3, 0, 0))
+  # nesting: a blend of a blend, and a blend under a transform
+  part chained = smoothmin(smoothmin(trunk, bulb, k: 0.06), stub, k: 0.03) |> move((4, 0, 0))
 }

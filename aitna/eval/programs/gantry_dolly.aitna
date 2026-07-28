@@ -1,38 +1,35 @@
--- SPIKE Phase B asset 3, respelled to the slide-MOUNT law (creak 2 CLOSED):
--- the camera pod names its own glide line (the clamp bore through its sled),
--- the gantry names the track line, and the Axis×Axis mate seats the pod ON
--- the rail — same-direction axes = pure translation, ratio DOF = fraction of
--- the track. The old spelling (`to:gantry.rail by:foot`, a Path target) is
--- now E-SORT with the steer that produced this file. pan stacks on the ride.
-
+# SPIKE Phase B asset 3, respelled to the slide-MOUNT law (creak 2 CLOSED):
+# the camera pod names its own glide line (the clamp bore through its sled),
+# the gantry names the track line, and the Axis×Axis mate seats the pod ON
+# the rail — same-direction axes = pure translation, ratio DOF = fraction of
+# the track. The old spelling (`to:gantry.rail by:foot`, a Path target) is
+# now E-SORT with the steer that produced this file. pan stacks on the ride.
 camera_pod = shape {
-  part sled  = box (-0.06, -0.05, 0) (0.06, 0.05, 0.05)
-  part neck  = cyl 0.02 0.06 |> move (0, 0, 0.08)
-  part cam   = box (-0.045, -0.09, 0.11) (0.045, 0.05, 0.19)
-  part snout = cyl 0.03 0.06 |> rotx (-pi/2) |> move (0, 0.08, 0.15)
-  anchor clamp  = axis (segment (-0.05, 0, 0.025) (0.05, 0, 0.025))  -- its glide line
-  anchor pan_ax = axis (segment (0, 0, 0.05) (0, 0, 0.11))  -- its own vertical
+  part sled = box((-0.06, -0.05, 0), (0.06, 0.05, 0.05))
+  part neck = cyl(0.02, 0.06) |> move((0, 0, 0.08))
+  part cam = box((-0.045, -0.09, 0.11), (0.045, 0.05, 0.19))
+  part snout = cyl(0.03, 0.06) |> rotx(-pi / 2) |> move((0, 0.08, 0.15))
+  anchor clamp = axis(segment((-0.05, 0, 0.025), (0.05, 0, 0.025)))  # its glide line
+  anchor pan_ax = axis(segment((0, 0, 0.05), (0, 0, 0.11)))  # its own vertical
 }
 
 dolly_gantry = shape {
-  param span: distance in 0.8..2.0 = 1.2
-  part beam  = box (-span/2, -0.05, 0.5) (span/2, 0.05, 0.6)
-  part leg_l = cyl 0.04 0.5 |> move (-span/2 + 0.06, 0, 0.25)
-  part leg_r = cyl 0.04 0.5 |> move ( span/2 - 0.06, 0, 0.25)
-  -- the ride line: along the beam top, parameterized by span
-  anchor track = axis (segment (-span/2 + 0.12, 0, 0.625) (span/2 - 0.12, 0, 0.625))
+  param span: distance in 0.8..2 = 1.2
+  part beam = box((-span / 2, -0.05, 0.5), (span / 2, 0.05, 0.6))
+  part leg_l = cyl(0.04, 0.5) |> move((-span / 2 + 0.06, 0, 0.25))
+  part leg_r = cyl(0.04, 0.5) |> move((span / 2 - 0.06, 0, 0.25))
+  # the ride line: along the beam top, parameterized by span
+  anchor track = axis(segment((-span / 2 + 0.12, 0, 0.625), (span / 2 - 0.12, 0, 0.625)))
 }
 
 gantry_dolly = shape {
-  param span:  distance in 0.8..2.0 = 1.2
-  param glide: ratio    in 0.1..0.9 = 0.5   -- fraction of the track
-  param phase: angle    in 0..tau   = 0
-  animate glide loop period:6
-  animate phase loop period:3
-
+  param span: distance in 0.8..2 = 1.2
+  param glide: ratio in 0.1..0.9 = 0.5  # fraction of the track
+  param phase: angle in 0..tau = 0
+  animate glide loop period: 6
+  animate phase loop period: 3
   part gantry = dolly_gantry(span: span)
-  part pod    = camera_pod()
-
+  part pod = camera_pod()
   joint ride = slide pod to:gantry.track by:clamp -> s = glide
-  joint pan  = spin  pod on ride to:pod.pan_ax    -> az = 0.8 * sin(phase)
+  joint pan = hinge pod on ride to:pod.pan_ax -> az = 0.8 * sin(phase)
 }

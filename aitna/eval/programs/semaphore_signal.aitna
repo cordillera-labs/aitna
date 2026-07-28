@@ -1,31 +1,24 @@
 semaphore_signal = shape {
-  -- Proportions: post 2.4 m tall, arm 0.9 m long, pin across post at height 2.0 m
+  # Proportions: post 2.4 m tall, arm 0.9 m long, pin across post at height 2.0 m
   let post_height: distance = 2.4
   let post_radius: distance = 0.06
-  let pin_radius: distance  = 0.04
-  let pin_half:   distance  = 0.18   -- pin extends ±0.18 from post centre
-
-  -- Tall vertical post
-  part post = cyl post_radius post_height |> move (0, 0, post_height * 0.5)
-
-  -- Horizontal pin through the post near the top; its cylinder axis (X) becomes the pivot.
-  -- Oriented along X by revolving about Z first: cyl is +Z by default, rotz pi/2 aligns it to +X.
-  part pin = cyl pin_radius (pin_half * 2) |> rotz (pi / 2) |> move (0, 0, 2.0)
-
-  -- Signal arm: a flat bar pivoting about the pin.
-  -- Modelled with its pivot end at the local origin so the hinge places it correctly.
-  -- Arm extends along +Y in local space; the pin's axis is X after the rotz, so the arm
-  -- swings in the YZ plane — a natural semaphore up/down sweep.
+  let pin_radius: distance = 0.04
+  let pin_half: distance = 0.18  # pin extends ±0.18 from post centre
+  # Tall vertical post
+  part post = cyl(post_radius, post_height) |> move((0, 0, post_height * 0.5))
+  # Horizontal pin through the post near the top; its cylinder axis (X) becomes the pivot.
+  # Oriented along X by revolving about Z first: cyl is +Z by default, rotz pi/2 aligns it to +X.
+  part pin = cyl(pin_radius, pin_half * 2) |> rotz(pi / 2) |> move((0, 0, 2))
+  # Signal arm: a flat bar pivoting about the pin.
+  # Modelled with its pivot end at the local origin so the hinge places it correctly.
+  # Arm extends along +Y in local space; the pin's axis is X after the rotz, so the arm
+  # swings in the YZ plane — a natural semaphore up/down sweep.
   let arm_length: distance = 0.9
-  let arm_width:  distance = 0.12
-  let arm_thick:  distance = 0.04
-  part arm = box (-(arm_thick * 0.5), 0, -(arm_width * 0.5))
-                 ( (arm_thick * 0.5), arm_length, (arm_width * 0.5))
-             |> move (0, 0, 2.0)   -- pivot end coincides with pin centre
-
-  -- Pivot derived from the pin's native cylinder axis (not a hand-typed coordinate).
-  -- pin @ axis returns the cyl's own axis as a Framed Path, origin at midpoint, normal along pin axis.
-  joint pivot = hinge arm to:(pin @ axis) -> sweep: angle in (-(pi * 0.5))..(pi * 0.5) = (-(pi * 0.25))
-
+  let arm_width: distance = 0.12
+  let arm_thick: distance = 0.04
+  part arm = box((-(arm_thick * 0.5), 0, -(arm_width * 0.5)), (arm_thick * 0.5, arm_length, arm_width * 0.5)) |> move((0, 0, 2))  # pivot end coincides with pin centre
+  # Pivot derived from the pin's native cylinder axis (not a hand-typed coordinate).
+  # pin @ axis returns the cyl's own axis as a Framed Path, origin at midpoint, normal along pin axis.
+  joint pivot = hinge arm to:(pin @ axis) -> sweep: angle in -(pi * 0.5)..pi * 0.5 rest: -(pi * 0.25)
   animate pivot pingpong ease: sine.inOut
 }

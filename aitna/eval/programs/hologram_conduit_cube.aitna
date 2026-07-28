@@ -1,31 +1,20 @@
--- Holographic wireframe cube: twelve edges rendered as thin emissive neon tubes,
--- with a bright cyan-white pulse continuously travelling along the edges.
--- The `flow` material channel scrolls a bright band along arc-length U;
--- `edges frame_cube` assembles into maximal loops (M1) so U is continuous
--- across the assembled edge paths.
-
+# Holographic wireframe cube: twelve edges rendered as thin emissive neon tubes,
+# with a bright cyan-white pulse continuously travelling along the edges.
+# The `flow` material channel scrolls a bright band along arc-length U;
+# `edges frame_cube` assembles into maximal loops (M1) so U is continuous
+# across the assembled edge paths.
 hologram_conduit_cube = shape {
-  -- The cube solid supplies twelve edges for the wireframe
-  let frame_cube: Solid = cube (1.0, 1.0, 1.0)
-
-  -- Sweep a thin filled-disc profile along all twelve edges.
-  -- M2: sweep maps over each disjoint Path in `edges frame_cube` → Group of tubes.
-  -- Arc-length U is continuous across M1-assembled loops.
-  part conduit = sweep (disc 0.025) along (edges frame_cube)
-
-  -- Animation param: arc-fraction position of the travelling bright band
+  # The cube solid supplies twelve edges for the wireframe
+  let frame_cube: Solid = cube((1, 1, 1))
+  # Sweep a thin filled-disc profile along all twelve edges.
+  # M2: sweep maps over each disjoint Path in `edges frame_cube` → Group of tubes.
+  # Arc-length U is continuous across M1-assembled loops.
+  part conduit = sweep(disc(0.025)) along edges(frame_cube)
+  # Animation param: arc-fraction position of the travelling bright band
   param phase: ratio in 0..1 = 0
-
-  -- Cyan-white trace material with a travelling glow band at `phase`
-  let neon_trace: Material = material
-    base_color:(0.1, 0.6, 0.7)
-    emission:(0.85, 1.0, 1.0)
-    emission_strength:1.8
-    flow:phase
-    flow_width:0.14
-
+  # Cyan-white trace material with a travelling glow band at `phase`
+  let neon_trace: Material = material(base_color: (0.1, 0.6, 0.7), emission: (0.85, 1, 1), emission_strength: 1.8, flow: phase, flow_width: 0.14)
   finish conduit with:neon_trace
-
-  -- Drive the phase continuously so the band flows around the wireframe
-  animate phase loop period:2.4
+  # Drive the phase continuously so the band flows around the wireframe
+  animate phase loop period: 2.4
 }

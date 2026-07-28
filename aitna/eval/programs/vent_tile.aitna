@@ -1,63 +1,42 @@
 vent_tile = shape {
-  -- One board cell = 1.0 × 1.0 units; tile sits centred at origin, top face at z=0.
-  let cell_size: Distance  = 1.0
-  let thickness: Distance  = 0.08
-  let chamfer: Distance    = 0.018
-
-  -- Grille inset into the top face: a rectangular recess with parallel slats.
-  let grille_width: Distance  = 0.62
-  let grille_depth: Distance  = 0.44
-  let grille_recess: Distance = 0.022   -- how deep the pocket is
-  let slat_count: Count       = 6
-  let slat_height: Distance   = 0.016   -- slat protrusion from pocket floor
-  let slat_width: Distance    = 0.028
-
-  -- Corner bolt props.
-  let bolt_radius: Distance   = 0.032
-  let bolt_height: Distance   = 0.018
-  let bolt_inset: Distance    = 0.09    -- distance from each edge to bolt centre
-
-  -- ── Base plate ──────────────────────────────────────────────────────────────
-  part plate = quad cell_size cell_size
-    |> extrude thickness
-    |> move (0, 0, -(thickness))
-    |> bevel chamfer
-
-  -- ── Grille pocket ───────────────────────────────────────────────────────────
-  -- A shallow rectangular prism subtracted from the top centre.
-  let pocket_solid: Solid = quad grille_width grille_depth
-    |> extrude grille_recess
-    |> move (0, 0, -(grille_recess))
-
+  # One board cell = 1.0 × 1.0 units; tile sits centred at origin, top face at z=0.
+  let cell_size: Distance = 1
+  let thickness: Distance = 0.08
+  let chamfer: Distance = 0.018
+  # Grille inset into the top face: a rectangular recess with parallel slats.
+  let grille_width: Distance = 0.62
+  let grille_depth: Distance = 0.44
+  let grille_recess: Distance = 0.022  # how deep the pocket is
+  let slat_count: Count = 6
+  let slat_height: Distance = 0.016  # slat protrusion from pocket floor
+  let slat_width: Distance = 0.028
+  # Corner bolt props.
+  let bolt_radius: Distance = 0.032
+  let bolt_height: Distance = 0.018
+  let bolt_inset: Distance = 0.09  # distance from each edge to bolt centre
+  # ── Base plate ──────────────────────────────────────────────────────────────
+  part plate = quad(cell_size, cell_size) |> extrude(thickness) |> move((0, 0, -thickness)) |> bevel(chamfer)
+  # ── Grille pocket ───────────────────────────────────────────────────────────
+  # A shallow rectangular prism subtracted from the top centre.
+  let pocket_solid: Solid = quad(grille_width, grille_depth) |> extrude(grille_recess) |> move((0, 0, -grille_recess))
   part grille_pocket = plate ∖ pocket_solid
-
-  -- ── Slats inside the pocket ──────────────────────────────────────────────────
-  -- Parallel slats run along the X axis, arrayed along Y.
-  -- Each slat is a thin box spanning the grille width.
-  let slat_length: Distance = grille_width - 0.04   -- small clearance each end
-  let slat: Solid = quad slat_length slat_width
-    |> extrude slat_height
-    |> move (0, 0, -(grille_recess - slat_height))
-
-  -- slat_count slats evenly spaced across grille_depth; step in Y.
+  # ── Slats inside the pocket ──────────────────────────────────────────────────
+  # Parallel slats run along the X axis, arrayed along Y.
+  # Each slat is a thin box spanning the grille width.
+  let slat_length: Distance = grille_width - 0.04  # small clearance each end
+  let slat: Solid = quad(slat_length, slat_width) |> extrude(slat_height) |> move((0, 0, -(grille_recess - slat_height)))
+  # slat_count slats evenly spaced across grille_depth; step in Y.
   let slat_step: Distance = grille_depth / (slat_count + 1)
-
-  part slats = linear count:slat_count offset:(0, slat_step, 0) of {
-    slat |> move (0, -(grille_depth / 2), 0)
-  }
-
-  -- ── Corner bolts ────────────────────────────────────────────────────────────
-  let half: Distance = (cell_size / 2) - bolt_inset
-  let bolt: Solid = cyl bolt_radius bolt_height |> bevel 0.004
-
-  -- Four corners: place a bolt at each, sitting proud on the top face (z=0).
-  let bolt_nw: Solid = bolt |> move (-half,  half, 0)
-  let bolt_ne: Solid = bolt |> move ( half,  half, 0)
-  let bolt_sw: Solid = bolt |> move (-half, -half, 0)
-  let bolt_se: Solid = bolt |> move ( half, -half, 0)
-
+  part slats = linear(count: slat_count, offset: (0, slat_step, 0)) of { slat |> move((0, -(grille_depth / 2), 0)) }
+  # ── Corner bolts ────────────────────────────────────────────────────────────
+  let half: Distance = cell_size / 2 - bolt_inset
+  let bolt: Solid = cyl(bolt_radius, bolt_height) |> bevel(0.004)
+  # Four corners: place a bolt at each, sitting proud on the top face (z=0).
+  let bolt_nw: Solid = bolt |> move((-half, half, 0))
+  let bolt_ne: Solid = bolt |> move((half, half, 0))
+  let bolt_sw: Solid = bolt |> move((-half, -half, 0))
+  let bolt_se: Solid = bolt |> move((half, -half, 0))
   part bolts = bolt_nw ∪ bolt_ne ∪ bolt_sw ∪ bolt_se
-
-  -- ── Named top surface (material target) ────────────────────────────────────
-  surface top = planar on plate normal:(0, 0, 1)
+  # ── Named top surface (material target) ────────────────────────────────────
+  surface top = planar(normal: (0, 0, 1)) on plate
 }

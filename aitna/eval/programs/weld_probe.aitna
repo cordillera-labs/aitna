@@ -1,67 +1,58 @@
--- `weld` / `fuse` gate — the ∪-fold of a bundle of solids into ONE body.
---
---   weld a b …        → Weld{items:[<flattened>], fillet:0.0}
---   fuse a b …        → the SAME builtin (`_call_fuse = _call_weld`); `union` is
---                       NOT an alias — that is the infix ∪ boolean.
---   x |> weld         → Weld{items:[<flattened x>], …}; the piped subject IS the
---                       bundle and the call's own positionals are ignored.
---   fillet:r          → the rolling-ball (morphological-closing) seam radius.
---
--- The load-bearing part is `_flatten` (evaluator.py:3321) and the ORDER it
--- produces, because that order is `items` on the wire:
---   * a Group is RECURSED into (its rig/stamps are dropped), so a combinator's
---     copies fold in place instead of nesting one Group item,
---   * nesting is flattened TRANSITIVELY (a group of groups → one flat list),
---   * a FrameSet is DROPPED ENTIRELY — a bare layout with no `of {…}` body
---     contributes nothing,
---   * everything else is a leaf, appended in argument order — including another
---     Weld, which is NOT spliced.
---
--- Two `_flatten` arms are ported for fidelity but CANNOT be gated from source:
--- the checker's §6 sort rule (`_weld_operands`, checker.py:5683 — it reads the
--- desugared operands, so the pipe spelling is no escape) rejects a FrameSet
--- operand and a Group-of-Group operand as E-SORT before the evaluator sees
--- them. Gating them here would need a SEM_EXPECT row, so the recursion is
--- exercised one level deep instead (a combinator body / a `group [...]`).
---
--- Symbolic at the IR tier: the fold and the fillet belong to the realizer, so
--- this node only RECORDS the bundle.
---
--- (Operands stay SORT-UNIFORM per call: the checker's §6 rule rejects a mix of
--- Group and Solid operands even though `_flatten` would happily splice them.)
-
+# `weld` / `fuse` gate — the ∪-fold of a bundle of solids into ONE body.
+#
+#   weld a b …        → Weld{items:[<flattened>], fillet:0.0}
+#   fuse a b …        → the SAME builtin (`_call_fuse = _call_weld`); `union` is
+#                       NOT an alias — that is the infix ∪ boolean.
+#   x |> weld         → Weld{items:[<flattened x>], …}; the piped subject IS the
+#                       bundle and the call's own positionals are ignored.
+#   fillet:r          → the rolling-ball (morphological-closing) seam radius.
+#
+# The load-bearing part is `_flatten` (evaluator.py:3321) and the ORDER it
+# produces, because that order is `items` on the wire:
+#   * a Group is RECURSED into (its rig/stamps are dropped), so a combinator's
+#     copies fold in place instead of nesting one Group item,
+#   * nesting is flattened TRANSITIVELY (a group of groups → one flat list),
+#   * a FrameSet is DROPPED ENTIRELY — a bare layout with no `of {…}` body
+#     contributes nothing,
+#   * everything else is a leaf, appended in argument order — including another
+#     Weld, which is NOT spliced.
+#
+# Two `_flatten` arms are ported for fidelity but CANNOT be gated from source:
+# the checker's §6 sort rule (`_weld_operands`, checker.py:5683 — it reads the
+# desugared operands, so the pipe spelling is no escape) rejects a FrameSet
+# operand and a Group-of-Group operand as E-SORT before the evaluator sees
+# them. Gating them here would need a SEM_EXPECT row, so the recursion is
+# exercised one level deep instead (a combinator body / a `group [...]`).
+#
+# Symbolic at the IR tier: the fold and the fillet belong to the realizer, so
+# this node only RECORDS the bundle.
+#
+# (Operands stay SORT-UNIFORM per call: the checker's §6 rule rejects a mix of
+# Group and Solid operands even though `_flatten` would happily splice them.)
 weld_probe = shape {
-  let a: Solid = cube (0.4, 0.4, 0.4)
-  let b: Solid = cyl 0.15 0.9
-  let c: Solid = sphere 0.22 |> move (0.5, 0, 0)
-
-  -- loose operands, in argument order
-  part loose = weld a b
-
-  -- one Group argument — the group's items are spliced in, not nested
-  part grouped = weld (group [a, b, c]) |> move (0, 1.2, 0)
-
-  -- a combinator body: `radial … of {…}` evaluates to a Group, so the copies
-  -- fold in place (4 items, not 1)
-  part ring_fold = weld (radial count:4 radius:0.6 of { b }) |> move (0, 3.6, 0)
-
-  -- `fillet:` rides as a float; it is read via `named(...) or 0.0`, so an
-  -- explicit 0 and a missing key are the same 0.0
-  part filleted = weld a b fillet:0.05 |> move (0, 6.0, 0)
-  part fillet_zero = weld a b fillet:0 |> move (0, 7.2, 0)
-
-  -- `fuse` is the same builtin in the EVALUATOR (`_call_fuse = _call_weld`), so
-  -- it emits a `Weld` node. (The CHECKER disagrees — checker.py:5340 types
-  -- `fuse` as a planar Surface, which is why this part draws an ungated
-  -- I-DOUBLE-SIDED nudge. The wire follows the evaluator.)
-  part fused = fuse a c |> move (0, 8.4, 0)
-
-  -- the PIPE form: the subject is the bundle, flattened the same way
-  part piped = group [a, c] |> weld fillet:0.02 |> move (0, 9.6, 0)
-
-  -- a Weld is a LEAF to `_flatten` — it is not spliced like a Group
-  part mixed = weld (weld a b) (weld b c) |> move (0, 10.8, 0)
-
-  -- a weld inside a boolean
-  part cut = (weld a b) ∖ c |> move (0, 12.0, 0)
+  let a: Solid = cube((0.4, 0.4, 0.4))
+  let b: Solid = cyl(0.15, 0.9)
+  let c: Solid = sphere(0.22) |> move((0.5, 0, 0))
+  # loose operands, in argument order
+  part loose = weld(a, b)
+  # one Group argument — the group's items are spliced in, not nested
+  part grouped = weld(group([a, b, c])) |> move((0, 1.2, 0))
+  # a combinator body: `radial … of {…}` evaluates to a Group, so the copies
+  # fold in place (4 items, not 1)
+  part ring_fold = weld(radial(count: 4, radius: 0.6) of { b }) |> move((0, 3.6, 0))
+  # `fillet:` rides as a float; it is read via `named(...) or 0.0`, so an
+  # explicit 0 and a missing key are the same 0.0
+  part filleted = weld(a, b, fillet: 0.05) |> move((0, 6, 0))
+  part fillet_zero = weld(a, b, fillet: 0) |> move((0, 7.2, 0))
+  # `fuse` is the same builtin in the EVALUATOR (`_call_fuse = _call_weld`), so
+  # it emits a `Weld` node. (The CHECKER disagrees — checker.py:5340 types
+  # `fuse` as a planar Surface, which is why this part draws an ungated
+  # I-DOUBLE-SIDED nudge. The wire follows the evaluator.)
+  part fused = fuse(a, c) |> move((0, 8.4, 0))
+  # the PIPE form: the subject is the bundle, flattened the same way
+  part piped = group([a, c]) |> weld(fillet: 0.02) |> move((0, 9.6, 0))
+  # a Weld is a LEAF to `_flatten` — it is not spliced like a Group
+  part mixed = weld(weld(a, b), weld(b, c)) |> move((0, 10.8, 0))
+  # a weld inside a boolean
+  part cut = weld(a, b) ∖ c |> move((0, 12, 0))
 }

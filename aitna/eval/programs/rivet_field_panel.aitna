@@ -1,22 +1,16 @@
--- A rugged steel access panel: a flat rectangular plate with a 2x5 field of
--- round rivet-heads pressed UP out of its own top surface (embossed marks,
--- not separate stuck-on parts), all in dark gunmetal.
+# A rugged steel access panel: a flat rectangular plate with a 2x5 field of
+# round rivet-heads pressed UP out of its own top surface (embossed marks,
+# not separate stuck-on parts), all in dark gunmetal.
 rivet_field_panel = shape {
-  param panel_width:     distance in 0.4..0.9   = 0.6
-  param panel_depth:     distance in 0.2..0.5   = 0.3
+  param panel_width: distance in 0.4..0.9 = 0.6
+  param panel_depth: distance in 0.2..0.5 = 0.3
   param panel_thickness: distance in 0.01..0.04 = 0.02
-  param rivet_radius:    distance in 0.008..0.02 = 0.014
-  param rivet_rise:      distance in 0.003..0.01 = 0.006
-
-  let gunmetal: Material = material base_color:(0.14,0.15,0.17) metallic:0.85 roughness:0.42
-
-  part plate = box (-panel_width/2, -panel_depth/2, 0) (panel_width/2, panel_depth/2, panel_thickness)
-    |> bevel 0.004
-
-  surface plate_top   = planar on plate normal:(0,0,1)
-  surface rivet_field = grid rows:2 cols:5 spread:(0.08..0.92, 0.22..0.78) on plate_top of { disc rivet_radius }
-
+  param rivet_radius: distance in 0.008..0.02 = 0.014
+  param rivet_rise: distance in 0.003..0.01 = 0.006
+  let gunmetal: Material = material(base_color: (0.14, 0.15, 0.17), metallic: 0.85, roughness: 0.42)
+  part plate = box((-panel_width / 2, -panel_depth / 2, 0), (panel_width / 2, panel_depth / 2, panel_thickness)) |> bevel(0.004)
+  surface plate_top = planar(normal: (0, 0, 1)) on plate
+  surface rivet_field = grid(rows: 2, cols: 5, spread: (0.08..0.92, 0.22..0.78)) on plate_top of { disc(rivet_radius) }
   emboss rivet_field depth:rivet_rise
-
   finish plate with:gunmetal
 }

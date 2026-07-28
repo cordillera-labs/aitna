@@ -1,38 +1,22 @@
--- corkscrew — a helical hover-race climb (skyway prop). The deck spirals up two
--- turns; because the section frame is parallel-transported, the banked deck stays
--- true (no twist) all the way up the helix — the framing fix in action. A central
--- neon spine tube and the two edge rails wind alongside it.
-
+# corkscrew — a helical hover-race climb (skyway prop). The deck spirals up two
+# turns; because the section frame is parallel-transported, the banked deck stays
+# true (no twist) all the way up the helix — the framing fix in action. A central
+# neon spine tube and the two edge rails wind alongside it.
 corkscrew = shape {
-  param coil_r:  distance in 1.0..2.2 = 1.5      -- helix radius
-  param rise:    distance in 1.5..3.5 = 2.6      -- total climb over two turns
-  param track_w: distance in 0.7..1.4 = 1.0      -- deck width
-  param bank:    distance in 0.0..0.4 = 0.24     -- camber rise across the deck
-  param rail_r:  distance in 0.03..0.09 = 0.05   -- neon tube radius
-
-  let half: distance = track_w / 2.0
-  let step: distance = rise / 8.0                 -- z per eighth-turn
-
-  -- Helix centreline (two turns, sampled per eighth-turn — points COMPUTED from the
-  -- params, the parametric-point idiom). catmull smooths the climb.
-  let helix: Path = catmull [
-    ( coil_r,        0,             0),
-    ( 0,             coil_r,        step),
-    (-coil_r,        0,             step * 2),
-    ( 0,            -coil_r,        step * 3),
-    ( coil_r,        0,             step * 4),
-    ( 0,             coil_r,        step * 5),
-    (-coil_r,        0,             step * 6),
-    ( 0,            -coil_r,        step * 7),
-    ( coil_r,        0,             rise)
-  ]
-
-  -- Banked deck ribbon winding up the helix.
-  part deck = sweep (polyline [(-half, 0, 0), (half, 0, bank)]) along helix
-
-  -- Central neon spine tube following the same helix.
-  part spine_tube = sweep (circle rail_r) along helix
-
-  -- A standpipe core the coil wraps around.
-  part core = cyl 0.12 rise |> move (0, 0, rise / 2.0)
+  param coil_r: distance in 1..2.2 = 1.5  # helix radius
+  param rise: distance in 1.5..3.5 = 2.6  # total climb over two turns
+  param track_w: distance in 0.7..1.4 = 1  # deck width
+  param bank: distance in 0..0.4 = 0.24  # camber rise across the deck
+  param rail_r: distance in 0.03..0.09 = 0.05  # neon tube radius
+  let half: distance = track_w / 2
+  let step: distance = rise / 8  # z per eighth-turn
+  # Helix centreline (two turns, sampled per eighth-turn — points COMPUTED from the
+  # params, the parametric-point idiom). catmull smooths the climb.
+  let helix: Path = catmull([(coil_r, 0, 0), (0, coil_r, step), (-coil_r, 0, step * 2), (0, -coil_r, step * 3), (coil_r, 0, step * 4), (0, coil_r, step * 5), (-coil_r, 0, step * 6), (0, -coil_r, step * 7), (coil_r, 0, rise)])
+  # Banked deck ribbon winding up the helix.
+  part deck = sweep(polyline([(-half, 0, 0), (half, 0, bank)])) along helix
+  # Central neon spine tube following the same helix.
+  part spine_tube = sweep(circle(rail_r)) along helix
+  # A standpipe core the coil wraps around.
+  part core = cyl(0.12, rise) |> move((0, 0, rise / 2))
 }

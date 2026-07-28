@@ -1,44 +1,32 @@
--- strider_body: a four-legged walker whose flat rectangular body is a build
--- param (resizable). Four identical straight legs mount one per corner,
--- each hinging where it meets the body on a real driven hip joint. Every
--- hip is coupled to ONE driver param, so all four legs swing together from
--- one control. Corner offsets are derived from the body's own size params,
--- so the legs track the corners when the body is built bigger or smaller.
-
+# strider_body: a four-legged walker whose flat rectangular body is a build
+# param (resizable). Four identical straight legs mount one per corner,
+# each hinging where it meets the body on a real driven hip joint. Every
+# hip is coupled to ONE driver param, so all four legs swing together from
+# one control. Corner offsets are derived from the body's own size params,
+# so the legs track the corners when the body is built bigger or smaller.
 leg = shape {
-  param swing_angle: angle    in -0.5..0.5  = 0
+  param swing_angle: angle in -0.5..0.5 = 0
   param shin_radius: distance in 0.02..0.08 = 0.035
-  param shin_length: distance in 0.25..1.0  = 0.5
-
-  part shin = cyl shin_radius shin_length |> move (0, 0, -shin_length/2)
-
-  anchor hip_axis = axis (segment (0, -shin_radius*2, 0) (0, shin_radius*2, 0))
+  param shin_length: distance in 0.25..1 = 0.5
+  part shin = cyl(shin_radius, shin_length) |> move((0, 0, -shin_length / 2))
+  anchor hip_axis = axis(segment((0, -shin_radius * 2, 0), (0, shin_radius * 2, 0)))
   joint hip = hinge shin to:hip_axis -> angle = swing_angle
 }
 
 strider_body = shape {
-  param body_length: distance in 0.6..2.4  = 1.2   -- X extent — the resizable body SIZE
-  param body_width:  distance in 0.4..1.6  = 0.8    -- Y extent — the resizable body SIZE
-  param body_thickness: distance in 0.06..0.2 = 0.1 -- Z extent — keeps the body FLAT
-  param foot_inset:  distance in 0.05..0.3 = 0.12   -- how far each hip sits in from the raw corner
+  param body_length: distance in 0.6..2.4 = 1.2  # X extent — the resizable body SIZE
+  param body_width: distance in 0.4..1.6 = 0.8  # Y extent — the resizable body SIZE
+  param body_thickness: distance in 0.06..0.2 = 0.1  # Z extent — keeps the body FLAT
+  param foot_inset: distance in 0.05..0.3 = 0.12  # how far each hip sits in from the raw corner
   param shin_radius: distance in 0.02..0.08 = 0.035
-  param shin_length: distance in 0.25..1.0  = 0.5
-  param hip_swing:   angle    in -0.5..0.5  = 0     -- the ONE control driving every hip
-
-  part hull = cube (body_length, body_width, body_thickness) |> bevel 0.01
-
-  -- corner offsets derived from the body's own size params, so the legs
-  -- follow the corners as body_length/body_width change at build time
-  let corner_x: distance = body_length/2 - foot_inset
-  let corner_y: distance = body_width/2  - foot_inset
-  let corner_z: distance = -body_thickness/2
-
-  part legs = mirror axis:y of {
-    mirror axis:x of {
-      leg(swing_angle: hip_swing, shin_radius: shin_radius, shin_length: shin_length)
-        |> move (corner_x, corner_y, corner_z)
-    }
-  }
-
-  animate hip_swing pingpong over -0.5..0.5
+  param shin_length: distance in 0.25..1 = 0.5
+  param hip_swing: angle in -0.5..0.5 = 0  # the ONE control driving every hip
+  part hull = cube((body_length, body_width, body_thickness)) |> bevel(0.01)
+  # corner offsets derived from the body's own size params, so the legs
+  # follow the corners as body_length/body_width change at build time
+  let corner_x: distance = body_length / 2 - foot_inset
+  let corner_y: distance = body_width / 2 - foot_inset
+  let corner_z: distance = -body_thickness / 2
+  part legs = mirror(axis: y) of { mirror(axis: x) of { leg(swing_angle: hip_swing, shin_radius: shin_radius, shin_length: shin_length) |> move((corner_x, corner_y, corner_z)) } }
+  animate hip_swing over -0.5..0.5 pingpong
 }

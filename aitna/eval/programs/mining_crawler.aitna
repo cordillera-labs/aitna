@@ -1,116 +1,108 @@
--- MINING CRAWLER — production-push asset (authored, not a blind-eval artifact).
--- A heavy tracked vehicle assembled through the port machinery: mirrored driven
--- wheel bogies (one design, both sides roll the SAME way), a spinning drill
--- unit mounted on the nose wall, an articulated excavator arm bolted to the
--- deck by its foot, and sliding stabilizer outriggers.
-
--- ── library unit: WHEEL BOGIE (three driven wheels; whole unit mirrors) ─────
+# MINING CRAWLER — production-push asset (authored, not a blind-eval artifact).
+# A heavy tracked vehicle assembled through the port machinery: mirrored driven
+# wheel bogies (one design, both sides roll the SAME way), a spinning drill
+# unit mounted on the nose wall, an articulated excavator arm bolted to the
+# deck by its foot, and sliding stabilizer outriggers.
+# ── library unit: WHEEL BOGIE (three driven wheels; whole unit mirrors) ─────
 wheel_bogie = shape {
   param roll: angle in 0..tau = 0
-  part beam = box (-0.62, -0.06, -0.02) (0.62, 0.06, 0.14)
-  part wheel_f = cyl 0.16 0.1 |> rotx (pi/2) |> move (-0.42, 0, 0)
-  part wheel_m = cyl 0.16 0.1 |> rotx (pi/2) |> move (0.0,  0, 0)
-  part wheel_r = cyl 0.16 0.1 |> rotx (pi/2) |> move (0.42, 0, 0)
-  anchor axle_f = axis (segment (-0.42, -0.08, 0) (-0.42, 0.08, 0))
-  anchor axle_m = axis (segment (0.0,  -0.08, 0) (0.0,  0.08, 0))
-  anchor axle_r = axis (segment (0.42, -0.08, 0) (0.42, 0.08, 0))
+  part beam = box((-0.62, -0.06, -0.02), (0.62, 0.06, 0.14))
+  part wheel_f = cyl(0.16, 0.1) |> rotx(pi / 2) |> move((-0.42, 0, 0))
+  part wheel_m = cyl(0.16, 0.1) |> rotx(pi / 2) |> move((0, 0, 0))
+  part wheel_r = cyl(0.16, 0.1) |> rotx(pi / 2) |> move((0.42, 0, 0))
+  anchor axle_f = axis(segment((-0.42, -0.08, 0), (-0.42, 0.08, 0)))
+  anchor axle_m = axis(segment((0, -0.08, 0), (0, 0.08, 0)))
+  anchor axle_r = axis(segment((0.42, -0.08, 0), (0.42, 0.08, 0)))
   joint spin_f = hinge wheel_f to:axle_f -> a = roll
   joint spin_m = hinge wheel_m to:axle_m -> b = roll
   joint spin_r = hinge wheel_r to:axle_r -> c = roll
-  finish beam with:(material base_color:(0.25,0.26,0.3) metallic:0.7 roughness:0.4)
-  finish wheel_f with:(material base_color:(0.12,0.12,0.13) roughness:0.85)
-  finish wheel_m with:(material base_color:(0.12,0.12,0.13) roughness:0.85)
-  finish wheel_r with:(material base_color:(0.12,0.12,0.13) roughness:0.85)
+  finish beam with:material(base_color: (0.25, 0.26, 0.3), metallic: 0.7, roughness: 0.4)
+  finish wheel_f with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
+  finish wheel_m with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
+  finish wheel_r with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
 }
 
--- ── library unit: DRILL HEAD (whole unit spins on its nose mount) ───────────
+# ── library unit: DRILL HEAD (whole unit spins on its nose mount) ───────────
 drill_head = shape {
   param bit_l: distance in 0.3..0.9 = 0.55
-  part boss  = cyl 0.16 0.1  |> move (0, 0, 0.05)
-  part shaft = cone r_base:0.13 height:bit_l r_top:0.02 |> move (0, 0, 0.1)
-  part vanes = ring count:4 radius:0.1 of { box (-0.015,-0.05,0.1) (0.015,0.05,0.34) }
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
-  finish shaft with:(material base_color:(0.75,0.72,0.65) metallic:0.9 roughness:0.3)
-  finish boss  with:(material base_color:(0.3,0.31,0.35) metallic:0.7)
-  finish vanes with:(material base_color:(0.75,0.72,0.65) metallic:0.9 roughness:0.3)
+  part boss = cyl(0.16, 0.1) |> move((0, 0, 0.05))
+  part shaft = cone(r_base: 0.13, height: bit_l, r_top: 0.02) |> move((0, 0, 0.1))
+  part vanes = ring(count: 4, radius: 0.1) of { box((-0.015, -0.05, 0.1), (0.015, 0.05, 0.34)) }
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  finish shaft with:material(base_color: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
+  finish boss with:material(base_color: (0.3, 0.31, 0.35), metallic: 0.7)
+  finish vanes with:material(base_color: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
 }
 
--- ── library unit: EXCAVATOR ARM (3 DOF; mounts by its foot) ────────────────
+# ── library unit: EXCAVATOR ARM (3 DOF; mounts by its foot) ────────────────
 digger_arm = shape {
-  param boom_l:  distance in 0.5..1.2 = 0.8
+  param boom_l: distance in 0.5..1.2 = 0.8
   param raise_a: angle in -0.4..1.2 = 0.5
-  param crook_a: angle in -2.2..0.0 = -1.0
+  param crook_a: angle in -2.2..0 = -1
   param scoop_a: angle in -1.2..1.2 = 0.3
-  part turret_base = cyl 0.16 0.12 |> move (0, 0, 0.06)
-  part boom = box (-0.05, -0.05, 0.1) (0.05, 0.05, 0.1 + boom_l)
-  part stick = box (-0.04, -0.04, 0.1 + boom_l) (0.04, 0.04, 0.1 + 1.7*boom_l)
-  part bucket = box (-0.09, -0.12, 0.1 + 1.7*boom_l) (0.09, 0.06, 0.24 + 1.7*boom_l)
-  anchor shoulder_ax = axis (segment (-0.1, 0, 0.12) (0.1, 0, 0.12))
-  anchor crook_ax    = axis (segment (-0.08, 0, 0.1 + boom_l) (0.08, 0, 0.1 + boom_l))
-  anchor scoop_ax    = axis (segment (-0.08, 0, 0.1 + 1.7*boom_l) (0.08, 0, 0.1 + 1.7*boom_l))
+  part turret_base = cyl(0.16, 0.12) |> move((0, 0, 0.06))
+  part boom = box((-0.05, -0.05, 0.1), (0.05, 0.05, 0.1 + boom_l))
+  part stick = box((-0.04, -0.04, 0.1 + boom_l), (0.04, 0.04, 0.1 + 1.7 * boom_l))
+  part bucket = box((-0.09, -0.12, 0.1 + 1.7 * boom_l), (0.09, 0.06, 0.24 + 1.7 * boom_l))
+  anchor shoulder_ax = axis(segment((-0.1, 0, 0.12), (0.1, 0, 0.12)))
+  anchor crook_ax = axis(segment((-0.08, 0, 0.1 + boom_l), (0.08, 0, 0.1 + boom_l)))
+  anchor scoop_ax = axis(segment((-0.08, 0, 0.1 + 1.7 * boom_l), (0.08, 0, 0.1 + 1.7 * boom_l)))
   joint raise = hinge boom to:shoulder_ax -> a = raise_a
   joint crook = hinge stick on raise to:crook_ax -> b = crook_a
   joint scoop = hinge bucket on crook to:scoop_ax -> c = scoop_a
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)
-  finish all with:(material base_color:(0.85,0.6,0.1) metallic:0.4 roughness:0.5)
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  finish all with:material(base_color: (0.85, 0.6, 0.1), metallic: 0.4, roughness: 0.5)
 }
 
--- ── library unit: STABILIZER OUTRIGGER (pad slides down its own rail) ──────
+# ── library unit: STABILIZER OUTRIGGER (pad slides down its own rail) ──────
 outrigger = shape {
   param plant: ratio in 0..1 = 0.3
-  part sleeve = box (-0.05, -0.05, -0.3) (0.05, 0.05, 0.0)
-  part ram = box (-0.035, -0.035, -0.55) (0.035, 0.035, -0.28)
-  part pad = cyl 0.09 0.04 |> move (0, 0, -0.57)
-  anchor stroke = segment (0, 0, 0) (0, 0, -0.22)
+  part sleeve = box((-0.05, -0.05, -0.3), (0.05, 0.05, 0))
+  part ram = box((-0.035, -0.035, -0.55), (0.035, 0.035, -0.28))
+  part pad = cyl(0.09, 0.04) |> move((0, 0, -0.57))
+  anchor stroke = segment((0, 0, 0), (0, 0, -0.22))
   joint deploy = slide ram to:stroke -> s = plant
   joint pad_ride = slide pad on deploy to:stroke -> t = plant
-  anchor hip = frame origin:(0,0,0) normal:(0,0,1) up:(0,1,0)
-  finish all with:(material base_color:(0.5,0.5,0.55) metallic:0.7 roughness:0.4)
+  anchor hip = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0))
+  finish all with:material(base_color: (0.5, 0.5, 0.55), metallic: 0.7, roughness: 0.4)
 }
 
--- ── THE CRAWLER ─────────────────────────────────────────────────────────────
+# ── THE CRAWLER ─────────────────────────────────────────────────────────────
 mining_crawler = shape {
   param drive: angle in 0..tau = 0
-  param bore:  angle in 0..tau = 0
-  param dig:   ratio in 0..1   = 0.4
-  param brace: ratio in 0..1   = 0.3
-
-  -- hull: beveled slab chassis + raised engine deck + cab with glowing visor
-  part chassis = box (-1.0, -0.42, 0.14) (1.0, 0.42, 0.5) |> bevel 0.03
-  part deck = box (-0.9, -0.34, 0.5) (0.1, 0.34, 0.66) |> bevel 0.02
-  part cab = box (0.25, -0.3, 0.5) (0.85, 0.3, 0.92) |> bevel 0.03
-  part visor = box (0.78, -0.24, 0.62) (0.87, 0.24, 0.8)
-  surface hull_panels = grid rows:2 cols:5 on (planar on chassis normal:(0,1,0)) of { quad 0.3 0.12 }
+  param bore: angle in 0..tau = 0
+  param dig: ratio in 0..1 = 0.4
+  param brace: ratio in 0..1 = 0.3
+  # hull: beveled slab chassis + raised engine deck + cab with glowing visor
+  part chassis = box((-1, -0.42, 0.14), (1, 0.42, 0.5)) |> bevel(0.03)
+  part deck = box((-0.9, -0.34, 0.5), (0.1, 0.34, 0.66)) |> bevel(0.02)
+  part cab = box((0.25, -0.3, 0.5), (0.85, 0.3, 0.92)) |> bevel(0.03)
+  part visor = box((0.78, -0.24, 0.62), (0.87, 0.24, 0.8))
+  surface hull_panels = grid(rows: 2, cols: 5) on (planar(normal: (0, 1, 0)) on chassis) of { quad(0.3, 0.12) }
   engrave hull_panels depth:0.01
-  finish chassis with:(material base_color:(0.32,0.3,0.26) metallic:0.5 roughness:0.6)
-  finish deck with:(material base_color:(0.26,0.25,0.22) metallic:0.6 roughness:0.5)
-  finish cab with:(material base_color:(0.55,0.42,0.12) metallic:0.4 roughness:0.5)
-  finish visor with:(material base_color:(0.2,0.85,0.9) emission_strength:1.6)
-
-  -- mirrored wheel bogies: ONE design; the mirror twin's wheels roll the SAME
-  -- way off the same drive param (the pseudovector law — no hand negation)
-  part bogies = mirror axis:y of { wheel_bogie(roll: drive) |> move (0, 0.5, 0.05) }
-  animate drive loop period:4.0
-
-  -- the drill mounts the NOSE wall and spins as one unit about its port
-  anchor nose_port = planar on chassis normal:(-1,0,0) @ center
-  joint boring = spin drill_head(bit_l: 0.6) to:nose_port by:foot -> az = bore
-  animate bore loop period:2.0
-
-  -- the excavator arm bolts to the engine deck by its foot; its DOFs ride
-  anchor deck_port = planar on deck normal:(0,0,1) @ (0.35, 0.5)
-  attach digger_arm(boom_l: 0.8, raise_a: 0.5 + 0.4*dig, crook_a: -0.6 - 0.9*dig,
-                    scoop_a: 0.9*dig) to:deck_port by:foot
-  animate dig pingpong period:8.0
-
-  -- stabilizer outriggers hang off the chassis flanks and plant with `brace`
+  finish chassis with:material(base_color: (0.32, 0.3, 0.26), metallic: 0.5, roughness: 0.6)
+  finish deck with:material(base_color: (0.26, 0.25, 0.22), metallic: 0.6, roughness: 0.5)
+  finish cab with:material(base_color: (0.55, 0.42, 0.12), metallic: 0.4, roughness: 0.5)
+  finish visor with:material(base_color: (0.2, 0.85, 0.9), emission_strength: 1.6)
+  # mirrored wheel bogies: ONE design; the mirror twin's wheels roll the SAME
+  # way off the same drive param (the pseudovector law — no hand negation)
+  part bogies = mirror(axis: y) of { wheel_bogie(roll: drive) |> move((0, 0.5, 0.05)) }
+  animate drive loop period: 4
+  # the drill mounts the NOSE wall and spins as one unit about its port
+  anchor nose_port = (planar(normal: (-1, 0, 0)) on chassis) @ center
+  joint boring = hinge drill_head(bit_l: 0.6) to:nose_port by:foot -> az = bore
+  animate bore loop period: 2
+  # the excavator arm bolts to the engine deck by its foot; its DOFs ride
+  anchor deck_port = (planar(normal: (0, 0, 1)) on deck) @ (0.35, 0.5)
+  attach digger_arm(boom_l: 0.8, raise_a: 0.5 + 0.4 * dig, crook_a: -0.6 - 0.9 * dig, scoop_a: 0.9 * dig) to:deck_port by:foot
+  animate dig pingpong period: 8
+  # stabilizer outriggers hang off the chassis flanks and plant with `brace`
   part rig_l = outrigger(plant: brace)
   part rig_r = outrigger(plant: brace)
-  attach rig_l to:(planar on chassis normal:(0,0,-1) @ (0.12, 0.08)) by:hip
-  attach rig_r to:(planar on chassis normal:(0,0,-1) @ (0.12, 0.92)) by:hip
-  animate brace pingpong period:4.0
-
-  -- warning beacon on the cab roof
-  part strobe = sphere 0.05 |> move (0.55, 0, 0.97)
-  finish strobe with:(material base_color:(1.0,0.35,0.05) emission_strength:3.0)
+  attach rig_l to:((planar(normal: (0, 0, -1)) on chassis) @ (0.12, 0.08)) by:hip
+  attach rig_r to:((planar(normal: (0, 0, -1)) on chassis) @ (0.12, 0.92)) by:hip
+  animate brace pingpong period: 4
+  # warning beacon on the cab roof
+  part strobe = sphere(0.05) |> move((0.55, 0, 0.97))
+  finish strobe with:material(base_color: (1, 0.35, 0.05), emission_strength: 3)
 }

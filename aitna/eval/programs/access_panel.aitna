@@ -1,30 +1,23 @@
--- A wall access panel: a flat rectangular backing plate with a single square
--- hatch cover mounted dead-centre on its front face, flush against the plate
--- and standing slightly proud, squarely aligned to the plate's own edges.
--- Purely static geometry — the brief describes a mounted panel, not a door
--- that opens, so no joint/hinge is introduced.
-
+# A wall access panel: a flat rectangular backing plate with a single square
+# hatch cover mounted dead-centre on its front face, flush against the plate
+# and standing slightly proud, squarely aligned to the plate's own edges.
+# Purely static geometry — the brief describes a mounted panel, not a door
+# that opens, so no joint/hinge is introduced.
 access_panel = shape {
-  let plate_width: distance     = 0.5
-  let plate_height: distance    = 0.4
+  let plate_width: distance = 0.5
+  let plate_height: distance = 0.4
   let plate_thickness: distance = 0.03
-
-  let hatch_side: distance        = 0.28
+  let hatch_side: distance = 0.28
   let hatch_proud_depth: distance = 0.015
-
-  -- backing plate, thin along z (its front face is the large +Z cap)
-  part backing_plate = cube (plate_width, plate_height, plate_thickness)
-
-  -- hatch cover, thin along its own local z (the "proud" direction once
-  -- seated) — pre-shifted so its BACK face sits at its own local origin,
-  -- which is what lands exactly on the mount point after `attach`. That
-  -- way the cover's back face is flush with the plate's face and the
-  -- whole cover thickness protrudes outward, rather than half-embedding.
-  part hatch_cover = cube (hatch_side, hatch_side, hatch_proud_depth)
-    |> move (0, 0, hatch_proud_depth / 2)
-
-  surface plate_front = planar on backing_plate normal:(0, 0, 1)
-
-  -- seat dead-centre, square to the plate's own edges (roll:0 default)
+  # backing plate, thin along z (its front face is the large +Z cap)
+  part backing_plate = cube((plate_width, plate_height, plate_thickness))
+  # hatch cover, thin along its own local z (the "proud" direction once
+  # seated) — pre-shifted so its BACK face sits at its own local origin,
+  # which is what lands exactly on the mount point after `attach`. That
+  # way the cover's back face is flush with the plate's face and the
+  # whole cover thickness protrudes outward, rather than half-embedding.
+  part hatch_cover = cube((hatch_side, hatch_side, hatch_proud_depth)) |> move((0, 0, hatch_proud_depth / 2))
+  surface plate_front = planar(normal: (0, 0, 1)) on backing_plate
+  # seat dead-centre, square to the plate's own edges (roll:0 default)
   attach hatch_cover to:(plate_front @ center)
 }

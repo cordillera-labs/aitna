@@ -1,317 +1,236 @@
--- Harbor container crane — poseable with 4 articulated motions:
---   1. slew   : whole superstructure rotates about tower base (vertical axis)
---   2. trolley : trolley travels along jib (slide joint)
---   3. hoist  : spreader raises/lowers beneath trolley (slide joint)
---   4. spreader: spreader frame extends/retracts in width (slide joints, coupled)
+# Harbor container crane — poseable with 4 articulated motions:
+#   1. slew   : whole superstructure rotates about tower base (vertical axis)
+#   2. trolley : trolley travels along jib (slide joint)
+#   3. hoist  : spreader raises/lowers beneath trolley (slide joint)
+#   4. spreader: spreader frame extends/retracts in width (slide joints, coupled)
+let steel_dark: Material = material(base_color: (0.25, 0.27, 0.3), metallic: 1, roughness: 0.45)
 
-let steel_dark: Material = material base_color:(0.25, 0.27, 0.30) metallic:1.0 roughness:0.45
-let steel_mid:  Material = material base_color:(0.55, 0.58, 0.62) metallic:1.0 roughness:0.35
-let paint_gold: Material = material base_color:(0.85, 0.65, 0.10) metallic:0.1 roughness:0.6
-let cable_mat:  Material = material base_color:(0.18, 0.18, 0.20) metallic:1.0 roughness:0.5
-let rubber_mat: Material = material base_color:(0.12, 0.12, 0.12) metallic:0.0 roughness:0.9
+let steel_mid: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+
+let paint_gold: Material = material(base_color: (0.85, 0.65, 0.1), metallic: 0.1, roughness: 0.6)
+
+let cable_mat: Material = material(base_color: (0.18, 0.18, 0.2), metallic: 1, roughness: 0.5)
+
+let rubber_mat: Material = material(base_color: (0.12, 0.12, 0.12), metallic: 0, roughness: 0.9)
 
 harbor_crane = shape {
-
-  -- ── Proportions ────────────────────────────────────────────────────────────
-  let gantry_width:  distance = 3.2      -- rail-to-rail width of wheeled gantry
-  let gantry_height: distance = 0.6      -- height of gantry cross-beam
-  let tower_height:  distance = 8.0      -- full tower height above gantry deck
-  let jib_length:    distance = 9.0      -- horizontal reach of jib
-  let jib_section:   distance = 0.3      -- square cross-section of jib beam
-  let spreader_width: distance = 2.4     -- default half-span of spreader
-
-  -- ── Gantry base (wheeled portal, static) ───────────────────────────────────
-  -- A box-frame portal: four corner legs joined at deck level by a closed ring
-  -- of beams (two X-rails front+back, two Y-rails left+right). The tower sits on
-  -- the deck centre; the legs run down to wheel bogies on the ground.
-  let leg_height: distance = 2.0
-  let gantry_depth: distance = 1.4          -- front-to-back footprint (Y span)
+  # ── Proportions ────────────────────────────────────────────────────────────
+  let gantry_width: distance = 3.2  # rail-to-rail width of wheeled gantry
+  let gantry_height: distance = 0.6  # height of gantry cross-beam
+  let tower_height: distance = 8  # full tower height above gantry deck
+  let jib_length: distance = 9  # horizontal reach of jib
+  let jib_section: distance = 0.3  # square cross-section of jib beam
+  let spreader_width: distance = 2.4  # default half-span of spreader
+  # ── Gantry base (wheeled portal, static) ───────────────────────────────────
+  # A box-frame portal: four corner legs joined at deck level by a closed ring
+  # of beams (two X-rails front+back, two Y-rails left+right). The tower sits on
+  # the deck centre; the legs run down to wheel bogies on the ground.
+  let leg_height: distance = 2
+  let gantry_depth: distance = 1.4  # front-to-back footprint (Y span)
   let leg_x: distance = gantry_width * 0.5 - 0.18
   let leg_y: distance = gantry_depth * 0.5
-
-  -- Corner leg (vertical post from ground up to the deck underside)
-  let corner_leg: Solid = box (-0.16, -0.16, 0) (0.16, 0.16, leg_height)
-
-  -- Deck ring beams, authored centred on the deck slab (z 0..gantry_height).
-  -- The X-rails run the full width (over the leg tops); the Y-rails span only the
-  -- gap BETWEEN them, so the closed ring butts at the corners without overlapping.
-  let rail_x: Solid = box (-leg_x - 0.18, -0.18, 0) (leg_x + 0.18, 0.18, gantry_height)
-  let rail_y: Solid = box (-0.18, -leg_y + 0.18, 0) (0.18, leg_y - 0.18, gantry_height)
-
-  -- Two front legs, two back legs
-  part leg_fl = corner_leg |> move ( leg_x, -leg_y, 0)
-  part leg_fr = corner_leg |> move (-leg_x, -leg_y, 0)
-  part leg_bl = corner_leg |> move ( leg_x,  leg_y, 0)
-  part leg_br = corner_leg |> move (-leg_x,  leg_y, 0)
-
-  -- Closed deck ring sitting on top of the legs (forms the portal the tower rides)
-  part rail_front = rail_x |> move (0, -leg_y, leg_height)
-  part rail_back  = rail_x |> move (0,  leg_y, leg_height)
-  part rail_left  = rail_y |> move ( leg_x, 0, leg_height)
-  part rail_right = rail_y |> move (-leg_x, 0, leg_height)
-
-  -- Wheel bogies (four corner positions, on the ground under each leg)
-  let wheel_bogie: Solid = cyl radius:0.22 height:0.30 |> roty (pi / 2)
-  part wheel_fl = wheel_bogie |> move ( leg_x, -leg_y, 0.22)
-  part wheel_fr = wheel_bogie |> move (-leg_x, -leg_y, 0.22)
-  part wheel_bl = wheel_bogie |> move ( leg_x,  leg_y, 0.22)
-  part wheel_br = wheel_bogie |> move (-leg_x,  leg_y, 0.22)
-
-  -- ── Tower (slews about vertical axis at gantry deck level) ─────────────────
-  -- The tower, jib, trolley, spreader all ride the slew joint
+  # Corner leg (vertical post from ground up to the deck underside)
+  let corner_leg: Solid = box((-0.16, -0.16, 0), (0.16, 0.16, leg_height))
+  # Deck ring beams, authored centred on the deck slab (z 0..gantry_height).
+  # The X-rails run the full width (over the leg tops); the Y-rails span only the
+  # gap BETWEEN them, so the closed ring butts at the corners without overlapping.
+  let rail_x: Solid = box((-leg_x - 0.18, -0.18, 0), (leg_x + 0.18, 0.18, gantry_height))
+  let rail_y: Solid = box((-0.18, -leg_y + 0.18, 0), (0.18, leg_y - 0.18, gantry_height))
+  # Two front legs, two back legs
+  part leg_fl = corner_leg |> move((leg_x, -leg_y, 0))
+  part leg_fr = corner_leg |> move((-leg_x, -leg_y, 0))
+  part leg_bl = corner_leg |> move((leg_x, leg_y, 0))
+  part leg_br = corner_leg |> move((-leg_x, leg_y, 0))
+  # Closed deck ring sitting on top of the legs (forms the portal the tower rides)
+  part rail_front = rail_x |> move((0, -leg_y, leg_height))
+  part rail_back = rail_x |> move((0, leg_y, leg_height))
+  part rail_left = rail_y |> move((leg_x, 0, leg_height))
+  part rail_right = rail_y |> move((-leg_x, 0, leg_height))
+  # Wheel bogies (four corner positions, on the ground under each leg)
+  let wheel_bogie: Solid = cyl(radius: 0.22, height: 0.3) |> roty(pi / 2)
+  part wheel_fl = wheel_bogie |> move((leg_x, -leg_y, 0.22))
+  part wheel_fr = wheel_bogie |> move((-leg_x, -leg_y, 0.22))
+  part wheel_bl = wheel_bogie |> move((leg_x, leg_y, 0.22))
+  part wheel_br = wheel_bogie |> move((-leg_x, leg_y, 0.22))
+  # ── Tower (slews about vertical axis at gantry deck level) ─────────────────
+  # The tower, jib, trolley, spreader all ride the slew joint
   let tower_base_z: distance = leg_height + gantry_height
-
-  -- Tower shaft: a box column centred on gantry, rising from deck to jib pivot
-  let tower_shaft: Solid = box (-0.35, -0.35, 0) (0.35, 0.35, tower_height)
-
-  -- King-post (A-frame apex) above the jib pivot: anchors the fore/back stays
+  # Tower shaft: a box column centred on gantry, rising from deck to jib pivot
+  let tower_shaft: Solid = box((-0.35, -0.35, 0), (0.35, 0.35, tower_height))
+  # King-post (A-frame apex) above the jib pivot: anchors the fore/back stays
   let mast_height: distance = 3.5
-  let mast_strut: Solid = box (-0.14, -0.14, 0) (0.14, 0.14, mast_height)
-                          |> move (0, 0, tower_height)
-
-  -- Machinery house atop the tower (winch/drive room)
-  let machine_house: Solid = box (-0.7, -0.5, 0) (0.7, 0.5, 1.2)
-                             |> move (0, 0, tower_height - 1.2)
-
-  -- The slewing superstructure is everything above deck.
-  -- We group them as parts under the slew joint by using `on slew_joint`.
-  part tower_column  = tower_shaft  |> move (0, 0, tower_base_z)
-  part mast_arm      = mast_strut   |> move (0, 0, tower_base_z)
-  part machine_room  = machine_house |> move (0, 0, tower_base_z)
-
-  -- ── Jib (long horizontal boom, attached to top of tower) ───────────────────
-  -- Jib extends along +X from the tower axis; counterweight stub extends -X.
-  let jib_beam: Solid = box (0, -jib_section * 0.5, -jib_section * 0.5)
-                            (jib_length, jib_section * 0.5, jib_section * 0.5)
-
-  let counterjib_beam: Solid = box (-2.2, -jib_section * 0.5, -jib_section * 0.5)
-                                   (0,    jib_section * 0.5, jib_section * 0.5)
-
-  -- Counterweight block at the back end of counter-jib
-  let counterweight_block: Solid = box (-0.8, -0.4, -0.5) (0, 0.4, 0.1)
-                                   |> move (-2.2, 0, 0)
-
+  let mast_strut: Solid = box((-0.14, -0.14, 0), (0.14, 0.14, mast_height)) |> move((0, 0, tower_height))
+  # Machinery house atop the tower (winch/drive room)
+  let machine_house: Solid = box((-0.7, -0.5, 0), (0.7, 0.5, 1.2)) |> move((0, 0, tower_height - 1.2))
+  # The slewing superstructure is everything above deck.
+  # We group them as parts under the slew joint by using `on slew_joint`.
+  part tower_column = tower_shaft |> move((0, 0, tower_base_z))
+  part mast_arm = mast_strut |> move((0, 0, tower_base_z))
+  part machine_room = machine_house |> move((0, 0, tower_base_z))
+  # ── Jib (long horizontal boom, attached to top of tower) ───────────────────
+  # Jib extends along +X from the tower axis; counterweight stub extends -X.
+  let jib_beam: Solid = box((0, -jib_section * 0.5, -jib_section * 0.5), (jib_length, jib_section * 0.5, jib_section * 0.5))
+  let counterjib_beam: Solid = box((-2.2, -jib_section * 0.5, -jib_section * 0.5), (0, jib_section * 0.5, jib_section * 0.5))
+  # Counterweight block at the back end of counter-jib
+  let counterweight_block: Solid = box((-0.8, -0.4, -0.5), (0, 0.4, 0.1)) |> move((-2.2, 0, 0))
   let jib_top_z: distance = tower_base_z + tower_height
-
-  part jib_boom      = jib_beam         |> move (0, 0, jib_top_z)
-  part counter_jib   = counterjib_beam  |> move (0, 0, jib_top_z)
-  part counterweight = counterweight_block |> move (0, 0, jib_top_z)
-
-  -- Tie rods (stays) from the king-post apex down to the jib and counter-jib.
-  -- Authored from explicit endpoints so they always seat onto the structure:
-  -- a unit-length box centred at origin along +Z, rotated to the apex→target
-  -- direction, then moved to the segment midpoint.
-  let apex_z: distance = jib_top_z + mast_height        -- top of king-post
-
-  -- Forestay: apex → a point well out along the jib
+  part jib_boom = jib_beam |> move((0, 0, jib_top_z))
+  part counter_jib = counterjib_beam |> move((0, 0, jib_top_z))
+  part counterweight = counterweight_block |> move((0, 0, jib_top_z))
+  # Tie rods (stays) from the king-post apex down to the jib and counter-jib.
+  # Authored from explicit endpoints so they always seat onto the structure:
+  # a unit-length box centred at origin along +Z, rotated to the apex→target
+  # direction, then moved to the segment midpoint.
+  let apex_z: distance = jib_top_z + mast_height  # top of king-post
+  # Forestay: apex → a point well out along the jib
   let fs_tx: distance = jib_length * 0.7
-  let fs_dx: distance = fs_tx - 0                        -- target.x - apex.x
-  let fs_dz: distance = jib_top_z - apex_z              -- target.z - apex.z (negative)
-  let fs_len: distance = √(fs_dx * fs_dx + fs_dz * fs_dz)
-  let fs_ang: angle = atan2(fs_dx, fs_dz)              -- +Z → direction, about +Y
-
-  -- Backstay: apex → the counter-jib / counterweight end
-  let bs_tx: distance = -2.0
+  let fs_dx: distance = fs_tx - 0  # target.x - apex.x
+  let fs_dz: distance = jib_top_z - apex_z  # target.z - apex.z (negative)
+  let fs_len: distance = sqrt(fs_dx * fs_dx + fs_dz * fs_dz)
+  let fs_ang: angle = atan2(fs_dx, fs_dz)  # +Z → direction, about +Y
+  # Backstay: apex → the counter-jib / counterweight end
+  let bs_tx: distance = -2
   let bs_dx: distance = bs_tx - 0
   let bs_dz: distance = jib_top_z - apex_z
-  let bs_len: distance = √(bs_dx * bs_dx + bs_dz * bs_dz)
+  let bs_len: distance = sqrt(bs_dx * bs_dx + bs_dz * bs_dz)
   let bs_ang: angle = atan2(bs_dx, bs_dz)
-
-  let stay_unit: Solid = box (-0.07, -0.07, -0.5) (0.07, 0.07, 0.5)
-
-  let tie_rod_jib: Solid  = stay_unit |> scale (1, 1, fs_len)
-                            |> roty fs_ang
-                            |> move (fs_tx * 0.5, 0, (apex_z + jib_top_z) * 0.5)
-
-  let tie_rod_back: Solid = stay_unit |> scale (1, 1, bs_len)
-                            |> roty bs_ang
-                            |> move (bs_tx * 0.5, 0, (apex_z + jib_top_z) * 0.5)
-
+  let stay_unit: Solid = box((-0.07, -0.07, -0.5), (0.07, 0.07, 0.5))
+  let tie_rod_jib: Solid = stay_unit |> scale((1, 1, fs_len)) |> roty(fs_ang) |> move((fs_tx * 0.5, 0, (apex_z + jib_top_z) * 0.5))
+  let tie_rod_back: Solid = stay_unit |> scale((1, 1, bs_len)) |> roty(bs_ang) |> move((bs_tx * 0.5, 0, (apex_z + jib_top_z) * 0.5))
   part tie_front = tie_rod_jib
-  part tie_back  = tie_rod_back
-
-  -- ── Trolley (travels along jib, slide joint) ───────────────────────────────
-  -- Trolley travel rail path along the jib (a straight segment, +X axis).
-  -- Rail runs from near the tower (x=0.6) to jib tip (x = jib_length - 0.5).
-  let rail_z:    distance = jib_top_z - jib_section * 0.5
-  let rail_x0:   distance = 0.6
-  let rail_x1:   distance = jib_length - 0.5
-  let rail_run:  distance = rail_x1 - rail_x0            -- usable travel length
-
-  -- The trolley + the whole hoist/spreader assembly are AUTHORED at their rest
-  -- position out on the jib (assembly_x), and the trolley slide DOF rests at 0
-  -- (so coupled riders — wheels, cables, spreader — all evaluate to their authored
-  -- rest with no displacement). The slide can travel back toward the tower
-  -- (−trolley_back) or out toward the tip (+trolley_fwd) along +X.
-  let assembly_x:    distance = rail_x0 + 0.4 * rail_run   -- ≈ 40% out along the jib
-  let trolley_back:  distance = assembly_x - rail_x0       -- room toward the tower
-  let trolley_fwd:   distance = rail_x1 - assembly_x       -- room toward the tip
+  part tie_back = tie_rod_back
+  # ── Trolley (travels along jib, slide joint) ───────────────────────────────
+  # Trolley travel rail path along the jib (a straight segment, +X axis).
+  # Rail runs from near the tower (x=0.6) to jib tip (x = jib_length - 0.5).
+  let rail_z: distance = jib_top_z - jib_section * 0.5
+  let rail_x0: distance = 0.6
+  let rail_x1: distance = jib_length - 0.5
+  let rail_run: distance = rail_x1 - rail_x0  # usable travel length
+  # The trolley + the whole hoist/spreader assembly are AUTHORED at their rest
+  # position out on the jib (assembly_x), and the trolley slide DOF rests at 0
+  # (so coupled riders — wheels, cables, spreader — all evaluate to their authored
+  # rest with no displacement). The slide can travel back toward the tower
+  # (−trolley_back) or out toward the tip (+trolley_fwd) along +X.
+  let assembly_x: distance = rail_x0 + 0.4 * rail_run  # ≈ 40% out along the jib
+  let trolley_back: distance = assembly_x - rail_x0  # room toward the tower
+  let trolley_fwd: distance = rail_x1 - assembly_x  # room toward the tip
   let trolley_rest_x: distance = assembly_x
-
-  -- Trolley body: a compact box that rides the underside of the jib rail
-  let trolley_body: Solid = box (-0.45, -0.3, -0.25) (0.45, 0.3, 0.0)
-  let trolley_wheel_pair: Solid = cyl radius:0.08 height:0.55
-                                  |> roty (pi / 2)
-
-  part trolley_car    = trolley_body       |> move (assembly_x, 0, rail_z)
-  part trolley_wheels = trolley_wheel_pair  |> move (assembly_x, 0, rail_z - 0.05)
-
-  anchor trolley_rail = segment
-                              (rail_x0, 0, rail_z)
-                              (rail_x1, 0, rail_z)
-
-  -- ── Hoist / spreader assembly (hangs beneath the trolley) ──────────────────
-  -- Authored at the trolley REST position (x = assembly_x). Cables run from
-  -- the trolley underside (rail_z) down to the spreader top — no gap. The whole
-  -- assembly rides `trolley_travel`, so it tracks the trolley as it travels, and
-  -- `spreader_hoist` raises/lowers it on the cables.
-  let trolley_bottom_z: distance = rail_z - 0.25          -- underside of trolley body
-  let hoist_rest_drop:  distance = 3.0                    -- cable length at rest
-  let spreader_top_z:   distance = trolley_bottom_z - hoist_rest_drop
-  let hoist_lift:       distance = 2.0                    -- how far the hoist can raise it
-
-  -- Hoist cables: thin cylinders spanning trolley underside → spreader top.
-  -- cyl is authored centred on its own midpoint, so seat at the span midpoint.
+  # Trolley body: a compact box that rides the underside of the jib rail
+  let trolley_body: Solid = box((-0.45, -0.3, -0.25), (0.45, 0.3, 0))
+  let trolley_wheel_pair: Solid = cyl(radius: 0.08, height: 0.55) |> roty(pi / 2)
+  part trolley_car = trolley_body |> move((assembly_x, 0, rail_z))
+  part trolley_wheels = trolley_wheel_pair |> move((assembly_x, 0, rail_z - 0.05))
+  anchor trolley_rail = segment((rail_x0, 0, rail_z), (rail_x1, 0, rail_z))
+  # ── Hoist / spreader assembly (hangs beneath the trolley) ──────────────────
+  # Authored at the trolley REST position (x = assembly_x). Cables run from
+  # the trolley underside (rail_z) down to the spreader top — no gap. The whole
+  # assembly rides `trolley_travel`, so it tracks the trolley as it travels, and
+  # `spreader_hoist` raises/lowers it on the cables.
+  let trolley_bottom_z: distance = rail_z - 0.25  # underside of trolley body
+  let hoist_rest_drop: distance = 3  # cable length at rest
+  let spreader_top_z: distance = trolley_bottom_z - hoist_rest_drop
+  let hoist_lift: distance = 2  # how far the hoist can raise it
+  # Hoist cables: thin cylinders spanning trolley underside → spreader top.
+  # cyl is authored centred on its own midpoint, so seat at the span midpoint.
   let cable_mid_z: distance = (trolley_bottom_z + spreader_top_z) * 0.5
-  let hoist_cable: Solid = cyl radius:0.05 height:hoist_rest_drop
-
-  part hoist_cable_port  = hoist_cable
-                           |> move (assembly_x - 0.3, 0, cable_mid_z)
-  part hoist_cable_stbd  = hoist_cable
-                           |> move (assembly_x + 0.3, 0, cable_mid_z)
-
-  -- Spreader frame: a rectangular frame that locks a container's corner castings,
-  -- authored hanging at spreader_top_z under the trolley rest position.
-  let spreader_frame_body: Solid = box (-1.2, -0.55, -0.12) (1.2, 0.55, 0.0)
-                                   |> move (assembly_x, 0, spreader_top_z)
-  let spreader_side_beam: Solid  = box (-1.2, -0.55, -0.12) (1.2, -0.40, 0.12)
-                                   |> move (assembly_x, 0, spreader_top_z)
-  let spreader_far_beam: Solid   = box ( 1.05, -0.55, -0.12) (1.2, 0.55, 0.12)
-                                   |> move (assembly_x, 0, spreader_top_z)
-  let spreader_near_beam: Solid  = box (-1.2, -0.55, -0.12) (-1.05, 0.55, 0.12)
-                                   |> move (assembly_x, 0, spreader_top_z)
-
-  -- Twistlocks at the four corners (engage the container)
-  let twistlock: Solid = cyl radius:0.06 height:0.18 |> move (0, 0, -0.09)
-
-  part spreader_body     = spreader_frame_body
-  part spreader_side_a   = spreader_side_beam
-  part spreader_side_b   = spreader_far_beam
-  part spreader_side_c   = spreader_near_beam
-
-  part twistlock_fl = twistlock |> move (assembly_x - 1.1,  0.45, spreader_top_z - 0.12)
-  part twistlock_fr = twistlock |> move (assembly_x + 1.1,  0.45, spreader_top_z - 0.12)
-  part twistlock_bl = twistlock |> move (assembly_x - 1.1, -0.45, spreader_top_z - 0.12)
-  part twistlock_br = twistlock |> move (assembly_x + 1.1, -0.45, spreader_top_z - 0.12)
-
-  -- ── Slew joint (DOF 1): whole superstructure rotates about tower vertical axis ──
-  -- Pivot is at gantry deck level, axis = +Z (vertical)
-  anchor slew_axis = axis (segment (0, 0, tower_base_z) (0, 0, tower_base_z + 0.01))
-
-  joint slew_joint = hinge tower_column to:slew_axis -> slew: angle in 0..tau = 0
-
-  -- Tower column carries the rest of the superstructure via the chain
-  joint slew_mast        = hinge mast_arm       on slew_joint to:slew_axis -> slew_mast_angle = slew
-  joint slew_machine     = hinge machine_room   on slew_joint to:slew_axis -> slew_machine_angle = slew
-  joint slew_jib         = hinge jib_boom       on slew_joint to:slew_axis -> slew_jib_angle = slew
-  joint slew_counterjib  = hinge counter_jib    on slew_joint to:slew_axis -> slew_cj_angle = slew
-  joint slew_cweight     = hinge counterweight  on slew_joint to:slew_axis -> slew_cw_angle = slew
-  joint slew_tie_f       = hinge tie_front      on slew_joint to:slew_axis -> slew_tf_angle = slew
-  joint slew_tie_b       = hinge tie_back       on slew_joint to:slew_axis -> slew_tb_angle = slew
-
-  -- ── Trolley joint (DOF 2): trolley slides along jib rail ───────────────────
-  -- `slide` on a straight axis; the DOF is an absolute distance along +X. The
-  -- trolley (and the whole hoist/spreader assembly that rides it) is authored at
-  -- the rail start, so the DOF carries it out along the jib. Rest ≈ 40% out.
-  joint trolley_travel   = slide trolley_car    on slew_jib to:trolley_rail -> trolley_pos: distance in -trolley_back..trolley_fwd = 0
+  let hoist_cable: Solid = cyl(radius: 0.05, height: hoist_rest_drop)
+  part hoist_cable_port = hoist_cable |> move((assembly_x - 0.3, 0, cable_mid_z))
+  part hoist_cable_stbd = hoist_cable |> move((assembly_x + 0.3, 0, cable_mid_z))
+  # Spreader frame: a rectangular frame that locks a container's corner castings,
+  # authored hanging at spreader_top_z under the trolley rest position.
+  let spreader_frame_body: Solid = box((-1.2, -0.55, -0.12), (1.2, 0.55, 0)) |> move((assembly_x, 0, spreader_top_z))
+  let spreader_side_beam: Solid = box((-1.2, -0.55, -0.12), (1.2, -0.4, 0.12)) |> move((assembly_x, 0, spreader_top_z))
+  let spreader_far_beam: Solid = box((1.05, -0.55, -0.12), (1.2, 0.55, 0.12)) |> move((assembly_x, 0, spreader_top_z))
+  let spreader_near_beam: Solid = box((-1.2, -0.55, -0.12), (-1.05, 0.55, 0.12)) |> move((assembly_x, 0, spreader_top_z))
+  # Twistlocks at the four corners (engage the container)
+  let twistlock: Solid = cyl(radius: 0.06, height: 0.18) |> move((0, 0, -0.09))
+  part spreader_body = spreader_frame_body
+  part spreader_side_a = spreader_side_beam
+  part spreader_side_b = spreader_far_beam
+  part spreader_side_c = spreader_near_beam
+  part twistlock_fl = twistlock |> move((assembly_x - 1.1, 0.45, spreader_top_z - 0.12))
+  part twistlock_fr = twistlock |> move((assembly_x + 1.1, 0.45, spreader_top_z - 0.12))
+  part twistlock_bl = twistlock |> move((assembly_x - 1.1, -0.45, spreader_top_z - 0.12))
+  part twistlock_br = twistlock |> move((assembly_x + 1.1, -0.45, spreader_top_z - 0.12))
+  # ── Slew joint (DOF 1): whole superstructure rotates about tower vertical axis ──
+  # Pivot is at gantry deck level, axis = +Z (vertical)
+  anchor slew_axis = axis(segment((0, 0, tower_base_z), (0, 0, tower_base_z + 0.01)))
+  joint slew_joint = hinge tower_column to:slew_axis -> slew: angle in 0..tau rest: 0
+  # Tower column carries the rest of the superstructure via the chain
+  joint slew_mast = hinge mast_arm on slew_joint to:slew_axis -> slew_mast_angle = slew
+  joint slew_machine = hinge machine_room on slew_joint to:slew_axis -> slew_machine_angle = slew
+  joint slew_jib = hinge jib_boom on slew_joint to:slew_axis -> slew_jib_angle = slew
+  joint slew_counterjib = hinge counter_jib on slew_joint to:slew_axis -> slew_cj_angle = slew
+  joint slew_cweight = hinge counterweight on slew_joint to:slew_axis -> slew_cw_angle = slew
+  joint slew_tie_f = hinge tie_front on slew_joint to:slew_axis -> slew_tf_angle = slew
+  joint slew_tie_b = hinge tie_back on slew_joint to:slew_axis -> slew_tb_angle = slew
+  # ── Trolley joint (DOF 2): trolley slides along jib rail ───────────────────
+  # `slide` on a straight axis; the DOF is an absolute distance along +X. The
+  # trolley (and the whole hoist/spreader assembly that rides it) is authored at
+  # the rail start, so the DOF carries it out along the jib. Rest ≈ 40% out.
+  joint trolley_travel = slide trolley_car on slew_jib to:trolley_rail -> trolley_pos: distance in -trolley_back..trolley_fwd rest: 0
   joint trolley_whl_ride = slide trolley_wheels on slew_jib to:trolley_rail -> trolley_whl = trolley_pos
-
-  -- Hoist cables ride the trolley (fixed at the top, attached at rest)
+  # Hoist cables ride the trolley (fixed at the top, attached at rest)
   joint cable_port_ride = slide hoist_cable_port on slew_jib to:trolley_rail -> cab_p = trolley_pos
   joint cable_stbd_ride = slide hoist_cable_stbd on slew_jib to:trolley_rail -> cab_s = trolley_pos
-
-  -- ── Hoist joint (DOF 3): spreader raises/lowers beneath the trolley ─────────
-  -- A vertical slide along +Z beneath the trolley. The spreader is authored at its
-  -- full-hang rest (cables attached); rest DOF = 0, and the hoist LIFTS it upward
-  -- toward the trolley as the DOF increases. The fixed cables ride the trolley.
-  anchor spreader_hoist_axis = segment
-                                      (assembly_x, 0, spreader_top_z)
-                                      (assembly_x, 0, spreader_top_z + hoist_lift)
-
-  joint spreader_hoist = slide spreader_body on trolley_travel
-                           to:spreader_hoist_axis -> hoist: distance in 0..hoist_lift = 0
-
-  -- Spreader sub-parts ride with spreader_body via explicit on-chains
-  joint spreader_side_a_hoist = slide spreader_side_a on spreader_hoist
-                                   to:spreader_hoist_axis -> ssa = hoist
-  joint spreader_side_b_hoist = slide spreader_side_b on spreader_hoist
-                                   to:spreader_hoist_axis -> ssb = hoist
-  joint spreader_side_c_hoist = slide spreader_side_c on spreader_hoist
-                                   to:spreader_hoist_axis -> ssc = hoist
-
-  joint twistlock_fl_hoist = slide twistlock_fl on spreader_hoist
-                               to:spreader_hoist_axis -> tfl = hoist
-  joint twistlock_fr_hoist = slide twistlock_fr on spreader_hoist
-                               to:spreader_hoist_axis -> tfr = hoist
-  joint twistlock_bl_hoist = slide twistlock_bl on spreader_hoist
-                               to:spreader_hoist_axis -> tbl = hoist
-  joint twistlock_br_hoist = slide twistlock_br on spreader_hoist
-                               to:spreader_hoist_axis -> tbr = hoist
-
-  -- ── Spreader extension joint (DOF 4): spreader beams extend outward ─────────
-  -- Port and starboard side beams slide in opposite directions for width adjust.
-  -- Spreader uses a horizontal axis along +X (width direction).
-  anchor spreader_extend_port = segment
-                                       (assembly_x - 1.2, 0, spreader_top_z)
-                                       (assembly_x - 2.4, 0, spreader_top_z)
-  anchor spreader_extend_stbd = segment
-                                       (assembly_x + 1.2, 0, spreader_top_z)
-                                       (assembly_x + 2.4, 0, spreader_top_z)
-
-  param spreader_extend: ratio in 0..1 = 0.0
-
-  joint spreader_port_slide = slide spreader_side_a on spreader_hoist
-                                to:spreader_extend_port -> ext_port = spreader_extend
-  joint spreader_stbd_slide = slide spreader_side_b on spreader_hoist
-                                to:spreader_extend_stbd -> ext_stbd = spreader_extend
-
-  -- ── Animate the four primary DOFs for a working idle ───────────────────────
-  animate slew_joint       loop   period: 18.0  ease: sine.inOut
-  animate trolley_travel   pingpong period: 12.0 ease: sine.inOut
-  animate spreader_hoist   pingpong period:  8.0 ease: quad.inOut
-  animate spreader_extend  pingpong period:  6.0 ease: sine.inOut
-
-  -- ── Materials ───────────────────────────────────────────────────────────────
-  finish rail_front     with:steel_dark
-  finish rail_back      with:steel_dark
-  finish rail_left      with:steel_dark
-  finish rail_right     with:steel_dark
-  finish leg_fl         with:steel_dark
-  finish leg_fr         with:steel_dark
-  finish leg_bl         with:steel_dark
-  finish leg_br         with:steel_dark
-  finish wheel_fl       with:rubber_mat
-  finish wheel_fr       with:rubber_mat
-  finish wheel_bl       with:rubber_mat
-  finish wheel_br       with:rubber_mat
-  finish tower_column   with:paint_gold
-  finish mast_arm       with:paint_gold
-  finish machine_room   with:steel_mid
-  finish jib_boom       with:paint_gold
-  finish counter_jib    with:paint_gold
-  finish counterweight  with:steel_dark
-  finish tie_front      with:cable_mat
-  finish tie_back       with:cable_mat
-  finish trolley_car    with:steel_mid
+  # ── Hoist joint (DOF 3): spreader raises/lowers beneath the trolley ─────────
+  # A vertical slide along +Z beneath the trolley. The spreader is authored at its
+  # full-hang rest (cables attached); rest DOF = 0, and the hoist LIFTS it upward
+  # toward the trolley as the DOF increases. The fixed cables ride the trolley.
+  anchor spreader_hoist_axis = segment((assembly_x, 0, spreader_top_z), (assembly_x, 0, spreader_top_z + hoist_lift))
+  joint spreader_hoist = slide spreader_body on trolley_travel to:spreader_hoist_axis -> hoist: distance in 0..hoist_lift rest: 0
+  # Spreader sub-parts ride with spreader_body via explicit on-chains
+  joint spreader_side_a_hoist = slide spreader_side_a on spreader_hoist to:spreader_hoist_axis -> ssa = hoist
+  joint spreader_side_b_hoist = slide spreader_side_b on spreader_hoist to:spreader_hoist_axis -> ssb = hoist
+  joint spreader_side_c_hoist = slide spreader_side_c on spreader_hoist to:spreader_hoist_axis -> ssc = hoist
+  joint twistlock_fl_hoist = slide twistlock_fl on spreader_hoist to:spreader_hoist_axis -> tfl = hoist
+  joint twistlock_fr_hoist = slide twistlock_fr on spreader_hoist to:spreader_hoist_axis -> tfr = hoist
+  joint twistlock_bl_hoist = slide twistlock_bl on spreader_hoist to:spreader_hoist_axis -> tbl = hoist
+  joint twistlock_br_hoist = slide twistlock_br on spreader_hoist to:spreader_hoist_axis -> tbr = hoist
+  # ── Spreader extension joint (DOF 4): spreader beams extend outward ─────────
+  # Port and starboard side beams slide in opposite directions for width adjust.
+  # Spreader uses a horizontal axis along +X (width direction).
+  anchor spreader_extend_port = segment((assembly_x - 1.2, 0, spreader_top_z), (assembly_x - 2.4, 0, spreader_top_z))
+  anchor spreader_extend_stbd = segment((assembly_x + 1.2, 0, spreader_top_z), (assembly_x + 2.4, 0, spreader_top_z))
+  param spreader_extend: ratio in 0..1 = 0
+  joint spreader_port_slide = slide spreader_side_a on spreader_hoist to:spreader_extend_port -> ext_port = spreader_extend
+  joint spreader_stbd_slide = slide spreader_side_b on spreader_hoist to:spreader_extend_stbd -> ext_stbd = spreader_extend
+  # ── Animate the four primary DOFs for a working idle ───────────────────────
+  animate slew_joint loop period: 18 ease: sine.inOut
+  animate trolley_travel pingpong period: 12 ease: sine.inOut
+  animate spreader_hoist pingpong period: 8 ease: quad.inOut
+  animate spreader_extend pingpong period: 6 ease: sine.inOut
+  # ── Materials ───────────────────────────────────────────────────────────────
+  finish rail_front with:steel_dark
+  finish rail_back with:steel_dark
+  finish rail_left with:steel_dark
+  finish rail_right with:steel_dark
+  finish leg_fl with:steel_dark
+  finish leg_fr with:steel_dark
+  finish leg_bl with:steel_dark
+  finish leg_br with:steel_dark
+  finish wheel_fl with:rubber_mat
+  finish wheel_fr with:rubber_mat
+  finish wheel_bl with:rubber_mat
+  finish wheel_br with:rubber_mat
+  finish tower_column with:paint_gold
+  finish mast_arm with:paint_gold
+  finish machine_room with:steel_mid
+  finish jib_boom with:paint_gold
+  finish counter_jib with:paint_gold
+  finish counterweight with:steel_dark
+  finish tie_front with:cable_mat
+  finish tie_back with:cable_mat
+  finish trolley_car with:steel_mid
   finish trolley_wheels with:rubber_mat
   finish hoist_cable_port with:cable_mat
   finish hoist_cable_stbd with:cable_mat
-  finish spreader_body   with:steel_mid
+  finish spreader_body with:steel_mid
   finish spreader_side_a with:steel_mid
   finish spreader_side_b with:steel_mid
   finish spreader_side_c with:steel_mid
-  finish twistlock_fl    with:steel_dark
-  finish twistlock_fr    with:steel_dark
-  finish twistlock_bl    with:steel_dark
-  finish twistlock_br    with:steel_dark
+  finish twistlock_fl with:steel_dark
+  finish twistlock_fr with:steel_dark
+  finish twistlock_bl with:steel_dark
+  finish twistlock_br with:steel_dark
 }

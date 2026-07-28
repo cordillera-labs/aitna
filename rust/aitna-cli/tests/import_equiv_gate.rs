@@ -4,10 +4,9 @@
 //! importer-facing SURFACE the Python reference computes against this Rust CLI's
 //! `aitna module-info --json`: the TYPED export map (`export_types`) and the
 //! drivable authoring signatures (`shape_sigs` = params + independent joint DOFs
-//! of surviving joints). The reference reads the ORIGINAL tree; the Rust CLI reads
-//! a post-freeze twin the harness MATERIALIZES ON THE FLY into a tempdir (real
-//! subdirs preserved so `import "lib/x"` resolves) — deliberately NOT the
-//! gitignored `corpus_postfreeze/`. One batch subprocess covers the whole corpus.
+//! of surviving joints). Both sides read the SAME post-freeze corpus source,
+//! copied verbatim by the harness into a tempdir (real subdirs preserved so
+//! `import "lib/x"` resolves). One batch subprocess covers the whole corpus.
 //!
 //! This is the coverage no other gate gives: a library whose exported member gets
 //! a different inferred TYPE or drivable SIGNATURE in Rust than in Python — an

@@ -1,19 +1,11 @@
--- shattered_boulder: a chunky rock fractured into ~12 irregular angular chunks
--- with thin gaps between fragments, like a boulder cracked by an impact.
-
-let rock_material: Material = material
-  base_color:(0.35, 0.32, 0.28)
-  metallic:0.0
-  roughness:0.85
+# shattered_boulder: a chunky rock fractured into ~12 irregular angular chunks
+# with thin gaps between fragments, like a boulder cracked by an impact.
+let rock_material: Material = material(base_color: (0.35, 0.32, 0.28), metallic: 0, roughness: 0.85)
 
 shattered_boulder = shape {
-  -- Base rock shape: a rounded cube, slightly squashed on Z to feel heavy
-  let boulder_body: Solid = cube (1.2, 1.1, 0.85)
-    |> round 0.12
-
-  -- Fracture into ~12 organic shards with thin cracks between fragments
-  part fragments = boulder_body
-    |> fracture dist:voronoi count:12 gap:0.018 seed:7
-
+  # Base rock shape: a rounded cube, slightly squashed on Z to feel heavy
+  let boulder_body: Solid = cube((1.2, 1.1, 0.85)) |> round(0.12)
+  # Fracture into ~12 organic shards with thin cracks between fragments
+  part fragments = boulder_body |> fracture(dist: voronoi, count: 12, gap: 0.018, seed: 7)
   finish fragments with:rock_material
 }

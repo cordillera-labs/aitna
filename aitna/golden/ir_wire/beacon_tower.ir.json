@@ -26,10 +26,10 @@
       "right": null,
       "source_ref": {
         "col": 3,
-        "end_col": 33,
-        "end_line": 47,
+        "end_col": 34,
+        "end_line": 37,
         "kind": "anchor",
-        "line": 47,
+        "line": 37,
         "name": "tip",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -104,7 +104,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 49,
+        "end_col": 51,
         "end_line": 3,
         "kind": "part",
         "line": 3,
@@ -175,10 +175,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 57,
-        "end_line": 7,
+        "end_col": 58,
+        "end_line": 6,
         "kind": "part",
-        "line": 7,
+        "line": 6,
         "name": "collar_low_ring",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -204,10 +204,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 57,
-        "end_line": 7,
+        "end_col": 58,
+        "end_line": 6,
         "kind": "part",
-        "line": 7,
+        "line": 6,
         "name": "collar_low_ring",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -399,9 +399,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 58,
-        "end_line": 18,
+        "end_line": 15,
         "kind": "part",
-        "line": 18,
+        "line": 15,
         "name": "mast_posts",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -837,9 +837,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 79,
-        "end_line": 29,
+        "end_line": 24,
         "kind": "part",
-        "line": 29,
+        "line": 24,
         "name": "mast_braces",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -907,10 +907,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 58,
-        "end_line": 33,
+        "end_col": 59,
+        "end_line": 27,
         "kind": "part",
-        "line": 33,
+        "line": 27,
         "name": "collar_high_ring",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -936,10 +936,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 58,
-        "end_line": 33,
+        "end_col": 59,
+        "end_line": 27,
         "kind": "part",
-        "line": 33,
+        "line": 27,
         "name": "collar_high_ring",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -1027,10 +1027,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 39,
+        "end_col": 65,
+        "end_line": 32,
         "kind": "part",
-        "line": 39,
+        "line": 32,
         "name": "lamp_cage",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -1056,10 +1056,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 39,
+        "end_col": 65,
+        "end_line": 32,
         "kind": "part",
-        "line": 39,
+        "line": 32,
         "name": "lamp_cage",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -1112,10 +1112,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 52,
-        "end_line": 42,
+        "end_col": 54,
+        "end_line": 34,
         "kind": "part",
-        "line": 42,
+        "line": 34,
         "name": "lamp_core",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -1141,10 +1141,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 52,
-        "end_line": 42,
+        "end_col": 54,
+        "end_line": 34,
         "kind": "part",
-        "line": 42,
+        "line": 34,
         "name": "lamp_core",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }
@@ -1198,10 +1198,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 49,
-        "end_line": 45,
+        "end_col": 52,
+        "end_line": 36,
         "kind": "part",
-        "line": 45,
+        "line": 36,
         "name": "finial",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       },
@@ -1227,10 +1227,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 49,
-        "end_line": 45,
+        "end_col": 52,
+        "end_line": 36,
         "kind": "part",
-        "line": 45,
+        "line": 36,
         "name": "finial",
         "path": "aitna/eval/programs/beacon_tower.aitna"
       }

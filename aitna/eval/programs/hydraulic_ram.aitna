@@ -1,60 +1,49 @@
--- Hydraulic ram: two independently-designed units mated by a sliding joint.
--- cylinder_unit owns the barrel (a closed-base, open-mouth tube) and exposes
--- its bore centerline as an anchor Axis computed off its OWN body_len param.
--- rod_collar_unit owns the piston head + rod and exposes its own glide line.
--- The joint mates line-on-line, so lengthening the barrel automatically
--- re-derives a longer bore axis -- the rod tracks the middle with no
--- hand-tuned position.
-
+# Hydraulic ram: two independently-designed units mated by a sliding joint.
+# cylinder_unit owns the barrel (a closed-base, open-mouth tube) and exposes
+# its bore centerline as an anchor Axis computed off its OWN body_len param.
+# rod_collar_unit owns the piston head + rod and exposes its own glide line.
+# The joint mates line-on-line, so lengthening the barrel automatically
+# re-derives a longer bore axis -- the rod tracks the middle with no
+# hand-tuned position.
 cylinder_unit = shape {
   param body_len: distance in 0.5..1.4 = 0.85
-  param body_r:   distance in 0.07..0.14 = 0.09
-  let wall:       distance = 0.015
-  let cap_thick:  distance = 0.05
-  let clearance:  distance = 0.01
-
-  let outer: Solid = disc body_r |> extrude body_len
-  let bore_cut: Solid = disc (body_r - wall) |> extrude (body_len - cap_thick + 0.02)
-                          |> move (0, 0, cap_thick)
-  part body = outer ∖ bore_cut                     -- closed base, open mouth at +Z
-
-  -- centerline of the bore, inset from the cap and the mouth; recomputed
-  -- from body_len every build, so it always runs true down the middle
-  anchor bore = axis (segment (0, 0, cap_thick + clearance) (0, 0, body_len - clearance))
-
-  let steel: Material = material base_color:(0.5,0.53,0.57) metallic:1.0 roughness:0.35
+  param body_r: distance in 0.07..0.14 = 0.09
+  let wall: distance = 0.015
+  let cap_thick: distance = 0.05
+  let clearance: distance = 0.01
+  let outer: Solid = disc(body_r) |> extrude(body_len)
+  let bore_cut: Solid = disc(body_r - wall) |> extrude(body_len - cap_thick + 0.02) |> move((0, 0, cap_thick))
+  part body = outer ∖ bore_cut  # closed base, open mouth at +Z
+  # centerline of the bore, inset from the cap and the mouth; recomputed
+  # from body_len every build, so it always runs true down the middle
+  anchor bore = axis(segment((0, 0, cap_thick + clearance), (0, 0, body_len - clearance)))
+  let steel: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 1, roughness: 0.35)
   finish body with:steel
 }
 
 rod_collar_unit = shape {
-  param collar_r:   distance in 0.05..0.09 = 0.07
+  param collar_r: distance in 0.05..0.09 = 0.07
   param collar_len: distance in 0.05..0.12 = 0.07
-  param rod_r:      distance in 0.02..0.05 = 0.032
-  param rod_len:    distance in 0.3..0.9 = 0.55
-
-  part collar = cyl collar_r collar_len |> move (0, 0, collar_len / 2)
-  part rod    = cyl rod_r rod_len |> move (0, 0, collar_len + rod_len / 2)
-
-  -- this unit's own glide line, base (collar foot) to tip (rod end)
-  anchor spine = axis (segment (0, 0, 0) (0, 0, collar_len + rod_len))
-
-  let steel:  Material = material base_color:(0.45,0.47,0.5) metallic:1.0 roughness:0.4
-  let chrome: Material = material base_color:(0.8,0.82,0.85) metallic:1.0 roughness:0.06
+  param rod_r: distance in 0.02..0.05 = 0.032
+  param rod_len: distance in 0.3..0.9 = 0.55
+  part collar = cyl(collar_r, collar_len) |> move((0, 0, collar_len / 2))
+  part rod = cyl(rod_r, rod_len) |> move((0, 0, collar_len + rod_len / 2))
+  # this unit's own glide line, base (collar foot) to tip (rod end)
+  anchor spine = axis(segment((0, 0, 0), (0, 0, collar_len + rod_len)))
+  let steel: Material = material(base_color: (0.45, 0.47, 0.5), metallic: 1, roughness: 0.4)
+  let chrome: Material = material(base_color: (0.8, 0.82, 0.85), metallic: 1, roughness: 0.06)
   finish collar with:steel
-  finish rod    with:chrome
+  finish rod with:chrome
 }
 
 hydraulic_ram = shape {
   param body_len: distance in 0.5..1.4 = 0.85
-  param body_r:   distance in 0.07..0.14 = 0.09
-
-  part body     = cylinder_unit(body_len: body_len, body_r: body_r)
+  param body_r: distance in 0.07..0.14 = 0.09
+  part body = cylinder_unit(body_len: body_len, body_r: body_r)
   part rod_assy = rod_collar_unit()
-
-  -- Axis x Axis mate: rod_assy's spine seats onto body's bore line, origins
-  -- coincident, both authored pointing the same (outward) way -- the ratio
-  -- DOF is a fraction of body.bore's length, so it self-scales with body_len.
-  joint extend = slide rod_assy to:body.bore by:spine -> stroke: ratio in 0..1 = 0.4
-
+  # Axis x Axis mate: rod_assy's spine seats onto body's bore line, origins
+  # coincident, both authored pointing the same (outward) way -- the ratio
+  # DOF is a fraction of body.bore's length, so it self-scales with body_len.
+  joint extend = slide rod_assy to:body.bore by:spine -> stroke: ratio in 0..1 rest: 0.4
   animate extend pingpong
 }

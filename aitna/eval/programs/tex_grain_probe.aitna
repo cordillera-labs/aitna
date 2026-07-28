@@ -1,7 +1,7 @@
--- TEXTURE grain coverage: `scale` (per-region repeat count) vs `pitch` (metric
--- world-space grain, repeat length in meters) — mutually exclusive, so they sit
--- on SEPARATE textures. Also exercises `colors:` (the pattern's palette) and
--- `range:` (output remap) so every non-image TextureDef param is carried.
+# TEXTURE grain coverage: `scale` (per-region repeat count) vs `pitch` (metric
+# world-space grain, repeat length in meters) — mutually exclusive, so they sit
+# on SEPARATE textures. Also exercises `colors:` (the pattern's palette) and
+# `range:` (output remap) so every non-image TextureDef param is carried.
 tex_grain_probe = shape {
   let by_scale: Texture = texture(pattern: grid, scale: 8, colors: [(0.95, 0.75, 0.05), (0.05, 0.05, 0.06)])
   let by_pitch: Texture = texture(pattern: grid, pitch: 0.05, range: (0.1, 0.9))

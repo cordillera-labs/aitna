@@ -30,10 +30,10 @@
       "right": null,
       "source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 45,
+        "end_col": 67,
+        "end_line": 39,
         "kind": "anchor",
-        "line": 45,
+        "line": 39,
         "name": "mast_axis",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -510,10 +510,10 @@
       "parent_part": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -550,10 +550,10 @@
       "mount_origin_z_source_ref": null,
       "mount_source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 45,
+        "end_col": 67,
+        "end_line": 39,
         "kind": "anchor",
-        "line": 45,
+        "line": 39,
         "name": "mast_axis",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -572,10 +572,10 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 68,
-        "end_line": 46,
+        "end_col": 63,
+        "end_line": 40,
         "kind": "joint",
-        "line": 46,
+        "line": 40,
         "name": "pan",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -608,10 +608,10 @@
       "mount_origin_z_source_ref": null,
       "mount_source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 45,
+        "end_col": 67,
+        "end_line": 39,
         "kind": "anchor",
-        "line": 45,
+        "line": 39,
         "name": "mast_axis",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -631,9 +631,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 62,
-        "end_line": 47,
+        "end_line": 41,
         "kind": "joint",
-        "line": 47,
+        "line": 41,
         "name": "pan_lock",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -682,10 +682,10 @@
       "rest": 0.29828208487068814,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -737,10 +737,10 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -789,10 +789,10 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -844,10 +844,10 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -938,10 +938,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 57,
-        "end_line": 36,
+        "end_col": 59,
+        "end_line": 32,
         "kind": "part",
-        "line": 36,
+        "line": 32,
         "name": "body",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -967,10 +967,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 57,
-        "end_line": 36,
+        "end_col": 59,
+        "end_line": 32,
         "kind": "part",
-        "line": 36,
+        "line": 32,
         "name": "body",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1097,10 +1097,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1251,10 +1251,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1373,10 +1373,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1503,10 +1503,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1657,10 +1657,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1779,10 +1779,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 116,
-        "end_line": 40,
+        "end_col": 119,
+        "end_line": 35,
         "kind": "part",
-        "line": 40,
+        "line": 35,
         "name": "legs",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1836,10 +1836,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 43,
+        "end_col": 71,
+        "end_line": 37,
         "kind": "part",
-        "line": 43,
+        "line": 37,
         "name": "mast",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -1865,10 +1865,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 66,
-        "end_line": 43,
+        "end_col": 71,
+        "end_line": 37,
         "kind": "part",
-        "line": 43,
+        "line": 37,
         "name": "mast",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }
@@ -1930,10 +1930,10 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 61,
-        "end_line": 44,
+        "end_col": 63,
+        "end_line": 38,
         "kind": "part",
-        "line": 44,
+        "line": 38,
         "name": "head",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       },
@@ -1959,10 +1959,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 61,
-        "end_line": 44,
+        "end_col": 63,
+        "end_line": 38,
         "kind": "part",
-        "line": 44,
+        "line": 38,
         "name": "head",
         "path": "aitna/assets/lib/hinge_walker.aitna"
       }

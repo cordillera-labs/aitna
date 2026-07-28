@@ -1,68 +1,49 @@
--- Twin-headed work lamp: one arm design, mirrored onto opposite sides of a
--- central post, each seated on a real driven hinge at its shoulder. Both
--- hinges are coupled to the single shared `tilt` control on hangar_lamp.
-
+# Twin-headed work lamp: one arm design, mirrored onto opposite sides of a
+# central post, each seated on a real driven hinge at its shoulder. Both
+# hinges are coupled to the single shared `tilt` control on hangar_lamp.
 arm = shape {
-  param tilt_drive: angle in -0.2..0.75 = 0.15   -- bound from the lamp's shared control at instantiation
-
-  let arm_length: distance   = 0.5
-  let arm_radius: distance   = 0.026
+  param tilt_drive: angle in -0.2..0.75 = 0.15  # bound from the lamp's shared control at instantiation
+  let arm_length: distance = 0.5
+  let arm_radius: distance = 0.026
   let knuckle_radius: distance = 0.045
-  let knuckle_width: distance  = 0.09
-  let neck_length: distance  = 0.13
-  let head_radius: distance  = 0.09
-
-  -- geometry built around the LOCAL ORIGIN, which is the shoulder pivot;
-  -- the boom/neck/head extend outward along +X from there.
-  let knuckle: Solid = cyl knuckle_radius knuckle_width |> roty (pi/2)
-  let boom: Solid    = cyl arm_radius arm_length |> roty (pi/2) |> move (arm_length/2, 0, 0)
-  let neck: Solid    = cyl (arm_radius*0.85) neck_length |> roty (pi/2)
-                        |> move (arm_length + neck_length/2, 0, 0)
-  let dome: Solid     = sphere head_radius |> scale (1, 1, 0.7)
-                        |> move (arm_length + neck_length, 0, -head_radius*0.28)
-  let lens: Solid     = cyl (head_radius*0.6) 0.012
-                        |> move (arm_length + neck_length, 0, -head_radius*0.85)
-
+  let knuckle_width: distance = 0.09
+  let neck_length: distance = 0.13
+  let head_radius: distance = 0.09
+  # geometry built around the LOCAL ORIGIN, which is the shoulder pivot;
+  # the boom/neck/head extend outward along +X from there.
+  let knuckle: Solid = cyl(knuckle_radius, knuckle_width) |> roty(pi / 2)
+  let boom: Solid = cyl(arm_radius, arm_length) |> roty(pi / 2) |> move((arm_length / 2, 0, 0))
+  let neck: Solid = cyl(arm_radius * 0.85, neck_length) |> roty(pi / 2) |> move((arm_length + neck_length / 2, 0, 0))
+  let dome: Solid = sphere(head_radius) |> scale((1, 1, 0.7)) |> move((arm_length + neck_length, 0, -head_radius * 0.28))
+  let lens: Solid = cyl(head_radius * 0.6, 0.012) |> move((arm_length + neck_length, 0, -head_radius * 0.85))
   part arm_assembly = knuckle ∪ boom ∪ neck ∪ dome ∪ lens
-
-  -- the real driven hinge: a Y-axis segment at the shoulder pivot, so the
-  -- whole arm tilts up/down in the vertical (XZ) plane.
-  anchor shoulder_axis = axis (segment (0, -knuckle_width/2 - 0.01, 0)
-                                        (0,  knuckle_width/2 + 0.01, 0))
+  # the real driven hinge: a Y-axis segment at the shoulder pivot, so the
+  # whole arm tilts up/down in the vertical (XZ) plane.
+  anchor shoulder_axis = axis(segment((0, -knuckle_width / 2 - 0.01, 0), (0, knuckle_width / 2 + 0.01, 0)))
   joint tilt_hinge = hinge arm_assembly to:shoulder_axis -> angle = tilt_drive
-
-  let arm_metal: Material = material base_color:(0.62, 0.65, 0.68) metallic:0.9 roughness:0.35
-  let lens_glow: Material = material base_color:(1, 0.86, 0.55) emission:(1, 0.78, 0.4) emission_strength:6
-
+  let arm_metal: Material = material(base_color: (0.62, 0.65, 0.68), metallic: 0.9, roughness: 0.35)
+  let lens_glow: Material = material(base_color: (1, 0.86, 0.55), emission: (1, 0.78, 0.4), emission_strength: 6)
   finish arm_assembly with:arm_metal
   finish (faces from lens) with:lens_glow
 }
 
 hangar_lamp = shape {
-  param tilt: angle in -0.2..0.75 = 0.15   -- ONE control; both arms tilt together off it
-
+  param tilt: angle in -0.2..0.75 = 0.15  # ONE control; both arms tilt together off it
   let base_radius: distance = 0.16
   let base_height: distance = 0.05
   let post_radius: distance = 0.045
   let post_height: distance = 1.05
   let shoulder_height: distance = base_height + post_height * 0.85
-
-  part base = cyl base_radius base_height |> move (0, 0, base_height/2)
-  part post = cyl post_radius post_height |> move (0, 0, base_height + post_height/2)
-
-  -- ONE arm design, seated onto opposite sides of the post by its shoulder end:
-  -- the shoulder move puts it flush on the post's +X surface at mount height,
-  -- and `mirror axis:x` reflects the whole rigged arm (geometry + hinge) onto
-  -- -X — a true mirror twin, sharing the same `tilt` driver.
-  part arms = mirror axis:x of {
-    arm(tilt_drive: tilt) |> move (post_radius, 0, shoulder_height)
-  }
-
-  let base_metal: Material = material base_color:(0.5, 0.53, 0.56) metallic:0.85 roughness:0.4
-  let post_metal: Material = material base_color:(0.58, 0.6, 0.63) metallic:0.9 roughness:0.3
-
+  part base = cyl(base_radius, base_height) |> move((0, 0, base_height / 2))
+  part post = cyl(post_radius, post_height) |> move((0, 0, base_height + post_height / 2))
+  # ONE arm design, seated onto opposite sides of the post by its shoulder end:
+  # the shoulder move puts it flush on the post's +X surface at mount height,
+  # and `mirror axis:x` reflects the whole rigged arm (geometry + hinge) onto
+  # -X — a true mirror twin, sharing the same `tilt` driver.
+  part arms = mirror(axis: x) of { arm(tilt_drive: tilt) |> move((post_radius, 0, shoulder_height)) }
+  let base_metal: Material = material(base_color: (0.5, 0.53, 0.56), metallic: 0.85, roughness: 0.4)
+  let post_metal: Material = material(base_color: (0.58, 0.6, 0.63), metallic: 0.9, roughness: 0.3)
   finish base with:base_metal
   finish post with:post_metal
-
-  animate tilt pingpong period:3.2 ease:sine.inOut
+  animate tilt pingpong period: 3.2 ease: sine.inOut
 }

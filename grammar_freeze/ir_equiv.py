@@ -9,20 +9,19 @@ top-level shape it compares the wire the Python REFERENCE compiles against the w
 the Rust port's new `aitna compile --json` emits.
 
   * PYTHON side (in-process): the reference front end (`aitna.parser_postfreeze`)
-    + `ir.compile_ir` on the POST-FREEZE TWIN — the SAME materialized source the
-    Rust side compiles — `source=<repo-relpath>`.
-  * RUST side (subprocess): a post-freeze twin of the WHOLE corpus is materialized
-    on the fly into a tempdir (real subdirs preserved so `import "lib/x"` resolves —
-    exactly as `import_equiv` does), then one batch `aitna compile --json <tmp>` →
-    NDJSON → {(relpath, shape): wire}.
+    + `ir.compile_ir` on the corpus source — the SAME bytes the Rust side
+    compiles — `source=<repo-relpath>`.
+  * RUST side (subprocess): the WHOLE corpus is copied verbatim into a tempdir
+    (real subdirs preserved so `import "lib/x"` resolves, and so the batch walk
+    sees exactly the corpus at repo-relative paths — exactly as `import_equiv`
+    does), then one batch `aitna compile --json <tmp>` → NDJSON →
+    {(relpath, shape): wire}.
 
-Both fronts now consume the IDENTICAL post-freeze twin at the same `source=rel`
-(the S1 retarget — previously Python compiled the pre-freeze ORIGINAL while Rust
-compiled the codemod twin, so line/col provenance MUST differ). With one source,
-byte-exactness is the contract and line/col provenance matches too, so PROV-ONLY
-is expected to be ZERO and is gated there (see `--gate`). A post-freeze-native
-probe is its own twin — `materialize` copies it through — so the ~23 files the
-pre-freeze reference could never read are now in scope.
+Both fronts consume the IDENTICAL source bytes at the same `source=rel` (since
+the S4 corpus flip the corpus IS post-freeze, so there is no codemod/twin step —
+`materialize` is a plain copy). With one source, byte-exactness is the contract
+and line/col provenance matches too, so PROV-ONLY is expected to be ZERO and is
+gated there (see `--gate`).
 
 Per shape the verdict is one of:
   * PASS      — Rust wire == Python wire BYTE-EXACT.
@@ -110,9 +109,11 @@ def wire_str(obj: dict) -> str:
 def _canon_spans(spans):
     """A `MeshData.spans` list is per-face source POSITIONS
     `(line, col, end_line, end_col)` — the relief statement each face came from.
-    Absolute line/col are PROVENANCE: the reference compiles pre-freeze source
-    while the Rust side compiles the codemod's twin, so comment-stripping /
-    spacing shifts every position (e.g. `emboss` at L33→L24, end-col 43→42).
+    Absolute line/col are PROVENANCE (historically the reference compiled
+    pre-freeze source while the Rust side compiled the codemod's twin, so
+    comment-stripping / spacing shifted every position — e.g. `emboss` at
+    L33→L24; today both compile one source, so a shift here is a real bug the
+    PROV-ONLY=0 ratchet surfaces).
     Canonicalize to each span's FIRST-APPEARANCE index within the list — this
     keeps the structural check (face count + face→statement PARTITION order)
     while dropping the shifting positions, so a real span-count / mis-attribution
@@ -211,8 +212,9 @@ def typed_diffs(a, b, path: str = "$", keys: tuple = (), out: list | None = None
 
 
 def is_prov(keys: tuple) -> bool:
-    """True when a differing leaf lives in PROVENANCE — the only differences this
-    differential expects, because the reference compiles pre-freeze source.
+    """True when a differing leaf lives in PROVENANCE — a class this differential
+    excuses by NAME rather than by value (both sides now compile one source, so
+    even these should not differ; the PROV-ONLY=0 ratchet enforces that).
 
     Deliberately NOT `strip_prov`'s name-based rule. `strip_prov` deletes ANY key
     called `source` at ANY depth, so a future IR field literally named `source`
@@ -300,10 +302,9 @@ def selftest() -> list[str]:
 def python_wires(rel: str, root: str) -> dict:
     """{shape_name: wire_str}  |  {shape_name: ('REF-FAIL', msg)}  for a target
     file, or {'__parse__': msg} if the reference can't even parse it. Compiles the
-    POST-FREEZE TWIN — the SAME materialized source under `root` that the Rust side
-    compiles — through the post-freeze reference front end + `compile_ir`. Both
-    sides now read byte-identical source at the same `source=rel`, so line/col
-    provenance MATCHES (the old pre-freeze/twin split is gone)."""
+    SAME source bytes under `root` that the Rust side compiles — through the
+    post-freeze reference front end + `compile_ir`. Both sides read byte-identical
+    source at the same `source=rel`, so line/col provenance MATCHES."""
     from aitna.parser_postfreeze import parse as parse_ref
     from aitna import ast as A
     from aitna import ir as IR
@@ -312,9 +313,9 @@ def python_wires(rel: str, root: str) -> dict:
     try:
         src = open(abspath).read()
     except FileNotFoundError:
-        # the file did not materialize (neither codemod-migratable nor post-freeze
-        # parseable) — a genuine reference-side absence, reported as ref-fail.
-        return {"__parse__": "twin not materialized"}
+        # the file did not copy into the tempdir — a genuine reference-side
+        # absence, reported as ref-fail.
+        return {"__parse__": "source not materialized"}
     try:
         nodes = parse_ref(src)
     except Exception as ex:  # noqa: BLE001 — any front-end fault is a reference load fail
@@ -335,26 +336,14 @@ def python_wires(rel: str, root: str) -> dict:
 
 # ----------------------------------------------------------------- rust side
 def materialize(files: list[str], root: str) -> set[str]:
-    """Emit each corpus file's post-freeze twin under `root`, preserving relpaths
-    so imports resolve. A file the codemod cannot read is ALREADY post-freeze (a
-    `#`-commented native probe): it is its OWN twin, so it is copied through
-    verbatim once confirmed it parses post-freeze — this is what brings the
-    post-freeze-native probes into scope. A file that reads under NEITHER dialect
-    is genuinely unparseable and stays skipped (reported by absence). Returns the
-    relpaths written."""
-    from grammar_freeze import apply_codemod as CM
-    from aitna.parser_postfreeze import parse as parse_post
-
+    """Copy each corpus file VERBATIM under `root`, preserving relpaths so
+    imports resolve. The corpus is post-freeze source (the S4 flip), so there is
+    nothing to emit — the tempdir exists only so the one batch subprocess walks
+    exactly the corpus at repo-relative paths (the CLI emits each envelope's
+    `path` relative to the walked directory). Returns the relpaths written."""
     written: set[str] = set()
     for rel in files:
-        try:
-            out_src, _ = CM.migrate_one(os.path.join(REPO, rel))
-        except Exception:  # noqa: BLE001 — pre-freeze can't read it: native post-freeze twin, or genuinely broken
-            out_src = open(os.path.join(REPO, rel)).read()
-            try:
-                parse_post(out_src)  # confirm it really is post-freeze source
-            except Exception:  # noqa: BLE001 — neither dialect: skip (reported by absence)
-                continue
+        out_src = open(os.path.join(REPO, rel)).read()
         disk = os.path.join(root, rel)
         os.makedirs(os.path.dirname(disk), exist_ok=True)
         with open(disk, "w") as fh:
@@ -407,7 +396,7 @@ def skip_group(msg: str) -> str:
 
 # ------------------------------------------------------------------- baseline
 # The counts are a RATCHET, not a target. Since the S1 retarget both fronts
-# compile the IDENTICAL post-freeze twin, so line/col provenance matches and
+# compile IDENTICAL source bytes, so line/col provenance matches and
 # PROV-ONLY is expected to be 0 — it is now GATED at 0 (may not rise), so a
 # reappearing provenance difference is a reviewable regression instead of a
 # silently-absorbed steady state. The gated directions are the ones that can
@@ -524,10 +513,9 @@ def main() -> int:
         print(f"skipping ir_equiv — Python reference unavailable ({ex})")
         return 0
 
-    from grammar_freeze import apply_codemod as CM
-
     targets = target_files()
-    all_corpus = CM.corpus_files()  # materialize the WHOLE corpus so imports resolve
+    # copy the WHOLE corpus so imports resolve
+    all_corpus = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
 
     tmp = tempfile.mkdtemp(prefix="aitna_ir_equiv_")
     # Verdict tallies (per SHAPE — the compile unit).

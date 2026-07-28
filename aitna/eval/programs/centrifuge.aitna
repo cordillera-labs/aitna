@@ -1,59 +1,34 @@
--- Benchtop centrifuge: squat pedestal, cylindrical rotor drum (continuous spin),
--- hinged lid on top. Spin is about the drum's own derived axis; lid swings open
--- on a hinge anchored at the rear edge of the drum top.
-
+# Benchtop centrifuge: squat pedestal, cylindrical rotor drum (continuous spin),
+# hinged lid on top. Spin is about the drum's own derived axis; lid swings open
+# on a hinge anchored at the rear edge of the drum top.
 centrifuge = shape {
-
-  -- ── geometry dims ──────────────────────────────────────────────────────────
+  # ── geometry dims ──────────────────────────────────────────────────────────
   let pedestal_radius: distance = 0.35
-  let pedestal_height: distance = 0.10
-
-  let drum_radius: distance    = 0.22
-  let drum_height: distance    = 0.28
-  let drum_base_z: distance    = pedestal_height            -- drum sits atop pedestal
-
-  let lid_thickness: distance  = 0.03
-  let lid_base_z: distance     = drum_base_z + drum_height  -- z where lid rests
-
-  -- ── parts ──────────────────────────────────────────────────────────────────
-
-  -- flat squat base, centred at z = pedestal_height/2
-  part pedestal = cyl radius:pedestal_radius height:pedestal_height
-                    |> bevel 0.02
-                    |> move (0, 0, pedestal_height * 0.5)
-
-  -- rotor drum sitting on the pedestal
-  part drum = cyl radius:drum_radius height:drum_height
-                |> bevel 0.01
-                |> move (0, 0, drum_base_z + drum_height * 0.5)
-
-  -- thin disc lid, resting flat on top of the drum
-  part lid = cyl radius:drum_radius height:lid_thickness
-               |> bevel 0.005
-               |> move (0, 0, lid_base_z + lid_thickness * 0.5)
-
-  -- ── anchors ────────────────────────────────────────────────────────────────
-
-  -- hinge axis: a horizontal segment along the back (+y) edge of the drum top,
-  -- running left–right (along x). Lid rotates about this line when opened.
-  anchor hinge_axis = axis (segment
-      (-drum_radius, drum_radius, lid_base_z)
-      ( drum_radius, drum_radius, lid_base_z))
-
-  -- ── joints ─────────────────────────────────────────────────────────────────
-
-  -- continuous spin of the drum about its own cylinder axis (derived, tracks resize)
-  joint drum_spin = spin drum to:(drum @ axis)
-
-  -- lid swings open upward/backward about the rear edge hinge
-  joint lid_hinge = hinge lid to:hinge_axis
-    -> open_angle: angle in 0..deg(110) = 0
-
-  -- ── animation ──────────────────────────────────────────────────────────────
-
-  -- drum spins continuously; period 1.6 s gives a brisk lab-centrifuge cadence
+  let pedestal_height: distance = 0.1
+  let drum_radius: distance = 0.22
+  let drum_height: distance = 0.28
+  let drum_base_z: distance = pedestal_height  # drum sits atop pedestal
+  let lid_thickness: distance = 0.03
+  let lid_base_z: distance = drum_base_z + drum_height  # z where lid rests
+  # ── parts ──────────────────────────────────────────────────────────────────
+  # flat squat base, centred at z = pedestal_height/2
+  part pedestal = cyl(radius: pedestal_radius, height: pedestal_height) |> bevel(0.02) |> move((0, 0, pedestal_height * 0.5))
+  # rotor drum sitting on the pedestal
+  part drum = cyl(radius: drum_radius, height: drum_height) |> bevel(0.01) |> move((0, 0, drum_base_z + drum_height * 0.5))
+  # thin disc lid, resting flat on top of the drum
+  part lid = cyl(radius: drum_radius, height: lid_thickness) |> bevel(0.005) |> move((0, 0, lid_base_z + lid_thickness * 0.5))
+  # ── anchors ────────────────────────────────────────────────────────────────
+  # hinge axis: a horizontal segment along the back (+y) edge of the drum top,
+  # running left–right (along x). Lid rotates about this line when opened.
+  anchor hinge_axis = axis(segment((-drum_radius, drum_radius, lid_base_z), (drum_radius, drum_radius, lid_base_z)))
+  # ── joints ─────────────────────────────────────────────────────────────────
+  # continuous spin of the drum about its own cylinder axis (derived, tracks resize)
+  joint drum_spin = hinge drum to:(drum @ axis) -> drum_spin: angle in 0..tau
+  # lid swings open upward/backward about the rear edge hinge
+  joint lid_hinge = hinge lid to:hinge_axis -> open_angle: angle in 0..deg(110) rest: 0
+  # ── animation ──────────────────────────────────────────────────────────────
+  # drum spins continuously; period 1.6 s gives a brisk lab-centrifuge cadence
   animate drum_spin loop period: 1.6 ease: linear
-
-  -- lid swings open and returns, slower for a deliberate mechanical feel
-  animate lid_hinge pingpong period: 3.0 ease: sine.inOut
+  # lid swings open and returns, slower for a deliberate mechanical feel
+  animate lid_hinge pingpong period: 3 ease: sine.inOut
 }

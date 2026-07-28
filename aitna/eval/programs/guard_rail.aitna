@@ -1,47 +1,20 @@
--- Trackside guard rail / crash barrier
--- Low-poly future-industrial aesthetic
--- A W-beam profile swept along a multi-segment bent path, with posts
-
+# Trackside guard rail / crash barrier
+# Low-poly future-industrial aesthetic
+# A W-beam profile swept along a multi-segment bent path, with posts
 guard_rail = shape {
-  -- The W-beam cross-section profile (a flat strip in the XZ plane, ~W-beam shape)
-  -- Modelled as a polygon in the profile plane (Y=0, lying in XZ)
-  let beam_profile: Surface = polygon [
-    (-0.12, -0.04, 0),
-    (-0.08, -0.04, 0),
-    (-0.04,  0.0,  0),
-    ( 0.0,  -0.02, 0),
-    ( 0.04,  0.0,  0),
-    ( 0.08, -0.04, 0),
-    ( 0.12, -0.04, 0),
-    ( 0.12,  0.04, 0),
-    ( 0.08,  0.04, 0),
-    ( 0.04,  0.02, 0),
-    ( 0.0,   0.04, 0),
-    (-0.04,  0.02, 0),
-    (-0.08,  0.04, 0),
-    (-0.12,  0.04, 0)
-  ]
-
-  -- Multi-segment bent path: three straight runs meeting at two corners
-  -- Path goes in XZ plane (horizontal ground plane), Y=0
-  let rail_path: Path = polyline [
-    (0.0,   0.0, 0.0),
-    (2.0,   0.0, 0.0),
-    (3.0,   0.0, 1.2),
-    (5.0,   0.0, 1.2)
-  ]
-
-  -- Sweep the beam profile along the path to get the main barrier solid
-  part beam = sweep beam_profile along rail_path
-
-  -- Post: a rectangular upright
-  let post_shape: Solid = box (-0.04, -0.04, 0.0) (0.04, 0.04, 0.6)
-
-  -- Place posts at regular intervals along the path using linear combinator
-  -- Posts sit below the beam, evenly spaced
-  part posts = linear count:5 offset:(1.25, 0.0, 0.0) of { post_shape }
-               |> move (0.0, 0.0, -0.3)
-
-  anchor start_cap = point (0.0,   0.0, 0.0)
-  anchor end_cap   = point (5.0,   0.0, 1.2)
+  # The W-beam cross-section profile (a flat strip in the XZ plane, ~W-beam shape)
+  # Modelled as a polygon in the profile plane (Y=0, lying in XZ)
+  let beam_profile: Surface = polygon([(-0.12, -0.04, 0), (-0.08, -0.04, 0), (-0.04, 0, 0), (0, -0.02, 0), (0.04, 0, 0), (0.08, -0.04, 0), (0.12, -0.04, 0), (0.12, 0.04, 0), (0.08, 0.04, 0), (0.04, 0.02, 0), (0, 0.04, 0), (-0.04, 0.02, 0), (-0.08, 0.04, 0), (-0.12, 0.04, 0)])
+  # Multi-segment bent path: three straight runs meeting at two corners
+  # Path goes in XZ plane (horizontal ground plane), Y=0
+  let rail_path: Path = polyline([(0, 0, 0), (2, 0, 0), (3, 0, 1.2), (5, 0, 1.2)])
+  # Sweep the beam profile along the path to get the main barrier solid
+  part beam = sweep(beam_profile) along rail_path
+  # Post: a rectangular upright
+  let post_shape: Solid = box((-0.04, -0.04, 0), (0.04, 0.04, 0.6))
+  # Place posts at regular intervals along the path using linear combinator
+  # Posts sit below the beam, evenly spaced
+  part posts = (linear(count: 5, offset: (1.25, 0, 0)) of { post_shape }) |> move((0, 0, -0.3))
+  anchor start_cap = point((0, 0, 0))
+  anchor end_cap = point((5, 0, 1.2))
 }

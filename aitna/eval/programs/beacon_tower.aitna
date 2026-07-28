@@ -1,48 +1,38 @@
 beacon_tower = shape {
-  -- Chunky beveled base block
-  part base = cube (1.2, 1.2, 0.4) |> bevel 0.06
-
-  -- Warning-stripe collar just above base
-  let collar_low: Solid = cube (1.1, 1.1, 0.12) |> bevel 0.03
-  part collar_low_ring = collar_low |> move (0, 0, 0.46)
-
-  -- Lattice mast: four vertical corner posts rising ~4 units
-  let post_profile: Surface = disc 0.05
-  let mast_height: Distance = 4.0
+  # Chunky beveled base block
+  part base = cube((1.2, 1.2, 0.4)) |> bevel(0.06)
+  # Warning-stripe collar just above base
+  let collar_low: Solid = cube((1.1, 1.1, 0.12)) |> bevel(0.03)
+  part collar_low_ring = collar_low |> move((0, 0, 0.46))
+  # Lattice mast: four vertical corner posts rising ~4 units
+  let post_profile: Surface = disc(0.05)
+  let mast_height: Distance = 4
   let post_offset: Distance = 0.28
-
-  let post_ne: Solid = post_profile |> extrude mast_height |> move ( post_offset,  post_offset, 0.52)
-  let post_nw: Solid = post_profile |> extrude mast_height |> move (-post_offset,  post_offset, 0.52)
-  let post_se: Solid = post_profile |> extrude mast_height |> move ( post_offset, -post_offset, 0.52)
-  let post_sw: Solid = post_profile |> extrude mast_height |> move (-post_offset, -post_offset, 0.52)
+  let post_ne: Solid = post_profile |> extrude(mast_height) |> move((post_offset, post_offset, 0.52))
+  let post_nw: Solid = post_profile |> extrude(mast_height) |> move((-post_offset, post_offset, 0.52))
+  let post_se: Solid = post_profile |> extrude(mast_height) |> move((post_offset, -post_offset, 0.52))
+  let post_sw: Solid = post_profile |> extrude(mast_height) |> move((-post_offset, -post_offset, 0.52))
   part mast_posts = post_ne ∪ post_nw ∪ post_se ∪ post_sw
-
-  -- Horizontal cross-braces along the mast at intervals
-  let brace_h: Solid = cube (0.64, 0.06, 0.06) |> bevel 0.01
-  let brace_v: Solid = cube (0.06, 0.64, 0.06) |> bevel 0.01
-
-  -- Four levels of cross-bracing (z = 1.0, 1.9, 2.8, 3.7 above ground)
-  let braces_at_z1: Solid = (brace_h |> move (0, 0, 1.0)) ∪ (brace_v |> move (0, 0, 1.0))
-  let braces_at_z2: Solid = (brace_h |> move (0, 0, 1.9)) ∪ (brace_v |> move (0, 0, 1.9))
-  let braces_at_z3: Solid = (brace_h |> move (0, 0, 2.8)) ∪ (brace_v |> move (0, 0, 2.8))
-  let braces_at_z4: Solid = (brace_h |> move (0, 0, 3.7)) ∪ (brace_v |> move (0, 0, 3.7))
+  # Horizontal cross-braces along the mast at intervals
+  let brace_h: Solid = cube((0.64, 0.06, 0.06)) |> bevel(0.01)
+  let brace_v: Solid = cube((0.06, 0.64, 0.06)) |> bevel(0.01)
+  # Four levels of cross-bracing (z = 1.0, 1.9, 2.8, 3.7 above ground)
+  let braces_at_z1: Solid = (brace_h |> move((0, 0, 1))) ∪ (brace_v |> move((0, 0, 1)))
+  let braces_at_z2: Solid = (brace_h |> move((0, 0, 1.9))) ∪ (brace_v |> move((0, 0, 1.9)))
+  let braces_at_z3: Solid = (brace_h |> move((0, 0, 2.8))) ∪ (brace_v |> move((0, 0, 2.8)))
+  let braces_at_z4: Solid = (brace_h |> move((0, 0, 3.7))) ∪ (brace_v |> move((0, 0, 3.7)))
   part mast_braces = braces_at_z1 ∪ braces_at_z2 ∪ braces_at_z3 ∪ braces_at_z4
-
-  -- Second warning-stripe collar near the top of the mast
-  let collar_high: Solid = cube (0.8, 0.8, 0.1) |> bevel 0.02
-  part collar_high_ring = collar_high |> move (0, 0, 4.3)
-
-  -- Beacon lamp housing: cage box around an emissive core
-  let cage_outer: Solid = cube (0.7, 0.7, 0.55) |> bevel 0.05
-  let cage_inner: Solid = cube (0.5, 0.5, 0.45)
-  -- Hollow cage shell (outer minus inner)
-  part lamp_cage = (cage_outer ∖ cage_inner) |> move (0, 0, 4.55)
-
-  -- Emissive beacon lamp core inside the cage
-  part lamp_core = sphere 0.18 |> move (0, 0, 4.82)
-
-  -- Pointed cap finial above the beacon
-  part finial = cyl 0.06 0.3 |> move (0, 0, 5.1)
-
-  anchor tip = point (0, 0, 5.4)
+  # Second warning-stripe collar near the top of the mast
+  let collar_high: Solid = cube((0.8, 0.8, 0.1)) |> bevel(0.02)
+  part collar_high_ring = collar_high |> move((0, 0, 4.3))
+  # Beacon lamp housing: cage box around an emissive core
+  let cage_outer: Solid = cube((0.7, 0.7, 0.55)) |> bevel(0.05)
+  let cage_inner: Solid = cube((0.5, 0.5, 0.45))
+  # Hollow cage shell (outer minus inner)
+  part lamp_cage = cage_outer ∖ cage_inner |> move((0, 0, 4.55))
+  # Emissive beacon lamp core inside the cage
+  part lamp_core = sphere(0.18) |> move((0, 0, 4.82))
+  # Pointed cap finial above the beacon
+  part finial = cyl(0.06, 0.3) |> move((0, 0, 5.1))
+  anchor tip = point((0, 0, 5.4))
 }

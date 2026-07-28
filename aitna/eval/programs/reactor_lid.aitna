@@ -1,38 +1,31 @@
 reactor_lid = shape {
-  param vessel_radius: distance in 0.6..1.0        = 0.85
-  param vessel_height: distance in 0.35..0.7       = 0.5
-  param stem_radius: distance in 0.04..0.08        = 0.05
-  param stem_height: distance in 0.12..0.22        = 0.16
-  param wheel_major_radius: distance in 0.18..0.3  = 0.22
+  param vessel_radius: distance in 0.6..1 = 0.85
+  param vessel_height: distance in 0.35..0.7 = 0.5
+  param stem_radius: distance in 0.04..0.08 = 0.05
+  param stem_height: distance in 0.12..0.22 = 0.16
+  param wheel_major_radius: distance in 0.18..0.3 = 0.22
   param wheel_tube_radius: distance in 0.025..0.045 = 0.03
-
   where vessel_radius > vessel_height
   where wheel_major_radius < vessel_radius
-
-  let hull_steel: Material  = material base_color:(0.52,0.55,0.59) metallic:1.0 roughness:0.35
-  let hazard_tex: Texture   = texture pattern:checker scale:6
-  let hazard_coat: Material = material base_color:hazard_tex roughness:0.55
-  let stem_metal: Material  = material base_color:(0.3,0.32,0.35) metallic:0.85 roughness:0.3
-  let wheel_metal: Material = material base_color:(0.72,0.1,0.08) metallic:0.55 roughness:0.4
-
-  -- squat vessel, standing on its flat bottom end
-  part vessel = cyl vessel_radius vessel_height |> move (0,0, vessel_height/2) |> bevel 0.015
-  surface vessel_top = planar on vessel normal:(0,0,1)
-
-  -- short stem, base seated flush on the vessel's top face
-  part stem = cyl stem_radius stem_height |> move (0,0, stem_height/2) |> bevel 0.006
+  let hull_steel: Material = material(base_color: (0.52, 0.55, 0.59), metallic: 1, roughness: 0.35)
+  let hazard_tex: Texture = texture(pattern: checker, scale: 6)
+  let hazard_coat: Material = material(base_color: hazard_tex, roughness: 0.55)
+  let stem_metal: Material = material(base_color: (0.3, 0.32, 0.35), metallic: 0.85, roughness: 0.3)
+  let wheel_metal: Material = material(base_color: (0.72, 0.1, 0.08), metallic: 0.55, roughness: 0.4)
+  # squat vessel, standing on its flat bottom end
+  part vessel = cyl(vessel_radius, vessel_height) |> move((0, 0, vessel_height / 2)) |> bevel(0.015)
+  surface vessel_top = planar(normal: (0, 0, 1)) on vessel
+  # short stem, base seated flush on the vessel's top face
+  part stem = cyl(stem_radius, stem_height) |> move((0, 0, stem_height / 2)) |> bevel(0.006)
   attach stem to:(vessel_top @ center)
-  surface stem_top = planar on stem normal:(0,0,1)
-
-  -- hand-wheel: a solid torus lying flat, hole centred on the stem
-  part handwheel = sweep (disc wheel_tube_radius) along (circle wheel_major_radius)
+  surface stem_top = planar(normal: (0, 0, 1)) on stem
+  # hand-wheel: a solid torus lying flat, hole centred on the stem
+  part handwheel = sweep(disc(wheel_tube_radius)) along circle(wheel_major_radius)
   attach handwheel to:(stem_top @ center)
-
-  -- the wheel turns about the stem's vertical axis, same seat frame as the attach above
-  joint valve_turn = spin handwheel to:(stem_top @ center)
-  animate valve_turn loop period:4 ease:sine.inOut
-
-  finish (cylindrical on vessel axis:(0,0,1)) with:hull_steel
+  # the wheel turns about the stem's vertical axis, same seat frame as the attach above
+  joint valve_turn = hinge handwheel to:(stem_top @ center) -> valve_turn: angle in 0..tau
+  animate valve_turn loop period: 4 ease: sine.inOut
+  finish (cylindrical(axis: (0, 0, 1)) on vessel) with:hull_steel
   finish vessel_top with:hazard_coat
   finish stem with:stem_metal
   finish handwheel with:wheel_metal

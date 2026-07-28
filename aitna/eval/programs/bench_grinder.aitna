@@ -1,58 +1,38 @@
--- Workshop bench grinder: pedestal base, horizontal motor housing, a spindle
--- shaft running left-to-right through it, and a thin abrasive wheel on edge
--- near the shaft's far end, spinning steadily about the shaft.
-
+# Workshop bench grinder: pedestal base, horizontal motor housing, a spindle
+# shaft running left-to-right through it, and a thin abrasive wheel on edge
+# near the shaft's far end, spinning steadily about the shaft.
 bench_grinder = shape {
-  param base_width:      distance in 0.32..0.5  = 0.40
-  param base_depth:      distance in 0.22..0.32 = 0.26
-  param base_height:     distance in 0.16..0.28 = 0.20
-  param housing_radius:  distance in 0.09..0.16 = 0.12
-  param housing_length:  distance in 0.22..0.34 = 0.28
-  param spindle_radius:  distance in 0.014..0.03 = 0.02
+  param base_width: distance in 0.32..0.5 = 0.4
+  param base_depth: distance in 0.22..0.32 = 0.26
+  param base_height: distance in 0.16..0.28 = 0.2
+  param housing_radius: distance in 0.09..0.16 = 0.12
+  param housing_length: distance in 0.22..0.34 = 0.28
+  param spindle_radius: distance in 0.014..0.03 = 0.02
   param shaft_protrusion: distance in 0.05..0.14 = 0.09
-  param wheel_radius:    distance in 0.09..0.16 = 0.13
+  param wheel_radius: distance in 0.09..0.16 = 0.13
   param wheel_thickness: distance in 0.02..0.045 = 0.03
-
-  -- derived placement (world Z-up; shaft/housing axis runs along world X)
+  # derived placement (world Z-up; shaft/housing axis runs along world X)
   let housing_center_z: distance = base_height + housing_radius
-  let spindle_span:      distance = housing_length + 2*shaft_protrusion
-  let wheel_x:            distance = housing_length/2 + shaft_protrusion - wheel_thickness/2
-
-  let cast_iron: Material = material base_color:(0.16,0.16,0.17) metallic:0.6 roughness:0.55
-  let steel:     Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
-  let abrasive:  Material = material base_color:(0.62,0.42,0.4)  metallic:0.0 roughness:0.85
-
-  -- squat pedestal, grounded (base of the box sits at z=0)
-  part base = box (-base_width/2, -base_depth/2, 0) (base_width/2, base_depth/2, base_height)
-    |> bevel 0.012
-
-  -- motor housing, laid along +X, resting on the pedestal top
-  part housing = cyl housing_radius housing_length
-    |> roty (pi/2)
-    |> move (0, 0, housing_center_z)
-    |> bevel 0.01
-
-  -- spindle shaft, coaxial with the housing, protruding past both ends
-  part spindle = cyl spindle_radius spindle_span
-    |> roty (pi/2)
-    |> move (0, 0, housing_center_z)
-
-  -- abrasive wheel on edge near the shaft's far end: its rotation axis is
-  -- the shaft axis (world X), so its flat faces point left/right and its
-  -- rim faces the operator standing in front of the machine
-  part wheel = cyl wheel_radius wheel_thickness
-    |> roty (pi/2)
-    |> move (wheel_x, 0, housing_center_z)
-    |> bevel 0.006
-
-  anchor spindle_axis = axis (segment
-    (wheel_x - wheel_thickness/2, 0, housing_center_z)
-    (wheel_x + wheel_thickness/2, 0, housing_center_z))
-
-  joint hub = spin wheel to:spindle_axis
-
-  finish base     with:cast_iron
-  finish housing  with:cast_iron
-  finish spindle  with:steel
-  finish wheel    with:abrasive
+  let spindle_span: distance = housing_length + 2 * shaft_protrusion
+  let wheel_x: distance = housing_length / 2 + shaft_protrusion - wheel_thickness / 2
+  let cast_iron: Material = material(base_color: (0.16, 0.16, 0.17), metallic: 0.6, roughness: 0.55)
+  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let abrasive: Material = material(base_color: (0.62, 0.42, 0.4), metallic: 0, roughness: 0.85)
+  # squat pedestal, grounded (base of the box sits at z=0)
+  part base = box((-base_width / 2, -base_depth / 2, 0), (base_width / 2, base_depth / 2, base_height)) |> bevel(0.012)
+  # motor housing, laid along +X, resting on the pedestal top
+  part housing = cyl(housing_radius, housing_length) |> roty(pi / 2) |> move((0, 0, housing_center_z)) |> bevel(0.01)
+  # spindle shaft, coaxial with the housing, protruding past both ends
+  part spindle = cyl(spindle_radius, spindle_span) |> roty(pi / 2) |> move((0, 0, housing_center_z))
+  # abrasive wheel on edge near the shaft's far end: its rotation axis is
+  # the shaft axis (world X), so its flat faces point left/right and its
+  # rim faces the operator standing in front of the machine
+  part wheel = cyl(wheel_radius, wheel_thickness) |> roty(pi / 2) |> move((wheel_x, 0, housing_center_z)) |> bevel(0.006)
+  anchor spindle_axis = axis(segment((wheel_x - wheel_thickness / 2, 0, housing_center_z), (wheel_x + wheel_thickness / 2, 0, housing_center_z)))
+  joint hub = hinge wheel to:spindle_axis -> hub: angle in 0..tau
+  finish base with:cast_iron
+  finish housing with:cast_iron
+  finish spindle with:steel
+  finish wheel with:abrasive
+  animate hub loop
 }

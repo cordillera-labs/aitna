@@ -1,38 +1,32 @@
--- `segment a b` gate — the simplest Path: a straight two-point spine
--- (`_call_segment`, evaluator.py:961). Both endpoints go through `_v3` read
--- POSITIONALLY (no named fallback), so `segment(a:…, b:…)` is not a spelling.
---
--- A segment is a VALUE, not a part: nothing here serializes the segment itself.
--- What the wire records is what its CONSUMERS make of it —
---
---   sweep <prof> along (segment a b) → Sweep{rail: Path{pts:[a, b]}}
---                                      (`_call_sweep` converts any non-Path rail
---                                       via `_geo_path_pts`, and a segment's
---                                       spine is exactly its two endpoints)
---   anchor x = segment a b           → the `segment` anchor kind, endpoints as
---                                      the anchor's two components
---   joint … to:<that anchor>         → a slide rail read off the same two points
---
--- The endpoints are ordinary expressions (a `let`, arithmetic, a negation), and
--- a `let`-bound segment feeds a rail exactly like an inline one.
-
+# `segment a b` gate — the simplest Path: a straight two-point spine
+# (`_call_segment`, evaluator.py:961). Both endpoints go through `_v3` read
+# POSITIONALLY (no named fallback), so `segment(a:…, b:…)` is not a spelling.
+#
+# A segment is a VALUE, not a part: nothing here serializes the segment itself.
+# What the wire records is what its CONSUMERS make of it —
+#
+#   sweep <prof> along (segment a b) → Sweep{rail: Path{pts:[a, b]}}
+#                                      (`_call_sweep` converts any non-Path rail
+#                                       via `_geo_path_pts`, and a segment's
+#                                       spine is exactly its two endpoints)
+#   anchor x = segment a b           → the `segment` anchor kind, endpoints as
+#                                      the anchor's two components
+#   joint … to:<that anchor>         → a slide rail read off the same two points
+#
+# The endpoints are ordinary expressions (a `let`, arithmetic, a negation), and
+# a `let`-bound segment feeds a rail exactly like an inline one.
 segment_probe = shape {
   let span: length = 1.4
-  let bore: Surface = annulus 0.05 0.08
-
-  -- inline segment as a sweep RAIL: the Sweep's rail is a 2-point Path
-  part pipe = sweep bore along (segment ((-span) / 2, 0, 0) (span / 2, 0, 0))
-
-  -- a `let`-bound segment takes the same path
-  let riser_rail: Path = segment (0, 0, 0) (0, 0, 0.9)
-  part riser = sweep (disc 0.03) along riser_rail |> move (1.0, 0, 0)
-
-  -- a slanted segment: the endpoints are arbitrary expressions
-  part brace = sweep (disc 0.02) along (segment (0, 0, 0) (0.5, 0.5, (span / 2)))
-               |> move (2.0, 0, 0)
-
-  -- a segment ANCHOR, and a slide joint reading its rail
-  part slider = cube (0.12, 0.12, 0.12) |> move (3.0, 0, 0)
-  anchor slide_rail = segment (3.0, 0, 0) (3.0, 0, span)
-  joint slider_travel = slide slider to:slide_rail -> reach: ratio in 0..1 = 0
+  let bore: Surface = annulus(0.05, 0.08)
+  # inline segment as a sweep RAIL: the Sweep's rail is a 2-point Path
+  part pipe = sweep(bore) along segment((-span / 2, 0, 0), (span / 2, 0, 0))
+  # a `let`-bound segment takes the same path
+  let riser_rail: Path = segment((0, 0, 0), (0, 0, 0.9))
+  part riser = (sweep(disc(0.03)) along riser_rail) |> move((1, 0, 0))
+  # a slanted segment: the endpoints are arbitrary expressions
+  part brace = (sweep(disc(0.02)) along segment((0, 0, 0), (0.5, 0.5, span / 2))) |> move((2, 0, 0))
+  # a segment ANCHOR, and a slide joint reading its rail
+  part slider = cube((0.12, 0.12, 0.12)) |> move((3, 0, 0))
+  anchor slide_rail = segment((3, 0, 0), (3, 0, span))
+  joint slider_travel = slide slider to:slide_rail -> reach: ratio in 0..1 rest: 0
 }

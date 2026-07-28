@@ -1,33 +1,30 @@
--- `finish faces <part> normal:N` gate — the WORLD-NORMAL FAMILY region.
---
--- `_finish_target` (`evaluator.py:5018`) tests
---   h == "faces" and "normal" in n.named and "from" not in n.clause_expr
--- BEFORE consulting `vocab.SURFACE_SELECTORS`, and `faces` is NOT in that table.
--- Without the branch the selector falls through to the whole-part fallback and
--- repaints the entire solid instead of one normal family.
---
--- The owner comes from `_first_name(node)` (`evaluator.py:4772`), which walks the
--- reference AST's dataclass FIELDS in order. `A.Call.head` is a plain `str`, not
--- a `Node`, so the head word is never a candidate: `faces block normal:(1,0,0)`
--- is owned by `block`, NOT by the literal `'faces'`.
---
--- `planar on <part> normal:N` is the SINGLE-face sibling (a `planarplane` region
--- charted in the host frame) — kept alongside so the two cannot be conflated, and
--- so the `on`-clause owner path stays pinned next to the positional one.
-
+# `finish faces <part> normal:N` gate — the WORLD-NORMAL FAMILY region.
+#
+# `_finish_target` (`evaluator.py:5018`) tests
+#   h == "faces" and "normal" in n.named and "from" not in n.clause_expr
+# BEFORE consulting `vocab.SURFACE_SELECTORS`, and `faces` is NOT in that table.
+# Without the branch the selector falls through to the whole-part fallback and
+# repaints the entire solid instead of one normal family.
+#
+# The owner comes from `_first_name(node)` (`evaluator.py:4772`), which walks the
+# reference AST's dataclass FIELDS in order. `A.Call.head` is a plain `str`, not
+# a `Node`, so the head word is never a candidate: `faces block normal:(1,0,0)`
+# is owned by `block`, NOT by the literal `'faces'`.
+#
+# `planar on <part> normal:N` is the SINGLE-face sibling (a `planarplane` region
+# charted in the host frame) — kept alongside so the two cannot be conflated, and
+# so the `on`-clause owner path stays pinned next to the positional one.
 faces_normal_probe = shape {
-  part block = cube (0.6, 0.6, 0.2)
-  part post = cyl 0.1 0.4 |> move (0, 0, 0.3)
-
-  let side_mat: Material = material base_color:(0.10, 0.11, 0.14) metallic:0.7 roughness:0.65
-  let top_mat:  Material = material base_color:(0.55, 0.58, 0.62) metallic:0.9 roughness:0.30
-  let base_mat: Material = material base_color:(0.16, 0.18, 0.21) metallic:0.4 roughness:0.50
-
+  part block = cube((0.6, 0.6, 0.2))
+  part post = cyl(0.1, 0.4) |> move((0, 0, 0.3))
+  let side_mat: Material = material(base_color: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
+  let top_mat: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.3)
+  let base_mat: Material = material(base_color: (0.16, 0.18, 0.21), metallic: 0.4, roughness: 0.5)
   finish block with:base_mat
-  -- the family match: BOTH ±X walls of the block, owner `block`
-  finish (faces block normal:( 1, 0, 0)) with:side_mat
-  finish (faces block normal:(-1, 0, 0)) with:side_mat
-  -- the single-face sibling, owner reached through the `on` clause
-  finish (planar on block normal:(0, 0, 1)) with:top_mat
+  # the family match: BOTH ±X walls of the block, owner `block`
+  finish faces(block, normal: (1, 0, 0)) with:side_mat
+  finish faces(block, normal: (-1, 0, 0)) with:side_mat
+  # the single-face sibling, owner reached through the `on` clause
+  finish (planar(normal: (0, 0, 1)) on block) with:top_mat
   finish post with:base_mat
 }

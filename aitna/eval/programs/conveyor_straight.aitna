@@ -1,78 +1,56 @@
--- conveyor_straight: a square 1×1 floor tile with a running belt.
--- Chassis sits at Z=0..chassis_height; rollers at ±X ends; flat belt spans the top.
--- Chevron cleats travel a closed loop continuously; belt_speed drives everything.
+# conveyor_straight: a square 1×1 floor tile with a running belt.
+# Chassis sits at Z=0..chassis_height; rollers at ±X ends; flat belt spans the top.
+# Chevron cleats travel a closed loop continuously; belt_speed drives everything.
+# ── Shared geometry ──────────────────────────────────────────────────────────
+# Belt loop path: a closed rect in the XZ plane (X = travel direction, Z = height).
+# roller centres are 0.44 apart in X, belt wraps ±0.06 in Z around them.
+# rect w h lives in the XY plane; rotx(pi/2) tips it into XZ.
+let belt_loop_path: Path = rect(0.44, 2 * pi * 0.06) |> rotx(pi / 2)
 
--- ── Shared geometry ──────────────────────────────────────────────────────────
--- Belt loop path: a closed rect in the XZ plane (X = travel direction, Z = height).
--- roller centres are 0.44 apart in X, belt wraps ±0.06 in Z around them.
--- rect w h lives in the XY plane; rotx(pi/2) tips it into XZ.
-let belt_loop_path: Path = rect 0.44 (2 * pi * 0.06) |> rotx (pi / 2)
-
--- ── Cleat sub-shape ──────────────────────────────────────────────────────────
--- One chevron tread bar that travels the loop.
--- cleat_phase (ratio 0..1) sets the starting position around the loop;
--- the travel joint is COUPLED to it so the outer driver param animates all instances.
+# ── Cleat sub-shape ──────────────────────────────────────────────────────────
+# One chevron tread bar that travels the loop.
+# cleat_phase (ratio 0..1) sets the starting position around the loop;
+# the travel joint is COUPLED to it so the outer driver param animates all instances.
 conveyor_cleat = shape {
   param cleat_phase: ratio in 0..1 = 0
-
-  -- A flat chevron bar: wide across the tile (Y), thin in Z, angled ~30 deg
-  part bar = box (-0.48, -0.04, -0.007) (0.48, 0.04, 0.007)
-             |> rotz (pi / 6)
-
+  # A flat chevron bar: wide across the tile (Y), thin in Z, angled ~30 deg
+  part bar = box((-0.48, -0.04, -0.007), (0.48, 0.04, 0.007)) |> rotz(pi / 6)
   joint cleat_travel = travel bar to:belt_loop_path -> travel_t = cleat_phase
 }
 
--- ── Main tile shape ───────────────────────────────────────────────────────────
+# ── Main tile shape ───────────────────────────────────────────────────────────
 conveyor_straight = shape {
-  param belt_speed: ratio in 0..1 = 0.0    -- drives the belt loop and roller spin
-
-  let cleat_count: count    = 8            -- evenly-spaced cleats around the loop
-  let tile_half: distance   = 0.5
+  param belt_speed: ratio in 0..1 = 0  # drives the belt loop and roller spin
+  let cleat_count: count = 8  # evenly-spaced cleats around the loop
+  let tile_half: distance = 0.5
   let chassis_top: distance = 0.08
   let roller_radius: distance = 0.06
-  let roller_z: distance    = chassis_top + roller_radius   -- roller axis height
-  let roller_x: distance    = 0.44 / 2                     -- = 0.22, matches belt_loop_path
-  let roller_half_len: distance = tile_half                 -- roller spans the full tile width in Y
-  let belt_top_z: distance  = roller_z + roller_radius      -- top of roller = belt running surface
-
-  -- ── Static parts ──────────────────────────────────────────────────────────
-  -- Low chassis slab
-  part chassis = box (-tile_half, -tile_half, 0) (tile_half, tile_half, chassis_top)
-
-  -- Thin belt surface panel between roller centres
-  part belt_surface = box (-roller_x, -tile_half, belt_top_z - 0.004)
-                          ( roller_x,  tile_half, belt_top_z)
-
-  -- Near roller at -X end, cylinder axis along Y (laid with roty)
-  part roller_near = cyl roller_radius (tile_half * 2)
-                     |> roty (pi / 2)
-                     |> move (-roller_x, 0, roller_z)
-
-  -- Far roller at +X end
-  part roller_far  = cyl roller_radius (tile_half * 2)
-                     |> roty (pi / 2)
-                     |> move ( roller_x, 0, roller_z)
-
-  -- ── Roller spin anchors ────────────────────────────────────────────────────
-  anchor near_axle = axis (segment (-roller_x, -tile_half, roller_z)
-                                   (-roller_x,  tile_half, roller_z))
-  anchor far_axle  = axis (segment ( roller_x, -tile_half, roller_z)
-                                   ( roller_x,  tile_half, roller_z))
-
-  -- ── Roller spin joints (coupled to belt_speed) ────────────────────────────
-  -- spin DOF is angle in 0..tau; couple it as a derived expression so
-  -- belt_speed drives both rollers in lockstep.
+  let roller_z: distance = chassis_top + roller_radius  # roller axis height
+  let roller_x: distance = 0.44 / 2  # = 0.22, matches belt_loop_path
+  let roller_half_len: distance = tile_half  # roller spans the full tile width in Y
+  let belt_top_z: distance = roller_z + roller_radius  # top of roller = belt running surface
+  # ── Static parts ──────────────────────────────────────────────────────────
+  # Low chassis slab
+  part chassis = box((-tile_half, -tile_half, 0), (tile_half, tile_half, chassis_top))
+  # Thin belt surface panel between roller centres
+  part belt_surface = box((-roller_x, -tile_half, belt_top_z - 0.004), (roller_x, tile_half, belt_top_z))
+  # Near roller at -X end, cylinder axis along Y (laid with roty)
+  part roller_near = cyl(roller_radius, tile_half * 2) |> roty(pi / 2) |> move((-roller_x, 0, roller_z))
+  # Far roller at +X end
+  part roller_far = cyl(roller_radius, tile_half * 2) |> roty(pi / 2) |> move((roller_x, 0, roller_z))
+  # ── Roller spin anchors ────────────────────────────────────────────────────
+  anchor near_axle = axis(segment((-roller_x, -tile_half, roller_z), (-roller_x, tile_half, roller_z)))
+  anchor far_axle = axis(segment((roller_x, -tile_half, roller_z), (roller_x, tile_half, roller_z)))
+  # ── Roller spin joints (coupled to belt_speed) ────────────────────────────
+  # spin DOF is angle in 0..tau; couple it as a derived expression so
+  # belt_speed drives both rollers in lockstep.
   joint spin_near = hinge roller_near to:near_axle -> spin_angle = belt_speed * tau
-  joint spin_far  = hinge roller_far  to:far_axle  -> spin_angle = belt_speed * tau
-
-  -- ── Chevron cleats (instanced, phase-distributed around the loop) ─────────
-  -- Each copy of conveyor_cleat gets a phase offset of i/cleat_count,
-  -- so the cleats are evenly spaced. The travel joint in each instance is coupled
-  -- to its cleat_phase param, which derives from belt_speed here.
-  part cleats = place (ring count:cleat_count radius:0) of { i: index ->
-    conveyor_cleat(cleat_phase: belt_speed + i / cleat_count)
-  }
-
-  -- ── Animation: belt_speed drives the whole loop ───────────────────────────
-  animate belt_speed loop period: 2.0 ease: linear
+  joint spin_far = hinge roller_far to:far_axle -> spin_angle = belt_speed * tau
+  # ── Chevron cleats (instanced, phase-distributed around the loop) ─────────
+  # Each copy of conveyor_cleat gets a phase offset of i/cleat_count,
+  # so the cleats are evenly spaced. The travel joint in each instance is coupled
+  # to its cleat_phase param, which derives from belt_speed here.
+  part cleats = place(ring(count: cleat_count, radius: 0)) of { i: index -> conveyor_cleat(cleat_phase: belt_speed + i / cleat_count) }
+  # ── Animation: belt_speed drives the whole loop ───────────────────────────
+  animate belt_speed loop period: 2 ease: linear
 }

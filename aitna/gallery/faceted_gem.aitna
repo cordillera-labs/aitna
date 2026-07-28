@@ -1,18 +1,12 @@
--- faceted_gem — an octagonal prism cut into a gemstone by heavily chamfering both
--- rims (crown + pavilion), leaving the vertical girdle edges crisp.
--- Pushes: chained selective bevel on two face rims of the SAME solid (position match
--- survives the first bevel), corners where chamfer facets meet at each girdle vertex.
+# faceted_gem — an octagonal prism cut into a gemstone by heavily chamfering both
+# rims (crown + pavilion), leaving the vertical girdle edges crisp.
+# Pushes: chained selective bevel on two face rims of the SAME solid (position match
+# survives the first bevel), corners where chamfer facets meet at each girdle vertex.
 faceted_gem = shape {
-  let body: Solid = prism 8 0.62 0.5
-
-  let crown: Path = ∂ (planar on body normal:(0,0,1))
-  let pavilion: Path = ∂ (planar on body normal:(0,0,-1))
-
-  part gem = body
-    |> bevel crown radius:0.24 corner:mitre
-    |> bevel pavilion radius:0.24 corner:mitre
-
-  let sapphire: Material = material base_color:(0.10, 0.22, 0.55)
-    roughness:0.08 metallic:0.0 transmission:0.6 ior:1.7
+  let body: Solid = prism(8, 0.62, 0.5)
+  let crown: Path = ∂ (planar(normal: (0, 0, 1)) on body)
+  let pavilion: Path = ∂ (planar(normal: (0, 0, -1)) on body)
+  part gem = body |> bevel(crown, radius: 0.24, corner: mitre) |> bevel(pavilion, radius: 0.24, corner: mitre)
+  let sapphire: Material = material(base_color: (0.1, 0.22, 0.55), roughness: 0.08, metallic: 0, transmission: 0.6, ior: 1.7)
   finish gem with:sapphire
 }

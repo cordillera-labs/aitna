@@ -1,50 +1,38 @@
--- inner_rib_pipe: A thick-walled hollow pipe with interior stiffener ribs.
--- The bore runs straight through along the Z axis.
--- A ring of short fins stands inward from the inner bore wall toward the centre.
--- The outer surface is smooth.
-
+# inner_rib_pipe: A thick-walled hollow pipe with interior stiffener ribs.
+# The bore runs straight through along the Z axis.
+# A ring of short fins stands inward from the inner bore wall toward the centre.
+# The outer surface is smooth.
 inner_rib_pipe = shape {
-  -- Proportions: outer radius 0.5, inner bore radius 0.28, pipe length 1.4
-  -- Inner bore leaves a wall ~0.22 thick. Ribs are 0.10 tall (reaching inward)
-  -- and spaced evenly around the bore in 10 positions.
-  let pipe_outer_r: distance = 0.50
+  # Proportions: outer radius 0.5, inner bore radius 0.28, pipe length 1.4
+  # Inner bore leaves a wall ~0.22 thick. Ribs are 0.10 tall (reaching inward)
+  # and spaced evenly around the bore in 10 positions.
+  let pipe_outer_r: distance = 0.5
   let pipe_inner_r: distance = 0.28
-  let pipe_length:  distance = 1.40
-  let rib_count:    count    = 10
-  let rib_reach:    distance = 0.10   -- how far inward the rib fin extends toward axis
-  let rib_thickness: distance = 0.03  -- fin thickness (tangential)
-  let rib_height:   distance = 0.18   -- fin height along the pipe axis (shorter than pipe)
-
-  -- Build the pipe body as a revolved closed XZ-plane profile.
-  -- Polyline traces: inner wall up, across the top rim, outer wall down, across the bottom.
-  -- All points are (radius, 0, height) in the XZ plane — these keep z through revolve.
-  -- The profile is a closed loop (last point == first) → lathes a solid thick-walled tube.
-  let pipe_profile: Path = polyline [
-    (pipe_inner_r, 0.0, 0.0),
-    (pipe_outer_r, 0.0, 0.0),
-    (pipe_outer_r, 0.0, pipe_length),
-    (pipe_inner_r, 0.0, pipe_length),
-    (pipe_inner_r, 0.0, 0.0)
-  ]
-  part pipe_body = pipe_profile |> revolve tau
-
-  -- Build one stiffener rib fin: a thin box standing from the inner bore surface inward.
-  -- When placed on a ring of radius pipe_inner_r, each copy's frame orients with +Z
-  -- pointing radially OUTWARD (away from the centre axis). So the rib's local +Z
-  -- points outward and the rib's local −Z direction points inward toward the axis.
-  -- We position the rib box from z=0 (flush with the bore wall) to z=−rib_reach
-  -- (extending inward toward the axis). This makes it a fin protruding inward.
-  -- Width (tangential, Y-axis in local frame) = rib_thickness.
-  -- Height (along the pipe Z axis, the local X-axis after ring orientation) = rib_height.
-  -- We centre the rib along the pipe length with a move.
-  let rib_fin: Solid = box
-    (-(rib_height / 2.0), -(rib_thickness / 2.0), -rib_reach)
-    ( (rib_height / 2.0),  (rib_thickness / 2.0),  0.0)
-
-  -- Stamp the rib fins around the inner bore: ring at radius pipe_inner_r,
-  -- centred at half the pipe length so the fins sit mid-pipe axially.
-  -- place (ring …) orients each copy's +Z radially outward, so z=0 in the rib
-  -- sits at the bore surface and z=−rib_reach reaches inward.
-  -- aitna-ignore: I-HOLLOW
-  part bore_ribs = place (ring count:rib_count radius:pipe_inner_r at:(0.0, 0.0, pipe_length / 2.0)) of { rib_fin }
+  let pipe_length: distance = 1.4
+  let rib_count: count = 10
+  let rib_reach: distance = 0.1  # how far inward the rib fin extends toward axis
+  let rib_thickness: distance = 0.03  # fin thickness (tangential)
+  let rib_height: distance = 0.18  # fin height along the pipe axis (shorter than pipe)
+  # Build the pipe body as a revolved closed XZ-plane profile.
+  # Polyline traces: inner wall up, across the top rim, outer wall down, across the bottom.
+  # All points are (radius, 0, height) in the XZ plane — these keep z through revolve.
+  # The profile is a closed loop (last point == first) → lathes a solid thick-walled tube.
+  let pipe_profile: Path = polyline([(pipe_inner_r, 0, 0), (pipe_outer_r, 0, 0), (pipe_outer_r, 0, pipe_length), (pipe_inner_r, 0, pipe_length), (pipe_inner_r, 0, 0)])
+  part pipe_body = pipe_profile |> revolve(tau)
+  # Build one stiffener rib fin: a thin box standing from the inner bore surface inward.
+  # When placed on a ring of radius pipe_inner_r, each copy's frame orients with +Z
+  # pointing radially OUTWARD (away from the centre axis). So the rib's local +Z
+  # points outward and the rib's local −Z direction points inward toward the axis.
+  # We position the rib box from z=0 (flush with the bore wall) to z=−rib_reach
+  # (extending inward toward the axis). This makes it a fin protruding inward.
+  # Width (tangential, Y-axis in local frame) = rib_thickness.
+  # Height (along the pipe Z axis, the local X-axis after ring orientation) = rib_height.
+  # We centre the rib along the pipe length with a move.
+  let rib_fin: Solid = box((-(rib_height / 2), -(rib_thickness / 2), -rib_reach), (rib_height / 2, rib_thickness / 2, 0))
+  # Stamp the rib fins around the inner bore: ring at radius pipe_inner_r,
+  # centred at half the pipe length so the fins sit mid-pipe axially.
+  # place (ring …) orients each copy's +Z radially outward, so z=0 in the rib
+  # sits at the bore surface and z=−rib_reach reaches inward.
+  # aitna-ignore: I-HOLLOW
+  part bore_ribs = place(ring(count: rib_count, radius: pipe_inner_r, at: (0, 0, pipe_length / 2))) of { rib_fin }
 }

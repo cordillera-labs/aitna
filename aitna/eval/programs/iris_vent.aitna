@@ -1,70 +1,51 @@
--- A ceiling iris vent: a round rim frame carrying six identical hinged
--- blades. Each blade pivots on its own tangential hinge at the rim's inner
--- lip; all six are driven from ONE shared control param (`aperture`) so
--- they swing together, like a camera iris / mechanical damper.
-
--- The reusable blade module. It MUST be a `shape` (not a `fn`) because it
--- declares a joint; `iris_vent` instances it six times, uniformly, and
--- threads its own top-level control into each copy's `swing_angle`.
+# A ceiling iris vent: a round rim frame carrying six identical hinged
+# blades. Each blade pivots on its own tangential hinge at the rim's inner
+# lip; all six are driven from ONE shared control param (`aperture`) so
+# they swing together, like a camera iris / mechanical damper.
+# The reusable blade module. It MUST be a `shape` (not a `fn`) because it
+# declares a joint; `iris_vent` instances it six times, uniformly, and
+# threads its own top-level control into each copy's `swing_angle`.
 blade = shape {
-  param swing_angle: angle in 0..(pi/2) = 0   -- 0 = clear (open), pi/2 = flat over the bore (closed)
-
-  let hinge_radius: distance   = 0.3          -- matches iris_vent's rim_bore_radius
-  let blade_length: distance   = 0.34         -- slightly overlaps the bore centre when closed
-  let blade_width: distance    = 0.28
+  param swing_angle: angle in 0..pi / 2 = 0  # 0 = clear (open), pi/2 = flat over the bore (closed)
+  let hinge_radius: distance = 0.3  # matches iris_vent's rim_bore_radius
+  let blade_length: distance = 0.34  # slightly overlaps the bore centre when closed
+  let blade_width: distance = 0.28
   let blade_thickness: distance = 0.015
-
-  -- Authored in ITS OWN canonical pose: hinge on the local +X axis at the
-  -- bore radius, panel standing straight up (+Z) at rest. `iris_vent` only
-  -- ever applies a uniform lift + a per-copy `rotz` to this pose (never a
-  -- per-copy hand-rotated tilt), so every copy keeps the same local swing
-  -- plane, just spun to its own compass position.
-  part panel = box
-    (hinge_radius - blade_thickness / 2, -blade_width / 2, 0)
-    (hinge_radius + blade_thickness / 2,  blade_width / 2, blade_length)
-
-  anchor hinge_axis = axis (segment
-    (hinge_radius, -blade_width / 2, 0)
-    (hinge_radius,  blade_width / 2, 0))
-
-  -- Coupled DOF: this blade has no independent knob of its own — its
-  -- hinge angle is always exactly whatever `swing_angle` it was
-  -- instantiated with, so the six copies stay perfectly in lockstep when
-  -- `iris_vent` drives them all off the same param.
+  # Authored in ITS OWN canonical pose: hinge on the local +X axis at the
+  # bore radius, panel standing straight up (+Z) at rest. `iris_vent` only
+  # ever applies a uniform lift + a per-copy `rotz` to this pose (never a
+  # per-copy hand-rotated tilt), so every copy keeps the same local swing
+  # plane, just spun to its own compass position.
+  part panel = box((hinge_radius - blade_thickness / 2, -blade_width / 2, 0), (hinge_radius + blade_thickness / 2, blade_width / 2, blade_length))
+  anchor hinge_axis = axis(segment((hinge_radius, -blade_width / 2, 0), (hinge_radius, blade_width / 2, 0)))
+  # Coupled DOF: this blade has no independent knob of its own — its
+  # hinge angle is always exactly whatever `swing_angle` it was
+  # instantiated with, so the six copies stay perfectly in lockstep when
+  # `iris_vent` drives them all off the same param.
   joint swing = hinge panel to:hinge_axis -> angle = swing_angle
 }
 
 iris_vent = shape {
-  let rim_bore_radius: distance  = 0.3
+  let rim_bore_radius: distance = 0.3
   let rim_outer_radius: distance = 0.4
-  let rim_thickness: distance    = 0.04
-  let blade_count: count         = 6
-
-  -- THE single control: open/shut the whole iris from one shared param.
-  param aperture: angle in 0..(pi/2) = 0
-
-  let rim_finish: Material = material base_color:(0.5, 0.53, 0.58) metallic:1.0 roughness:0.35
-  let blade_finish: Material = material base_color:(0.12, 0.12, 0.14) metallic:0.8 roughness:0.4
-
-  -- Rim frame: a flat annular collar, extruded to a real (re-profilable)
-  -- thickness rather than modelled as a thin boolean solid.
-  part rim = annulus rim_bore_radius rim_outer_radius |> extrude rim_thickness
-
-  -- Six identical blades, uniformly instanced from the one `blade` design.
-  -- `map count:n of { i -> … }` parameterizes each copy purely by index;
-  -- each copy gets the SAME canonical lift (top of the rim) then its own
-  -- `rotz` spin to its compass position — the safe idiom for a radial
-  -- array of rigged parts (never per-copy hand-picked tilt axes, which
-  -- would give each hinge a differently-oriented swing plane).
-  part blades = map count:blade_count of { i: index ->
-    blade(swing_angle: aperture)
-      |> move (0, 0, rim_thickness)
-      |> rotz (i * tau / blade_count)
-  }
-
+  let rim_thickness: distance = 0.04
+  let blade_count: count = 6
+  # THE single control: open/shut the whole iris from one shared param.
+  param aperture: angle in 0..pi / 2 = 0
+  let rim_finish: Material = material(base_color: (0.5, 0.53, 0.58), metallic: 1, roughness: 0.35)
+  let blade_finish: Material = material(base_color: (0.12, 0.12, 0.14), metallic: 0.8, roughness: 0.4)
+  # Rim frame: a flat annular collar, extruded to a real (re-profilable)
+  # thickness rather than modelled as a thin boolean solid.
+  part rim = annulus(rim_bore_radius, rim_outer_radius) |> extrude(rim_thickness)
+  # Six identical blades, uniformly instanced from the one `blade` design.
+  # `map count:n of { i -> … }` parameterizes each copy purely by index;
+  # each copy gets the SAME canonical lift (top of the rim) then its own
+  # `rotz` spin to its compass position — the safe idiom for a radial
+  # array of rigged parts (never per-copy hand-picked tilt axes, which
+  # would give each hinge a differently-oriented swing plane).
+  part blades = map(count: blade_count) of { i: index -> blade(swing_angle: aperture) |> move((0, 0, rim_thickness)) |> rotz(i * tau / blade_count) }
   finish rim with:rim_finish
   finish blades with:blade_finish
-
-  -- Irises open and shut on a slow, organic cycle.
-  animate aperture pingpong period:2.4 ease:sine.inOut
+  # Irises open and shut on a slow, organic cycle.
+  animate aperture pingpong period: 2.4 ease: sine.inOut
 }

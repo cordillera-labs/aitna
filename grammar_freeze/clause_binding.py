@@ -34,17 +34,12 @@ have committed to the corpus. (Diagnosed as an emitter bug in TECH_DEBT; it was
 in fact `aitna/parser.py`, whose `_gather_args` had no stop for `rest:`.)
 
 Three guarantees (the corpus sweep is anchored on `parser_postfreeze` reading the
-post-freeze twin — the source the surviving parser will consume in production once
-the corpus flips; a pre-freeze mis-bind still surfaces transitively, since the
-codemod would emit `head(rest: …)` into the twin and post_parse binds it as a call
-arg):
+corpus source directly — since the S4 flip the corpus IS post-freeze, so the
+production parser's own input is what is swept):
 
-  1. AST      — for every corpus twin `parser_postfreeze` accepts, no
+  1. AST      — for every corpus file `parser_postfreeze` accepts, no
                 `A.Call.named` holds a reserved clause keyword.
-  2. PEG      — nor does any call in the frozen grammar's parse of that twin.
-                (Guards the emitter as well as the parser: the twin is the
-                codemod's `emit_postfreeze` output, so an emitter that spelled a
-                clause as `head(kw: v)` fails here.)
+  2. PEG      — nor does any call in the frozen grammar's parse of that file.
   3. PROBES   — pinned source-to-binding facts, asserted under BOTH reference
                 parsers (`aitna.parser` pre-freeze and `aitna.parser_postfreeze`)
                 and through the emitter: the default lands in `dof_default` with
@@ -63,15 +58,12 @@ from aitna.parser_postfreeze import parse as post_parse
 from aitna import ast as A
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
-from grammar_freeze import apply_codemod as CM
 
 # Keywords the post-freeze grammar reserves for a CLAUSE slot. A named argument
 # is never spelled with one of these, so seeing one in a call's `named` map is a
 # binding bug, not a stylistic choice. (`period:`/`rate:`/`ease:` are NOT here:
 # animate owns them, but they are also legitimate named args elsewhere.)
 RESERVED = ('rest',)
-
-SKIP = {'designs/robot_penny.aitna'}
 
 
 # --------------------------------------------------------------- AST / PEG walk
@@ -115,18 +107,12 @@ def _peg_offenders(t, out):
 
 
 def check(path: str):
-    """Anchor guarantees #1/#2 on the POST-FREEZE twin — the source
-    `parser_postfreeze` will parse in production once the corpus flips. A
-    post-freeze-native file is its own twin. A pre-freeze mis-bind still surfaces:
-    the codemod would emit `head(rest: …)` into the twin, and post_parse binds it
-    as a call arg, which `_ast_offenders` catches."""
-    try:
-        twin, _ = CM.migrate_one(path)
-    except Exception:          # noqa: BLE001 — pre-freeze can't read it: post-freeze-native (its own twin)
-        twin = open(path).read()
+    """Anchor guarantees #1/#2 on the corpus source itself — post-freeze since
+    the S4 flip, i.e. exactly what `parser_postfreeze` parses in production."""
+    twin = open(path).read()
     try:
         prog = post_parse(twin)
-    except Exception:          # noqa: BLE001 — neither dialect: not ours
+    except Exception:          # noqa: BLE001 — not post-freeze source: not ours
         return ('skip', '')
     bad = []
     for st in prog:
@@ -228,8 +214,7 @@ def run_probes(verbose: bool) -> tuple[int, list[str]]:
 
 def main() -> int:
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True) + glob.glob('designs/*.aitna'))
-    files = [f for f in files if f not in SKIP]
+    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
 
     ok = fails = skipped = 0
     for f in files:
@@ -239,7 +224,7 @@ def main() -> int:
         elif status == 'skip':
             skipped += 1
             if verbose:
-                print(f'  [skip] {f}: pre-freeze parse failed (post-freeze source)')
+                print(f'  [skip] {f}: not post-freeze source')
         else:
             fails += 1
             print(f'  [FAIL] {f}: {detail}')

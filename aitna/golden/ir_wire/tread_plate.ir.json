@@ -755,10 +755,10 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 73,
-        "end_line": 13,
+        "end_col": 88,
+        "end_line": 9,
         "kind": "part",
-        "line": 13,
+        "line": 9,
         "name": "plate",
         "path": "aitna/gallery/tread_plate.aitna"
       }

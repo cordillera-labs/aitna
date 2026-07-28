@@ -1,7 +1,7 @@
--- TEXTURE image-backed coverage: an `image:"path.png"` texture (image XOR
--- pattern). The path is DATA carried on the wire's TextureDef `image` field — it
--- need not exist on disk. A second image texture with a `scale:` repeat, so the
--- image+scale pairing round-trips too.
+# TEXTURE image-backed coverage: an `image:"path.png"` texture (image XOR
+# pattern). The path is DATA carried on the wire's TextureDef `image` field — it
+# need not exist on disk. A second image texture with a `scale:` repeat, so the
+# image+scale pairing round-trips too.
 tex_image_probe = shape {
   let panel_tex: Texture = texture(image: "textures/panel_diffuse.png")
   let tiled_tex: Texture = texture(image: "textures/grate.png", scale: 3)

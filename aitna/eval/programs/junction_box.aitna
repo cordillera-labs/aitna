@@ -1,40 +1,27 @@
--- Wall junction box: a shallow back-plate flush against the wall (wall = the
--- world XY plane, +Z = outward from the wall), and an oblong cover panel
--- centered on the plate's outward face, long edge horizontal (+X).
+# Wall junction box: a shallow back-plate flush against the wall (wall = the
+# world XY plane, +Z = outward from the wall), and an oblong cover panel
+# centered on the plate's outward face, long edge horizontal (+X).
 junction_box = shape {
-  param plate_width:  distance = 0.16   -- horizontal (X) extent of the back-plate
-  param plate_height: distance = 0.16   -- vertical   (Y) extent of the back-plate
-  param plate_depth:  distance = 0.03   -- how far the back-plate stands off the wall
-
-  param cover_width:  distance = 0.12   -- horizontal (X) extent of the cover — the LONG side
-  param cover_height: distance = 0.045  -- vertical   (Y) extent of the cover — the SHORT side
-  param cover_depth:  distance = 0.018  -- cover thickness, stacked outward from the plate face
-
-  where cover_width  < plate_width      -- cover stays within the plate's footprint
+  param plate_width: distance = 0.16  # horizontal (X) extent of the back-plate
+  param plate_height: distance = 0.16  # vertical   (Y) extent of the back-plate
+  param plate_depth: distance = 0.03  # how far the back-plate stands off the wall
+  param cover_width: distance = 0.12  # horizontal (X) extent of the cover — the LONG side
+  param cover_height: distance = 0.045  # vertical   (Y) extent of the cover — the SHORT side
+  param cover_depth: distance = 0.018  # cover thickness, stacked outward from the plate face
+  where cover_width < plate_width  # cover stays within the plate's footprint
   where cover_height < plate_height
-  where cover_width  > cover_height * 2 -- distinctly oblong: long edge clearly longer than short edge
-
-  -- Back-plate: flush against the wall at z = 0, standing outward to z = plate_depth,
-  -- centred on the wall-mount point (0,0).
-  let backplate: Solid =
-    box min:(-plate_width / 2,  -plate_height / 2,  0)
-        max:( plate_width / 2,   plate_height / 2,  plate_depth)
-
-  -- Cover: centred in X and Y on the plate's outward face (z = plate_depth), long
-  -- edge along X, flush against that face and squared to it (no rotation — same
-  -- frame as the plate, so its edges run parallel to the plate's own edges).
-  let cover: Solid =
-    box min:(-cover_width / 2,  -cover_height / 2,  plate_depth)
-        max:( cover_width / 2,   cover_height / 2,  plate_depth + cover_depth)
-
-  part back_plate  = backplate
+  where cover_width > cover_height * 2  # distinctly oblong: long edge clearly longer than short edge
+  # Back-plate: flush against the wall at z = 0, standing outward to z = plate_depth,
+  # centred on the wall-mount point (0,0).
+  let backplate: Solid = box(min: (-plate_width / 2, -plate_height / 2, 0), max: (plate_width / 2, plate_height / 2, plate_depth))
+  # Cover: centred in X and Y on the plate's outward face (z = plate_depth), long
+  # edge along X, flush against that face and squared to it (no rotation — same
+  # frame as the plate, so its edges run parallel to the plate's own edges).
+  let cover: Solid = box(min: (-cover_width / 2, -cover_height / 2, plate_depth), max: (cover_width / 2, cover_height / 2, plate_depth + cover_depth))
+  part back_plate = backplate
   part cover_panel = cover
-
-  let housing_steel: Material =
-    material base_color:(0.62, 0.64, 0.67) metallic:0.8 roughness:0.35
-  let cover_plastic: Material =
-    material base_color:(0.85, 0.85, 0.82) metallic:0.0 roughness:0.5
-
-  finish back_plate  with:housing_steel
+  let housing_steel: Material = material(base_color: (0.62, 0.64, 0.67), metallic: 0.8, roughness: 0.35)
+  let cover_plastic: Material = material(base_color: (0.85, 0.85, 0.82), metallic: 0, roughness: 0.5)
+  finish back_plate with:housing_steel
   finish cover_panel with:cover_plastic
 }

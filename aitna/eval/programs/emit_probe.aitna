@@ -1,24 +1,20 @@
--- `emit` gate: naming the parts an asset exports is CHECK-ONLY and contributes
--- NOTHING to the IR wire. `A.EmitStmt` occurs in `ast.py`, both parsers and
--- `checker.py::check_emit` (which only verifies each name resolves to a `part`)
--- — it appears NOWHERE in `evaluator.py` or `ir.py`, and every reference compile
--- pass is a type-filtered loop over `sd.body` that simply never visits it. So an
--- `emit` neither adds, removes nor reorders parts: the golden below is exactly
--- what the same body compiles to with the statement deleted.
---
--- Both spellings ride: the list form `emit [a, b]` and the expression form
--- `emit (expr)`. Note the list form does NOT select a subset — `hidden` is
--- omitted from the `emit` list and still lands on the wire.
-
+# `emit` gate: naming the parts an asset exports is CHECK-ONLY and contributes
+# NOTHING to the IR wire. `A.EmitStmt` occurs in `ast.py`, both parsers and
+# `checker.py::check_emit` (which only verifies each name resolves to a `part`)
+# — it appears NOWHERE in `evaluator.py` or `ir.py`, and every reference compile
+# pass is a type-filtered loop over `sd.body` that simply never visits it. So an
+# `emit` neither adds, removes nor reorders parts: the golden below is exactly
+# what the same body compiles to with the statement deleted.
+#
+# Both spellings ride: the list form `emit [a, b]` and the expression form
+# `emit (expr)`. Note the list form does NOT select a subset — `hidden` is
+# omitted from the `emit` list and still lands on the wire.
 emit_probe = shape {
   let post: Solid = cyl(0.06, 0.5)
-
   part base = cube((0.4, 0.4, 0.08))
   part mast = post |> move((0, 0, 0.29))
   part hidden = sphere(0.05) |> move((0.3, 0, 0.3))
-
   emit [base, mast]
-
-  -- the expression form: a fused body, evaluated by the checker for typing only
-  emit (base ∪ mast)
+  # the expression form: a fused body, evaluated by the checker for typing only
+  emit base ∪ mast
 }

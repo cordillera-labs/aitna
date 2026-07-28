@@ -1,63 +1,41 @@
--- Six-legged walker robot.
--- A single `drive` param animates all six legs; each leg is phase-offset
--- by k*(tau/6) so the robot walks with a tripod gait from one clock.
-
--- ── Leg sub-shape ────────────────────────────────────────────────────────────
--- The leg is modeled about its own origin (the hip joint, sitting on the
--- body rim).  `phase` is the driving angle (0..tau); both hip and knee are
--- coupled DOFs so `animate drive` inside hexapod carries the whole rig.
-
+# Six-legged walker robot.
+# A single `drive` param animates all six legs; each leg is phase-offset
+# by k*(tau/6) so the robot walks with a tripod gait from one clock.
+# ── Leg sub-shape ────────────────────────────────────────────────────────────
+# The leg is modeled about its own origin (the hip joint, sitting on the
+# body rim).  `phase` is the driving angle (0..tau); both hip and knee are
+# coupled DOFs so `animate drive` inside hexapod carries the whole rig.
 leg = shape {
   param phase: angle in 0..tau = 0
-
-  -- segments (thigh hangs downward from origin, shin continues further down)
+  # segments (thigh hangs downward from origin, shin continues further down)
   let thigh_length: distance = 0.32
-  let shin_length:  distance = 0.28
-  let segment_r:    distance = 0.055
-
+  let shin_length: distance = 0.28
+  let segment_r: distance = 0.055
   fn gait(p: angle): angle = sin(p) * 0.45
-
-  part thigh = cyl segment_r thigh_length
-               |> move (0, 0, -(thigh_length / 2))
-
-  part shin  = cyl (segment_r * 0.85) shin_length
-               |> move (0, 0, -(thigh_length + shin_length / 2))
-
-  -- hip lifts the whole leg up/down (rotation about X at the origin)
-  anchor hip_axis  = axis (segment (-0.06, 0, 0) (0.06, 0, 0))
-
-  -- knee swings the shin; sits at the base of the thigh
-  anchor knee_axis = axis (segment (-0.05, 0, -thigh_length) (0.05, 0, -thigh_length))
-
-  -- hip: lift (~sin wave)
-  joint hip_lift  = hinge thigh to:hip_axis
-                    -> lift = gait(phase)
-
-  -- knee: swing — lags the hip by a quarter turn for a natural step
-  joint knee_swing = hinge shin on hip_lift to:knee_axis
-                     -> swing = gait(phase - tau / 4)
-
+  part thigh = cyl(segment_r, thigh_length) |> move((0, 0, -(thigh_length / 2)))
+  part shin = cyl(segment_r * 0.85, shin_length) |> move((0, 0, -(thigh_length + shin_length / 2)))
+  # hip lifts the whole leg up/down (rotation about X at the origin)
+  anchor hip_axis = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  # knee swings the shin; sits at the base of the thigh
+  anchor knee_axis = axis(segment((-0.05, 0, -thigh_length), (0.05, 0, -thigh_length)))
+  # hip: lift (~sin wave)
+  joint hip_lift = hinge thigh to:hip_axis -> lift = gait(phase)
+  # knee: swing — lags the hip by a quarter turn for a natural step
+  joint knee_swing = hinge shin on hip_lift to:knee_axis -> swing = gait(phase - tau / 4)
   animate phase loop period: 1.6 ease: sine.inOut
 }
 
--- ── Main body ─────────────────────────────────────────────────────────────────
+# ── Main body ─────────────────────────────────────────────────────────────────
 hexapod = shape {
-  -- single walking clock
+  # single walking clock
   param drive: angle in 0..tau = 0
-
   let body_half_height: distance = 0.12
-  let body_rx:          distance = 0.52
-  let body_ry:          distance = 0.38
-  let leg_mount_radius: distance = 0.58   -- ring radius where hips attach
-
-  -- low elliptical body (box rounded to approximate an ellipsoid carapace)
-  part body = box (-body_rx, -body_ry, -body_half_height)
-                  ( body_rx,  body_ry,  body_half_height)
-              |> round 0.08
-
-  -- six legs, each phase-offset by i*(tau/6) for a tripod gait
-  part legs = place (ring count:6 radius:leg_mount_radius at:(0, 0, 0))
-              of { leg_index: index -> leg(phase: drive + leg_index * (tau / 6)) }
-
+  let body_rx: distance = 0.52
+  let body_ry: distance = 0.38
+  let leg_mount_radius: distance = 0.58  # ring radius where hips attach
+  # low elliptical body (box rounded to approximate an ellipsoid carapace)
+  part body = box((-body_rx, -body_ry, -body_half_height), (body_rx, body_ry, body_half_height)) |> round(0.08)
+  # six legs, each phase-offset by i*(tau/6) for a tripod gait
+  part legs = place(ring(count: 6, radius: leg_mount_radius, at: (0, 0, 0))) of { leg_index: index -> leg(phase: drive + leg_index * (tau / 6)) }
   animate drive loop period: 1.6 ease: sine.inOut
 }

@@ -1,69 +1,44 @@
--- dish_sensor_bowl_v2
--- A shallow wok-like bowl with a ring of sensor bumps on its concave inner surface.
--- The bowl wall is a revolved catmull path (XZ-plane silhouette → Shell Surface),
--- and the bumps mount on the inward face of that shell via `facing:inward`.
-
+# dish_sensor_bowl_v2
+# A shallow wok-like bowl with a ring of sensor bumps on its concave inner surface.
+# The bowl wall is a revolved catmull path (XZ-plane silhouette → Shell Surface),
+# and the bumps mount on the inward face of that shell via `facing:inward`.
 dish_sensor_bowl_v2 = shape {
-  -- Design proportions
-  let bowl_rim_radius: distance   = 0.7    -- outer radius at the rim
-  let bowl_floor_radius: distance = 0.15   -- radius at the floor centre (open bottom)
-  let bowl_depth: distance        = 0.28   -- height from floor to rim
-  let wall_thickness: distance    = 0.03   -- shell wall thickness
-
-  let bump_radius: distance = 0.04   -- sensor bump footprint radius
-  let bump_height: distance = 0.05   -- sensor bump protrusion above the surface
-  let bump_count: count     = 10     -- number of bumps evenly spaced around the ring
-
-  -- Bowl silhouette: a smooth catmull curve in the XZ plane.
-  -- x = radial distance from the axis, z = height.
-  -- Open path (different start and end) → revolve → bare SHELL Surface (no caps).
-  let bowl_profile: Path = catmull [
-    (bowl_rim_radius,         0, bowl_depth),        -- rim outer edge (top)
-    (bowl_rim_radius * 0.80,  0, bowl_depth * 0.60), -- upper slope
-    (bowl_rim_radius * 0.45,  0, bowl_depth * 0.18), -- lower curve
-    (bowl_floor_radius,       0, 0)                   -- floor centre (bottom)
-  ]
-
-  -- Revolve the profile Path through a full turn → Surface (shell), by SORT rule:
-  -- a Path profile → revolve tau → a curved shell Surface (not a Solid).
-  -- This Surface has a concave inner face and a convex outer face, both mountable.
-  let bowl_shell: Surface = bowl_profile |> revolve tau
-
-  -- Give the shell physical thickness → Solid bowl wall.
-  part bowl_wall = bowl_shell |> thicken wall_thickness
-
-  -- Sensor bump: a small rounded dome.
-  -- cyl is centred at origin → base is at z = -(bump_height/2).
-  -- Shift up so base sits at z = 0, the required seating plane for surface mounting.
-  let single_bump: Solid = cyl bump_radius bump_height
-    |> move (0, 0, bump_height / 2)
-    |> round (bump_height * 0.45)
-
-  -- Mount the bump ring on the CONCAVE inner surface of the bowl.
-  -- `facing:inward` selects the interior (concave) side; each bump's +Z points
-  -- into the bowl hollow (toward the axis), so bumps lean inward as desired.
-  -- `at:(0.5, 0.60)` positions the ring at 60 % up the profile arc (mid-slope).
-  -- Revolve shell is spread-only (doubly curved) — `radial` uses `radius:` not
-  -- `gap:`/`spread:`, so it is compatible with spread-only surfaces.
-  part sensor_bumps = radial count:bump_count radius:0.40
-    on (bowl_shell)
-    facing:inward
-    at:(0.5, 0.60)
-    of { single_bump }
-
-  -- Materials
-  let bowl_metal: Material = material
-    base_color:(0.50, 0.52, 0.56)
-    metallic:0.9
-    roughness:0.35
-
-  let sensor_material: Material = material
-    base_color:(0.18, 0.22, 0.28)
-    metallic:0.4
-    roughness:0.5
-    emission:(0.2, 0.55, 1.0)
-    emission_strength:1.8
-
-  finish bowl_wall    with:bowl_metal
+  # Design proportions
+  let bowl_rim_radius: distance = 0.7  # outer radius at the rim
+  let bowl_floor_radius: distance = 0.15  # radius at the floor centre (open bottom)
+  let bowl_depth: distance = 0.28  # height from floor to rim
+  let wall_thickness: distance = 0.03  # shell wall thickness
+  let bump_radius: distance = 0.04  # sensor bump footprint radius
+  let bump_height: distance = 0.05  # sensor bump protrusion above the surface
+  let bump_count: count = 10  # number of bumps evenly spaced around the ring
+  # Bowl silhouette: a smooth catmull curve in the XZ plane.
+  # x = radial distance from the axis, z = height.
+  # Open path (different start and end) → revolve → bare SHELL Surface (no caps).
+  let bowl_profile: Path = catmull([(bowl_rim_radius, 0, bowl_depth), (bowl_rim_radius * 0.8, 0, bowl_depth * 0.6), (bowl_rim_radius * 0.45, 0, bowl_depth * 0.18), (bowl_floor_radius, 0, 0)])
+  # rim outer edge (top)
+  # upper slope
+  # lower curve
+  # floor centre (bottom)
+  # Revolve the profile Path through a full turn → Surface (shell), by SORT rule:
+  # a Path profile → revolve tau → a curved shell Surface (not a Solid).
+  # This Surface has a concave inner face and a convex outer face, both mountable.
+  let bowl_shell: Surface = bowl_profile |> revolve(tau)
+  # Give the shell physical thickness → Solid bowl wall.
+  part bowl_wall = bowl_shell |> thicken(wall_thickness)
+  # Sensor bump: a small rounded dome.
+  # cyl is centred at origin → base is at z = -(bump_height/2).
+  # Shift up so base sits at z = 0, the required seating plane for surface mounting.
+  let single_bump: Solid = cyl(bump_radius, bump_height) |> move((0, 0, bump_height / 2)) |> round(bump_height * 0.45)
+  # Mount the bump ring on the CONCAVE inner surface of the bowl.
+  # `facing:inward` selects the interior (concave) side; each bump's +Z points
+  # into the bowl hollow (toward the axis), so bumps lean inward as desired.
+  # `at:(0.5, 0.60)` positions the ring at 60 % up the profile arc (mid-slope).
+  # Revolve shell is spread-only (doubly curved) — `radial` uses `radius:` not
+  # `gap:`/`spread:`, so it is compatible with spread-only surfaces.
+  part sensor_bumps = radial(count: bump_count, radius: 0.4, facing: inward, at: (0.5, 0.6)) on bowl_shell of { single_bump }
+  # Materials
+  let bowl_metal: Material = material(base_color: (0.5, 0.52, 0.56), metallic: 0.9, roughness: 0.35)
+  let sensor_material: Material = material(base_color: (0.18, 0.22, 0.28), metallic: 0.4, roughness: 0.5, emission: (0.2, 0.55, 1), emission_strength: 1.8)
+  finish bowl_wall with:bowl_metal
   finish sensor_bumps with:sensor_material
 }

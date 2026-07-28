@@ -1,46 +1,37 @@
--- Neutral rig-law fixture (aitna's own test asset — no product coupling).
--- MOVING-PARENT composition: a carriage with a ride DOF carries a multi-DOF arm
--- UNIT; the seated instance's whole hinge chain (plus an in-shape hook joint)
--- must ride the carriage rigidly. Slide, straight-travel, and curved-travel
--- variants. Fixture for test_rigmath golden vectors + test_rig_parity.
-
--- the carried unit: a 2-hinge arm seated by its foot anchor
+# Neutral rig-law fixture (aitna's own test asset — no product coupling).
+# MOVING-PARENT composition: a carriage with a ride DOF carries a multi-DOF arm
+# UNIT; the seated instance's whole hinge chain (plus an in-shape hook joint)
+# must ride the carriage rigidly. Slide, straight-travel, and curved-travel
+# variants. Fixture for test_rigmath golden vectors + test_rig_parity.
+# the carried unit: a 2-hinge arm seated by its foot anchor
 arm_unit = shape {
-  part base  = cyl 0.08 0.06 |> move (0, 0, 0.03)
-  part upper = box (-0.03, -0.03, 0.06) (0.03, 0.03, 0.46)
-  part fore  = box (-0.025, -0.025, 0.46) (0.025, 0.025, 0.78)
-
-  anchor foot  = planar on base normal:(0,0,-1) @ center
-  anchor sh_ax = axis (segment (-0.05, 0, 0.06) (0.05, 0, 0.06))
-  anchor el_ax = axis (segment (-0.05, 0, 0.46) (0.05, 0, 0.46))
-
-  joint sh = hinge upper to:sh_ax -> a: angle in -1.2..1.2 = 0
-  joint el = hinge fore on sh to:el_ax -> b: angle in -2.0..0.0 = 0
+  part base = cyl(0.08, 0.06) |> move((0, 0, 0.03))
+  part upper = box((-0.03, -0.03, 0.06), (0.03, 0.03, 0.46))
+  part fore = box((-0.025, -0.025, 0.46), (0.025, 0.025, 0.78))
+  anchor foot = (planar(normal: (0, 0, -1)) on base) @ center
+  anchor sh_ax = axis(segment((-0.05, 0, 0.06), (0.05, 0, 0.06)))
+  anchor el_ax = axis(segment((-0.05, 0, 0.46), (0.05, 0, 0.46)))
+  joint sh = hinge upper to:sh_ax -> a: angle in -1.2..1.2 rest: 0
+  joint el = hinge fore on sh to:el_ax -> b: angle in -2..0 rest: 0
 }
 
--- straight rail: carriage on a SLIDE, plus an in-shape hook hinge riding it
+# straight rail: carriage on a SLIDE, plus an in-shape hook hinge riding it
 rail_slider = shape {
-  part beam     = box (-1.0, -0.06, 0.9) (1.0, 0.06, 1.0)
-  part carriage = box (-0.09, -0.08, 1.0) (0.09, 0.08, 1.08)
-  part hook     = cyl 0.02 0.1 |> rotx (pi/2) |> move (0, 0.12, 1.04)
-
-  anchor rail    = segment (-0.8, 0, 1.04) (0.8, 0, 1.04)
-  anchor hook_ax = axis (segment (0, 0.08, 1.04) (0, 0.16, 1.04))
-
-  joint ride = slide carriage to:rail -> s: ratio in 0..1 = 0
-  joint yawh = hinge hook on ride to:hook_ax -> h: angle in -1.0..1.0 = 0
-
-  attach arm_unit() to:(planar on carriage normal:(0,0,1) @ center) by:foot
+  part beam = box((-1, -0.06, 0.9), (1, 0.06, 1))
+  part carriage = box((-0.09, -0.08, 1), (0.09, 0.08, 1.08))
+  part hook = cyl(0.02, 0.1) |> rotx(pi / 2) |> move((0, 0.12, 1.04))
+  anchor rail = segment((-0.8, 0, 1.04), (0.8, 0, 1.04))
+  anchor hook_ax = axis(segment((0, 0.08, 1.04), (0, 0.16, 1.04)))
+  joint ride = slide carriage to:rail -> s: ratio in 0..1 rest: 0
+  joint yawh = hinge hook on ride to:hook_ax -> h: angle in -1..1 rest: 0
+  attach arm_unit() to:((planar(normal: (0, 0, 1)) on carriage) @ center) by:foot
 }
 
--- curved rail: carriage TRAVELS a quarter-turn arc; the arm rides the curve frame
+# curved rail: carriage TRAVELS a quarter-turn arc; the arm rides the curve frame
 rail_traveler = shape {
-  part beam     = box (-1.0, -0.06, 0.9) (1.0, 0.06, 1.0)
-  part carriage = box (-0.09, -0.08, 1.0) (0.09, 0.08, 1.08)
-
-  anchor track = arc (0, 0, 1.04) 0.8 pi (pi/2)
-
-  joint ride = travel carriage to:track -> t: ratio in 0..1 = 0
-
-  attach arm_unit() to:(planar on carriage normal:(0,0,1) @ center) by:foot
+  part beam = box((-1, -0.06, 0.9), (1, 0.06, 1))
+  part carriage = box((-0.09, -0.08, 1), (0.09, 0.08, 1.08))
+  anchor track = arc((0, 0, 1.04), 0.8, pi, pi / 2)
+  joint ride = travel carriage to:track -> t: ratio in 0..1 rest: 0
+  attach arm_unit() to:((planar(normal: (0, 0, 1)) on carriage) @ center) by:foot
 }
