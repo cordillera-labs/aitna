@@ -81,9 +81,12 @@ pub fn curv_radius(ch: &Chart, u0: f64, v0: f64, d: (f64, f64)) -> Option<f64> {
     Some(dist / ang)
 }
 
+/// A profile grid (`_disc_grid`/`_quad_grid`): 2-D points, top faces, ordered boundary.
+type ProfileGrid = (Vec<(f64, f64)>, Vec<Vec<usize>>, Vec<usize>);
+
 /// `_disc_grid` (`evaluator.py:3498`): polar grid of a disc profile — 2-D points,
 /// top faces, ordered boundary. `M = 48` spokes, `K` curvature-driven rings.
-fn disc_grid(r: f64, k: i64) -> (Vec<(f64, f64)>, Vec<Vec<usize>>, Vec<usize>) {
+fn disc_grid(r: f64, k: i64) -> ProfileGrid {
     const M: i64 = 48;
     let kk = k.clamp(2, 24);
     let mut pts = vec![(0.0, 0.0)];
@@ -110,7 +113,7 @@ fn disc_grid(r: f64, k: i64) -> (Vec<(f64, f64)>, Vec<Vec<usize>>, Vec<usize>) {
 
 /// `_quad_grid` (`evaluator.py:3519`): rect grid of a quad profile — 2-D points,
 /// top faces, CCW-ordered boundary.
-fn quad_grid(w: f64, h: f64, nu: i64, nv: i64) -> (Vec<(f64, f64)>, Vec<Vec<usize>>, Vec<usize>) {
+fn quad_grid(w: f64, h: f64, nu: i64, nv: i64) -> ProfileGrid {
     let nu = nu.max(1);
     let nv = nv.max(1);
     let mut pts = Vec::new();
@@ -593,7 +596,7 @@ fn isect(a: (P2, P2), b: (P2, P2), tol: f64) -> Option<(f64, f64)> {
     let ta = ((bx0 - ax0) * dby - (by0 - ay0) * dbx) / den;
     let tb = ((bx0 - ax0) * day - (by0 - ay0) * dax) / den;
     if (-1e-12..=1.0 + 1e-12).contains(&ta) && (-1e-12..=1.0 + 1e-12).contains(&tb) {
-        return Some((ta.max(0.0).min(1.0), tb.max(0.0).min(1.0)));
+        return Some((ta.clamp(0.0, 1.0), tb.clamp(0.0, 1.0)));
     }
     None
 }
@@ -755,7 +758,7 @@ fn arrangement(
             .collect();
         // stable sort by y at xm (Python computes the key once per element).
         let keyed: Vec<(f64, Seg)> =
-            active.iter().map(|s| (y_at(s.0, s.1, xm), s.clone())).collect();
+            active.iter().map(|s| (y_at(s.0, s.1, xm), *s)).collect();
         let mut keyed = keyed;
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         active = keyed.into_iter().map(|(_, s)| s).collect();
@@ -1042,10 +1045,9 @@ pub fn region_meshes(
         let rb = if hb > 0.0 { Some(hb) } else { None };
         let ra = if ha > 0.0 { Some(ha) } else { None };
         if rb.is_some() || ra.is_some() {
-            let z0 = if rb.is_none() || ra.is_none() {
-                -sink
-            } else {
-                rb.unwrap().min(ra.unwrap())
+            let z0 = match (rb, ra) {
+                (Some(rb), Some(ra)) => rb.min(ra),
+                _ => -sink,
             };
             let z1 = [rb, ra].into_iter().flatten().fold(f64::NEG_INFINITY, f64::max);
             if z1 > z0 {
@@ -1060,10 +1062,9 @@ pub fn region_meshes(
         let ca = if ha < 0.0 { Some(ha) } else { None };
         if cb.is_some() || ca.is_some() {
             let z0 = [cb, ca].into_iter().flatten().fold(f64::INFINITY, f64::min);
-            let z1 = if cb.is_none() || ca.is_none() {
-                cut_top
-            } else {
-                cb.unwrap().max(ca.unwrap())
+            let z1 = match (cb, ca) {
+                (Some(cb), Some(ca)) => cb.max(ca),
+                _ => cut_top,
             };
             if z1 > z0 {
                 cut.push((
@@ -1275,7 +1276,8 @@ mod tests {
         );
 
         // (label, footprints, o, n, expected) — expectations are CPython repr()s.
-        let cases: Vec<(&str, Vec<Footprint>, [f64; 3], [f64; 3], [f64; 3])> = vec![
+        type Case = (&'static str, Vec<Footprint>, [f64; 3], [f64; 3], [f64; 3]);
+        let cases: Vec<Case> = vec![
             // DEGENERATE: no footprints at all must be the IDENTITY (the pre-port
             // behaviour, which must not regress).
             (

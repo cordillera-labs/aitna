@@ -1218,9 +1218,7 @@ impl<'a> Env<'a> {
         let mut fps2d: Vec<Fp2d> = Vec::new();
         // lift is chosen per branch; captured data differs, so box it. Borrows the
         // shared chart on the same_host branch, hence the elided lifetime.
-        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_>;
-
-        if same_host {
+        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if same_host {
             let ch = &m0.ch;
             let e_u = e_guard(ch.e_u);
             let e_v = e_guard(ch.e_v);
@@ -1249,10 +1247,10 @@ impl<'a> Env<'a> {
             let ch2 = &m0.ch;
             let eu = e_guard(ch2.e_u);
             let ev = e_guard(ch2.e_v);
-            lift = Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+            Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                 let (o, nrm, _tu, _tv) = ch2.sample(x / eu, y / ev);
                 [o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z]
-            });
+            })
         } else {
             // Different selectors: only COPLANAR FLAT faces share a frame exactly.
             let f0 = &m0.fp;
@@ -1283,14 +1281,14 @@ impl<'a> Env<'a> {
                     spans: recs[i].spans.clone(),
                 });
             }
-            lift = Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+            Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                 [
                     o0[0] + tu0[0] * x + tv0[0] * y + n0[0] * z,
                     o0[1] + tu0[1] * x + tv0[1] * y + n0[1] * z,
                     o0[2] + tu0[2] * x + tv0[2] * y + n0[2] * z,
                 ]
-            });
-        }
+            })
+        };
 
         let span2d = {
             let mut mx = 0.0_f64;
@@ -3094,7 +3092,7 @@ impl<'a> Env<'a> {
             "edges" => {
                 let src = pos
                     .first()
-                    .ok_or_else(|| "edges needs a solid: `edges x` or `edges from x`")?;
+                    .ok_or("edges needs a solid: `edges x` or `edges from x`")?;
                 self.eval_edges(src, named)
             }
             // `plane s` — a `s×s` filled quad (`_call_plane`).
@@ -3834,11 +3832,6 @@ fn face_poly_prism(
     }
 }
 
-#[cfg(test)]
-fn refd_names(e: &Expr) -> std::collections::HashSet<&str> {
-    refd_names_from(vec![e])
-}
-
 /// `refgraph.refd_names` over a BLOCK body — the reference walks every child node
 /// of `A.Block`, i.e. its `let`/`fn` locals' driving expressions AND its result.
 fn refd_names_block(blk: &crate::ast::Block) -> std::collections::HashSet<&str> {
@@ -3910,10 +3903,12 @@ fn scatter_elements(of_arg: &Expr) -> Result<Vec<&Expr>, String> {
     }
 }
 
-/// `_clamp01` (`evaluator.py:2718`): clamp into the chart-safe band `[0.02, 0.98]`
-/// (keeps scattered points off the exact face edge). NOTE order — `min(max(x,lo),hi)`.
+/// `_clamp01` (`evaluator.py:2724`): clamp into the chart-safe band `[0.02, 0.98]`
+/// (keeps scattered points off the exact face edge). `clamp` matches the reference
+/// `min(max(x, 0.02), 0.98)` including NaN propagation (the previous
+/// `x.max(0.02).min(0.98)` chain mapped NaN → 0.02, a latent divergence).
 fn clamp01(x: f64) -> f64 {
-    x.max(0.02).min(0.98)
+    x.clamp(0.02, 0.98)
 }
 
 /// `_scatter_coords` (`evaluator.py:2721`): chart `[0,1]²` samples by distribution.

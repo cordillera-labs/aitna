@@ -147,8 +147,8 @@ mod tests {
     use super::*;
 
     /// GATE (run BEFORE building the sweep charts on it): `vector_norm` reproduces
-    /// CPython 3.12 `math.dist`/`math.hypot` to 0 ULP over 51 mixed geometry-range
-    /// + pathological inputs (subnormals, 1e±160, signed zeros, exact arc chords).
+    /// CPython 3.12 `math.dist`/`math.hypot` to 0 ULP over 51 mixed geometry-range +
+    /// pathological inputs (subnormals, 1e±160, signed zeros, exact arc chords).
     /// Each row is `(diff-vector, CPython-result-bits)`; a single-ULP miss FAILS.
     #[test]
     fn dist_matches_cpython_bit_exact() {

@@ -979,8 +979,8 @@ fn cone_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// P2S5a sweep RIBBON: `sweep_ribbon_probe` — an OPEN `polyline` profile swept
-/// along a straight rail → `_sweep_ribbon`'s flat ruled ribbon (`_section_frames`
-/// + arc-length `at_u`). A `grid` fills the ribbon and `mid` mounts `@ (0.5,0.5)`
+/// along a straight rail → `_sweep_ribbon`'s flat ruled ribbon (`_section_frames` +
+/// arc-length `at_u`). A `grid` fills the ribbon and `mid` mounts `@ (0.5,0.5)`
 /// (arc-length u=0.5 → the rail midpoint). Exercises the `Geo::Sweep` chart arm,
 /// `math.dist`(vector_norm)/Neumaier on `seglen`, and naive `_len` on the frames.
 #[test]
@@ -2081,6 +2081,7 @@ fn emit_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///   * `plug` — a `ring` whose `start` puts EVERY anchor at a negative angle, so
 ///     the ABS in that test is load-bearing: a bare `t > 1e-12` drops `thetas`
 ///     and unrolls both quads.
+///
 /// Two more parts pin the CONSUMERS, which now see N marks where they saw one:
 ///   * `slab` — discs wider than the layout pitch, so consecutive anchors OVERLAP
 ///     and the §3.9 region law must arrange them into ONE solid, not four.
@@ -2471,6 +2472,7 @@ fn attach_chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
 ///      * again in `_eval_direct_joints`, AFTER the bake wrote the seated boss
 ///        back — same text, chart centre z=**0.55**, and that is the pivot on
 ///        the wire.
+///
 ///    A Rust `Env` that resolves lazily and memoizes returns ONE value for both
 ///    reads: force `boss` early and local(arm) becomes (0,0,0.61) with pivot
 ///    0.55; skip the write-back and the pivot becomes 0.05. Both keep the file
