@@ -6,6 +6,36 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
+## bug: non-finite chart coordinates are silently clamped — with an ORDER-DEPENDENT NaN fate
+
+A NaN chart coordinate never errors; what it *does* is an accident of clamp
+spelling. Python's `min`/`max` keep the current candidate on any False comparison,
+so they are order-sensitive with NaN (measured 2026-07-28):
+
+| spelling | NaN result | sites |
+|---|---|---|
+| `max(0.0, min(1.0, u))` — bound first | **1.0** (end of rail) | `chart.py:663/743/758/855` (`at_u`/`rail_at`/`sec_at`/`mer_at`) |
+| `min(max(x, 0.02), 0.98)` — value first | **NaN** (propagates) | `_clamp01`, `evaluator.py:2724` |
+
+Same codebase, same hand, opposite NaN behavior — neither is a decision. The Rust
+port reproduces both bit-for-bit (parity): the chart chains carry
+`#[allow(clippy::manual_clamp)]` + a NaN-parity note (`chart.rs`, 2026-07-28
+clippy slice), and `eval.rs::clamp01` uses `clamp` because that matches the
+value-first reference spelling.
+
+Reachable, rarely: float division by zero raises in Python, but overflow does not
+— a `1e999`-scale literal or product is silently `inf`, and `inf - inf` is NaN,
+which can flow into a mount/layout coordinate. Every current outcome is silent
+garbage-out: NaN→1.0 quietly mounts at the rail end; propagation quietly poisons
+downstream geometry.
+
+The fix consistent with the house stance (mirror-normal guard, non-coplanar
+boolean error): **refuse non-finite chart coordinates loudly at the sample entry
+points**, both front ends, prove-then-fix (corpus probe pinning today's silent
+behavior first, then the guard in `chart.py`/`evaluator.py` + `chart.rs`/`eval.rs`
+in one slice). Once NaN cannot reach them, the chart chains can become honest
+`clamp`s and the `#[allow]`s come off.
+
 ## bug: `map (faces s)`'s element type inherits `Closed` from the parent shell
 
 A single face of a closed shell is not itself closed, but the closure element is
