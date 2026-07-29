@@ -230,6 +230,14 @@ BOUNDARY = [
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
     ("radial_gap_hint", "d = radial(count:6, gap:2)\n", "E-ARG"),
+    # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — a literal
+    # 3+-tuple `gap:` has no third axis to price (TODO "bare grid SILENTLY
+    # DROPS the z of gap:"). ARITY, not value: refused even though z is 0.9
+    # here. Guards the distinct arg-SHAPE gate from `combinator_bad_key`
+    # (arg NAME) above.
+    ("bare_grid_3tuple_gap",
+     "s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
     ("pipe_op_positional", "d = panel(cube(1), 0.2)\n", "E-ARG"),
     ("transform_arity", "d = cube(1) |> rotate(0.5)\n", "E-ARG"),
     ("math1_arity", "d = cos(1, 2)\n", "E-ARG"),
