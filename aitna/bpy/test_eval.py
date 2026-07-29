@@ -3794,6 +3794,44 @@ def test_place_over_frameset():
            solids(g) == want, f"{head}: got {solids(g)}")
 
 
+def test_grid_gap_arity():
+    # FORWARD-COMPAT contract (TODO "bare grid SILENTLY DROPS the z of gap:";
+    # PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3): a bare `grid` (no `on` host) is a 2-D
+    # rows×cols lattice — gap's z has no axis to price. The checker refuses a
+    # LITERAL 3+-tuple `gap:` (see run_tests.NEG); this is the evaluator's
+    # runtime backstop for a non-literal gap that reaches eval un-sized, and it
+    # must raise rather than let `_frames_grid` silently slice `[:2]`.
+    def frames_of(src):
+        sd = _shape(src)
+        env = E.Env(sd, {})
+        part = next(s for s in sd.body if isinstance(s, A.PartStmt))
+        return env.eval(part.expr).frames
+
+    # a non-literal (let-bound) 3-tuple gap: checker-silent, eval raises.
+    raised = False
+    try:
+        frames_of("t = shape {\n  let g: Vec3 = (0.3, 0.3, 0.9)\n"
+                  "  part p = grid rows:2 cols:2 gap:g\n}")
+    except E.EvalError as ex:
+        raised = "third axis" in str(ex)
+    ok("grid: non-literal 3-tuple gap raises EvalError (runtime backstop)", raised)
+
+    # the 2-tuple path is UNCHANGED by the fix — pin the exact frame positions.
+    fr = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(0.3,0.3)\n}")
+    got = sorted(f.pos for f in fr)
+    want = sorted([(-0.15, -0.15, 0.0), (0.15, -0.15, 0.0),
+                   (-0.15, 0.15, 0.0), (0.15, 0.15, 0.0)])
+    ok("grid: 2-tuple gap frame positions unchanged by the fix",
+       got == want, str(got))
+
+    # a scalar gap is HONOURED (broadcast to both rows/cols spacing, z always
+    # 0) — never truncated; unaffected by this fix, confirmed unchanged.
+    fr_s = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:0.3\n}")
+    got_s = sorted(f.pos for f in fr_s)
+    ok("grid: scalar gap still broadcasts across rows/cols (z=0)",
+       got_s == want, str(got_s))
+
+
 def test_layout_overflow_lint():
     # W-LAYOUT (§3.8): mounted frames that land OFF the chart raise a non-fatal note
     # (the part still builds). Anchor/spacing overflow on a flat face, region overflow
@@ -4656,6 +4694,7 @@ def main():
     test_attach_membership_next_batch()
     test_attach_membership_edge_locks()
     test_place_over_frameset()
+    test_grid_gap_arity()
     test_layout_overflow_lint()
     test_tubular_chart()
     test_sweep_shell_charts_as_tube()

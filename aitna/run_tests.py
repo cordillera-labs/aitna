@@ -735,7 +735,7 @@ arrays = shape {
   let bolts = radial count:6 radius:2 of { cube 1 }
   part b = bolts |> bevel 0.02            -- → Group{Uniform}(Solid), each beveled
   part r = bolts |> round 0.03
-  let discs = grid rows:3 cols:3 gap:(1,1,0) of { disc 0.4 }
+  let discs = grid rows:3 cols:3 gap:(1,1) of { disc 0.4 }
   part tiles = discs |> extrude 0.1        -- each surface raised → group of prisms
   part moved = bolts |> move (0,0,1)       -- transforms still act on the whole array
 }
@@ -1099,6 +1099,25 @@ asset = shape {
   part p = ring count:4 radius:1.0 foo:2 of { cube 0.1 }
 }
 """)
+
+# A bare `grid` (no `on` host) is a 2-D rows×cols lattice — a literal 3-tuple
+# `gap:` has no third axis to price and used to be silently truncated to (gx,
+# gy) by `_frames_grid` (TODO "bare grid SILENTLY DROPS the z of gap:"). Refuse
+# it loudly instead — even though the z component here is nonzero, the ARITY
+# is what's wrong, not the value.
+NEG["E-ARG bare grid 3-tuple gap has no third axis"] = ("E-ARG", """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }
+}
+""")
+
+# The boundary case: a 2-tuple `gap:` on a bare grid is exactly the intended
+# 2-D metric pitch and stays valid (no E-ARG) — pins the fix didn't over-refuse.
+POS["bare_grid_2tuple_gap"] = """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) of { cube 0.05 }
+}
+"""
 
 # `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
 NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """

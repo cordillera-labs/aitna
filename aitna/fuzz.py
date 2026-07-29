@@ -944,7 +944,9 @@ def gen_degenerate_instancing(seed: int):
         expr = f"linear count:{r.randint(2, 5)} offset:(0,0,0) of {{ {box} }}"
     elif mode == "grid":
         rows, cols = r.randint(1, 3), r.randint(2, 3)  # rows*cols > 1
-        expr = f"grid rows:{rows} cols:{cols} gap:(0,0,0) of {{ {box} }}"
+        # 2-tuple: a bare `grid`'s `gap:` has no third axis to price — a 3-tuple
+        # is E-ARG now (TODO "bare grid SILENTLY DROPS the z of gap:").
+        expr = f"grid rows:{rows} cols:{cols} gap:(0,0) of {{ {box} }}"
     else:                                             # radial at r=0 → copies stack at centre
         expr = f"radial count:{r.randint(3, 8)} radius:0 of {{ {cyl} }}"
     return name, f"{name} = shape {{\n  part p = {expr}\n}}"

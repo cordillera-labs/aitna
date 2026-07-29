@@ -2689,6 +2689,22 @@ class Env:
             rows = int(round(self._parg(n, 0, "rows", 1)))
             cols = int(round(self._parg(n, 1, "cols", 1)))
             gap = self._parg(n, 2, "gap", 1.0)
+            # FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is
+            # no third axis for gap's z component to price. The checker refuses a
+            # literal 3+-tuple `gap:` (checker.py _inf_Call); this is the runtime
+            # backstop for a non-literal (variable) gap that reaches eval un-sized
+            # by the checker. Contract matches the checker: ARITY, not value — a
+            # 3-tuple is refused even when z is 0 (TODO "bare grid SILENTLY DROPS
+            # the z of gap:"). When `layers:` lands (PATH_LAYOUT_AND_FRIEZE_PLAN.md
+            # C.3) this becomes CONDITIONAL — 2-tuple gap legal WITHOUT layers:,
+            # 3-tuple legal WITH layers: — gate on `layers:`, never delete
+            # outright. `frame`/`axis` anchor tuples are exempt (not a gap shape;
+            # `_v3` below unwraps them to a point as usual).
+            if (isinstance(gap, tuple) and len(gap) >= 3
+                    and gap[0] not in ("frame", "axis")):
+                raise EvalError(
+                    "a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no "
+                    "third axis to price; give `gap:(gx, gy)`")
             gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
             return self._frames_grid(rows, cols, gap)
         raise EvalError(f"'{h}' is not a frame combinator")

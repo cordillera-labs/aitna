@@ -4905,6 +4905,24 @@ class Checker:
                         allowed = ", ".join(_cparams) or "none (positional only)"
                         self.err("E-ARG", f"`{h}` has no argument `{k}:` "
                                  f"(takes: {allowed})", e)
+        # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
+        # third axis for gap's z component to price, so a literal 3+-tuple
+        # `gap:` is refused loudly rather than silently truncated (`_frames_grid`
+        # used to slice `[:2]`; TODO "bare grid SILENTLY DROPS the z of gap:").
+        # Contract is ARITY, not value: refused even when z is 0 — a bare grid
+        # has no z slot to mean anything, regardless of what's written there. A
+        # 2-tuple (or scalar, which the evaluator broadcasts across rows/cols
+        # only, z always 0) stays valid. A non-literal (variable) `gap:` can't be
+        # sized here — the evaluator carries the same-contract runtime backstop.
+        # FORWARD-COMPAT: once `layers:` lands (PATH_LAYOUT_AND_FRIEZE_PLAN.md
+        # C.3) this becomes CONDITIONAL — 2-tuple gap legal WITHOUT layers:,
+        # 3-tuple legal WITH layers: — gate on `layers:`, never delete outright.
+        if h == "grid" and e.clause_expr.get("on") is None:
+            _gnode = e.pos[2] if len(e.pos) > 2 else e.named.get("gap")
+            if isinstance(_gnode, A.VecLit) and len(_gnode.items) >= 3:
+                self.err("E-ARG", "a bare `grid` is a 2-D lattice — a 3-tuple "
+                         "`gap:` has no third axis to price; give "
+                         "`gap:(gx, gy)`", e)
         # Named-only face/solid pipe ops read every knob by name, so a POSITIONAL
         # arg (past the piped subject) is silently dropped — `panel 0.2` looks
         # like it sets depth but doesn't. Flag it; only the subject is positional.

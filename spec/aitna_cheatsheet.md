@@ -342,7 +342,8 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ```
 radial    radial count:6 radius:2 of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place (ring count:6 radius:2 at:(0,0,1))`, whose `at:` IS the axis)
-grid      grid rows:4 cols:3 gap:(2,2,0) of { tile }
+grid      grid rows:4 cols:3 gap:(2,2) of { tile }   (2-D pitch only — a bare grid has no
+            third axis to price; a literal 3-tuple `gap:` is refused, E-ARG)
 linear    linear count:8 offset:(1,0,0) of { rung }
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
 place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
