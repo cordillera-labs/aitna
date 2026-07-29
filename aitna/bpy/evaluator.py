@@ -3282,8 +3282,7 @@ class Env:
             blk = closure if isinstance(closure, A.Closure) else n.blocks.get("of")
             subj = self.eval(blk.body) if isinstance(blk, A.Closure) else self.eval(n.pos[0])
             sides = [subj, subj]
-        scale = self._mirror_scale(n)
-        reflect = G.Mat4.scale(scale)
+        reflect = self._mirror_mat(n)
         # A RIGGED subject replicates like the stamp combinators (`place`/`ring`):
         # each side gets a namespaced rig copy (0__/1__) and the pose is pushed
         # through the copy's rig payload (pivots, axes, travel paths) by
@@ -3312,29 +3311,60 @@ class Env:
         mirrored = self._apply_mat(sides[1], reflect)
         return G.Group([sides[0], mirrored])
 
-    def _mirror_scale(self, n: A.Call):
-        # `mirror axis:x …` (a named x/y/z) or `mirror normal:(v) …` (a vector).
+    def _mirror_mat(self, n: A.Call) -> G.Mat4:
+        # `mirror axis:x …` (a named x/y/z) or `mirror normal:(v) …` (ANY plane
+        # orientation), optionally `at:(p)` — a POINT on the mirror plane
+        # (reflect = T(p)·H·T(−p); absent = a plane through the origin, the
+        # long-standing behavior).
+        #
+        # CARDINAL planes (axis:, or a normal with exactly one non-zero
+        # component) keep the exact diagonal scale matrix. This is a WIRE-BYTE
+        # contract, not an optimization: a naive Householder on a cardinal n̂
+        # writes −0.0 off-diagonals (−2·1·0 = −0.0), and the sign is observable
+        # in the IR wire (hinge_walker/mirror_probe goldens). Genuinely oblique
+        # normals take the true reflection H = I − 2n̂n̂ᵀ — det −1, so the
+        # §3.2.1 pseudovector hinge law fires (the old diagonal-scale spelling
+        # produced a det +1 rotation for those and was refused in the interim).
+        reflect = None
         if "axis" in n.named:
             a = n.named["axis"]
             if isinstance(a, A.Name) and a.id in ("x", "y", "z"):
-                return {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id]
-        if "normal" in n.named:
+                reflect = G.Mat4.scale(
+                    {"x": (-1, 1, 1), "y": (1, -1, 1), "z": (1, 1, -1)}[a.id])
+        if reflect is None and "normal" in n.named:
             v = self._v3(self.eval(n.named["normal"]))
             live = [abs(c) > 1e-6 for c in v]
-            if sum(live) != 1:
-                # A diagonal scale reflects ONLY across a cardinal plane:
-                # negating two components is det +1 (a rotation, handedness
-                # preserved — the §3.2.1 pseudovector law keyed on det<0 never
-                # fires), three is a point inversion. Refuse rather than emit
-                # the wrong transform; the Householder form (I − 2n̂n̂ᵀ) is the
-                # real fix — TODO.md "mirror normal:".
+            if sum(live) == 0:
+                # a zero vector picks no plane — refuse loudly (never emit a
+                # silent identity "mirror")
                 raise EvalError(
-                    f"mirror normal:{v} is not a cardinal-plane reflection — "
-                    "an oblique mirror needs the Householder form, which is "
-                    "not implemented yet; give a normal with exactly one "
-                    "non-zero component, or axis:x|y|z")
-            return tuple(-1.0 if hit else 1.0 for hit in live)
-        return (-1, 1, 1)
+                    f"mirror normal:{v} is degenerate — a zero vector does "
+                    "not pick a mirror plane; give a non-zero normal, or "
+                    "axis:x|y|z")
+            if sum(live) == 1:
+                # cardinal fast path: same diagonal, bit-for-bit, as ever
+                # (component sign/length is irrelevant — same plane)
+                reflect = G.Mat4.scale(tuple(-1.0 if hit else 1.0 for hit in live))
+            else:
+                # Householder H = I − 2n̂n̂ᵀ. Keep the arithmetic spelling in
+                # lockstep with the Rust port (eval.rs mirror_mat) — the two
+                # must agree bit-for-bit on the wire.
+                x, y, z = v
+                l = math.sqrt(x * x + y * y + z * z)
+                x, y, z = x / l, y / l, z / l
+                reflect = G.Mat4([
+                    1.0 - 2.0 * x * x, -2.0 * x * y, -2.0 * x * z, 0.0,
+                    -2.0 * x * y, 1.0 - 2.0 * y * y, -2.0 * y * z, 0.0,
+                    -2.0 * x * z, -2.0 * y * z, 1.0 - 2.0 * z * z, 0.0,
+                    0.0, 0.0, 0.0, 1.0,
+                ])
+        if reflect is None:
+            reflect = G.Mat4.scale((-1, 1, 1))
+        if "at" in n.named:
+            p = self._v3(self.eval(n.named["at"]))
+            reflect = (G.Mat4.translate(p) @ reflect
+                       @ G.Mat4.translate((-p[0], -p[1], -p[2])))
+        return reflect
 
     # =================== smooth / weld ===================
     def _flatten(self, val) -> List[Any]:

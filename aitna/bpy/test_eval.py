@@ -611,12 +611,12 @@ def test_mirror_rig():
        f"{b0} vs {b1}")
 
 
-def _mirror_pair(normal):
+def _mirror_pair(head_args):
     # one raw-geo mirror pair, evaluated through Env directly — eval_shape
-    # catches EvalError per part (skip + warn), which would swallow the guard.
+    # catches EvalError per part (skip + warn), which would swallow a refusal.
     # items[1] is Xf(reflect, subj), so .mat IS the reflect matrix on its own
     # (the cube's move stays in the child).
-    sd = _shape("t = shape { part pair = mirror normal:" + normal +
+    sd = _shape("t = shape { part pair = mirror " + head_args +
                 " of { cube (0.1, 0.1, 0.1) |> move (0.5, 0, 0.3) } }")
     env = E.Env(sd, {})
     part = next(s for s in sd.body if isinstance(s, A.PartStmt))
@@ -624,42 +624,127 @@ def _mirror_pair(normal):
 
 
 def test_mirror_normal_guard():
-    # A diagonal scale reflects ONLY across a cardinal plane. An oblique
-    # `normal:` used to negate every non-zero component — det +1, a silent
-    # ROTATION (handedness kept, the §3.2.1 pseudovector hinge law never fires)
-    # — so the evaluator now refuses anything but exactly one non-zero
-    # component (TODO.md "mirror normal:"). Cardinal normals still reflect.
-    m = _mirror_pair("(0, 0, -1)")
+    # `mirror normal:(v)` accepts ANY plane orientation (Householder since
+    # 2026-07-28); cardinal normals keep the exact diagonal matrices (a
+    # wire-byte contract — see _mirror_mat), and a ZERO normal still refuses
+    # loudly (it picks no plane).
+    m = _mirror_pair("normal:(0, 0, -1)")
     ok("mirror-normal: cardinal normal still reflects",
        m.xform_point((0.5, 0, 0.3)) == (0.5, 0.0, -0.3), str(m.xform_point((0.5, 0, 0.3))))
     ok("mirror-normal: cardinal reflection is improper (det<0)",
        m.linear_det() < 0, str(m.linear_det()))
+    ok("mirror-normal: cardinal normal keeps the exact diagonal matrix",
+       m.m == [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, -1.0, 0, 0, 0, 0, 1], str(m.m))
 
-    for bad in ["(1, 1, 0)", "(1, 1, 1)", "(0, 0, 0)"]:
-        try:
-            _mirror_pair(bad)
-            ok(f"mirror-normal: oblique {bad} refused", False, "no error raised")
-        except E.EvalError as e:
-            ok(f"mirror-normal: oblique {bad} refused",
-               "cardinal-plane" in str(e), str(e))
+    # oblique (1,1,1): point inversion is NOT what a plane mirror does — the
+    # Householder image of (0.5, 0, 0.3) under n̂=(1,1,1)/√3 keeps the point's
+    # in-plane component: p − 2(p·n̂)n̂ = (0.5,0,0.3) − (8/15)(1,1,1)
+    m = _mirror_pair("normal:(1, 1, 1)")
+    c = m.xform_point((0.5, 0.0, 0.3))
+    want = (0.5 - 8.0 / 15.0, -8.0 / 15.0, 0.3 - 8.0 / 15.0)
+    ok("mirror-normal: oblique (1,1,1) reflects (not a point inversion)",
+       all(abs(a - b) < 1e-9 for a, b in zip(c, want)), str(c))
+    ok("mirror-normal: oblique (1,1,1) is improper (det −1)",
+       abs(m.linear_det() + 1.0) < 1e-9, str(m.linear_det()))
+
+    # a zero normal picks no plane — still a loud refusal, never identity
+    try:
+        _mirror_pair("normal:(0, 0, 0)")
+        ok("mirror-normal: zero normal refused", False, "no error raised")
+    except E.EvalError as e:
+        ok("mirror-normal: zero normal refused", "degenerate" in str(e), str(e))
 
 
 def test_mirror_oblique_householder():
-    # THE REAL FIX (TODO.md "mirror normal:"): an oblique mirror must be the
-    # Householder reflection I − 2n̂n̂ᵀ. For n̂ = (1,1,0)/√2 that maps the cube
-    # center (0.5, 0, 0.3) to (0, −0.5, 0.3) with det −1 (handedness flips).
-    # Today the interim guard refuses the oblique normal, so this is XFAIL;
-    # making it pass means implementing the Householder form (with `mirror at:`
-    # riding the same change), removing the guard, promoting this to ok(), and
-    # landing the Rust port + an oblique_mirror_probe corpus fixture in the
-    # same slice (un-ignore `mirror_oblique_normal_is_a_true_reflection` in
-    # rust/aitna-core/tests/eval_geo.rs).
-    def correct():
-        m = _mirror_pair("(1, 1, 0)")
-        c = m.xform_point((0.5, 0.0, 0.3))
-        return (abs(c[0]) < 1e-9 and abs(c[1] + 0.5) < 1e-9
-                and abs(c[2] - 0.3) < 1e-9 and m.linear_det() < 0)
-    xfail("mirror-normal: oblique (1,1,0) is a true Householder reflection", correct)
+    # An oblique mirror is the Householder reflection I − 2n̂n̂ᵀ (TODO.md
+    # "mirror normal:", fixed 2026-07-28). For n̂ = (1,1,0)/√2 that maps the
+    # cube center (0.5, 0, 0.3) to (0, −0.5, 0.3) with det −1 (handedness
+    # flips — the §3.2.1 pseudovector hinge law fires).
+    m = _mirror_pair("normal:(1, 1, 0)")
+    c = m.xform_point((0.5, 0.0, 0.3))
+    ok("mirror-normal: oblique (1,1,0) is a true Householder reflection",
+       abs(c[0]) < 1e-9 and abs(c[1] + 0.5) < 1e-9 and abs(c[2] - 0.3) < 1e-9,
+       str(c))
+    ok("mirror-normal: oblique (1,1,0) is improper (det −1)",
+       abs(m.linear_det() + 1.0) < 1e-9, str(m.linear_det()))
+    # normal length must not matter (n is normalized first)
+    m2 = _mirror_pair("normal:(3, 3, 0)")
+    c2 = m2.xform_point((0.5, 0.0, 0.3))
+    ok("mirror-normal: normal length is irrelevant (normalized)",
+       all(abs(a - b) < 1e-12 for a, b in zip(c, c2)), str(c2))
+
+
+def test_mirror_at():
+    # `mirror at:(p)` — p is a POINT on the mirror plane: reflect =
+    # T(p)·H·T(−p). Works with axis: and normal:; absent = plane through the
+    # origin (unchanged).
+    m = _mirror_pair("axis:x at:(0.4, 0, 0)")
+    c = m.xform_point((0.5, 0.0, 0.3))
+    ok("mirror-at: axis:x at:(0.4,0,0) reflects about x=0.4 (0.5 → 0.3)",
+       abs(c[0] - 0.3) < 1e-9 and abs(c[1]) < 1e-9 and abs(c[2] - 0.3) < 1e-9,
+       str(c))
+    ok("mirror-at: offset reflection is improper (det<0)",
+       m.linear_det() < 0, str(m.linear_det()))
+    # a point ON the plane maps to itself
+    fixed = m.xform_point((0.4, 0.7, -0.2))
+    ok("mirror-at: a point on the plane is fixed",
+       all(abs(a - b) < 1e-9 for a, b in zip(fixed, (0.4, 0.7, -0.2))), str(fixed))
+    # oblique normal + at: compose — plane x+y=0.4 through (0.4, 0, 0):
+    # image of p is p − 2((p−q)·n̂)n̂ with q=(0.4,0,0), n̂=(1,1,0)/√2
+    m3 = _mirror_pair("normal:(1, 1, 0) at:(0.4, 0, 0)")
+    c3 = m3.xform_point((0.5, 0.0, 0.3))
+    ok("mirror-at: oblique normal with at: reflects about the offset plane",
+       abs(c3[0] - 0.4) < 1e-9 and abs(c3[1] + 0.1) < 1e-9 and abs(c3[2] - 0.3) < 1e-9,
+       str(c3))
+    # no at: — plane through the origin, exactly as before
+    m4 = _mirror_pair("axis:x")
+    ok("mirror-at: absent at: keeps the origin plane (exact diagonal)",
+       m4.m == [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], str(m4.m))
+
+
+def test_mirror_oblique_rig():
+    # THE MOTIVATING FAILURE for the Householder fix: an oblique-mirrored
+    # HINGED pair. The reflect stamp has det −1, so the §3.2.1 pseudovector
+    # law fires on the hinge axis (axis' = det(M)·M·axis) and pivots land at
+    # the Householder-reflected positions. Under the old diag(−1,−1,1)
+    # spelling det was +1: the twin was a silent ROTATION and the hinge law
+    # never fired. Modeled on test_mirror_rig.
+    src = """
+    flapper = shape {
+      param wave: angle in 0..tau = 0
+      part stalk = cyl radius:0.03 height:0.3 |> move (0.2, 0, 0.15)
+      anchor stalk_root = axis (segment (0.16, 0, 0.02) (0.24, 0, 0.02))
+      joint flap = hinge stalk to:stalk_root -> bend = sin(wave) * 0.4
+    }
+    winged = shape {
+      param wave: angle in 0..tau = 0
+      animate wave loop
+      part body = cube (0.2, 0.2, 0.1) |> move (0, 0, 0.05)
+      part wings = mirror normal:(1, 1, 0) of { flapper(wave: wave) }
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "winged")
+    joints, owner = E.eval_rig(sd, {}, program=nodes)
+    ok("mirror-oblique-rig: one hinge per side", len(joints) == 2, str(len(joints)))
+    j0 = next(j for j in joints if j["name"].startswith("wings__0__"))
+    j1 = next(j for j in joints if j["name"].startswith("wings__1__"))
+    # side 0 untouched: pivot (0.2, 0, 0.02), axis +X (segment tip − origin)
+    ok("mirror-oblique-rig: side-0 pivot unchanged",
+       all(abs(a - b) < 1e-9 for a, b in zip(j0["pivot"], (0.2, 0, 0.02))),
+       str(j0["pivot"]))
+    # side 1: pivot at the Householder image H·(0.2, 0, 0.02) = (0, −0.2, 0.02)
+    ok("mirror-oblique-rig: side-1 pivot at the Householder-reflected position",
+       all(abs(a - b) < 1e-9 for a, b in zip(j1["pivot"], (0.0, -0.2, 0.02))),
+       str(j1["pivot"]))
+    # hinge axis is a PSEUDOVECTOR: H·(0.08,0,0) = (0,−0.08,0), det −1 flips it
+    # back to (0, +0.08, 0) — the mirrored wing keeps the correct world sense.
+    # (The plain-vector transport would give (0, −0.08, 0): the ANTI-mirror.)
+    ok("mirror-oblique-rig: hinge axis transported as a pseudovector",
+       all(abs(a - b) < 1e-9 for a, b in zip(j1["axis"], (0.0, 0.08, 0.0))),
+       str(j1["axis"]))
+    drv = E.assembly_drivers(sd, {}, program=nodes)
+    ok("mirror-oblique-rig: one driver `wave` feeds both sides' DOFs",
+       len(drv.get("wave", [])) == 2, str(drv.get("wave")))
 
 
 def test_rig_teeth():
@@ -4594,6 +4679,8 @@ def main():
     test_const_shadowing_flip()
     test_mirror_normal_guard()
     test_mirror_oblique_householder()
+    test_mirror_at()
+    test_mirror_oblique_rig()
     for f in FAIL:
         print("  FAIL", f)
     for f in XFAIL:
