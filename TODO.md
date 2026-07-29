@@ -279,7 +279,7 @@ Two decisions, then the work:
    0 superset violations, each case measured with real fire counts (~110-130
    per 6000 draws) so the lever has teeth, not just structural presence.
 
-## language: `let` annotations are sort-transparent — declared sorts don't propagate
+## language: `let` annotations are sort-transparent — declared sorts don't propagate — DONE (2026-07-29)
 
 **BINDING half CLOSED (2026-07-29).** `let x: <numeric-kind> = …` now MINTS the
 declared sort onto the bound name in inference, exactly as `param x: <kind>`
@@ -300,44 +300,52 @@ verdicts are unmoved (zero E-/W-/I- movement across `oracle`/`diag_surface`/
 no shipped asset currently pipes a numeric `let` into the one gate that reads a
 specific kind.
 
-**Enforcement half still OPEN**, and now has a real survey instead of a guess:
-NO sort gate but the one charted-coordinate one reads ANY numeric kind
-(specific or generic) at all — most scalar slots (`|> rotz d` with a distance,
-`gap:`/`offset:` with a ratio, every trig fn, every scalar `+ - * /`) never
-sort-check, param OR let, and ordinary arithmetic on a tagged numeric operand
-ALWAYS collapses the result to plain `Scalar` (measured — `distance * 2.0` →
-`Scalar`, not `Distance`). The design question (which slots, if any, should
-gain a kind check, and at what severity) is surveyed with full evidence in
-`NUMERIC_SORTS_PLAN.md` — nothing there is ratified; fold the decision into
-that thread rather than patching per-gate. (NOT `SORTS_AND_RECOVERY_PLAN.md` —
-that thread is PATH sorts, a different topic entirely, despite the name
-overlap.)
+**Enforcement half CLOSED (2026-07-29)**, per the survey `NUMERIC_SORTS_PLAN.md`
+promised. Ratified (DECISIONS.md "Numeric-sort enforcement — kind arithmetic
+single-sourced, two new §3.8 slot gates, fn-param lowercase mint", 2026-07-29):
+where opsem §3.8 fixes a slot's kind outright, a contradicting kind is E-SORT
+(the pre-existing charted `at:`/`spread:` gate, plus two NEW ones this slice —
+`gap:` refuses Ratio, the rotation-arg refuses Distance/Length/Ratio); ordinary
+binary arithmetic now PROPAGATES a numeric kind (single-sourced through a new
+`aitna.units.kind_join`/`units.rs::kind_join`) instead of always collapsing to
+`Scalar`, per the opsem "DOF units by sort" algebra; unitless `Scalar` always
+coerces silently and an undecidable/opaque kind erases with NO diagnostic of
+its own (never guesses). This is a BOUNDED enforcement — the two new gates are
+the only slots the spec text fixes a kind for; most of `NUMERIC_SORTS_PLAN.md`
+Part 4's option space (trig fns, prim args, comparisons, `move`'s vector
+components, `offset:`, cross-numeric-kind `let`/`fn` conformance) is
+DELIBERATELY left unratified/open — see `NUMERIC_SORTS_PLAN.md`'s own retired
+scope for what's still open. (NOT `SORTS_AND_RECOVERY_PLAN.md` — that thread is
+PATH sorts, a different topic entirely, despite the name overlap.)
 
-## bug: Rust's DOF-units decider ignores a `let`'s annotation entirely — a real Python/Rust divergence
+## bug: Rust's DOF-units decider ignores a `let`'s annotation entirely — a real Python/Rust divergence — DONE (2026-07-29)
 
-Found surveying the let-binding fix above (unrelated to it — this path never
-touches the checker's `infer`/scope system). `units.py::dof_expr_kind`
-(`aitna/units.py:40`) is a SEPARATE, standalone numeric-kind decider (used only
-by the slide/travel W-DOF-UNITS lint and the matching evaluator behavior) that
-walks a coupled-DOF expression's AST directly; for a `let`-bound name it reads
-the let's OWN annotation first (`m.ann if m.ann in ("ratio", "distance",
-"length", "angle") else …`) before falling back to recursing into the RHS. The
-Rust port (`sem.rs:3471`, `dof_expr_kind`) does NOT: `StmtKind::Let { name,
-value, .. } … => self.dof_expr_kind(body, value, depth + 1)` recurses into the
-VALUE unconditionally and never inspects `ann` at all.
+**Fixed 2026-07-29** (numeric-sort enforcement slice, Phase A1). Found surveying
+the let-binding fix above (unrelated to it — this path never touches the
+checker's `infer`/scope system). `units.py::dof_expr_kind` (`aitna/units.py:40`)
+is a SEPARATE, standalone numeric-kind decider (used only by the slide/travel
+W-DOF-UNITS lint and the matching evaluator behavior) that walks a coupled-DOF
+expression's AST directly; for a `let`-bound name it reads the let's OWN
+annotation first (`m.ann if m.ann in ("ratio", "distance", "length", "angle")
+else …`) before falling back to recursing into the RHS. The Rust port turned
+out to have TWO copies, not one: `rust/aitna-core/src/units.rs` already ported
+`units.py:40` correctly (annotation-first), but `sem.rs` carried its OWN
+independent, divergent `dof_expr_kind`/`decide_units`/`const_kind` that never
+called into `units.rs` at all — its `Let` arm recursed straight into the RHS,
+never inspecting `ann`. Confirmed divergent on the exact repro (`let d:
+distance = 0.3` driving a `slide … -> t = d`): Python (and the Rust
+EVALUATOR, `compile.rs`, via the correct `units.rs` copy) resolved `d`'s kind
+from its annotation cleanly; the Rust CHECKER (`sem.rs`'s stale duplicate)
+fell through to `unitless` and raised a bogus W-DOF-UNITS — checker and
+evaluator disagreeing on the Rust side despite "single-sourced" being the
+whole point.
 
-Confirmed divergent on a minimal repro (`let d: distance = 0.3` driving a
-`slide … -> t = d`): the Python reference resolves `d`'s kind from its
-annotation (`distance` → absolute units, clean); Rust falls through to
-inferring the literal `0.3`'s kind (`unitless`) and reports W-DOF-UNITS
-(undecidable, wrong — the reference gives a confident, correct answer). Neither
-`fuzz_sem`'s animate/joint lever nor the corpus caught this — it needs a
-`let`-annotated (not `param`-annotated) DOF driver, which no corpus asset
-currently is and the lever doesn't construct. A real port gap, not a design
-question; fix is porting `units.py:40`'s annotation-first read into
-`sem.rs:3471` (prove-then-fix: pin the divergence with a differential probe
-first). Filed, not fixed — out of scope for the let-binding slice that found
-it.
+Fix: deleted `sem.rs`'s duplicate `dof_expr_kind`/`decide_units`/`const_kind`
+entirely and routed `check_dof_units` through `crate::units::dof_expr_kind` /
+`crate::units::decide_units` directly, mirroring `checker.py`'s own
+`_units.dof_expr_kind`/`_units.decide_units` calls. Differential probe
+confirmed the fix (pre-fix: Rust W-DOF-UNITS on the repro; post-fix: 0 diags,
+matching Python). See DECISIONS.md "Numeric-sort enforcement…" (2026-07-29).
 
 ## language: first-class `plane` syntax for mirror and friends
 

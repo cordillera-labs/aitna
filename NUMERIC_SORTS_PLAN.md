@@ -3,26 +3,23 @@
 **Thesis.** Aitna's checker has a real type system for GEOMETRY sorts
 (Solid/Surface/Path/…) — annotations bind them, ops require them, mismatches are
 loud. Numeric sorts (`Distance`/`Angle`/`Ratio`/`Scale`/`Length`/`Count`/`Index`)
-look like siblings in the same table (`NUMERIC`), but they are not held to the
-same standard: minting is scattered across at least three independent
-mechanisms that don't agree with each other or with the spec's own examples,
-and only ONE consuming gate in the entire checker (the 2026-07-29 charted
-`at:`/`spread:` coordinate-space gate) ever reads a numeric kind for anything
-beyond "is this any number at all." This file inventories what exists today —
-who mints a kind, who reads one, who conspicuously doesn't — with file:line
-evidence and probe results, so the next design conversation about "should
-numeric sorts be enforced, and where" starts from measurements instead of
-impressions.
+look like siblings in the same table (`NUMERIC`), but they were not (before the
+2026-07-29 enforcement slice) held to the same standard. This file inventories
+what existed at survey time — who mints a kind, who reads one, who
+conspicuously doesn't — with file:line evidence and probe results.
 
-**Status:** SURVEY ONLY — enforcement design unratified, nothing here is a
-decision. The binding half of the motivating TODO entry ("`let` annotations are
-sort-transparent") is DONE (both front ends, both spellings — see TODO.md); this
-file is the survey the TODO entry promised for the half that's still open.
-
-**How this file retires:** if a design is ratified from the option space in
-Part 4, it moves to `DECISIONS.md` (or `DEFERRED.md` if parked with a trigger)
-and this file is deleted or narrowed to what's left open. Until then, treat
-every table below as evidence, not a proposal.
+**Status:** RATIFIED-AND-IMPLEMENTED, PARTIALLY. The enforcement design
+surveyed here was ratified in `DECISIONS.md` ("Numeric-sort enforcement — kind
+arithmetic single-sourced, two new §3.8 slot gates, fn-param lowercase mint",
+2026-07-29) and implemented in four phases (see `TODO.md`'s now-closed
+`let`-sort-transparency entry for the phase list). Parts 1–3 below are now
+HISTORICAL — they describe the pre-slice state; where a finding was closed,
+it's marked inline. **This file is NARROWED to Part 4, the residual open
+questions the ratified decision explicitly declined to settle** — those are
+still live design questions, not measurements. Parts 1–3 are kept as the
+evidence trail (file:line + probe results a future design conversation about
+the residual questions would otherwise have to re-derive), not as an open
+survey.
 
 **Provenance.** Written 2026-07-29 alongside the `let`-annotation numeric-sort
 BINDING fix (TODO.md, `checker.py::_mint_let_sort` / `sem.rs::mint_let_sort`).
@@ -33,7 +30,9 @@ consumer, not just the one gate the TODO entry was filed against. All findings
 below are either a direct source read (file:line cited) or a live probe against
 `aitna.checker.check_text` / the Rust `aitna check --json` CLI (both front
 ends were run; a Rust-only inference could not be probed live is noted where it
-applies — the CLI doesn't expose internal `Type`s, only diagnostics).
+applies — the CLI doesn't expose internal `Type`s, only diagnostics). Ratified
+and implemented the same date (see Status above) — the measurements below
+predate the slice that acted on them by hours, not the usual longer gap.
 
 ---
 
@@ -81,10 +80,26 @@ Part 3's minting, not here).
 | ordinary arithmetic (`+ - * /`) on two numeric operands | `d * 2.0`, `d + a`, `r / d`, `d1 * d2` (all combinations of Distance/Angle/Ratio) | all → `Scalar`, 0 diags | (same code path; not independently re-probed per-combination, see Part 3) | `checker.py:4545`: *"arithmetic over numerics (any kind interconverts) -> Scalar"* — no combination is refused, and the KIND IS ALWAYS DISCARDED regardless of combination (Part 3 covers why this matters for minting) |
 | fn param / return numeric-kind annotation, LOWERCASE spelling | `fn mk(rr: distance): Solid = { let d: Distance = 0.3 … }` referencing `rr` where a kind is read | rr binds `Any` (not Distance) | (same `ann_type`, not independently re-probed) | `ann_type` (`checker.py:731`) only resolves `ANN_SORT`'s CAPITALIZED table — `distance` (lowercase, the corpus's own convention for `param`, and used inconsistently for `fn` params in the spec itself, see RESEARCH.md) resolves to nothing and the param binds `Any` |
 
-The pattern across every unchecked row: the checker treats "numeric" as a
-single undifferentiated bucket almost everywhere. The 2026-07-29 gate (Part 1
-row 1) is a narrow, deliberate exception, not the start of a trend that already
-exists elsewhere.
+The pattern across every unchecked row (AT SURVEY TIME): the checker treats
+"numeric" as a single undifferentiated bucket almost everywhere. The
+2026-07-29 gate (Part 1 row 1) is a narrow, deliberate exception, not the
+start of a trend that already exists elsewhere — that has now changed
+PARTIALLY (Phase C below closed 2 of the ~9 unchecked rows this table lists;
+Phase B closed the arithmetic-erasure row; Phase D closed the fn-param row).
+Per-row disposition after the 2026-07-29 enforcement slice:
+
+| slot | disposition |
+|---|---|
+| `rotx`/`roty`/`rotz`/`rotate` angle arg | **CLOSED** — E-SORT on Distance/Length/Ratio (Phase C2, DECISIONS.md) |
+| bare `gap:`/`offset:` | `gap:` **CLOSED** (E-SORT on Ratio, Phase C1); `offset:` still open — see Part 4 |
+| charted `linear`'s `offset:` | still open — see Part 4 (spec: polymorphic, no single kind) |
+| trig/math fns | still open — see Part 4 |
+| comparisons | still open — see Part 4 |
+| `move`'s vector components | still open — see Part 4 |
+| prim args | still open — see Part 4 |
+| `animate period:`/`rate:` timebase | still open — see Part 4 |
+| ordinary arithmetic (`+ - * /`) | **CLOSED** — propagates a kind via `aitna.units.kind_join` instead of always erasing (Phase B, DECISIONS.md); the erasure itself still raises nothing (rule 3) |
+| fn param/return numeric-kind annotation, lowercase spelling | **CLOSED** — `ann_type` now tries `PARAM_KIND_SORT` after `ANN_SORT` (Phase D, DECISIONS.md) |
 
 ---
 
@@ -103,7 +118,14 @@ exists elsewhere.
 | unary negation (`-x`) | PRESERVES the operand's kind exactly | `checker.py:4279` `_inf_Unary`: `if e.op == "neg": return self.infer(e.operand)` |
 | ordinary binary arithmetic (`+ - * /`) on two numeric operands | **ALWAYS ERASES to `Scalar`**, regardless of operand kinds or their agreement — measured for every pairing (`distance*scalar`, `distance+angle`, `ratio/distance`, `distance*distance`) | `checker.py:4545`; live probe, Part 2 table |
 
-### 3.2 The `%`-literal Rust gap, why it matters beyond the one gate it was scoped to
+### 3.2 The `%`-literal Rust gap, why it matters beyond the one gate it was scoped to — CLOSED (2026-07-29, Phase A2)
+
+**Closed.** Rust's general `infer()` (`ExprKind::Num`) now checks the `%`
+suffix directly and mints `Ratio` globally, matching `checker.py::_inf_Num`;
+the two gate-local special cases (`leaf_sort`/`numeric_leaf_sorts`) were
+simplified to plain `self.infer(e).sort` — one source of truth. See
+DECISIONS.md "Numeric-sort enforcement…", Phase A2. The measurement below is
+kept as the evidence trail for why this mattered beyond the one gate.
 
 Because Rust's GLOBAL `infer()` never tags a `%` literal as `Ratio` (only the
 two `at:`/`spread:`-local helpers do), any OTHER Rust consumer that reads a
@@ -156,60 +178,85 @@ tables to actually close the TODO entry's own repro.
 
 ---
 
-## Part 4 — the open question: should any of Part 2 gain a check, and how
+## Part 4 — residual open questions (NOT settled by the 2026-07-29 enforcement slice)
 
-**Nothing below is a decision.** The option space, enumerated neutrally, with
-what evidence each option would need before it could be ratified:
+**The option space below is what's LEFT after ratification**, not the original
+neutral enumeration (superseded — see DECISIONS.md "Numeric-sort enforcement…",
+2026-07-29, for what WAS decided: hard E-SORT where the spec fixes a slot's
+kind, exactly two new slots gated — `gap:` and the rotation angle arg —
+ordinary arithmetic propagates a kind instead of erasing, unitless Scalar
+always coerces, undecidable kinds never raise their own diagnostic). Nothing
+below is a decision; each still needs the evidence a future design
+conversation would want before ratifying it:
 
-- **Hard E-SORT per slot** (matching the Part 1 row 1 gate's own severity). Needs:
-  a survey of how many corpus/real-world assets would newly fail per slot
-  (Part 2's rows are corpus-UNPROBED for verdict impact — only the checked/
-  unchecked FACT was probed, not "how many assets currently rely on the
-  unchecked behavior"); a decision on whether `%` literals need the Rust
-  minting gap (3.2) closed FIRST, since a global fix there would itself move
-  verdicts anywhere a `%` literal's sort is read.
-- **W-tier (warn, don't refuse).** Needs: the same corpus-impact survey, plus a
-  message-quality pass per slot (a warning nobody can act on is worse than
-  silence) — arithmetic erasure (`distance * scalar → Scalar`) in particular
-  has no obvious "fix" an author could apply without a result-kind design
-  question of its own (should `distance * scalar` MINT `Distance`? `ratio *
-  ratio`? — this is a design call, not a bug, and isn't answered here).
-- **I-tier nudge, opt-in.** The established precedent is **I-RATIO**
-  (DECISIONS.md 2026-07-29, `checker.py`'s `_all_literal_scalar_leaves` /
-  `sem.rs`'s `all_scalar_literal_leaves`): fires ONLY on an all-literal,
-  currently-non-ratio spelling, suggesting the self-documenting rewrite,
-  `--no-improve`-silenceable, and measured before shipping (11 real corpus
-  assets, ~110-130 fires per 6000 fuzz draws — "give the lever teeth", per
-  CONTRIBUTING.md). Any nudge-tier proposal for Part 2's slots should hold
-  itself to the same bar: measured fire count, not a guess.
-- **Do nothing per-slot** (status quo, documented). Cheapest option; the cost
-  is exactly what this survey exists to make legible — an author currently
-  gets ZERO signal that `rotx d` (a Distance) or `gap: r` (a Ratio) might be a
-  mistake, and arithmetic silently launders every kind mismatch to `Scalar`.
-
-Also explicitly unanswered here (per the task that produced this file):
-whether `fn` param/return annotations should gain the lowercase-spelling mint
-`let` just got; whether the three independent kind-lookup tables (3.3) should
-ever be unified; whether the Rust `%`-literal gap (3.2) should be closed
-globally; whether cross-numeric-kind `let` CONFORMANCE (e.g. `let d: Distance =
-<a Ratio>`) should ever be checked, matching value-sort conformance's existing
-(if narrow) `check_let_ann` coverage.
+- **The three independent kind-lookup tables (3.3) remain UNIFIED-IN-USE but
+  NOT unified-in-STRUCTURE.** Phase A1 fixed `sem.rs`'s DOF-units decider to
+  route through `crate::units` instead of duplicating it (closing the
+  cross-language divergence), but `units.py::dof_expr_kind`'s own local
+  literal match (`m.ann if m.ann in ("ratio", "distance", "length", "angle")`)
+  is still a THIRD table, distinct in shape from `PARAM_KIND_SORT` (lowercase,
+  `param`/`let`/now `fn`) and `ANN_SORT` (capitalized, `let`/`fn` value+numeric
+  sorts) — it doesn't share a lookup function with either, just happens to
+  agree on the strings it recognizes. Whether these should ever collapse into
+  ONE table (and what that would mean for `dof_expr_kind`'s deliberately
+  DIFFERENT `+`/`-` opaque-handling, see `DECISIONS.md` rule 4's rationale for
+  why `kind_join` was NOT merged into it) is still open.
+- **Cross-numeric-kind `let`/`fn` CONFORMANCE** (`let d: Distance = <a
+  Ratio-kind param>`, or the `fn`-param equivalent) remains deliberately
+  UNCHECKED — the mint binds the DECLARED kind unconditionally, regardless of
+  what the RHS's own inferred kind is; nothing flags the mismatch AT THE
+  BINDING SITE (only a downstream kind-aware gate might, incidentally). This
+  mirrors value-sort conformance's own narrow `check_let_ann` coverage, but
+  hasn't been extended to numeric kinds. Needs: a decision on severity
+  (E-SORT, matching value-sort conformance? W-tier, since a numeric kind
+  "interconverts" more freely per the DOF-units algebra's own coercion rule?)
+  and a corpus-impact survey — unmeasured.
+- **Every slot Part 2 measured as unchecked, MINUS the two Phase C closed**
+  (`gap:`, rotation angle), stays unchecked, by explicit ratified choice
+  (rule 1: "the spec doesn't fix their kinds; leave them"), not oversight:
+  `offset:` (linear's pitch is spec-documented as polymorphic — length AND
+  ratio forms, no single kind), trig/math fns (`sin`/`cos`/…, always return
+  bare Scalar so even a kind-checked arg couldn't carry one through),
+  comparisons (`<`/`>`/…, unconditional Bool), `move`'s vector components,
+  prim args (radius/height/size — a Ratio radius and a Distance radius are
+  equally "num" today), `animate period:`/`rate:` (no "time" kind exists in
+  the language at all). Any future proposal to gate one of these needs its own
+  spec citation (a slot the spec text FIXES a kind for, per rule 1's
+  threshold) or a fresh design ratification for a slot the spec leaves
+  polymorphic/unconstrained — not an extension of this slice's rules by
+  analogy.
+- **W-tier / I-tier nudges for any of the above.** The established precedent
+  is **I-RATIO** (DECISIONS.md 2026-07-29, `checker.py`'s
+  `_all_literal_scalar_leaves` / `sem.rs`'s `all_scalar_literal_leaves`):
+  fires ONLY on an all-literal, currently-non-ratio spelling, `--no-improve`-
+  silenceable, and measured before shipping (11 real corpus assets, ~110-130
+  fires per 6000 fuzz draws). Rule 2 (DECISIONS.md) closes this door for THIS
+  slice ("no new I-tier lints beyond the existing I-RATIO") — any future nudge
+  for a Part 2 slot needs its own measured-fire-count justification, held to
+  the same bar, and is a fresh proposal, not something this slice pre-approved.
 
 ---
 
 ## Cross-links
 
-- `TODO.md` — "`let` annotations are sort-transparent": binding half DONE,
-  points enforcement design here. A fresh, separate bug entry ("Rust's
-  DOF-units decider ignores a `let`'s annotation entirely") was filed
-  alongside it — found while surveying, not part of the design question.
+- `DECISIONS.md` — "Numeric-sort enforcement — kind arithmetic single-sourced,
+  two new §3.8 slot gates, fn-param lowercase mint" (2026-07-29): the
+  ratification this file's survey fed. Read that first for WHAT was decided;
+  this file now holds only the evidence trail (Parts 1–3) and the residual
+  open questions (Part 4) the decision didn't settle.
+- `TODO.md` — "`let` annotations are sort-transparent": both the binding half
+  and the enforcement half are DONE (2026-07-29). "Rust's DOF-units decider
+  ignores a `let`'s annotation entirely" (found while surveying, filed
+  alongside the binding fix) is also DONE — closed in Phase A1 of the
+  enforcement slice, not a separate follow-up.
 - `CLAUDE.md` — plan-file row updated to list this file.
 - `RESEARCH.md` — "A numeric kind has TWO spellings, resolved by TWO
-  INDEPENDENT tables that don't agree with each other" holds the casing-split
-  landmine in the durable-gotcha register; this file holds the full survey.
+  INDEPENDENT tables that don't agree with each other" — Phase D extended the
+  `fn`-param table-try to match `let`'s; the landmine entry itself may need a
+  scope update if `fn`'s asymmetry was its whole point (check before editing).
 - `SORTS_AND_RECOVERY_PLAN.md` — a DIFFERENT topic (path sorts / `segment` as a
   facet + diagnostic recovery modes). Despite the name overlap with "sorts",
   nothing in this file belongs there and nothing there belongs here.
 - I-RATIO (DECISIONS.md 2026-07-29) — cited in Part 4 as the working
   precedent for what a measured, teeth-having nudge-tier lint looks like in
-  this codebase, if that tier is ever chosen for any Part 2 slot.
+  this codebase, if that tier is ever chosen for any residual Part 4 slot.

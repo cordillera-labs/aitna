@@ -255,10 +255,15 @@ which of at least three unrelated lookup mechanisms reads it, and they disagree:
 - **`let x: Distance` / `fn f(x: Distance)`** — resolves via `ANN_SORT`
   (checker.py ~261), keyed CAPITALIZED. `parse_ann` accepts either an SORT or
   IDENT token, so `let x: distance` (lowercase) parses FINE but silently
-  resolves to nothing in `ANN_SORT` — no mint, no error, just inert (closed for
-  `let` 2026-07-29, TODO "`let` annotations are sort-transparent" — mint now
-  tries `ANN_SORT` then falls back to `PARAM_KIND_SORT`, so `let` finally
-  accepts BOTH; `fn` params still resolve ONLY the capitalized spelling).
+  resolves to nothing in `ANN_SORT` — no mint, no error, just inert. CLOSED for
+  BOTH `let` (2026-07-29, TODO "`let` annotations are sort-transparent") AND
+  `fn` params/returns (2026-07-29, numeric-sort enforcement slice Phase D,
+  DECISIONS.md) — `_mint_let_sort`/`mint_let_sort` (for `let`) and `ann_type`
+  (for `fn`, also the fn-value-referenced-as-name path) both now try `ANN_SORT`
+  first, then fall back to `PARAM_KIND_SORT` filtered to NUMERIC kinds — so
+  `let` AND `fn` both accept either spelling for a numeric kind. Value-sort
+  resolution (Solid/Surface/Path/…) is untouched in both — `ANN_SORT` still
+  owns those exclusively, it has no lowercase counterpart to fall back to.
 - **`units.py::dof_expr_kind`** (the slide/travel DOF-units decider,
   `units.py:40`) reads a `let`'s annotation directly against its OWN lowercase
   table (`m.ann in ("ratio", "distance", "length", "angle")`) — the OPPOSITE
@@ -272,9 +277,13 @@ sections (compare `aitna_cheatsheet.md:974` `fn cap(r: Distance): Surface` vs
 in `let`/`fn` position should use. Measured: the corpus overwhelmingly uses
 lowercase for `let` (784 of 862 numeric-kind-annotated `let` lines) — matching
 `param`'s spelling, not `ANN_SORT`'s. See `NUMERIC_SORTS_PLAN.md` for the full
-survey (consuming sites, minting rules, unchecked slots); the design question
-of whether these tables should ever be unified is explicitly OUT of scope
-there (survey, not a decision).
+survey (consuming sites, minting rules, unchecked slots) and DECISIONS.md
+"Numeric-sort enforcement…" (2026-07-29) for what was ratified. The BINDING
+casing gap is closed for `let` and `fn` (above); `units.py::dof_expr_kind`'s
+OWN separate lowercase table (third bullet above) is UNCHANGED — it still
+doesn't share a lookup function with `PARAM_KIND_SORT`/`ANN_SORT`, just agrees
+on the strings it recognizes. Whether all three should ever structurally
+unify remains an open question — `NUMERIC_SORTS_PLAN.md` Part 4.
 
 ---
 

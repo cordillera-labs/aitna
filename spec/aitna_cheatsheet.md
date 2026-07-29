@@ -124,7 +124,10 @@ align (<frame>)          arm |> align (dock @ center) pose AT a frame (orient +Z
 There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz angle`
 (one axis) or `rotate angle (x,y,z)` (arbitrary axis: angle + an axis VECTOR, grouped
 like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
-argument is an error.
+argument is an error. The angle arg's SORT is checked: a `Distance`/`Length`/`Ratio`-
+sorted value (a declared `param d: distance`, etc.) is E-SORT ("rotation takes an
+angle") — a bare Scalar or an `Angle`-kind value both build fine; a fraction needs
+an explicit turn (`rotz (frac * tau)`).
 
 **Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`) — three ops, by intent:
 - `part |> move (<frame>)` — translate to the frame's POSITION only; **discards orientation**
@@ -346,7 +349,9 @@ grid      grid rows:4 cols:3 gap:(2,2) at:(0,0,1) of { tile }   (2-D pitch only 
             third axis to PRICE (gap:/spread:); a literal 3-tuple `gap:` is refused, E-ARG. `at:` IS
             a 3-axis world-space recentre translate of the lattice — a POINT, same as ring/radial's
             `at:` below. Bare `spread:` is refused (E-ARG — no bounded [0,1] domain in free space to
-            normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill)
+            normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
+            `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
+            belongs in `spread:` instead
 linear    linear count:8 offset:(1,0,0) at:(0,0,1) of { rung }   (bare `at:` recentres the row, same
             3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
@@ -724,7 +729,10 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   combinators table above), so a `%` component there is the reverse confusion and
   is refused too (E-SORT); bare `spread:` has no domain to normalize against at all
   and is refused outright (E-ARG — mount `on <surface>` for the ratio-fill, or use
-  `gap:`/`offset:` for a metric pitch in free space).
+  `gap:`/`offset:` for a metric pitch in free space). The DUAL confusion is refused
+  too: `gap:` is `grid`'s METRIC pitch (a length), so a `Ratio`-sorted value there —
+  a `%` literal or a declared ratio — is E-SORT, both bare and charted (it belongs
+  in `spread:` instead).
   Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).

@@ -443,3 +443,108 @@ range checking), and the full test suite (including every existing corpus-oracle
 regression test) stayed green afterward — every other Rust consumer of a param's Type
 only ever tested broad `NUMERIC` membership, which a more specific NUMERIC subtype still
 satisfies, so nothing downstream depended on the coarse `Scalar`.
+
+## Numeric-sort enforcement — kind arithmetic single-sourced, two new §3.8 slot gates, fn-param lowercase mint (RATIFIED by Alex, 2026-07-29)
+
+Closes `NUMERIC_SORTS_PLAN.md`'s survey question ("now that a `let`'s declared kind
+actually reaches inference, what in the language would even notice?") with four
+rules, normatively grounded in opsem §3.8 ("Surface placement", the `gap:`/`spread:`
+keyword-fixes-the-unit table) and the "DOF units by sort" paragraph (the kind-
+arithmetic algebra: unitless literals coerce, `ratio × distance` is a `distance`,
+`distance / distance` is a `ratio`, anything opaque is undecidable):
+
+1. **Where the SPEC fixes a slot's numeric kind, a declared kind that contradicts it
+   is E-SORT — both directions**, same severity as the existing charted `at:`/
+   `spread:` gate (decision 3, 2026-07-29 above). Implemented as two NEW gates this
+   slice: `gap:` (grid, bare and charted — a metric pitch, `δ:LENGTH`) refuses a
+   RATIO-sorted leaf, pointing at `spread:`; `rotx`/`roty`/`rotz`/`rotate`'s angle
+   argument (spec-fixed to an Angle) refuses a Distance/Length/Ratio-sorted leaf.
+   Both are the direct dual of an existing gate (`gap:` mirrors the
+   distance-in-`spread:` refusal; the rotation gate is the ONLY place besides
+   `at:`/`spread:` where the spec names a slot's kind outright). Ranged forms
+   (`gap:(a..b, …)`) are walked endpoint-wise, matching the existing gate's
+   `_numeric_leaf_types`/`numeric_leaf_sorts` leaf-walk. NOT gated: `offset:`
+   (linear's pitch is spec-documented as polymorphic — length AND ratio forms, no
+   single kind to enforce), trig/math fns, prim args, comparisons, `move`'s vector
+   components — the spec doesn't fix a single kind for any of these (see
+   `NUMERIC_SORTS_PLAN.md`'s Part 4 option space for the full residual list, most of
+   which stays deliberately unratified/open — this slice enforces exactly the two
+   slots the spec text names, not a general "numeric sorts are now hard-typed"
+   policy shift).
+
+2. **Unitless `Scalar` always coerces silently** — banning a bare literal would
+   break the corpus, and the spec's own DOF-units paragraph states it as the rule
+   ("unitless literals coerce"). No new I-tier lints beyond the existing I-RATIO
+   (2026-07-29 above); a nudge for any of Part 4's other slots needs its own
+   measured-fire-count justification before it ships, same bar I-RATIO held itself
+   to — out of this slice.
+
+3. **Where a kind is undecidable/opaque, emit NOTHING** (or keep the existing
+   W-DOF-UNITS where it already applies) — never guess. Ordinary binary arithmetic
+   (`+ - * /`) over two numeric operands used to ALWAYS erase to `Scalar`
+   regardless of the operands' kinds (`checker.py` 4545, the last row of
+   `NUMERIC_SORTS_PLAN.md`'s Part 3.1 minting survey); it now PROPAGATES a kind
+   via the opsem algebra (same-kind `+`/`-` preserves, `ratio × K = K`, `K / K =
+   Ratio`, mixed distinct kinds erase) but the erasure itself still raises nothing
+   — an author gets no diagnostic for `distance + angle`, only downstream, if that
+   Scalar (or a correctly-propagated kind) happens to reach an existing kind-aware
+   gate (the charted `at:`/`spread:`/`gap:` gates, the Range kind-compat check,
+   W-DOF-UNITS). Cross-numeric-kind `let`/`fn` CONFORMANCE (`let d: Distance = <a
+   Ratio>`) remains deliberately UNCHECKED — same "never guess without a design
+   call" reasoning, still open (`NUMERIC_SORTS_PLAN.md` Part 4).
+
+4. **Kind arithmetic is SINGLE-SOURCED through `aitna.units` (Python) /
+   `rust/aitna-core/src/units.rs` (Rust), used by general inference — no per-site
+   reimplementations.** A new pure `kind_join(op, a, b)` in `units.py`/`units.rs` is
+   the one place the opsem algebra lives for ordinary arithmetic; `checker.py`'s
+   `_inf_Bin` and `sem.rs`'s `infer_bin` both call it rather than reimplementing.
+   Deliberately NOT merged with the pre-existing `dof_expr_kind` DOF-expression
+   decider (same file): `dof_expr_kind`'s `+`/`-` arm treats an unresolvable
+   sub-expression (a fn call) the same as an untagged literal, a decider-specific
+   bias with no equivalent state in general inference (every operand there already
+   has a concrete `Type.sort`, never an unresolved AST node) — merging would either
+   lose that bias or invent a case general inference never produces. Applying rule
+   4 to the SORTED-out finding below (the actual bug this rule caught) is what
+   makes rule 4 more than a style preference.
+
+**Implementation order (four phases, one commit each — `git log --oneline` on
+`main` for the exact commits):**
+
+- **Phase A — foundational port-gap fixes**, both filed TODO bugs: (A1) `sem.rs`
+  carried its OWN independent copy of `dof_expr_kind`/`decide_units`/`const_kind`,
+  entirely separate from `units.rs` (which `compile.rs`'s evaluator-side behavior
+  already used correctly) — the checker's copy's `Let` arm recursed straight into
+  the RHS and never read the `let`'s own annotation, so `let d: distance = 0.3`
+  driving a slide DOF diverged: Python (and the Rust EVALUATOR, via `units.rs`)
+  read it as decidable/absolute, but the Rust CHECKER read it as undecidable and
+  raised a bogus W-DOF-UNITS — a real checker/evaluator disagreement despite the
+  "single-sourced, so the warning and behavior can never disagree" claim in the
+  code's own comments. Fixed by deleting the duplicate and routing `sem.rs`
+  through `crate::units` directly (rule 4, applied retroactively to a mechanism
+  that predates this slice). (A2) Rust's general `infer()` never tagged a
+  `%`-suffixed literal Ratio (only two gate-local helpers local to the `at:`/
+  `spread:` gate did) — `checker.py::_inf_Num` does this globally. Fixed by moving
+  the tag into `ExprKind::Num`'s general arm and deleting the now-redundant local
+  special case; traced to a real divergence (`infer_range`, so `50%..80%`'s
+  Range element tagged Scalar in Rust vs Ratio in Python, reaching the Range
+  kind-compat gate).
+- **Phase B — kind arithmetic propagation** (rules 3/4 above): the centerpiece,
+  described under rule 4.
+- **Phase C — the two new slot gates** (rule 1 above: `gap:`, rotation angle).
+- **Phase D** — `ann_type` (a `fn` param/return annotation) resolved ONLY the
+  capitalized `ANN_SORT` table, so `fn mk(rr: distance)` bound `rr: Any` — the SAME
+  two-table casing gap the `let`-mint fix closed for `let`, left open for `fn` at
+  the time (that commit's own scope note, and `NUMERIC_SORTS_PLAN.md` Part 2's last
+  row). Closed the same way: try `ANN_SORT` first, fall back to `PARAM_KIND_SORT`
+  filtered to NUMERIC kinds only (value-sort resolution untouched).
+
+**Corpus impact: ZERO across all four phases.** Every phase's stop rule (dump every
+diagnostic — code, line, column — over all 290 corpus assets, both front ends,
+before vs after) came back byte-identical; `diag_surface` confirmed 0 divergent
+after each phase too. No corpus asset was rewritten; no phase needed a
+STOP-AND-REPORT. `fuzz_sem` gained two new levers for the Phase C gates (rotating
+the RATIO/wrong-kind source through a `%` literal, a declared `param`, and a
+declared `let`, matching the existing `at:`/`spread:` lever's declaration-form
+rotation): isolated measurement over 6000 fresh seeds landed 482 draws on the
+`gap:` lever and 458 on the rotation lever, E-SORT firing on BOTH Python and Rust
+for 100% of landed draws either way.
