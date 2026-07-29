@@ -1,34 +1,31 @@
 #!/usr/bin/env python3
 """
-oracle — the codemod->PEG grammar-coverage oracle (GRAMMAR_SPEC §9).
+oracle — the corpus->PEG grammar-coverage oracle (GRAMMAR_SPEC §9).
 
-For every corpus `.aitna` file:
-    pre-freeze parse (aitna.parser)  ->  re-emit post-freeze (emit_postfreeze)
-    ->  the frozen-grammar token-PEG (grammar_peg) MUST accept.
+For every corpus `.aitna` file: the frozen-grammar token-PEG (grammar_peg) MUST
+accept the source directly. (Since the S4 corpus flip the corpus IS post-freeze;
+the old route — pre-freeze parse -> `emit_postfreeze` re-emit -> PEG — retired
+with the flip, so the oracle now grades the exact bytes every other front end
+reads.)
 
 Plus a NEGATIVES list of post-freeze strings the frozen grammar must REJECT
-(the silent-error classes the freeze kills). Prints coverage + every false
-reject (the worklist for growing the PEG) / false accept.
+(the silent-error classes the freeze kills) and the BOUNDARY tier-2 cases the
+grammar must permissive-parse while the shared checker rejects them. Prints
+coverage + every false reject (the worklist for growing the PEG) / false accept.
 
-This is the CHEAP grammar-coverage oracle. It does NOT check semantics — that
-is the separate vertex-hash oracle (build migrated source, diff geometry), a
-follow-on that needs Blender.
+This is the CHEAP grammar-coverage oracle. It does NOT check semantics — the
+cross-language differentials (`ir_equiv`, `diag_surface`, `same_source_equiv`)
+own that.
 
 Run:  python3 -m grammar_freeze.oracle
-      python3 -m grammar_freeze.oracle -v      # show a re-emit sample
+      python3 -m grammar_freeze.oracle -v      # show a parsed sample
 """
 from __future__ import annotations
 import glob
 import sys
 
-from aitna.parser import parse as pre_parse
 from aitna.checker import check_text
-from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
-
-# pre-freeze files the corpus baseline already excludes (memory: robot_penny uses
-# the retired `spin of tire` form; it does not parse pre-freeze either).
-SKIP = {'designs/robot_penny.aitna'}
 
 # post-freeze strings the frozen grammar must REJECT (the freeze's silent-error
 # classes + a few structural negatives). Each is a full toplevel program.
@@ -89,46 +86,32 @@ def check_boundary():
 
 
 def check_positive(path):
-    """Return (ok, detail). ok=True if pre-parse -> re-emit -> PEG-accept."""
+    """Return (ok, detail). ok=True if the frozen grammar accepts the source."""
     src = open(path).read()
     try:
-        prog = pre_parse(src)
-    except Exception as e:
-        return (None, f'pre-parse fail: {type(e).__name__}: {e}')
-    try:
-        emitted = E.emit_program(prog)
-    except Exception as e:
-        return (False, f're-emit fail: {type(e).__name__}: {e}')
-    try:
-        G.parse(emitted)
-        return (True, emitted)
+        G.parse(src)
+        return (True, src)
     except SyntaxError as e:
-        return (False, f'PEG reject: {e}\n    --- re-emit ---\n' +
-                '\n'.join('    ' + ln for ln in emitted.splitlines()))
+        return (False, f'PEG reject: {e}')
 
 
 def main():
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True) + glob.glob('designs/*.aitna'))
-    files = [f for f in files if f not in SKIP]
+    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
 
-    accepted, rejected, skipped = [], [], []
+    accepted, rejected = [], []
     for f in files:
         ok, detail = check_positive(f)
-        if ok is None:
-            skipped.append((f, detail))
-        elif ok:
+        if ok:
             accepted.append(f)
         else:
             rejected.append((f, detail))
 
     print(f'=== POSITIVES (corpus must parse) ===')
     print(f'  files: {len(files)}   accepted: {len(accepted)}   '
-          f'rejected: {len(rejected)}   pre-parse-skipped: {len(skipped)}')
+          f'rejected: {len(rejected)}')
     for f, d in rejected:
         print(f'\n  [FALSE REJECT] {f}\n    {d}')
-    for f, d in skipped:
-        print(f'  [skip] {f} — {d}')
 
     print(f'\n=== NEGATIVES (frozen grammar must reject) ===')
     neg_ok = 0
@@ -148,12 +131,12 @@ def main():
         print(f'  [{"ok " if ok else "FAIL"}] {name}: {detail}')
 
     if verbose and accepted:
-        print(f'\n=== re-emit sample: {accepted[0]} ===')
+        print(f'\n=== parsed sample: {accepted[0]} ===')
         print(check_positive(accepted[0])[1])
 
-    cov = len(accepted) / max(1, len(files) - len(skipped)) * 100
-    print(f'\n=== COVERAGE: {len(accepted)}/{len(files) - len(skipped)} '
-          f'parseable files accept ({cov:.1f}%);  '
+    cov = len(accepted) / max(1, len(files)) * 100
+    print(f'\n=== COVERAGE: {len(accepted)}/{len(files)} '
+          f'corpus files accept ({cov:.1f}%);  '
           f'{neg_ok}/{len(NEGATIVES)} negatives reject;  '
           f'{bnd_ok}/{len(bnd)} boundary ===')
     return 0 if not rejected and neg_ok == len(NEGATIVES) and bnd_ok == len(bnd) else 1
