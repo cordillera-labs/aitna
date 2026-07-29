@@ -261,6 +261,10 @@ implemented.
    value (`mirror (plane normal:… at:…)`, which `_call_section` already parses
    for a different op, `evaluator.py:2340-2349`)? The `plane` form reuses an
    existing value shape and reads better for a named plane.
+   **Broadened 2026-07-28 → TODO.md "first-class `plane` syntax for mirror and
+   friends"**: uniform `plane` spelling across mirror/section/halfspace (layer 1)
+   and a real bindable/transportable Plane value (layer 2). The frieze/glide
+   generators here should consume whatever that lands.
 
 ---
 

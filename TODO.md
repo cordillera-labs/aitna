@@ -132,6 +132,40 @@ Two decisions, then the work:
    refused — never truncated. `fuzz_sem`'s arg-family levers are the natural
    home (recent commits already added prim/combinator arg-family levers).
 
+## language: first-class `plane` syntax for mirror and friends
+
+Every op that consumes a cut/mirror plane should accept one `plane` spelling —
+today the vocabulary is fragmented (surveyed 2026-07-28):
+
+| op | spelling today |
+|---|---|
+| `halfspace` | BOTH: loose `normal:(n) at:(p)` args AND `halfspace (plane normal:… at:…)` |
+| `section` | `plane`/`halfspace` head only: `section solid (plane normal:… at:…)` |
+| `mirror` | loose `normal:(n) at:(p)` only (at: landed 2026-07-28 with the Householder fix) |
+
+And the existing "plane value" is a spelling, not a value: `halfspace`/`section`
+pattern-match `A.Call head == "plane"` **syntactically at each consumer**
+(`evaluator.py:675`, `_call_section` 2340) — you cannot `let p = plane normal:… at:…`
+and pass `p`, and a bare `plane s` is something else entirely (a PRIM alias for
+`quad`, `vocab.py:186` / `_call_plane`). So the work is two-layered:
+
+1. **Uniform spelling (cheap):** `mirror (plane normal:… at:…)` accepted alongside
+   the loose args, same consumer-side pattern-match `halfspace` uses. Closes
+   PATH_LAYOUT B-b's mirror half without any new value machinery.
+2. **A real Plane value (the design call):** checker sort + evaluator value so a
+   plane can be named (`let cutplane = plane …`), reused across `mirror`/`section`/
+   `halfspace`, and — the genuinely new power — TRANSPORTED (`|> move`/`rot`
+   composes the plane like any frame; a plane is a covector+point pair under
+   §3.2.1 laws). Design questions: does the `quad`-alias `plane` collide (bare
+   `plane 1` vs `plane normal:…` — disambiguate by named args, or rename one);
+   which selector contexts join (`planar on s normal:` and `faces/edges normal:`
+   are direction predicates, arguably NOT planes — decide the boundary); and the
+   future frieze/glide generators (PATH_LAYOUT Part B) will want the same value.
+
+Layer 1 is safe standalone; layer 2 should be one deliberate slice (spec + checker
++ both evaluators + corpus probe) and coordinates with PATH_LAYOUT B-b — update
+that entry when either layer lands.
+
 ## language: the 1-D placement domain + frieze symmetry — see PATH_LAYOUT_AND_FRIEZE_PLAN.md
 
 A path as a placement domain (`linear count:12 along seam of { rivet }`), symmetry
