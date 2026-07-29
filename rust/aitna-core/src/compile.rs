@@ -5140,7 +5140,7 @@ pub(crate) fn combinator_stamps(
         return chart_stamps(name, surf, comb_call, env, skips);
     }
     match call_head_name(head) {
-        Some("mirror") => mirror_stamps(head),
+        Some("mirror") => mirror_stamps(head, env),
         Some("linear") => linear_stamps(head, env),
         Some("map") => map_stamps(head, env),
         // `_frames_for` place branch (`evaluator.py:2659`): `place` EVALUATES its
@@ -5250,23 +5250,17 @@ fn grid_gap(head: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
     })
 }
 
-/// The per-copy stamp maps for a `mirror(axis:x|y|z)`: copy 0 identity, copy 1
-/// the reflection (det = −1, which fires the pseudovector hinge-axis law).
-fn mirror_stamps(head: &Expr) -> Result<Vec<Mat4>, String> {
-    let ExprKind::Call { named, .. } = &head.kind else {
-        return Err("mirror is not a call".into());
-    };
-    let axis = named.iter().find(|(n, _)| n == "axis").map(|(_, e)| e);
-    let scale = match axis.map(|e| &e.kind) {
-        Some(ExprKind::Name(a)) => match a.as_str() {
-            "x" => [-1.0, 1.0, 1.0],
-            "y" => [1.0, -1.0, 1.0],
-            "z" => [1.0, 1.0, -1.0],
-            _ => return Err("mirror axis must be x/y/z".into()),
-        },
-        _ => return Err("mirror needs a named axis: x|y|z (normal: is chart-adjacent)".into()),
-    };
-    Ok(vec![Mat4::IDENT, Mat4::scale(scale)])
+/// The per-copy stamp maps for a `mirror(…)`: copy 0 identity, copy 1 the
+/// reflection (det = −1, which fires the pseudovector hinge-axis law). The
+/// reflect map is the SHARED `Env::mirror_mat` — the same code the raw-geo
+/// tier uses (reference `_mirror_mat`, `evaluator.py:3314`): cardinal fast
+/// path (exact diagonal, wire-byte stable), Householder `I − 2n̂n̂ᵀ` for
+/// genuinely oblique normals, `at:(p)` plane offset — so the instance tier
+/// cannot drift from the raw-geo tier. (This tier used to refuse every
+/// `normal:` spelling and a missing `axis:`; it now matches the reference,
+/// which defaults a bare `mirror` to the x-reflection.)
+fn mirror_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
+    Ok(vec![Mat4::IDENT, env.mirror_mat(head)?])
 }
 
 /// A primitive arg by position OR colon-name (`_parg`) as a scalar, else default.

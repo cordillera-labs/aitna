@@ -1698,7 +1698,7 @@ impl<'a> Env<'a> {
     /// `_call_mirror` (`evaluator.py:3260`), the non-rigged (raw-geo) tier: a
     /// `mirror(axis:…) of { … }` body evaluates to `sides = [subj, subj]` (UNIFORM,
     /// no `i:` binder) or per-side (`i = 0` original, `1` reflected, when a binder
-    /// is present), then `reflect = Mat4.scale(_mirror_scale)` and the Group is
+    /// is present), then `reflect = _mirror_mat(head)` and the Group is
     /// `[sides[0], Xf(reflect, sides[1])]` (original, then reflected). The rigged
     /// branch (a jointed sub-shape body) is handled by the instance harvest, not
     /// here, so this always emits a rig-less, non-stamped `Group`.
@@ -1719,7 +1719,7 @@ impl<'a> Env<'a> {
             let subj = self.eval(&body.result)?;
             (subj.clone(), subj)
         };
-        let reflect = Mat4::scale(self.mirror_scale(head)?);
+        let reflect = self.mirror_mat(head)?;
         // `_apply_mat(sides[1], reflect)`: a plain geo reflects by wrapping in one
         // outer `Xf(reflect, subj)` — item order is original, then reflected.
         let mirrored = apply_mat(side1, reflect);
@@ -2166,45 +2166,97 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// `_mirror_scale` (`evaluator.py:3315`): the reflect scale vector for
-    /// `mirror(axis:x|y|z)` (a named principal axis) or `mirror(normal:(v))` with a
-    /// CARDINAL normal (exactly one non-zero component → −1 in that lane). An
-    /// oblique normal is REFUSED, matching the reference guard: a diagonal scale
-    /// cannot reflect across an oblique plane (two negated lanes is a det +1
-    /// rotation, three a point inversion) — the Householder form is the real fix
-    /// (TODO.md "mirror normal:"). A missing/unrecognized axis falls through to the
-    /// default x-reflection (matching the reference — it does NOT error here).
-    fn mirror_scale(&mut self, head: &Expr) -> Result<[f64; 3], String> {
+    /// `_mirror_mat` (`evaluator.py:3314`): the reflect stamp for
+    /// `mirror(axis:x|y|z)` (a named principal axis) or `mirror(normal:(v))` (ANY
+    /// plane orientation), optionally conjugated by `at:(p)` — a POINT on the
+    /// mirror plane (`T(p)·H·T(−p)`; absent = a plane through the origin).
+    ///
+    /// CARDINAL planes (axis:, or a normal with exactly one non-zero component)
+    /// keep the exact diagonal scale matrix — a WIRE-BYTE contract, not an
+    /// optimization: a naive Householder on a cardinal n̂ writes `-0.0`
+    /// off-diagonals (−2·1·0), and the sign is observable in the IR wire
+    /// (pyjson prints `-0.0`; hinge_walker/mirror_probe goldens). Genuinely
+    /// oblique normals take the true reflection H = I − 2n̂n̂ᵀ (det −1 — the
+    /// §3.2.1 pseudovector hinge law fires); the arithmetic spelling is kept in
+    /// lockstep with the reference so the two agree bit-for-bit. A ZERO normal
+    /// refuses loudly (it picks no plane). A missing/unrecognized axis falls
+    /// through to the default x-reflection (matching the reference — it does
+    /// NOT error here). `pub(crate)` because the instance tier's
+    /// `compile::mirror_stamps` shares this exact map (one implementation, no
+    /// tier drift).
+    pub(crate) fn mirror_mat(&mut self, head: &Expr) -> Result<Mat4, String> {
         let named = clause_head_named(head);
+        let mut reflect: Option<Mat4> = None;
         if let Some((_, e)) = named.iter().find(|(k, _)| k == "axis") {
             if let ExprKind::Name(a) = &e.kind {
-                match a.as_str() {
-                    "x" => return Ok([-1.0, 1.0, 1.0]),
-                    "y" => return Ok([1.0, -1.0, 1.0]),
-                    "z" => return Ok([1.0, 1.0, -1.0]),
-                    _ => {}
-                }
+                reflect = match a.as_str() {
+                    "x" => Some(Mat4::scale([-1.0, 1.0, 1.0])),
+                    "y" => Some(Mat4::scale([1.0, -1.0, 1.0])),
+                    "z" => Some(Mat4::scale([1.0, 1.0, -1.0])),
+                    _ => None,
+                };
             }
         }
-        if let Some((_, e)) = named.iter().find(|(k, _)| k == "normal") {
-            let v = self.eval(e)?.v3()?;
-            let live = [v[0].abs() > 1e-6, v[1].abs() > 1e-6, v[2].abs() > 1e-6];
-            if live.iter().filter(|&&hit| hit).count() != 1 {
-                return Err(format!(
-                    "mirror normal:({}, {}, {}) is not a cardinal-plane reflection — \
-                     an oblique mirror needs the Householder form, which is not \
-                     implemented yet; give a normal with exactly one non-zero \
-                     component, or axis:x|y|z",
-                    v[0], v[1], v[2]
-                ));
+        if reflect.is_none() {
+            if let Some((_, e)) = named.iter().find(|(k, _)| k == "normal") {
+                let v = self.eval(e)?.v3()?;
+                let live = [v[0].abs() > 1e-6, v[1].abs() > 1e-6, v[2].abs() > 1e-6];
+                reflect = match live.iter().filter(|&&hit| hit).count() {
+                    0 => {
+                        // a zero vector picks no plane — refuse loudly (never
+                        // emit a silent identity "mirror")
+                        return Err(format!(
+                            "mirror normal:({}, {}, {}) is degenerate — a zero \
+                             vector does not pick a mirror plane; give a non-zero \
+                             normal, or axis:x|y|z",
+                            v[0], v[1], v[2]
+                        ));
+                    }
+                    1 => {
+                        // cardinal fast path: same diagonal, bit-for-bit, as ever
+                        Some(Mat4::scale([
+                            if live[0] { -1.0 } else { 1.0 },
+                            if live[1] { -1.0 } else { 1.0 },
+                            if live[2] { -1.0 } else { 1.0 },
+                        ]))
+                    }
+                    _ => {
+                        // Householder H = I − 2n̂n̂ᵀ (same op order as the reference)
+                        let [x, y, z] = v;
+                        let l = (x * x + y * y + z * z).sqrt();
+                        let (x, y, z) = (x / l, y / l, z / l);
+                        Some(Mat4 {
+                            m: [
+                                1.0 - 2.0 * x * x,
+                                -2.0 * x * y,
+                                -2.0 * x * z,
+                                0.0,
+                                -2.0 * x * y,
+                                1.0 - 2.0 * y * y,
+                                -2.0 * y * z,
+                                0.0,
+                                -2.0 * x * z,
+                                -2.0 * y * z,
+                                1.0 - 2.0 * z * z,
+                                0.0,
+                                0.0,
+                                0.0,
+                                0.0,
+                                1.0,
+                            ],
+                        })
+                    }
+                };
             }
-            return Ok([
-                if live[0] { -1.0 } else { 1.0 },
-                if live[1] { -1.0 } else { 1.0 },
-                if live[2] { -1.0 } else { 1.0 },
-            ]);
         }
-        Ok([-1.0, 1.0, 1.0])
+        let mut reflect = reflect.unwrap_or_else(|| Mat4::scale([-1.0, 1.0, 1.0]));
+        if let Some((_, e)) = named.iter().find(|(k, _)| k == "at") {
+            let p = self.eval(e)?.v3()?;
+            reflect = Mat4::translate(p)
+                .matmul(&reflect)
+                .matmul(&Mat4::translate([-p[0], -p[1], -p[2]]));
+        }
+        Ok(reflect)
     }
 
     /// `_cap_end` (`evaluator.py:945`): which end a `cap … at:` names — `start`/

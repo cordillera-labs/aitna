@@ -16,6 +16,7 @@ use std::path::Path;
 use aitna_core::ast::{NamedTag, StmtKind};
 use aitna_core::eval::Env;
 use aitna_core::geo::Geo;
+use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
 fn root() -> std::path::PathBuf {
@@ -1272,38 +1273,48 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
 }
 
-/// GREEN — the interim oblique-`normal:` guard (reference `_mirror_scale` parity,
-/// TODO.md "mirror normal:"): a diagonal scale reflects only across a CARDINAL
-/// plane — negating two components is a det +1 ROTATION (handedness kept, the
-/// §3.2.1 pseudovector hinge law never fires), three a point inversion — so
-/// anything but exactly one non-zero component refuses loudly instead of silently
-/// emitting the wrong transform. A cardinal `normal:` still reflects. (The
-/// instance tier's `compile::mirror_stamps` refuses ALL `normal:` spellings
-/// independently.)
+/// `mirror normal:(v)` accepts ANY plane orientation (Householder, 2026-07-28,
+/// reference `_mirror_mat` parity — TODO.md "mirror normal:" resolved). The
+/// cardinal fast path keeps the EXACT diagonal matrix (wire-byte contract: a
+/// naive Householder on a cardinal n̂ writes −0.0 off-diagonals); an oblique
+/// (1,1,1) is now a real plane reflection, NOT the old diag(−1,−1,−1) point
+/// inversion; and a ZERO normal still refuses loudly (it picks no plane).
 #[test]
-fn mirror_oblique_normal_is_refused() {
-    for bad in [
-        "mirror(normal: (1, 1, 0))",
-        "mirror(normal: (1, 1, 1))",
-        "mirror(normal: (0, 0, 0))",
-    ] {
-        let err = mirror_pair(bad).expect_err("oblique normal must refuse");
-        assert!(err.contains("cardinal-plane"), "wrong error for {bad}: {err}");
-    }
+fn mirror_zero_normal_refused_cardinal_bytes_kept_oblique_reflects() {
+    // zero normal: the only refusal left
+    let err = mirror_pair("mirror(normal: (0, 0, 0))").expect_err("zero normal must refuse");
+    assert!(err.contains("degenerate"), "wrong error for zero normal: {err}");
+
+    // cardinal: exact diagonal bytes, still improper
     let m = reflect_mat(mirror_pair("mirror(normal: (0, 0, -1))").expect("cardinal normal evals"));
     assert_eq!(m.xform_point([0.5, 0.0, 0.3]), [0.5, 0.0, -0.3]);
     assert!(m.linear_det() < 0.0, "cardinal reflection must be improper");
+    assert_eq!(
+        m.m,
+        Mat4::scale([1.0, 1.0, -1.0]).m,
+        "cardinal normal must keep the exact diagonal matrix (wire bytes)"
+    );
+
+    // oblique (1,1,1): a plane reflection, not a point inversion — the image of
+    // p keeps its in-plane component: p − 2(p·n̂)n̂ = (0.5,0,0.3) − (8/15)(1,1,1)
+    let m = reflect_mat(mirror_pair("mirror(normal: (1, 1, 1))").expect("oblique normal evals"));
+    let c = m.xform_point([0.5, 0.0, 0.3]);
+    let want = [0.5 - 8.0 / 15.0, -8.0 / 15.0, 0.3 - 8.0 / 15.0];
+    for (a, b) in c.iter().zip(want) {
+        assert!((a - b).abs() < 1e-9, "(1,1,1) reflection image wrong: {c:?}");
+    }
+    assert!(
+        (m.linear_det() + 1.0).abs() < 1e-9,
+        "an oblique mirror must have det −1, got {}",
+        m.linear_det()
+    );
 }
 
-/// RED — the REAL oblique-mirror fix (TODO.md "mirror normal:"): an oblique
-/// `normal:` must produce the Householder reflection I − 2n̂n̂ᵀ — for n̂ = (1,1,0)/√2
-/// the reflect stamp maps (0.5, 0, 0.3) → (0, −0.5, 0.3) with det −1 (handedness
-/// flips). Un-ignoring this is part of the fix slice: implement Householder on
-/// BOTH front ends (+ `mirror at:`, same representation change), drop the interim
-/// guards, promote the test_eval xfail to ok(), add the oblique_mirror_probe
-/// corpus fixture.
+/// The oblique-mirror fix (TODO.md "mirror normal:", landed 2026-07-28): an
+/// oblique `normal:` produces the Householder reflection I − 2n̂n̂ᵀ — for
+/// n̂ = (1,1,0)/√2 the reflect stamp maps (0.5, 0, 0.3) → (0, −0.5, 0.3) with
+/// det −1 (handedness flips, so the §3.2.1 pseudovector hinge law fires).
 #[test]
-#[ignore = "interim guard refuses oblique mirror normals — un-ignore with the Householder fix (TODO.md \"mirror normal:\")"]
 fn mirror_oblique_normal_is_a_true_reflection() {
     let m = reflect_mat(mirror_pair("mirror(normal: (1, 1, 0))").expect("oblique normal must evaluate"));
     let c = m.xform_point([0.5, 0.0, 0.3]);
@@ -1312,6 +1323,51 @@ fn mirror_oblique_normal_is_a_true_reflection() {
         "Householder image of the cube center is wrong: {c:?}"
     );
     assert!(m.linear_det() < 0.0, "an oblique mirror must be improper (det<0)");
+    // normal length must not matter (n is normalized first)
+    let m2 = reflect_mat(mirror_pair("mirror(normal: (3, 3, 0))").expect("scaled normal evals"));
+    let c2 = m2.xform_point([0.5, 0.0, 0.3]);
+    for (a, b) in c.iter().zip(c2) {
+        assert!((a - b).abs() < 1e-12, "normal length changed the reflection: {c2:?}");
+    }
+}
+
+/// `mirror at:(p)` — p is a POINT on the mirror plane: reflect = T(p)·H·T(−p)
+/// (reference `_mirror_mat`). Works with `axis:` and `normal:`; absent = a
+/// plane through the origin (the exact diagonal, unchanged bytes).
+#[test]
+fn mirror_at_reflects_about_an_offset_plane() {
+    // axis:x at:(0.4,0,0): x → 0.8 − x, so the cube center 0.5 lands at 0.3
+    let m = reflect_mat(
+        mirror_pair("mirror(axis: x, at: (0.4, 0, 0))").expect("axis + at evals"),
+    );
+    let c = m.xform_point([0.5, 0.0, 0.3]);
+    assert!(
+        (c[0] - 0.3).abs() < 1e-9 && c[1].abs() < 1e-9 && (c[2] - 0.3).abs() < 1e-9,
+        "offset-plane image wrong: {c:?}"
+    );
+    assert!(m.linear_det() < 0.0, "offset reflection must stay improper");
+    // a point ON the plane is fixed
+    let f = m.xform_point([0.4, 0.7, -0.2]);
+    for (a, b) in f.iter().zip([0.4, 0.7, -0.2]) {
+        assert!((a - b).abs() < 1e-9, "plane point moved: {f:?}");
+    }
+    // oblique normal + at: — plane x+y = 0.4 through (0.4, 0, 0):
+    // image of p is p − 2((p−q)·n̂)n̂, q = (0.4,0,0), n̂ = (1,1,0)/√2
+    let m = reflect_mat(
+        mirror_pair("mirror(normal: (1, 1, 0), at: (0.4, 0, 0))").expect("normal + at evals"),
+    );
+    let c = m.xform_point([0.5, 0.0, 0.3]);
+    assert!(
+        (c[0] - 0.4).abs() < 1e-9 && (c[1] + 0.1).abs() < 1e-9 && (c[2] - 0.3).abs() < 1e-9,
+        "offset oblique image wrong: {c:?}"
+    );
+    // no at: — the origin plane, exact diagonal bytes as ever
+    let m = reflect_mat(mirror_pair("mirror(axis: x)").expect("bare axis evals"));
+    assert_eq!(
+        m.m,
+        Mat4::scale([-1.0, 1.0, 1.0]).m,
+        "no-at: axis mirror must keep the exact diagonal matrix (wire bytes)"
+    );
 }
 
 /// RED — `linear(count:3, offset:(0,0,0.3)) of { seg }`: a CHART-FREE linear
