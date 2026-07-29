@@ -2906,6 +2906,14 @@ class Env:
         # range can't be a named value — the `..` binds at expression level — so the
         # size band is a 2-tuple.)
         sc = self.named(n, "scale", None)
+        if isinstance(sc, (tuple, list)) and len(sc) > 2:
+            # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scale:`'s
+            # documented form is the (lo, hi) PAIR — a 3rd+ component used to be
+            # silently dropped (`slo, shi = float(sc[0]), float(sc[1])` never read
+            # past index 1). Runtime backstop for a computed value; the checker
+            # (`checker.py _inf_Call`) carries the matching literal gate.
+            raise EvalError("scatter `scale:` is a (lo, hi) pair — got "
+                            f"{len(sc)} components")
         if isinstance(sc, (tuple, list)) and len(sc) >= 2:
             slo, shi = float(sc[0]), float(sc[1])
         elif isinstance(sc, (int, float)):

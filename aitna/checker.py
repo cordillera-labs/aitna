@@ -5266,6 +5266,17 @@ class Checker:
                 self.err("E-ARG", "`inset`'s `size:` is a 2-D rect (w, h) on "
                          "the face — a 3-tuple has no third axis to price; "
                          "give `size:(w, h)`", e)
+        # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
+        # `scale:` is documented as a (lo, hi) PAIR — `_call_scatter` used to
+        # silently keep only the first two components of ANY-length tuple
+        # (`slo, shi = float(sc[0]), float(sc[1])`), the same truncation family
+        # as the bare-grid gap bug. Literal-only (the evaluator carries the
+        # matching runtime backstop for a computed value).
+        if h == "scatter":
+            _scnode = e.named.get("scale")
+            if isinstance(_scnode, A.VecLit) and len(_scnode.items) > 2:
+                self.err("E-ARG", "scatter `scale:` is a (lo, hi) pair — got "
+                         f"{len(_scnode.items)} components", _scnode)
         # Named-only face/solid pipe ops read every knob by name, so a POSITIONAL
         # arg (past the piped subject) is silently dropped — `panel 0.2` looks
         # like it sets depth but doesn't. Flag it; only the subject is positional.

@@ -6766,6 +6766,28 @@ impl Sem {
                 }
             }
         }
+        // STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
+        // `scale:` is documented as a (lo, hi) PAIR — `eval_scatter` used to
+        // silently keep only the first two components of ANY-length tuple, the
+        // same truncation family as the bare-grid gap bug. Literal-only (the
+        // evaluator carries the matching runtime backstop for a computed
+        // value), matches `checker.py::_inf_Call`.
+        if h == "scatter" {
+            if let Some((_, scnode)) = named.iter().find(|(n, _)| n == "scale") {
+                if let ExprKind::Vec(items) = &scnode.kind {
+                    if items.len() > 2 {
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            format!(
+                                "scatter `scale:` is a (lo, hi) pair — got {} components",
+                                items.len()
+                            ),
+                        );
+                    }
+                }
+            }
+        }
 
         // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into

@@ -2043,8 +2043,18 @@ impl<'a> Env<'a> {
         let yaw = enum_word(named, "yaw", "quarter");
         let dist = enum_word(named, "dist", "jittered");
         // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
+        // STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scale:`'s
+        // documented form is the (lo, hi) PAIR — a 3rd+ component used to be
+        // silently dropped (`t[0], t[1]` never read past index 1). Mirrors
+        // `evaluator.py::_call_scatter`'s message word-for-word.
         let (slo, shi) = match named.iter().find(|(k, _)| k == "scale").map(|(_, e)| e) {
             Some(e) => match self.eval(e)? {
+                Val::Vec(t) if t.len() > 2 => {
+                    return Err(format!(
+                        "scatter `scale:` is a (lo, hi) pair — got {} components",
+                        t.len()
+                    ));
+                }
                 Val::Vec(t) if t.len() >= 2 => (t[0], t[1]),
                 Val::Num(x) => (x, x),
                 _ => (1.0, 1.0),
