@@ -12143,6 +12143,46 @@ mod tests {
     }
 
     #[test]
+    fn map_faces_closure_element_is_not_closed() {
+        // TODO "map (faces s)'s element type inherits Closed from the parent
+        // shell": on the Python reference, `_inf_Closure` typed an annotated
+        // closure param purely from `ann_type` (the OPTIMISTIC full row for a
+        // sort, including Closed for Surface — meant so a capability-REQUIRING
+        // check doesn't false-positive on an erased row, but wrong for Closed,
+        // which gates the OTHER way). A `map(faces s)` closure's `f: Surface`
+        // param was thus wrongly typed Closed, so a mark host (`_inf_charted_
+        // embed`) refused a per-face element with a diagnostic describing the
+        // PARENT shell. `infer_closure` here (line ~6357) never consulted the
+        // param annotation at all — every param types `Any` regardless — so
+        // this checker never inherited Closed and needs no change; these tests
+        // pin that BOTH directions already agree with the (now-)fixed Python
+        // reference, so `diag_surface` stays 0-divergent with no Rust edit.
+        let panels = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
+                      part panels = map(faces(blk)) of { f: Surface -> f |> thicken(0.01) }\n}";
+        assert!(codes(panels).is_empty(), "panelling idiom stays clean, got {:?}", codes(panels));
+
+        let badges = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
+                      surface badges = map(faces(blk)) of { f: Surface -> (disc(0.1) on f) @ center }\n}";
+        assert!(
+            codes(badges).is_empty(),
+            "a mark host per mapped face is a single open patch, not Closed — got {:?}",
+            codes(badges)
+        );
+
+        // the `edges` half (§10 "the CHASE" idiom): each closure call gets ONE
+        // open edge — never a Closed loop.
+        let rails = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
+                     part rails = map(edges(blk)) of { e: Path -> sweep(disc(0.02)) along e }\n}";
+        assert!(codes(rails).is_empty(), "edge-chase idiom stays clean, got {:?}", codes(rails));
+
+        // control: the gate keeps its teeth — a genuinely CLOSED shell (the
+        // whole boundary, not one mapped face) still refuses.
+        let shell = codes("s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
+                           surface badge = (disc(0.1) on (∂ blk)) @ center\n}");
+        assert!(shell.contains(&"E-CAP"), "closed-shell mark still refuses, got {shell:?}");
+    }
+
+    #[test]
     fn finish_uv_bad_mode_is_edelim() {
         // `check_finish` (checker.py 4738): a `uv:` mode outside box/triplanar/
         // generated/chart is E-DELIM.
