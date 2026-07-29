@@ -2673,6 +2673,28 @@ fn nested_mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// The Householder mirror slice (2026-07-28) — `oblique_mirror_probe` pins BOTH
+/// new spellings byte-exact against the reference-minted golden:
+///
+///  1. `mirror(normal:(1,1,0))` — the OBLIQUE reflect stamp H = I − 2n̂n̂ᵀ
+///     (det −1): copy-1 pivot at H·(0.3,0,0) = (0,−0.3,0) and the +X hinge
+///     axis transported by the §3.2.1 pseudovector law to +Y (det<0 flips
+///     H·(1,0,0) = (0,−1,0) back) — the pre-fix diagonal was a det +1 rotation
+///     and the law never fired;
+///  2. `mirror(axis:x, at:(0.4,0,0))` — the plane-offset stamp T(p)·H·T(−p)
+///     (x → 0.8 − x): copy-1 pivot at 0.5, hinge axis kept +X.
+///
+/// The CARDINAL stamps stay the exact diagonals — pinned by mirror_probe /
+/// hinge_walker above, which must not move.
+#[test]
+fn oblique_mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__oblique_mirror_probe.aitna",
+        "oblique_mirror_probe",
+        "aitna/eval/programs/oblique_mirror_probe.aitna",
+    );
+}
+
 /// S7 PIPED FRAME SET gate — `place (ring count:3 radius:0.4 |> rotz (tau/8)) of
 /// { seg }`. `place` EVALUATES its operand and only demands a `FrameSet`
 /// (`_frames_for`, evaluator.py:2659); it never pattern-matches the AST, so the

@@ -766,6 +766,16 @@ ASSETS = [
         "aitna/eval/programs/nested_mirror_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__nested_mirror_probe.aitna",
     ),
+    # `oblique_mirror_probe`: the Householder mirror slice (2026-07-28). Pins the
+    # OBLIQUE `normal:(1,1,0)` reflect stamp H = I − 2n̂n̂ᵀ (det −1: pivot at H·p,
+    # hinge axis transported by the §3.2.1 pseudovector law — the pre-fix diagonal
+    # was a det +1 rotation) AND the `at:(p)` plane offset (T(p)·H·T(−p), reflect
+    # about x = 0.4). Cardinal `axis:`/`normal:` stamps stay the exact diagonals —
+    # pinned by mirror_probe/hinge_walker above, which must NOT move.
+    (
+        "aitna/eval/programs/oblique_mirror_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__oblique_mirror_probe.aitna",
+    ),
     # PIPED frame set — `place (ring … |> rotz (tau/8)) of { seg }`. `place`
     # EVALUATES its operand (`_frames_for`, evaluator.py:2659) rather than
     # pattern-matching the AST, so the frames pass through `_apply_mat`'s FrameSet
