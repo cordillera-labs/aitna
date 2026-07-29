@@ -1,6 +1,6 @@
 {
- "aitna_ir": 1,
- "aitna_ir_minor": 0,
+ "aitna_ir": 2,
+ "aitna_ir_minor": 1,
  "anchors": [],
  "channels": [
   {
@@ -32,7 +32,37 @@
    "part": "cleats"
   }
  ],
- "finishes": [],
+ "finishes": [
+  {
+   "$": "Finish",
+   "cycle": [],
+   "material": {
+    "$": "MaterialDef",
+    "alpha": 1.0,
+    "base_color": [
+     0.6,
+     0.63,
+     0.68
+    ],
+    "emission": null,
+    "emission_strength": 1.0,
+    "flow": null,
+    "flow_width": 0.18,
+    "ior": 1.45,
+    "metallic": 1.0,
+    "name": "Steel",
+    "normal": null,
+    "roughness": 0.35,
+    "transmission": 0.0
+   },
+   "specificity": 0,
+   "target": [
+    "part",
+    "bed"
+   ],
+   "uv": ""
+  }
+ ],
  "instances": [],
  "joints": [
   {
@@ -208,10 +238,10 @@
    "rest": 0.0,
    "source_ref": {
     "col": 3,
-    "end_col": 77,
-    "end_line": 16,
+    "end_col": 79,
+    "end_line": 13,
     "kind": "joint",
-    "line": 16,
+    "line": 13,
     "name": "run",
     "path": "aitna/assets/lib/belt_curve.aitna"
    }
@@ -403,10 +433,10 @@
    "scale_z_source_ref": null,
    "source_ref": {
     "col": 3,
-    "end_col": 45,
-    "end_line": 13,
+    "end_col": 42,
+    "end_line": 11,
     "kind": "part",
-    "line": 13,
+    "line": 11,
     "name": "bed",
     "path": "aitna/assets/lib/belt_curve.aitna"
    }
@@ -836,10 +866,10 @@
    "scale_z_source_ref": null,
    "source_ref": {
     "col": 3,
-    "end_col": 99,
-    "end_line": 14,
+    "end_col": 103,
+    "end_line": 12,
     "kind": "part",
-    "line": 14,
+    "line": 12,
     "name": "cleats",
     "path": "aitna/assets/lib/belt_curve.aitna"
    }

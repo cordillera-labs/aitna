@@ -1,6 +1,6 @@
 {
- "aitna_ir": 1,
- "aitna_ir_minor": 0,
+ "aitna_ir": 2,
+ "aitna_ir_minor": 1,
  "anchors": [
   {
    "axis": [
@@ -30,10 +30,10 @@
    "right": null,
    "source_ref": {
     "col": 3,
-    "end_col": 66,
-    "end_line": 28,
+    "end_col": 67,
+    "end_line": 24,
     "kind": "anchor",
-    "line": 28,
+    "line": 24,
     "name": "hook_ax",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    },
@@ -200,10 +200,10 @@
    "mount_origin_z_source_ref": null,
    "mount_source_ref": {
     "col": 3,
-    "end_col": 58,
-    "end_line": 27,
+    "end_col": 57,
+    "end_line": 23,
     "kind": "anchor",
-    "line": 27,
+    "line": 23,
     "name": "rail",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    },
@@ -222,10 +222,10 @@
    "rest": 0.0,
    "source_ref": {
     "col": 3,
-    "end_col": 62,
-    "end_line": 30,
+    "end_col": 66,
+    "end_line": 25,
     "kind": "joint",
-    "line": 30,
+    "line": 25,
     "name": "ride",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -261,10 +261,10 @@
    "mount_origin_z_source_ref": null,
    "mount_source_ref": {
     "col": 3,
-    "end_col": 66,
-    "end_line": 28,
+    "end_col": 67,
+    "end_line": 24,
     "kind": "anchor",
-    "line": 28,
+    "line": 24,
     "name": "hook_ax",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    },
@@ -284,9 +284,9 @@
    "source_ref": {
     "col": 3,
     "end_col": 74,
-    "end_line": 31,
+    "end_line": 26,
     "kind": "joint",
-    "line": 31,
+    "line": 26,
     "name": "yawh",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -435,10 +435,10 @@
    "scale_z_source_ref": null,
    "source_ref": {
     "col": 3,
-    "end_col": 58,
-    "end_line": 23,
+    "end_col": 50,
+    "end_line": 20,
     "kind": "part",
-    "line": 23,
+    "line": 20,
     "name": "beam",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -494,9 +494,9 @@
    "source_ref": {
     "col": 3,
     "end_col": 61,
-    "end_line": 24,
+    "end_line": 21,
     "kind": "part",
-    "line": 24,
+    "line": 21,
     "name": "carriage",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -575,9 +575,9 @@
    "placement_source_ref": {
     "col": 3,
     "end_col": 70,
-    "end_line": 25,
+    "end_line": 22,
     "kind": "part",
-    "line": 25,
+    "line": 22,
     "name": "hook",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    },
@@ -604,9 +604,9 @@
    "source_ref": {
     "col": 3,
     "end_col": 70,
-    "end_line": 25,
+    "end_line": 22,
     "kind": "part",
-    "line": 25,
+    "line": 22,
     "name": "hook",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }

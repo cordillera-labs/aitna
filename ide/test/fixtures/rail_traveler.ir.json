@@ -1,6 +1,6 @@
 {
- "aitna_ir": 1,
- "aitna_ir_minor": 0,
+ "aitna_ir": 2,
+ "aitna_ir_minor": 1,
  "anchors": [],
  "channels": [],
  "drivers": {},
@@ -145,10 +145,10 @@
    "mount_origin_z_source_ref": null,
    "mount_source_ref": {
     "col": 3,
-    "end_col": 48,
-    "end_line": 41,
+    "end_col": 52,
+    "end_line": 34,
     "kind": "anchor",
-    "line": 41,
+    "line": 34,
     "name": "track",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    },
@@ -293,10 +293,10 @@
    "rest": 0.0,
    "source_ref": {
     "col": 3,
-    "end_col": 64,
-    "end_line": 43,
+    "end_col": 68,
+    "end_line": 35,
     "kind": "joint",
-    "line": 43,
+    "line": 35,
     "name": "ride",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -445,10 +445,10 @@
    "scale_z_source_ref": null,
    "source_ref": {
     "col": 3,
-    "end_col": 58,
-    "end_line": 38,
+    "end_col": 50,
+    "end_line": 32,
     "kind": "part",
-    "line": 38,
+    "line": 32,
     "name": "beam",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
@@ -504,9 +504,9 @@
    "source_ref": {
     "col": 3,
     "end_col": 61,
-    "end_line": 39,
+    "end_line": 33,
     "kind": "part",
-    "line": 39,
+    "line": 33,
     "name": "carriage",
     "path": "aitna/assets/lib/rail_carrier.aitna"
    }
