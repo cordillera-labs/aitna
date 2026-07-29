@@ -52,7 +52,7 @@ matches the lexer/parser split; pest is scannerless and would fight it).
 
     python3 token_peg_spike.py
 
-## The codemod->PEG oracle (2026-07-13)
+## The corpus->PEG oracle (2026-07-13; corpus read directly since the S4 flip)
 
 Grown from the spike into a real corpus-coverage oracle for the frozen grammar
 (GRAMMAR_SPEC.md r6). Three modules, run from the repo root:
@@ -64,33 +64,30 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   subscripts, `empty(Solid)`, B1 permissive `..`). Ports to Rust `peg`
   mechanically. `python3 grammar_peg.py <file.aitna>` parses one post-freeze
   file.
-- **`emit_postfreeze.py`** — the migration codemod's RE-EMIT half: the shipping
-  pre-freeze `aitna.parser` already destructures juxtaposed calls into
-  `Call(head, pos, named, …)`, so a precedence-aware AST printer emits
-  post-freeze source (`cyl 0.05 0.2` -> `cyl(0.05, 0.2)`, named args inside
-  parens, clauses bare after, `∂`/`empty(Solid)`) essentially for free.
-  `emit_program`/`emit`/`emit_stmt` drop comments and are byte-stable (the
-  oracles depend on that); `emit_program_with_comments(stmts, src)` is the
-  SOURCE-FAITHFUL entry point — it re-scans the source for `--` comments,
-  converts them to the frozen `#`, and weaves them back by line (header/leading
-  above their statement, trailing after it, dangling before a `}`). Comments live
-  in exactly three statement sequences (program / shape body / block body;
-  measured: 0 inside expression-level constructs), so a module-global weaver
-  active only for that entry point threads them through and leaves the default
-  path untouched. `python3 -m grammar_freeze.emit_postfreeze <file>`
-  prints the comment-preserving migration (`--no-comments` for the bare form).
-- **`oracle.py`** — for every corpus `.aitna`: pre-parse -> re-emit -> the
-  token-PEG MUST accept; plus a NEGATIVES list the grammar must reject (spaced
-  call paren, chained compare, blind-greedy leftover `..`, `rate:` spaced
-  reparse, `empty Solid`, juxtaposition, `= `-default DOF, …).
+- **`emit_postfreeze.py`** — the precedence-aware AST -> post-freeze-source
+  printer (named args inside parens, clauses bare after, `∂`/`empty(Solid)`).
+  Written as the migration codemod's re-emit half; the migration is complete
+  (the S4 flip), and it survives as the printer the AST-side gates depend on:
+  `fuzz_equiv`/`fuzz_sem` print their randomly generated ASTs through it, and
+  `same_source_equiv`'s probe lane uses it. `emit_program`/`emit`/`emit_stmt`
+  drop comments and are byte-stable (the fuzzers depend on that);
+  `emit_program_with_comments(stmts, src)` is the SOURCE-FAITHFUL entry point
+  that carried the corpus's `--` comments to `#` during the migration (kept:
+  it documents and implements the comment-weave rules, e.g. a reflowed
+  statement claims every comment on its own line span).
+- **`oracle.py`** — the frozen-grammar token-PEG MUST accept every corpus
+  `.aitna` file's exact bytes (the corpus IS post-freeze since the S4 flip;
+  the old `pre-parse -> re-emit -> PEG` route retired with the codemod); plus
+  a NEGATIVES list the grammar must reject (spaced call paren, chained
+  compare, blind-greedy leftover `..`, `rate:` spaced reparse, `empty Solid`,
+  juxtaposition, `= `-default DOF, …) and the BOUNDARY permissive-parse cases.
 
-      python3 -m grammar_freeze.oracle        # coverage + negatives
-      python3 -m grammar_freeze.oracle -v      # + a re-emit sample
+      python3 -m grammar_freeze.oracle        # coverage + negatives + boundary
+      python3 -m grammar_freeze.oracle -v      # + a parsed sample
 
-  **Current result: 212/212 parseable corpus files accept, 8/8 negatives
-  reject** (`designs/robot_penny.aitna` is the pre-freeze `spin of tire`
-  exclusion — doesn't parse pre-freeze either). This validates that the frozen
-  r6 grammar covers every construct the real corpus uses.
+  **Current result: 288/288 corpus files accept, 9/9 negatives reject, 4/4
+  boundary.** This validates that the frozen grammar covers every construct
+  the real corpus uses.
 
 - **`structural_equiv.py` / `stmt_equiv.py`** — RETIRED 2026-07-28 (S4 flip).
   The expression- and statement-level PEG<->AST equivalence oracles: for every
@@ -107,8 +104,8 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   re-emit as `blade()` (not bare `blade`, a Name reference), and a paramless
   braced value canonicalizes Block == paramless Closure.
 
-- **`fuzz_equiv.py`** — the randomized agreement fuzzer. The corpus oracles cover
-  the 212 real files; this generates RANDOM structurally-valid ASTs (the AST is
+- **`fuzz_equiv.py`** — the randomized agreement fuzzer. The corpus gates cover
+  the real files; this generates RANDOM structurally-valid ASTs (the AST is
   the independent ground truth — no parser produced it), emits each to
   post-freeze source, parses with the frozen grammar, and asserts per-statement
   canon equality. Any disagreement is a real emitter or grammar bug on a
@@ -190,12 +187,14 @@ F17 reserved cond-3-word bind (E-BIND). All four are now full asserts (grammar
 accepts + exact checker code); the two once-PENDING semantic rejects
 (E-RANGE-CHAIN, F17 E-BIND) are wired into the reference checker.
 
-- **`gen_conformance.py`** — freezes the reference verdict as committed Rust
-  fixtures. Per corpus file: pre-parse -> `emit_program_with_comments` ->
-  `grammar_peg` accept/reject, written (with the oracle's negatives + boundary
-  cases) to `rust/aitna-core/tests/corpus/` + a `MANIFEST`. The Rust parser's
-  `tests/conformance.rs` asserts identical accept/reject, so the port is pinned
-  to this reference without needing Python at test time.
+- **`gen_conformance.py`** — freezes the corpus + the reference verdict as
+  committed Rust fixtures. Per corpus file: the source copied VERBATIM (the
+  corpus is post-freeze since the S4 flip — this stopped being a codemod twin
+  PRODUCER then) with its `grammar_peg` accept/reject verdict, written (with
+  the oracle's negatives + boundary cases) to `rust/aitna-core/tests/corpus/`
+  + a `MANIFEST`. The Rust parser's `tests/conformance.rs` asserts identical
+  accept/reject, so the port is pinned to this reference without needing
+  Python at test time.
 
       PYTHONPATH=. python3 grammar_freeze/gen_conformance.py
 
@@ -204,12 +203,10 @@ accepts + exact checker code); the two once-PENDING semantic rejects
   corpus drift. Its buckets deliberately OVERLAP (a twin appears in every list it
   qualifies for) and each is complete on its own: unregistered twins, text drift,
   new fixtures, orphans, and an itemised MANIFEST diff (rows added / removed /
-  verdict flipped). They did not always: "unregistered" used to be computed only
-  in the branch that preserves a NON-regenerable post-freeze twin, so the ten
-  twins with a readable pre-freeze source — the C1/C3/C5/C6 layer probes
-  (`anchor_probe`, `joint_probe`, `travel_probe`, …) — were reported, if at all,
-  as mere formatting drift. That under-reported the unregistered count as 28 when
-  it is 38, and hid exactly the probes that matter.
+  verdict flipped). (Historically "unregistered" was computed in only one code
+  path, under-reporting 28 vs the real 38 and hiding exactly the C1/C3/C5/C6
+  layer probes; all 38 were registered at the S4 flip and the whole corpus now
+  carries a MANIFEST row.)
 
 - **`gen_check.py`** — freezes the reference CHECKER's verdict on the four
   CHECKER-layer codes (`classify.py`) as fixtures for the Rust checker's first
@@ -254,14 +251,13 @@ engine — a later slice.
 
 ## The Python post-freeze migration (2026-07-16)
 
-The pre-freeze front-end (`aitna.parser` / `aitna.lexer`) stays live and
-untouched — the main suite + all the oracles above keep running on it. The
-route-A hand-migration of that RD parser to the frozen grammar lives in the
-sibling modules `aitna.parser_postfreeze` / `aitna.lexer_postfreeze`, driven +
-gated by two new modules here, and sealed by a third. At the atomic cutover the
-`*_postfreeze` modules become `aitna.parser` / `aitna.lexer`, the corpus is
-migrated in place, and the pre-freeze parser is kept as `aitna.parser_prefreeze`
-for the vertex oracle.
+The route-A hand-migration of the pre-freeze RD parser to the frozen grammar
+lives in the sibling modules `aitna.parser_postfreeze` / `aitna.lexer_postfreeze`.
+The corpus was migrated in place at the S4 flip (2026-07-28), and the codemod
+machinery below is retired; the pre-freeze front-end (`aitna.parser` /
+`aitna.lexer`) survives only for the test tier's inline pre-freeze sources +
+`parse_any`'s fallback, until the S7 cutover renames the `*_postfreeze` modules
+to `aitna.parser` / `aitna.lexer` and deletes `parse_any`.
 
 - **`apply_codemod.py`** — RETIRED 2026-07-28 (S4 flip), LAST of the codemod
   machinery, exactly as sequenced (it lost its final caller when the flip
@@ -356,8 +352,8 @@ for the vertex oracle.
           python3 grammar_freeze/diag_surface.py
 
   `AITNA_RUST_BIN` defaults to the DEBUG binary — set it, or audit a stale build.
-  **Result 2026-07-23: 238 assets compared, 0 divergent** (38 skipped for want of
-  a MANIFEST row — DEFERRED.md, "Registering the … unregistered corpus twins").
+  **Result 2026-07-28 (post-flip): 288 assets compared, 0 skipped, 0
+  divergent** — every corpus file has a registered twin since the S4 flip.
   This is what found `I-LABEL-NAME`: `sem.rs`'s `ARG_LABELS` had transcribed 28 of
   `checker._ARG_LABELS`' 30 words, so `segments`/`cuts` never fired.
 
@@ -388,8 +384,9 @@ for the vertex oracle.
 
 ## Cross-language differentials (Python reference ↔ Rust port)
 
-Two whole-corpus gates diff the Python reference against the Rust `aitna` CLI by
-materializing post-freeze twins on the fly and batch-running one subprocess:
+Two whole-corpus gates diff the Python reference against the Rust `aitna` CLI —
+both sides read the same corpus source (copied verbatim into a tempdir so one
+batch subprocess walks exactly the corpus at repo-relative paths):
 
 - **`import_equiv.py`** — the IMPORT SURFACE (`aitna module-info --json`): every
   corpus file's typed export map + drivable signatures must agree.

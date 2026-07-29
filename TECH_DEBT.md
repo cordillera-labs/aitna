@@ -63,12 +63,13 @@ schedule-when-convenient.**
    the corpus it is decoupled from the migration; slot it in at any at-rest
    checkpoint. Also add the `point` arity validation from "Still debt".
 
-3. **The corpus reflow to flat form (OPTIONAL, S4-coupled).** Rewriting the ~1,005
-   sites to the flat end-state is the ONLY part that churns goldens (source-ref
-   columns) and is purely cosmetic — tuple form stays valid regardless. Fold into the
-   S4 flip (which reflows the corpus anyway) OR skip entirely and amend the spec to
-   record that tuple-form is canonical and the flat form is an accepted-but-not-
-   preferred alias. Either resolves the "spec says X, corpus does Y" split.
+3. **The corpus reflow to flat form (OPTIONAL).** Rewriting the ~1,005 sites to
+   the flat end-state is the ONLY part that churns goldens (source-ref columns)
+   and is purely cosmetic — tuple form stays valid regardless. The S4 flip
+   (2026-07-28) landed WITHOUT it, so the ride-along option lapsed: the choice
+   left is a dedicated reflow pass, or skip entirely and amend the spec to
+   record that tuple-form is canonical and the flat form is an accepted-but-
+   not-preferred alias. Either resolves the "spec says X, corpus does Y" split.
 
 ---
 
@@ -76,11 +77,13 @@ schedule-when-convenient.**
 
 The Python reference parser is **pre-freeze** (`--` line comments, the richer
 hand-rolled RD grammar); the Rust core is **post-freeze** (`#` comments, the frozen
-grammar). The two cannot parse each other's corpus, so the whole conformance
-apparatus is built around the split: `gen_sem.py` writes per-asset verdicts from the
-Python side that Rust's `sem_parity.rs` reproduces over the post-freeze twins, and
-boundary fixtures must be common-subset. This is a deliberate transitional state,
-not the end state.
+grammar). The two cannot parse each other's dialect. Since the S4 corpus flip
+(2026-07-28) the CORPUS side of that split is gone — one post-freeze corpus,
+every gate same-source — and what remains of the split is the runtime seam:
+the test tier's inline pre-freeze sources still parse through `aitna.parser`,
+`parse_any` keeps both dialects readable, and parser-disjoint forms are
+unit-tested rather than corpus-exercised. That residue is a deliberate
+transitional state, not the end state (S7 below).
 
 **The remaining prerequisite to closing it is a Python-reference migration codemod**
 — porting the reference (and its corpus) onto the post-freeze grammar so a single
@@ -143,16 +146,16 @@ changes nothing but which spellings it can read.)
   (`test_ir.py`, `test_rigmath.py`, `test_ir_wire.py`, `run_tests.py`) keep their
   own `from aitna.parser import parse` — they are the pre-freeze reference the
   differential leans on, retired last.
-* **Stage 4 (the finale, NOT yet done):** flip the canonical corpus to post-freeze,
-  retire `parser.py` to a shim, collapse the twin-corpus tooling and the
-  grammar_freeze differential, and delete `parse_any`. Splits into three separable
-  sub-stages: **4a** flip `eval/programs` (+ gallery/assets/showcase/lib) to committed
-  post-freeze (codemod-faithful; the 301 Rust twins already exist); **4b** rebase the
-  differential onto same-source (Python "reference" reads via `parser_postfreeze`, no
-  twin/codemod) — coupled to 4a, land together; **4c** (optional, expensive) retire
-  `parser.py`, blocked by ~2,300 inline pre-freeze source lines in the test tier
-  (`run_tests` ~1,130, `test_geo` ~540, `test_eval` ~531) — convert, or keep
-  `parser.py` dormant as a `legacy_parser` fixture reader.
+* **Stage 4 — 4a/4b DONE (2026-07-28, the S4 flip; see the slice execution log
+  below):** the canonical corpus IS post-freeze (all 288 sources flipped in
+  place, codemod-faithful, comment-preserving), the twin-corpus tooling is
+  collapsed (`corpus_postfreeze/` + `apply_codemod` + `comment_preserve` +
+  `structural_equiv`/`stmt_equiv` gone; every gate reads the one corpus), and
+  the differential is same-source end-to-end. **4c remains (= S7, optional,
+  expensive):** retire `parser.py` + `parse_any`, blocked by ~2,300 inline
+  pre-freeze source lines in the test tier (`run_tests` ~1,130, `test_geo`
+  ~540, `test_eval` ~531) — convert, or keep `parser.py` dormant as a
+  `legacy_parser` fixture reader.
 
   **The differential-script retire/keep/retarget table (VERIFIED 2026-07-23, corrects
   an earlier over-claim).** "Redundant" means a NAMED keeper absorbs the coverage and
@@ -359,9 +362,60 @@ changes nothing but which spellings it can read.)
     S4 flip that removes `corpus_postfreeze` entirely. `ast_canon.py` and
     `canon_completeness` are PERMANENT and stay.
 
-  **Two decisions — RESOLVED 2026-07-24 (both converge on S4).** Recorded here so
-  the resolution rides the flip instead of being re-litigated. Both were bound to
-  MANIFEST registration, which is the S4 decision; so they land at S4, not before.
+  **Execution log — 2026-07-28 (autonomous session): S4 + the S3 tail + the S5
+  doc half are DONE.** Four commits, full battery green before each; what
+  remains of this campaign is S6 (widen fuzz_sem) and S7 (retire `parser.py` /
+  `parse_any`).
+  - **S4 THE FLIP DONE.** All 288 corpus sources replaced in place with their
+    post-freeze form. 264 took their COMMITTED twin's bytes (verified faithful
+    per file: canon-tree-identical to the pre-freeze AST + comment-multiset
+    equal); `airlock_keypad` took a fresh materialization because its committed
+    twin was semantically STALE (predated the 3-material keypad evolution) —
+    the one twin the retargeted `gen_conformance --update` then synced. The 23
+    post-freeze-native probes were already their own twins. `corpus_postfreeze/`
+    + its gitignore entry deleted; `ir_equiv`/`import_equiv` materialize by
+    VERBATIM COPY (tempdir kept only so the batch subprocess walks exactly the
+    corpus); `clause_binding`/`same_source_equiv` read the sources directly.
+    Ratchet HELD byte-exact across the flip: ir_equiv PASS 351 / PROV-ONLY 0 /
+    SKIP 12 / FAIL 0 / ref-fail 0 — no baseline change. The ONE `aitna/golden`
+    touch: `golden/ir_wire/*.json` (minted FROM the corpus sources) shifted
+    provenance-only (strip_prov-identical all 9, span partitions preserved) and
+    was regenerated via its own `--update` flow — flagged in the flip commit
+    for review; the post-freeze golden set was untouched (86/86).
+  - **S4 REGISTRATION DONE (both resolved decisions landed).** All 38
+    unregistered twins (not just the 23 post-freeze-authored — the 15
+    regenerable ones a plain `--update` would have taken by accident went in
+    the same deliberate motion) got MANIFEST ACCEPT rows: 263 -> 301 = whole
+    corpus + negatives/boundary. `gen_sem` re-run (the previously forbidden
+    regen): +14/-0 additive, sweep_tube green on arrival (the ported
+    `check_mount_host` E-SORT held). `gen_ast --update`: +38 goldens, 254
+    untouched. conformance 292 ACCEPT / sem_parity / ast_parity green;
+    diag_surface 288 compared, 0 skipped, 0 divergent. DEFERRED's "Registering
+    the 38 unregistered corpus twins" is closed.
+  - **gen_conformance/oracle RETARGET DONE (decision 1 + the S5 machinery
+    half).** `gen_conformance` is no longer a twin producer — fixture = source
+    verbatim, verdict still frozen from `grammar_peg`; `oracle` grades each
+    source's exact bytes (288/288 accept). Teeth re-proven by perturbation (a
+    juxtaposed line reddens oracle exit 1 + shows as gen_conformance drift,
+    dry-run writes nothing).
+  - **S3 TAIL DONE.** `structural_equiv` + `stmt_equiv` (subsumer
+    `same_source_equiv --strict` green: 296 sources, 0 novel, 0 parse-errors),
+    `comment_preserve` (its subject — the migration's comment conversion — no
+    longer exists; comments live in the corpus, oracle-parsed directly), and
+    `apply_codemod` LAST (lost its final caller at the flip) all deleted;
+    `ast_canon.py` + `canon_completeness` remain PERMANENT (fuzz_equiv keeper
+    green, 2000/0 smoke; canon_completeness COMPLETE).
+  - **S5 docs DONE** (this file, CONTRIBUTING both halves — run-list + the
+    "author post-freeze" recipe, grammar_freeze/README, CLAUDE.md).
+  - Known pre-existing red, NOT touched (needs its own reviewed REGOLD):
+    `test_rigmath`'s "port IR fixtures match compiled IR" — the four
+    `ide/test/fixtures/*.ir.json` carry `aitna_ir` 1 + stale travel-parent
+    metadata; identical on the pre-flip clean HEAD (stash A/B-verified).
+
+  **Two decisions — RESOLVED 2026-07-24, LANDED 2026-07-28 with the flip (see
+  the execution log above).** Recorded here so the resolution rode the flip
+  instead of being re-litigated. Both were bound to MANIFEST registration,
+  which was the S4 decision; both landed exactly as written below.
   1. **`gen_conformance` retarget → FOLD INTO S4 (deferred, do not do early).** It is
      the twin PRODUCER (`pre_parse` + `emit_postfreeze` -> writes `rust/.../corpus/`).
      "Same source" for it means reading the committed twin as authoritative instead
@@ -604,14 +658,13 @@ reporter, and it immediately reported three pre-existing problems. None is
 caused by the fix; all were previously masked by the fact that nobody dared run
 the script.
 
-1. **38 twins on disk have no `MANIFEST` row**, so `conformance.rs`,
-   `sem_parity.rs` and `gen_ast.py` have never seen them. Tracked as its own
-   item — DEFERRED.md, "Registering the 38 unregistered corpus twins" — because
-   whether they *should* be registered turns on a semantic question about
-   post-freeze-authored probes, not just on regenerating the expectation
-   manifests.
-   (Read 28 until 2026-07-23; `gen_conformance.py` computed the bucket in a
-   branch that only non-regenerable twins reached — see (4).)
+1. ~~**38 twins on disk have no `MANIFEST` row**, so `conformance.rs`,
+   `sem_parity.rs` and `gen_ast.py` have never seen them.~~ **RESOLVED
+   2026-07-28 — all 38 registered at the S4 flip** (DEFERRED.md entry closed;
+   the semantic question about post-freeze-authored probes dissolved once the
+   whole corpus became post-freeze source). (Read 28 until 2026-07-23;
+   `gen_conformance.py` computed the bucket in a branch that only
+   non-regenerable twins reached — see (4).)
 2. ~~**13 committed twins differ from what `emit_postfreeze` now produces**, and
    the difference is an EMITTER BUG…~~ **FIXED — and the diagnosis was wrong on
    two counts.** (a) It was not the emitter: `emit_postfreeze` reads
@@ -659,8 +712,8 @@ the script.
    `negatives_check` back to 8/9 (exit 1).
 4. ~~**A FOURTH problem, surfaced while fixing (2): 10 REGENERABLE twins also have
    no `MANIFEST` row**, and `gen_conformance.py` never REPORTED them as
-   unregistered.~~ **The reporting half is FIXED**; the registration decision
-   stays deferred. The ten are `anchor_probe`, `anchor_center_probe`,
+   unregistered.~~ **The reporting half is FIXED; the registration LANDED
+   2026-07-28 with the rest of the 38.** The ten were `anchor_probe`, `anchor_center_probe`,
    `channel_probe`, `finish_probe`, `inst_finish_probe`, `instance_probe`,
    `joint_probe`, `overlap_relief_probe`, `slide_probe`, `travel_probe` — the
    C1/C3/C5/C6 layer probes. They are NOT the post-freeze-authored group in (1):
@@ -674,9 +727,10 @@ the script.
    committed `MANIFEST` is not sorted (`gallery__*` sits before
    `eval__programs__*`), so expect a large but purely-ordering hunk.
 
-Exit: (2) and (3) are done and (4)'s reporting hole is closed, so
-`gen_conformance.py --update` is now safe to run and review; then decide on (1)
-and (4)'s registration together, with the EXPECT rows generated alongside.
+Exit: DONE in full — (2)/(3) fixed, (4)'s reporting hole closed, and the (1)/(4)
+registrations landed together at the S4 flip (2026-07-28) with the EXPECT rows
+generated alongside. The whole entry is history now; kept for the diagnosis
+record (the `rest:` mis-binding + the bucket-shadowing lesson).
 
 **Update 2026-07-23** (the diagnostic-parity widening below): the count in (1) is
 now **38**, not 28 — more post-freeze probes have landed. A `gen_sem.py` re-run
@@ -943,23 +997,12 @@ suite NOT so wired (`oracle`, `structural_equiv`, `stmt_equiv`,
 Exit: one runner (`make check` or a `tools/` script) that runs the battery and
 returns a single status, so "the suites are green" is a claim someone can check.
 
-## `corpus_postfreeze/` is a gitignored generated input that goes stale silently
+## ~~`corpus_postfreeze/` is a gitignored generated input that goes stale silently~~ — CLOSED 2026-07-28
 
-`migrate_check` and `import_check` both read `corpus_postfreeze/`, which is
-**gitignored and generated** by `grammar_freeze/apply_codemod.py`. Nothing
-checks that it is newer than the sources it mirrors, so every time a probe
-lands both gates turn red with `missing corpus_postfreeze counterpart` and
-`AST MISMATCH` rows that look like codemod bugs but are stale twins.
-
-Observed twice on 2026-07-23: once as the pre-existing 63-file shortfall that
-regeneration fixed, and again the same night the moment five more probes landed.
-The fix each time is `PYTHONPATH=. python3 grammar_freeze/apply_codemod.py`, but
-nothing tells you that is what is wrong — the reported symptom points at the
-codemod, not at the snapshot.
-
-This is the SAME class as the stale Rust binary that `grammar_freeze/rust_bin.py`
-now refuses (a generated input silently accepted as current), and it wants the
-same treatment: compare the snapshot's mtime against the newest corpus source
-and refuse with the regeneration command, rather than grading against a stale
-mirror. Until then a red `migrate_check`/`import_check` should be regenerated
-before it is believed.
+Closed by the S4 flip, which deleted the tree, its gitignore entry, and its
+generator (`apply_codemod`) outright — no gate reads a generated snapshot any
+more, so the stale-mirror class this tracked cannot recur. (Its readers
+`migrate_check`/`import_check` had already retired in S3.) The general lesson —
+a generated input silently accepted as current wants an mtime refusal, like
+`grammar_freeze/rust_bin.py`'s stale-binary guard — stands wherever the next
+generated input appears.

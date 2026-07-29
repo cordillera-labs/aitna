@@ -28,10 +28,10 @@ a large unratified design → a `*_PLAN.md`.
 `aitna/` reference implementation (Python, **stdlib-only**: lexer/parser/checker/IR/
 rig math + Blender backend under `aitna/bpy/`) · `spec/` normative docs ·
 `grammar_freeze/` conformance harness · `rust/` the Rust/wasm core (`aitna-core`) ·
-`ide/` browser editor · `corpus_postfreeze/` the post-freeze corpus (GITIGNORED
-and GENERATED — `python3 grammar_freeze/apply_codemod.py` before running the
-front-end gates that read it (`structural_equiv`, `stmt_equiv`, `comment_preserve`),
-and again after touching the pre-freeze parser or the emitter). See the README's
+`ide/` browser editor. The corpus (`aitna/eval/`, `aitna/assets/lib/`,
+`aitna/gallery/`) is **post-freeze source** (S4 flip, 2026-07-28) — author new
+assets post-freeze; the committed flat copies in `rust/aitna-core/tests/corpus/`
+are verbatim (`gen_conformance.py` keeps them in sync). See the README's
 "What's here" table for detail.
 
 ## Commands
@@ -43,9 +43,8 @@ python3 -m aitna.test_rigmath     # rig math + golden pose vectors
 python3 -m aitna.test_ir_wire     # IR wire-format golden conformance
 
 # Grammar conformance (run from repo root, root on the path)
-PYTHONPATH=. python3 grammar_freeze/oracle.py            # corpus acceptance
-PYTHONPATH=. python3 grammar_freeze/structural_equiv.py  # expression equivalence
-PYTHONPATH=. python3 grammar_freeze/stmt_equiv.py        # statement equivalence
+PYTHONPATH=. python3 grammar_freeze/oracle.py                      # corpus acceptance
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust equivalence
 
 # Rust core
 cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings

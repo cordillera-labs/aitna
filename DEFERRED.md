@@ -459,89 +459,19 @@ and host-independent, and record it in `DECISIONS.md` next to the wire-float
 entry (`DECISIONS.md:288`), which settled the neighbouring question the other
 way (digits sourced from `serde_json`, not the host).
 
-## Registering the 38 unregistered corpus twins — deferred, needs investigation first
+## ~~Registering the 38 unregistered corpus twins~~ — RESOLVED 2026-07-28 (registered at the S4 flip)
 
-Thirty-eight `.aitna` twins sit in `rust/aitna-core/tests/corpus/` with **no
-`MANIFEST` row**. They are gated today by `eval_geo.rs` and
-`test_ir_wire_postfreeze.py`, which reference their paths directly — but
-`conformance.rs`, `sem_parity.rs` and `gen_ast.py` all iterate the MANIFEST, so
-none of those three has ever seen them. Surfaced by making `gen_conformance.py`
-report instead of silently deleting (`140564d`).
-
-The count is **38**, re-measured 2026-07-23 (298 twins on disk, 260 committed
-MANIFEST rows). It read 28 for a while because `gen_conformance.py` computed
-"unregistered" only inside the branch that PRESERVES a non-regenerable
-post-freeze twin, so the ten twins with a readable pre-freeze source could never
-reach that bucket — they surfaced (at best) as "differs from what the emitter now
-produces", a formatting note. The reporting hole is fixed; the buckets now
-overlap and each is complete. The ten it hid are the load-bearing layer probes:
-`anchor_probe`, `anchor_center_probe`, `joint_probe`, `slide_probe`,
-`travel_probe`, `instance_probe`, `finish_probe`, `inst_finish_probe`,
-`channel_probe`, `overlap_relief_probe` — C1/C3/C5/C6 core-layer coverage that
-`conformance.rs` / `sem_parity.rs` / `gen_ast` have never seen.
-
-Registering them is *probably* right and is cheap to execute — add the rows, run
-`gen_sem.py` (which owns `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT`), re-run `gen_ast.py`,
-triage what the widened sweeps report. (`gen_sem.py` already writes rows for
-several of them, inert until a MANIFEST row exists: `overlap_relief_probe` an I-LET.
-`anchor_probe`/`slide_probe` USED to carry a reference E-SORT — those were real
-authoring faults, now **FIXED 2026-07-24** (`tip` → `point(…)`, `rail` → `segment(…)`;
-their stale inert `E-SORT` rows removed from `SEM_EXPECT`), so registering them now
-records clean assets. See TECH_DEBT "The conformance corpus is inconsistent with
-itself", Update 2026-07-24.)
-Measured already: `conformance.rs` **passes** with all the post-freeze twins
-registered; the two `sem_parity` sweeps **fail** until the expectation manifests
-are regenerated. **Rust-parity spot-check 2026-07-24** of the six `gen_sem`-unlocked
-probes (cap/loft/map/planar_cut/revolve/sweep_tube): five are already byte-exact
-Python↔Rust; **`sweep_tube_probe` is not** — Rust under-emits one E-SORT (misses the
-cascading `on tube` "mounts on a Surface; got Solid" after the `let tube: Surface =
-<Solid>` annotation mismatch). Fix Rust's cascade or simplify that probe before
-registering it, or its `sem_parity` row will fail.
-
-Note the trap while it stays deferred: the REGENERABLE twins get a MANIFEST
-row minted on every run, so a plain `gen_conformance.py --update` **registers
-them**, taking the deferred decision by accident. The dry-run report now says so
-explicitly ("`--update` WOULD register this one"). The post-freeze twins do
-not have that hazard — they carry no minted row. **As of 2026-07-23 that
-regenerable group is 15, not 10** — the five converted `tex_*_probe` twins
-joined it — and the preserved (non-regenerable) group fell 28 → 23. The
-unregistered total is unchanged at 38; only the split between the two buckets
-moved.
-
-**But it is deferred rather than done, because the semantics deserve a look
-first** — at least for the 23 post-freeze-authored ones. The corpus contract is
-"a twin is the post-freeze EMISSION of a pre-freeze source", and for these the
-source *is already* post-freeze — the pre-freeze reference cannot even lex it.
-
-**Root cause, corrected 2026-07-23:** this was recorded as a `#`-vs-`--` comment
-problem. It is not, for all but five of them. Converting the comments in memory
-and re-parsing pre-freeze: 5 of 27 parse, 22 do not. Those 22, plus
-`sample_probe.aitna` (no comments at all), fail on a **parenthesized call
-followed by a clause** — `cap(at:end) on post`, `grid(rows:2, cols:6) on wall of
-{ tile }`, `sweep(disc(0.2)) along rail`, `mirror(axis:x) of { leaf }`,
-`chain(count:3) of { … }`. The pre-freeze RD parser has no rule for it and wants
-juxtaposition with space-separated named args (`grid rows:2 cols:6 on wall of
-{ tile }`); `parser_postfreeze` accepts the parenthesized form and rejects the
-juxtaposed one. The five whose ONLY fault was the marker
-(`tex_channels/flow/grain/image/patterns_probe`) are now converted and readable
-by both references. **Converting the other 23 is a source REWRITE — a design
-decision, not maintenance.** So:
-
-- Is a `#`-authored probe a legitimate corpus member, or does it belong to a
-  separate fixture set that the MANIFEST-driven sweeps should treat differently?
-- `conformance.rs` asserts Rust's accept/reject matches the reference's verdict.
-  For these the verdict is derived from the twin itself, so the assertion is
-  Rust-vs-frozen-grammar, not Rust-vs-reference — a weaker claim wearing the
-  same name. Is that acceptable, or misleading?
-- `sem_parity` compares Python and Rust diagnostics. The Python side cannot
-  parse the pre-freeze source at all — so what exactly is being compared, and
-  is the answer meaningful?
-- Was the omission an oversight, or did someone decide this deliberately and not
-  write it down? (No note found either way.)
-
-**Trigger:** the next time corpus coverage is audited, or the first time one of
-these 23 probes regresses in a way the direct gates miss. Answer the four
-questions above, then register or document why not.
+All 38 twins got MANIFEST ACCEPT rows in the S4 corpus-flip slice (TECH_DEBT,
+"pre-freeze grammar retirement", execution log 2026-07-28): the corpus is
+post-freeze source now, every twin is a verbatim copy of its source, and the
+"is a #-authored probe a legitimate corpus member?" question dissolved — there
+is no other kind. `gen_sem` regenerated the expectation rows (+14/-0, additive
+only; the two once-inert E-SORT authoring faults had been fixed 2026-07-24, so
+the new rows record clean assets), `gen_ast --update` minted the 38 AST
+goldens, and `conformance`/`sem_parity`/`ast_parity`/`diag_surface` all went
+green on arrival (288 assets compared, 0 skipped). The weaker-claim concern
+("Rust-vs-frozen-grammar wearing the reference's name") also dissolved: both
+sides read the SAME source, so the conformance claim is exactly what it says.
 
 Related: the same investigation should settle whether the pre/post-freeze source
 split is worth keeping at all — see TECH_DEBT "The pre/post-freeze parser split".

@@ -80,57 +80,30 @@ suites together, not in the implementation alone.
 A "probe" is a small `.aitna` asset minted to pin one construct byte-exactly.
 Every step below exists because skipping it has silently cost us coverage:
 
-1. **Author it in `aitna/eval/programs/` in PRE-freeze syntax: `--` comments,
-   never `#`, and juxtaposed calls (`grid rows:2 cols:6 on face of { … }`),
-   never a parenthesized call followed by a clause.** `aitna/eval/programs/`
-   is the *pre-freeze source* tree; the post-freeze spelling lives in the
-   generated twin (`corpus_postfreeze/`, `rust/aitna-core/tests/corpus/`).
-   A source the pre-freeze reference cannot read shows up in
-   `grammar_freeze/ir_equiv.py` as `ref-fail parse: …` and is **invisible to
-   the whole-corpus differential** — and to `oracle`, `stmt_equiv`,
-   `structural_equiv`, `comment_preserve`, `clause_binding`,
-   `same_source_equiv`, `import_equiv` and
-   `apply_codemod`, all of which enter through that parser. That invisibility
-   is how a gap spanning 65 corpus shapes survived a campaign that believed
-   the construct was fully ported.
-
-   **The comment marker is the cheap half of this rule; the call syntax is the
-   expensive half.** Measured 2026-07-23 over the 28 then-unreadable sources:
-   only 5 (`tex_channels/flow/grain/image/patterns_probe`) were pure
-   `#`-comment faults and converted cleanly. The other 23 (the 22 remaining
-   `#`-commented probes plus `sample_probe.aitna`, which has no comments at
-   all) fail on **`f(args) on X` / `f(args) of { … }` / `sweep(p) along rail`
-   — a parenthesized call followed by a clause, which is a post-freeze-ONLY
-   grammar shape.** Pre-freeze wants juxtaposition with space-separated named
-   args and no commas (`planar on panel normal:(0,0,1)`,
-   `grid rows:4 cols:3 on zone of { key }`). Converting those 23 is a real
-   source rewrite, not a marker swap — see DEFERRED.md, "Registering the 38
-   unregistered corpus twins".
-2. **Generate the post-freeze twin with
-   `grammar_freeze.apply_codemod.migrate_one(source)`** — never hand-write it.
-   The codemod also rewrites juxtaposition; a hand-written twin diverges from
-   what `ir_equiv` actually materializes.
-3. **Register the twin in `rust/aitna-core/tests/corpus/MANIFEST`** (sorted) and
-   run `python3 -m grammar_freeze.gen_ast --update` for its `corpus_ast` golden.
-   (`gen_ast` is a DRY RUN by default now, like `gen_conformance` — bare it
-   reports drift and writes nothing; `--update` writes, `--prune` removes
-   orphans.) Without the MANIFEST row the conformance/AST sweeps never see it —
-   and a later `gen_conformance.py` run, which rebuilds `tests/corpus` FROM the
-   MANIFEST, **deletes the twin** and silently breaks whatever gate hangs off it.
-4. **`gen_conformance.py` is a dry run by default** — it reports what it would
-   change and writes nothing, so running it is safe and is in fact the quickest
-   way to see whether the corpus has drifted. `--update` applies the writes and
-   `--prune` deletes orphans; both want a reviewed diff. (It used to `rm` the
-   whole directory on every run, which ate the `#`-syntax probe twins and the
-   `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT` manifests that
-   `gen_sem.py` owns in the same directory. It now owns only `*.aitna` +
-   `MANIFEST` and never deletes a twin it cannot regenerate.)
-   **Read the "no MANIFEST row" bucket, not just the drift one.** They overlap on
-   purpose — a twin appears in every list it qualifies for. A twin that is BOTH
-   unregistered and text-drifted used to surface only as drift, which is how ten
-   layer probes stayed invisible to `conformance.rs` / `sem_parity.rs` / `gen_ast`
-   while the tool reported 28 unregistered twins instead of 38.
-5. **A probe that carries ANY reference diagnostic needs its `corpus/*_EXPECT`
+1. **Author it in `aitna/eval/programs/` in POST-freeze syntax** — `#` comments
+   and parenthesized calls with clauses after (`grid(rows:2, cols:6) on face of
+   { … }`). The corpus IS post-freeze source (the S4 flip, 2026-07-28); the
+   frozen grammar must accept the exact bytes you commit, and
+   `grammar_freeze/oracle.py` reddens on any file it cannot parse. (History,
+   for anyone reading old commits: the corpus used to be pre-freeze and the
+   post-freeze spelling lived in a generated codemod twin — a source only ONE
+   dialect could read was invisible to half the gate battery, which is how a
+   gap spanning 65 corpus shapes once survived a whole campaign.)
+2. **Copy + register it with `gen_conformance.py`** — a DRY RUN by default: it
+   reports what it would change and writes nothing, so running it bare is the
+   quickest way to see corpus drift. `--update` copies the source VERBATIM to
+   `rust/aitna-core/tests/corpus/<slug>` and adds its MANIFEST row (sorted);
+   `--prune` deletes orphans. Both want a reviewed diff. Without the MANIFEST
+   row the `conformance.rs` / `sem_parity.rs` / `gen_ast` sweeps never see the
+   fixture — **read the "no MANIFEST row" bucket, not just the drift one**
+   (the buckets overlap on purpose; a fixture appears in every list it
+   qualifies for). The script owns only `*.aitna` + `MANIFEST` in that
+   directory — the `SEM_EXPECT`/`W_EXPECT`/`I_EXPECT` manifests beside them
+   belong to `gen_sem.py`.
+3. **Run `python3 -m grammar_freeze.gen_ast --update` for its `corpus_ast`
+   golden.** (`gen_ast` is a dry run by default too — bare it reports drift
+   and writes nothing; `--update` writes, `--prune` removes orphans.)
+4. **A probe that carries ANY reference diagnostic needs its `corpus/*_EXPECT`
    row** — `SEM_EXPECT` for the E-tier, `W_EXPECT` for any `W-` row, `I_EXPECT`
    for any `I-` row (with its fire COUNT). `gen_ast` will not supply them and the
    matching `sem_parity::corpus_matches_*_expect` sweep will fail. All three
@@ -138,14 +111,14 @@ Every step below exists because skipping it has silently cost us coverage:
    whether Rust emits it or not. Re-run `gen_sem.py` rather than hand-editing a
    manifest; prefer renaming a local (e.g. away from an operator head, which
    trips `W-SHADOW-HEAD`) over freezing an avoidable diagnostic.
-5b. **Audit the whole surface, not just the frozen tiers**:
+4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
    grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over
    every asset with a registered twin, and exits non-zero on any divergence. Run
    it after touching either checker — it is the only check that sees a code no
    manifest happens to mention. (Set `AITNA_RUST_BIN` explicitly: it defaults to
    the debug build, which is easy to leave stale.)
-6. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
+5. **Add the pair to `ASSETS` in `aitna/test_ir_wire_postfreeze.py`, mint with
    `--update`, and assert from `rust/aitna-core/tests/eval_geo.rs`.** New `Geo`
    variants also need an `ir_wire.rs` round-trip case — `Geo` deserialization
    loud-errors on an unmodeled tag.

@@ -101,8 +101,9 @@ def main() -> int:
         for path in sorted(glob.glob("aitna/**/*.aitna", recursive=True)):
             name = slug(path)
             if name not in twins:
-                # No registered twin — DEFERRED.md, "Registering the 28
-                # unregistered corpus twins". Nothing to compare against.
+                # No registered twin — should be impossible since the S4 flip
+                # registered the whole corpus; a skip here means a new asset
+                # missed its gen_conformance --update.
                 skipped.append((path, "no MANIFEST row"))
                 continue
             with open(path) as fh:
