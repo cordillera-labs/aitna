@@ -121,6 +121,7 @@ use std::rc::Rc;
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
 use crate::token::Span;
+use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL,
@@ -3390,12 +3391,23 @@ impl Sem {
             // the DOF kind: an explicit `param`-form kind, else the coupled
             // expression's resolved kind (`dof_expr_kind`) — mirrors the shared
             // `k = dof_kind or dof_expr_kind(...)` the reference decider reads.
-            let k = match dof {
-                Some(Dof::Param { kind: Some(k), .. }) => Some(k.clone()),
-                Some(Dof::Param { kind: None, .. }) | None => None,
-                Some(Dof::Coupled { expr, .. }) => self.dof_expr_kind(body, expr, 0),
+            // dof_kind (explicit `param`-form kind) + dof_expr (coupled RHS) —
+            // the RAW pair `units::decide_units`/`units::dof_expr_kind` want,
+            // mirroring `checker.py`'s `st.dof_kind` / `st.dof_expr` fields
+            // exactly (no pre-resolution here — that's what `crate::units` is
+            // single-sourced to do, Python and Rust alike).
+            let (dof_kind, dof_expr) = match dof {
+                Some(Dof::Param { kind, .. }) => (kind.clone(), None),
+                Some(Dof::Coupled { expr, .. }) => (None, Some(expr)),
+                None => (None, None),
             };
             if jkind == "hinge" {
+                // hinge reads its kind the SAME way Python's `check_dof_units`
+                // does (`st.dof_kind or units.dof_expr_kind(...)`) — straight
+                // off `crate::units`, not a local re-derivation.
+                let k = dof_kind
+                    .clone()
+                    .or_else(|| units::dof_expr_kind(body, dof_expr, 0));
                 if let Some(k) = &k {
                     if k == "distance" || k == "length" {
                         self.err(
@@ -3413,7 +3425,7 @@ impl Sem {
             if jkind != "slide" && jkind != "travel" {
                 continue;
             }
-            let (units, kind) = decide_units(jkind, k.as_deref());
+            let (units, kind) = units::decide_units(jkind, dof_kind.as_deref(), dof_expr, body);
             match kind {
                 None => {
                     let default = if units == "absolute" {
@@ -3448,95 +3460,6 @@ impl Sem {
                 }
                 Some(_) => {}
             }
-        }
-    }
-
-    /// `units.dof_expr_kind` (units.py 23): the best-effort numeric KIND of a
-    /// coupled-DOF expression — `ratio`/`distance`/`length`/`angle`/`unitless`, or
-    /// `None` (undecidable). Mirrors the reference's small numeric-kind algebra:
-    /// unitless literals coerce, ratio×distance is a distance, distance/distance a
-    /// ratio; anything opaque (fn calls, mixed kinds) is `None`.
-    fn dof_expr_kind(&self, body: &[Stmt], node: &Expr, depth: u32) -> Option<String> {
-        if depth > 24 {
-            return None;
-        }
-        match &node.kind {
-            ExprKind::Num(_) => Some("unitless".into()),
-            ExprKind::Name(id) => {
-                for m in body {
-                    match &m.kind {
-                        StmtKind::Param { name, kind, .. } if name == id => {
-                            return kind.clone();
-                        }
-                        StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } if name == id => {
-                            return self.dof_expr_kind(body, value, depth + 1);
-                        }
-                        StmtKind::Joint { dof: Some(Dof::Param { name, kind: Some(k), .. }), .. }
-                            if name == id =>
-                        {
-                            return Some(k.clone());
-                        }
-                        _ => {}
-                    }
-                }
-                const_kind(id)
-            }
-            ExprKind::Bin(op, l, r) => {
-                let a = self.dof_expr_kind(body, l, depth + 1);
-                let b = self.dof_expr_kind(body, r, depth + 1);
-                let is = |x: &Option<String>, v: &str| x.as_deref() == Some(v);
-                match op.as_str() {
-                    "+" | "-" => {
-                        let kinds: BTreeSet<&str> = [a.as_deref(), b.as_deref()]
-                            .into_iter()
-                            .flatten()
-                            .filter(|k| *k != "unitless")
-                            .collect();
-                        if kinds.len() == 1 {
-                            return Some(kinds.into_iter().next().unwrap().to_string());
-                        }
-                        if is(&a, "unitless") && is(&b, "unitless") {
-                            Some("unitless".into())
-                        } else {
-                            None
-                        }
-                    }
-                    "*" => {
-                        let (a, b) = (a?, b?);
-                        if a == "unitless" {
-                            return Some(b);
-                        }
-                        if b == "unitless" {
-                            return Some(a);
-                        }
-                        if a == "ratio" && b == "ratio" {
-                            return Some("ratio".into());
-                        }
-                        let has_ratio = a == "ratio" || b == "ratio";
-                        let has_abs = matches!(a.as_str(), "distance" | "length")
-                            || matches!(b.as_str(), "distance" | "length");
-                        if has_ratio && has_abs {
-                            Some("distance".into())
-                        } else {
-                            None
-                        }
-                    }
-                    "/" => {
-                        let (a, b) = (a?, b?);
-                        if b == "unitless" {
-                            return Some(a);
-                        }
-                        if a == b && matches!(a.as_str(), "distance" | "length" | "ratio" | "angle")
-                        {
-                            Some("ratio".into())
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
         }
     }
 
@@ -8479,40 +8402,6 @@ fn anchor_decl_sort(expr: &Expr) -> Option<&'static str> {
         }
     }
     None
-}
-
-/// The numeric KIND of a built-in constant (`units.CONST_KINDS`): the circle
-/// constants are angles, the proportion/growth constants unitless.
-fn const_kind(id: &str) -> Option<String> {
-    match id {
-        "pi" | "π" | "tau" | "τ" => Some("angle".into()),
-        "euler" | "ℯ" | "phi" | "φ" | "plastic" | "supergolden" | "varpi" | "ϖ" => {
-            Some("unitless".into())
-        }
-        _ => None,
-    }
-}
-
-/// `units.decide_units` (units.py 81-89): resolve a slide/travel DOF's units
-/// from its (already-computed) numeric kind `k`. Returns `(units, kind)`:
-/// `units` in {"absolute", "fraction"}, `kind` = the resolved numeric kind or
-/// `None` (undecidable → the historic default applies). A `ratio` is a fraction
-/// of the rail; `distance`/`length` is absolute units along it; anything else
-/// falls to the per-jkind default (slide: absolute, travel: fraction), reporting
-/// `None` for an untyped/unitless driver or the opaque kind otherwise.
-fn decide_units(jkind: &str, k: Option<&str>) -> (&'static str, Option<String>) {
-    match k {
-        Some("ratio") => ("fraction", Some("ratio".into())), // RATIO_KINDS
-        Some(a @ ("distance" | "length")) => ("absolute", Some(a.into())), // ABS_KINDS
-        _ => {
-            let units = if jkind == "slide" { "absolute" } else { "fraction" };
-            let kind = match k {
-                None | Some("unitless") => None,
-                Some(other) => Some(other.to_string()),
-            };
-            (units, kind)
-        }
-    }
 }
 
 /// The trace of a flat revolve profile (`Sem::revolve_flat_base`): the flat
