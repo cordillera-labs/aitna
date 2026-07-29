@@ -594,7 +594,14 @@ def _inject_prim_probe(prog, rng):
 # to normalize against — free space isn't a chart, E-ARG); k==10 is decision 3
 # (a charted `at:`/`spread:` refuses a DISTANCE-sorted component — the forward
 # confusion, E-SORT). Both are arg-SORT/-domain gates, structurally unfuzzable
-# by the arg-NAME/arg-SHAPE branches above.
+# by the arg-NAME/arg-SHAPE branches above. k==10 ROTATES the DECLARATION FORM
+# of the Distance-sorted name 50/50 — `param _cmd: distance` vs `let _cmd:
+# Distance = …` — since the TODO "`let` annotations are sort-transparent"
+# BINDING fix (2026-07-29) means a `let`-declared numeric kind now mints its
+# sort exactly like a `param`-declared one, and this differential lever is the
+# one place that permanently exercises BOTH binding paths into the same
+# consuming gate (a corpus/unit-test probe pins one call each; this rotates
+# every draw).
 _COMBINATORS = ["ring", "radial", "linear", "grid", "map", "place"]
 _PIPE_OPS = ["panel", "inset", "fracture"]
 
@@ -632,7 +639,8 @@ def _inject_combinator_probe(prog, rng):
     3+-tuple or nested dual-axis shape (the CHARTED sibling, decision 2), an
     `inset` 3-tuple `size:`, a bare grid/linear `spread:` (no domain to
     normalize against — decision 2 of the bare at:/spread: no-op fix), or a
-    charted `at:`/`spread:` fed a DISTANCE-sorted param (decision 3)."""
+    charted `at:`/`spread:` fed a DISTANCE-sorted name — declared either as a
+    `param` or (post the `let`-binding fix) a `let` — (decision 3)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
@@ -699,12 +707,18 @@ def _inject_combinator_probe(prog, rng):
         h = F.pick(rng, ["grid", "linear", "ring", "radial"])
         key = "at" if h in ("ring", "radial") else F.pick(rng, ["at", "spread"])
         pname = "_cmd"
-        param = A.ParamStmt(name=pname, kind="distance",
-                            domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
-                            default=A.Num(val=0.3))
         named = _core_named_for(h, rng)
         named[key] = A.VecLit(items=[A.Name(id=pname), A.Num(val=0.3)])
-        shape.body.append(param)
+        # ROTATE the declaration form 50/50: a `param`-declared Distance name
+        # (PARAM_KIND_SORT) vs a `let`-declared one (ANN_SORT + the numeric-mint
+        # fix) — both must reach the SAME E-SORT at the consuming gate below.
+        if rng.random() < 0.5:
+            decl = A.ParamStmt(name=pname, kind="distance",
+                               domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                               default=A.Num(val=0.3))
+        else:
+            decl = A.LetStmt(name=pname, ann="Distance", expr=A.Num(val=0.3))
+        shape.body.append(decl)
         expr = A.Call(head=h, pos=[], named=named, clause_expr={"on": _flat_chart_host()},
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
