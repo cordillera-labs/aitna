@@ -3438,6 +3438,49 @@ bad = shape {
 }
 """)
 
+# `map (faces s)`'s closure element is ONE face — an open patch, never the
+# parent shell's Closed trait (TODO "map (faces s)'s element type inherits
+# Closed from the parent shell"). Both the (already-valid, unaffected) panelling
+# idiom and a mark host (which used to wrongly E-CAP, describing the PARENT
+# shell instead of the per-face element) stay/become clean.
+POS["map (faces s) panels every face AND marks every face (no false Closed)"] = """
+badged = shape {
+  part blk    = cube (0.5, 0.5, 0.5)
+  part panels = map (faces blk) of { f: Surface -> f |> thicken 0.01 }
+  surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }
+}
+"""
+
+# The gate keeps its teeth: a genuinely CLOSED shell (`∂ solid` — the whole
+# boundary, not one selected face) still has no single chart to mark on.
+NEG["E-CAP mounting a mark on a genuinely closed shell (∂ solid) still refuses"] = ("E-CAP", """
+bad = shape {
+  part blk = cube (0.5, 0.5, 0.5)
+  surface badge = disc 0.1 on (∂ blk) @ center
+}
+""")
+
+# Same fix, the `edges` half (§10 "the CHASE" idiom, cheatsheet): each closure
+# call gets ONE edge — an open curve, never a Closed loop — so the annotation
+# no longer optimistically hands it Closed either.
+POS["map (edges s) chases every edge with a sweep"] = """
+edgy = shape {
+  part blk = cube (0.5, 0.5, 0.5)
+  part rails = map (edges blk) of { e: Path -> sweep (disc 0.02) along e }
+}
+"""
+
+# A single edge is genuinely OPEN — `fill` (which needs Closed+Planar) now
+# correctly refuses it. Before this fix `e: Path`'s annotation optimistically
+# minted Closed on every edge unconditionally, so this silently (and wrongly)
+# validated; see RESEARCH.md.
+NEG["E-CAP fill of a single `map (edges s)` edge — genuinely not Closed"] = ("E-CAP", """
+bad = shape {
+  part blk = cube (0.5, 0.5, 0.5)
+  part filled = map (edges blk) of { e: Path -> fill e }
+}
+""")
+
 NEG["E-ARG inline image base64 is malformed"] = ("E-ARG", """
 bad = shape {
   part slab = box (-1,-1,-0.1) (1,1,0.1)

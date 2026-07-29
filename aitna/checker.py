@@ -386,6 +386,11 @@ class Checker:
         self.shape_sigs: Dict[str, set] = {}   # shape name -> drivable param/DOF names
         self.shape_defs: Dict[str, A.ShapeDef] = {}   # shape name -> def (instance lints)
         self._elem_override: Dict[int, Type] = {}   # node id -> forced type (group map-lift)
+        # `map (faces s) of { f: … -> … }` closure node id -> the TRUE per-element
+        # type (faces/edges already compute it, sans Closed) — overrides the
+        # generic annotation-only closure param typing for param 0 only (see
+        # `_map_faces_edges_elem` / `_inf_Closure`).
+        self._closure_elem_override: Dict[int, Type] = {}
         # the shape currently being checked; consulted by `_lookup_local_fn` etc. It is
         # set per-shape in check_shape, but `_rig_interface` runs BEFORE the first
         # check_shape in run(), so it must exist up-front — else a file whose FIRST shape
@@ -4360,12 +4365,47 @@ class Checker:
 
     def _inf_Closure(self, e: A.Closure) -> Type:
         self.push()
-        for (pn, pann) in e.params:
+        ov = self._closure_elem_override.get(id(e))
+        for i, (pn, pann) in enumerate(e.params):
             self._flag_binding_shadows(pn, e, "fn arg")
-            self.bind(pn, "arg", self.ann_type(pann))
+            # param 0 of a `map (faces s)`/`map (edges s)` closure is typed from
+            # the TRUE per-element type when known (see `_map_faces_edges_elem`),
+            # not the generic annotation row — `ann_type` mints an OPTIMISTIC full
+            # row for an annotated sort (so capability-REQUIRING checks don't
+            # false-positive on an erased row), but Closed gates the other way
+            # (its presence itself is the refusal) so that optimism becomes a
+            # false E-CAP for a single face/edge, which is never Closed.
+            pt = ov if (i == 0 and ov is not None) else self.ann_type(pann)
+            self.bind(pn, "arg", pt)
         ty = self.infer(e.body)
         self.pop()
         return ty
+
+    def _map_faces_edges_elem(self, e: A.Call) -> Optional[Type]:
+        """`map (faces s) of {…}` / `map (edges s) of {…}` (§10, §3.9 panelling
+        idiom): each closure call gets ONE face/edge — a single open patch, never
+        the parent shell's Closed trait. Resolve the source through one let/
+        surface binding hop (same convention as `_check_mount`/`_mount_curved_head`)
+        and, when it is a `faces`/`edges` call, return the ELEMENT type those
+        builtins already compute (Planar/Incident as warranted, no Closed) so
+        `_inf_Closure` can use it instead of the erased annotation row. The
+        `faces … from X` PROVENANCE form is untouched — it already types its
+        elements without Closed (§10), so there is no divergence to fix. Only
+        `map` reaches this: `radial`/`grid`/`linear`/`place` take a count/FrameSet
+        and mount via `on`, not an arbitrary faces/edges collection."""
+        if e.head != "map" or not e.pos:
+            return None
+        src = e.pos[0]
+        hcall = src if isinstance(src, A.Call) else None
+        if hcall is None and isinstance(src, A.Name) and self._sd is not None:
+            rhs = refgraph.defmap(self._sd).get(src.id)
+            hcall = rhs if isinstance(rhs, A.Call) else None
+        if hcall is None or hcall.head not in ("faces", "edges"):
+            return None
+        if hcall.head == "faces" and hcall.clause_expr.get("from") is not None:
+            return None
+        st = self.infer(hcall)
+        return st.elem if st.sort == GROUP else None
 
     def _inf_Block(self, e: A.Block) -> Type:
         # a fn/closure block: `let`/`fn` locals in their own scope, then the
@@ -5960,6 +6000,14 @@ class Checker:
     def _block_elem(self, e: A.Call) -> Type:
         blk = e.blocks.get("of")
         if blk is not None:
+            if isinstance(blk, A.Closure):
+                ov = self._map_faces_edges_elem(e)
+                if ov is not None:
+                    self._closure_elem_override[id(blk)] = ov
+                    try:
+                        return self.infer(blk)
+                    finally:
+                        self._closure_elem_override.pop(id(blk), None)
             return self.infer(blk)   # closure infers its body type
         wexpr = e.clause_expr.get("of")
         if isinstance(wexpr, A.ListLit):

@@ -4428,6 +4428,64 @@ def test_map_element():
         FAIL.append(f"map element: raised {type(exc).__name__}: {exc}")
 
 
+def test_map_faces_marks():
+    # TODO "map (faces s)'s element type inherits Closed from the parent shell":
+    # a checker-only bug — the closure element for `map (faces s)`/`map (edges s)`
+    # was typed with the PARENT shell's Closed trait, so a mark host (which gates
+    # on Closed) wrongly refused a per-face element with a diagnostic describing
+    # the parent, not the face. The evaluator was always correct (one single-face
+    # node per face); this pins BOTH tiers end-to-end: the checker now accepts the
+    # badges idiom with zero diagnostics, AND the evaluator actually produces one
+    # ChartedMark per face (not a Group{Closed} degenerate).
+    from aitna.parse_any import parse as _parse
+    from aitna import ast as A
+    from aitna.checker import check_text, HARD
+    from aitna.bpy import evaluator as E
+    from aitna.bpy import geo as G
+
+    src = """badged = shape {
+  part blk       = cube (0.5, 0.5, 0.5)
+  part panels    = map (faces blk) of { f: Surface -> f |> thicken 0.01 }
+  surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }
+}"""
+    try:
+        r = check_text(src, name="<map_faces_marks>")
+        # VALID means zero HARD-error diagnostics (checker.py docstring) — an
+        # I-LET improvement notice (the two `map (faces blk)` calls are the same
+        # sub-expression) is orthogonal to this fix and expected here.
+        checker_clean = not any(d.code in HARD for d in r.diagnostics)
+        sd = next(n for n in _parse(src) if isinstance(n, A.ShapeDef))
+        env = E.Env(sd, {})
+        badges = env._resolve_def("badges")
+        marks_ok = (isinstance(badges, G.Group) and len(badges.items) == 6
+                    and all(isinstance(it, E.ChartedMark) for it in badges.items)
+                    and sorted(it.host.index for it in badges.items) == list(range(6)))
+        panels = env._resolve_def("panels")
+        panels_ok = isinstance(panels, G.Group) and len(panels.items) == 6
+        if checker_clean and marks_ok and panels_ok:
+            PASS.append("map (faces s): a mark host is no longer typed Closed "
+                        "(checker clean + 6 per-face ChartedMarks evaluated)")
+        else:
+            FAIL.append(f"map faces marks: checker_clean={checker_clean} "
+                        f"marks_ok={marks_ok} panels_ok={panels_ok} "
+                        f"diags={[(d.code, d.msg) for d in r.diagnostics]}")
+    except Exception as exc:
+        FAIL.append(f"map faces marks: raised {type(exc).__name__}: {exc}")
+
+    # control: a genuinely closed shell (∂ solid, the WHOLE boundary) still refuses.
+    closed_src = """bad = shape {
+  part blk = cube (0.5, 0.5, 0.5)
+  surface badge = disc 0.1 on (∂ blk) @ center
+}"""
+    r2 = check_text(closed_src, name="<map_faces_marks_closed>")
+    still_refuses = any(d.code == "E-CAP" and "closed shell" in d.msg for d in r2.diagnostics)
+    if still_refuses:
+        PASS.append("map (faces s): a genuinely closed shell (∂ solid) still E-CAPs")
+    else:
+        FAIL.append(f"map faces marks control: expected E-CAP closed-shell refusal, "
+                    f"got {[(d.code, d.msg) for d in r2.diagnostics]}")
+
+
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
@@ -4661,6 +4719,7 @@ def main():
     test_fracture()
     test_scatter()
     test_map_element()
+    test_map_faces_marks()
     test_edges()
     test_curved_boundary()
     test_selective_bevel()
