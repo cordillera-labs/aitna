@@ -17,6 +17,9 @@ bezier_arity.aitna E-ARG
 boolean_surface_solid.aitna E-SORT
 cap_at_enum.aitna E-ARG
 carry_part_depends_on_moving_target.aitna I-CARRY
+charted_at_3tuple.aitna E-ARG
+charted_grid_3tuple_gap.aitna E-ARG
+charted_linear_3tuple_offset.aitna E-ARG
 combinator_bad_key.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
@@ -33,6 +36,7 @@ fn_value_ret_sort_inshape.aitna E-SORT
 fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
+inset_size_3tuple.aitna E-ARG
 loft_topology_mismatch.aitna E-CAP
 mark_on_closed_shell.aitna E-CAP
 mark_on_nonsurface_host.aitna E-SORT

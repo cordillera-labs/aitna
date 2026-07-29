@@ -238,6 +238,36 @@ BOUNDARY = [
     ("bare_grid_3tuple_gap",
      "s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) of { cube(0.05) }\n}\n",
      "E-ARG"),
+    # TODO decision 2 — the CHARTED sibling of the bare-grid gap arity fix
+    # (RESEARCH.md "an arg-arity silent-truncation bug hides in TWO places,
+    # not one"). A charted `grid`'s chart is a 2-D domain (χ:[0,1]²→Frame,
+    # §3.8) — a 3+-tuple `gap:` has no third axis to price, UNCONDITIONALLY
+    # (unlike the bare-grid z slot, a chart never gains a third axis).
+    ("charted_grid_3tuple_gap",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # `at:` anchors a charted combinator's (u,v) — same 2-D-domain reasoning,
+    # for EVERY charted head (grid/linear/ring/radial).
+    ("charted_at_3tuple",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, gap:(0.1, 0.1), at:(0.5, 0.5, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # A charted `linear` walks ONE axis (u) — a 3+-tuple `offset:`/`gap:`/
+    # `spread:` has no axis for the extra component(s).
+    ("charted_linear_3tuple_offset",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = linear(count:3, offset:(0.3, 0.9, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # `inset` frames a 2-D rect (w, h) on the mounted face — same family,
+    # `size:` has no third axis either.
+    ("inset_size_3tuple",
+     "s = shape {\n  part b = cube((0.6, 0.6, 0.1))\n"
+     "  part h = b |> inset(size:(0.4, 0.3, 0.9)) on (planar(normal: (0, 0, 1)))\n}\n",
+     "E-ARG"),
     ("pipe_op_positional", "d = panel(cube(1), 0.2)\n", "E-ARG"),
     ("transform_arity", "d = cube(1) |> rotate(0.5)\n", "E-ARG"),
     ("math1_arity", "d = cos(1, 2)\n", "E-ARG"),

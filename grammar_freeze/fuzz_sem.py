@@ -580,22 +580,54 @@ def _inject_prim_probe(prog, rng):
 # k==4 is a SIBLING arg-SHAPE gate on the same head family, not another arg-NAME
 # gate: a bare `grid` (no `on` host) is a 2-D rows×cols lattice, so a literal
 # 3-tuple `gap:` has no third axis to price — TODO "bare grid SILENTLY DROPS the
-# z of gap:", decision 1 (decision 2, the general arg-shape sweep, is broader and
-# still open). Structurally unfuzzable by the OTHER three branches here (they only
-# ever emit scalar named args), so it needed its own case.
+# z of gap:", decision 1. Structurally unfuzzable by the OTHER three branches
+# here (they only ever emit scalar named args), so it needed its own case.
+#
+# k==5..8 are TODO decision 2 (the general arg-shape sweep): the CHARTED
+# sibling of k==4's bare-grid gap, plus `at:` (every charted head), charted
+# `linear`'s bad shapes, and `inset`'s `size:` — all "a chart/face is a 2-D
+# domain, no third axis to price" refusals, RESEARCH.md "an arg-arity
+# silent-truncation bug hides in TWO places, not one".
 _COMBINATORS = ["ring", "radial", "linear", "grid", "map", "place"]
 _PIPE_OPS = ["panel", "inset", "fracture"]
+
+
+def _flat_chart_host():
+    """A bare simply-connected flat Surface (`disc`) — mountable directly as a
+    charted combinator's `on` host, no selector/solid wrapper needed."""
+    return A.Call(head="disc", pos=[A.Num(val=0.5)], named={}, clause_expr={}, blocks={})
+
+
+def _planar_face_host():
+    """A `planar(normal:(0,0,1)) on <cube>` face selector — the mount host a
+    face/solid pipe op (`inset`) takes."""
+    normal = A.VecLit(items=[A.Num(val=0), A.Num(val=0), A.Num(val=1)])
+    return A.Call(head="planar", pos=[], named={"normal": normal},
+                  clause_expr={"on": _cube()}, blocks={})
+
+
+def _core_named_for(h, rng):
+    """The minimum-viable core named args a charted combinator needs so the
+    probe's own `at:`/`gap:`/`spread:`/`offset:` malformation is the ONLY
+    thing wrong (avoids a spurious E-ARG "missing count" masking the probe)."""
+    if h == "grid":
+        return {"rows": A.Num(val=2), "cols": A.Num(val=2)}
+    if h == "linear":
+        return {"count": A.Num(val=3)}
+    return {"count": A.Num(val=4), "radius": A.Num(val=0.2)}          # ring/radial
 
 
 def _inject_combinator_probe(prog, rng):
     """Append one combinator/pipe-op probe rotating the E-ARG dimension: a typo'd
     combinator `name:`, the ring/radial `gap`/`spread` special-hint, a stray
-    pipe-op positional, a typo'd pipe-op `name:`, or a bare-grid 3-tuple `gap:`
-    (an arg-SHAPE refusal, not an arg-NAME one)."""
+    pipe-op positional, a typo'd pipe-op `name:`, a bare-grid 3-tuple `gap:`
+    (arg-SHAPE, not arg-NAME), a charted `at:`/`gap:`/`spread:`/`offset:`
+    3+-tuple or nested dual-axis shape (the CHARTED sibling, decision 2), or an
+    `inset` 3-tuple `size:`."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    k = rng.randrange(5)
+    k = rng.randrange(9)
     if k == 0:                                      # combinator typo'd named arg
         h = F.pick(rng, _COMBINATORS)
         call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
@@ -614,12 +646,40 @@ def _inject_combinator_probe(prog, rng):
         h = F.pick(rng, _PIPE_OPS)
         op = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={}, blocks={})
         expr = A.Pipe(left=_cube(), right=op)
-    else:                                           # bare grid: literal 3-tuple `gap:`
+    elif k == 4:                                     # bare grid: literal 3-tuple `gap:`
         gz = F.pick(rng, [0.0, 0.9])                 # z=0 must ALSO refuse (arity, not value)
         gap = A.VecLit(items=[A.Num(val=0.3), A.Num(val=0.3), A.Num(val=gz)])
         expr = A.Call(head="grid", pos=[],
                       named={"rows": A.Num(val=2), "cols": A.Num(val=2), "gap": gap},
                       clause_expr={}, blocks={"of": A.Closure(params=[], body=_cube(0.1))})
+    elif k == 5:                                     # charted at: 3-tuple, any head
+        h = F.pick(rng, ["grid", "linear", "ring", "radial"])
+        named = _core_named_for(h, rng)
+        named["at"] = A.VecLit(items=[A.Num(val=0.5), A.Num(val=0.5), A.Num(val=0.9)])
+        expr = A.Call(head=h, pos=[], named=named, clause_expr={"on": _flat_chart_host()},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.05))})
+    elif k == 6:                                     # charted grid gap|spread 3-tuple
+        key = F.pick(rng, ["gap", "spread"])
+        gz = F.pick(rng, [0.0, 0.9])
+        gap = A.VecLit(items=[A.Num(val=0.2), A.Num(val=0.2), A.Num(val=gz)])
+        named = {"rows": A.Num(val=2), "cols": A.Num(val=2), key: gap}
+        expr = A.Call(head="grid", pos=[], named=named, clause_expr={"on": _flat_chart_host()},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.02))})
+    elif k == 7:                                     # charted linear: 3-tuple, or nested (u,v)
+        key = F.pick(rng, ["offset", "gap", "spread"])
+        if rng.random() < 0.5:
+            bad = A.VecLit(items=[A.Num(val=0.3), A.Num(val=0.9), A.Num(val=0.9)])
+        else:                                        # grid's dual-axis spelling: no 2nd axis
+            bad = A.VecLit(items=[A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                                  A.Range(lo=A.Num(val=0.3), hi=A.Num(val=0.3))])
+        expr = A.Call(head="linear", pos=[], named={"count": A.Num(val=3), key: bad},
+                      clause_expr={"on": _flat_chart_host()},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.02))})
+    else:                                            # inset: literal 3-tuple `size:`
+        size3 = A.VecLit(items=[A.Num(val=0.4), A.Num(val=0.3), A.Num(val=0.9)])
+        op = A.Call(head="inset", pos=[], named={"size": size3},
+                    clause_expr={"on": _planar_face_host()}, blocks={})
+        expr = A.Pipe(left=_cube(), right=op)
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
 
 

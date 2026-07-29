@@ -1,0 +1,5 @@
+s = shape {
+  part b = cube((1, 1, 1))
+  surface top = planar(normal: (0, 0, 1)) on b
+  part g = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) on top of { cube(0.05) }
+}
