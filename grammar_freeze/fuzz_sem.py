@@ -588,6 +588,13 @@ def _inject_prim_probe(prog, rng):
 # `linear`'s bad shapes, and `inset`'s `size:` — all "a chart/face is a 2-D
 # domain, no third axis to price" refusals, RESEARCH.md "an arg-arity
 # silent-truncation bug hides in TWO places, not one".
+#
+# k==9/10 are the bare `grid`/`linear` `at:`/`spread:` no-op fix (DECISIONS.md
+# 2026-07-29): k==9 is decision 2 (bare `spread:` has no bounded [0,1] domain
+# to normalize against — free space isn't a chart, E-ARG); k==10 is decision 3
+# (a charted `at:`/`spread:` refuses a DISTANCE-sorted component — the forward
+# confusion, E-SORT). Both are arg-SORT/-domain gates, structurally unfuzzable
+# by the arg-NAME/arg-SHAPE branches above.
 _COMBINATORS = ["ring", "radial", "linear", "grid", "map", "place"]
 _PIPE_OPS = ["panel", "inset", "fracture"]
 
@@ -622,12 +629,14 @@ def _inject_combinator_probe(prog, rng):
     combinator `name:`, the ring/radial `gap`/`spread` special-hint, a stray
     pipe-op positional, a typo'd pipe-op `name:`, a bare-grid 3-tuple `gap:`
     (arg-SHAPE, not arg-NAME), a charted `at:`/`gap:`/`spread:`/`offset:`
-    3+-tuple or nested dual-axis shape (the CHARTED sibling, decision 2), or an
-    `inset` 3-tuple `size:`."""
+    3+-tuple or nested dual-axis shape (the CHARTED sibling, decision 2), an
+    `inset` 3-tuple `size:`, a bare grid/linear `spread:` (no domain to
+    normalize against — decision 2 of the bare at:/spread: no-op fix), or a
+    charted `at:`/`spread:` fed a DISTANCE-sorted param (decision 3)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    k = rng.randrange(9)
+    k = rng.randrange(11)
     if k == 0:                                      # combinator typo'd named arg
         h = F.pick(rng, _COMBINATORS)
         call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
@@ -675,11 +684,29 @@ def _inject_combinator_probe(prog, rng):
         expr = A.Call(head="linear", pos=[], named={"count": A.Num(val=3), key: bad},
                       clause_expr={"on": _flat_chart_host()},
                       blocks={"of": A.Closure(params=[], body=_cube(0.02))})
-    else:                                            # inset: literal 3-tuple `size:`
+    elif k == 8:                                     # inset: literal 3-tuple `size:`
         size3 = A.VecLit(items=[A.Num(val=0.4), A.Num(val=0.3), A.Num(val=0.9)])
         op = A.Call(head="inset", pos=[], named={"size": size3},
                     clause_expr={"on": _planar_face_host()}, blocks={})
         expr = A.Pipe(left=_cube(), right=op)
+    elif k == 9:                                      # bare grid/linear: spread: no domain
+        h = F.pick(rng, ["grid", "linear"])
+        named = _core_named_for(h, rng)
+        named["spread"] = A.Num(val=0.2)
+        expr = A.Call(head=h, pos=[], named=named, clause_expr={},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.05))})
+    else:                                              # k == 10: charted at:/spread: distance-sorted
+        h = F.pick(rng, ["grid", "linear", "ring", "radial"])
+        key = "at" if h in ("ring", "radial") else F.pick(rng, ["at", "spread"])
+        pname = "_cmd"
+        param = A.ParamStmt(name=pname, kind="distance",
+                            domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                            default=A.Num(val=0.3))
+        named = _core_named_for(h, rng)
+        named[key] = A.VecLit(items=[A.Name(id=pname), A.Num(val=0.3)])
+        shape.body.append(param)
+        expr = A.Call(head=h, pos=[], named=named, clause_expr={"on": _flat_chart_host()},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.05))})
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
 
 
