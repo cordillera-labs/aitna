@@ -2025,6 +2025,113 @@ asset = shape {
 }
 """
 
+# `let` annotations MINT the declared numeric sort onto the bound name, exactly
+# as `param x: distance` does (TODO "`let` annotations are sort-transparent",
+# closed 2026-07-29 — the BINDING half). `let d: Distance = 0.3` now fires the
+# SAME charted at:/spread: distance-sort gate a `param d: distance` fires
+# (decision 3 above) — this is the exact TODO repro.
+NEG["E-SORT charted grid at: refuses a LET-declared distance"] = ("E-SORT", """
+asset = shape {
+  let d: Distance = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+}
+""")
+NEG["E-SORT charted linear spread: refuses a LET-declared distance"] = ("E-SORT", """
+asset = shape {
+  let d: Distance = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = linear count:3 spread:(d, 0.3) on top of { cube 0.05 }
+}
+""")
+# TWO spellings mint here (NUMERIC_SORTS_PLAN.md): the CAPITALIZED ANN_SORT
+# name above (`Distance`) AND the lowercase PARAM_KIND_SORT keyword
+# (`distance`, mirroring `param d: distance`) — this is the TODO entry's OWN
+# literal repro spelling (`let d: distance = 0.4`), and measured to be the
+# spelling ~90% of the corpus's numeric `let` annotations actually use (784 vs
+# 78 lines). A capitalized-only mint would silently miss the entry's own
+# repro AND the vast majority of real usage.
+NEG["E-SORT charted grid at: refuses a LOWERCASE-kind LET-declared distance (TODO's own repro)"] = ("E-SORT", """
+asset = shape {
+  let d: distance = 0.4
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(d, 0.5) on top of { cube 0.05 }
+}
+""")
+NEG["E-SORT bare grid at: refuses a LOWERCASE-kind LET-declared ratio"] = ("E-SORT", """
+asset = shape {
+  let r: ratio = 50%
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(r, 0, 0) of { cube 0.05 }
+}
+""")
+# The reverse confusion (decision 4): a LET-declared Ratio fed into a bare
+# (worldspace) `at:` fires the same reverse gate a `%` literal fires.
+NEG["E-SORT bare grid at: refuses a LET-declared ratio"] = ("E-SORT", """
+asset = shape {
+  let r: Ratio = 50%
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(r, 0, 0) of { cube 0.05 }
+}
+""")
+# An UNANNOTATED let is unchanged — it already carried its RHS's inferred sort
+# through (a plain Name lookup), with or without this fix. Fed from a
+# Distance-kind param, the charted at: gate still fires.
+NEG["E-SORT charted grid at: refuses an UNANNOTATED let of a distance param"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  let e = d
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(e, 0.3) on top of { cube 0.05 }
+}
+""")
+# The boundary case: a LET-declared distance plugged into `gap:` (metric,
+# charted) or bare `at:` (worldspace) is exactly its legitimate home — stays
+# VALID, matching the param-declared boundary case above.
+POS["charted_grid_gap_let_distance_stays_legal"] = """
+asset = shape {
+  let d: Distance = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 gap:(d, 0.3) on top of { cube 0.05 }
+}
+"""
+POS["bare_grid_at_let_distance_stays_legal"] = """
+asset = shape {
+  let d: Distance = 0.3
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(d, 0, 0) of { cube 0.05 }
+}
+"""
+# CONFORMANCE is deliberately UNCHECKED for a cross-numeric-kind let (pinning
+# TODAY's behavior, not a decision — the enforcement design is open, see
+# NUMERIC_SORTS_PLAN.md): a `let d: Distance = <a Ratio-kind param>` mints
+# DISTANCE with no complaint at the binding site itself (only a downstream
+# consumer with its OWN sort gate, like the charted at:/spread: gate above,
+# can catch the confusion).
+POS["let_distance_from_ratio_param_unchecked_at_binding"] = """
+asset = shape {
+  param r: ratio in 0..1 = 0.5
+  let d: Distance = r
+  part p = cube d
+}
+"""
+# The `_inf_Block` binding site (a closure/fn-BODY block-local let, distinct
+# from the shape-body/file-scope sites above) mints too — an fn body's
+# `let d: Distance = 0.3` fed into a charted `at:` fires the same E-SORT.
+NEG["E-SORT block-local let (fn body) mints Distance into charted at:"] = ("E-SORT", """
+fn mk(): Solid = {
+  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  let top: Surface = planar on base normal:(0,0,1)
+  let d: Distance = 0.3
+  result grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+}
+asset = shape {
+  part b = mk()
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -4396,6 +4503,90 @@ def main():
     except Exception as _e:                                                 # pragma: no cover
         nfail += 1
         fails.append(("PERCENT literal import/eval", repr(_e)))
+    # `let x: <numeric-kind> = …` MINTS the declared sort onto the bound name
+    # (TODO "`let` annotations are sort-transparent", BINDING half closed
+    # 2026-07-29) — direct inspection of the bound Type, not just the
+    # downstream gate that happens to see it. Exercises every binding site:
+    # top-level (file-scope) let, shape-body let, and a closure/fn-body block
+    # local; each PARAM_KIND_SORT-style numeric kind covered once via Distance.
+    try:
+        from .checker import Checker as _ChkL, ANN_SORT as _ANNL
+        from . import types as _TYL
+
+        def _let_bound_sort(src: str, name: str) -> str:
+            c = _ChkL("t")
+            c.run(__import__("aitna.parser_postfreeze", fromlist=["parse"]).parse(src))
+            b = c.export_types.get(name)
+            return b.sort if b is not None else "?"
+
+        # file-scope let
+        _s1 = _let_bound_sort("let d: Distance = 0.4\n", "d")
+        # shape-body let (export surface only records top-level names, so
+        # inspect the shape's own scope via a part that echoes the let's type
+        # through the charted at: gate instead — see the NEG cases above for
+        # the shape-body/block-local sites; this direct check covers the
+        # file-scope site, which the export map exposes cleanly).
+        if _s1 == _TYL.DISTANCE:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LET numeric mint (file-scope)", f"let d: Distance -> {_s1}, want {_TYL.DISTANCE}"))
+        # every PARAM_KIND_SORT-mapped numeric kind mints via its `let` sibling
+        _kind_anns = [("Distance", _TYL.DISTANCE), ("Angle", _TYL.ANGLE),
+                      ("Ratio", _TYL.RATIO), ("Scale", _TYL.SCALE),
+                      ("Length", _TYL.LENGTH), ("Count", _TYL.COUNT),
+                      ("Index", _TYL.INDEX)]
+        _bad_kinds = []
+        for _ann, _want in _kind_anns:
+            _got = _let_bound_sort(f"let v: {_ann} = 1\n", "v")
+            if _got != _want:
+                _bad_kinds.append((_ann, _got, _want))
+        if not _bad_kinds:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LET numeric mint (every PARAM_KIND_SORT kind)", str(_bad_kinds)))
+        # the LOWERCASE spelling (`let v: distance`, PARAM_KIND_SORT's own kind
+        # keyword — mirroring `param v: distance`) ALSO mints, not just the
+        # CAPITALIZED ANN_SORT spelling above. This is the TODO entry's OWN
+        # repro spelling and measured to be the one ~90% of the corpus's
+        # numeric `let` annotations actually use (NUMERIC_SORTS_PLAN.md) — a
+        # capitalized-only mint would miss both.
+        _bad_lower = []
+        for _ann, _want in _kind_anns:
+            _got = _let_bound_sort(f"let v: {_ann.lower()} = 1\n", "v")
+            if _got != _want:
+                _bad_lower.append((_ann.lower(), _got, _want))
+        if not _bad_lower:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LET numeric mint (lowercase PARAM_KIND_SORT spelling)", str(_bad_lower)))
+        # value-level sort annotations are UNTOUCHED by the mint (still bind
+        # purely from the RHS's own inference, as before this fix).
+        _s2 = _let_bound_sort("let s: Surface = disc(0.5)\n", "s")
+        if _s2 == _TYL.SURFACE:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LET value-sort unaffected", f"let s: Surface -> {_s2}"))
+        # a closure/fn-body BLOCK-LOCAL let mints too (`_inf_Block`) — probed
+        # via a fn whose body references the local's charted-at: confusion, so
+        # the E-SORT gate is the observable (the block scope isn't exported).
+        _blk = check_text(
+            "fn mk(): Solid = { let d: Distance = 0.3\n result cube 1 }\n"
+            "t = shape { part p = mk() }", "block-local-mint-smoke")
+        # (mk's body never actually consumes `d` — this only smoke-tests that a
+        # numeric-annotated block-local let doesn't crash inference; the real
+        # sort-propagation proof for block-locals is the fn-body NEG case below.)
+        if _blk.valid:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("LET block-local mint smoke", _blk.report()))
+    except Exception as _e:                                                 # pragma: no cover
+        nfail += 1
+        fails.append(("LET numeric mint import/eval", repr(_e)))
     # an ANIMATED length channel resting at 0 must NOT raise the degenerate-zero
     # W-RANGE (0 is the rest position, not a zero-size geometry).
     _anim0 = check_text("""t = shape {

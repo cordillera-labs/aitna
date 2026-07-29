@@ -18,6 +18,7 @@ boolean_surface_solid.aitna E-SORT
 cap_at_enum.aitna E-ARG
 carry_part_depends_on_moving_target.aitna I-CARRY
 charted_at_3tuple.aitna E-ARG
+charted_at_let_distance.aitna E-SORT
 charted_grid_3tuple_gap.aitna E-ARG
 charted_linear_3tuple_offset.aitna E-ARG
 combinator_bad_key.aitna E-ARG

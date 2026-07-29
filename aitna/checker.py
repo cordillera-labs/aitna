@@ -675,8 +675,8 @@ class Checker:
                 self.check_fn(st)
             elif isinstance(st, A.LetStmt):
                 ty = self.infer(st.expr)
-                self.scopes[0][st.name] = ("let", ty)
                 self.check_let_ann(st, ty)
+                self.scopes[0][st.name] = ("let", self._mint_let_sort(st, ty))
             elif isinstance(st, A.ImportStmt):
                 pass
             elif isinstance(st, A.ExprStmt):
@@ -776,6 +776,48 @@ class Checker:
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
+
+    def _mint_let_sort(self, st: A.LetStmt, ty: Type) -> Type:
+        """A `let x: <numeric-kind> = …` annotation MINTS the declared numeric sort
+        onto the bound name — exactly as `param x: <kind>` does (PARAM_KIND_SORT,
+        line ~271), closing the TODO "`let` annotations are sort-transparent"
+        BINDING gap (2026-07-29). Declared wins, unconditionally — matching every
+        other annotation-driven bind in this file (`ann_type`, used for a fn's
+        return sort and closure/fn arg sorts): the mint happens regardless of
+        what the RHS's OWN inferred sort is, even a DIFFERENT numeric kind (e.g.
+        `let r: Ratio = <a Distance-kind param>` mints RATIO with no complaint —
+        cross-numeric-kind CONFORMANCE is unchecked today, same as it always was;
+        see NUMERIC_SORTS_PLAN.md, not this fix's scope). The caller has already
+        run `check_let_ann` against the un-minted `ty` — that's the only
+        numeric-adjacent check that exists (a non-numeric RHS, e.g. Solid, under
+        a numeric annotation), and it fires independently of what we return here.
+        Value-level annotations (Surface/Solid/Path/…) are untouched — they
+        already bind correctly because their RHS naturally infers to the
+        matching sort (the `sweep_tube` `let tube: Surface = …` case).
+
+        TWO spellings resolve here, not one — a corpus-scale finding, not a
+        cosmetic detail (NUMERIC_SORTS_PLAN.md has the numbers): `ANN_SORT`'s
+        CAPITALIZED sort names (`let d: Distance`, §16.1's documented "Capital =
+        sort" convention) AND `PARAM_KIND_SORT`'s lowercase KIND keywords (`let
+        d: distance`, mirroring `param d: distance` — this is the spelling the
+        TODO entry's OWN repro uses, and the one ~90% of the corpus's numeric
+        `let` annotations actually use, so the capitalized-only reading of "the
+        same mechanism as param" under-shipped the fix: `param` has no
+        capitalized spelling to begin with, so "exactly as param does" means
+        recognizing ITS spelling too). Both win over checking `st.ann` against
+        NUMERIC only once — a lowercase kind word never collides with a
+        capitalized sort name, so trying `ANN_SORT` first and falling back to
+        `PARAM_KIND_SORT` is unambiguous. `PARAM_KIND_SORT` also carries "bool"
+        (→ BOOL, not NUMERIC, so it just falls through below unminted — Bool
+        lets are outside this fix) and "choice" (→ SCALAR, a harmless no-op
+        mint, same as an untagged literal)."""
+        if st.ann:
+            srt = ANN_SORT.get(st.ann)
+            if srt is None:
+                srt = PARAM_KIND_SORT.get(st.ann)
+            if srt in NUMERIC:
+                return T(srt)
+        return ty
 
     # --- binding-name shadow lints -------------------------------------------
     # All applied at EVERY binding site through `_flag_binding_shadows` — top-level
@@ -2204,8 +2246,8 @@ class Checker:
                          f"`where` must be a boolean predicate, got {ty.sort} (§11)", st)
         elif isinstance(st, A.LetStmt):
             ty = self.infer(st.expr)
-            self.scopes[-1][st.name] = ("let", ty)
             self.check_let_ann(st, ty)
+            self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
         elif isinstance(st, A.FnStmt):
             self.check_fn(st)
         elif isinstance(st, A.PartStmt):
@@ -4417,8 +4459,8 @@ class Checker:
                                        _STMT_KIND.get(type(st).__name__, "let"))
             if isinstance(st, A.LetStmt):
                 ty = self.infer(st.expr)
-                self.scopes[-1][st.name] = ("let", ty)
                 self.check_let_ann(st, ty)
+                self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
             elif isinstance(st, A.FnStmt):
                 self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
                 self.check_fn(st)

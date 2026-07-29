@@ -721,11 +721,14 @@ impl Sem {
                 StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     let ty = self.infer(value);
-                    if let StmtKind::Let { ann, .. } = &st.kind {
+                    let ann = if let StmtKind::Let { ann, .. } = &st.kind {
                         self.check_let_ann(name, ann, &ty);
-                    }
-                    // rebind at scope 0 with the inferred type
-                    self.scopes[0].insert(name.clone(), ("let", ty));
+                        ann.clone()
+                    } else {
+                        None
+                    };
+                    // rebind at scope 0 with the inferred (numeric-annotation-minted) type
+                    self.scopes[0].insert(name.clone(), ("let", Self::mint_let_sort(&ann, ty)));
                 }
                 StmtKind::Import { .. } => {}
                 StmtKind::Emit(e) | StmtKind::Where(e) => {
@@ -3804,6 +3807,38 @@ impl Sem {
         }
     }
 
+    /// `checker.py::_mint_let_sort` — a `let x: <numeric-kind> = …` annotation
+    /// MINTS the declared numeric sort onto the bound name, exactly as `param x:
+    /// <kind>` does (`param_kind_sort`), closing the TODO "`let` annotations are
+    /// sort-transparent" BINDING gap (2026-07-29) on the Rust side too. Declared
+    /// wins, unconditionally — matching every other annotation-driven bind in
+    /// this file (`ann_type`, used for a fn's return sort and closure/fn arg
+    /// sorts): the mint happens regardless of what the RHS's OWN inferred sort
+    /// is, even a DIFFERENT numeric kind (cross-numeric-kind CONFORMANCE is
+    /// unchecked today — NUMERIC_SORTS_PLAN.md, not this fix's scope). The
+    /// caller has already run `check_let_ann` against the un-minted `ty` before
+    /// calling this — that's the only numeric-adjacent check that exists (a
+    /// non-numeric RHS under a numeric annotation), independent of what this
+    /// returns. Value-level annotations (Surface/Solid/Path/…) are untouched —
+    /// they already bind correctly because their RHS naturally infers to the
+    /// matching sort (the `sweep_tube` `let tube: Surface = …` case).
+    ///
+    /// TWO spellings resolve here, not one (NUMERIC_SORTS_PLAN.md has the
+    /// corpus numbers): `ann_sort`'s CAPITALIZED sort names (`let d: Distance`)
+    /// AND `param_kind_sort_opt`'s lowercase KIND keywords (`let d: distance`,
+    /// mirroring `param d: distance` — the TODO entry's OWN repro spelling, and
+    /// the one ~90% of the corpus's numeric `let` annotations actually use).
+    /// `param` has no capitalized spelling to begin with, so "exactly as
+    /// `param` does" means recognizing ITS spelling too, not just `ann_sort`'s.
+    fn mint_let_sort(ann: &Option<String>, ty: Type) -> Type {
+        let Some(ann) = ann.as_deref() else { return ty };
+        let srt = ann_sort(ann).or_else(|| param_kind_sort_opt(ann));
+        match srt {
+            Some(s) if is_numeric(s) => Type::new(s),
+            _ => ty,
+        }
+    }
+
     /// `_check_mount` (checker.py 422) — the statically-decidable HOST-sort gate
     /// for a mounting layout (`grid`/`linear`/`ring`/`radial`/`map`/`scatter`
     /// `… on S`): the host must chart to a Surface (a face/ribbon/shell), else
@@ -3965,10 +4000,13 @@ impl Sem {
         match &st.kind {
             StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                 let ty = self.infer(value);
-                if let StmtKind::Let { ann, .. } = &st.kind {
+                let ann = if let StmtKind::Let { ann, .. } = &st.kind {
                     self.check_let_ann(name, ann, &ty);
-                }
-                self.bind(name, "let", ty);
+                    ann.clone()
+                } else {
+                    None
+                };
+                self.bind(name, "let", Self::mint_let_sort(&ann, ty));
             }
             StmtKind::Named { tag, name, value } => {
                 let ty = self.infer(value);
@@ -8914,8 +8952,17 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
 fn param_kind_sort(kind: &str) -> &'static str {
+    param_kind_sort_opt(kind).unwrap_or(SCALAR)
+}
+
+/// `PARAM_KIND_SORT.get(...)` (checker.py 271) — the `Option`-returning form
+/// `param_kind_sort` can't be (its callers need SCALAR for an unrecognized
+/// word, since a param/DOF's `kind` slot is never truly "no kind"). `let`-sort
+/// minting (`mint_let_sort` below) needs the DISTINCTION: an unrecognized
+/// annotation must mint NOTHING, not silently coerce to Scalar.
+fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
     use crate::types::*;
-    match kind {
+    Some(match kind {
         "angle" => ANGLE,
         "distance" => DISTANCE,
         "length" => LENGTH,
@@ -8924,8 +8971,9 @@ fn param_kind_sort(kind: &str) -> &'static str {
         "scale" => SCALE,
         "ratio" => RATIO,
         "bool" => crate::types::BOOL,
-        _ => SCALAR,
-    }
+        "choice" => SCALAR,
+        _ => return None,
+    })
 }
 
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
@@ -12642,6 +12690,95 @@ mod tests {
             "s = shape {\n  part base = cube((0.6,0.6,0.1))\n  part hatch = base |> inset(size:(0.4,0.3)) on (planar(normal:(0,0,1)))\n}"
         )
         .is_empty());
+    }
+
+    /// TODO "`let` annotations are sort-transparent" (BINDING half, closed
+    /// 2026-07-29): a `let x: <numeric-kind> = …` now MINTS the declared sort
+    /// onto the bound name (`mint_let_sort`), exactly as `param x: <kind>`
+    /// does — so the SAME charted `at:`/`spread:` coordinate-space gate
+    /// (`charted_combinator_arg_shape_arity` above, `param`-declared) now also
+    /// fires on a `let`-declared distance/ratio. Covers every real binding
+    /// site: file-scope `let` (pass 2 of `check`), shape-body `let`
+    /// (`walk_member`), and a closure/fn-body block-local `let`
+    /// (`walk_member` via `infer_closure`) — mirrors `checker.py`'s
+    /// `run_tests.py` NEG/POS additions for the same slice.
+    #[test]
+    fn let_numeric_kind_mint_reaches_downstream_gates() {
+        let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
+                          surface top = planar(normal:(0,0,1)) on base\n  ";
+        // shape-body `let d: Distance` into a charted `at:` — same E-SORT a
+        // `param d: distance` fires.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  let d: Distance = 0.3\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
+        // TWO spellings mint (NUMERIC_SORTS_PLAN.md): the lowercase
+        // PARAM_KIND_SORT keyword (`let d: distance`, mirroring `param d:
+        // distance`) is the TODO entry's OWN literal repro spelling AND
+        // measured to be the one ~90% of the corpus's numeric `let`
+        // annotations actually use — not just the capitalized ANN_SORT
+        // spelling above.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  let d: distance = 0.4\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.5)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
+        // the reverse confusion — a `let r: Ratio` into a BARE (worldspace)
+        // `at:` — fires the reverse gate a `%` literal fires.
+        assert_eq!(
+            codes(
+                "s = shape {\n  let r: Ratio = 50%\n  part p = grid(rows:2, cols:2, gap:(0.3,0.3), at:(r,0,0)) of { cube(0.05) }\n}"
+            ),
+            vec!["E-SORT"]
+        );
+        // boundary: the SAME let-declared distance in `gap:` (metric, charted)
+        // or bare `at:` (worldspace) is its legitimate home — stays clean.
+        assert!(codes(&format!(
+            "s = shape {{\n  let d: Distance = 0.3\n  {flat_host}part b = grid(rows:2, cols:2, gap:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
+        assert!(codes(
+            "s = shape {\n  let d: Distance = 0.3\n  part p = grid(rows:2, cols:2, gap:(0.3,0.3), at:(d,0,0)) of { cube(0.05) }\n}"
+        )
+        .is_empty());
+        // an UNANNOTATED let already carried its RHS's inferred sort through (a
+        // plain Name lookup) — unchanged by this fix. Fed from a Distance-kind
+        // param, the charted `at:` gate still fires.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  param d: distance in 0..1 = 0.3\n  let e = d\n  {flat_host}part b = grid(rows:2, cols:2, at:(e, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
+        // cross-numeric-kind CONFORMANCE is deliberately UNCHECKED today (pin,
+        // not a decision — NUMERIC_SORTS_PLAN.md): `let d: Distance = <a
+        // Ratio-kind param>` mints Distance with no complaint at the binding
+        // site itself.
+        assert!(codes(
+            "s = shape {\n  param r: ratio in 0..1 = 0.5\n  let d: Distance = r\n  part p = cube(d)\n}"
+        )
+        .is_empty());
+        // a closure/fn-BODY block-local `let` (the `_inf_Block`-equivalent
+        // `walk_member` call inside `infer_closure`) mints too.
+        assert_eq!(
+            codes(
+                "fn mk(): Solid = {\n  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  let top: Surface = planar(normal:(0,0,1)) on base\n  let d: Distance = 0.3\n  result grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\ns = shape {\n  part b = mk()\n}"
+            ),
+            vec!["E-SORT"]
+        );
+        // file-scope (top-level) `let` mint: the name is declared OUTSIDE any
+        // shape and consumed inside one — exercises the `check` pass-2
+        // top-level-`Let` binding site specifically (distinct from the
+        // shape-body site above).
+        assert_eq!(
+            codes(&format!(
+                "let d: Distance = 0.3\ns = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
     }
 
     #[test]

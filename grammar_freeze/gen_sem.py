@@ -105,6 +105,22 @@ BOUNDARY = [
     ("fn_value_ret_sort_inshape",
      "s = shape {\n  fn mk(): Solid = box((0,0,0),(1,1,1))\n"
      "  let edge: Path = mk\n  part b = cube(1)\n}\n", "E-SORT"),
+    # TODO "`let` annotations are sort-transparent" (BINDING half, closed
+    # 2026-07-29): a `let x: <numeric-kind>` annotation now MINTS the declared
+    # sort onto the bound name, exactly as `param x: <kind>` does
+    # (`_mint_let_sort` / `mint_let_sort`) — so a `let`-declared Distance
+    # reaches the SAME charted `at:`/`spread:` coordinate-space SORT gate
+    # (DECISIONS.md 2026-07-29 decision 3) a `param d: distance` fires
+    # (`charted_at_3tuple` above tests the sibling arg-SHAPE gate, not this
+    # arg-SORT one). `fuzz_sem`'s k==10 combinator lever rotates BOTH
+    # declaration forms per draw; this pins the let-form as a committed
+    # boundary case (the param-form has no dedicated boundary fixture either —
+    # both were previously covered only by the fuzz differential and corpus).
+    ("charted_at_let_distance",
+     "s = shape {\n  let d: Distance = 0.3\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\n",
+     "E-SORT"),
     # E-DOF (dof-unit consistency + relational)
     ("hinge_distance_dof",
      "s = shape {\n  param len: distance in 0..1 = 0.2\n  part b = cyl(1, 2)\n"
