@@ -33,24 +33,18 @@ The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
 
 ```bash
-PYTHONPATH=. python3 grammar_freeze/oracle.py             # corpus acceptance
-PYTHONPATH=. python3 grammar_freeze/structural_equiv.py   # expression equivalence
-PYTHONPATH=. python3 grammar_freeze/stmt_equiv.py         # statement equivalence
+PYTHONPATH=. python3 grammar_freeze/oracle.py             # corpus acceptance (frozen grammar reads every source)
 PYTHONPATH=. python3 grammar_freeze/canon_completeness.py # canon field coverage
-PYTHONPATH=. python3 grammar_freeze/comment_preserve.py   # comment fidelity
 PYTHONPATH=. python3 grammar_freeze/clause_binding.py     # a clause never binds as a call arg
+PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust on one source
+PYTHONPATH=. python3 -m grammar_freeze.import_equiv       # Python↔Rust import surface
 ```
 
-Three more oracles read a GENERATED, gitignored tree (`corpus_postfreeze/`) that
-does not exist in a fresh clone or a new worktree. Materialize it first, and
-re-materialize it after any change to the pre-freeze parser or the emitter — a
-snapshot left to rot reports drift that traces to the snapshot, not to the code:
-
-```bash
-PYTHONPATH=. python3 grammar_freeze/apply_codemod.py          # writes corpus_postfreeze/ + self-verifies
-PYTHONPATH=. python3 grammar_freeze/structural_equiv.py       # front-end structural agreement over corpus_postfreeze
-PYTHONPATH=. python3 grammar_freeze/import_equiv.py           # Python↔Rust import surface (same import machinery)
-```
+(The corpus is post-freeze source since the S4 flip, so every gate reads it
+directly — there is no generated `corpus_postfreeze/` tree to materialize, and
+the old codemod-round-trip oracles — `structural_equiv`, `stmt_equiv`,
+`comment_preserve`, `apply_codemod` — are retired, subsumed by
+`same_source_equiv --strict` and the committed fixtures.)
 
 The geometry backend needs [Blender](https://www.blender.org/) (5.x) and runs
 headless. It is optional — the parser, checker, IR, and rig math do not need it:

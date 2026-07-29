@@ -3,12 +3,11 @@
 clause_binding — a CLAUSE keyword must bind as a clause, never as a call
 argument.
 
-WHY THIS IS NOT stmt_equiv's JOB. stmt_equiv already proves the round trip
-`pre_parse(src) -> emit_postfreeze -> grammar_peg.parse` is structure-
-preserving. That property is BLIND to this bug class, and it is worth being
-precise about why: when the FIRST parse mis-binds, the emitter faithfully
-re-emits the mis-bound tree and the frozen grammar faithfully re-parses it, so
-the round trip closes on the wrong tree and reports EQUIVALENT. Re-parsing your
+WHY A ROUND-TRIP GATE CANNOT DO THIS JOB (the reason the retired stmt_equiv
+never could): a round trip `parse(src) -> emit -> re-parse` is structure-
+preserving even when the FIRST parse mis-binds — the emitter faithfully
+re-emits the mis-bound tree and the grammar faithfully re-parses it, so the
+round trip closes on the wrong tree and reports EQUIVALENT. Re-parsing your
 own output can never catch a mis-parse of the input; only an invariant anchored
 to what the SOURCE spells can.
 

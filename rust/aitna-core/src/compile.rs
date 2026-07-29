@@ -6599,7 +6599,8 @@ mod tests {
     /// by one ULP.
     ///
     /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source (`spin hub
-    /// to:(rail @ 0.37)`); the post-freeze spelling below is `apply_codemod`'s.
+    /// to:(rail @ 0.37)`); the post-freeze spelling below came from the migration
+    /// codemod (the retired `apply_codemod`).
     #[cfg(feature = "serde")]
     #[test]
     fn path_sample_mount_basis_sums_the_rail_compensated() {

@@ -10,25 +10,19 @@ might jointly hold — survives comparison. Operator-word aliases fold to symbol
 flat CALL record.
 
 This module is the PERMANENT home of that machinery. It used to live in
-`structural_equiv.py` / `stmt_equiv.py`, but those two are subsumed GATES
-(their PEG<->AST check is strictly weaker than `same_source_equiv --strict`) on
-their way out at the S4 flip — while the canon itself is imported by a KEEPER
-(`fuzz_equiv`, 5000 random programs, 0 disagreement) and by `canon_completeness`
-(which audits that this canon drops no geometry-affecting field). Extracting it
-here decouples the permanent keeper from the retiring gates: delete the gate
-`__main__`s at S4 and the canon is untouched.
+`structural_equiv.py` / `stmt_equiv.py` — subsumed GATES (their PEG<->AST check
+was strictly weaker than `same_source_equiv --strict`), retired at the S4 flip
+— while the canon itself is imported by a KEEPER (`fuzz_equiv`, 5000 random
+programs, 0 disagreement) and by `canon_completeness` (which audits that this
+canon drops no geometry-affecting field). Extracting it here first is what let
+those gates retire as leaf deletions with the canon untouched.
 
-Nothing here walks the corpus or reports — it is pure normalization. The two
-gate files keep their own `main()` (corpus walk + diff reporting); `fuzz_equiv`,
-`apply_codemod`, and `canon_completeness` import only the functions below.
+Nothing here walks the corpus or reports — it is pure normalization.
+`fuzz_equiv` and `canon_completeness` import only the functions below.
 """
 from __future__ import annotations
 
 from aitna import ast as A
-
-# Corpus exclusion shared by every gate that walks the whole tree (structural /
-# stmt / apply_codemod). robot_penny is a scratch design, not a conformance asset.
-SKIP = {'designs/robot_penny.aitna'}
 
 _WORD_OP = {'union': '∪', 'difference': '∖', 'intersect': '∩'}
 

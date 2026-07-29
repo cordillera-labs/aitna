@@ -2,11 +2,12 @@
 """
 canon_completeness — the geometry-completeness audit for the equivalence canon.
 
-structural_equiv / stmt_equiv prove `canon(pre_parse) == canon(grammar_peg(emit))`.
-That guarantee is only as strong as `canon` is COMPLETE: if canon silently drops
-a field that affects the built geometry, the emitter could mangle that field and
-the oracle would stay green (a false all-clear). This makes that assumption
-mechanical and enforced.
+`fuzz_equiv` proves `canon_ast_stmt(generated AST) == canon_peg_stmt(peg(emit))`
+over random programs (the retired corpus gates structural_equiv / stmt_equiv
+proved the same shape over the pre-freeze corpus). That guarantee is only as
+strong as `canon` is COMPLETE: if canon silently drops a field that affects the
+built geometry, the emitter could mangle that field and the oracle would stay
+green (a false all-clear). This makes that assumption mechanical and enforced.
 
 Two checks:
 

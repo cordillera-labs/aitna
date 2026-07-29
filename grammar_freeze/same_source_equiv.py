@@ -3,9 +3,9 @@
 same_source_equiv — a SAME-SOURCE, near-zero-normalization, three-way parser
 divergence REPORTER.
 
-Motivation (the "canon hides divergence" trap): structural_equiv proves the
-pre-freeze RD parser agrees with the frozen PEG, but it does so through a
-canonicaliser (`canon_ast`) that was tuned — rule by rule — to erase exactly
+Motivation (the "canon hides divergence" trap): the retired structural_equiv
+proved the pre-freeze RD parser agreed with the frozen PEG, but it did so
+through a canonicaliser (`canon_ast`) tuned — rule by rule — to erase exactly
 the fields the three parsers DISAGREE on (closure-param sort, Range-vs-Bin, and
 √-sugar-vs-unary, all since RECONCILED; plus Num.ratio). The suite is green because the canon speaks every
 dialect, not because the parsers emit the same tree. Every one of those erased

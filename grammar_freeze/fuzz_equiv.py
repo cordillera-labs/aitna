@@ -2,8 +2,9 @@
 """
 fuzz_equiv — randomized PEG<->AST agreement fuzzer.
 
-The corpus oracles (structural_equiv / stmt_equiv) prove agreement on the 212
-real files. This extends that to RANDOMLY GENERATED programs, covering
+The retired corpus oracles (structural_equiv / stmt_equiv) proved agreement on
+the real corpus files; `same_source_equiv --strict` now owns the corpus lane
+(lossless, three-way). This gate covers RANDOMLY GENERATED programs — the
 constructs and precedence nestings the corpus never exercises:
 
     prog = gen_program(Random(seed))         # a random, structurally-valid AST

@@ -92,54 +92,20 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   exclusion — doesn't parse pre-freeze either). This validates that the frozen
   r6 grammar covers every construct the real corpus uses.
 
-- **`structural_equiv.py`** — the blind-spot guard. The coverage oracle proves
-  the grammar ACCEPTS the corpus, but the re-emitter and PEG are both authored
-  to the same spec and could share a wrong assumption. This uses the pre-freeze
-  AST as an INDEPENDENT third party: for every expression node E in the corpus,
-  `emit(E)` -> `grammar_peg.parse_expr` -> assert `canon(E) == canon(peg)`.
-  `canon` normalizes both to a common S-expr (word-ops -> symbols, `Range` ==
-  `..`-Bin, ratio nums -> floats, the call/clause postfix spine -> a flat CALL
-  record, zero-local block == its result) so only genuine STRUCTURAL
-  disagreement (a precedence/associativity/greed mismatch the two might jointly
-  hold) surfaces. The `canon` itself lives in **`ast_canon.py`** (shared with
-  `stmt_equiv`, the `fuzz_equiv` keeper, and `canon_completeness`); this file is
-  only the expression-corpus walk around it. As a GATE it is subsumed by
-  `same_source_equiv --strict` (lossless three-way, strictly stronger) and loses
-  its `__main__` at the S4 flip — the canon was extracted first so that stays a
-  leaf deletion (TECH_DEBT, "S3 BLOCKER … canon-extraction refactor").
-
-      python3 -m grammar_freeze.structural_equiv
-      python3 -m grammar_freeze.structural_equiv -v   # mismatches in full
-
-  **Current result: 30592 expressions, 0 mismatch, 0 error** — the frozen
-  grammar parses every corpus expression into the SAME structure the
-  independent AST has. Building this caught a real emitter bug: a zero-arg
-  INVOCATION (`Call(head='blade')`, no args/clauses) must re-emit as `blade()`,
-  not bare `blade` (which is a Name *reference*) — the `()` keeps the call/
-  reference distinction the frozen grammar draws.
-
-- **`stmt_equiv.py`** — the STATEMENT-level lift of the equivalence guard. The
-  expression oracle proves every expression re-emits into the same structure;
-  this proves every STATEMENT does. It compares the WHOLE program tree
-  (`pre_parse -> emit_program -> grammar_peg.parse`, then `canon_ast_stmt` vs
-  `canon_peg_stmt` per top-level statement, recursing into shape bodies). Catches
-  clause-binding / greed bugs that live at statement scope (which expression a
-  `with:` / `to:` / `by:` / `on` / `over` lands in). To make this possible the
-  frozen PEG's statement rules were enriched to RETAIN their payloads (import
-  path/alias, param domain+default, choice-set items, animate domain/mode/
-  period/rate/ease, finish material+uv, relief depth+material, attach to/by/at/
-  roll/flip, joint of/on/to/by/reversed + the DOF `-> n = expr` derived vs
-  `-> n: k in d rest: v` param form) — accept/reject behaviour is unchanged,
-  only the returned tree is richer.
-
-      python3 -m grammar_freeze.stmt_equiv
-      python3 -m grammar_freeze.stmt_equiv -v   # first-divergence path per site
-
-  **Current result: 463 statements, 0 mismatch, 0 error.** Building it surfaced
-  one normalization: a paramless braced value (`fn f(x) = { … }`, a joint body)
-  is a bare `Block` in the pre-freeze AST but a paramless `Closure` in the frozen
-  grammar — semantically the same thing, so `canon` now collapses a paramless
-  closure to its block body (symmetric, both oracles stay green).
+- **`structural_equiv.py` / `stmt_equiv.py`** — RETIRED 2026-07-28 (S4 flip).
+  The expression- and statement-level PEG<->AST equivalence oracles: for every
+  corpus expression/statement, `pre_parse -> emit_postfreeze -> grammar_peg`
+  had to close canon-identically (`ast_canon.py`'s canon on both sides; last
+  33336 exprs / 521 stmts, 0 mismatch). Their GATE role is subsumed by
+  `same_source_equiv --strict` — lossless three-way RD/PEG/Rust on ONE source,
+  strictly stronger than the canon-collapsed pairwise check (and the corpus
+  round trip itself became vacuous when the corpus turned post-freeze: there is
+  no pre-freeze parse to re-emit). The canon they defined was extracted to
+  **`ast_canon.py`** FIRST (still imported by the keepers `fuzz_equiv` +
+  `canon_completeness`), so the retirement was a leaf deletion. Two real bugs
+  they caught live on as regression knowledge: a zero-arg invocation must
+  re-emit as `blade()` (not bare `blade`, a Name reference), and a paramless
+  braced value canonicalizes Block == paramless Closure.
 
 - **`fuzz_equiv.py`** — the randomized agreement fuzzer. The corpus oracles cover
   the 212 real files; this generates RANDOM structurally-valid ASTs (the AST is
@@ -184,26 +150,17 @@ Grown from the spike into a real corpus-coverage oracle for the frozen grammar
   **Current result: 89 AST fields classified (85 canon, 4 eval-ignored), 8/8
   sensitivity cases pass.**
 
-- **`comment_preserve.py`** — the source-faithful-migration oracle for
-  `emit_program_with_comments`. Per corpus file, three guarantees: (1) ACCEPT —
-  the frozen grammar parses the commented output; (2) TREE-IDENTICAL — the
-  commented output parses to the EXACT same statement tree as the comment-free
-  `emit_program` (comments must be inert, so the structural/stmt equivalence
-  already proven carries over); (3) NO LOSS — the multiset of `#` comments in the
-  output equals the multiset of `--` comments scanned from the source (every
-  comment converted, none dropped or duplicated).
-
-      python3 -m grammar_freeze.comment_preserve
-
-  **Current result: 212/212 files, 3346 comments preserved (tree-identical, zero
-  loss).** Building it caught the smear bug: a multi-line statement the emitter
-  reflows to one line (e.g. a per-vertex-commented `polyline [...]`) has several
-  trailing comments on its continuation lines; taking only one per statement
-  smeared them onto later statements and starved the standalone comments behind
-  them (dropped). Fixed by having each statement claim EVERY comment on its own
-  line span (`within`); a reflowed statement's interior comments follow it as a
-  block (preserved, if relocated to just after the statement — the honest outcome
-  when the line they annotated no longer exists).
+- **`comment_preserve.py`** — RETIRED 2026-07-28 (S4 flip). The codemod
+  comment-fidelity oracle: `emit_program_with_comments`' output had to (1)
+  parse, (2) parse TREE-IDENTICAL to the comment-free emit, and (3) preserve
+  the source's comment multiset exactly (last 265/265 files, 4157 comments,
+  zero loss — that guarantee is what made the flip's comment survival a
+  non-event). Its subject was the MIGRATION, which is complete: the comments
+  now live in the post-freeze corpus itself, read directly by every parser and
+  the conformance fixtures, so there is no conversion left to grade. (Its
+  emitter, `emit_postfreeze`, survives for the fuzzers; the smear-bug lesson —
+  a reflowed statement must claim every comment on its own line span — lives in
+  `emit_program_with_comments` itself.)
 
 - **`clause_binding.py`** — a CLAUSE keyword binds as a clause, never as a call
   argument. `rest:` is the DOF-default clause (§3.4), so a call whose named-arg
@@ -306,34 +263,16 @@ gated by two new modules here, and sealed by a third. At the atomic cutover the
 migrated in place, and the pre-freeze parser is kept as `aitna.parser_prefreeze`
 for the vertex oracle.
 
-- **`apply_codemod.py`** — materializes the codemod (`emit_program_with_comments`)
-  for every corpus file into a parallel `corpus_postfreeze/` tree (gitignored;
-  regenerate any time), then re-reads each from disk and re-verifies it
-  (grammar accepts + tree-identical to the source AST). This is the post-freeze
-  corpus the migrated front-end consumes.
-
-      PYTHONPATH=. python3 grammar_freeze/apply_codemod.py         # write + verify
-      PYTHONPATH=. python3 grammar_freeze/apply_codemod.py --check # verify only
-
-  **Result (2026-07-23): 262/262 files migrated faithfully**, out of 285 corpus
-  files. The other 23 are post-freeze-AUTHORED probes under
-  `aitna/eval/programs/` (22 still `#`-commented, plus `sample_probe.aitna`):
-  the codemod's INPUT is the pre-freeze AST, so a post-freeze-authored source is
-  not migratable and gets no counterpart, deliberately. The blocking construct
-  is `f(args) on X` / `f(args) of { … }` / `sweep(p) along rail` — a
-  parenthesized call followed by a clause, which the pre-freeze RD parser has no
-  rule for (it wants juxtaposition). The comment marker is only the symptom; the
-  five sources whose ONLY fault was `#` were converted 2026-07-23
-  (`tex_channels/flow/grain/image/patterns_probe`), moving the count 28 → 23.
-  `apply_codemod.out_of_scope()`
-  is the single source of truth for that rule — the consuming gates ask it rather
-  than treating an absent file as a stale tree.
-
-  **The tree is gitignored, so it does not exist in a fresh clone or a new
-  worktree.** Run this before the front-end gates that still read it
-  (`structural_equiv`, `stmt_equiv`, `comment_preserve`), and re-run it after any
-  change to the pre-freeze parser or the emitter; a snapshot left to rot reports
-  drift that traces to the snapshot, not the codemod.
+- **`apply_codemod.py`** — RETIRED 2026-07-28 (S4 flip), LAST of the codemod
+  machinery, exactly as sequenced (it lost its final caller when the flip
+  replaced the corpus sources with the post-freeze text it used to
+  materialize). It wrote `emit_program_with_comments` output for every corpus
+  file into a gitignored parallel `corpus_postfreeze/` tree and re-verified
+  each from disk (grammar accepts + canon-tree-identical to the source AST) —
+  the last pre-flip run (265/265 faithful, 23 post-freeze-native probes out of
+  scope by design) is the materialization the flip itself was cut from. The
+  corpus IS that tree now; there is nothing left to materialize, and the
+  `corpus_postfreeze/` gitignore entry is gone with it.
 
 - **`migrate_check.py`** — RETIRED 2026-07-24 (S3). It was the AST-level
   construction gate — `parse_old(original)` (pre-freeze `aitna.parser`) vs
