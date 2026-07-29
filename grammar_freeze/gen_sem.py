@@ -121,6 +121,23 @@ BOUNDARY = [
      "  surface top = planar(normal: (0, 0, 1)) on b\n"
      "  part g = grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\n",
      "E-SORT"),
+    # NUMERIC_SORTS_PLAN.md Phase C1 (numeric-sort enforcement slice, ratified
+    # DECISIONS.md 2026-07-29): `gap:` is grid's METRIC pitch (length) — the
+    # DUAL of `charted_at_let_distance` above (that gate refuses a Distance in
+    # ratio-space `at:`/`spread:`; this one refuses a Ratio in metric-space
+    # `gap:`). Fires on bare grid (no `on` host) — the metric reading is the
+    # same whether charted or not.
+    ("bare_grid_gap_ratio",
+     "s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}\n",
+     "E-SORT"),
+    # NUMERIC_SORTS_PLAN.md Phase C2: rotx/roty/rotz/rotate's first positional
+    # arg is the rotation ANGLE — the spec fixes its kind (opsem §3.8). A
+    # Distance-sorted leaf has no rotational meaning; steer to an explicit
+    # `* tau` turn.
+    ("rotz_distance_angle_arg",
+     "s = shape {\n  param d: distance in 0..1 = 0.3\n"
+     "  part p = cube(1) |> rotz(d)\n}\n",
+     "E-SORT"),
     # E-DOF (dof-unit consistency + relational)
     ("hinge_distance_dof",
      "s = shape {\n  param len: distance in 0..1 = 0.2\n  part b = cyl(1, 2)\n"

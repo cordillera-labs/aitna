@@ -638,13 +638,16 @@ def _inject_combinator_probe(prog, rng):
     (arg-SHAPE, not arg-NAME), a charted `at:`/`gap:`/`spread:`/`offset:`
     3+-tuple or nested dual-axis shape (the CHARTED sibling, decision 2), an
     `inset` 3-tuple `size:`, a bare grid/linear `spread:` (no domain to
-    normalize against — decision 2 of the bare at:/spread: no-op fix), or a
+    normalize against — decision 2 of the bare at:/spread: no-op fix), a
     charted `at:`/`spread:` fed a DISTANCE-sorted name — declared either as a
-    `param` or (post the `let`-binding fix) a `let` — (decision 3)."""
+    `param` or (post the `let`-binding fix) a `let` — (decision 3), grid's
+    `gap:` fed a RATIO-sorted leaf (NUMERIC_SORTS_PLAN.md Phase C1), or
+    rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted leaf
+    (Phase C2)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    k = rng.randrange(11)
+    k = rng.randrange(13)
     if k == 0:                                      # combinator typo'd named arg
         h = F.pick(rng, _COMBINATORS)
         call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
@@ -703,7 +706,7 @@ def _inject_combinator_probe(prog, rng):
         named["spread"] = A.Num(val=0.2)
         expr = A.Call(head=h, pos=[], named=named, clause_expr={},
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
-    else:                                              # k == 10: charted at:/spread: distance-sorted
+    elif k == 10:                                       # charted at:/spread: distance-sorted
         h = F.pick(rng, ["grid", "linear", "ring", "radial"])
         key = "at" if h in ("ring", "radial") else F.pick(rng, ["at", "spread"])
         pname = "_cmd"
@@ -721,6 +724,50 @@ def _inject_combinator_probe(prog, rng):
         shape.body.append(decl)
         expr = A.Call(head=h, pos=[], named=named, clause_expr={"on": _flat_chart_host()},
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
+    elif k == 11:
+        # NUMERIC_SORTS_PLAN.md Phase C1 (DECISIONS.md 2026-07-29): grid's
+        # `gap:` fed a RATIO-sorted leaf — the DUAL of k==10's DISTANCE-in-
+        # ratio-space gate. Fires on BOTH bare and charted grid (gap: is
+        # metric either way). Rotates the RATIO source: a bare `%` literal
+        # (global infer() mint, Phase A2) or a declared `param`/`let` (same
+        # 50/50 declaration-form rotation as k==10).
+        named = _core_named_for("grid", rng)
+        if rng.random() < 0.5:
+            gap = A.VecLit(items=[A.Num(val=0.3, ratio=True), A.Num(val=0.3)])
+        else:
+            pname = "_gap_r"
+            if rng.random() < 0.5:
+                decl = A.ParamStmt(name=pname, kind="ratio",
+                                   domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                                   default=A.Num(val=0.3))
+            else:
+                decl = A.LetStmt(name=pname, ann="Ratio", expr=A.Num(val=0.3))
+            shape.body.append(decl)
+            gap = A.VecLit(items=[A.Name(id=pname), A.Num(val=0.3)])
+        named["gap"] = gap
+        clause = {} if rng.random() < 0.5 else {"on": _flat_chart_host()}
+        expr = A.Call(head="grid", pos=[], named=named, clause_expr=clause,
+                      blocks={"of": A.Closure(params=[], body=_cube(0.05))})
+    else:
+        # k == 12: NUMERIC_SORTS_PLAN.md Phase C2 (DECISIONS.md 2026-07-29):
+        # rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted
+        # leaf — the spec fixes the arg's kind (an Angle). Rotates both the
+        # head and the wrong kind, and (again) the declaration form.
+        h = F.pick(rng, ["rotx", "roty", "rotz", "rotate"])
+        bad_kind = F.pick(rng, ["distance", "length", "ratio"])
+        pname = "_rot_bad"
+        if rng.random() < 0.5:
+            decl = A.ParamStmt(name=pname, kind=bad_kind,
+                               domain=A.Range(lo=A.Num(val=0), hi=A.Num(val=1)),
+                               default=A.Num(val=0.3))
+        else:
+            decl = A.LetStmt(name=pname, ann=bad_kind.capitalize(), expr=A.Num(val=0.3))
+        shape.body.append(decl)
+        args = [A.Name(id=pname)]
+        if h == "rotate":
+            args.append(A.VecLit(items=[A.Num(val=0), A.Num(val=0), A.Num(val=1)]))
+        op = A.Call(head=h, pos=args, named={}, clause_expr={}, blocks={})
+        expr = A.Pipe(left=_cube(), right=op)
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
 
 

@@ -5179,6 +5179,24 @@ class Checker:
                     self.err("E-SORT", f"charted `{_key}:` is a normalized "
                              f"chart coordinate (ratio) — a distance belongs "
                              f"in `gap:` / worldspace `at:`", e.named[_key])
+        # C1 (§3.8, ratified DECISIONS.md 2026-07-29): `gap:` is grid's METRIC
+        # pitch (δ : LENGTH — the developed-chart arc-length pitch when
+        # charted, a free-space metric pitch when bare) — the exact DUAL of
+        # the DISTANCE-in-charted-`spread:` gate above. A RATIO-sorted leaf (a
+        # declared `param f: ratio` / `let f: Ratio` / a `%` literal) plugged
+        # into `gap:` reads as a normalized [0,1] fraction but is consumed as
+        # a metric length. E-SORT, both bare AND charted grid (bare grid's
+        # `gap:` is just as metric as the charted form's). Ranged forms
+        # (`gap:(a..b, …)`) are walked endpoint-wise by `_numeric_leaf_types`,
+        # same as the DISTANCE gate above. `linear`'s own metric pitch keyword
+        # is `offset:` (not `gap:`) — out of this gate's scope, see
+        # NUMERIC_SORTS_PLAN.md's residual open questions.
+        if h == "grid" and "gap" in e.named:
+            _bad_gap = any(_lt.sort == RATIO
+                           for _lt in self._numeric_leaf_types(e.named["gap"]))
+            if _bad_gap:
+                self.err("E-SORT", "`gap:` is a metric pitch (length) — a "
+                         "normalized fraction belongs in `spread:`", e.named["gap"])
         # I-RATIO: charted `at:`/`spread:` coords read clearer as ratio
         # literals — the plain-scalar and `%` spellings are numerically
         # identical (`0.5` vs `50%`) but only the ratio spelling documents
@@ -5405,6 +5423,21 @@ class Checker:
             self._no_named(e, h, "transforms are positional: "
                           "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
                           "align (<frame>)")
+            # C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/rotate's
+            # FIRST positional arg is the rotation angle — the spec fixes its
+            # kind (an Angle, radians). A Distance/Length/Ratio-sorted leaf has
+            # no rotational meaning here (unlike a bare Scalar/Angle, which
+            # both pass — a ratio needs an explicit `* tau` to become an angle,
+            # same as everywhere else in the language; nothing coerces
+            # silently). `move`/`world`/`local`/`align` don't take an angle
+            # arg at all — not gated.
+            if h in ("rotx", "roty", "rotz", "rotate") and len(e.pos) > 1:
+                _angle_t = parg(1)
+                if _angle_t.sort in (DISTANCE, LENGTH, RATIO):
+                    self.err("E-SORT", f"'{h}' rotates — its argument is an "
+                             f"angle (radians), not a {_angle_t.sort}; a "
+                             f"fraction needs an explicit turn: "
+                             f"`{h} (frac * tau)`", e.pos[1])
             for p in e.pos[1:]: self.infer(p)
             if h == "align" and len(e.pos) > 1:
                 # align needs a FRAME (it aligns to the frame's orientation) — a bare

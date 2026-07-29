@@ -12,6 +12,7 @@ arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
 bare_builtin_head_as_value.aitna E-NAME
 bare_grid_3tuple_gap.aitna E-ARG
+bare_grid_gap_ratio.aitna E-SORT
 bevel_smoothed_solid.aitna E-CAP
 bezier_arity.aitna E-ARG
 boolean_surface_solid.aitna E-SORT
@@ -85,6 +86,7 @@ relief_depth_nonpositive.aitna E-CONSTR
 relief_host_surface_shell.aitna E-CAP
 revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
+rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
 shadow_const_name.aitna W-NAME-CONST
 shadow_operator_head.aitna W-SHADOW-HEAD

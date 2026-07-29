@@ -124,9 +124,9 @@ use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
-                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL,
-                   ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID, SPINE,
-                   STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
+                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
+                   MATERIAL, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
+                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -6709,6 +6709,29 @@ impl Sem {
                 }
             }
         }
+        // C1 (§3.8, ratified DECISIONS.md 2026-07-29): `gap:` is grid's METRIC
+        // pitch (δ : LENGTH) — the DUAL of the DISTANCE-in-charted-`spread:`
+        // gate above. A RATIO-sorted leaf plugged into `gap:` reads as a
+        // normalized fraction but is consumed as a metric length. E-SORT,
+        // both bare AND charted grid — bare grid's `gap:` is just as metric
+        // as the charted form's. Ranged forms (`gap:(a..b, …)`) are walked
+        // endpoint-wise by `numeric_leaf_sorts`, same as the DISTANCE gate.
+        // `linear`'s own metric pitch keyword is `offset:` (not `gap:`) — out
+        // of this gate's scope (NUMERIC_SORTS_PLAN.md's residual open
+        // questions), matching `checker.py::_inf_Call`.
+        if h == "grid" {
+            if let Some((_, gnode)) = named.iter().find(|(n, _)| n == "gap") {
+                if self.numeric_leaf_sorts(gnode).iter().any(|s| s == RATIO) {
+                    self.err_at(
+                        head.span,
+                        "E-SORT",
+                        "`gap:` is a metric pitch (length) — a normalized fraction belongs in \
+                         `spread:`"
+                            .to_string(),
+                    );
+                }
+            }
+        }
         // `inset` frames a 2-D rect (`w, h`) on the mounted face — its `size:`
         // has no third axis either (same family; `inset_size`/`_xf_inset` used
         // to read only sz[0]/sz[1]).
@@ -7090,6 +7113,28 @@ impl Sem {
             "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
                 let subj = self.parg(pos, 0);
                 self.no_named_esort(h, named, clauses);
+                // C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/
+                // rotate's FIRST positional arg is the rotation ANGLE — the
+                // spec fixes its kind. A Distance/Length/Ratio-sorted leaf has
+                // no rotational meaning here (a bare Scalar or an Angle-kind
+                // value both pass — nothing coerces silently; a ratio needs an
+                // explicit `* tau`). move/world/local/align don't take an
+                // angle arg — not gated.
+                if matches!(h, "rotx" | "roty" | "rotz" | "rotate") && pos.len() > 1 {
+                    let angle_t = self.parg(pos, 1);
+                    if matches!(angle_t.sort.as_str(), s if s == DISTANCE || s == LENGTH || s == RATIO)
+                    {
+                        self.err_at(
+                            pos[1].span,
+                            "E-SORT",
+                            format!(
+                                "'{h}' rotates — its argument is an angle (radians), not a {}; \
+                                 a fraction needs an explicit turn: `{h} (frac * tau)`",
+                                angle_t.sort
+                            ),
+                        );
+                    }
+                }
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
@@ -12746,6 +12791,75 @@ mod tests {
             "s = shape {{\n  param len: distance in 0..2 = 1\n  param ang: angle in 0..6.28 = 1\n  let d = len + ang\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
         ))
         .is_empty());
+    }
+
+    /// NUMERIC_SORTS_PLAN.md Phase C1 (numeric-sort enforcement slice,
+    /// ratified DECISIONS.md 2026-07-29): `gap:` is grid's METRIC pitch — a
+    /// RATIO-sorted leaf is the DUAL confusion of the DISTANCE-in-
+    /// charted-`spread:` gate. Fires on both bare and charted grid; a `%`
+    /// literal and a declared `ratio` param both trigger it; moving the same
+    /// value to `spread:` (its legitimate home) stays clean.
+    #[test]
+    fn grid_gap_ratio_is_esort() {
+        assert_eq!(
+            codes("s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}"),
+            vec!["E-SORT"]
+        );
+        let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
+                          surface top = planar(normal:(0,0,1)) on base\n  ";
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  param f: ratio in 0..1 = 0.3\n  {flat_host}part b = grid(rows:2, cols:2, gap:(f, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
+        // a RANGED gap: is walked endpoint-wise too.
+        assert_eq!(
+            codes("s = shape {\n  part p = grid(rows:2, cols:2, gap:(0.1..50%, 0.3)) of { cube(0.05) }\n}"),
+            vec!["E-SORT"]
+        );
+        // boundary: a plain distance/scalar gap:, and the SAME ratio moved to
+        // spread: (its legitimate home), both stay clean.
+        assert!(codes(
+            "s = shape {\n  part p = grid(rows:2, cols:2, gap:(0.3, 0.3)) of { cube(0.05) }\n}"
+        )
+        .is_empty());
+        assert!(codes(&format!(
+            "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, spread:(50%, 0.3)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
+    }
+
+    /// NUMERIC_SORTS_PLAN.md Phase C2: rotx/roty/rotz/rotate's first
+    /// positional arg is the rotation ANGLE — a Distance/Length/Ratio-sorted
+    /// leaf has no rotational meaning. Angle-kind and a bare Scalar both stay
+    /// legal (nothing coerces silently).
+    #[test]
+    fn rotation_angle_arg_kind_is_esort() {
+        assert_eq!(
+            codes("s = shape {\n  param d: distance in 0..1 = 0.3\n  part p = cube(1) |> rotz(d)\n}"),
+            vec!["E-SORT"]
+        );
+        assert_eq!(
+            codes("s = shape {\n  param l: length in 0.1..1 = 0.3\n  part p = cube(1) |> rotx(l)\n}"),
+            vec!["E-SORT"]
+        );
+        assert_eq!(
+            codes("s = shape {\n  param f: ratio in 0..1 = 0.3\n  part p = cube(1) |> roty(f)\n}"),
+            vec!["E-SORT"]
+        );
+        assert_eq!(
+            codes(
+                "s = shape {\n  param d: distance in 0..1 = 0.3\n  part p = cube(1) |> rotate(d, (0,0,1))\n}"
+            ),
+            vec!["E-SORT"]
+        );
+        // boundary: an Angle-kind param and a bare Scalar both stay legal.
+        assert!(codes(
+            "s = shape {\n  param a: angle in 0..6.28 = 0.3\n  part p = cube(1) |> rotz(a)\n}"
+        )
+        .is_empty());
+        assert!(codes("s = shape {\n  part p = cube(1) |> rotz(0.3)\n}").is_empty());
     }
 
     #[test]

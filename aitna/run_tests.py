@@ -2025,6 +2025,98 @@ asset = shape {
 }
 """
 
+# Phase C1 (§3.8, ratified DECISIONS.md 2026-07-29): `gap:` is grid's METRIC
+# pitch — the DUAL of decision 3's DISTANCE-in-charted-spread: gate. A
+# RATIO-sorted component in `gap:` reads as a normalized fraction but is
+# consumed as a metric length. Fires on BOTH bare and charted grid.
+NEG["E-SORT charted grid gap: refuses a ratio-sorted component"] = ("E-SORT", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 gap:(50%, 0.3) on top of { cube 0.05 }
+}
+""")
+NEG["E-SORT bare grid gap: refuses a ratio-sorted component"] = ("E-SORT", """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(50%, 0.3) at:(0, 0, 0) of { cube 0.05 }
+}
+""")
+NEG["E-SORT charted grid gap: refuses a declared ratio param"] = ("E-SORT", """
+asset = shape {
+  param f: ratio in 0..1 = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 gap:(f, 0.3) on top of { cube 0.05 }
+}
+""")
+# a RANGED gap: (`gap:(a..b, …)`) is walked endpoint-wise, same as the
+# DISTANCE-in-spread: gate — a ratio endpoint anywhere in the range fires too.
+NEG["E-SORT charted grid gap: refuses a ratio endpoint inside a ranged form"] = ("E-SORT", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 gap:(0.1..50%, 0.3) on top of { cube 0.05 }
+}
+""")
+# The boundary case: a distance/plain-scalar `gap:` — and the SAME ratio moved
+# to `spread:`, its legitimate home — stay VALID.
+POS["charted_grid_gap_ratio_moved_to_spread_stays_legal"] = """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 spread:(50%, 0.3) on top of { cube 0.05 }
+}
+"""
+POS["bare_grid_gap_distance_stays_legal"] = """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part p = grid rows:2 cols:2 gap:(d, 0.3) at:(0, 0, 0) of { cube 0.05 }
+}
+"""
+
+# Phase C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/rotate's
+# FIRST arg is the rotation ANGLE — the spec fixes its kind. A
+# Distance/Length/Ratio-sorted leaf has no rotational meaning; a bare Scalar
+# or an Angle-kind value both stay legal (nothing coerces silently — a ratio
+# needs an explicit `* tau`).
+NEG["E-SORT rotz refuses a distance-sorted angle arg"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part p = cube 1 |> rotz d
+}
+""")
+NEG["E-SORT rotx refuses a length-sorted angle arg"] = ("E-SORT", """
+asset = shape {
+  param l: length in 0.1..1 = 0.3
+  part p = cube 1 |> rotx l
+}
+""")
+NEG["E-SORT roty refuses a ratio-sorted angle arg"] = ("E-SORT", """
+asset = shape {
+  param f: ratio in 0..1 = 0.3
+  part p = cube 1 |> roty f
+}
+""")
+NEG["E-SORT rotate refuses a distance-sorted angle arg"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part p = cube 1 |> rotate d (0, 0, 1)
+}
+""")
+# The boundary case: an Angle-kind param, and a bare unannotated Scalar, both
+# stay legal — nothing coerces, but nothing new is refused either.
+POS["rotz_angle_kind_stays_legal"] = """
+asset = shape {
+  param a: angle in 0..6.28 = 0.3
+  part p = cube 1 |> rotz a
+}
+"""
+POS["rotz_bare_scalar_stays_legal"] = """
+asset = shape {
+  part p = cube 1 |> rotz 0.3
+}
+"""
+
 # `let` annotations MINT the declared numeric sort onto the bound name, exactly
 # as `param x: distance` does (TODO "`let` annotations are sort-transparent",
 # closed 2026-07-29 — the BINDING half). `let d: Distance = 0.3` now fires the
