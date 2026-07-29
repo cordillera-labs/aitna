@@ -2692,7 +2692,7 @@ class Env:
         if h == "linear":
             count = int(round(self._parg(n, 0, "count")))
             offset = self._v3(self._parg(n, 1, "offset", (0, 0, 0)))
-            return self._frames_linear(count, offset)
+            return self._recentre(self._frames_linear(count, offset), n)
         if h == "grid":
             rows = int(round(self._parg(n, 0, "rows", 1)))
             cols = int(round(self._parg(n, 1, "cols", 1)))
@@ -2714,8 +2714,29 @@ class Env:
                     "a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no "
                     "third axis to price; give `gap:(gx, gy)`")
             gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
-            return self._frames_grid(rows, cols, gap)
+            return self._recentre(self._frames_grid(rows, cols, gap), n)
         raise EvalError(f"'{h}' is not a frame combinator")
+
+    def _recentre(self, fs: G.FrameSet, n: A.Call) -> G.FrameSet:
+        """Bare `grid`/`linear`'s `at:` (TODO decision 1, DECISIONS.md
+        2026-07-29): a full 3-AXIS world-space recentre — a plain TRANSLATE of
+        the already-laid-out FrameSet, matching what bare `ring`/`radial`
+        already do (`_frames_for` reads `at` via `_v3` → `_frames_ring`, which
+        bakes it straight into every position). The lattice/row is built exactly
+        as before (centred at the origin), then the whole FrameSet is shifted to
+        `at:` — a POINT in 3 axes even though the bare lattice/row is itself
+        planar/linear (the centre may live anywhere in space; keeps the future
+        `layers:` story clean, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3). Orientation
+        (each Frame's `rot`) is untouched — a translate, not a re-basis. A
+        2-tuple `at:` pads z with 0.0, same as `_v3`'s general fill and
+        identical to what bare `ring`/`radial` already do with a 2-tuple `at:`
+        today. Absent `at:` (default `(0,0,0)`) returns `fs` UNCHANGED (same
+        object, not just equal) — `at:`-absent behavior stays byte-identical."""
+        at = self._v3(self.named(n, "at", (0, 0, 0)))
+        if at == (0.0, 0.0, 0.0):
+            return fs
+        return G.FrameSet([G.Frame((f.pos[0] + at[0], f.pos[1] + at[1], f.pos[2] + at[2]),
+                                    f.rot) for f in fs.frames])
 
     # ---- surface mounting (§3.8): lay a combinator's frames in S's chart -------
     def _chart_frames(self, n: A.Call) -> G.FrameSet:

@@ -3832,6 +3832,51 @@ def test_grid_gap_arity():
        got_s == want, str(got_s))
 
 
+def test_bare_grid_linear_at_recentre():
+    # TODO decision 1 (DECISIONS.md 2026-07-29): a bare `grid`/`linear`'s `at:`
+    # was a TOTAL no-op — `_frames_for` never read it at all. Now it's a full
+    # 3-AXIS world-space recentre translate of the produced FrameSet, matching
+    # bare `ring`/`radial`'s pre-existing `at:` behaviour.
+    def frames_of(src):
+        sd = _shape(src)
+        env = E.Env(sd, {})
+        part = next(s for s in sd.body if isinstance(s, A.PartStmt))
+        return env.eval(part.expr).frames
+
+    # grid: a 3-axis `at:` shifts every lattice position by the SAME offset.
+    fr = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(1,1) at:(10,20,5)\n}")
+    got = sorted(f.pos for f in fr)
+    want = sorted([(9.5, 19.5, 5.0), (10.5, 19.5, 5.0), (9.5, 20.5, 5.0), (10.5, 20.5, 5.0)])
+    ok("grid: 3-axis at: recentre", got == want, str(got))
+
+    # grid: a 2-tuple `at:` pads z with 0.0 — the same fill `_v3` uses
+    # everywhere else, and identical to what bare ring/radial already do with
+    # a 2-tuple `at:` today.
+    fr2 = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(1,1) at:(3,4)\n}")
+    got2 = sorted(f.pos for f in fr2)
+    want2 = sorted([(2.5, 3.5, 0.0), (3.5, 3.5, 0.0), (2.5, 4.5, 0.0), (3.5, 4.5, 0.0)])
+    ok("grid: 2-tuple at: pads z with 0.0", got2 == want2, str(got2))
+
+    # grid: `at:`-absent stays byte-identical (same object, not just equal)
+    # to the pre-fix positions.
+    fr3 = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(1,1)\n}")
+    got3 = sorted(f.pos for f in fr3)
+    want3 = sorted([(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)])
+    ok("grid: at:-absent unchanged", got3 == want3, str(got3))
+
+    # linear: a 3-axis `at:` shifts every row position by the SAME offset.
+    fr4 = frames_of("t = shape {\n  part p = linear count:3 offset:(1,0,0) at:(0,0,5)\n}")
+    got4 = sorted(f.pos for f in fr4)
+    want4 = [(0.0, 0.0, 5.0), (1.0, 0.0, 5.0), (2.0, 0.0, 5.0)]
+    ok("linear: 3-axis at: recentre", got4 == want4, str(got4))
+
+    # linear: `at:`-absent stays unchanged.
+    fr5 = frames_of("t = shape {\n  part p = linear count:3 offset:(1,0,0)\n}")
+    got5 = sorted(f.pos for f in fr5)
+    want5 = [(0, 0, 0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0)]
+    ok("linear: at:-absent unchanged", got5 == want5, str(got5))
+
+
 def _stamped_centers(src, partname):
     """World-space centers of a named part's stamped items — for combinators
     mounted `on S`, whose result is a Group (not a bare FrameSet), so
@@ -4829,6 +4874,7 @@ def main():
     test_attach_membership_edge_locks()
     test_place_over_frameset()
     test_grid_gap_arity()
+    test_bare_grid_linear_at_recentre()
     test_charted_combinator_arg_shape_arity()
     test_layout_overflow_lint()
     test_tubular_chart()

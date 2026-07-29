@@ -4913,6 +4913,48 @@ class Checker:
                 return sc[name]
         return None
 
+    def _numeric_leaf_types(self, node: A.Node) -> List[Type]:
+        """Flatten a vector/range literal down to its scalar LEAF types — for the
+        `at:`/`spread:` coordinate-space SORT gates below (decision 3/4,
+        DECISIONS.md 2026-07-29). A `VecLit`'s items recurse; a `Range`'s `lo`/`hi`
+        bounds recurse (so a grid `spread:(a..b, c..d)` sees all four bounds);
+        anything else infers directly. `infer` already resolves a bound name's
+        declared sort (a `param x: Distance` reads DISTANCE here, matching the
+        reference `_v3`/`_inf_Name` machinery) — no separate lookup needed."""
+        if isinstance(node, A.VecLit):
+            out: List[Type] = []
+            for it in node.items:
+                out.extend(self._numeric_leaf_types(it))
+            return out
+        if isinstance(node, A.Range):
+            return [self.infer(node.lo), self.infer(node.hi)]
+        return [self.infer(node)]
+
+    def _all_literal_scalar_leaves(self, node: A.Node) -> Optional[bool]:
+        """None if any leaf of `node` (same flatten as `_numeric_leaf_types`, but
+        AST-shape only — no `infer`, since I-RATIO cares about the LITERAL
+        spelling, not the resolved sort) isn't a literal `A.Num` — nothing static
+        to rewrite. Else True iff EVERY leaf is a plain scalar (`ratio=False`);
+        an all-ratio or mixed literal set returns False (nothing left to
+        improve, or left alone to avoid nagging a half-converted tuple)."""
+        leaves: List[Optional[A.Num]] = []
+
+        def collect(n):
+            if isinstance(n, A.VecLit):
+                for it in n.items:
+                    collect(it)
+            elif isinstance(n, A.Range):
+                collect(n.lo)
+                collect(n.hi)
+            elif isinstance(n, A.Num):
+                leaves.append(n)
+            else:
+                leaves.append(None)
+        collect(node)
+        if not leaves or any(lf is None for lf in leaves):
+            return None
+        return all(not lf.ratio for lf in leaves)
+
     def _inf_Call(self, e: A.Call) -> Type:
         h = e.head
         # DECLARED-WINS (GRAMMAR_SPEC §3.6): "a user binding shadows any unreserved
@@ -4963,6 +5005,48 @@ class Checker:
                 self.err("E-ARG", "a bare `grid` is a 2-D lattice — a 3-tuple "
                          "`gap:` has no third axis to price; give "
                          "`gap:(gx, gy)`", e)
+        # A bare `grid`/`linear` (no `on` host) has no bounded [0,1] domain to
+        # normalize `spread:` against — that domain IS the charted chart
+        # (χ:[0,1]²→Frame, §3.8); free space has none. Refuse loudly rather than
+        # the historical TOTAL no-op (`_frames_for`'s bare grid/linear branches
+        # never read `spread` at all — TODO "Bare grid/linear's at:/spread: are
+        # TOTAL no-ops", decision 2, DECISIONS.md 2026-07-29). `gap:`/`offset:`
+        # are the bare-mode metric siblings (grid/linear already honour them
+        # correctly). Purely syntactic (arg NAME + bare mode, both always
+        # visible at check time, unlike the arity gates above) — no evaluator
+        # runtime backstop needed, matching the ring/radial "spaces by
+        # radius+count" gate just below (also a name-only refusal with no
+        # backstop). DESIGN NOTE (unratified): bare `spread:(a..b)` may later
+        # acquire ABSOLUTE span-fill semantics of its own
+        # (PATH_LAYOUT_AND_FRIEZE_PLAN.md Part A/C) — if that lands, this
+        # refusal narrows to whatever shapes it doesn't cover; beware the
+        # normalized-vs-absolute unit pun with charted `spread:` when that
+        # happens.
+        if h in ("grid", "linear") and e.clause_expr.get("on") is None \
+                and "spread" in e.named:
+            self.err("E-ARG", f"bare `{h}` has no bounded [0,1] domain to "
+                     f"normalize `spread:` against — that's the charted "
+                     f"form's ratio-fill (`{h} … on <surface> spread:(…)`); "
+                     f"in free space use `gap:` (metric pitch) or `offset:` "
+                     f"(fixed step) instead", e)
+        # Bare `at:` (grid/linear/ring/radial, no `on` host) is a WORLDSPACE
+        # point — decision 1 (DECISIONS.md 2026-07-29): grid/linear now honour
+        # it as a full 3-axis recentre translate of the produced FrameSet,
+        # matching ring/radial's pre-existing behaviour. The reverse
+        # confusion: a RATIO-sorted component (`at:(50%, …)`) reads like a
+        # chart fraction but is consumed as a real coordinate. E-SORT — the
+        # checker's uniform sort-mismatch severity throughout (no separate
+        # warn-only tier exists for a "reversed" confusion anywhere else in
+        # this file).
+        if h in ("grid", "linear", "ring", "radial") and e.clause_expr.get("on") is None \
+                and "at" in e.named:
+            for _lt in self._numeric_leaf_types(e.named["at"]):
+                if _lt.sort == RATIO:
+                    self.err("E-SORT", "bare `at:` is a worldspace point — a "
+                             "ratio (`%`) component reads like a chart "
+                             "fraction but is consumed as a real coordinate; "
+                             "use a plain number", e.named["at"])
+                    break
         # CHARTED combinators (`grid`/`linear`/`ring`/`radial` … on S`) mount into
         # a 2-D chart (χ:[0,1]²→Frame, §3.8) — `at:` anchors that chart at (u,v)
         # and has no third axis, for EVERY charted head. Unlike the bare-grid
@@ -5021,6 +5105,51 @@ class Checker:
                              f"`lo..hi`, not a nested tuple — to anchor the "
                              f"row off-centre on v use `at:(u, v)`", e)
                 break
+        # Charted `at:`/`spread:` are normalized CHART coordinates (ratio-space,
+        # χ:[0,1]²→Frame) — a DISTANCE-sorted value (a declared `param x:
+        # Distance` / `dof … kind: distance`) plugged into either is the
+        # forward confusion: it reads as a metric length but is consumed as a
+        # [0,1] fraction. E-SORT. `gap:`/`offset:` are the metric siblings (for
+        # grid, only `spread:` is ratio-space — `gap:` stays legitimately
+        # metric even charted); a bare (worldspace) `at:` is also a legitimate
+        # home for a real distance. Plain SCALAR passes (an untyped
+        # literal/expr — banning bare 0.5 would break the corpus); RATIO
+        # passes. Deliberately NO range-check against [0,1] here — W-LAYOUT
+        # (`_layout_overflow`) already owns off-chart frames (decision 3,
+        # DECISIONS.md 2026-07-29).
+        if _charted:
+            for _key in (("at", "spread") if h in ("grid", "linear") else ("at",)):
+                if _key not in e.named:
+                    continue
+                _bad = any(_lt.sort == DISTANCE
+                           for _lt in self._numeric_leaf_types(e.named[_key]))
+                if _bad:
+                    self.err("E-SORT", f"charted `{_key}:` is a normalized "
+                             f"chart coordinate (ratio) — a distance belongs "
+                             f"in `gap:` / worldspace `at:`", e.named[_key])
+        # I-RATIO: charted `at:`/`spread:` coords read clearer as ratio
+        # literals — the plain-scalar and `%` spellings are numerically
+        # identical (`0.5` vs `50%`) but only the ratio spelling documents
+        # itself as a chart fraction at the call site, vs. a worldspace
+        # distance (the SAME numeric shape's meaning in `gap:`/bare `at:`).
+        # Nudge, don't refuse — lints are how an author (or an agent) gets
+        # steered to the sort-true spelling, making normalized-vs-worldspace
+        # self-documenting (Alex, 2026-07-29). Fires ONLY when every leaf
+        # component is a literal number (a Name/expr leaf has nothing static
+        # to rewrite) and NONE are already ratio (an all-ratio tuple has
+        # nothing left to improve; a MIXED literal set is left alone too —
+        # conservative, avoids nagging a half-converted tuple). Bare mode
+        # never reaches here (`_charted` gates the whole block).
+        if _charted:
+            for _key in (("at", "spread") if h in ("grid", "linear") else ("at",)):
+                if _key not in e.named:
+                    continue
+                if self._all_literal_scalar_leaves(e.named[_key]):
+                    self.err("I-RATIO", f"charted `{_key}:` coords read "
+                             f"clearer as ratio literals — e.g. `{_key}:"
+                             f"(50%, 30%)` — self-documenting as a chart "
+                             f"fraction, not a worldspace distance "
+                             f"(--no-improve to silence)", e.named[_key])
         # `inset` frames a 2-D rect (`w, h`) on the mounted face — its `size:`
         # has no third axis either (same family; `_xf_inset` used to read only
         # sz[0]/sz[1]).

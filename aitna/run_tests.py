@@ -1917,6 +1917,114 @@ strider = shape {
 }
 """
 
+# ---- TODO decision 1/2/3/4 (DECISIONS.md 2026-07-29): the bare grid/linear
+# `at:`/`spread:` no-op fix. Decision 1 (bare `at:` honoured as a 3-axis
+# world-space recentre) is covered by the evaluator frame-position pins
+# (aitna/bpy/test_eval.py); these are the CHECKER-side gates: decision 2
+# (bare `spread:` refused — no bounded [0,1] domain to normalize against),
+# decision 3 (charted `at:`/`spread:` refuse a DISTANCE-sorted component —
+# the forward confusion), and decision 4 (bare `at:` refuses a RATIO-sorted
+# component — the reverse confusion).
+NEG["E-ARG bare grid spread: has no domain to normalize against"] = ("E-ARG", """
+asset = shape {
+  part p = grid rows:2 cols:2 spread:(0.2, 0.3) of { cube 0.05 }
+}
+""")
+NEG["E-ARG bare linear spread: has no domain to normalize against"] = ("E-ARG", """
+asset = shape {
+  part p = linear count:3 spread:0.2 of { cube 0.05 }
+}
+""")
+# The boundary case: `gap:`/`offset:` (the metric siblings) stay legal in bare
+# mode — only `spread:` (the normalized-ratio spelling) is refused.
+POS["bare_grid_gap_stays_legal"] = """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) of { cube 0.05 }
+}
+"""
+POS["bare_linear_offset_stays_legal"] = """
+asset = shape {
+  part p = linear count:3 offset:(0.2, 0, 0) of { cube 0.05 }
+}
+"""
+
+# Decision 1: bare `at:` is now HONOURED as a full 3-axis world-space
+# recentre on grid/linear (matching ring/radial's pre-existing behaviour) —
+# stays VALID, no diagnostics, for any tuple length up to 3.
+POS["bare_grid_at_recentre_stays_legal"] = """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(1, 2, 3) of { cube 0.05 }
+}
+"""
+POS["bare_linear_at_recentre_stays_legal"] = """
+asset = shape {
+  part p = linear count:3 offset:(0.2, 0, 0) at:(1, 2, 3) of { cube 0.05 }
+}
+"""
+
+# Decision 3: charted `at:`/`spread:` are normalized [0,1] CHART coordinates
+# — a DISTANCE-sorted value (a declared `param … : distance`) plugged into
+# either reads as a metric length but is consumed as a ratio: the forward
+# confusion, refused loudly. `gap:` stays the metric-legit sibling even
+# charted (unaffected).
+NEG["E-SORT charted grid at: refuses a distance-sorted component"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+}
+""")
+NEG["E-SORT charted grid spread: refuses a distance-sorted component"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 spread:(d, 0.3) on top of { cube 0.05 }
+}
+""")
+# The boundary case: the SAME distance-typed param plugged into `gap:`
+# (metric, charted) or bare `at:` (worldspace) is exactly its legitimate
+# home — stays VALID.
+POS["charted_grid_gap_distance_stays_legal"] = """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 gap:(d, 0.3) on top of { cube 0.05 }
+}
+"""
+POS["bare_grid_at_distance_stays_legal"] = """
+asset = shape {
+  param d: distance in 0..1 = 0.3
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(d, 0, 0) of { cube 0.05 }
+}
+"""
+
+# Decision 4: bare `at:` (grid/linear/ring/radial, no `on` host) is a
+# WORLDSPACE point — the REVERSE confusion, a RATIO-sorted (`%`) component,
+# is refused too.
+NEG["E-SORT bare grid at: refuses a ratio-sorted component"] = ("E-SORT", """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(50%, 0, 0) of { cube 0.05 }
+}
+""")
+NEG["E-SORT bare ring at: refuses a ratio-sorted component"] = ("E-SORT", """
+asset = shape {
+  part p = ring count:4 radius:1.0 at:(50%, 0, 0) of { cube 0.05 }
+}
+""")
+# The boundary case: a charted `at:`'s RATIO literal is exactly its
+# legitimate home — stays VALID (and is the I-RATIO-preferred spelling; see
+# IMPROVE["charted grid at: scalar literal suggests I-RATIO"] below).
+POS["charted_grid_at_ratio_stays_legal"] = """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(50%, 30%) on top of { cube 0.05 }
+}
+"""
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -2461,8 +2569,53 @@ panel = shape {
   finish buttons with:[a, a, a, a]
 }
 """)
+# TODO decision 5 (DECISIONS.md 2026-07-29): charted `at:`/`spread:` coords
+# read clearer as ratio literals — an all-plain-scalar literal nudges
+# I-RATIO (numerically identical to the ratio spelling, but self-documents
+# as a chart fraction rather than a worldspace distance).
+IMPROVE["I-RATIO charted grid at: scalar literal suggests ratio spelling"] = ("I-RATIO", """
+knob = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(0.5, 0.3) on top of { cube 0.05 }
+}
+""")
+IMPROVE["I-RATIO charted grid spread: scalar literal suggests ratio spelling"] = ("I-RATIO", """
+knob = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 spread:(0.2, 0.3) on top of { cube 0.05 }
+}
+""")
+
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+# I-RATIO must NOT fire on a bare (non-charted) combinator — no chart, no
+# ratio spelling to suggest.
+NO_IMPROVE["I-RATIO bare grid at: is not charted, no ratio spelling to suggest"] = ("I-RATIO", """
+asset = shape {
+  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(1, 2, 3) of { cube 0.05 }
+}
+""")
+# I-RATIO must NOT fire when the literal is ALREADY a ratio spelling —
+# nothing left to improve.
+NO_IMPROVE["I-RATIO charted grid at: already-ratio literal has nothing to improve"] = ("I-RATIO", """
+knob = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(50%, 30%) on top of { cube 0.05 }
+}
+""")
+# I-RATIO must NOT fire when a component isn't a static literal at all
+# (a Name/expr) — nothing there to rewrite.
+NO_IMPROVE["I-RATIO charted grid at: non-literal component has nothing to rewrite"] = ("I-RATIO", """
+knob = shape {
+  let u: Ratio = 0.5
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part b = grid rows:2 cols:2 at:(u, 0.3) on top of { cube 0.05 }
+}
+""")
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
 NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
 strider = shape {
