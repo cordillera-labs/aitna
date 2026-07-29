@@ -472,6 +472,72 @@ build-time yet. Pre-existing, unrelated to this slice; noted here because the
 decision-2 Rust port for `inset` is checker-only as a direct consequence (no
 runtime backstop site exists to port to).
 
+### `ann_type`'s "optimistic full row" is optimistic for ENABLING checks, but backwards for `Closed` — and Rust sidesteps it a different way
+
+Fixing TODO's `map (faces s)`/`map (edges s)` closure-element bug (checker.py
+`_inf_Closure` bound an annotated param, e.g. `f: Surface`, straight from
+`ann_type` — see the `fn REFERENCED AS A VALUE` entry above for `ann_type`'s
+other bind site) surfaced why "optimistic" is the wrong word for half of
+`ann_type`'s row:
+
+- For a capability an operation *needs present* (`Faces` for `faces`, `Edges` for
+  `edges`, …), handing out the full row is genuinely optimistic — an annotated
+  value can't false-positive a "missing capability" error it doesn't actually
+  have information about.
+- For `Closed`, the polarity is inverted: nothing REQUIRES `Closed`'s presence
+  the way `faces` requires `Faces` (`fill` is the one exception — see below).
+  Every consumer that reads `Closed` (`_check_mount`, `_inf_charted_embed`)
+  treats its *presence* as the refusal. So minting `Closed` "optimistically" on
+  every `: Surface` annotation is pessimistic in practice — the opposite of the
+  row's stated intent — and the one real bug this produced (the map/faces
+  closure) is exactly a false refusal, not a missed one.
+
+**The fix does not touch `ann_type` itself** — `Closed` is still correct there
+for the general case (an arbitrary `: Surface`-annotated value genuinely might
+be closed; the checker has no way to know without an actual source, and erring
+toward "assume closed, may over-refuse a mark" is defensible as the DEFAULT).
+The fix is narrower: `checker.py` gained `_map_faces_edges_elem`, which
+overrides *only* a `map` closure's param-0 type, and *only* when the source is
+statically a bare `faces X`/`edges X` call (one let-hop, same convention as
+`_check_mount`) — a case where the checker has better information than the
+generic annotation gives it, so it uses that instead. Widening the drop to
+`ann_type` itself was considered and rejected: it would leak past this fix's
+scope to every `: Surface`/`: Path` annotation in the language (any `fn` param,
+any OTHER combinator's closure), a real blast-radius the TODO explicitly fenced
+against.
+
+**The one place `Closed`'s presence is genuinely required, not just gated
+against, is `fill` of a Path** (`fill of a Path needs Closed+Planar`,
+checker.py ~5432) — and this is where the same optimistic-row bug bit in the
+OTHER direction, silently: before this fix, `map (edges s) of { e: Path -> fill
+e }` — `fill`ing a single, genuinely-open edge segment — validated with ZERO
+diagnostics, because `e: Path`'s `ann_type` row optimistically included
+`Closed` (and `Planar`). After the fix (edge elements no longer inherit
+`Closed`), the same program correctly E-CAPs. No corpus asset or repo test used
+this construct (confirmed by grep before touching anything), so nothing's
+verdict changed in practice — but it is a second, independent instance of the
+same root cause, found by asking "where else does this row's `Closed` matter?"
+rather than by a report.
+
+**Rust's `sem.rs` never had either bug, but not because someone fixed it — its
+`infer_closure` (the `Expr::Closure` handler) has always bound every closure
+param to bare `Any`, full stop, ignoring the parameter's sort annotation
+entirely.** `Any` fails neither the "needs Closed" (`fill`) nor the "refuses if
+Closed" (`_check_mount`/`_inf_charted_embed` equivalents) gate, so both
+directions of this bug are structurally absent on the Rust side — confirmed by
+running the pre-fix binary against both repros directly (`aitna check --json`):
+identical diagnostics to the now-fixed Python reference on both the valid-mark
+and still-refused-closed-shell cases, with zero Rust changes. This means, before
+the Python fix landed, `diag_surface` had a LIVE (if corpus-unreached)
+divergence on this exact construct — Python E-CAP, Rust clean — that the
+Python-only fix closes by making Python agree with Rust's (accidentally)
+correct answer, not the usual direction. It also means Rust's closure-param
+typing is a strictly coarser divergence from the Python reference than this one
+bug — annotation-driven arg-sort mismatches inside a combinator closure body
+that Python's `ann_type` would catch are invisible to Rust today — pre-existing,
+unrelated to this fix, and out of scope here; worth a TODO of its own if an
+annotation-mistyped closure param is ever found live.
+
 ---
 
 ## Geometry & Realize

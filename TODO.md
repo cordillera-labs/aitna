@@ -36,34 +36,45 @@ behavior first, then the guard in `chart.py`/`evaluator.py` + `chart.rs`/`eval.r
 in one slice). Once NaN cannot reach them, the chart chains can become honest
 `clamp`s and the `#[allow]`s come off.
 
-## bug: `map (faces s)`'s element type inherits `Closed` from the parent shell
+## bug: `map (faces s)`'s element type inherits `Closed` from the parent shell — DONE (2026-07-28)
 
-A single face of a closed shell is not itself closed, but the closure element is
-typed as if it were. Measured 2026-07-26:
+**Fixed 2026-07-28.** The minting site was narrower than the title suggested: the
+closure element type came from `checker.py`'s `_inf_Closure`, which typed an
+ANNOTATED param (`f: Surface`) purely via `ann_type` — the OPTIMISTIC full
+capability row an annotation erases to (meant so a capability-*requiring* check,
+like `faces`'s need for `Faces`, doesn't false-positive on an erased row). `Closed`
+rode along in that row for every `: Surface` annotation, everywhere — but `Closed`
+gates the OTHER way (its *presence* is itself the refusal), so the same optimism
+that protects other checks became a false E-CAP here. The fix does **not** touch
+`ann_type` (that would leak the drop to every `: Surface`/`: Path` annotation in
+the language — fn params, other combinators' closures — a real blast-radius risk
+flagged before editing). Instead, `checker.py` gained `_map_faces_edges_elem`:
+when a `map`'s source positional resolves (through one let/surface hop, `_check_
+mount`'s convention) to a bare `faces X`/`edges X` call — the provenance form
+`faces … from X` excluded, it already types Closed-free — the closure's param 0
+is bound to the REAL per-element type those builtins already compute (no
+`Closed`, `Planar`/`Incident` as warranted), via a small id-keyed override dict
+(`_closure_elem_override`) consulted only inside `_inf_Closure`. Confirms the
+runtime was correct as suspected: `_map_elements`/`_faces_count` (evaluator.py)
+already mint one single-face node per face; this was checker-only.
 
-```aitna
-part blk       = cube (0.5, 0.5, 0.5)
-part panels    = map (faces blk) of { f: Surface -> f |> thicken 0.01 }        -- VALID
-surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }   -- E-CAP
---   "a closed shell (`∂ solid`) has no single chart — select one face to mark (§3.9)"
-```
+**Rust needed no change.** `sem.rs`'s `infer_closure` never consulted a closure
+param's annotation at all (bound every param to `Any` unconditionally) — so it
+never inherited `Closed` and already agreed with the fixed Python behavior on
+both sides (confirmed directly: before this fix, Python and Rust *disagreed* on
+the badges repro — Python E-CAP, Rust clean — a live `diag_surface` gap the fix
+closes). Rust unit tests were still added (`sem.rs` `map_faces_closure_element_
+is_not_closed`) to pin the agreement so a future annotation-aware `infer_closure`
+can't silently regress it.
 
-The documented panelling idiom (`aitna_cheatsheet.md:366`) works only because
-`thicken` does not gate on `Closed`. Anything that *does* gate on it —a mark host
-(`_check_mount` → `checker.py:506-508`), `extrude`, `fill` — refuses a per-face
-element that is provably a single open patch. So the diagnostic is loud (good) but
-wrong (bad): it describes the parent, not the element.
+**Surprising-but-correct finding** (see RESEARCH.md): the same optimistic-`Closed`
+annotation row meant `fill` on a single `map (edges s)` edge — genuinely open,
+never Closed — used to silently (wrongly) validate; it now correctly E-CAPs. No
+corpus asset or repo test exercised this path, so nothing changed verdict.
 
-Narrow and independent of any design call: the element type minted for a `map
-(faces …)` / `map (edges …)` closure should DROP `Closed` (a face is a patch), while
-keeping `Planar`/`Incident` as the underlying face warrants. Check the same question
-for the `Faces`/`Edges` element construction in `_map_elements`
-(`evaluator.py:3116-3130`), which mints one single-face node per face — the runtime
-side already treats them as individual faces, so this is a checker-only divergence.
-
-Note this is only *half* of why `map … of { … mark … }` fails; the other half —
-`emboss`/`engrave`/`finish` not accepting a Group of marks — is a real design
-question, in `PATH_LAYOUT_AND_FRIEZE_PLAN.md` F-e.
+**Still open, unrelated:** `emboss`/`engrave`/`finish` accepting a Group of marks
+— the other half of `map … of { … mark … }` — is the `PATH_LAYOUT_AND_FRIEZE_
+PLAN.md` F-e design question, untouched by this slice.
 
 ## bug: `mirror normal:(…)` is NOT a reflection off the cardinal axes — DONE (2026-07-28)
 
