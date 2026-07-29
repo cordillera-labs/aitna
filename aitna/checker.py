@@ -2120,6 +2120,17 @@ class Checker:
             cat = spec.get(name)
             if cat is None:
                 continue
+            # STRICT-VECTOR-ARITY decision 4 (DECISIONS.md 2026-07-29): a literal
+            # tuple at a slot this table types as a 3-vector must be EXACTLY 3
+            # components — the evaluator's `_v3` no longer pads/truncates a
+            # short/long tuple, so a slot-blind literal like `box min:(0,0)`
+            # would otherwise only surface at runtime, with a generic message.
+            # Literal-only (a computed value's arity isn't known until eval;
+            # the runtime `_v3` guard covers that case with its own message).
+            if cat in ("vec", "num|vec") and isinstance(node, A.VecLit) and len(node.items) != 3:
+                self.err("E-ARG", f"'{h}' {name} is a 3-vector (x,y,z) — got "
+                         f"{len(node.items)} component(s)", node)
+                return
             st = self.infer(node).sort
             if st in ("Any", EMPTY):
                 continue
@@ -5107,7 +5118,18 @@ class Checker:
         # this file).
         if h in ("grid", "linear", "ring", "radial") and e.clause_expr.get("on") is None \
                 and "at" in e.named:
-            for _lt in self._numeric_leaf_types(e.named["at"]):
+            # STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a 2-tuple
+            # bare `at:` is now REFUSED — it AMENDS the prior bare-at:/spread:
+            # slice's choice to honour it as (x,y,0), which was justified ONLY
+            # by the general `_v3` fill law that slice removes. Points at the
+            # charted alternative, which legitimately IS a 2-D chart coordinate.
+            # Literal-only (the evaluator's `_bare_at3` carries the matching
+            # runtime backstop for a computed value).
+            _bare_at_node = e.named["at"]
+            if isinstance(_bare_at_node, A.VecLit) and len(_bare_at_node.items) == 2:
+                self.err("E-ARG", "worldspace `at:` is a 3-axis point; chart "
+                         "coordinates take `on <surface>`", _bare_at_node)
+            for _lt in self._numeric_leaf_types(_bare_at_node):
                 if _lt.sort == RATIO:
                     self.err("E-SORT", "bare `at:` is a worldspace point — a "
                              "ratio (`%`) component reads like a chart "

@@ -6584,6 +6584,24 @@ impl Sem {
         // ports checker.py `_inf_Call`).
         if matches!(h, "grid" | "linear" | "ring" | "radial") && Self::clause(clauses, "on").is_none() {
             if let Some((_, anode)) = named.iter().find(|(n, _)| n == "at") {
+                // STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a
+                // 2-tuple bare `at:` is now REFUSED — AMENDS the prior
+                // bare-at:/spread: slice's choice to honour it as (x,y,0),
+                // which was justified ONLY by the general `.v3()` fill law
+                // this slice removes. Points at the charted alternative,
+                // which legitimately IS a 2-D chart coordinate. Literal-only
+                // (`compile.rs::bare_at3` carries the runtime backstop).
+                if let ExprKind::Vec(items) = &anode.kind {
+                    if items.len() == 2 {
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            "worldspace `at:` is a 3-axis point; chart coordinates take \
+                             `on <surface>`"
+                                .to_string(),
+                        );
+                    }
+                }
                 if self.numeric_leaf_sorts(anode).iter().any(|s| s == RATIO) {
                     self.err_at(
                         head.span,
@@ -7902,6 +7920,24 @@ impl Sem {
                 Some((_, c)) => *c,
                 None => continue,
             };
+            // STRICT-VECTOR-ARITY decision 4 (DECISIONS.md 2026-07-29): a literal
+            // tuple at a slot this table types as a 3-vector must be EXACTLY 3
+            // components — `.v3()` no longer pads/truncates a short/long tuple,
+            // so a slot-blind literal like `box min:(0,0)` would otherwise only
+            // surface at runtime with a generic message. Literal-only (a
+            // computed value's arity isn't known until eval; the runtime
+            // `.v3()` guard covers that case with its own message).
+            if matches!(cat, "vec" | "num|vec") {
+                if let ExprKind::Vec(items) = &node.kind {
+                    if items.len() != 3 {
+                        self.err(
+                            "E-ARG",
+                            format!("'{h}' {name} is a 3-vector (x,y,z) — got {} component(s)", items.len()),
+                        );
+                        return;
+                    }
+                }
+            }
             let st = self.infer(node).sort;
             if st == ANY || st == crate::types::EMPTY {
                 continue;

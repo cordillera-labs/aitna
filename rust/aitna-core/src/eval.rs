@@ -273,15 +273,21 @@ impl Val {
             _ => Err(format!("expected a number, got {self:?}")),
         }
     }
-    /// `_v3`: a tuple → padded/truncated to 3; a scalar → broadcast to 3; a Frame
-    /// (used where a POINT is wanted, e.g. `move(seat)`) → its origin.
+    /// `_v3` (STRICT — ratified DECISIONS.md 2026-07-29, "strict vector arity"):
+    /// a scalar broadcasts to 3; a Frame (used where a POINT is wanted, e.g.
+    /// `move(seat)`) yields its origin; a tuple must be EXACTLY 3 components —
+    /// any other arity is a loud error, never silently padded/truncated. The
+    /// message matches `evaluator.py::_v3`'s word-for-word (the fuzz_sem/
+    /// same_source_equiv harnesses compare surfaces). The instrumented 281-asset
+    /// corpus sweep grounding this decision found exactly TWO call sites that
+    /// legitimately see a non-3-arity tuple (both a documented 2-tuple arity):
+    /// `chart_anchor`'s charted `at:` and `grid_gap`'s bare-grid `gap:` — both
+    /// pad LOCALLY instead of delegating here.
     pub(crate) fn v3(&self) -> Result<[f64; 3], String> {
         match self {
             Val::Num(n) => Ok([*n, *n, *n]),
-            Val::Vec(t) => {
-                let g = |i: usize| t.get(i).copied().unwrap_or(0.0);
-                Ok([g(0), g(1), g(2)])
-            }
+            Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
+            Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
             _ => Err(format!("expected a vector, got {self:?}")),
         }
@@ -2818,6 +2824,14 @@ impl<'a> Env<'a> {
             // canonical XY plane and **z is forced to 0** (coplanar by
             // construction), so a 3-component point's z is DISCARDED. The list is an
             // AST-level read (`Val` has no list variant) — the `polyline` precedent.
+            //
+            // NOT routed through `.v3()`: the reference reads `p[0]`/`p[1]` by plain
+            // indexing, tolerant of ANY tuple length ≥ 2 (a genuine 2-D point list,
+            // not a 3-vector coercion — `geo_prim2d_probe`'s `blade` point list is
+            // deliberately mixed 2-/3-tuple, exercising exactly this z-drop). Strict
+            // `.v3()` (2026-07-29, "strict vector arity") would wrongly refuse the
+            // 2-tuple points here; this call site was never a `_v3` consumer on the
+            // Python side, so it stays out of that contract entirely.
             "polygon" => {
                 let items = match pos.first().map(|e| &e.kind) {
                     Some(ExprKind::List(items)) => items.as_slice(),
@@ -2825,8 +2839,14 @@ impl<'a> Env<'a> {
                 };
                 let mut pts = Vec::with_capacity(items.len());
                 for it in items {
-                    let p = self.eval(it)?.v3()?;
-                    pts.push(json!([p[0], p[1], 0.0]));
+                    let v = self.eval(it)?;
+                    let (x, y) = match &v {
+                        Val::Vec(t) if t.len() >= 2 => (t[0], t[1]),
+                        other => {
+                            return Err(format!("polygon point must be (x,y[,z]), got {other:?}"))
+                        }
+                    };
+                    pts.push(json!([x, y, 0.0]));
                 }
                 prim("polygon", json!({ "pts": pts }))
             }

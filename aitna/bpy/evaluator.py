@@ -617,14 +617,25 @@ class Env:
             env.pop()
 
     # -- scalars/vectors -------------------------------------------------
-    def _v3(self, val, fill=0.0) -> G.Vec:
+    def _v3(self, val) -> G.Vec:
+        """STRICT vector coercion (ratified DECISIONS.md 2026-07-29, "strict vector
+        arity"): a scalar broadcasts to (v,v,v); a Frame/axis anchor (used where a
+        POINT is wanted — `move (part @ center)`, `center:(other @ center)`) yields
+        its origin/pivot; a tuple must be EXACTLY 3 components — any other tuple
+        arity is a loud EvalError, never silently padded/truncated. The instrumented
+        281-asset corpus sweep that grounded this decision found exactly TWO call
+        sites that legitimately see a non-3-arity tuple, both a documented 2-tuple
+        arity (`_chart_layout`'s charted `at:`, `_frames_for`'s bare-grid `gap:`) —
+        both pad LOCALLY now instead of delegating here; every other site either
+        always receives a scalar/3-tuple already, or (bare `at:`, decision 3) now
+        refuses a 2-tuple explicitly with its own message before reaching here.
+        The old `fill` parameter is gone — nothing overrode it (grep-confirmed)."""
         if isinstance(val, tuple):
-            # a Frame / axis anchor used where a POINT is wanted → its origin/pivot
-            # (`move (part @ center)`, `center:(other @ center)`).
             if val and val[0] in ("frame", "axis"):
-                return self._v3(val[1], fill)
-            t = list(val) + [fill] * (3 - len(val))
-            return (float(t[0]), float(t[1]), float(t[2]))
+                return self._v3(val[1])
+            if len(val) != 3:
+                raise EvalError(f"a vector has exactly 3 components — got {len(val)}")
+            return (float(val[0]), float(val[1]), float(val[2]))
         return (float(val), float(val), float(val))
 
     # =================== primitives ===================
@@ -2686,7 +2697,7 @@ class Env:
         if h in ("ring", "radial"):
             count = int(round(self._parg(n, 0, "count")))
             radius = float(self._parg(n, 1, "radius", 0.0))
-            at = self._v3(self.named(n, "at", (0, 0, 0)))
+            at = self._bare_at3(self.named(n, "at", (0, 0, 0)))
             start = float(self.named(n, "start", 0.0))
             return self._frames_ring(count, radius, at, start=start)
         if h == "linear":
@@ -2713,26 +2724,56 @@ class Env:
                 raise EvalError(
                     "a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no "
                     "third axis to price; give `gap:(gx, gy)`")
-            gap = self._v3(gap) if isinstance(gap, tuple) else (gap, gap, 0)
+            if isinstance(gap, tuple):
+                if gap and gap[0] in ("frame", "axis"):
+                    gap = self._v3(gap)
+                elif len(gap) == 2:
+                    # bare grid's `gap:` is a 2-D lattice pitch (gx, gy) — the
+                    # DOCUMENTED arity here (a bare grid has no third axis, per
+                    # the arity check just above). Pad z LOCALLY (strict-vector-
+                    # arity decision 2, DECISIONS.md 2026-07-29) rather than
+                    # delegating to the now-strict `_v3`, which only accepts a
+                    # scalar or an exact 3-tuple.
+                    gap = (float(gap[0]), float(gap[1]), 0.0)
+                else:
+                    gap = self._v3(gap)   # any other arity: strict _v3 refuses
+            else:
+                gap = (gap, gap, 0)
             return self._recentre(self._frames_grid(rows, cols, gap), n)
         raise EvalError(f"'{h}' is not a frame combinator")
+
+    def _bare_at3(self, val) -> G.Vec:
+        """Bare (worldspace) `at:` (grid/linear/ring/radial, no `on` host) is a
+        3-AXIS point. Strict-vector-arity decision 3 (DECISIONS.md 2026-07-29)
+        AMENDS the prior bare-at:/spread: slice's choice to pad a 2-tuple `at:`
+        with z=0.0 — that padding was justified ONLY by the general `_v3` fill
+        law this slice removes, so it is now refused loudly instead, pointing
+        at the CHARTED form (which legitimately IS a 2-D chart coordinate). Any
+        other shape (scalar broadcast, an exact 3-tuple, a frame/axis anchor)
+        falls through to the now-strict `_v3` unchanged."""
+        if isinstance(val, tuple) and len(val) == 2 and not (
+                val and val[0] in ("frame", "axis")):
+            raise EvalError("worldspace `at:` is a 3-axis point; chart "
+                            "coordinates take `on <surface>`")
+        return self._v3(val)
 
     def _recentre(self, fs: G.FrameSet, n: A.Call) -> G.FrameSet:
         """Bare `grid`/`linear`'s `at:` (TODO decision 1, DECISIONS.md
         2026-07-29): a full 3-AXIS world-space recentre — a plain TRANSLATE of
         the already-laid-out FrameSet, matching what bare `ring`/`radial`
-        already do (`_frames_for` reads `at` via `_v3` → `_frames_ring`, which
-        bakes it straight into every position). The lattice/row is built exactly
-        as before (centred at the origin), then the whole FrameSet is shifted to
-        `at:` — a POINT in 3 axes even though the bare lattice/row is itself
-        planar/linear (the centre may live anywhere in space; keeps the future
-        `layers:` story clean, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3). Orientation
-        (each Frame's `rot`) is untouched — a translate, not a re-basis. A
-        2-tuple `at:` pads z with 0.0, same as `_v3`'s general fill and
-        identical to what bare `ring`/`radial` already do with a 2-tuple `at:`
-        today. Absent `at:` (default `(0,0,0)`) returns `fs` UNCHANGED (same
-        object, not just equal) — `at:`-absent behavior stays byte-identical."""
-        at = self._v3(self.named(n, "at", (0, 0, 0)))
+        already do (`_frames_for` reads `at` via `_bare_at3` → `_frames_ring`,
+        which bakes it straight into every position). The lattice/row is built
+        exactly as before (centred at the origin), then the whole FrameSet is
+        shifted to `at:` — a POINT in 3 axes even though the bare lattice/row
+        is itself planar/linear (the centre may live anywhere in space; keeps
+        the future `layers:` story clean, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3).
+        Orientation (each Frame's `rot`) is untouched — a translate, not a
+        re-basis. A 2-tuple `at:` is REFUSED (strict-vector-arity decision 3,
+        DECISIONS.md 2026-07-29 — amends the prior 2-tuple-pads-z choice; see
+        `_bare_at3`). Absent `at:` (default `(0,0,0)`) returns `fs` UNCHANGED
+        (same object, not just equal) — `at:`-absent behavior stays
+        byte-identical."""
+        at = self._bare_at3(self.named(n, "at", (0, 0, 0)))
         if at == (0.0, 0.0, 0.0):
             return fs
         return G.FrameSet([G.Frame((f.pos[0] + at[0], f.pos[1] + at[1], f.pos[2] + at[2]),
@@ -2944,12 +2985,23 @@ class Env:
         # actually supplied `at:` — the (0.5, 0.5, 0.0) default is itself a
         # 3-tuple internal implementation detail, not user input.
         _at_named = self.named(n, "at", None)
-        if isinstance(_at_named, tuple) and len(_at_named) >= 3 and not (
-                _at_named and _at_named[0] in ("frame", "axis")):
-            raise EvalError("a charted `at:` anchors the chart's (u,v) — a "
-                            "3-tuple has no third axis to price; give "
-                            "`at:(u, v)`")
-        at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
+        if isinstance(_at_named, tuple) and _at_named and _at_named[0] not in ("frame", "axis"):
+            if len(_at_named) >= 3:
+                raise EvalError("a charted `at:` anchors the chart's (u,v) — a "
+                                "3-tuple has no third axis to price; give "
+                                "`at:(u, v)`")
+            if len(_at_named) == 2:
+                # charted `at:` is a 2-D chart coordinate (u,v) — the DOCUMENTED
+                # arity here, unlike a general 3-vector slot (strict-vector-arity
+                # decision 2, DECISIONS.md 2026-07-29). Pad z LOCALLY rather than
+                # delegating to the now-strict `_v3` (z has no meaning on a
+                # chart — it's a pure book-keeping value, never read past
+                # au/av below).
+                at = (float(_at_named[0]), float(_at_named[1]), 0.0)
+            else:
+                at = self._v3(_at_named)   # any other arity: strict _v3 refuses
+        else:
+            at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
         au, av = at[0], at[1]
         if h in ("ring", "radial"):
             count = self._count(n)

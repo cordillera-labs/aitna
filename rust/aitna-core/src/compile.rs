@@ -5182,7 +5182,7 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     // default-origin `at:` adds `0.0` to every lane, which is IEEE-exact
     // (`-0.0 + 0.0 = +0.0`, the SAME laundering `Mat4::matmul` already does
     // below) — `at:`-absent wire bytes are unaffected.
-    let at = call_arg_v3(head, usize::MAX, "at", [0.0, 0.0, 0.0], env)?;
+    let at = call_arg_bare_at3(head, "at", [0.0, 0.0, 0.0], env)?;
     let mut mats = Vec::with_capacity(count.max(0) as usize);
     for k in 0..count.max(0) {
         let kf = k as f64;
@@ -5229,7 +5229,7 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     // leaves the wire bytes unaffected. Previously a TOTAL no-op — `grid`'s z
     // lane was always hardcoded `0.0`; a 3-component `at:` now legitimately
     // lifts the (still-flat) lattice off z=0.
-    let at = call_arg_v3(head, usize::MAX, "at", [0.0, 0.0, 0.0], env)?;
+    let at = call_arg_bare_at3(head, "at", [0.0, 0.0, 0.0], env)?;
     let (rows, cols) = (rows.max(0), cols.max(0));
     let mut mats = Vec::with_capacity((rows * cols) as usize);
     for r in 0..rows {
@@ -5345,10 +5345,11 @@ fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_arg(frame, 0, "count", 0.0, env)?.round_ties_even() as i64;
     let radius = call_arg(frame, 1, "radius", 0.0, env)?;
     let start = call_arg(frame, usize::MAX, "start", 0.0, env)?;
-    // `at:` centre — a 3-vector named arg (default origin).
+    // `at:` centre — a 3-vector named arg (default origin). Bare `at:` is
+    // worldspace (decision 3, `bare_at3` refuses a 2-tuple).
     let at = match &frame.kind {
         ExprKind::Call { named, .. } => match named.iter().find(|(n, _)| n == "at") {
-            Some((_, e)) => eval_v3_ref(e, env)?,
+            Some((_, e)) => bare_at3(e, env)?,
             None => [0.0, 0.0, 0.0],
         },
         _ => [0.0, 0.0, 0.0],
@@ -5568,24 +5569,69 @@ fn axis_positions(
 /// silent-truncation bug hides in TWO places, not one"). Checked on the raw
 /// evaluated value (before `.v3()` would silently truncate it) and only when
 /// the author actually supplied `at:`.
+///
+/// A 2-tuple is charted `at:`'s DOCUMENTED arity (strict-vector-arity
+/// decision 2, DECISIONS.md 2026-07-29) — padded LOCALLY here (z has no
+/// meaning on a chart, never read past `at[0]`/`at[1]`) rather than
+/// delegating to the now-strict `.v3()`, which only accepts a scalar or an
+/// exact 3-tuple. Any other arity falls through to `.v3()` unchanged.
 fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
     let at = match named_expr(comb, "at") {
         Some(e) => {
             let v = env.eval(e)?;
-            if let Val::Vec(t) = &v {
-                if t.len() >= 3 {
+            match &v {
+                Val::Vec(t) if t.len() >= 3 => {
                     return Err(
                         "a charted `at:` anchors the chart's (u,v) — a 3-tuple \
                          has no third axis to price; give `at:(u, v)`"
                             .to_string(),
                     );
                 }
+                Val::Vec(t) if t.len() == 2 => [t[0], t[1], 0.0],
+                _ => v.v3()?,
             }
-            v.v3()?
         }
         None => [0.5, 0.5, 0.0],
     };
     Ok((at[0], at[1]))
+}
+
+/// Bare (worldspace) `at:` (grid/linear/ring/radial, no `on` host) is a
+/// 3-AXIS point. Strict-vector-arity decision 3 (DECISIONS.md 2026-07-29)
+/// AMENDS the prior bare-at:/spread: slice's choice to pad a 2-tuple `at:`
+/// with z=0.0 — that padding was justified ONLY by the general `.v3()` fill
+/// law this slice removes, so it's now refused loudly instead, pointing at
+/// the CHARTED form (which legitimately IS a 2-D chart coordinate). Any
+/// other shape (scalar broadcast, an exact 3-tuple, a Frame anchor) falls
+/// through to the now-strict `.v3()` unchanged. Mirrors
+/// `evaluator.py::_bare_at3`, message word-for-word.
+fn bare_at3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
+    let v = env.eval(expr)?;
+    if let Val::Vec(t) = &v {
+        if t.len() == 2 {
+            return Err(
+                "worldspace `at:` is a 3-axis point; chart coordinates take \
+                 `on <surface>`"
+                    .to_string(),
+            );
+        }
+    }
+    v.v3()
+}
+
+/// A bare `at:` named arg by name only (`call_arg_v3`'s shape, but routed
+/// through `bare_at3` instead of `eval_v3_ref` so the decision-3 2-tuple
+/// refusal applies) — grid/linear's bare `at:` recentre.
+fn call_arg_bare_at3(
+    call: &Expr,
+    name: &str,
+    default: [f64; 3],
+    env: &mut Env,
+) -> Result<[f64; 3], String> {
+    match named_expr(call, name) {
+        Some(e) => bare_at3(e, env),
+        None => Ok(default),
+    }
 }
 
 /// The metric E-CAP shared by grid/linear (`_chart_layout`): a metric `gap`/
@@ -6403,15 +6449,34 @@ mod tests {
         };
         assert_eq!(got, want, "grid: 3-axis at: recentre");
 
-        // grid: a 2-tuple `at:` pads z with 0.0 (same fill `_v3`/`.v3()` already
-        // uses everywhere else — bare ring/radial's 2-tuple `at:` does the same).
-        let got2 = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(3,4))\n}");
-        let want2: Vec<[f64; 3]> = {
-            let mut v = vec![[2.5, 3.5, 0.0], [2.5, 4.5, 0.0], [3.5, 3.5, 0.0], [3.5, 4.5, 0.0]];
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            v
-        };
-        assert_eq!(got2, want2, "grid: 2-tuple at: pads z with 0.0");
+        // grid: a 2-tuple `at:` is REFUSED — strict-vector-arity decision 3
+        // (DECISIONS.md 2026-07-29) AMENDS this test's prior expectation
+        // (padding z with 0.0 via the general `.v3()` fill law that slice
+        // removes). Message points at the charted alternative.
+        {
+            let prog = crate::parse(
+                "t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(3,4))\n}",
+            )
+            .expect("parse");
+            let body = prog
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Shape { name, body } if name == "t" => Some(body.clone()),
+                    _ => None,
+                })
+                .expect("shape t");
+            let expr = body
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value.clone()),
+                    _ => None,
+                })
+                .expect("part p");
+            let mut env = Env::from_body(&body);
+            let err = super::combinator_stamps(&expr, &mut env, &mut Vec::new())
+                .expect_err("2-tuple bare at: refused");
+            assert!(err.contains("3-axis point"), "{err}");
+        }
 
         // grid: `at:`-absent stays byte-identical to the pre-fix (centered-at-
         // origin) positions.

@@ -3849,13 +3849,15 @@ def test_bare_grid_linear_at_recentre():
     want = sorted([(9.5, 19.5, 5.0), (10.5, 19.5, 5.0), (9.5, 20.5, 5.0), (10.5, 20.5, 5.0)])
     ok("grid: 3-axis at: recentre", got == want, str(got))
 
-    # grid: a 2-tuple `at:` pads z with 0.0 — the same fill `_v3` uses
-    # everywhere else, and identical to what bare ring/radial already do with
-    # a 2-tuple `at:` today.
-    fr2 = frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(1,1) at:(3,4)\n}")
-    got2 = sorted(f.pos for f in fr2)
-    want2 = sorted([(2.5, 3.5, 0.0), (3.5, 3.5, 0.0), (2.5, 4.5, 0.0), (3.5, 4.5, 0.0)])
-    ok("grid: 2-tuple at: pads z with 0.0", got2 == want2, str(got2))
+    # grid: a 2-tuple `at:` is REFUSED — strict-vector-arity decision 3
+    # (DECISIONS.md 2026-07-29) AMENDS this test's prior expectation (padding
+    # z with 0.0 via the general `_v3` fill law that slice removes). The
+    # message points at the charted alternative.
+    try:
+        frames_of("t = shape {\n  part p = grid rows:2 cols:2 gap:(1,1) at:(3,4)\n}")
+        ok("grid: 2-tuple at: refused", False, "did not raise")
+    except E.EvalError as exc:
+        ok("grid: 2-tuple at: refused", "3-axis point" in str(exc), str(exc))
 
     # grid: `at:`-absent stays byte-identical (same object, not just equal)
     # to the pre-fix positions.
