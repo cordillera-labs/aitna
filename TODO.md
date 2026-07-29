@@ -133,9 +133,11 @@ narrowly), but both are further evidence for decision 2: the arg-shape hole was
 wide enough to hide inside the test suite itself, not just authored assets.
 
 Decision 2 (below) is DONE for the cells surveyed (2026-07-28) — general
-arg-shape coverage sweep, with two cells escalated: bare grid/linear `at:`/
-`spread:` being total no-ops (DONE 2026-07-29, see the escalated bullet below
-and DECISIONS.md) and the general `_v3` n>3-tuple truncation (still open).
+arg-shape coverage sweep, with two cells escalated, BOTH now DONE (2026-07-29,
+see the escalated bullets below and DECISIONS.md): bare grid/linear `at:`/
+`spread:` being total no-ops, and the general `_v3` n>3-tuple truncation
+(closed by the "Strict vector arity" slice, which also covers `scatter
+scale:`'s identical truncation).
 
 `grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }` checks **VALID with no
 diagnostics** and builds a FLAT 2×2 at z=0. Measured 2026-07-26 (IR translations:
@@ -250,28 +252,29 @@ Two decisions, then the work:
      Rust bound every `param`/independent-DOF name to a bare `Scalar`
      regardless of its declared `kind:` (see DECISIONS.md for detail).
    - **The general `_v3` scalar/vector coercion silently truncates ANY
-     n>3-component tuple** (`t = list(val) + [fill]*(3-len(val))` — for
-     `len(val) > 3` this pads with a NEGATIVE count, i.e. does nothing, and
-     the caller then reads only `t[0..3]`). This is not scoped to
-     combinators/pipe-ops — it backs EVERY vector-typed arg in the language
-     (`move`, `scale`, `rotate`'s axis, `cube size:`, `box min:`/`max:`, bare
-     `ring`/`radial`'s `at:`, …), confirmed reachable (`ring count:3 radius:1
-     at:(1,2,3,4)` silently drops the `4`). Fixing it at the single shared
-     helper would close every site in one place, cheaply — but that is a
-     LANGUAGE-WIDE behavior change with a much bigger blast radius than this
-     slice's combinator/pipe-op arg-shape sweep, and the bare-grid/charted
-     fixes above were deliberately kept narrow (scope-fence discipline, per
-     the grid-gap precedent). Worth its own slice: probe the full corpus +
-     fuzz for any n>3-tuple vector literal first (none found in this survey's
-     corpus sweep), then land the `_v3` arity guard + Rust `Val::v3()` parity
-     in one dedicated change.
-   - **`scatter`'s `scale:(lo,hi,…)` has the identical 3+-tuple truncation**
-     (`if isinstance(sc, (tuple, list)) and len(sc) >= 2: slo, shi =
-     float(sc[0]), float(sc[1])` — a 3rd+ component is silently dropped).
-     Out of THIS slice's declared scope (`scatter`'s named args are not in
-     `COMBINATOR_PARAMS`/`PIPE_OP_PARAMS` at all — they're read ad hoc in
-     `_call_scatter` with no closed-set validation table), but it is the same
-     bug shape and the natural next stop for a decision-2 sequel.
+     n>3-component tuple — DONE (2026-07-29), see DECISIONS.md "Strict vector
+     arity".** `_v3` (Python) / `Val::v3` (Rust) are now STRICT: a scalar
+     broadcasts, an exact 3-tuple passes, any OTHER arity raises a loud
+     error. The two call sites the measured corpus basis found legitimately
+     receiving a documented 2-tuple (`_chart_layout`'s charted `at:`,
+     `_frames_for`'s bare-grid `gap:`) now pad LOCALLY instead of delegating
+     — byte-identical, no golden/wire movement. Bare `at:` (grid/linear/
+     ring/radial)'s 2-tuple pad-with-0 (the 2026-07-28 slice's own choice,
+     immediately above) is SUPERSEDED — now refused, since that padding was
+     only ever justified by the fill law this slice removes. A new checker
+     literal gate covers `box min:`/`max:`/`cube size:` at the existing
+     `_check_prim_arg_sorts` chokepoint (no new gates invented elsewhere —
+     the runtime guard covers every other site). The `(x,)` vs scalar wart
+     (a 1-tuple silently padding while a bare scalar broadcasts differently)
+     dies automatically with strict arity — no separate entry needed. Zero
+     corpus assets needed rewriting (measured, both the coordinator's
+     281-asset sweep and this slice's own 263-file re-verification post-fix).
+   - **`scatter`'s `scale:(lo,hi,…)` has the identical 3+-tuple truncation —
+     DONE (2026-07-29), same DECISIONS.md entry.** `scale:` is capped at 2
+     components (its documented arity) at all three tiers (evaluator runtime
+     backstop, checker literal gate, Rust port) — a 3rd+ component is now a
+     loud `E-ARG` instead of a silent drop. Zero corpus usage of a 3+-tuple
+     `scale:` (grep-confirmed).
 
    `fuzz_sem`'s combinator/pipe-op arg-family lever (`_inject_combinator_probe`)
    was widened with four new cases (charted `at:`, charted grid gap/spread,

@@ -444,6 +444,19 @@ regression test) stayed green afterward — every other Rust consumer of a param
 only ever tested broad `NUMERIC` membership, which a more specific NUMERIC subtype still
 satisfies, so nothing downstream depended on the coarse `Scalar`.
 
+**AMENDMENT (Alex, 2026-07-29 — see "Strict vector arity" below for the full slice this
+belongs to).** Decision 1's choice to pad a bare `at:` 2-tuple with z=0.0 ("matching what
+bare `ring`/`radial` already do with a 2-tuple `at:` today ... consistency with the
+existing capability wins over inventing a new one") is SUPERSEDED: a 2-tuple bare `at:` is
+now REFUSED (E-ARG) instead of honoured. The original honour-as-(x,y,0) choice was
+justified ONLY by consistency with the general `_v3`/`Val::v3` scalar/vector-coercion fill
+law — under strict vector arity that padding capability no longer exists anywhere in the
+language, so the consistency argument now points the OTHER way: refusing a bare 2-tuple
+`at:` closes the same bare-vs-charted coordinate ambiguity decision 3 (above) already
+polices via the SORT gate (a ratio component reading like a chart fraction in a worldspace
+slot). Zero corpus usage either way (measured both times). See "Strict vector arity" for
+the mechanism and the full accounting.
+
 ## Numeric-sort enforcement — kind arithmetic single-sourced, two new §3.8 slot gates, fn-param lowercase mint (RATIFIED by Alex, 2026-07-29)
 
 Closes `NUMERIC_SORTS_PLAN.md`'s survey question ("now that a `let`'s declared kind
@@ -548,3 +561,153 @@ declared `let`, matching the existing `at:`/`spread:` lever's declaration-form
 rotation): isolated measurement over 6000 fresh seeds landed 482 draws on the
 `gap:` lever and 458 on the rotation lever, E-SORT firing on BOTH Python and Rust
 for 100% of landed draws either way.
+
+## Strict vector arity — `_v3`/`Val::v3` refuse any non-3 tuple, two documented 2-tuple sites pad locally, bare `at:` refuses a 2-tuple, a new checker vec-arity gate, `scatter scale:` capped at 2 (RATIFIED by Alex, 2026-07-29)
+
+Closes both TODO ESCALATED bullets from the 2026-07-28 arg-shape sweep ("The general
+`_v3` scalar/vector coercion silently truncates ANY n>3-component tuple" and "`scatter`'s
+`scale:(lo,hi,…)` has the identical 3+-tuple truncation").
+
+**The measured basis** (coordinator, 2026-07-29, instrumented `_v3` over all 281 corpus
+assets): exactly TWO call sites ever receive a non-3-arity tuple, both a documented 2-tuple
+arity — `_chart_layout`'s charted `at:(u,v)` (9 assets) and `_frames_for`'s bare-grid
+`gap:(gx,gy)` (3 assets). ZERO corpus usage of padding at any general vector slot, while the
+fill law manufactured degenerate geometry silently (`cube((0.4,0.6))` → a zero-thickness
+slab, `scale((2,2))` → a flattened plane, `(x,)` padded to `(x,0,0)` inconsistently with
+scalar `x` broadcasting `(x,x,x)`).
+
+**Own re-verification (this slice, post-fix):** an instrumented sweep of the (now strict)
+`Env._v3` over 263 corpus files (`aitna/eval/programs` + `assets/` + `gallery/`, every
+`part` in every top-level shape) recorded 2457 total calls: 2431 exact 3-tuples, 26
+frame/axis-anchor tags, ZERO scalars-miscounted-as-tuples, and — the number that matters —
+**zero calls of any other arity** (1, 2, or 4+), because the two documented 2-tuple sites no
+longer reach the shared helper at all (see rule 2). Zero `EvalError`s of any kind attributed
+to vector arity; the run's 103 non-fatal errors are 100% pre-existing harness noise (a
+simplified per-shape driver without `eval_shape(sd, params, program=…)` cross-file
+resolution — "unbound name"/"unsupported head" from sibling sub-shape references), matching
+the brief's own caveat, confirmed by grep (none mention "component"/"3-axis point"/
+"3-vector"). NO corpus asset needed rewriting.
+
+1. **`_v3` (Python, `evaluator.py:620`) and `Val::v3` (Rust, `eval.rs`) are now STRICT.**
+   Accepted inputs: a scalar (broadcasts to `(v,v,v)`), an exact 3-tuple, and the existing
+   tagged Frame/axis unwrap (Python's `("frame"|"axis", …)` tuple; Rust's `Val::Frame`
+   origin). Any OTHER tuple arity — 1, 2, or 4+ — raises a loud error: `"a vector has
+   exactly 3 components — got N"` (Python `EvalError`; Rust `Val::v3`'s message matches
+   word-for-word, since `same_source_equiv`/`fuzz_sem` compare surfaces). The Python `fill`
+   parameter is deleted outright — a grep of all ~54 call sites confirmed nothing ever
+   overrode it. Every other Python `_v3` call site (52 of the 54) and every other Rust
+   `.v3()` call site needed NO change: each already only ever receives a scalar or an
+   already-3-tuple value (internal defaults like `(0.0,0.0,0.0)` are already 3-tuples; the
+   corpus sweep above is the empirical proof).
+
+2. **The two documented-2-tuple sites pad LOCALLY instead of delegating to `_v3`.**
+   `_chart_layout`'s charted `at:` (Python `evaluator.py`, ~2975; Rust
+   `compile.rs::chart_anchor`) and `_frames_for`'s bare-grid `gap:` (Python `evaluator.py`,
+   ~2707; Rust `compile.rs::grid_gap`) each recognize their own 2-tuple case and build
+   `(a, b, 0.0)` directly — z has no meaning in either slot (a chart is 2-D; a bare grid has
+   no third axis), so 0.0 is a pure book-keeping value never read past index 0/1. Any OTHER
+   arity at these two sites (0, 1, or 4+) still falls through to the strict `_v3`/`.v3()` and
+   is refused generically — only the DOCUMENTED arity (2) gets the local carve-out.
+   `compile.rs::grid_gap` already built its own `[f64;3]` by hand for the `Val::Vec` case
+   (never delegated to `.v3()` for the 2-tuple in the first place) — only `chart_anchor`
+   needed a code change on the Rust side. BYTE-IDENTICAL at both sites (verified: `ir_equiv
+   --gate`'s 355/355 PASS count and the corpus oracle/diag_surface gates are unmoved — no
+   golden/wire movement).
+
+3. **Bare `at:` amendment — supersedes one sub-choice of the 2026-07-28 bare-at:/spread:
+   decision** (see the AMENDMENT note on that entry, above): a 2-tuple bare `at:`
+   (grid/linear/ring/radial, no `on` host) is now REFUSED — `E-ARG: "worldspace `at:` is a
+   3-axis point; chart coordinates take `on <surface>`"` — instead of honoured as `(x,y,0)`.
+   The original honour-as-`(x,y,0)` choice was justified ONLY as "consistency with the
+   existing capability" (i.e. by the general `_v3` fill law rule 1 removes); under strict
+   arity, consistency now points the OTHER way — refusing closes the SAME bare-vs-charted
+   coordinate-space ambiguity the existing SORT gate (a ratio-sorted bare `at:` component,
+   or a distance-sorted charted one) already polices, just at the arity layer instead of the
+   sort layer. Zero corpus usage either way (measured). New checker literal gate
+   (`checker.py::_inf_Call`, `sem.rs::infer_call`, both right next to the pre-existing SORT
+   gate on the same node) plus a matching runtime backstop for a computed value
+   (`evaluator.py::_bare_at3`, `compile.rs::bare_at3` — wired into grid/linear's `_recentre`
+   and ring/radial's `at`, both Python and Rust). Updated the ONE test each side had that
+   asserted the superseded pad-with-0 behavior (`test_eval.py
+   test_bare_grid_linear_at_recentre`, `compile.rs
+   bare_grid_linear_at_recentres_the_frameset`) — both repo test fixtures, not corpus assets.
+
+4. **New checker literal gate (E-ARG) for a literal tuple of arity ≠ 3 at a slot the tables
+   already type as a 3-vector** — bounded to the two existing chokepoints only, per Alex's
+   explicit scope fence (no new per-slot gates invented where none existed; the runtime
+   `_v3`/`.v3()` guard covers everywhere else): `_check_prim_arg_sorts`'s `"vec"`/
+   `"num|vec"` categories (`box min:`/`max:`, `cube size:`) and the bare `at:` gate from rule
+   3. `move`/`scale`/`rotate`'s vector arg deliberately did NOT get a new checker gate (no
+   existing chokepoint validates their literal's arity today, only the NUMBER of positional
+   args via `vocab.transform_arities` — inventing one would be exactly the "new per-slot
+   gate" the scope fence forbids); the runtime guard refuses them identically, just later.
+
+5. **`scatter scale:(lo,hi,…)` capped at 2 components** — its documented form IS the
+   `(lo, hi)` pair; a 3rd+ component used to be silently dropped
+   (`slo, shi = float(sc[0]), float(sc[1])` never read past index 1 — the exact same
+   truncation shape as the bare-grid gap bug, just outside `COMBINATOR_PARAMS`'s closed-set
+   validation). Fixed at all three tiers (`evaluator.py::_call_scatter` runtime backstop,
+   `checker.py::_inf_Call` literal gate, `eval.rs::eval_scatter` + `sem.rs::infer_call` Rust
+   port), landed as its own commit per Alex's brief. Zero corpus usage of a 3+-tuple `scale:`
+   (grep-confirmed; the two corpus mentions are both the documented 2-tuple, one in a
+   comment).
+
+**A latent Rust-port-only divergence, found and fixed en route (not part of the ratified
+decision, a pure bug fix):** `eval.rs`'s `"polygon"` arm routed every point through `.v3()`
+— a shortcut that happened to reproduce the right answer under the OLD permissive fill law
+(pad-then-truncate degenerately equals "read index 0/1") but was never actually a `_v3`
+consumer on the Python side: `evaluator.py::_call_polygon` reads `p[0]`/`p[1]` by plain
+indexing, tolerant of ANY length ≥ 2 (`polygon`'s points are a genuine 2-D list, z always
+forced to 0 — `geo_prim2d_probe.aitna`'s `blade` part deliberately mixes 2- and 3-tuple
+points to pin exactly this z-drop). Strict `.v3()` broke this corpus asset's golden/eval
+tests immediately (`geo_prim2d_probe_full_ir_matches_golden_modulo_provenance` /
+`…_provenance_matches_postfreeze_golden_byte_exact`); the fix is NOT a third `_v3`
+carve-out but making the Rust polygon arm match the Python reference exactly (read `t[0]`/
+`t[1]` off the evaluated `Val::Vec` directly, tolerant of any length ≥ 2, never call `.v3()`
+at all) — this was always the correct port, the old code's `.v3()` shortcut was latent and
+only this slice's strictness surfaced it. No golden/wire movement (the fixed behavior IS the
+old behavior, just reached by a route that doesn't collapse under strict arity).
+
+**Fixture/generator flush** (this bug class hid in repo fixtures twice before, per the
+grid-gap slice's own precedent): ran `python3 -m aitna.run_tests` (577/0), `python3 -m
+aitna.bpy.test_eval` (796/0, one fixture updated for rule 3's amendment), `python3 -m
+aitna.test_ir`/`test_ir_wire`/`test_ir_wire_postfreeze`/`test_rigmath` (all green,
+unaffected), `cargo test -p aitna-core` (613/0, one fixture updated for rule 3 + the polygon
+port fix above), `cargo clippy --workspace --all-targets -- -D warnings` (clean), and both
+Python fuzzers (`aitna.fuzz` default mode 2000/2000 checker-valid, `--coverage 400` 76/76
+ops, `--soundness 400` 400/400 correctly rejected, `--finish 300` 300/300) — no repo-internal
+fixture or generator needed a fix beyond the two test-file updates named in rule 3 above (no
+generator in `aitna/fuzz.py` or `grammar_freeze/fuzz_*.py` emitted a wrong-arity vector
+literal at a general slot; `gen_degenerate_instancing`'s `grid gap:(0,0)` and `linear
+offset:(0,0,0)` are both already the correct documented arity from the prior grid-gap
+slice's own fixture fix).
+
+**`fuzz_sem`'s combinator/pipe-op arg-family lever** (`_inject_combinator_probe`, `k in
+range(16)`, was `range(13)`) gained three new cases: k=13 bare `at:` 2-tuple (rule 3), k=14 a
+literal 2-tuple at `box min:` against a valid 3-tuple `max:` (rule 4), k=15 a `scatter
+scale:` 3-tuple (rule 5). Isolated measurement over 6000 fresh seeds: 76/76, 59/59, 66/66
+draws landed E-ARG on BOTH Python and Rust (100% fire rate when selected — real teeth, not
+just structural presence). Full gate: `python3 -m grammar_freeze.fuzz_sem 6000` — 0 superset
+violations, styles OFF and ON. `python3 -m grammar_freeze.fuzz_equiv 2000` — 0 disagreements
+(unaffected by this slice; re-run for the gate list regardless).
+
+**sem_cases**: three new boundary fixtures registered in `gen_sem.py`'s BOUNDARY list and
+hand-materialized (fixture + MANIFEST row, matching gen_sem's byte-for-byte output, per the
+bare-grid-gap/charted-arity-gate precedent — lands without a full `gen_sem.py` regen, whose
+corpus glob touches unrelated deferred state): `bare_at_2tuple.aitna`,
+`vec_slot_arity_box_min.aitna`, `scatter_scale_3tuple.aitna` — each single-code E-ARG,
+verified against BOTH `check_text` and the Rust `aitna check --json` binary before
+materializing.
+
+**Gates, full battery:** `python3 -m aitna.run_tests` 577/0; `python3 -m aitna.bpy.test_eval`
+796/0; `test_ir`/`test_ir_wire`/`test_ir_wire_postfreeze`/`test_rigmath` all green; `cargo
+test -p aitna-core` 613/0; `cargo clippy --workspace --all-targets -- -D warnings` clean;
+`grammar_freeze.ir_equiv --gate` 355/355 PASS, ratchet unchanged; `grammar_freeze.oracle`
+290/290; `grammar_freeze.diag_surface` 0 divergent; `grammar_freeze.same_source_equiv
+--strict` clean (622 total, 0 novel classes, the sole catalogued spin-desugar divergence
+only); `grammar_freeze.check_regressions` 34/34 converge; `grammar_freeze.fuzz_sem 6000` 0
+superset violations (styles OFF/ON); `grammar_freeze.fuzz_equiv 2000` 0 disagreements. NO
+STOP-AND-REPORT triggered — zero corpus assets needed rewriting, zero golden/wire movement,
+no `_v3`/`.v3()` call site legitimately needed a non-3-arity tuple beyond the two named sites
+(the polygon finding was a port bug, not a third carve-out), no slot's documented arity was
+ambiguous.
