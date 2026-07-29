@@ -4542,7 +4542,14 @@ class Checker:
             lr, rr = lt.sort == RANGE, rt.sort == RANGE
             if lr or rr:
                 return self._inf_range_arith(e, lt, rt, lr, rr)
-            # arithmetic over numerics (any kind interconverts) -> Scalar.
+            # arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
+            # by sort", generalized to every numeric-kind binary op —
+            # DECISIONS.md 2026-07-29, single-sourced through
+            # `aitna.units.kind_join`): unitless Scalar coerces to the other
+            # operand's kind; ratio×K=K; K/K=Ratio (same metric kind);
+            # same-kind +/- preserves; mixed distinct kinds erase to Scalar
+            # SILENTLY (rule 3 — undecidable/opaque never guesses, no
+            # diagnostic of its own here).
             # A GEOMETRIC operand is always a mistake here: either a CSG op
             # spelled with the arithmetic symbol, or the juxtaposed-call
             # misparse (`cyl 0.05 height - wall` = `(cyl 0.05 height) - wall`
@@ -4570,6 +4577,9 @@ class Checker:
                     self.err("E-SORT",
                              f"'{e.op}' mixes {lt.sort} and {rt.sort} — "
                              f"arithmetic needs numeric operands.{hint}", e)
+                return T(SCALAR)
+            if lt.sort in NUMERIC and rt.sort in NUMERIC:
+                return T(_units.kind_join(e.op, lt.sort, rt.sort))
             return T(SCALAR)
         return ANY
 

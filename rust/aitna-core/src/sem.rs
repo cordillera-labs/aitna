@@ -5954,9 +5954,17 @@ impl Sem {
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
             }
-            // arithmetic over numerics → Scalar. A geometric operand is a mistake:
-            // a CSG op spelled with an arithmetic symbol, or the juxtaposed-call
-            // misparse where the infix bound outside the intended call.
+            // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
+            // by sort", generalized to every numeric-kind binary op —
+            // DECISIONS.md 2026-07-29, single-sourced through
+            // `crate::units::kind_join`): unitless Scalar coerces to the other
+            // operand's kind; ratio×K=K; K/K=Ratio (same metric kind);
+            // same-kind +/- preserves; mixed distinct kinds erase to Scalar
+            // SILENTLY (rule 3 — undecidable/opaque never guesses, no
+            // diagnostic of its own here).
+            // A geometric operand is always a mistake: a CSG op spelled with
+            // an arithmetic symbol, or the juxtaposed-call misparse where the
+            // infix bound outside the intended call.
             let geo = [SOLID, SURFACE, PATH, GROUP, FRAME, AXIS];
             let lg = geo.contains(&lt.sort.as_str());
             let rg = geo.contains(&rt.sort.as_str());
@@ -5983,6 +5991,10 @@ impl Sem {
                         ),
                     );
                 }
+                return Type::new(SCALAR);
+            }
+            if is_numeric(&lt.sort) && is_numeric(&rt.sort) {
+                return Type::new(units::kind_join(op, &lt.sort, &rt.sort));
             }
             return Type::new(SCALAR);
         }
@@ -12698,6 +12710,42 @@ mod tests {
             )),
             vec!["E-SORT", "E-SORT"]
         );
+    }
+
+    /// NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    /// DECISIONS.md 2026-07-29): ordinary arithmetic's kind propagation
+    /// (`kind_join`, `units.rs`) reaches the SAME charted at:/spread: gate the
+    /// let-mint test above pins — an UNANNOTATED `let d = f * len` (`f:
+    /// ratio`, `len: distance`) now infers `d: Distance` from the RHS
+    /// arithmetic alone (`ratio × distance = distance`), so feeding it into a
+    /// charted `at:` fires the SAME E-SORT a directly-declared `let d:
+    /// Distance` does — proving the propagation isn't just the pure
+    /// `kind_join` function in isolation, general inference actually carries
+    /// it. Before this phase, `f * len` always erased to Scalar and this
+    /// source stayed clean (confirmed differentially via `git stash`, same
+    /// method as `percent_literal_ratio_mint_reaches_range_kind_compat`
+    /// above).
+    #[test]
+    fn arithmetic_kind_propagation_reaches_charted_at_gate() {
+        let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
+                          surface top = planar(normal:(0,0,1)) on base\n  ";
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  param f: ratio in 0..1 = 0.5\n  param len: distance in 0..2 = 1\n  let d = f * len\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-SORT"]
+        );
+        // the SAME expression in `gap:` (metric, its legitimate home) stays clean.
+        assert!(codes(&format!(
+            "s = shape {{\n  param f: ratio in 0..1 = 0.5\n  param len: distance in 0..2 = 1\n  let d = f * len\n  {flat_host}part b = grid(rows:2, cols:2, gap:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
+        // a mixed-kind arithmetic result (distance + angle) erases to Scalar —
+        // stays clean in the charted `at:` slot (undecidable, not a Distance).
+        assert!(codes(&format!(
+            "s = shape {{\n  param len: distance in 0..2 = 1\n  param ang: angle in 0..6.28 = 1\n  let d = len + ang\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
     }
 
     #[test]

@@ -1,15 +1,90 @@
-"""Units-by-sort for slide/travel DOFs — the SINGLE decision point shared by
-the checker (W-DOF-UNITS lint) and the evaluator (behavior), so the static nudge
-and the runtime semantics can never disagree.
+"""Units-by-sort for slide/travel DOFs, and the general numeric KIND-ARITHMETIC
+algebra (opsem §3.8 "DOF units by sort") — the SINGLE decision point shared by
+the checker (W-DOF-UNITS lint, and — as of the numeric-sort enforcement slice,
+DECISIONS.md 2026-07-29 — general binary-arithmetic kind propagation) and the
+evaluator (behavior), so the static nudge and the runtime semantics can never
+disagree.
 
 The law (opsem § joints): a slide/travel DOF whose numeric kind is `ratio` is a
 FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
 is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
 absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
 from . import ast as A
+from .types import SCALAR, RATIO, NUMERIC
 
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
+
+
+def kind_join(op: str, a: str, b: str) -> str:
+    """Pure numeric-KIND arithmetic (opsem §3.8 "DOF units by sort", GENERALIZED
+    from the DOF-expression decider below to every numeric-kind binary op —
+    ratified DECISIONS.md 2026-07-29): `a`/`b` are `Type.sort` strings, each a
+    member of `NUMERIC` (`Scalar`/`Angle`/`Distance`/`Length`/`Count`/`Index`/
+    `Scale`/`Ratio` — the caller is responsible for only calling this when BOTH
+    operands are numeric; a geometry/Any/Empty/Bool/String operand never
+    reaches here). Returns the joined kind, or `Scalar` when the algebra
+    doesn't decide one (mixed distinct non-scalar kinds, or an op this algebra
+    doesn't define for the pair) — rule 3 (DECISIONS.md): undecidable/opaque
+    kind arithmetic ERASES SILENTLY, it never guesses and never raises a
+    diagnostic on its own (a caller may still gate on the RESULT, as the
+    existing charted at:/spread: and Range-kind-compat gates do).
+
+    The algebra, exactly as opsem's DOF-units paragraph states it:
+    - unitless `Scalar` COERCES to the other operand's kind (`drive + 0.02`
+      stays `ratio`) — for every op.
+    - `+`/`-`: same-kind preserves (`distance + distance` → `distance`).
+    - `*`: `ratio × K = K` for ANY kind `K` (including `ratio × ratio =
+      ratio`) — a fraction scales a metric quantity, or another fraction,
+      without changing what it's a fraction OF.
+    - `/`: `K / K = Ratio` (same metric kind — a quotient of two same-kind
+      quantities is a pure fraction, `distance / distance = ratio`); a
+      `Scalar` DIVISOR coerces (`K / 1 = K`) — a `Scalar` NUMERATOR over a
+      non-scalar kind has no representable kind (`1 / distance` isn't a
+      modeled inverse-distance kind) and erases.
+    - Everything else (two DIFFERENT non-scalar, non-ratio kinds under any
+      op; `K * K` for non-ratio `K`; a `Scalar` numerator over a non-scalar
+      divisor) is UNDECIDABLE and erases to `Scalar`.
+
+    Deliberately NOT shared with `dof_expr_kind` below, despite the obvious
+    overlap: `dof_expr_kind`'s `+`/`-` arm treats an UNRESOLVABLE sub-expression
+    (a fn call, `None`) the SAME as an untagged literal for that op alone (a
+    DOF-decider-specific bias — an offset by an opaque expression still reads
+    as "probably the known side's kind" for a WARN-tier units nudge). This
+    function has no such `None`/opaque input at all: by the time general
+    inference calls it, both operands already have a CONCRETE `Type.sort` (a
+    fn call that couldn't be typed more specifically already resolved to
+    `Scalar`, which correctly coerces here) — there is no state to conflate.
+    Merging the two would either lose `dof_expr_kind`'s deliberate bias or
+    invent a `None` case this function's actual callers never produce;
+    NUMERIC_SORTS_PLAN.md's Phase B note covers this call."""
+    if a not in NUMERIC or b not in NUMERIC:
+        return SCALAR
+    if op in ("+", "-"):
+        if a == b:
+            return a
+        if a == SCALAR:
+            return b
+        if b == SCALAR:
+            return a
+        return SCALAR
+    if op == "*":
+        if a == SCALAR:
+            return b
+        if b == SCALAR:
+            return a
+        if a == RATIO:
+            return b
+        if b == RATIO:
+            return a
+        return SCALAR
+    if op == "/":
+        if b == SCALAR:
+            return a
+        if a == b:
+            return RATIO
+        return SCALAR
+    return SCALAR
 
 # numeric KINDS of the built-in constants: the circle constants are angles
 # (`phase / tau` is angle/angle → a ratio — the block_and_tackle idiom), the

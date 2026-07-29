@@ -8,11 +8,91 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
+use crate::types::{is_numeric, RATIO, SCALAR};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
 /// Numeric kinds that mean "absolute units along the extent".
 pub const ABS_KINDS: &[&str] = &["distance", "length"];
+
+/// `aitna/units.py::kind_join` — pure numeric-KIND arithmetic (opsem §3.8 "DOF
+/// units by sort", GENERALIZED from the DOF-expression decider below to every
+/// numeric-kind binary op — ratified DECISIONS.md 2026-07-29): `a`/`b` are
+/// `Type.sort` strings, each a member of [`crate::types::NUMERIC`] (the
+/// caller is responsible for only calling this when BOTH operands are
+/// numeric; a geometry/Any/Empty/Bool/String operand never reaches here).
+/// Returns the joined kind, or `Scalar` when the algebra doesn't decide one
+/// (mixed distinct non-scalar kinds, or an op/kind combination the algebra
+/// doesn't define) — rule 3 (DECISIONS.md): undecidable/opaque kind
+/// arithmetic ERASES SILENTLY, it never guesses and never raises a
+/// diagnostic on its own.
+///
+/// The algebra, exactly as opsem's DOF-units paragraph states it: unitless
+/// `Scalar` COERCES to the other operand's kind for every op; `+`/`-`:
+/// same-kind preserves; `*`: `ratio × K = K` for any `K` (incl. `ratio ×
+/// ratio = ratio`); `/`: `K / K = Ratio` (same metric kind), a `Scalar`
+/// DIVISOR coerces (`K / 1 = K`), a `Scalar` numerator over a non-scalar
+/// divisor has no representable kind and erases. Everything else erases to
+/// `Scalar`.
+///
+/// Deliberately NOT shared with `dof_expr_kind` below — see
+/// `aitna/units.py::kind_join`'s docstring for why (its `+`/`-` arm treats an
+/// unresolvable sub-expression the same as an untagged literal, a
+/// DOF-decider-specific bias this function's callers never need: general
+/// inference always has a CONCRETE `Type.sort` for both operands already).
+pub fn kind_join(op: &str, a: &str, b: &str) -> &'static str {
+    if !is_numeric(a) || !is_numeric(b) {
+        return SCALAR;
+    }
+    match op {
+        "+" | "-" => {
+            if a == b {
+                sort_static(a)
+            } else if a == SCALAR {
+                sort_static(b)
+            } else if b == SCALAR {
+                sort_static(a)
+            } else {
+                SCALAR
+            }
+        }
+        "*" => {
+            if a == SCALAR {
+                sort_static(b)
+            } else if b == SCALAR {
+                sort_static(a)
+            } else if a == RATIO {
+                sort_static(b)
+            } else if b == RATIO {
+                sort_static(a)
+            } else {
+                SCALAR
+            }
+        }
+        "/" => {
+            if b == SCALAR {
+                sort_static(a)
+            } else if a == b {
+                RATIO
+            } else {
+                SCALAR
+            }
+        }
+        _ => SCALAR,
+    }
+}
+
+/// `a`/`b` are always one of [`crate::types::NUMERIC`]'s `&'static str`
+/// members (verified by `is_numeric` above) — this recovers the `'static`
+/// lifetime `kind_join` promises without allocating, matching the interned
+/// sort constants a caller already holds.
+fn sort_static(s: &str) -> &'static str {
+    crate::types::NUMERIC
+        .iter()
+        .find(|k| **k == s)
+        .copied()
+        .unwrap_or(SCALAR)
+}
 
 /// The numeric KIND of a built-in constant: the circle constants are angles
 /// (`phase / tau` is angle/angle → ratio — the block_and_tackle idiom); the
@@ -251,5 +331,48 @@ mod tests {
         let empty: Vec<Stmt> = Vec::new();
         assert_eq!(decide_units("slide", None, None, &empty), ("absolute", None));
         assert_eq!(decide_units("travel", None, None, &empty), ("fraction", None));
+    }
+
+    /// NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    /// DECISIONS.md 2026-07-29): `kind_join`'s algebra, pinned pairwise —
+    /// mirrors `aitna/run_tests.py`'s `_kj_cases` table exactly (same
+    /// expressions, same expected kinds) so a Python/Rust divergence here
+    /// would show up as a mismatched table between the two test files, not
+    /// just at `same_source_equiv`/`fuzz_sem` runtime.
+    #[test]
+    fn kind_join_algebra_table() {
+        use crate::types::{ANGLE, DISTANCE, RATIO, SCALE};
+        // same-kind +/- preserves.
+        assert_eq!(kind_join("+", DISTANCE, DISTANCE), DISTANCE);
+        assert_eq!(kind_join("-", DISTANCE, DISTANCE), DISTANCE);
+        // unitless Scalar coerces to the other operand's kind, either side,
+        // every op.
+        assert_eq!(kind_join("+", RATIO, SCALAR), RATIO);
+        assert_eq!(kind_join("+", SCALAR, RATIO), RATIO);
+        assert_eq!(kind_join("*", DISTANCE, SCALAR), DISTANCE);
+        assert_eq!(kind_join("*", SCALAR, DISTANCE), DISTANCE);
+        assert_eq!(kind_join("/", DISTANCE, SCALAR), DISTANCE);
+        // ratio × K = K, for ANY numeric kind K (incl. ratio×ratio=ratio).
+        assert_eq!(kind_join("*", RATIO, DISTANCE), DISTANCE);
+        assert_eq!(kind_join("*", DISTANCE, RATIO), DISTANCE);
+        assert_eq!(kind_join("*", RATIO, RATIO), RATIO);
+        assert_eq!(kind_join("*", RATIO, ANGLE), ANGLE);
+        // K / K = Ratio (same metric kind).
+        assert_eq!(kind_join("/", DISTANCE, DISTANCE), RATIO);
+        assert_eq!(kind_join("/", RATIO, RATIO), RATIO);
+        assert_eq!(kind_join("/", ANGLE, ANGLE), RATIO);
+        // a Scalar numerator over a non-scalar divisor has no representable
+        // kind and erases.
+        assert_eq!(kind_join("/", SCALAR, DISTANCE), SCALAR);
+        // mixed distinct non-scalar kinds erase to Scalar.
+        assert_eq!(kind_join("+", DISTANCE, ANGLE), SCALAR);
+        assert_eq!(kind_join("-", DISTANCE, ANGLE), SCALAR);
+        assert_eq!(kind_join("*", DISTANCE, DISTANCE), SCALAR); // K*K, K non-ratio
+        assert_eq!(kind_join("*", DISTANCE, SCALE), SCALAR);
+        assert_eq!(kind_join("/", DISTANCE, ANGLE), SCALAR);
+        // a non-numeric sort on either side is always undecidable — the
+        // caller (`infer_bin`) is only supposed to call this when both sides
+        // are numeric, but the function itself stays defensive.
+        assert_eq!(kind_join("+", "Solid", DISTANCE), SCALAR);
     }
 }

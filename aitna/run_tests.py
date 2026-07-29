@@ -4692,6 +4692,78 @@ def main():
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
+    # NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    # DECISIONS.md 2026-07-29): ordinary binary arithmetic (`+ - * /`) over two
+    # numeric operands now PROPAGATES a kind via `aitna.units.kind_join`
+    # instead of always erasing to Scalar. Direct `infer()` inspection (same
+    # `_ChkR`/`_TYR` pattern as the RANGE block above) pins the algebra
+    # exactly: unitless Scalar coerces; ratio×K=K; K/K=Ratio (same kind);
+    # same-kind +/- preserves; mixed distinct kinds erase to Scalar SILENTLY
+    # (no diagnostic — rule 3, never guess). Pure checker — no bpy.
+    try:
+        from .parser_postfreeze import parse as _parse_kj
+        from .checker import Checker as _ChkKJ
+        from . import types as _TYKJ
+
+        def _bin_infer(expr, binds):
+            c = _ChkKJ("t")
+            for nm, srt in binds.items():
+                c.scopes[-1][nm] = ("param", _TYKJ.T(srt))
+            e = _parse_kj(f"x = {expr}")[0].expr
+            t = c.infer(e)
+            errs = [d.code for d in c.diags]
+            return t.sort, errs
+
+        _KJD = {"d1": _TYKJ.DISTANCE, "d2": _TYKJ.DISTANCE, "r1": _TYKJ.RATIO,
+                "a1": _TYKJ.ANGLE, "sc1": _TYKJ.SCALE}
+        # (expr, want_sort, want_errs) — errs must stay EMPTY: kind arithmetic
+        # never raises its own diagnostic (rule 3), even when it erases.
+        _kj_cases = [
+            # same-kind +/- preserves.
+            ("d1 + d2",   _TYKJ.DISTANCE, []),
+            ("d1 - d2",   _TYKJ.DISTANCE, []),
+            # unitless Scalar coerces to the OTHER operand's kind, either side,
+            # every op (the opsem "drive + 0.02 stays ratio" example, generalized).
+            ("r1 + 0.02", _TYKJ.RATIO,    []),
+            ("0.02 + r1", _TYKJ.RATIO,    []),
+            ("d1 * 2",    _TYKJ.DISTANCE, []),
+            ("2 * d1",    _TYKJ.DISTANCE, []),
+            ("d1 / 2",    _TYKJ.DISTANCE, []),
+            # ratio × K = K, for ANY numeric kind K (incl. ratio×ratio=ratio).
+            ("r1 * d1",   _TYKJ.DISTANCE, []),
+            ("d1 * r1",   _TYKJ.DISTANCE, []),
+            ("r1 * r1",   _TYKJ.RATIO,    []),
+            ("r1 * a1",   _TYKJ.ANGLE,    []),
+            # K / K = Ratio (same metric kind) — a quotient is a pure fraction.
+            ("d1 / d2",   _TYKJ.RATIO,    []),
+            ("r1 / r1",   _TYKJ.RATIO,    []),
+            ("a1 / a1",   _TYKJ.RATIO,    []),
+            # a Scalar DIVISOR coerces (K/1=K); a Scalar NUMERATOR over a
+            # non-scalar divisor has no representable kind and erases.
+            ("d1 / 2.0",  _TYKJ.DISTANCE, []),
+            ("2.0 / d1",  _TYKJ.SCALAR,   []),
+            # mixed distinct non-scalar kinds erase to Scalar SILENTLY — no
+            # E-SORT of its own (this is NOT the geometric-operand gate above;
+            # two numeric kinds are always syntactically valid arithmetic).
+            ("d1 + a1",   _TYKJ.SCALAR,   []),
+            ("d1 - a1",   _TYKJ.SCALAR,   []),
+            ("d1 * d2",   _TYKJ.SCALAR,   []),  # K*K, K non-ratio: undecidable
+            ("d1 * sc1",  _TYKJ.SCALAR,   []),
+            ("d1 / a1",   _TYKJ.SCALAR,   []),
+        ]
+        for expr, wsort, werrs in _kj_cases:
+            got_sort, got_errs = _bin_infer(expr, _KJD)
+            if got_sort == wsort and got_errs == werrs:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"KIND_JOIN infer {expr}",
+                              f"got sort={got_sort} errs={got_errs}; "
+                              f"want sort={wsort} errs={werrs}"))
+    except Exception as _e:                                          # pragma: no cover
+        nfail += 1
+        fails.append(("KIND_JOIN infer import/eval", repr(_e)))
+
     # bound ranges in domain positions (§3.6): a `let dom = lo..hi` (or range
     # arithmetic) is accepted where a literal `lo..hi` is, and its endpoints
     # resolve for the domain lints.
