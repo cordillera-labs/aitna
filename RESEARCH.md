@@ -242,6 +242,42 @@ if you touch fn binding, keep those green.
 
 ---
 
+### A numeric kind has TWO spellings, resolved by TWO INDEPENDENT tables that don't agree with each other
+
+`distance`/`angle`/`ratio`/`scale`/`length`/`count`/`index` name the same seven
+numeric kinds everywhere in the language, but which SPELLING resolves depends on
+which of at least three unrelated lookup mechanisms reads it, and they disagree:
+
+- **`param x: distance` / `dof … kind: distance`** — lowercase is the ONLY
+  spelling (`PARAM_KIND_SORT`, checker.py ~271); the parser's own lexer forces
+  it (`kind = "SORT" if word[0].isupper() else "IDENT"`, lexer.py:100), so
+  `param x: Distance` is a SYNTAX error, not merely inert.
+- **`let x: Distance` / `fn f(x: Distance)`** — resolves via `ANN_SORT`
+  (checker.py ~261), keyed CAPITALIZED. `parse_ann` accepts either an SORT or
+  IDENT token, so `let x: distance` (lowercase) parses FINE but silently
+  resolves to nothing in `ANN_SORT` — no mint, no error, just inert (closed for
+  `let` 2026-07-29, TODO "`let` annotations are sort-transparent" — mint now
+  tries `ANN_SORT` then falls back to `PARAM_KIND_SORT`, so `let` finally
+  accepts BOTH; `fn` params still resolve ONLY the capitalized spelling).
+- **`units.py::dof_expr_kind`** (the slide/travel DOF-units decider,
+  `units.py:40`) reads a `let`'s annotation directly against its OWN lowercase
+  table (`m.ann in ("ratio", "distance", "length", "angle")`) — the OPPOSITE
+  casing convention from `ANN_SORT`, and a THIRD independent lookup table.
+
+The spec documents BOTH spellings for `let`/`fn` inconsistently in different
+sections (compare `aitna_cheatsheet.md:974` `fn cap(r: Distance): Surface` vs
+`:1169` `fn bolt(head_r: distance, …): Solid` — the SAME file), and the
+"Capital = sort · lowercase = keyword" convention it states once
+(`aitna_cheatsheet.md:1156`) doesn't by itself resolve which one a numeric kind
+in `let`/`fn` position should use. Measured: the corpus overwhelmingly uses
+lowercase for `let` (784 of 862 numeric-kind-annotated `let` lines) — matching
+`param`'s spelling, not `ANN_SORT`'s. See `NUMERIC_SORTS_PLAN.md` for the full
+survey (consuming sites, minting rules, unchecked slots); the design question
+of whether these tables should ever be unified is explicitly OUT of scope
+there (survey, not a decision).
+
+---
+
 ## Checker & Semantics
 
 ### DECLARED-WINS is ONE rule, not a per-head guard — resolve user `fn`s before every builtin head

@@ -281,16 +281,63 @@ Two decisions, then the work:
 
 ## language: `let` annotations are sort-transparent — declared sorts don't propagate
 
-Found verifying the 2026-07-29 charted coordinate-space gate: `let d: distance =
-0.4` then `at:(d, 0.5) on s` passes the new E-SORT gate (a `param d: distance`
-correctly fires it), because a `let`'s annotation never mints the declared sort
-onto the bound name — only `param`/DOF declarations carry sorts into inference.
-Wider than the new gate: NO sort gate anywhere sees a let-annotation (and most
-scalar slots — e.g. `|> rotz d` with a distance — never sort-check at all, param
-or let; the charted gate is the first of its kind in that region). Pre-existing,
-not a regression. The design question (should `let x: sort` bind the sort, and
-which slots should check it) belongs to `SORTS_AND_RECOVERY_PLAN.md` — fold it
-into that thread rather than patching per-gate.
+**BINDING half CLOSED (2026-07-29).** `let x: <numeric-kind> = …` now MINTS the
+declared sort onto the bound name in inference, exactly as `param x: <kind>`
+does — both front ends (`checker.py::_mint_let_sort`, `sem.rs::mint_let_sort`),
+at every real binding site (file-scope, shape-body, closure/fn-body
+block-local). The exact repro above now fires: `let d: distance = 0.4` then
+`at:(d, 0.5) on s` raises the SAME E-SORT a `param d: distance` raises. TWO
+spellings mint — this file's own repro used lowercase `distance` (the
+`PARAM_KIND_SORT` keyword, mirroring `param x: distance`), which is a DIFFERENT
+table from `ANN_SORT`'s capitalized `Distance`; a capitalized-only reading of
+"the same mechanism as param" would have under-shipped the fix, since `param`
+has no capitalized spelling to begin with. Measured: ~90% of the corpus's
+numeric `let` annotations (784 of 862 lines; 111 of the 120 files that use
+either spelling) use the
+lowercase spelling — see `NUMERIC_SORTS_PLAN.md` for the full count. Corpus
+verdicts are unmoved (zero E-/W-/I- movement across `oracle`/`diag_surface`/
+`gen_sem`/`check_regressions`/`ir_equiv --gate`/`same_source_equiv --strict`) —
+no shipped asset currently pipes a numeric `let` into the one gate that reads a
+specific kind.
+
+**Enforcement half still OPEN**, and now has a real survey instead of a guess:
+NO sort gate but the one charted-coordinate one reads ANY numeric kind
+(specific or generic) at all — most scalar slots (`|> rotz d` with a distance,
+`gap:`/`offset:` with a ratio, every trig fn, every scalar `+ - * /`) never
+sort-check, param OR let, and ordinary arithmetic on a tagged numeric operand
+ALWAYS collapses the result to plain `Scalar` (measured — `distance * 2.0` →
+`Scalar`, not `Distance`). The design question (which slots, if any, should
+gain a kind check, and at what severity) is surveyed with full evidence in
+`NUMERIC_SORTS_PLAN.md` — nothing there is ratified; fold the decision into
+that thread rather than patching per-gate. (NOT `SORTS_AND_RECOVERY_PLAN.md` —
+that thread is PATH sorts, a different topic entirely, despite the name
+overlap.)
+
+## bug: Rust's DOF-units decider ignores a `let`'s annotation entirely — a real Python/Rust divergence
+
+Found surveying the let-binding fix above (unrelated to it — this path never
+touches the checker's `infer`/scope system). `units.py::dof_expr_kind`
+(`aitna/units.py:40`) is a SEPARATE, standalone numeric-kind decider (used only
+by the slide/travel W-DOF-UNITS lint and the matching evaluator behavior) that
+walks a coupled-DOF expression's AST directly; for a `let`-bound name it reads
+the let's OWN annotation first (`m.ann if m.ann in ("ratio", "distance",
+"length", "angle") else …`) before falling back to recursing into the RHS. The
+Rust port (`sem.rs:3471`, `dof_expr_kind`) does NOT: `StmtKind::Let { name,
+value, .. } … => self.dof_expr_kind(body, value, depth + 1)` recurses into the
+VALUE unconditionally and never inspects `ann` at all.
+
+Confirmed divergent on a minimal repro (`let d: distance = 0.3` driving a
+`slide … -> t = d`): the Python reference resolves `d`'s kind from its
+annotation (`distance` → absolute units, clean); Rust falls through to
+inferring the literal `0.3`'s kind (`unitless`) and reports W-DOF-UNITS
+(undecidable, wrong — the reference gives a confident, correct answer). Neither
+`fuzz_sem`'s animate/joint lever nor the corpus caught this — it needs a
+`let`-annotated (not `param`-annotated) DOF driver, which no corpus asset
+currently is and the lever doesn't construct. A real port gap, not a design
+question; fix is porting `units.py:40`'s annotation-first read into
+`sem.rs:3471` (prove-then-fix: pin the divergence with a differential probe
+first). Filed, not fixed — out of scope for the let-binding slice that found
+it.
 
 ## language: first-class `plane` syntax for mirror and friends
 
