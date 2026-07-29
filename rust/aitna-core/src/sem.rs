@@ -5753,7 +5753,18 @@ impl Sem {
             return ov.clone();
         }
         match &e.kind {
-            ExprKind::Num(_) => Type::new(SCALAR),
+            // `checker.py::_inf_Num` (`T(RATIO) if e.ratio else T(SCALAR)`) — a
+            // `%`-suffixed literal (`50%`) is Ratio EVERYWHERE, not just inside
+            // the charted at:/spread: gate (the lexer keeps the `%` suffix as
+            // raw text in `Num`'s string, `s.ends_with('%')` reads it back).
+            // Was Rust-only-local to `leaf_sort` until this slice (a real
+            // Python/Rust divergence — NUMERIC_SORTS_PLAN.md §3.2 — e.g.
+            // `50%..80%`'s Range element tagged Scalar in Rust, Ratio in
+            // Python); ratified single-source: general `infer()` mints it, and
+            // `leaf_sort` below no longer needs its own special case.
+            ExprKind::Num(s) => {
+                Type::new(if s.ends_with('%') { RATIO } else { SCALAR })
+            }
             ExprKind::Str(_) => Type::new(crate::types::STRING),
             ExprKind::Sort(_) => Type::new(ANY),
             ExprKind::Empty(s) => {
@@ -6343,25 +6354,15 @@ impl Sem {
         ty
     }
 
-    /// Dispatch a call whose head is an arbitrary `Expr` (Name / Field / …).
     /// The SORT of a numeric leaf for the `at:`/`spread:` coordinate-space gates
-    /// below (decision 3/4, DECISIONS.md 2026-07-29): `infer()`'s generic
-    /// `ExprKind::Num` arm doesn't distinguish a `%` literal from a plain scalar
-    /// (unlike `checker.py::_inf_Num`, which special-cases `e.ratio` — the
-    /// lexer keeps a Num token's `%` suffix as raw text, but nothing needed the
-    /// distinction from `infer()` before this slice). Patched LOCALLY here
-    /// rather than in `infer()` itself: widening what a bare `%` literal infers
-    /// to for EVERY consumer is a much bigger blast radius than these two
-    /// combinator-arg gates (report-worthy on its own — see the commit
-    /// message). For anything else (a Name/expr), `infer()` already resolves a
-    /// bound name's declared sort correctly (a `param x: Distance` reads
-    /// DISTANCE, a `let r: Ratio = …` reads RATIO) — no gap there.
+    /// below (decision 3/4, DECISIONS.md 2026-07-29). Was a LOCAL special case
+    /// for the `%`-literal-is-Ratio distinction until this slice's Rust
+    /// `%`-literal mint (NUMERIC_SORTS_PLAN.md §3.2) moved that into the
+    /// general `infer()` dispatch (`ExprKind::Num`, single-sourced with
+    /// `checker.py::_inf_Num`) — plain `self.infer(e).sort` already carries it
+    /// now, matching a bound name's declared sort too (a `param x: Distance`
+    /// reads DISTANCE, a `let r: Ratio = …` reads RATIO).
     fn leaf_sort(&mut self, e: &Expr) -> String {
-        if let ExprKind::Num(s) = &e.kind {
-            if s.ends_with('%') {
-                return RATIO.to_string();
-            }
-        }
         self.infer(e).sort
     }
 
@@ -12667,6 +12668,35 @@ mod tests {
                 "let d: Distance = 0.3\ns = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
             )),
             vec!["E-SORT"]
+        );
+    }
+
+    /// NUMERIC_SORTS_PLAN.md §3.2 / Phase A2 (numeric-sort enforcement
+    /// slice): a `%`-literal (`50%`) now mints Ratio in the GENERAL `infer()`
+    /// dispatch (`ExprKind::Num`), matching `checker.py::_inf_Num` — not just
+    /// the two `leaf_sort`/`numeric_leaf_sorts` helpers local to the charted
+    /// at:/spread: gate. Pins that `infer_range` (which calls the general
+    /// `infer()`, unrelated to either gate-local helper) now tags a
+    /// `50%..80%` Range's element Ratio, so the Range kind-compat gate
+    /// (`num_kind_join`/`kind_compat`, `R±R` requires the same tagged
+    /// element kind) sees a genuine Ratio-vs-Distance mismatch and fires —
+    /// where it used to see Scalar-vs-Distance (untagged-Scalar always
+    /// "compatible") and stay silent, a real divergence from the Python
+    /// reference (confirmed differentially: this exact source, pre-fix,
+    /// parsed clean on Rust and raised E-SORT on Python).
+    #[test]
+    fn percent_literal_ratio_mint_reaches_range_kind_compat() {
+        assert_eq!(
+            codes(concat!(
+                "s = shape {\n",
+                "  param d: distance in 0..2 = 1\n",
+                "  let pct = 50%..80%\n",
+                "  let dr = 0.1..d\n",
+                "  where pct + dr == pct + dr\n",
+                "  part c = cube((1, 1, 1))\n",
+                "}\n",
+            )),
+            vec!["E-SORT", "E-SORT"]
         );
     }
 

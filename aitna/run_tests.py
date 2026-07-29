@@ -2132,6 +2132,29 @@ asset = shape {
 }
 """)
 
+# NUMERIC_SORTS_PLAN.md §3.2 / Phase A2 (numeric-sort enforcement slice):
+# `%`-literal Ratio minting is GLOBAL (`_inf_Num`, the general `infer()`
+# dispatch) in Python — this pins that a Range literal's `%` endpoints reach
+# the Range kind-compat gate (Part 1 row 4, `_kind_compat`/`_num_kind_join`)
+# with their Ratio tag intact, not just the charted at:/spread: gate's own
+# leaf-walk. `50%..80%` (Ratio-tagged) vs `0.1..d` (Distance-tagged, `d` a
+# `distance` param) disagree — a genuine non-scalar kind mismatch, E-SORT.
+# This is also the exact divergence the Rust port carried (NUMERIC_SORTS_PLAN
+# §3.2, closed this slice): Rust's general `infer()` used to leave a `%`
+# literal Scalar everywhere except two gate-local special cases, so
+# `infer_range` (which calls the general `infer()`, not either special case)
+# tagged `50%..80%`'s element Scalar — compatible with ANY kind via
+# `_kind_compat`'s untagged-Scalar escape hatch — and never fired this E-SORT.
+NEG["E-SORT range kind-compat sees a %-literal endpoint's Ratio kind (not just the charted at:/spread: gate)"] = ("E-SORT", """
+asset = shape {
+  param d: distance in 0..2 = 1
+  let pct = 50%..80%
+  let dr = 0.1..d
+  where pct + dr == pct + dr
+  part c = cube (1,1,1)
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
