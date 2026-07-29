@@ -36,9 +36,13 @@ inner_track_ring = shape {
   # `linear count:N on <surface>` lays N frames across the u-axis of the chart.
   # u is periodic on a closed torus rail, so the row wraps evenly all the way around.
   # v is centred on the sub-patch (the inner wall strip), so each pad sits at the
-  # inward equator. `spread:(0..1, 0.5..0.5)` fills the full u range and pins v
-  # to the centre of the strip.
-  part guide_pads = linear(count: pad_count, spread: (0..1, 0.5..0.5)) on inner_wall of { guide_pad }
+  # inward equator. Bare `linear` (no offset/gap/spread) fills the full u range
+  # and its default `at:(0.5, 0.5)` already pins v to the centre of the strip —
+  # no explicit `spread:`/`at:` needed. (`linear` has one axis; a dual-axis
+  # `spread:(u_spec, v_spec)` — this file's ORIGINAL spelling — is refused: it
+  # silently discarded v_spec instead of pinning v, landing every pad at the
+  # default centre anyway. Same net position, now by the documented mechanism.)
+  part guide_pads = linear(count: pad_count) on inner_wall of { guide_pad }
   # ── materials ────────────────────────────────────────────────────────────
   let ring_metal: Material = material(base_color: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
   let pad_accent: Material = material(base_color: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)

@@ -500,9 +500,14 @@ put it, so you can attach a deck onto a mast and then chart the deck's top.
 
 On a surface the spacing args are the chart's `(u, v)`, NOT 3-D — `linear` walks **u**,
 `grid`'s `cols` walk **u** and `rows` walk **v**; `at:(u,v)` re-centers the block (default
-`(½,½)`). `linear`'s `offset:` is a scalar arc-length pitch along u (a tuple's u-part is
-used); `grid`'s `gap:(du,dv)` is a 2-tuple of arc-lengths (`gap` is metric — needs a flat/
-cylindrical face; `spread:` is the normalized 0..1 pitch for any charted surface):
+`(½,½)`), and a 3rd component on ANY of these — `at:`, `linear`'s `offset:`/`gap:`/
+`spread:`, or `grid`'s `gap:`/`spread:` — is refused (`E-ARG`): a chart is intrinsically
+2-D, there's no third axis to price. `linear`'s `offset:` is a scalar arc-length pitch
+along u, OR a range `lo..hi` to fill that span absolutely — `linear` has ONE axis, so
+`grid`'s dual-axis `(u_spec, v_spec)` spelling (each item itself a range) is also refused;
+use `at:(u, v)` to pin the row's v off-centre instead. `grid`'s `gap:(du,dv)` is a 2-tuple
+of arc-lengths (`gap` is metric — needs a flat/cylindrical face; `spread:` is the
+normalized 0..1 pitch for any charted surface):
 ```
 surface deck_top = planar on deck normal:(0,0,1)
 part buttons = linear count:5 offset:0.18 on deck_top of { button }        -- a row along u

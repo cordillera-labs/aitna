@@ -1119,6 +1119,109 @@ asset = shape {
 }
 """
 
+# TODO decision 2 — the CHARTED sibling of the bare-grid gap fix. A charted
+# `grid`'s chart is intrinsically 2-D (χ:[0,1]²→Frame, §3.8): a 3-tuple
+# `gap:`/`spread:` used to be silently sliced to (u,v) by `_chart_layout`'s
+# `_split2` (RESEARCH.md "an arg-arity silent-truncation bug hides in TWO
+# places, not one"). UNCONDITIONAL — unlike the bare-grid z slot, a chart
+# never gains a third axis.
+NEG["E-ARG charted grid 3-tuple gap has no third axis"] = ("E-ARG", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bank = grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) on top of { cube 0.05 }
+}
+""")
+NEG["E-ARG charted grid 3-tuple spread has no third axis"] = ("E-ARG", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bank = grid rows:2 cols:2 spread:(0.2, 0.2, 0.5) on top of { cube 0.05 }
+}
+""")
+# Boundary: a 2-tuple `gap:` on a CHARTED grid is the intended 2-D metric
+# pitch and stays valid — pins the fix didn't over-refuse.
+POS["charted_grid_2tuple_gap"] = """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bank = grid rows:2 cols:2 gap:(0.3, 0.3) on top of { cube 0.05 }
+}
+"""
+
+# `at:` anchors a chart's (u,v) for EVERY charted head (grid/linear/ring/
+# radial) — same 2-D-domain reasoning, same fix family.
+NEG["E-ARG charted at: 3-tuple has no third axis (grid)"] = ("E-ARG", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bank = grid rows:2 cols:2 gap:(0.1, 0.1) at:(0.5, 0.5, 0.9) on top of { cube 0.05 }
+}
+""")
+NEG["E-ARG charted at: 3-tuple has no third axis (ring)"] = ("E-ARG", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bolts = ring count:4 radius:0.3 at:(0.5, 0.5, 0.9) on top of { cube 0.02 }
+}
+""")
+POS["charted_at_2tuple"] = """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part bank = grid rows:2 cols:2 gap:(0.1, 0.1) at:(0.5, 0.5) on top of { cube 0.05 }
+}
+"""
+
+# A charted `linear` walks ONE axis (u): `offset:`/`gap:`/`spread:` is a
+# scalar pitch or a range `lo..hi` — a 3+-tuple has no axis for the extra
+# component(s). `_split2(o)[0]` used to keep only the FIRST component of
+# ANY-length tuple (so even a genuine 2-tuple RANGE silently lost its upper
+# bound — see the charted_linear_2tuple_is_a_range POS below).
+NEG["E-ARG charted linear 3-tuple offset has no meaning"] = ("E-ARG", """
+asset = shape {
+  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  surface top = planar on base normal:(0,0,1)
+  part row = linear count:3 offset:(0.3, 0.9, 0.9) on top of { cube 0.05 }
+}
+""")
+# `linear` has no second axis — grid's dual-axis `spread:(u_spec, v_spec)`
+# spelling (each element itself a range/tuple) is a DIFFERENT invalid shape
+# than the 3-tuple above: outer arity is fine (2), but an element being a
+# tuple/range has no home on `linear`'s one axis. `at:(u, v)` is the
+# documented way to anchor the row off-centre on v.
+NEG["E-ARG charted linear dual-axis spread has no second axis"] = ("E-ARG", """
+asset = shape {
+  let pad: Surface = disc 0.5
+  part row = linear count:5 spread:(0..1, 0.3..0.3) on pad of { cube 0.02 }
+}
+""")
+# Boundary: a 2-tuple `offset:`/`gap:`/`spread:` on a CHARTED linear IS the
+# range spelling (`lo..hi` evaluates to the same plain 2-tuple) and stays
+# valid, now correctly honoured as an absolute fill (was previously
+# mis-truncated to just `lo` — see test_eval.py for the frame-position pin).
+POS["charted_linear_2tuple_is_a_range"] = """
+asset = shape {
+  let pad: Surface = disc 0.5
+  part row = linear count:3 spread:(0.1..0.9) on pad of { cube 0.02 }
+}
+"""
+
+# `inset` frames a 2-D rect (w, h) on the mounted face — same family, `size:`
+# has no third axis either.
+NEG["E-ARG inset size 3-tuple has no third axis"] = ("E-ARG", """
+asset = shape {
+  part base = cube (0.6, 0.6, 0.1)
+  part hatch = base |> inset on (planar normal:(0,0,1)) size:(0.4, 0.3, 0.9)
+}
+""")
+POS["inset_size_2tuple"] = """
+asset = shape {
+  part base = cube (0.6, 0.6, 0.1)
+  part hatch = base |> inset on (planar normal:(0,0,1)) size:(0.4, 0.3)
+}
+"""
+
 # `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
 NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """
 asset = shape {

@@ -23,14 +23,18 @@ vent_collar_v3 = shape {
   part collar_band = annulus(collar_inner_r, collar_outer_r) |> extrude(collar_height)
   # Bolt heads: hex prisms mounted on the cylindrical outer wall.
   # The cylindrical chart u = angle (periodic → wraps evenly), v = axial height.
-  # v = 0.3 places bolts in the lower third of the wall height.
+  # v = 0.3 places bolts in the lower third of the wall height — via `at:(u, v)`,
+  # the documented way to anchor a `linear` row off-centre (`linear` has one axis,
+  # u; this file's ORIGINAL `spread:(0..1, 0.3..0.3)` spelling assumed a second,
+  # grid-style axis component that `linear` never had — it silently discarded the
+  # v-pin and both rings landed at the default centre v=0.5, TODO decision 2).
   # Each frame's +Z is the outward wall normal, so the prism already points radially out.
-  part bolt_ring = linear(count: bolt_count, spread: (0..1, 0.3..0.3)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { prism(6, bolt_head_r, bolt_head_depth) }
+  part bolt_ring = linear(count: bolt_count, at: (0.5, 0.3)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { prism(6, bolt_head_r, bolt_head_depth) }
   # Cooling fins: thin quads thickened into flat blades, mounted on the outer wall
-  # above the bolt ring. v = 0.72 places fins in the upper zone.
+  # above the bolt ring. v = 0.72 places fins in the upper zone (see `at:` note above).
   # The fin is a quad in the frame's local XZ plane (tangential width × axial height),
   # thickened outward (+Z = outward normal).
-  part fin_ring = linear(count: fin_count, spread: (0..1, 0.72..0.72)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { quad(fin_width, fin_height) |> thicken(fin_depth) }
+  part fin_ring = linear(count: fin_count, at: (0.5, 0.72)) on (cylindrical(axis: (0, 0, 1)) on collar_band) of { quad(fin_width, fin_height) |> thicken(fin_depth) }
   finish collar_band with:collar_steel
   finish bolt_ring with:bolt_steel
   finish fin_ring with:fin_steel

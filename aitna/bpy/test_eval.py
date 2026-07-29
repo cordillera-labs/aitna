@@ -3832,6 +3832,140 @@ def test_grid_gap_arity():
        got_s == want, str(got_s))
 
 
+def _stamped_centers(src, partname):
+    """World-space centers of a named part's stamped items — for combinators
+    mounted `on S`, whose result is a Group (not a bare FrameSet), so
+    `.frames` doesn't apply. Handles both `Xf`-wrapped items (most prims) and
+    directly-baked `box` Prims (translation folded into min/max)."""
+    sd = _shape(src)
+    env = E.Env(sd, {})
+    part = next(s for s in sd.body if isinstance(s, A.PartStmt) and s.name == partname)
+    val = env.eval(part.expr)
+    items = val.items if isinstance(val, G.Group) else [val]
+    out = []
+    for it in items:
+        if isinstance(it, G.Xf):
+            out.append(it.mat.xform_point((0, 0, 0)))
+        elif isinstance(it, G.Prim) and it.kind == "box":
+            mn, mx = it.params["min"], it.params["max"]
+            out.append(tuple((a + b) / 2 for a, b in zip(mn, mx)))
+    return out
+
+
+def test_charted_combinator_arg_shape_arity():
+    # TODO decision 2 — the arg-SHAPE sweep. A charted combinator (`grid`/
+    # `linear`/`ring`/`radial` … on S`) mounts into a 2-D chart
+    # (χ:[0,1]²→Frame, §3.8): `at:` (every charted head) and a charted
+    # `grid`'s `gap:`/`spread:` price the chart's two axes ONLY — a literal
+    # 3-tuple is refused at check time (run_tests.py NEG); these are the
+    # matching runtime backstops for a NON-literal (computed) 3-tuple, which
+    # the checker can't size. RESEARCH.md "an arg-arity silent-truncation bug
+    # hides in TWO places, not one" — this is the second place, the sibling
+    # left out of the bare-grid slice.
+    flat_host = ("part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)\n"
+                 "  surface top = planar on base normal:(0,0,1)\n  ")
+
+    def raises_third_axis(src):
+        try:
+            _stamped_centers(src, "bank")
+        except E.EvalError as ex:
+            return "third axis" in str(ex)
+        return False
+
+    # non-literal (let-bound) 3-tuple `at:` raises at eval for EVERY charted
+    # head, not just grid.
+    ok("charted at: non-literal 3-tuple raises (grid)", raises_third_axis(
+        f"t = shape {{\n  {flat_host}let a: Vec3 = (0.5, 0.5, 0.9)\n"
+        "  part bank = grid rows:2 cols:2 gap:(0.1,0.1) at:a on top of { cube 0.05 }\n}"))
+    def raises_third_axis_row(src):
+        try:
+            _stamped_centers(src, "row")
+        except E.EvalError as ex:
+            return "third axis" in str(ex)
+        return False
+
+    ok("charted at: non-literal 3-tuple raises (linear)", raises_third_axis_row(
+        f"t = shape {{\n  {flat_host}let a: Vec3 = (0.5, 0.5, 0.9)\n"
+        "  part row = linear count:3 offset:0.1 at:a on top of { cube 0.05 }\n}"))
+
+    # non-literal (let-bound) 3-tuple `gap:` raises at eval (charted grid).
+    ok("charted grid: non-literal 3-tuple gap raises", raises_third_axis(
+        f"t = shape {{\n  {flat_host}let g: Vec3 = (0.3, 0.3, 0.9)\n"
+        "  part bank = grid rows:2 cols:2 gap:g on top of { cube 0.05 }\n}"))
+
+    # the 2-tuple path is UNCHANGED — pin the exact stamped centers.
+    got = sorted(_stamped_centers(
+        f"t = shape {{\n  {flat_host}part bank = grid rows:2 cols:2 gap:(0.3,0.3) "
+        "on top of { cube 0.05 }\n}", "bank"))
+    want = sorted([(-0.15, -0.15, 0.1), (0.15, -0.15, 0.1),
+                   (-0.15, 0.15, 0.1), (0.15, 0.15, 0.1)])
+    ok("charted grid: 2-tuple gap centers unchanged by the fix",
+       [tuple(round(c, 6) for c in p) for p in got] == want, str(got))
+
+    # charted `at:` 2-tuple stays valid and re-centers the block as before.
+    got_at = sorted(_stamped_centers(
+        f"t = shape {{\n  {flat_host}part bank = grid rows:2 cols:2 gap:(0.1,0.1) "
+        "at:(0.5,0.5) on top of { cube 0.05 }\n}", "bank"))
+    want_at = sorted([(-0.05, -0.05, 0.1), (0.05, -0.05, 0.1),
+                      (-0.05, 0.05, 0.1), (0.05, 0.05, 0.1)])
+    ok("charted grid: at: 2-tuple centers unchanged by the fix",
+       [tuple(round(c, 6) for c in p) for p in got_at] == want_at, str(got_at))
+
+    # charted `linear` — a computed 3-tuple offset/gap/spread raises.
+    def linear_raises(src):
+        try:
+            _stamped_centers(src, "row")
+        except E.EvalError as ex:
+            return "one axis" in str(ex)
+        return False
+
+    ok("charted linear: non-literal 3-tuple offset raises", linear_raises(
+        f"t = shape {{\n  {flat_host}let o: Vec3 = (0.3, 0.9, 0.9)\n"
+        "  part row = linear count:3 offset:o on top of { cube 0.05 }\n}"))
+
+    # charted `linear` — a scalar offset is UNCHANGED.
+    got_lin = sorted(_stamped_centers(
+        f"t = shape {{\n  {flat_host}part row = linear count:3 offset:0.3 "
+        "on top of { cube 0.05 }\n}", "row"))
+    want_lin = sorted([(-0.3, 0.0, 0.1), (0.0, 0.0, 0.1), (0.3, 0.0, 0.1)])
+    ok("charted linear: scalar offset centers unchanged by the fix",
+       [tuple(round(c, 6) for c in p) for p in got_lin] == want_lin, str(got_lin))
+
+    # charted `linear` — a 2-tuple `spread:` IS a range (`lo..hi`), now
+    # correctly honoured as an absolute chart-u fill (previously
+    # `_split2(o)[0]` silently kept only `lo`, so `spread:(0.1..0.9)` behaved
+    # exactly like `spread:0.1` — a scalar pitch, dropping the upper bound
+    # entirely). Host: a bare `disc 0.5` (E_u = 2*radius = 1.0, anchor 0.5),
+    # so u in {0.1, 0.5, 0.9} maps to x in {-0.4, 0.0, 0.4}.
+    got_range = sorted(_stamped_centers(
+        "t = shape {\n  let pad: Surface = disc 0.5\n"
+        "  part row = linear count:3 spread:(0.1..0.9) on pad of { cube 0.02 }\n}",
+        "row"))
+    want_range = sorted([(-0.4, 0.0, 0.0), (0.0, 0.0, 0.0), (0.4, 0.0, 0.0)])
+    ok("charted linear: spread as a range fills lo..hi (was truncated to lo)",
+       [tuple(round(c, 6) for c in p) for p in got_range] == want_range,
+       str(got_range))
+
+    # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
+    def inset_raises(src):
+        try:
+            _stamped_centers(src, "hatch")
+        except E.EvalError as ex:
+            return "third axis" in str(ex)
+        return False
+
+    ok("inset: non-literal 3-tuple size raises", inset_raises(
+        "t = shape {\n  let s: Vec3 = (0.4, 0.3, 0.9)\n"
+        "  part base = cube (0.6, 0.6, 0.1)\n"
+        "  part hatch = base |> inset on (planar normal:(0,0,1)) size:s\n}"))
+    got_inset = _stamped_centers(
+        "t = shape {\n  part base = cube (0.6, 0.6, 0.1)\n"
+        "  part hatch = base |> inset on (planar normal:(0,0,1)) size:(0.4, 0.3)\n}",
+        "hatch")
+    ok("inset: 2-tuple size still builds (base + 5 frame/plate boxes)",
+       len(got_inset) == 6, str(got_inset))
+
+
 def test_layout_overflow_lint():
     # W-LAYOUT (§3.8): mounted frames that land OFF the chart raise a non-fatal note
     # (the part still builds). Anchor/spacing overflow on a flat face, region overflow
@@ -4695,6 +4829,7 @@ def main():
     test_attach_membership_edge_locks()
     test_place_over_frameset()
     test_grid_gap_arity()
+    test_charted_combinator_arg_shape_arity()
     test_layout_overflow_lint()
     test_tubular_chart()
     test_sweep_shell_charts_as_tube()

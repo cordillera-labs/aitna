@@ -1965,6 +1965,14 @@ class Env:
             return subj
         axis, sign, plane, (u, v), lo, hi = rect
         sz = self.named(call, "size", None)
+        # `inset` frames a 2-D rect (w, h) on the mounted face — a 3+-tuple has
+        # no third axis to price (checker refuses the literal; this is the
+        # runtime backstop for a computed value). TODO decision 2 sibling of
+        # the grid-gap / charted-linear / charted-`at:` arity fixes.
+        if isinstance(sz, (tuple, list)) and len(sz) >= 3:
+            raise EvalError("`inset`'s `size:` is a 2-D rect (w, h) on the "
+                            "face — a 3-tuple has no third axis to price; "
+                            "give `size:(w, h)`")
         cu = (lo[u] + hi[u]) / 2; cv = (lo[v] + hi[v]) / 2
         if isinstance(sz, (tuple, list)) and len(sz) >= 2:
             w, h = float(sz[0]), float(sz[1])
@@ -2905,7 +2913,22 @@ class Env:
     def _chart_layout(self, n: A.Call, ch):
         """List of (u, v, θ) chart coordinates for the mounted combinator."""
         h = n.head
-        at = self._v3(self.named(n, "at", (0.5, 0.5, 0.0)))
+        # `at:` anchors the chart's (u,v) — a chart is INTRINSICALLY 2-D
+        # (χ:[0,1]²→Frame, §3.8), so a 3+-tuple has no third axis to price,
+        # for EVERY charted head. UNCONDITIONAL (not the bare-grid gap's
+        # forward-compat z slot — a chart never gains a third axis). Checker
+        # refuses a literal (checker.py _inf_Call); this is the runtime
+        # backstop for a computed value. Checked on the RAW named value
+        # (before `_v3` would silently truncate it) and only when the author
+        # actually supplied `at:` — the (0.5, 0.5, 0.0) default is itself a
+        # 3-tuple internal implementation detail, not user input.
+        _at_named = self.named(n, "at", None)
+        if isinstance(_at_named, tuple) and len(_at_named) >= 3 and not (
+                _at_named and _at_named[0] in ("frame", "axis")):
+            raise EvalError("a charted `at:` anchors the chart's (u,v) — a "
+                            "3-tuple has no third axis to price; give "
+                            "`at:(u, v)`")
+        at = self._v3(_at_named if _at_named is not None else (0.5, 0.5, 0.0))
         au, av = at[0], at[1]
         if h in ("ring", "radial"):
             count = self._count(n)
@@ -2932,7 +2955,36 @@ class Env:
             for key in ("offset", "gap", "spread"):
                 if key in n.named:
                     o = self.eval(n.named[key])
-                    ospec = self._split2(o)[0] if isinstance(o, tuple) else o
+                    # charted `linear` walks ONE axis (u): `offset:`/`gap:`/
+                    # `spread:` is a scalar pitch, OR a range `lo..hi` — which
+                    # evaluates to the SAME plain 2-tuple as a literal
+                    # `(lo, hi)` (the two spellings are indistinguishable once
+                    # evaluated, and both mean "fill u from lo to hi", exactly
+                    # what `_axis_positions`'s range branch already does).
+                    # Two invalid shapes are refused rather than silently
+                    # mishandled: a 3+-tuple has no axis for the extra
+                    # component(s); a 2-tuple whose element(s) are THEMSELVES
+                    # tuples (`(u_spec, v_spec)`, grid's dual-axis spelling)
+                    # has no meaning either — `linear` has no second axis to
+                    # give `v_spec` to (`at:(u, v)` is the documented way to
+                    # anchor `linear`'s row off-centre on `v`, spec
+                    # aitna_operational_semantics.md "Anchor"). Checker
+                    # refuses the literal; this is the runtime backstop.
+                    # Previously `_split2(o)[0]` kept ONLY the first component
+                    # for ANY tuple shape — a legitimate 2-tuple range
+                    # silently lost its upper bound, AND a mistaken
+                    # `(u_spec, v_spec)` silently discarded `v_spec` instead
+                    # of erroring (TODO decision 2, RESEARCH.md "an arg-arity
+                    # silent-truncation bug hides in TWO places, not one").
+                    if isinstance(o, tuple) and (
+                            len(o) >= 3
+                            or any(isinstance(c, tuple) for c in o)):
+                        raise EvalError(
+                            f"charted `linear` walks one axis (u) — `{key}:` "
+                            f"takes a scalar pitch or a range `lo..hi`, not "
+                            f"`{o}` — to anchor the row off-centre on v use "
+                            f"`at:(u, v)`")
+                    ospec = o
                     u_metric = key != "spread"
                     break
             us = self._axis_positions(ospec, count, ch.E_u, u_metric, au,
@@ -2946,6 +2998,20 @@ class Env:
             spec = self.eval(n.named["gap"])
         elif "spread" in n.named:
             spec = self.eval(n.named["spread"])
+        # a charted `grid` prices the chart's two axes (u,v) only — same
+        # UNCONDITIONAL 2-D-domain reasoning as `at:` above (this is the
+        # CHARTED sibling of the bare-grid gap arity fix, deliberately left
+        # out of that slice — RESEARCH.md "an arg-arity silent-truncation bug
+        # hides in TWO places, not one"). `_split2` reads only spec[0]/spec[1]
+        # of the OUTER container — a nested per-axis range like
+        # `((a..b),(c..d))` is still length 2 and unaffected; only a THIRD
+        # top-level component (no axis to price) is refused. Checker refuses
+        # the literal; this is the runtime backstop for a computed value.
+        if isinstance(spec, tuple) and len(spec) >= 3:
+            raise EvalError(
+                "a charted `grid`'s `gap:`/`spread:` prices the chart's two "
+                "axes (u,v) only — a chart is a 2-D domain, no third axis to "
+                "price; give `gap:(du, dv)`")
         su, sv = self._split2(spec)
         ucs = self._axis_positions(su, cols, ch.E_u, metric, au, periodic=ch.periodic_u)
         vrs = self._axis_positions(sv, rows, ch.E_v, metric, av, periodic=ch.periodic_v)

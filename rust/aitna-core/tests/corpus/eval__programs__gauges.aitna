@@ -105,7 +105,7 @@ gauges = shape {
   let top_band: Surface = panel_surf @ (0.08..0.92, 0.78..0.95)
   # SURFACE MOUNT 5 (LINEAR ON SUB-RANGE): 6 indicator LEDs in top_band only
   let led_nub: Solid = cyl(0.028, 0.018) |> move((0, 0, 0.009))
-  part indicators = (linear(count: 6, offset: (0.3, 0, 0)) on top_band of { led_nub }) |> move((0, 0, 0.03))
+  part indicators = (linear(count: 6, offset: 0.3) on top_band of { led_nub }) |> move((0, 0, 0.03))
   # ===== FINISH / MATERIALS =====
   finish panel_body with:mat_panel_dark
   finish switch_panel with:mat_panel_dark

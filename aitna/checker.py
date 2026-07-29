@@ -4923,6 +4923,73 @@ class Checker:
                 self.err("E-ARG", "a bare `grid` is a 2-D lattice — a 3-tuple "
                          "`gap:` has no third axis to price; give "
                          "`gap:(gx, gy)`", e)
+        # CHARTED combinators (`grid`/`linear`/`ring`/`radial` … on S`) mount into
+        # a 2-D chart (χ:[0,1]²→Frame, §3.8) — `at:` anchors that chart at (u,v)
+        # and has no third axis, for EVERY charted head. Unlike the bare-grid
+        # z-slot above (which will gain a conditional meaning once `layers:`
+        # lands, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3), a chart is INTRINSICALLY
+        # 2-D — this refusal is UNCONDITIONAL and must not be loosened by a
+        # future layers: feature. A literal 3+-tuple is refused loudly rather
+        # than silently sliced to (u,v) (`_chart_layout` used to read only
+        # at[0]/at[1] — TODO decision 2, RESEARCH.md "an arg-arity
+        # silent-truncation bug hides in TWO places, not one"). The evaluator
+        # carries the matching runtime backstop for a non-literal `at:`.
+        _charted = (h in ("grid", "linear", "ring", "radial")
+                    and e.clause_expr.get("on") is not None)
+        if _charted and "at" in e.named:
+            _anode = e.named["at"]
+            if isinstance(_anode, A.VecLit) and len(_anode.items) >= 3:
+                self.err("E-ARG", "a charted `at:` anchors the chart's (u,v) "
+                         "— a 3-tuple has no third axis to price; give "
+                         "`at:(u, v)`", e)
+        # A charted `grid`'s `gap:`/`spread:` prices the chart's two axes (u,v)
+        # only — same UNCONDITIONAL 2-D-domain reasoning as `at:` above.
+        # `_chart_layout`'s `_split2(spec)` used to read only spec[0]/spec[1] of
+        # ANY-length tuple, silently dropping a third+ component (the CHARTED
+        # sibling of the bare-grid gap bug, deliberately left out of that
+        # slice — RESEARCH.md). `gap:` wins over `spread:` when both are given
+        # (matches `_chart_layout`'s own precedence).
+        if _charted and h == "grid":
+            _gnode2 = e.named.get("gap", e.named.get("spread"))
+            if isinstance(_gnode2, A.VecLit) and len(_gnode2.items) >= 3:
+                self.err("E-ARG", "a charted `grid`'s `gap:`/`spread:` prices "
+                         "the chart's two axes (u,v) only — a chart is a 2-D "
+                         "domain, no third axis to price; give `gap:(du, dv)`", e)
+        # A charted `linear` walks ONE axis (u) — its `offset:`/`gap:`/`spread:`
+        # is a scalar pitch or a range `lo..hi`. Two shapes are refused: a
+        # fixed-arity tuple of 3+ (no axis to put the extra component(s) on),
+        # and a 2-tuple whose element(s) are THEMSELVES tuples/ranges — grid's
+        # dual-axis `(u_spec, v_spec)` spelling, which has no meaning for
+        # `linear` (it has no second axis; `at:(u, v)` is the documented way
+        # to anchor the row off-centre on v). A literal 2-tuple of plain
+        # scalars is NOT flagged: `(lo, hi)` IS the range spelling, and the
+        # evaluator now honours it as an absolute fill — previously
+        # `_split2(o)[0]` silently kept only `lo` (dropping `hi`, or silently
+        # discarding a mistaken `v_spec` instead of erroring); same TODO
+        # decision 2 family.
+        if _charted and h == "linear":
+            for _key in ("offset", "gap", "spread"):
+                _onode = e.named.get(_key)
+                if _onode is None:
+                    continue
+                if isinstance(_onode, A.VecLit) and (
+                        len(_onode.items) >= 3
+                        or any(isinstance(_it, (A.VecLit, A.Range))
+                               for _it in _onode.items)):
+                    self.err("E-ARG", f"charted `linear` walks one axis (u) — "
+                             f"`{_key}:` takes a scalar pitch or a range "
+                             f"`lo..hi`, not a nested tuple — to anchor the "
+                             f"row off-centre on v use `at:(u, v)`", e)
+                break
+        # `inset` frames a 2-D rect (`w, h`) on the mounted face — its `size:`
+        # has no third axis either (same family; `_xf_inset` used to read only
+        # sz[0]/sz[1]).
+        if h == "inset":
+            _snode = e.named.get("size")
+            if isinstance(_snode, A.VecLit) and len(_snode.items) >= 3:
+                self.err("E-ARG", "`inset`'s `size:` is a 2-D rect (w, h) on "
+                         "the face — a 3-tuple has no third axis to price; "
+                         "give `size:(w, h)`", e)
         # Named-only face/solid pipe ops read every knob by name, so a POSITIONAL
         # arg (past the piped subject) is silently dropped — `panel 0.2` looks
         # like it sets depth but doesn't. Flag it; only the subject is positional.
