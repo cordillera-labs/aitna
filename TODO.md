@@ -279,6 +279,19 @@ Two decisions, then the work:
    0 superset violations, each case measured with real fire counts (~110-130
    per 6000 draws) so the lever has teeth, not just structural presence.
 
+## language: `let` annotations are sort-transparent — declared sorts don't propagate
+
+Found verifying the 2026-07-29 charted coordinate-space gate: `let d: distance =
+0.4` then `at:(d, 0.5) on s` passes the new E-SORT gate (a `param d: distance`
+correctly fires it), because a `let`'s annotation never mints the declared sort
+onto the bound name — only `param`/DOF declarations carry sorts into inference.
+Wider than the new gate: NO sort gate anywhere sees a let-annotation (and most
+scalar slots — e.g. `|> rotz d` with a distance — never sort-check at all, param
+or let; the charted gate is the first of its kind in that region). Pre-existing,
+not a regression. The design question (should `let x: sort` bind the sort, and
+which slots should check it) belongs to `SORTS_AND_RECOVERY_PLAN.md` — fold it
+into that thread rather than patching per-gate.
+
 ## language: first-class `plane` syntax for mirror and friends
 
 Every op that consumes a cut/mirror plane should accept one `plane` spelling —
