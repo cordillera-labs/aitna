@@ -191,6 +191,23 @@ exactly.
    `offset:`; readability on a curve may want `pitch:`. Decide once.
 4. **A-4: which heads accept `along`?** `linear`/`map` clearly; `grid`/`ring`/
    `radial` are meaningless on a 1-D domain — refuse with a steer.
+5. **A-5: bare span-fill `spread:` (deposited 2026-07-29, UNRATIFIED).** Bare
+   `grid`/`linear`'s `spread:` is currently refused outright (DECISIONS.md
+   "Bare `grid`/`linear`'s `at:`/`spread:` no-op", 2026-07-29 — free space has
+   no bounded [0,1] domain for the CHARTED ratio-fill spelling to normalize
+   against). A later feature could give bare `spread:(a..b)` its own, DIFFERENT
+   meaning: an ABSOLUTE span-fill — "lay the row/lattice out so it spans exactly
+   `a..b`" (worldspace units, not a ratio), which `along`'s own spacing story
+   (A.2 above) would want too. If this lands, it is a NEW capability on the name
+   the bare-mode refusal currently owns outright, not a loosening of the
+   refusal's shape — beware the normalized-vs-absolute UNIT PUN this creates
+   against charted `spread:` (ratio-space, §3.8 combinators/marks tables,
+   `aitna_cheatsheet.md`): the same call-site spelling `spread:(a..b)` would mean
+   "fill the [0,1] chart between ratios a and b" when charted vs. "span exactly
+   from world position a to b" when bare — two genuinely different units behind
+   one keyword, disambiguated only by mount mode. Needs its own decision before
+   landing, and probably its own naming scrutiny (`span:` instead of `spread:`
+   for the bare/absolute sense would sidestep the pun entirely).
 
 ---
 

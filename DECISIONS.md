@@ -341,3 +341,105 @@ agrees bit-for-bit (`oblique_mirror_probe` byte-exact gate).
 `at:` accepts a point ONLY. The plane-VALUE spelling (`mirror (plane …)`) is
 deliberately NOT implemented — that design is unratified and lives in
 `PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b.
+
+## Bare `grid`/`linear`'s `at:`/`spread:` no-op — `at:` honoured, `spread:` refused, a coordinate-space SORT gate both ways, and a new I-tier lint (RATIFIED by Alex, 2026-07-29)
+
+Closes the TODO ESCALATED entry from the 2026-07-28 arg-shape sweep: `COMBINATOR_PARAMS`
+lists `at`/`spread` as legal names for bare `grid`/`linear`, but the bare-mode
+`_frames_for` branches never read either — a TOTAL no-op, not an arity-truncation bug.
+Four decisions, one slice:
+
+1. **Bare `at:` is HONOURED as a full 3-AXIS world-space recentre** — a plain
+   TRANSLATE of the already-laid-out FrameSet (lattice/row built exactly as before,
+   centred at the origin, then shifted to `at:`), matching what bare `ring`/`radial`
+   already do (`_frames_for` reads `at` via `_v3` → `_frames_ring`, which bakes it
+   straight into every position). It is a POINT in 3 axes even though the bare
+   lattice/row is itself planar/linear — the centre may live anywhere in space, which
+   keeps the future `layers:` story (`PATH_LAYOUT_AND_FRIEZE_PLAN.md` C.3) clean: a
+   2-D grid parked off its own plane is exactly what a `layers:` stack will want.
+   Orientation (each Frame's `rot`) is untouched. A 2-tuple `at:` PADS z with 0.0 —
+   matching what bare `ring`/`radial` already do with a 2-tuple `at:` today (`_v3`'s
+   general fill law; consistency with the existing capability wins over inventing a
+   new one). Ported to Rust (`compile.rs` `grid_stamps`/`linear_stamps`, the single
+   choke point BOTH the raw-geo value tier (`let r: FrameSet = grid …`) and the
+   instance-harvest tier route through — confirmed by reading `eval.rs`, no second
+   site to port) — folded directly into each stamp's `pos` (this tier builds `Mat4`s
+   without an intermediate Frame/pos value to translate after the fact); a
+   default-origin `at:` adds `0.0` to every lane, IEEE-exact (`-0.0 + 0.0 = +0.0`,
+   the SAME laundering `Mat4::matmul` already performs), so `at:`-absent wire bytes
+   are unaffected.
+
+2. **Bare `spread:` is REFUSED loudly (E-ARG)** — free space has no bounded [0,1]
+   domain to normalize against (that domain IS the charted chart, χ:[0,1]²→Frame,
+   §3.8); the message points at the charted form (`… on <surface> spread:(…)`) and
+   the bare alternatives (`gap:`/`offset:`). Purely syntactic (arg NAME + bare mode,
+   both always visible at check time) — no evaluator runtime backstop, matching the
+   pre-existing ring/radial "spaces by `radius`+`count`" gate (also a name-only
+   refusal with no backstop). DESIGN NOTE (unratified): bare `spread:(a..b)` may
+   later acquire ABSOLUTE span-fill semantics of its own — see the note added to
+   `PATH_LAYOUT_AND_FRIEZE_PLAN.md`'s Part A/C neighbourhood; if that lands, this
+   refusal narrows to whatever shapes it doesn't cover, and the normalized-vs-
+   absolute unit pun with charted `spread:` needs care.
+
+3. **Charted `at:`/`spread:` gain a coordinate-space SORT gate**: a component
+   inferring to sort `Distance` (a declared `param x: distance` / `dof … kind:
+   distance`) is refused (E-SORT) — charted `at:`/`spread:` are normalized [0,1]
+   chart coordinates (ratio-space); a distance reads as a metric length but is
+   consumed as a fraction. `gap:`/`offset:` (the metric siblings — for `grid`, only
+   `spread:` is ratio-space, `gap:` stays legitimately metric even charted) and bare
+   (worldspace) `at:` are a real distance's legitimate homes. Plain SCALAR and RATIO
+   both pass (banning bare `0.5` would break the corpus). Deliberately NO
+   range-check against [0,1] — W-LAYOUT already owns off-chart frames.
+
+   The REVERSE confusion is refused too: bare `at:` (grid/linear/ring/radial — the
+   fix widens this to all four heads, since ring/radial's bare `at:` could already
+   suffer it) refuses a RATIO-sorted (`%`) component — it reads like a chart
+   fraction but is consumed as a worldspace coordinate. Also E-SORT: the checker has
+   one uniform severity for a sort-mismatch confusion throughout (no separate
+   warn-only tier exists for a "reversed" one anywhere else in this file), so this
+   is that same severity, not a new tier.
+
+4. **NEW IMPROVEMENT-TIER LINT, I-RATIO** (Alex, 2026-07-29): when every leaf
+   component of a charted `at:`/`spread:` is a literal plain-scalar number, nudge
+   toward the ratio spelling (`at:(0.5, 0.3)` → `at:(50%, 30%)`) — numerically
+   identical, but only the ratio spelling self-documents as a chart fraction at the
+   call site instead of reading like a worldspace distance (the SAME numeric shape's
+   meaning in `gap:`/bare `at:`). Rationale: lints are how an author (or an agent)
+   gets steered to the sort-true spelling, making normalized-vs-worldspace
+   self-documenting without a hard refusal — decision 3 already proved a bare
+   scalar can't be BANNED (it's legitimately ambiguous, and the corpus depends on
+   it staying legal), so the lint is the improvement-tier answer to the same
+   ambiguity. Fires ONLY when every leaf is a literal number (a Name/expr leaf has
+   nothing static to rewrite) and NONE are already ratio (an all-ratio tuple has
+   nothing left to improve; a MIXED literal set — some `%`, some not — is left
+   alone too, conservative, so it never nags a half-converted tuple). Never fires in
+   bare mode (no chart, no ratio spelling to suggest). Ported to Rust's improvements
+   tier (which already carries 19 other I-codes) with the identical fire discipline.
+
+Corpus impact: the 2026-07-28 sweep's grep (re-confirmed at implementation time) found
+NO corpus asset using `at:`/`spread:` on bare `grid`/`linear` — decisions 1/2/3/4's
+E-ARG/E-SORT gates fire on ZERO existing corpus assets (`gen_sem.py`'s regenerated
+`E_EXPECT`/`W_EXPECT` are byte-identical to the committed versions). I-RATIO DOES fire
+on real corpus assets — 11 of them use a plain-scalar charted `at:`/`spread:` today
+(console.aitna, dish_sensor_bowl_v2.aitna, vent_collar_v3.aitna, …) — `I_EXPECT` grew
+ADDITIVELY (existing rows gained a trailing `I-RATIO:n`, or a new asset gained a new
+row; nothing removed, no other code's count moved). This is expected and correct: an
+improvement-tier lint newly existing is supposed to newly fire on code that predates
+it, exactly like I-MOUNT's 441 corpus fires — it does not change any asset's VALIDITY.
+
+Incidental Rust-port finding while porting decision 3: `sem.rs` bound EVERY `param`/
+independent-DOF NAME to a hardcoded `Type::new(SCALAR)` at all four bind sites
+(`prebind_member`, the full `StmtKind::Param` handler, and `walk_dof`'s `Dof::Param`
+arm — `Dof::Coupled` legitimately has no kind and is unaffected), discarding the
+declared `kind:` keyword entirely — so `param x: distance`'s NAME never inferred
+`Distance` on the Rust side, unlike the Python reference (`PARAM_KIND_SORT.get(st.kind,
+SCALAR)` in both its prebind and full-bind passes). `fuzz_sem`'s strict-superset gate
+caught it immediately (decision 3's own new lever, `missing E-SORT` on the Rust side).
+This is a GENERAL, pre-existing sort-inference gap — not scoped to `at:`/`spread:` —
+so it was fixed at its root (a new `param_kind_sort` table mirroring `PARAM_KIND_SORT`,
+wired into all three affected `bind` calls) rather than worked around locally; the fix
+is narrow (only the TYPE a param/DOF name's Type carries changes, nothing about domain/
+range checking), and the full test suite (including every existing corpus-oracle
+regression test) stayed green afterward — every other Rust consumer of a param's Type
+only ever tested broad `NUMERIC` membership, which a more specific NUMERIC subtype still
+satisfies, so nothing downstream depended on the coarse `Scalar`.

@@ -133,8 +133,9 @@ narrowly), but both are further evidence for decision 2: the arg-shape hole was
 wide enough to hide inside the test suite itself, not just authored assets.
 
 Decision 2 (below) is DONE for the cells surveyed (2026-07-28) — general
-arg-shape coverage sweep, with two cells escalated (bare grid/linear `at:`/
-`spread:` being total no-ops; the general `_v3` n>3-tuple truncation).
+arg-shape coverage sweep, with two cells escalated: bare grid/linear `at:`/
+`spread:` being total no-ops (DONE 2026-07-29, see the escalated bullet below
+and DECISIONS.md) and the general `_v3` n>3-tuple truncation (still open).
 
 `grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }` checks **VALID with no
 diagnostics** and builds a FLAT 2×2 at z=0. Measured 2026-07-26 (IR translations:
@@ -232,18 +233,22 @@ Two decisions, then the work:
 
    **ESCALATED — left unfixed, real arguments both ways:**
    - **Bare `grid`/`linear`'s `at:`/`spread:` are TOTAL no-ops, not a shape
-     problem.** `COMBINATOR_PARAMS` lists `at`/`spread` as legal names for
-     `grid`/`linear` (true only for CHARTED mode — `_chart_layout` reads
-     them), but the BARE-mode `_frames_for` branches for `grid`/`linear`
-     never consume them at all, regardless of what shape is written. This is
-     a different defect class from arg-shape truncation (the whole argument
-     is silently inert, not "wrong arity") and fixing it means picking a
-     bare-mode semantics for "`at:` on a rows×cols lattice" or "`spread:` on
-     a chart-free row" — a design call, not a refuse-vs-honour call. Refusing
-     the NAME in bare mode is the safe default (loud beats silent), but
-     honouring it (e.g. `at:` as a world-space recentre, matching bare
-     `ring`/`radial`'s `at:`) is also plausible and would be a nicer
-     capability. Needs a decision before either lands.
+     problem — DONE (2026-07-29), see DECISIONS.md "Bare `grid`/`linear`'s
+     `at:`/`spread:` no-op".** `COMBINATOR_PARAMS` lists `at`/`spread` as
+     legal names for `grid`/`linear` (true only for CHARTED mode —
+     `_chart_layout` reads them), but the BARE-mode `_frames_for` branches for
+     `grid`/`linear` never consumed them at all, regardless of what shape was
+     written. Ratified (Alex): `at:` is HONOURED as a full 3-axis world-space
+     recentre translate (matching bare `ring`/`radial`'s pre-existing `at:`);
+     `spread:` is REFUSED loudly (E-ARG — free space has no bounded [0,1]
+     domain to normalize against). Charted `at:`/`spread:` also gained a
+     coordinate-space SORT gate both directions (a `Distance`-sorted component
+     charted, or a `Ratio`-sorted component bare, is E-SORT) and a new
+     improvement-tier lint (I-RATIO) nudging a plain-scalar charted literal
+     toward the ratio spelling. Ported to Rust (`sem.rs`, `compile.rs`); en
+     route the port also surfaced and fixed a general, pre-existing gap where
+     Rust bound every `param`/independent-DOF name to a bare `Scalar`
+     regardless of its declared `kind:` (see DECISIONS.md for detail).
    - **The general `_v3` scalar/vector coercion silently truncates ANY
      n>3-component tuple** (`t = list(val) + [fill]*(3-len(val))` — for
      `len(val) > 3` this pads with a NEGATIVE count, i.e. does nothing, and

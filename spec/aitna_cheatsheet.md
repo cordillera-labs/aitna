@@ -342,9 +342,13 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ```
 radial    radial count:6 radius:2 of { bolt }   (WORLD XY only — no axis param; for a ring in
             any other plane use `place (ring count:6 radius:2 at:(0,0,1))`, whose `at:` IS the axis)
-grid      grid rows:4 cols:3 gap:(2,2) of { tile }   (2-D pitch only — a bare grid has no
-            third axis to price; a literal 3-tuple `gap:` is refused, E-ARG)
-linear    linear count:8 offset:(1,0,0) of { rung }
+grid      grid rows:4 cols:3 gap:(2,2) at:(0,0,1) of { tile }   (2-D pitch only — a bare grid has no
+            third axis to PRICE (gap:/spread:); a literal 3-tuple `gap:` is refused, E-ARG. `at:` IS
+            a 3-axis world-space recentre translate of the lattice — a POINT, same as ring/radial's
+            `at:` below. Bare `spread:` is refused (E-ARG — no bounded [0,1] domain in free space to
+            normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill)
+linear    linear count:8 offset:(1,0,0) at:(0,0,1) of { rung }   (bare `at:` recentres the row, same
+            3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
 place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
 scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
@@ -710,7 +714,17 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   Spacing keywords are IDENTICAL to mounting parts (above): `gap:`/`offset:` = metric
   pitch, `spread:` = normalized ratio (`(a..b, c..d)` fills the chart); a `grid`'s
   `cols` walk chart-u and `rows` walk chart-v (so `spread:(su, sv)` is `(u=cols, v=rows)`),
-  a `linear` row walks chart-u.
+  a `linear` row walks chart-u. Charted `at:`/`spread:` coords are RATIO-space, not
+  worldspace — a `Distance`-sorted value (a `param x: distance`) is refused there
+  (E-SORT; it belongs in `gap:` or a bare worldspace `at:`), and a plain-scalar
+  literal is nudged (I-RATIO, an improvement, not a refusal) toward the ratio
+  spelling — `at:(0.5, 0.3)` and `at:(50%, 30%)` build identically, but only the
+  ratio spelling self-documents as a chart fraction at the call site. Bare mode is
+  the mirror image: `at:` there is a worldspace POINT (3-axis recentre, §3.8
+  combinators table above), so a `%` component there is the reverse confusion and
+  is refused too (E-SORT); bare `spread:` has no domain to normalize against at all
+  and is refused outright (E-ARG — mount `on <surface>` for the ratio-fill, or use
+  `gap:`/`offset:` for a metric pitch in free space).
   Emboss/engrave distribute on flat AND cylinder-wall hosts; a distributed
   **decal** is flat-host only for now (emboss a curved wall, or place the marks
   with individual `@ (u%,v%)` anchors).
