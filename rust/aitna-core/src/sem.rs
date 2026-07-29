@@ -8965,9 +8965,26 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
 /// `Any`. Used to type a fn's NAME when it is REFERENCED AS A VALUE (not called):
 /// `fn mk(): Solid = …` then `let s: Path = mk` is an E-SORT via `check_let_ann`,
 /// exactly as the reference reports; a `ret`-less fn stays `Any` (no regression).
+///
+/// NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice, ratified
+/// DECISIONS.md 2026-07-29): tries BOTH kind tables, exactly as
+/// `mint_let_sort` does for `let` — `ann_sort`'s capitalized sort names
+/// first, then `param_kind_sort_opt`'s lowercase kind keywords (mirroring
+/// `param x: distance`). Without this, `fn mk(rr: distance)` bound `rr: Any`
+/// (`ann_sort` has no lowercase spelling) — the SAME two-table casing gap the
+/// `let`-mint fix closed for `let`. NUMERIC kinds only — a value-sort
+/// annotation is already resolved by `ann_sort` above, and
+/// `param_kind_sort_opt`'s `"bool"` entry (→ Bool, not numeric) is correctly
+/// excluded here.
 fn ann_type(ann: Option<&str>) -> Type {
     use crate::types::*;
-    let Some(srt) = ann.and_then(ann_sort) else {
+    let Some(ann_str) = ann else {
+        return Type::new(ANY);
+    };
+    let srt = ann_sort(ann_str).or_else(|| {
+        param_kind_sort_opt(ann_str).filter(|k| is_numeric(k))
+    });
+    let Some(srt) = srt else {
         return Type::new(ANY);
     };
     if srt == SOLID {
@@ -12860,6 +12877,64 @@ mod tests {
         )
         .is_empty());
         assert!(codes("s = shape {\n  part p = cube(1) |> rotz(0.3)\n}").is_empty());
+    }
+
+    /// NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice,
+    /// ratified DECISIONS.md 2026-07-29): a `fn` param's LOWERCASE numeric-
+    /// kind annotation (`fn mk(rr: distance)`, mirroring `param x: distance`
+    /// — `ann_type` used to resolve ONLY `ann_sort`'s capitalized table, so
+    /// `rr` bound `Any`) now mints, exactly as `let`'s lowercase spelling
+    /// does. Observable the same way the `let`-mint tests are: feed the
+    /// param into the charted `at:` gate, which only fires on a Distance-kind
+    /// leaf.
+    #[test]
+    fn fn_param_lowercase_numeric_kind_mint_reaches_charted_at_gate() {
+        assert_eq!(
+            codes(concat!(
+                "fn mk(rr: distance): Solid = {\n",
+                "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
+                "  let top: Surface = planar(normal:(0,0,1)) on base\n",
+                "  result grid(rows:2, cols:2, at:(rr, 0.3)) on top of { cube(0.05) }\n",
+                "}\n",
+                "s = shape {\n  part p = mk(0.3)\n}\n",
+            )),
+            vec!["E-SORT"]
+        );
+        // the CAPITALIZED spelling already worked before this phase — stays
+        // working (this phase adds the lowercase table, doesn't remove the
+        // capitalized one).
+        assert_eq!(
+            codes(concat!(
+                "fn mk(rr: Distance): Solid = {\n",
+                "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
+                "  let top: Surface = planar(normal:(0,0,1)) on base\n",
+                "  result grid(rows:2, cols:2, at:(rr, 0.3)) on top of { cube(0.05) }\n",
+                "}\n",
+                "s = shape {\n  part p = mk(0.3)\n}\n",
+            )),
+            vec!["E-SORT"]
+        );
+        // boundary: the same param fed into `gap:` (its legitimate metric
+        // home) stays clean — the mint doesn't over-fire.
+        assert!(codes(concat!(
+            "fn mk(rr: distance): Solid = {\n",
+            "  let base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n",
+            "  let top: Surface = planar(normal:(0,0,1)) on base\n",
+            "  result grid(rows:2, cols:2, gap:(rr, 0.3)) on top of { cube(0.05) }\n",
+            "}\n",
+            "s = shape {\n  part p = mk(0.3)\n}\n",
+        ))
+        .is_empty());
+        // a NON-numeric lowercase `param`-kind word (`bool`) is deliberately
+        // NOT minted here (value-sort resolution untouched) — a `fn` param
+        // annotated `bool` still resolves via its own path, not this one;
+        // pinned as a smoke test that adding the numeric fallback didn't
+        // widen scope to non-numeric kinds.
+        assert!(codes(concat!(
+            "fn mk(b: bool): Solid = cube(1)\n",
+            "s = shape {\n  part p = mk(true)\n}\n",
+        ))
+        .is_empty());
     }
 
     #[test]

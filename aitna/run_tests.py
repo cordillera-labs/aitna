@@ -2224,6 +2224,58 @@ asset = shape {
 }
 """)
 
+# NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice, ratified
+# DECISIONS.md 2026-07-29): a `fn` param's LOWERCASE numeric-kind annotation
+# (`fn mk(rr: distance)`, mirroring `param x: distance`) now mints — `ann_type`
+# used to resolve ONLY the capitalized `ANN_SORT` table, so `rr` bound `Any`
+# and this stayed clean before this phase (the SAME two-table casing gap the
+# `let`-mint fix closed for `let`, RESEARCH.md's "two spellings, two tables"
+# landmine). Observable via the charted `at:` gate, which only fires on a
+# Distance-kind leaf.
+NEG["E-SORT fn param LOWERCASE numeric-kind mint reaches charted at:"] = ("E-SORT", """
+fn mk(rr: distance): Solid = {
+  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  let top: Surface = planar on base normal:(0,0,1)
+  result grid rows:2 cols:2 at:(rr, 0.3) on top of { cube 0.05 }
+}
+asset = shape {
+  part b = mk(0.3)
+}
+""")
+# the CAPITALIZED spelling already worked before this phase (ANN_SORT) — this
+# phase adds the lowercase table, doesn't remove the capitalized one.
+NEG["E-SORT fn param CAPITALIZED numeric-kind mint reaches charted at: (unaffected)"] = ("E-SORT", """
+fn mk(rr: Distance): Solid = {
+  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  let top: Surface = planar on base normal:(0,0,1)
+  result grid rows:2 cols:2 at:(rr, 0.3) on top of { cube 0.05 }
+}
+asset = shape {
+  part b = mk(0.3)
+}
+""")
+# boundary: the SAME param fed into `gap:` (its legitimate metric home) stays
+# clean — the mint doesn't over-fire.
+POS["fn_param_lowercase_numeric_kind_gap_stays_legal"] = """
+fn mk(rr: distance): Solid = {
+  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
+  let top: Surface = planar on base normal:(0,0,1)
+  result grid rows:2 cols:2 gap:(rr, 0.3) on top of { cube 0.05 }
+}
+asset = shape {
+  part b = mk(0.3)
+}
+"""
+# a non-numeric lowercase `param`-kind word (`bool`) is deliberately NOT
+# minted by this fix (value-sort resolution untouched) — smoke-pins that
+# adding the numeric fallback didn't widen scope to non-numeric kinds.
+POS["fn_param_bool_kind_unaffected"] = """
+fn mk(b: bool): Solid = cube 1
+asset = shape {
+  part b = mk(true)
+}
+"""
+
 # NUMERIC_SORTS_PLAN.md §3.2 / Phase A2 (numeric-sort enforcement slice):
 # `%`-literal Ratio minting is GLOBAL (`_inf_Num`, the general `infer()`
 # dispatch) in Python — this pins that a Range literal's `%` endpoints reach

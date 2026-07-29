@@ -736,6 +736,21 @@ class Checker:
         if not ann:
             return ANY
         srt = ANN_SORT.get(ann)
+        # NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice,
+        # ratified DECISIONS.md 2026-07-29): a `fn` param/return annotation
+        # tries BOTH kind tables, exactly as `_mint_let_sort` does for `let` —
+        # `ANN_SORT`'s capitalized sort names first, then `PARAM_KIND_SORT`'s
+        # lowercase kind keywords (mirroring `param x: distance`). Without
+        # this, `fn mk(rr: distance)` bound `rr: Any` (ANN_SORT has no
+        # lowercase spelling), the SAME two-table casing gap the `let`-mint
+        # fix closed for `let`. NUMERIC kinds only — a value-sort annotation
+        # (Solid/Surface/Path/…) is already resolved above via `ANN_SORT`, and
+        # `PARAM_KIND_SORT`'s "bool" entry (→ BOOL, not NUMERIC) is correctly
+        # excluded here (value-sort resolution is untouched).
+        if srt is None:
+            _pk = PARAM_KIND_SORT.get(ann)
+            if _pk in NUMERIC:
+                srt = _pk
         if srt == SOLID:
             return T(SOLID, FIELD, FACES, EDGES)
         if srt == SURFACE:
