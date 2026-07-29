@@ -301,6 +301,28 @@ BOUNDARY = [
      "s = shape {\n  part b = cube((0.6, 0.6, 0.1))\n"
      "  part h = b |> inset(size:(0.4, 0.3, 0.9)) on (planar(normal: (0, 0, 1)))\n}\n",
      "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a 2-tuple bare
+    # `at:` (grid/linear/ring/radial, no `on` host) is now REFUSED — AMENDS
+    # the prior bare-at:/spread: slice's choice to honour it as (x,y,0), which
+    # was justified ONLY by the general `_v3`/`.v3()` fill law this slice
+    # removes. Distinct site from `charted_at_3tuple` above (that's the
+    # CHARTED at:'s 3+-tuple gate; this is bare at:'s 2-tuple gate).
+    ("bare_at_2tuple",
+     "s = shape {\n  part b = grid(rows:2, cols:2, gap:(1, 1), at:(3, 4)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 4 (DECISIONS.md 2026-07-29): a literal
+    # tuple at a slot `_PRIM_ARG_SORT`/`prim_arg_spec` types as a 3-vector
+    # (box min:/max:, cube size:) must be EXACTLY 3 components — `_v3`/
+    # `.v3()` no longer pads/truncates a short/long tuple.
+    ("vec_slot_arity_box_min", "d = box(min:(0,0), max:(1,1,1))\n", "E-ARG"),
+    # STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29): `scatter`'s
+    # `scale:` is documented as a (lo, hi) PAIR — a 3rd+ component used to be
+    # silently dropped (the same truncation family as the bare-grid gap bug).
+    ("scatter_scale_3tuple",
+     "s = shape {\n  part b = cube((1, 1, 1))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on b\n"
+     "  part g = scatter(count:4, scale:(0.5, 1.5, 2.0)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
     ("pipe_op_positional", "d = panel(cube(1), 0.2)\n", "E-ARG"),
     ("transform_arity", "d = cube(1) |> rotate(0.5)\n", "E-ARG"),
     ("math1_arity", "d = cos(1, 2)\n", "E-ARG"),

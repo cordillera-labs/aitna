@@ -643,11 +643,15 @@ def _inject_combinator_probe(prog, rng):
     `param` or (post the `let`-binding fix) a `let` — (decision 3), grid's
     `gap:` fed a RATIO-sorted leaf (NUMERIC_SORTS_PLAN.md Phase C1), or
     rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted leaf
-    (Phase C2)."""
+    (Phase C2). STRICT-VECTOR-ARITY (DECISIONS.md 2026-07-29) adds three more:
+    a bare `at:` 2-tuple (decision 3, AMENDS the prior pad-with-0 behaviour), a
+    literal tuple of arity != 3 at a slot the prim-arg-sort table types as a
+    3-vector (decision 4, `box min:`/`max:`), and a `scatter` `scale:` 3+-tuple
+    (decision 5, its documented arity is the (lo, hi) pair)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    k = rng.randrange(13)
+    k = rng.randrange(16)
     if k == 0:                                      # combinator typo'd named arg
         h = F.pick(rng, _COMBINATORS)
         call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
@@ -748,8 +752,8 @@ def _inject_combinator_probe(prog, rng):
         clause = {} if rng.random() < 0.5 else {"on": _flat_chart_host()}
         expr = A.Call(head="grid", pos=[], named=named, clause_expr=clause,
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
-    else:
-        # k == 12: NUMERIC_SORTS_PLAN.md Phase C2 (DECISIONS.md 2026-07-29):
+    elif k == 12:
+        # NUMERIC_SORTS_PLAN.md Phase C2 (DECISIONS.md 2026-07-29):
         # rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted
         # leaf — the spec fixes the arg's kind (an Angle). Rotates both the
         # head and the wrong kind, and (again) the declaration form.
@@ -768,6 +772,35 @@ def _inject_combinator_probe(prog, rng):
             args.append(A.VecLit(items=[A.Num(val=0), A.Num(val=0), A.Num(val=1)]))
         op = A.Call(head=h, pos=args, named={}, clause_expr={}, blocks={})
         expr = A.Pipe(left=_cube(), right=op)
+    elif k == 13:
+        # STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a bare
+        # `at:` 2-tuple (grid/linear/ring/radial, no `on` host) is now
+        # REFUSED — AMENDS the prior bare-at:/spread: slice's pad-with-0
+        # choice. Distinct from k==5 (that's the CHARTED at:'s 3+-tuple
+        # gate).
+        h = F.pick(rng, ["grid", "linear", "ring", "radial"])
+        named = _core_named_for(h, rng)
+        named["at"] = A.VecLit(items=[A.Num(val=0.3), A.Num(val=0.4)])
+        expr = A.Call(head=h, pos=[], named=named, clause_expr={},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.05))})
+    elif k == 14:
+        # STRICT-VECTOR-ARITY decision 4 (DECISIONS.md 2026-07-29): a literal
+        # tuple of arity != 3 at a slot `_PRIM_ARG_SORT`/`prim_arg_spec` types
+        # as a 3-vector (`box min:`/`max:`) — `_v3`/`.v3()` no longer pads/
+        # truncates a short/long tuple.
+        bad = A.VecLit(items=[A.Num(val=0.0), A.Num(val=0.0)])
+        good = A.VecLit(items=[A.Num(val=1.0), A.Num(val=1.0), A.Num(val=1.0)])
+        expr = A.Call(head="box", pos=[], named={"min": bad, "max": good},
+                      clause_expr={}, blocks={})
+    else:
+        # k == 15: STRICT-VECTOR-ARITY decision 5 (DECISIONS.md 2026-07-29):
+        # `scatter`'s `scale:` is documented as a (lo, hi) PAIR — a 3rd+
+        # component used to be silently dropped (the bare-grid-gap
+        # truncation family).
+        scale = A.VecLit(items=[A.Num(val=0.5), A.Num(val=1.5), A.Num(val=2.0)])
+        expr = A.Call(head="scatter", pos=[], named={"count": A.Num(val=4), "scale": scale},
+                      clause_expr={"on": _flat_chart_host()},
+                      blocks={"of": A.Closure(params=[], body=_cube(0.02))})
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
 
 

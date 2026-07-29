@@ -10,6 +10,7 @@ anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
+bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME
 bare_grid_3tuple_gap.aitna E-ARG
 bare_grid_gap_ratio.aitna E-SORT
@@ -88,6 +89,7 @@ revolve_flat_disc.aitna W-REVOLVE-FLAT
 revolve_flat_sector.aitna W-REVOLVE-FLAT
 rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
+scatter_scale_3tuple.aitna E-ARG
 shadow_const_name.aitna W-NAME-CONST
 shadow_operator_head.aitna W-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
@@ -106,4 +108,5 @@ transform_arity.aitna E-ARG
 travel_seg_rigid_on_arc.aitna I-TRAVEL-SEG
 unknown_head.aitna E-NAME
 unresolved_name.aitna E-NAME
+vec_slot_arity_box_min.aitna E-ARG
 where_false_at_default.aitna W-WHERE-REST
