@@ -1,4 +1,5 @@
 assets__lib__hinge_walker.aitna I-LABEL-NAME:1
+eval__programs__airlock_keypad.aitna I-RATIO:1
 eval__programs__align_probe.aitna I-LET:1
 eval__programs__archive_drawers.aitna I-ARRAY:1,I-COUPLE:1,I-HOLLOW:1,I-MOUNT:3
 eval__programs__banked_curve.aitna I-DOUBLE-SIDED:2
@@ -13,15 +14,20 @@ eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
 eval__programs__centrifuge.aitna I-MOUNT:1
 eval__programs__chalice.aitna I-DOUBLE-SIDED:1
+eval__programs__console.aitna I-RATIO:1
+eval__programs__console_deck.aitna I-RATIO:1
 eval__programs__conveyor_curved.aitna I-ARRAY:1
 eval__programs__conveyor_straight.aitna I-LET:1,I-MOUNT:1
 eval__programs__conveyor_tee.aitna I-ARRAY:2,I-LET:3
 eval__programs__cooling_towers.aitna I-LET:3
 eval__programs__cracked_hull_plate.aitna I-LABEL-NAME:1
 eval__programs__dish_sensor_bowl.aitna I-DOUBLE-SIDED:1
+eval__programs__dish_sensor_bowl_v2.aitna I-RATIO:1
+eval__programs__dist_mark_probe.aitna I-RATIO:2
 eval__programs__draped_cable.aitna I-MIRROR:1
 eval__programs__drawer_cabinet.aitna I-HOLLOW:1,I-MOUNT:3
 eval__programs__edges_probe.aitna I-LET:1
+eval__programs__facing_probe.aitna I-RATIO:3
 eval__programs__fuel_depot.aitna I-MIRROR:1
 eval__programs__gauges.aitna I-ARRAY:4,I-LET:7
 eval__programs__gear_spinner_beacon.aitna I-MOUNT:4
@@ -39,6 +45,7 @@ eval__programs__indicator_console.aitna I-LET:1
 eval__programs__inner_rib_pipe.aitna I-DOUBLE-SIDED:1
 eval__programs__instrument_console.aitna I-ANIM-OVER:1,I-LET:1
 eval__programs__iris_hatch.aitna I-ANIM-OVER:1,I-RIG:1
+eval__programs__keypad_grid_probe.aitna I-RATIO:1
 eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
@@ -49,6 +56,7 @@ eval__programs__millipede_drone.aitna I-LABEL-NAME:1
 eval__programs__mining_crawler.aitna I-ARRAY:1,I-LABEL-NAME:1,I-LET:1
 eval__programs__nautilus_ornament.aitna I-LABEL-NAME:1
 eval__programs__orbital_dock.aitna I-LET:2
+eval__programs__orbital_ring.aitna I-RATIO:1
 eval__programs__overlap_relief_probe.aitna I-LET:1
 eval__programs__pan_tilt_camera.aitna I-MOUNT:1
 eval__programs__parked_tool_arm.aitna I-LET:1,I-MIRROR:1
@@ -56,10 +64,11 @@ eval__programs__parts_drawer.aitna I-HOLLOW:2,I-LABEL-NAME:7
 eval__programs__parts_drawer_v2.aitna I-HOLLOW:2,I-LABEL-NAME:7
 eval__programs__pile_driver.aitna I-ARRAY:2,I-LET:1
 eval__programs__planar_cut_probe.aitna I-LET:1
-eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2
+eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2,I-RATIO:4
 eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
 eval__programs__reactor_core.aitna I-MIRROR:1
 eval__programs__revolve_probe.aitna I-LET:1
+eval__programs__rivet_field_panel.aitna I-RATIO:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
 eval__programs__scanner_pylon.aitna I-LET:1
 eval__programs__semaphore_signal.aitna I-LET:1
@@ -75,6 +84,7 @@ eval__programs__tower_crane.aitna I-LET:9,I-MOUNT:61
 eval__programs__traction_plate.aitna I-LET:1
 eval__programs__truss_probe.aitna I-LET:1
 eval__programs__turned_vase.aitna I-DOUBLE-SIDED:1
+eval__programs__vent_collar_v3.aitna I-RATIO:2
 eval__programs__walker_bot.aitna I-ARRAY:3,I-COUPLE:2
 eval__programs__wall_hook.aitna I-LET:1
 eval__programs__weld_probe.aitna I-DOUBLE-SIDED:1
