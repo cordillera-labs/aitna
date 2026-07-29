@@ -89,6 +89,40 @@ Still open (deliberately): the plane-VALUE spelling (`mirror (plane …)`) —
 
 ## bug: bare `grid` SILENTLY DROPS the z of `gap:` — and the corpus never tests a 3-tuple gap
 
+**Decision 1 DONE (2026-07-28).** A bare `grid`'s literal 3+-tuple `gap:` is now
+refused with `E-ARG` ("a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no
+third axis to price; give `gap:(gx, gy)`") — checker (`checker.py` `_inf_Call`,
+gated on `h == "grid"` with no `on` host) + evaluator runtime backstop for a
+non-literal gap (`evaluator.py::_frames_for` grid branch) + the Rust port
+(`sem.rs::infer_call`, `compile.rs::grid_gap`). Contract is ARITY, not VALUE — a
+3-tuple is refused even when z is `0` (the cheatsheet's own advertised example).
+A 2-tuple stays valid; a **scalar gap is honoured** (broadcasts to `(g, g, 0)` in
+`_frames_for` already, explicitly, NOT via the general `_v3` scalar-broadcast —
+so it was never actually truncating; no evaluator change needed there). A
+non-literal (variable) gap is checker-silent by design; the evaluator backstop
+carries the same arity-not-value contract at runtime. Scope fence held: only
+`grid` changed; `ring`/`radial`/`linear` (`offset:` is legitimately 3-D) are
+untouched, and the CHARTED `grid … on S` mode (`_chart_layout`/`chart_layout_grid`,
+which ALSO silently slices a 3-tuple via `_split2`/`(su, sv)`) was deliberately
+NOT touched by this slice — same defect, but out of scope; folds into decision 2.
+FORWARD-COMPAT is recorded as a comment at both refusal sites and in
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` C.3: once `layers:` lands, this becomes
+CONDITIONAL (2-tuple without `layers:`, 3-tuple with) — never delete outright.
+
+Corpus sweep (2026-07-28): no `*.aitna` corpus asset uses a 3-tuple grid gap
+(confirmed by grep — matches the original finding). But TWO of the repo's own
+Python test fixtures DID, and both were silently wrong the same way: the checker
+suite's `POS["uniform_group_distributes"]` used `grid rows:3 cols:3 gap:(1,1,0)`
+(fixed to the 2-tuple `(1,1)` — the test is about Uniform-group distribution, not
+gap shape, so the 3-tuple was incidental) and `fuzz.py`'s
+`gen_degenerate_instancing` emitted `grid … gap:(0,0,0)` for its B-ZFIGHT
+adversarial case (fixed to `(0,0)` — z was never meaningful there either). Neither
+is a corpus asset (so the original "not one corpus asset" claim still holds
+narrowly), but both are further evidence for decision 2: the arg-shape hole was
+wide enough to hide inside the test suite itself, not just authored assets.
+
+Decision 2 (below) remains OPEN — general arg-shape coverage sweep, not started.
+
 `grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }` checks **VALID with no
 diagnostics** and builds a FLAT 2×2 at z=0. Measured 2026-07-26 (IR translations:
 `(±0.15, ±0.15, 0.0)` — the `0.9` vanishes).
@@ -112,17 +146,18 @@ not have now. That is a separate feature and must not be a prerequisite for fixi
 this.)
 
 **How it got missed — a corpus arg-combination hole, and it is systemic.** The
-cheatsheet's own combinator table advertises the 3-tuple form
-(`aitna_cheatsheet.md:345`: `grid rows:4 cols:3 gap:(2,2,0) of { tile }`) and
-**not one corpus asset passes a 3-tuple `gap`** — every use is a 2-tuple (swept
-`eval/programs/*.aitna` + `assets/`, 2026-07-26). Even the advertised example
-would not have caught it: its z is `0`. So the gate battery covers the arg
-*names* thoroughly and the arg *shapes* thinly.
+cheatsheet's own combinator table advertised the 3-tuple form
+(`aitna_cheatsheet.md:345`: `grid rows:4 cols:3 gap:(2,2,0) of { tile }` — FIXED
+2026-07-28 to the 2-tuple form as part of decision 1) and **not one corpus asset
+passes a 3-tuple `gap`** — every use is a 2-tuple (swept `eval/programs/*.aitna` +
+`assets/`, 2026-07-26). Even the advertised example would not have caught it: its
+z is `0`. So the gate battery covers the arg *names* thoroughly and the arg
+*shapes* thinly.
 
 Two decisions, then the work:
-1. **Refuse the 3-tuple** with `E-ARG` ("a bare `grid` is a 2-D lattice — a
-   3-tuple `gap` has no third axis to price"). Cheap, correct now, and forecloses
-   nothing.
+1. **DONE (2026-07-28) — refuse the 3-tuple** with `E-ARG` ("a bare `grid` is a
+   2-D lattice — a 3-tuple `gap` has no third axis to price"). Cheap, correct
+   now, and forecloses nothing. See the status paragraph above.
 2. **Widen the arg-shape coverage generally.** This class — a named arg accepted
    with the wrong arity and silently truncated — is the same family as the
    `panel 0.2` positional drop and the `sector`/`halfspace` named-vs-positional

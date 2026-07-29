@@ -308,6 +308,20 @@ question as, a third axis. If C.3 later lands, the z slot acquires a meaning it
 does not have today; until then a third component has no axis to price and should
 be **refused loudly** rather than truncated. Filed in TODO on that footing.
 
+**Status (2026-07-28): the refusal shipped** (TODO decision 1) — a bare `grid`'s
+literal 3+-tuple `gap:` is `E-ARG` in both the reference checker and the Rust
+port, with a runtime backstop for a non-literal gap in both evaluators. It is
+deliberately NOT wired to `layers:` (which doesn't exist yet) — **when `layers:`
+lands, this gate must become CONDITIONAL by mode: a 2-tuple `gap:` stays legal
+WITHOUT `layers:`, and a 3-tuple becomes legal WITH `layers:`** (the z slot then
+prices the layer pitch). Never delete the refusal outright — gate it on whether
+`layers:` is present. Comments recording this constraint live at both refusal
+sites (`checker.py` `_inf_Call`, `rust/aitna-core/src/sem.rs` `infer_call`) and
+their runtime backstops (`evaluator.py::_frames_for`, `compile.rs::grid_gap`).
+The CHARTED `grid … on S` mode has the same defect (`_chart_layout`/
+`chart_layout_grid` silently slice a 3-tuple `gap:`/`spread:` too) and was left
+untouched — narrower scope than this fix; folds into TODO decision 2.
+
 **Space groups: skip.** 230 of them; the honest use cases are crystal models
 (niche) and things nobody would reach for a group name to express. The 3-D
 *lattice packings* are the useful abstraction, and C.3 is them.

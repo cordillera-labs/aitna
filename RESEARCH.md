@@ -395,6 +395,36 @@ name-heuristic once — which is exactly how a divergence hid). Imported ports
 resolve via `module_defs`, NOT `self.modules` (the type map). Wrong map = wrong
 sort = a silently-misrouted mate.
 
+### An arg-arity silent-truncation bug hides in TWO places, not one — and in the test suite, not just the corpus
+
+Fixing the bare-`grid` 3-tuple `gap:` drop (TODO, `_frames_grid` slicing `[:2]`)
+surfaced two more instances of the exact same failure mode nearby, worth naming
+so decision 2 (the general arg-shape sweep) knows where to look first:
+
+1. **The CHARTED mode has the identical defect, untouched by this fix.**
+   `grid … on S gap:(gx, gy, gz)` (a mounted/charted grid) reaches
+   `_chart_layout`'s `self._split2(spec)` (`evaluator.py`), which reads
+   `g[0], g[1]` and silently ignores a third component — same silent-truncation
+   shape as the bare-mode bug, same head, different code path (`_chart_layout`
+   vs `_frames_for`/`_frames_grid`), and NOT gated by this fix (verified: a
+   `grid … on <flat face> gap:(0.5, 0.5, 0.9)` still builds with no error).
+   Deliberately out of scope for the bare-grid slice — narrower fix, not a
+   half-fix — but it means "fix `grid`'s `gap:` arity" is not actually done
+   until this sibling site is too.
+
+2. **The bug had already reached the repo's OWN test fixtures, not just
+   hypothetical author code.** `aitna/run_tests.py`'s
+   `POS["uniform_group_distributes"]` used a bare `grid rows:3 cols:3
+   gap:(1,1,0)` (incidental — the test is about Uniform-group distribution, not
+   gap shape) and `aitna/fuzz.py`'s `gen_degenerate_instancing` emitted `grid …
+   gap:(0,0,0)` for its B-ZFIGHT adversarial probe. Both are 3-tuple grid gaps
+   that were silently accepted and truncated before this fix, and both had to
+   be rewritten to 2-tuples once the refusal landed. Neither is a `*.aitna`
+   corpus asset, so the original "not one corpus asset passes a 3-tuple gap"
+   claim (TODO) still holds narrowly — but it means a corpus grep alone
+   under-counts an arg-shape hole's actual reach; the Python test/fuzz sources
+   need the same grep.
+
 ---
 
 ## Geometry & Realize
