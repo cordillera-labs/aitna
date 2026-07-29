@@ -121,7 +121,9 @@ is a corpus asset (so the original "not one corpus asset" claim still holds
 narrowly), but both are further evidence for decision 2: the arg-shape hole was
 wide enough to hide inside the test suite itself, not just authored assets.
 
-Decision 2 (below) remains OPEN — general arg-shape coverage sweep, not started.
+Decision 2 (below) is DONE for the cells surveyed (2026-07-28) — general
+arg-shape coverage sweep, with two cells escalated (bare grid/linear `at:`/
+`spread:` being total no-ops; the general `_v3` n>3-tuple truncation).
 
 `grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }` checks **VALID with no
 diagnostics** and builds a FLAT 2×2 at z=0. Measured 2026-07-26 (IR translations:
@@ -158,14 +160,108 @@ Two decisions, then the work:
 1. **DONE (2026-07-28) — refuse the 3-tuple** with `E-ARG` ("a bare `grid` is a
    2-D lattice — a 3-tuple `gap` has no third axis to price"). Cheap, correct
    now, and forecloses nothing. See the status paragraph above.
-2. **Widen the arg-shape coverage generally.** This class — a named arg accepted
-   with the wrong arity and silently truncated — is the same family as the
-   `panel 0.2` positional drop and the `sector`/`halfspace` named-vs-positional
-   drift already recorded in TECH_DEBT/`vocab.py:145-152`. Worth a sweep: for
-   every combinator/pipe-op arg, one corpus or fuzz case per accepted SHAPE
-   (scalar / 2-tuple / 3-tuple / range), asserting each is either honoured or
-   refused — never truncated. `fuzz_sem`'s arg-family levers are the natural
-   home (recent commits already added prim/combinator arg-family levers).
+2. **Widen the arg-shape coverage generally — DONE for the cells surveyed
+   (2026-07-28), two cells ESCALATED (below).** This class — a named arg
+   accepted with the wrong arity and silently truncated — is the same family
+   as the `panel 0.2` positional drop and the `sector`/`halfspace`
+   named-vs-positional drift recorded in `vocab.py:145-152`/`251-260` —
+   already fixed (checker `PIPE_OP_PARAMS`/named `PRIM_PARAMS` validation);
+   confirmed still fixed, no new action there.
+
+   **Surveyed:** every `COMBINATOR_PARAMS`/`PIPE_OP_PARAMS` arg (`vocab.py`),
+   bare AND charted mode, through both `checker.check_text` and the evaluator.
+   `PRIM_PARAMS` vector args (`cube size:`, `box min:/max:`) and `scatter`'s
+   `scale:` were probed too but are OUT OF the declared table-driven scope
+   (not in `COMBINATOR_PARAMS`/`PIPE_OP_PARAMS`) — see ESCALATED below.
+
+   **Fixed (checker E-ARG literal + evaluator runtime backstop + Rust
+   `sem.rs`/`compile.rs` port, mirroring the bare-grid pattern):**
+   - Charted `at:` (grid/linear/ring/radial `… on S`) — a chart is
+     INTRINSICALLY 2-D (χ:[0,1]²→Frame), so this refusal is UNCONDITIONAL
+     (not the bare-grid gap's `layers:` forward-compat carve-out). A literal
+     3+-tuple used to be silently sliced to `(u,v)` by `_chart_layout`.
+   - Charted `grid`'s `gap:`/`spread:` — the CHARTED sibling of decision 1's
+     bare-grid fix, deliberately left out of that slice (RESEARCH.md). Same
+     UNCONDITIONAL 2-D-domain reasoning; `_split2` used to read only the
+     first two of any-length input.
+   - Charted `linear`'s `offset:`/`gap:`/`spread:` — TWO invalid shapes
+     refused: a 3+-tuple (no axis for the extra component), and a nested
+     `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
+     axis; `at:(u, v)` is the documented way to anchor the row off-centre on
+     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     IS the range spelling (`lo..hi` evaluates to the identical plain
+     2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
+     dropping `hi` (a genuine behavior FIX, not just a new refusal).
+   - `inset`'s `size:` — frames a 2-D rect `(w, h)` on the mounted face; a
+     3-tuple has no third axis either. (Checker-only: `inset`'s own geometry
+     build is UNPORTED to Rust entirely — a pre-existing, unrelated gap — so
+     there is no Rust runtime backstop site to port yet.)
+
+   **Corpus fallout, both fixed in the same slice:**
+   - `aitna/eval/programs/gauges.aitna` — `linear … offset:(0.3, 0, 0)` on a
+     charted mount (3-tuple, y/z always 0) → rewritten to the scalar
+     `offset:0.3`. Geometry-neutral (the old truncation already used only the
+     `0.3`).
+   - `aitna/eval/programs/vent_collar_v3.aitna` (`bolt_ring`/`fin_ring`) and
+     `inner_track_ring.aitna` (`guide_pads`) used the INVALID nested
+     `spread:(u_range, v_range)` spelling this fix now refuses — and their own
+     comments state the INTENDED behavior ("v = 0.3 places bolts…", "v = 0.72
+     places fins…") that the old code never actually delivered: `v_spec` was
+     silently discarded every time, so both rings in `vent_collar_v3` landed
+     at the same default `v=0.5`, not their documented heights. Rewritten to
+     the documented `at:(u, v)` mechanism (`at:(0.5, 0.3)` / `at:(0.5, 0.72)`
+     with bare `linear` for the already-full `0..1` u-fill) — a GEOMETRY
+     change for `vent_collar_v3` (bolts/fins now actually separate in height,
+     matching the file's own comments), a no-op for `inner_track_ring` (its
+     intended v=0.5 already equalled the accidental default). Flagged
+     prominently for review: this is more than a cosmetic fixture tweak, it
+     changes rendered output of two shipped corpus assets — but it corrects a
+     silent bug to its own documented intent using already-valid syntax, not
+     a new design call.
+
+   **ESCALATED — left unfixed, real arguments both ways:**
+   - **Bare `grid`/`linear`'s `at:`/`spread:` are TOTAL no-ops, not a shape
+     problem.** `COMBINATOR_PARAMS` lists `at`/`spread` as legal names for
+     `grid`/`linear` (true only for CHARTED mode — `_chart_layout` reads
+     them), but the BARE-mode `_frames_for` branches for `grid`/`linear`
+     never consume them at all, regardless of what shape is written. This is
+     a different defect class from arg-shape truncation (the whole argument
+     is silently inert, not "wrong arity") and fixing it means picking a
+     bare-mode semantics for "`at:` on a rows×cols lattice" or "`spread:` on
+     a chart-free row" — a design call, not a refuse-vs-honour call. Refusing
+     the NAME in bare mode is the safe default (loud beats silent), but
+     honouring it (e.g. `at:` as a world-space recentre, matching bare
+     `ring`/`radial`'s `at:`) is also plausible and would be a nicer
+     capability. Needs a decision before either lands.
+   - **The general `_v3` scalar/vector coercion silently truncates ANY
+     n>3-component tuple** (`t = list(val) + [fill]*(3-len(val))` — for
+     `len(val) > 3` this pads with a NEGATIVE count, i.e. does nothing, and
+     the caller then reads only `t[0..3]`). This is not scoped to
+     combinators/pipe-ops — it backs EVERY vector-typed arg in the language
+     (`move`, `scale`, `rotate`'s axis, `cube size:`, `box min:`/`max:`, bare
+     `ring`/`radial`'s `at:`, …), confirmed reachable (`ring count:3 radius:1
+     at:(1,2,3,4)` silently drops the `4`). Fixing it at the single shared
+     helper would close every site in one place, cheaply — but that is a
+     LANGUAGE-WIDE behavior change with a much bigger blast radius than this
+     slice's combinator/pipe-op arg-shape sweep, and the bare-grid/charted
+     fixes above were deliberately kept narrow (scope-fence discipline, per
+     the grid-gap precedent). Worth its own slice: probe the full corpus +
+     fuzz for any n>3-tuple vector literal first (none found in this survey's
+     corpus sweep), then land the `_v3` arity guard + Rust `Val::v3()` parity
+     in one dedicated change.
+   - **`scatter`'s `scale:(lo,hi,…)` has the identical 3+-tuple truncation**
+     (`if isinstance(sc, (tuple, list)) and len(sc) >= 2: slo, shi =
+     float(sc[0]), float(sc[1])` — a 3rd+ component is silently dropped).
+     Out of THIS slice's declared scope (`scatter`'s named args are not in
+     `COMBINATOR_PARAMS`/`PIPE_OP_PARAMS` at all — they're read ad hoc in
+     `_call_scatter` with no closed-set validation table), but it is the same
+     bug shape and the natural next stop for a decision-2 sequel.
+
+   `fuzz_sem`'s combinator/pipe-op arg-family lever (`_inject_combinator_probe`)
+   was widened with four new cases (charted `at:`, charted grid gap/spread,
+   charted linear bad-shape, `inset` size) — verified ≥3000×2 style modes,
+   0 superset violations, each case measured with real fire counts (~110-130
+   per 6000 draws) so the lever has teeth, not just structural presence.
 
 ## language: first-class `plane` syntax for mirror and friends
 

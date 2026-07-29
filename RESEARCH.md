@@ -425,6 +425,53 @@ so decision 2 (the general arg-shape sweep) knows where to look first:
    under-counts an arg-shape hole's actual reach; the Python test/fuzz sources
    need the same grep.
 
+**Decision 2 CLOSED for the surveyed cells (2026-07-28)** — both places above are
+now fixed (charted `grid`'s `gap:`/`spread:`, plus `at:` for every charted head
+and `inset`'s `size:`); see TODO's decision 2 status block for the fix list and
+the two escalated (unfixed) cells. Three findings from the sweep worth keeping:
+
+**A `Range` and a flat 2-tuple are the SAME runtime value — the language has no
+way to tell them apart once evaluated.** `_ev_Range` (`evaluator.py:353`) is
+`return (self.eval(n.lo), self.eval(n.hi))` — a plain Python tuple, byte-identical
+to what a literal `(lo, hi)` `VecLit` evaluates to. The CHECKER can still tell them
+apart (`A.Range` vs `A.VecLit` are distinct AST node types), but any RUNTIME
+backstop for a computed/`let`-bound value cannot — `let g: Vec2 = (0.1, 0.9)` and
+`let g = 0.1..0.9` are indistinguishable once bound. This turned out to be the
+right foundation to build on, not a bug to fix: `linear`'s charted spacing now
+treats ANY flat 2-tuple as "the range" uniformly (matching `_axis_positions`'s
+existing range-fill contract), which is simultaneously the correct interpretation
+for an author who wrote a genuine range AND the correct interpretation for an
+author who mistakenly thought a 2-vector meant something else (there is no
+"something else" a flat 2-tuple could mean for a single-axis pitch). Keep this in
+mind for any FUTURE arg that wants to distinguish "a fixed-arity vector" from "a
+range" at runtime — it structurally cannot, today.
+
+**`_chart_layout`'s linear branch reused the 2-AXIS `_split2` helper for a
+1-AXIS combinator, and that mismatch — not just missing arity checking — was the
+real bug.** `_split2(o)[0]` (evaluator.py, pre-fix) was written as if `linear`'s
+spacing arg were the SAME "(u_component, v_component)" shape grid's is, then
+took index 0 to "extract the u part". For a genuine flat range `(lo, hi)` this
+silently discarded `hi` (decision 2's headline finding); but the SAME code
+coincidentally made `grid`-style nested-range spelling `spread:(0..1, v..v)`
+*look* like it worked for `linear` too — three real corpus files
+(`vent_collar_v3.aitna` ×2, `inner_track_ring.aitna`) adopted exactly that
+spelling to try to pin `linear`'s row at a specific `v`, and it silently
+discarded the whole `v_spec`, landing every row at the default `v=0.5` instead.
+Two of those three rows differ from their own file's comments as a result
+(`vent_collar_v3`'s bolt/fin rings) — a live, shipped, silent bug that the
+arg-shape sweep surfaced as a side effect of fixing the arity hole, not
+something anyone had noticed by inspection. Fixed at the source (rewritten to
+`at:(u, v)`, the documented off-centre-anchor mechanism) in the same slice; see
+TODO decision 2.
+
+**`inset`'s evaluator (geometry build) is unported to Rust entirely** — `eval.rs`
+has `"panel"` and `"fracture"` pipe-op arms but no `"inset"` arm at all. The
+checker (`sem.rs`) DOES validate `inset`'s named-arg set and now its `size:`
+shape, but a Rust-compiled program using `|> inset …` has no way to reach
+build-time yet. Pre-existing, unrelated to this slice; noted here because the
+decision-2 Rust port for `inset` is checker-only as a direct consequence (no
+runtime backstop site exists to port to).
+
 ---
 
 ## Geometry & Realize
