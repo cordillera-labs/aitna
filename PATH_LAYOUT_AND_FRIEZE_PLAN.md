@@ -246,6 +246,13 @@ the same change: replace the diagonal scale with a Householder reflection
 `I − 2n̂n̂ᵀ`, conjugated by `T(at)` when given. A diagonal cannot represent either
 one. Filed as a bug in TODO; the plane-spec design belongs here.
 
+**STATUS 2026-07-28: the bug half is FIXED** — Householder `I − 2n̂n̂ᵀ` landed in
+both front ends, with `at:(p)` as a point-on-plane named arg (`T(p)·H·T(−p)`;
+DECISIONS.md "mirror is a Householder reflection"). What remains HERE is only
+the open spelling question B-b below: whether `mirror` should ALSO accept a
+`plane` VALUE. That is unratified — nothing beyond the point-`at:` form is
+implemented.
+
 ### B.5 Open questions
 
 1. **B-a: does `glide` halve the pitch or double the stations?** The p11g reading

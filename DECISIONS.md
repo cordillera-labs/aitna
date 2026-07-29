@@ -315,3 +315,29 @@ CPython's David Gay `dtoa` breaks the tie to EVEN, Rust `std` breaks it AWAY FRO
 ZERO. A 1,004,403-value randomized cross-check against CPython `json.dumps` found
 74 such ties with `std`'s digits and zero with `serde_json`'s. Any future
 re-implementation of this formatter must keep sourcing digits from `serde_json`.
+
+## `mirror` is a Householder reflection; cardinal planes keep their diagonal bytes (2026-07-28)
+
+`mirror normal:(v)` builds the true reflection `H = I − 2n̂n̂ᵀ` on the normalized
+normal — det −1 for ANY plane orientation, so the §3.2.1 pseudovector hinge law
+fires and a mirrored rig keeps the correct world sense (the previous diagonal-
+scale representation was a det +1 rotation for oblique normals — see the closed
+TODO entry). `mirror at:(p)` — a POINT on the mirror plane, valid with both
+`axis:` and `normal:` — conjugates it: `T(p)·H·T(−p)`; no `at:` = a plane
+through the origin, byte-identical to before. A zero normal refuses loudly (it
+picks no plane; never a silent identity).
+
+WHY the dual representation: the CARDINAL fast path (`axis:x|y|z`, or a normal
+with exactly one non-zero component) still emits the exact diagonal scale
+matrices, bit-for-bit. A naive Householder on a cardinal n̂ produces `−0.0`
+off-diagonals (`−2·1·0`), and the sign is observable in the IR wire bytes
+(pyjson prints `-0.0`; hinge_walker / mirror_probe goldens) — so the shortcut
+is a wire-byte stability contract, not an optimization. One implementation per
+side, shared by both tiers (`_mirror_mat` in the reference; `Env::mirror_mat`
+in Rust, with the instance tier's `compile::mirror_stamps` delegating to it),
+and the Householder arithmetic is spelled identically in both so the wire
+agrees bit-for-bit (`oblique_mirror_probe` byte-exact gate).
+
+`at:` accepts a point ONLY. The plane-VALUE spelling (`mirror (plane …)`) is
+deliberately NOT implemented — that design is unratified and lives in
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b.

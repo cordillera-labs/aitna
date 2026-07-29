@@ -65,45 +65,27 @@ Note this is only *half* of why `map … of { … mark … }` fails; the other h
 `emboss`/`engrave`/`finish` not accepting a Group of marks — is a real design
 question, in `PATH_LAYOUT_AND_FRIEZE_PLAN.md` F-e.
 
-## bug: `mirror normal:(…)` is NOT a reflection off the cardinal axes
+## bug: `mirror normal:(…)` is NOT a reflection off the cardinal axes — DONE (2026-07-28)
 
-`mirror normal:(1,1,0) of { … }` checks **VALID with no diagnostics** and emits
-`diag(−1,−1,1)` — determinant **+1**, i.e. a **180° rotation about Z**. It is not a
-reflection at all: a chiral part comes back with its handedness unchanged, and
-because the pseudovector hinge law keys on `det = −1` (§3.2.1) it never fires, so a
-rigged mirror across an oblique plane is silently wrong in geometry *and* rig.
-Measured 2026-07-26.
+**Householder fix LANDED 2026-07-28.** `mirror normal:(v)` now builds the true
+reflection `I − 2n̂n̂ᵀ` for any plane orientation (det −1 — the §3.2.1
+pseudovector hinge law fires; the old diagonal-scale spelling emitted a det +1
+rotation for oblique normals), and the new `mirror at:(p)` (a POINT on the
+mirror plane, valid with `axis:` and `normal:`) conjugates it: `T(p)·H·T(−p)`.
+Both front ends share one implementation per side (`_mirror_mat` /
+`Env::mirror_mat`; the Rust instance tier `compile::mirror_stamps` delegates —
+it also gained `normal:` in the same change). The interim guards are removed; a
+ZERO normal still refuses loudly. The CARDINAL fast path (axis / single
+non-zero component → the exact diagonal matrices) is kept as a wire-byte
+contract — a naive Householder on a cardinal n̂ writes −0.0 off-diagonals,
+which is observable in the IR wire (see DECISIONS.md). Both planted tests
+promoted (`test_mirror_oblique_householder` to plain ok();
+`mirror_oblique_normal_is_a_true_reflection` un-ignored), rig-correctness +
+`at:` tests added on both sides, and the `oblique_mirror_probe` corpus fixture
+pins the oblique + offset stamps byte-exact (ir_equiv 351→353, additive).
 
-Mechanism: `_mirror_scale` (`evaluator.py:3315-3325`) builds a **diagonal scale** by
-negating every non-zero component of `normal:`:
-
-| spelling | matrix | what it is |
-|---|---|---|
-| `axis:x` / `normal:(1,0,0)` | `diag(−1,1,1)` | correct |
-| `normal:(1,1,0)` | `diag(−1,−1,1)`, det +1 | a rotation |
-| `normal:(1,1,1)` | `diag(−1,−1,−1)` | point inversion, not a plane reflection |
-
-A diagonal matrix **cannot** represent a reflection about an oblique plane, so the
-fix is a representation change: a Householder reflection `I − 2n̂n̂ᵀ`. The same change
-is what `mirror at:(p)` needs (a plane not through the origin — a legitimate and
-frequently-wanted ask; today only reachable by rebasing the whole stamp with a
-pipeline `|> move`), since that is `T(p) · (I − 2n̂n̂ᵀ) · T(−p)`. Do them together.
-
-**Interim guard LANDED 2026-07-28**: both evaluators now refuse a `normal:` without
-exactly one non-zero component (`_mirror_scale` raises EvalError; Rust
-`eval::mirror_scale` errors — the instance tier's `compile::mirror_stamps` already
-refused all `normal:` spellings). The silent-rotation failure mode is closed; the
-Householder fix remains open, with the failing tests already planted:
-- `test_eval` `test_mirror_oblique_householder` — XFAIL asserting the true
-  Householder image + det −1; flips to a hard FAIL demanding promotion the moment
-  the behavior is correct.
-- `rust/aitna-core/tests/eval_geo.rs` `mirror_oblique_normal_is_a_true_reflection`
-  — same assertions, `#[ignore]`d; un-ignore as part of the fix.
-
-Plane-spec design (`normal:`+`at:` vs accepting a `plane` value) is in
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b. The fix slice: Householder `I − 2n̂n̂ᵀ` in
-both front ends (+ `mirror at:`, same representation change), remove the interim
-guards, promote both tests, corpus fixture (`oblique_mirror_probe`).
+Still open (deliberately): the plane-VALUE spelling (`mirror (plane …)`) —
+`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b owns that design question.
 
 ## bug: bare `grid` SILENTLY DROPS the z of `gap:` — and the corpus never tests a 3-tuple gap
 

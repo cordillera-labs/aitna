@@ -367,7 +367,9 @@ map       THREE modes: `map count:n of { i: index -> … }` = n copies parameter
             thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) of { s
             -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
-mirror    mirror axis:x of { wing }                    (reflected copies)
+mirror    mirror axis:x of { wing }                    (reflected copies; plane through the origin)
+          mirror normal:(1,1,0) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
+          mirror axis:x at:(0.4, 0, 0) of { wing }     `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
 panel     solid |> panel on (planar normal:n) rows:3 cols:3 gap:0.08              raised panels tiling the face; gaps = seams
           solid |> panel on (planar normal:n) dist:voronoi count:24 gap:0.02 seed:3   ORGANIC irregular cell panels
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
@@ -1098,8 +1100,11 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     block reflects, transforms included: `leg(…) |> move (0.2, 0, 0)` spreads the pair to
     ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
     param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
-    beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`, and
-    mirrors COMPOSE — nest them for higher symmetry: `mirror axis:y of { mirror axis:x of
+    beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`;
+    `normal:(v)` mirrors about ANY plane orientation (a true reflection — a mirrored rig
+    still keeps the correct hinge sense); `at:(p)` names a POINT on the mirror plane for a
+    plane not through the origin (works with axis: and normal:). Mirrors COMPOSE —
+    nest them for higher symmetry: `mirror axis:y of { mirror axis:x of
     { leg(…) |> move (0.2, 0.3, 0) } }` seats all four quadrant copies from one leg. The
     per-copy `move` is fine for the pair's SPREAD (a distance in the shape's own frame); to
     land the copies ON a host face, `attach` the stamped part instead (it distributes — the
