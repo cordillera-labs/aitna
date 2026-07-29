@@ -6518,6 +6518,82 @@ impl Sem {
                 }
             }
         }
+        // CHARTED combinators (`grid`/`linear`/`ring`/`radial` … on S`) mount into
+        // a 2-D chart (χ:[0,1]²→Frame, §3.8) — `at:` anchors that chart at (u,v)
+        // and has no third axis, for EVERY charted head. UNCONDITIONAL (not the
+        // bare-grid gap's forward-compat z slot — a chart never gains a third
+        // axis). Ports checker.py `_inf_Call`'s charted-arg-shape block (TODO
+        // decision 2, RESEARCH.md "an arg-arity silent-truncation bug hides in
+        // TWO places, not one"); the evaluator (`chart_layout`, compile.rs/eval.rs)
+        // carries the matching runtime backstop.
+        let charted = matches!(h, "grid" | "linear" | "ring" | "radial")
+            && Self::clause(clauses, "on").is_some();
+        if charted {
+            if let Some((_, anode)) = named.iter().find(|(n, _)| n == "at") {
+                if let ExprKind::Vec(items) = &anode.kind {
+                    if items.len() >= 3 {
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            "a charted `at:` anchors the chart's (u,v) — a 3-tuple has no third axis to price; give `at:(u, v)`".to_string(),
+                        );
+                    }
+                }
+            }
+            if h == "grid" {
+                let gnode2 = named
+                    .iter()
+                    .find(|(n, _)| n == "gap")
+                    .or_else(|| named.iter().find(|(n, _)| n == "spread"))
+                    .map(|(_, v)| v);
+                if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode2 {
+                    if items.len() >= 3 {
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            "a charted `grid`'s `gap:`/`spread:` prices the chart's two axes (u,v) only — a chart is a 2-D domain, no third axis to price; give `gap:(du, dv)`".to_string(),
+                        );
+                    }
+                }
+            }
+            if h == "linear" {
+                for key in ["offset", "gap", "spread"] {
+                    let Some((_, onode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                    if let ExprKind::Vec(items) = &onode.kind {
+                        let bad = items.len() >= 3
+                            || items.iter().any(|it| {
+                                matches!(it.kind, ExprKind::Vec(_) | ExprKind::Range(_, _))
+                            });
+                        if bad {
+                            self.err_at(
+                                head.span,
+                                "E-ARG",
+                                format!(
+                                    "charted `linear` walks one axis (u) — `{key}:` takes a scalar pitch or a range `lo..hi`, not a nested tuple — to anchor the row off-centre on v use `at:(u, v)`"
+                                ),
+                            );
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        // `inset` frames a 2-D rect (`w, h`) on the mounted face — its `size:`
+        // has no third axis either (same family; `inset_size`/`_xf_inset` used
+        // to read only sz[0]/sz[1]).
+        if h == "inset" {
+            if let Some((_, snode)) = named.iter().find(|(n, _)| n == "size") {
+                if let ExprKind::Vec(items) = &snode.kind {
+                    if items.len() >= 3 {
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            "`inset`'s `size:` is a 2-D rect (w, h) on the face — a 3-tuple has no third axis to price; give `size:(w, h)`".to_string(),
+                        );
+                    }
+                }
+            }
+        }
 
         // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
@@ -12194,14 +12270,93 @@ mod tests {
             "s = shape {\n  let g: Vec3 = (0.3, 0.3, 0.9)\n  part b = grid(rows:2, cols:2, gap:g) of { cube(0.05) }\n}"
         )
         .is_empty());
-        // a `grid … on S` (charted mount) is OUT OF SCOPE for this gate — the
-        // bare-grid-only arity refusal must not fire on a mounted grid (its
-        // `gap:` runs through `_chart_layout`/`chart_layout_grid`, untouched
-        // by this slice).
-        assert!(!codes(
+        // a `grid … on S` (charted mount) was OUT OF SCOPE for THIS gate (the
+        // bare-grid-only arity refusal below) — its `gap:` runs through the
+        // SEPARATE `_chart_layout`/`chart_layout_grid` path. TODO decision 2
+        // (RESEARCH.md "an arg-arity silent-truncation bug hides in TWO
+        // places, not one") closed that sibling gap: a charted grid's 3-tuple
+        // `gap:` now ALSO fires E-ARG — see
+        // `charted_combinator_arg_shape_arity` below, promoted from this
+        // negative pin.
+        assert!(codes(
             "s = shape {\n  part cutter = cube(1)\n  surface top = planar(normal:(0,0,1)) on cutter\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) on top of { cube(0.05) }\n}"
         )
         .contains(&"E-ARG"));
+    }
+
+    // TODO decision 2 — the arg-SHAPE sweep. A charted combinator (`grid`/
+    // `linear`/`ring`/`radial` … on S`) mounts into a 2-D chart
+    // (χ:[0,1]²→Frame, §3.8): `at:` (every charted head), a charted `grid`'s
+    // `gap:`/`spread:`, and a charted `linear`'s `offset:`/`gap:`/`spread:`
+    // all price at most 2 axes. Ports checker.py `_inf_Call`'s charted-arg-
+    // shape block, run_tests.py's matching NEG/POS fixtures.
+    #[test]
+    fn charted_combinator_arg_shape_arity() {
+        let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
+                          surface top = planar(normal:(0,0,1)) on base\n  ";
+        // `at:` — every charted head, 3-tuple refused, 2-tuple stays valid.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.1,0.1), at:(0.5,0.5,0.9)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-ARG"]
+        );
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part b = ring(count:4, radius:0.3, at:(0.5,0.5,0.9)) on top of {{ cube(0.02) }}\n}}"
+            )),
+            vec!["E-ARG"]
+        );
+        assert!(codes(&format!(
+            "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.1,0.1), at:(0.5,0.5)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
+        // charted `grid` `gap:`/`spread:` — 3-tuple refused, 2-tuple valid.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.3,0.3,0.9)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-ARG"]
+        );
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, spread:(0.2,0.2,0.5)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-ARG"]
+        );
+        assert!(codes(&format!(
+            "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.3,0.3)) on top of {{ cube(0.05) }}\n}}"
+        ))
+        .is_empty());
+        // charted `linear` — a 3-tuple has no meaning; a dual-axis
+        // `(u_spec, v_spec)` (each item itself a tuple/range) has no second
+        // axis to price either; a flat 2-tuple IS the range spelling and
+        // stays valid.
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part row = linear(count:3, offset:(0.3,0.9,0.9)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["E-ARG"]
+        );
+        assert_eq!(
+            codes(
+                "s = shape {\n  let pad: Surface = disc(0.5)\n  part row = linear(count:5, spread:(0..1, 0.3..0.3)) on pad of { cube(0.02) }\n}"
+            ),
+            vec!["E-ARG"]
+        );
+        assert!(codes(
+            "s = shape {\n  let pad: Surface = disc(0.5)\n  part row = linear(count:3, spread:(0.1..0.9)) on pad of { cube(0.02) }\n}"
+        )
+        .is_empty());
+        // `inset` `size:` — 3-tuple refused, 2-tuple valid.
+        assert_eq!(
+            codes("s = shape {\n  part base = cube((0.6,0.6,0.1))\n  part hatch = base |> inset(size:(0.4,0.3,0.9)) on (planar(normal:(0,0,1)))\n}"),
+            vec!["E-ARG"]
+        );
+        assert!(codes(
+            "s = shape {\n  part base = cube((0.6,0.6,0.1))\n  part hatch = base |> inset(size:(0.4,0.3)) on (planar(normal:(0,0,1)))\n}"
+        )
+        .is_empty());
     }
 
     #[test]

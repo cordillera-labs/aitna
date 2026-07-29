@@ -5400,8 +5400,24 @@ fn axis_item(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
 /// tuple splits into its two items (each a range or scalar); a bare `lo..hi`
 /// splits into its two ENDPOINTS as scalars (Python `_split2` of a 2-tuple); a
 /// scalar broadcasts to both axes.
+///
+/// A charted `grid` prices the chart's two axes (u,v) ONLY — a chart is a 2-D
+/// domain (χ:[0,1]²→Frame, §3.8), so a 3+-element outer container has no third
+/// axis to price. UNCONDITIONAL (this is the CHARTED sibling of the bare-grid
+/// gap arity fix, deliberately left out of that slice — RESEARCH.md "an
+/// arg-arity silent-truncation bug hides in TWO places, not one"). `_split2`
+/// used to read only items 0/1 of ANY-length input, silently dropping a
+/// third+ component. `sem.rs::infer_call` refuses a literal; the `Val::Vec`
+/// check below is the runtime backstop for a computed value.
 fn split2_axis(expr: &Expr, env: &mut Env) -> Result<(Option<AxisSpec>, Option<AxisSpec>), String> {
+    const NO_THIRD_AXIS: &str =
+        "a charted `grid`'s `gap:`/`spread:` prices the chart's two axes (u,v) \
+         only — a chart is a 2-D domain, no third axis to price; give \
+         `gap:(du, dv)`";
     if let ExprKind::Vec(items) = &expr.kind {
+        if items.len() >= 3 {
+            return Err(NO_THIRD_AXIS.to_string());
+        }
         if items.len() >= 2 {
             return Ok((Some(axis_item(&items[0], env)?), Some(axis_item(&items[1], env)?)));
         }
@@ -5413,23 +5429,74 @@ fn split2_axis(expr: &Expr, env: &mut Env) -> Result<(Option<AxisSpec>, Option<A
             Some(AxisSpec::Scalar(val_num(env.eval(hi)?)?)),
         ));
     }
-    let s = AxisSpec::Scalar(val_num(env.eval(expr)?)?);
+    let v = env.eval(expr)?;
+    if let Val::Vec(t) = &v {
+        if t.len() >= 3 {
+            return Err(NO_THIRD_AXIS.to_string());
+        }
+    }
+    let s = AxisSpec::Scalar(val_num(v)?);
     Ok((Some(s), Some(s)))
 }
 
-/// The FIRST axis spec of a linear `offset`/`gap`/`spread` EXPR (`_split2(o)[0]
-/// if tuple else o`): the first item of a tuple, the low endpoint of a bare
-/// range, or the scalar itself.
+/// The axis spec of a charted `linear` `offset`/`gap`/`spread` EXPR — walks
+/// ONE axis (u), so the valid shapes are a scalar pitch or a range `lo..hi`
+/// (`_axis_positions` already knows how to fill either). Two invalid shapes
+/// are refused rather than silently mishandled: a 3+-tuple has no axis for
+/// the extra component(s); a 2-tuple whose element(s) are THEMSELVES
+/// tuples/ranges — grid's dual-axis `(u_spec, v_spec)` spelling — has no
+/// meaning either (`linear` has no second axis; `at:(u, v)` is the documented
+/// way to anchor the row off-centre on v). `sem.rs::infer_call` refuses a
+/// literal; this is the runtime backstop for a computed value.
+///
+/// This PREVIOUSLY (`_split2(o)[0]` if tuple else `o`) kept ONLY the first
+/// component for ANY tuple shape — a legitimate 2-tuple range silently lost
+/// its upper bound, AND a mistaken `(u_spec, v_spec)` silently discarded
+/// `v_spec` instead of erroring (TODO decision 2, RESEARCH.md "an arg-arity
+/// silent-truncation bug hides in TWO places, not one").
 fn first_axis(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
+    const BAD_SHAPE: &str =
+        "charted `linear` walks one axis (u) — `offset:`/`gap:`/`spread:` \
+         takes a scalar pitch or a range `lo..hi`, not a nested tuple — to \
+         anchor the row off-centre on v use `at:(u, v)`";
     if let ExprKind::Vec(items) = &expr.kind {
-        if !items.is_empty() {
-            return axis_item(&items[0], env);
+        let nested = items
+            .iter()
+            .any(|it| matches!(it.kind, ExprKind::Vec(_) | ExprKind::Range(_, _)));
+        if items.len() >= 3 || nested {
+            return Err(BAD_SHAPE.to_string());
+        }
+        if items.len() == 2 {
+            // a flat 2-tuple of plain scalars IS the range spelling — honour
+            // it as an absolute fill, exactly like a bare `lo..hi` (below).
+            return Ok(AxisSpec::Range(
+                val_num(env.eval(&items[0])?)?,
+                val_num(env.eval(&items[1])?)?,
+            ));
+        }
+        if let Some(it) = items.first() {
+            return axis_item(it, env);
         }
     }
-    if let ExprKind::Range(lo, _hi) = &expr.kind {
-        return Ok(AxisSpec::Scalar(val_num(env.eval(lo)?)?));
+    if let ExprKind::Range(lo, hi) = &expr.kind {
+        return Ok(AxisSpec::Range(
+            val_num(env.eval(lo)?)?,
+            val_num(env.eval(hi)?)?,
+        ));
     }
-    Ok(AxisSpec::Scalar(val_num(env.eval(expr)?)?))
+    // non-literal (computed) value: the Val model has no nested-vector shape,
+    // so a computed `Val::Vec` is always the FLAT case above — a 2-vector is
+    // the range spelling, honoured the same way; 3+ has no axis to price.
+    let v = env.eval(expr)?;
+    if let Val::Vec(t) = &v {
+        if t.len() >= 3 {
+            return Err(BAD_SHAPE.to_string());
+        }
+        if t.len() == 2 {
+            return Ok(AxisSpec::Range(t[0], t[1]));
+        }
+    }
+    Ok(AxisSpec::Scalar(val_num(v)?))
 }
 
 /// `_axis_positions` (`evaluator.py:2851`): normalized chart coords of `count`
@@ -5468,9 +5535,31 @@ fn axis_positions(
 }
 
 /// The `at:` anchor of a combinator (`_v3(named("at", (0.5,0.5,0)))`).
+///
+/// `at:` anchors the chart's (u,v) — a chart is INTRINSICALLY 2-D
+/// (χ:[0,1]²→Frame, §3.8), so a 3+-tuple has no third axis to price, for
+/// EVERY charted head. UNCONDITIONAL (not the bare-grid gap's forward-compat
+/// z slot — a chart never gains a third axis). `sem.rs::infer_call` refuses a
+/// literal; this is the runtime backstop for a computed value, ported from
+/// `evaluator.py::_chart_layout` (TODO decision 2, RESEARCH.md "an arg-arity
+/// silent-truncation bug hides in TWO places, not one"). Checked on the raw
+/// evaluated value (before `.v3()` would silently truncate it) and only when
+/// the author actually supplied `at:`.
 fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
     let at = match named_expr(comb, "at") {
-        Some(e) => eval_v3_ref(e, env)?,
+        Some(e) => {
+            let v = env.eval(e)?;
+            if let Val::Vec(t) = &v {
+                if t.len() >= 3 {
+                    return Err(
+                        "a charted `at:` anchors the chart's (u,v) — a 3-tuple \
+                         has no third axis to price; give `at:(u, v)`"
+                            .to_string(),
+                    );
+                }
+            }
+            v.v3()?
+        }
         None => [0.5, 0.5, 0.0],
     };
     Ok((at[0], at[1]))
