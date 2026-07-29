@@ -122,10 +122,10 @@ use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
 use crate::token::Span;
 use crate::relations::{self, ReplacedKind};
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, EASE, EDGES,
-                   EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL, ONESIDED,
-                   PATH, PLANAR, POINT, RANGE, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE,
-                   TEXTURE, TWOSIDED, UNIFORM, VEC};
+use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
+                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, MATERIAL,
+                   ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID, SPINE,
+                   STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
@@ -3612,7 +3612,11 @@ impl Sem {
             self.flag_binding_shadows(dof_name, "joint DOF");
         }
         match &st.kind {
-            StmtKind::Param { name, .. } => self.bind(name, "param", Type::new(SCALAR)),
+            StmtKind::Param { name, kind, .. } => self.bind(
+                name,
+                "param",
+                Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+            ),
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
             }
@@ -4065,7 +4069,11 @@ impl Sem {
                 // get this one, since `check_joint` calls `check_param_domain`
                 // directly and never constructs a full `ParamStmt`).
                 self.check_param_const(name, domain.as_ref());
-                self.bind(name, "param", Type::new(SCALAR));
+                self.bind(
+                    name,
+                    "param",
+                    Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                );
             }
             StmtKind::Fn { name, params, body, ret } => {
                 // Re-bind to the annotated return sort (not `Any`), matching the
@@ -4492,7 +4500,11 @@ impl Sem {
                 if let Some(k) = kind {
                     self.check_param_range(name, k, domain.as_ref(), rest.as_ref());
                 }
-                self.bind(name, "dof", Type::new(SCALAR));
+                self.bind(
+                    name,
+                    "dof",
+                    Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                );
             }
         }
     }
@@ -6371,6 +6383,48 @@ impl Sem {
     }
 
     /// Dispatch a call whose head is an arbitrary `Expr` (Name / Field / …).
+    /// The SORT of a numeric leaf for the `at:`/`spread:` coordinate-space gates
+    /// below (decision 3/4, DECISIONS.md 2026-07-29): `infer()`'s generic
+    /// `ExprKind::Num` arm doesn't distinguish a `%` literal from a plain scalar
+    /// (unlike `checker.py::_inf_Num`, which special-cases `e.ratio` — the
+    /// lexer keeps a Num token's `%` suffix as raw text, but nothing needed the
+    /// distinction from `infer()` before this slice). Patched LOCALLY here
+    /// rather than in `infer()` itself: widening what a bare `%` literal infers
+    /// to for EVERY consumer is a much bigger blast radius than these two
+    /// combinator-arg gates (report-worthy on its own — see the commit
+    /// message). For anything else (a Name/expr), `infer()` already resolves a
+    /// bound name's declared sort correctly (a `param x: Distance` reads
+    /// DISTANCE, a `let r: Ratio = …` reads RATIO) — no gap there.
+    fn leaf_sort(&mut self, e: &Expr) -> String {
+        if let ExprKind::Num(s) = &e.kind {
+            if s.ends_with('%') {
+                return RATIO.to_string();
+            }
+        }
+        self.infer(e).sort
+    }
+
+    /// `checker.py::_numeric_leaf_types` — flatten a vector/range literal down to
+    /// its scalar LEAF sorts: a `Vec`'s items recurse; a `Range`'s `lo`/`hi`
+    /// bounds recurse (a grid `spread:(a..b, c..d)` sees all four bounds);
+    /// anything else is a single leaf via `leaf_sort`.
+    fn numeric_leaf_sorts(&mut self, e: &Expr) -> Vec<String> {
+        let mut out = Vec::new();
+        match &e.kind {
+            ExprKind::Vec(items) => {
+                for it in items {
+                    out.extend(self.numeric_leaf_sorts(it));
+                }
+            }
+            ExprKind::Range(lo, hi) => {
+                out.extend(self.numeric_leaf_sorts(lo));
+                out.extend(self.numeric_leaf_sorts(hi));
+            }
+            _ => out.push(self.leaf_sort(e)),
+        }
+        out
+    }
+
     fn infer_call_expr(
         &mut self,
         head: &Expr,
@@ -6518,6 +6572,56 @@ impl Sem {
                 }
             }
         }
+        // A bare `grid`/`linear` (no `on` host) has no bounded [0,1] domain to
+        // normalize `spread:` against — that domain IS the charted chart
+        // (χ:[0,1]²→Frame, §3.8); free space has none. Refuse loudly rather
+        // than the historical TOTAL no-op (`grid_stamps`/`linear_stamps`,
+        // compile.rs, never read `spread` at all — TODO "Bare grid/linear's
+        // at:/spread: are TOTAL no-ops", decision 2, DECISIONS.md 2026-07-29;
+        // ports checker.py `_inf_Call`). `gap:`/`offset:` are the bare-mode
+        // metric siblings (grid/linear already honour them correctly). Purely
+        // syntactic (arg NAME + bare mode, both always visible at check time,
+        // unlike the arity gates above) — no compile.rs runtime backstop
+        // needed, matching the ring/radial "spaces by radius+count" gate above
+        // (also a name-only refusal with no backstop).
+        if matches!(h, "grid" | "linear")
+            && Self::clause(clauses, "on").is_none()
+            && named.iter().any(|(n, _)| n == "spread")
+        {
+            self.err_at(
+                head.span,
+                "E-ARG",
+                format!(
+                    "bare `{h}` has no bounded [0,1] domain to normalize `spread:` against — \
+                     that's the charted form's ratio-fill (`{h} … on <surface> spread:(…)`); \
+                     in free space use `gap:` (metric pitch) or `offset:` (fixed step) instead"
+                ),
+            );
+        }
+        // Bare `at:` (grid/linear/ring/radial, no `on` host) is a WORLDSPACE
+        // point — decision 1 (DECISIONS.md 2026-07-29): grid/linear now honour
+        // it as a full 3-axis recentre translate of the produced FrameSet
+        // (compile.rs `linear_stamps`/`grid_stamps`), matching ring/radial's
+        // pre-existing behaviour (`radial_stamps`). The reverse confusion: a
+        // RATIO-sorted component (`at:(50%, …)`) reads like a chart fraction
+        // but is consumed as a real coordinate. E-SORT — the checker's
+        // uniform sort-mismatch severity throughout (no separate warn-only
+        // tier exists for a "reversed" confusion anywhere else in this file;
+        // ports checker.py `_inf_Call`).
+        if matches!(h, "grid" | "linear" | "ring" | "radial") && Self::clause(clauses, "on").is_none() {
+            if let Some((_, anode)) = named.iter().find(|(n, _)| n == "at") {
+                if self.numeric_leaf_sorts(anode).iter().any(|s| s == RATIO) {
+                    self.err_at(
+                        head.span,
+                        "E-SORT",
+                        "bare `at:` is a worldspace point — a ratio (`%`) component reads like \
+                         a chart fraction but is consumed as a real coordinate; use a plain \
+                         number"
+                            .to_string(),
+                    );
+                }
+            }
+        }
         // CHARTED combinators (`grid`/`linear`/`ring`/`radial` … on S`) mount into
         // a 2-D chart (χ:[0,1]²→Frame, §3.8) — `at:` anchors that chart at (u,v)
         // and has no third axis, for EVERY charted head. UNCONDITIONAL (not the
@@ -6575,6 +6679,59 @@ impl Sem {
                         }
                     }
                     break;
+                }
+            }
+        }
+        // Charted `at:`/`spread:` are normalized CHART coordinates (ratio-space,
+        // χ:[0,1]²→Frame) — a DISTANCE-sorted value (a declared `param x:
+        // distance` / `dof … kind: distance`) plugged into either is the
+        // forward confusion: it reads as a metric length but is consumed as a
+        // [0,1] fraction. E-SORT. `gap:`/`offset:` are the metric siblings (for
+        // grid, only `spread:` is ratio-space — `gap:` stays legitimately
+        // metric even charted); a bare (worldspace) `at:` is also a legitimate
+        // home for a real distance. Plain SCALAR passes (an untyped
+        // literal/expr — banning bare 0.5 would break the corpus); RATIO
+        // passes. Deliberately NO range-check against [0,1] here —
+        // W-LAYOUT/`layout_overflow` already owns off-chart frames (decision 3,
+        // DECISIONS.md 2026-07-29; ports checker.py `_inf_Call`).
+        //
+        // I-RATIO (decision 5): charted `at:`/`spread:` coords read clearer as
+        // ratio literals — the plain-scalar and `%` spellings are numerically
+        // identical (`0.5` vs `50%`) but only the ratio spelling documents
+        // itself as a chart fraction at the call site, vs. a worldspace
+        // distance (the SAME numeric shape's meaning in `gap:`/bare `at:`).
+        // Nudge, don't refuse — lints are how an author (or an agent) gets
+        // steered to the sort-true spelling, making normalized-vs-worldspace
+        // self-documenting (Alex, 2026-07-29). Fires ONLY when every leaf
+        // component is a literal number (a Name/expr leaf has nothing static
+        // to rewrite) and NONE are already ratio (an all-ratio tuple has
+        // nothing left to improve; a MIXED literal set is left alone too —
+        // conservative, avoids nagging a half-converted tuple). Bare mode
+        // never reaches here (`charted` gates the whole block).
+        if charted {
+            let keys: &[&str] = if matches!(h, "grid" | "linear") { &["at", "spread"] } else { &["at"] };
+            for key in keys {
+                let Some((_, vnode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                if self.numeric_leaf_sorts(vnode).iter().any(|s| s == DISTANCE) {
+                    self.err_at(
+                        head.span,
+                        "E-SORT",
+                        format!(
+                            "charted `{key}:` is a normalized chart coordinate (ratio) — a \
+                             distance belongs in `gap:` / worldspace `at:`"
+                        ),
+                    );
+                }
+                if all_scalar_literal_leaves(vnode) == Some(true) {
+                    self.err_at(
+                        head.span,
+                        "I-RATIO",
+                        format!(
+                            "charted `{key}:` coords read clearer as ratio literals — e.g. \
+                             `{key}:(50%, 30%)` — self-documenting as a chart fraction, not a \
+                             worldspace distance (--no-improve to silence)"
+                        ),
+                    );
                 }
             }
         }
@@ -8742,6 +8899,35 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
     }
 }
 
+/// `PARAM_KIND_SORT` (checker.py 270): a `param`/joint-DOF `kind:` KEYWORD
+/// (lowercase — `param x: distance`, distinct from the `ANN_SORT` CAPITALIZED
+/// annotation names above, `let x: Distance`) → its distinct numeric Type
+/// sort. Ported alongside the decision-3/4 `at:`/`spread:` coordinate-space
+/// gates (DECISIONS.md 2026-07-29), which need a `param x: distance`'s NAME
+/// to actually infer DISTANCE — found via `fuzz_sem`'s superset gate: every
+/// `bind(name, "param"/"dof", …)` site in this file had been hardcoding
+/// `Type::new(SCALAR)`, discarding `kind` entirely, so EVERY declared param/
+/// DOF kind (not just Distance) was invisible to sort inference on the Rust
+/// side — a pre-existing, general port gap, not scoped to this slice's
+/// gates. Fixed at its root (this table + the four `bind` call sites that
+/// read it) rather than worked around locally, matching the reference
+/// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
+/// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
+fn param_kind_sort(kind: &str) -> &'static str {
+    use crate::types::*;
+    match kind {
+        "angle" => ANGLE,
+        "distance" => DISTANCE,
+        "length" => LENGTH,
+        "count" => COUNT,
+        "index" => INDEX,
+        "scale" => SCALE,
+        "ratio" => RATIO,
+        "bool" => crate::types::BOOL,
+        _ => SCALAR,
+    }
+}
+
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
 /// sort it asserts. Most are identity; the aliases (`Float`/`Int`→Scalar,
 /// `Vec3`/`Vec2`→Vec) and the non-geometry entries mirror the reference table.
@@ -10290,6 +10476,57 @@ fn prim_sig(h: &str) -> &'static str {
 /// combinator (`ring`/`radial`/`linear`/`grid`/`map`/`place`), else a named-only
 /// pipe op ([`pipe_op_params`]), else `None`. `place` legitimately returns an
 /// EMPTY slice (no named args) — distinct from `None` (not a combinator).
+/// A literal-spelling classification of a numeric leaf — for I-RATIO (decision
+/// 5, DECISIONS.md 2026-07-29): does this leaf have a static SPELLING that
+/// could be rewritten to a `%` ratio literal? `Scalar`/`RatioLit` are literal
+/// `ExprKind::Num`s (the lexer keeps the `%` suffix as raw text, see
+/// `lexer.rs`); `NonLiteral` is anything else (a Name/expr — nothing static to
+/// rewrite).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeafLit {
+    Scalar,
+    RatioLit,
+    NonLiteral,
+}
+
+fn literal_leaf_kind(e: &Expr) -> LeafLit {
+    match &e.kind {
+        ExprKind::Num(s) if s.ends_with('%') => LeafLit::RatioLit,
+        ExprKind::Num(_) => LeafLit::Scalar,
+        _ => LeafLit::NonLiteral,
+    }
+}
+
+/// `checker.py::_all_literal_scalar_leaves` — flatten a vector/range literal
+/// (`ExprKind::Vec` items, a `Range`'s two bounds, recursively — so a grid
+/// `spread:(a..b, c..d)` sees all four bounds) down to its scalar LEAVES and
+/// classify the whole set: `None` if any leaf isn't a literal number (nothing
+/// static to rewrite); else `Some(true)` iff EVERY leaf is a plain scalar (no
+/// `%` anywhere) — an all-ratio or MIXED literal set is `Some(false)` (nothing
+/// left to improve, or left alone to avoid nagging a half-converted tuple).
+fn all_scalar_literal_leaves(e: &Expr) -> Option<bool> {
+    fn collect(e: &Expr, leaves: &mut Vec<LeafLit>) {
+        match &e.kind {
+            ExprKind::Vec(items) => {
+                for it in items {
+                    collect(it, leaves);
+                }
+            }
+            ExprKind::Range(lo, hi) => {
+                collect(lo, leaves);
+                collect(hi, leaves);
+            }
+            _ => leaves.push(literal_leaf_kind(e)),
+        }
+    }
+    let mut leaves = Vec::new();
+    collect(e, &mut leaves);
+    if leaves.is_empty() || leaves.contains(&LeafLit::NonLiteral) {
+        return None;
+    }
+    Some(leaves.iter().all(|l| *l == LeafLit::Scalar))
+}
+
 fn combinator_params(h: &str) -> Option<&'static [&'static str]> {
     match h {
         "ring" | "radial" => Some(&["count", "radius", "at", "start", "facing"]),
@@ -12335,22 +12572,28 @@ mod tests {
         let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
                           surface top = planar(normal:(0,0,1)) on base\n  ";
         // `at:` — every charted head, 3-tuple refused, 2-tuple stays valid.
+        // (Both `at:` literals here are all-scalar — TODO decision 5,
+        // DECISIONS.md 2026-07-29 also nudges I-RATIO alongside the E-ARG;
+        // `i_ratio_improve_tier` below covers the lint's own fire discipline
+        // in isolation.)
         assert_eq!(
             codes(&format!(
                 "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.1,0.1), at:(0.5,0.5,0.9)) on top of {{ cube(0.05) }}\n}}"
             )),
-            vec!["E-ARG"]
+            vec!["E-ARG", "I-RATIO"]
         );
         assert_eq!(
             codes(&format!(
                 "s = shape {{\n  {flat_host}part b = ring(count:4, radius:0.3, at:(0.5,0.5,0.9)) on top of {{ cube(0.02) }}\n}}"
             )),
-            vec!["E-ARG"]
+            vec!["E-ARG", "I-RATIO"]
         );
-        assert!(codes(&format!(
-            "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.1,0.1), at:(0.5,0.5)) on top of {{ cube(0.05) }}\n}}"
-        ))
-        .is_empty());
+        assert_eq!(
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.1,0.1), at:(0.5,0.5)) on top of {{ cube(0.05) }}\n}}"
+            )),
+            vec!["I-RATIO"]
+        );
         // charted `grid` `gap:`/`spread:` — 3-tuple refused, 2-tuple valid.
         assert_eq!(
             codes(&format!(
@@ -12362,7 +12605,7 @@ mod tests {
             codes(&format!(
                 "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, spread:(0.2,0.2,0.5)) on top of {{ cube(0.05) }}\n}}"
             )),
-            vec!["E-ARG"]
+            vec!["E-ARG", "I-RATIO"]
         );
         assert!(codes(&format!(
             "s = shape {{\n  {flat_host}part b = grid(rows:2, cols:2, gap:(0.3,0.3)) on top of {{ cube(0.05) }}\n}}"
@@ -12382,12 +12625,14 @@ mod tests {
             codes(
                 "s = shape {\n  let pad: Surface = disc(0.5)\n  part row = linear(count:5, spread:(0..1, 0.3..0.3)) on pad of { cube(0.02) }\n}"
             ),
-            vec!["E-ARG"]
+            vec!["E-ARG", "I-RATIO"]
         );
-        assert!(codes(
-            "s = shape {\n  let pad: Surface = disc(0.5)\n  part row = linear(count:3, spread:(0.1..0.9)) on pad of { cube(0.02) }\n}"
-        )
-        .is_empty());
+        assert_eq!(
+            codes(
+                "s = shape {\n  let pad: Surface = disc(0.5)\n  part row = linear(count:3, spread:(0.1..0.9)) on pad of { cube(0.02) }\n}"
+            ),
+            vec!["I-RATIO"]
+        );
         // `inset` `size:` — 3-tuple refused, 2-tuple valid.
         assert_eq!(
             codes("s = shape {\n  part base = cube((0.6,0.6,0.1))\n  part hatch = base |> inset(size:(0.4,0.3,0.9)) on (planar(normal:(0,0,1)))\n}"),

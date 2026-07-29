@@ -5172,6 +5172,17 @@ pub(crate) fn combinator_stamps(
 fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     let count = call_arg(head, 0, "count", 0.0, env)?.round_ties_even() as i64;
     let offset = call_arg_v3(head, 1, "offset", [0.0, 0.0, 0.0], env)?;
+    // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
+    // world-space recentre, matching bare ring/radial's `at:` (`radial_stamps`
+    // bakes `at` into every position the same way; port of
+    // `evaluator.py::_frames_for`'s `_recentre`). Previously a TOTAL no-op —
+    // `linear_stamps` never read `at` at all. Folded straight into `pos` below
+    // rather than a post-hoc FrameSet translate (this tier builds `Mat4`s
+    // directly, no separate Frame/pos value to translate after the fact); a
+    // default-origin `at:` adds `0.0` to every lane, which is IEEE-exact
+    // (`-0.0 + 0.0 = +0.0`, the SAME laundering `Mat4::matmul` already does
+    // below) — `at:`-absent wire bytes are unaffected.
+    let at = call_arg_v3(head, usize::MAX, "at", [0.0, 0.0, 0.0], env)?;
     let mut mats = Vec::with_capacity(count.max(0) as usize);
     for k in 0..count.max(0) {
         let kf = k as f64;
@@ -5181,7 +5192,11 @@ fn linear_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
         // launders it to `+0.0`. A bare translate keeps the `-0.0` and diverges on the
         // wire (`hanging_chain` m[11]). `Mat4::matmul` is compensated (`319ec4d`), so
         // `translate(pos) @ IDENT` reproduces the reference bit-for-bit.
-        let pos = [offset[0] * kf, offset[1] * kf, offset[2] * kf];
+        let pos = [
+            offset[0] * kf + at[0],
+            offset[1] * kf + at[1],
+            offset[2] * kf + at[2],
+        ];
         mats.push(Mat4::translate(pos).matmul(&Mat4::IDENT));
     }
     Ok(mats)
@@ -5207,16 +5222,24 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     // short tuple fills to 3 with 0.0; grid reads `(gx, gy) = gap[:2]`.
     let gap = grid_gap(head, env)?;
     let (gx, gy) = (gap[0], gap[1]);
+    // Bare `at:` (TODO decision 1, DECISIONS.md 2026-07-29) — a full 3-AXIS
+    // world-space recentre, matching bare ring/radial's `at:`; see
+    // `linear_stamps`'s matching comment for why it's folded into `pos`
+    // directly rather than a post-hoc translate, and why an absent `at:`
+    // leaves the wire bytes unaffected. Previously a TOTAL no-op — `grid`'s z
+    // lane was always hardcoded `0.0`; a 3-component `at:` now legitimately
+    // lifts the (still-flat) lattice off z=0.
+    let at = call_arg_v3(head, usize::MAX, "at", [0.0, 0.0, 0.0], env)?;
     let (rows, cols) = (rows.max(0), cols.max(0));
     let mut mats = Vec::with_capacity((rows * cols) as usize);
     for r in 0..rows {
         for c in 0..cols {
-            let x = (c as f64 - (cols as f64 - 1.0) / 2.0) * gx;
-            let y = (r as f64 - (rows as f64 - 1.0) / 2.0) * gy;
-            // `translate(x,y,0) @ IDENT`, not a bare translate — see `linear_stamps`
+            let x = (c as f64 - (cols as f64 - 1.0) / 2.0) * gx + at[0];
+            let y = (r as f64 - (rows as f64 - 1.0) / 2.0) * gy + at[1];
+            // `translate(x,y,at[2]) @ IDENT`, not a bare translate — see `linear_stamps`
             // for why (the `sum()` launders a `-0.0` centre term the reference never
             // emits). `Mat4::matmul` is compensated (`319ec4d`).
-            mats.push(Mat4::translate([x, y, 0.0]).matmul(&Mat4::IDENT));
+            mats.push(Mat4::translate([x, y, at[2]]).matmul(&Mat4::IDENT));
         }
     }
     Ok(mats)
@@ -6333,6 +6356,90 @@ mod tests {
         let m = Mat4::translate([0.0, 0.0, neg_zero]).matmul(&Mat4::IDENT);
         assert_eq!(m.m[11], 0.0);
         assert!(m.m[11].is_sign_positive(), "translate @ IDENT must launder -0.0 -> +0.0");
+    }
+
+    /// TODO decision 1 (DECISIONS.md 2026-07-29): bare `grid`/`linear`'s `at:`
+    /// was a TOTAL no-op — `grid_stamps`/`linear_stamps` never read it at all.
+    /// Now it's a full 3-AXIS world-space recentre translate of the produced
+    /// FrameSet, matching bare `ring`/`radial`'s pre-existing `at:` behaviour.
+    /// Pins exact frame positions for both heads (mirrors the Python reference
+    /// pin, `aitna/bpy/test_eval.py`), a 2-tuple `at:` padding z with 0.0, and
+    /// `at:`-absent staying byte-identical to the pre-fix positions.
+    #[test]
+    fn bare_grid_linear_at_recentres_the_frameset() {
+        use crate::ast::{NamedTag, StmtKind};
+        use crate::eval::Env;
+
+        fn positions(src: &str) -> Vec<[f64; 3]> {
+            let prog = crate::parse(src).expect("parse");
+            let body = prog
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Shape { name, body } if name == "t" => Some(body.clone()),
+                    _ => None,
+                })
+                .expect("shape t");
+            let expr = body
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value.clone()),
+                    _ => None,
+                })
+                .expect("part p");
+            let mut env = Env::from_body(&body);
+            let mut mats = super::combinator_stamps(&expr, &mut env, &mut Vec::new())
+                .expect("stamps");
+            let mut pos: Vec<[f64; 3]> = mats.drain(..).map(|m| [m.m[3], m.m[7], m.m[11]]).collect();
+            pos.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            pos
+        }
+
+        // grid: a 3-axis `at:` shifts every lattice position by the SAME offset.
+        let got = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(10,20,5))\n}");
+        let want: Vec<[f64; 3]> = {
+            let mut v = vec![[9.5, 19.5, 5.0], [9.5, 20.5, 5.0], [10.5, 19.5, 5.0], [10.5, 20.5, 5.0]];
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v
+        };
+        assert_eq!(got, want, "grid: 3-axis at: recentre");
+
+        // grid: a 2-tuple `at:` pads z with 0.0 (same fill `_v3`/`.v3()` already
+        // uses everywhere else — bare ring/radial's 2-tuple `at:` does the same).
+        let got2 = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(3,4))\n}");
+        let want2: Vec<[f64; 3]> = {
+            let mut v = vec![[2.5, 3.5, 0.0], [2.5, 4.5, 0.0], [3.5, 3.5, 0.0], [3.5, 4.5, 0.0]];
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v
+        };
+        assert_eq!(got2, want2, "grid: 2-tuple at: pads z with 0.0");
+
+        // grid: `at:`-absent stays byte-identical to the pre-fix (centered-at-
+        // origin) positions.
+        let got3 = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1))\n}");
+        let want3: Vec<[f64; 3]> = {
+            let mut v = vec![[-0.5, -0.5, 0.0], [-0.5, 0.5, 0.0], [0.5, -0.5, 0.0], [0.5, 0.5, 0.0]];
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v
+        };
+        assert_eq!(got3, want3, "grid: at:-absent unchanged");
+
+        // linear: a 3-axis `at:` shifts every row position by the SAME offset.
+        let got4 = positions("t = shape {\n  part p = linear(count:3, offset:(1,0,0), at:(0,0,5))\n}");
+        let want4: Vec<[f64; 3]> = {
+            let mut v = vec![[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [2.0, 0.0, 5.0]];
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v
+        };
+        assert_eq!(got4, want4, "linear: 3-axis at: recentre");
+
+        // linear: `at:`-absent stays byte-identical to the pre-fix positions.
+        let got5 = positions("t = shape {\n  part p = linear(count:3, offset:(1,0,0))\n}");
+        let want5: Vec<[f64; 3]> = {
+            let mut v = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v
+        };
+        assert_eq!(got5, want5, "linear: at:-absent unchanged");
     }
 
     /// Lock the codepoint/1-based/exclusive-end convention: `∪` (U+222A, 3
