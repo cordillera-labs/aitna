@@ -576,6 +576,13 @@ def _inject_prim_probe(prog, rng):
 # POSITIONAL-where-named arg or a typo'd `name:`. The evaluator silently DROPS a
 # bad named / stray positional, so the checker's closed-set validation is the only
 # guard. Combinators need an `of { … }` body; pipe ops sit after a `|>` subject.
+#
+# k==4 is a SIBLING arg-SHAPE gate on the same head family, not another arg-NAME
+# gate: a bare `grid` (no `on` host) is a 2-D rows×cols lattice, so a literal
+# 3-tuple `gap:` has no third axis to price — TODO "bare grid SILENTLY DROPS the
+# z of gap:", decision 1 (decision 2, the general arg-shape sweep, is broader and
+# still open). Structurally unfuzzable by the OTHER three branches here (they only
+# ever emit scalar named args), so it needed its own case.
 _COMBINATORS = ["ring", "radial", "linear", "grid", "map", "place"]
 _PIPE_OPS = ["panel", "inset", "fracture"]
 
@@ -583,11 +590,12 @@ _PIPE_OPS = ["panel", "inset", "fracture"]
 def _inject_combinator_probe(prog, rng):
     """Append one combinator/pipe-op probe rotating the E-ARG dimension: a typo'd
     combinator `name:`, the ring/radial `gap`/`spread` special-hint, a stray
-    pipe-op positional, or a typo'd pipe-op `name:`."""
+    pipe-op positional, a typo'd pipe-op `name:`, or a bare-grid 3-tuple `gap:`
+    (an arg-SHAPE refusal, not an arg-NAME one)."""
     shape = prog[-1]
     if type(shape).__name__ != "ShapeDef":
         return
-    k = rng.randrange(4)
+    k = rng.randrange(5)
     if k == 0:                                      # combinator typo'd named arg
         h = F.pick(rng, _COMBINATORS)
         call = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={},
@@ -602,10 +610,16 @@ def _inject_combinator_probe(prog, rng):
         h = F.pick(rng, _PIPE_OPS)
         op = A.Call(head=h, pos=[A.Num(val=0.2)], named={}, clause_expr={}, blocks={})
         expr = A.Pipe(left=_cube(), right=op)
-    else:                                           # pipe-op typo'd named arg
+    elif k == 3:                                    # pipe-op typo'd named arg
         h = F.pick(rng, _PIPE_OPS)
         op = A.Call(head=h, pos=[], named={"wobble": A.Num(val=1)}, clause_expr={}, blocks={})
         expr = A.Pipe(left=_cube(), right=op)
+    else:                                           # bare grid: literal 3-tuple `gap:`
+        gz = F.pick(rng, [0.0, 0.9])                 # z=0 must ALSO refuse (arity, not value)
+        gap = A.VecLit(items=[A.Num(val=0.3), A.Num(val=0.3), A.Num(val=gz)])
+        expr = A.Call(head="grid", pos=[],
+                      named={"rows": A.Num(val=2), "cols": A.Num(val=2), "gap": gap},
+                      clause_expr={}, blocks={"of": A.Closure(params=[], body=_cube(0.1))})
     shape.body.append(A.PartStmt(name="_cm", expr=expr))
 
 
