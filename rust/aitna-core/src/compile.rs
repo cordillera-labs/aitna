@@ -5225,6 +5225,17 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// The grid `gap` arg (slot2 / `gap:`, default scalar 1.0), lowered exactly like
 /// the `_frames_for` grid branch: a scalar → `(g, g, 0)`; a tuple → `_v3` fill to
 /// 3 with 0.0. Only lanes 0/1 (gx, gy) are consumed by `_frames_grid`.
+///
+/// FORWARD-COMPAT: a bare `grid` is a 2-D rows×cols lattice — there is no third
+/// axis for gap's z component to price. The checker (`sem.rs`, `Sem::grid_gap_arity`)
+/// refuses a literal 3+-tuple `gap:` at check time; this is the runtime backstop
+/// for a non-literal (param-derived) gap that reaches compile un-sized by the
+/// checker — same contract as the Python port (`evaluator.py::_frames_for`,
+/// grid branch): ARITY, not value, so a 3-tuple is refused even when z is 0
+/// (TODO "bare grid SILENTLY DROPS the z of gap:"). When `layers:` lands
+/// (PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3) this becomes CONDITIONAL — 2-tuple gap
+/// legal WITHOUT layers:, 3-tuple legal WITH layers: — gate on `layers:`, never
+/// delete outright.
 fn grid_gap(head: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
     let raw = match &head.kind {
         ExprKind::Call { pos, named, .. } => {
@@ -5241,10 +5252,17 @@ fn grid_gap(head: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
     Ok(match raw {
         None => [1.0, 1.0, 0.0],
         Some(Val::Num(g)) => [g, g, 0.0],
+        Some(Val::Vec(t)) if t.len() >= 3 => {
+            return Err(
+                "a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no third \
+                 axis to price; give `gap:(gx, gy)`"
+                    .to_string(),
+            );
+        }
         Some(Val::Vec(t)) => [
             t.first().copied().unwrap_or(0.0),
             t.get(1).copied().unwrap_or(0.0),
-            t.get(2).copied().unwrap_or(0.0),
+            0.0,
         ],
         Some(other) => return Err(format!("grid gap must be a scalar or tuple, got {other:?}")),
     })

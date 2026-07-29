@@ -2819,3 +2819,41 @@ fn flat_point_args_coerce_like_the_tuple_form() {
     assert_eq!(origin("tup"), vec![1.0, 2.0, 3.0], "tuple point((1, 2, 3)) must stay (1, 2, 3)");
     assert_eq!(origin("flat"), origin("tup"), "flat and tuple point forms must agree");
 }
+
+/// FORWARD-COMPAT contract (TODO "bare grid SILENTLY DROPS the z of gap:";
+/// PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3): a bare `grid` (no `on` host) is a 2-D
+/// rows×cols lattice — gap's z has no axis to price. `sem.rs` refuses a
+/// LITERAL 3+-tuple `gap:` at check time; this pins `compile.rs::grid_gap`'s
+/// runtime backstop for a non-literal (param-derived) gap that reaches
+/// compile un-sized — it must raise rather than silently read only lanes 0/1.
+#[test]
+fn bare_grid_nonliteral_3tuple_gap_raises_at_compile() {
+    use aitna_core::compile::compile_static;
+    fn compile_src(src: &str) -> Result<aitna_core::ir::AssetIR, String> {
+        let prog = aitna_core::parse(src).expect("parse");
+        let body = prog
+            .iter()
+            .rev()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "t" => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
+    }
+    // a non-literal (let-bound) 3-tuple gap: sem is silent (can't size a Name),
+    // compile raises the ARITY backstop.
+    let err = compile_src(
+        "t = shape {\n  let g: Vec3 = (0.3, 0.3, 0.9)\n  part b = grid(rows:2, cols:2, gap:g) of { cube(0.05) }\n}",
+    )
+    .expect_err("a 3-tuple gap must raise, not silently truncate");
+    assert!(err.contains("third axis"), "unexpected message: {err}");
+    // the 2-tuple path is unaffected by the fix.
+    compile_src(
+        "t = shape {\n  let g: Vec2 = (0.3, 0.3)\n  part b = grid(rows:2, cols:2, gap:g) of { cube(0.05) }\n}",
+    )
+    .expect("a 2-tuple gap must still compile");
+    // a scalar gap is honoured (broadcast), not refused.
+    compile_src("t = shape {\n  part b = grid(rows:2, cols:2, gap:0.3) of { cube(0.05) }\n}")
+        .expect("a scalar gap must still compile");
+}

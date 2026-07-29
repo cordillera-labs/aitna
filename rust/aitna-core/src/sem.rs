@@ -6493,6 +6493,31 @@ impl Sem {
                 format!("`{h}` takes its settings by NAME (e.g. `depth:0.04`) — the positional value after the subject is dropped silently"),
             );
         }
+        // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
+        // third axis for gap's z component to price, so a literal 3+-tuple
+        // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
+        // compile.rs, used to only read lanes 0/1; TODO "bare grid SILENTLY
+        // DROPS the z of gap:"; ports checker.py `_inf_Call`). Contract is
+        // ARITY, not value: refused even when z is 0 — a bare grid has no z
+        // slot to mean anything. A 2-tuple (or scalar, broadcast across
+        // rows/cols only, z always 0) stays valid. A non-literal (param-
+        // derived) `gap:` can't be sized here — `grid_gap`'s runtime backstop
+        // carries the same contract. FORWARD-COMPAT: once `layers:` lands
+        // (PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3) this becomes CONDITIONAL —
+        // 2-tuple gap legal WITHOUT layers:, 3-tuple legal WITH layers: — gate
+        // on `layers:`, never delete outright.
+        if h == "grid" && Self::clause(clauses, "on").is_none() {
+            let gnode = pos.get(2).or_else(|| named.iter().find(|(n, _)| n == "gap").map(|(_, v)| v));
+            if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode {
+                if items.len() >= 3 {
+                    self.err_at(
+                        head.span,
+                        "E-ARG",
+                        "a bare `grid` is a 2-D lattice — a 3-tuple `gap:` has no third axis to price; give `gap:(gx, gy)`".to_string(),
+                    );
+                }
+            }
+        }
 
         // A builtin head: the faithful per-head dispatch (`_inf_Call`) computes the
         // exact return sort (dimension-by-sort) and emits E-SORT, recursing into
@@ -12131,6 +12156,52 @@ mod tests {
         assert_eq!(codes("d = panel(cube(1), 0.2)"), vec!["E-ARG"]); // positional past subject
         // a good combinator key set — clean.
         assert!(codes("d = ring(count:6, radius:2) of { cube(1) }").is_empty());
+    }
+
+    #[test]
+    fn bare_grid_3tuple_gap_is_earg() {
+        // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — a literal
+        // 3+-tuple `gap:` has no third axis to price (TODO "bare grid SILENTLY
+        // DROPS the z of gap:"; ports checker.py `_inf_Call`). ARITY, not
+        // value: refused even when z is 0.
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) of { cube(0.05) }\n}"),
+            vec!["E-ARG"]
+        );
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.0)) of { cube(0.05) }\n}"),
+            vec!["E-ARG"]
+        );
+        // positional gap (slot 2) is the SAME arity gate.
+        assert_eq!(
+            codes("s = shape {\n  part b = grid(2, 2, (0.3, 0.3, 0.9)) of { cube(0.05) }\n}"),
+            vec!["E-ARG"]
+        );
+        // a 2-tuple gap stays valid — the intended 2-D metric pitch.
+        assert!(codes(
+            "s = shape {\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3)) of { cube(0.05) }\n}"
+        )
+        .is_empty());
+        // a scalar gap is honoured (broadcasts across rows/cols), not refused.
+        assert!(codes(
+            "s = shape {\n  part b = grid(rows:2, cols:2, gap:0.3) of { cube(0.05) }\n}"
+        )
+        .is_empty());
+        // a non-literal (let-bound) gap can't be sized here — checker-silent;
+        // the evaluator carries the matching runtime backstop (compile.rs
+        // `grid_gap`).
+        assert!(codes(
+            "s = shape {\n  let g: Vec3 = (0.3, 0.3, 0.9)\n  part b = grid(rows:2, cols:2, gap:g) of { cube(0.05) }\n}"
+        )
+        .is_empty());
+        // a `grid … on S` (charted mount) is OUT OF SCOPE for this gate — the
+        // bare-grid-only arity refusal must not fire on a mounted grid (its
+        // `gap:` runs through `_chart_layout`/`chart_layout_grid`, untouched
+        // by this slice).
+        assert!(!codes(
+            "s = shape {\n  part cutter = cube(1)\n  surface top = planar(normal:(0,0,1)) on cutter\n  part b = grid(rows:2, cols:2, gap:(0.3, 0.3, 0.9)) on top of { cube(0.05) }\n}"
+        )
+        .contains(&"E-ARG"));
     }
 
     #[test]
