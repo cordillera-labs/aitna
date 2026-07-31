@@ -253,6 +253,31 @@ either interpenetrate or they do not, and the depth is a number.
 
 ## F. Open questions
 
+0. **BLOCKING §D — a port cannot supply `∂F`.** Part C declares the seat as an
+   anchor port. Part D needs the seating face's boundary. An anchor evaluates to a
+   frame and the face is discarded:
+
+   ```
+   anchor foot = (planar(normal: (0, 0, -1)) on yoke) @ center
+   → AnchorNode(id='foot', kind='frame', origin=(0,0,0), axis=(0,0,-1), up=…, right=…)
+   ```
+
+   That is the same lossy projection as `_chart_frames` (§A), one level down: a
+   port is a first-order sample of the seating face, as a chart frame is of the
+   host. So §D is not implementable on top of §C as written, and §C's "adds no
+   grammar" claim holds only for the §E default.
+
+   Three ways out, one already disqualified:
+   - **The port carries the face** — a new `AnchorNode` kind with extent. It rides
+     the IR wire, so it is a wire-format change and a golden review.
+   - **The depth law reads the anchor's selector AST rather than its value** —
+     cheap in the evaluator, and **ruled out by §D.4's own argument**: the IR must
+     carry everything a backend needs, and a law reading source the IR does not
+     carry breaks the same reproducibility contract that ruled out sampled insets.
+   - **A separate seating-face declaration**, distinct from an anchor.
+
+   Decide this before build step 5. Steps 1–4 and 6 do not depend on it.
+
 1. **Is the metric-only restriction acceptable?** It means the same source seats
    differently on a `revolve` host than on a mesh-equivalent one. The alternative
    is a non-reproducible IR wire (§D.4), so the restriction looks forced, but it
