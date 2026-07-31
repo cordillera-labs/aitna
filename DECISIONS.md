@@ -340,7 +340,7 @@ agrees bit-for-bit (`oblique_mirror_probe` byte-exact gate).
 
 `at:` accepts a point ONLY. The plane-VALUE spelling (`mirror (plane …)`) is
 deliberately NOT implemented — that design is unratified and lives in
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b.
+`agent-plans/2026-07-26-path-layout-and-frieze.md` B-4/B-b.
 
 ## Bare `grid`/`linear`'s `at:`/`spread:` no-op — `at:` honoured, `spread:` refused, a coordinate-space SORT gate both ways, and a new I-tier lint (RATIFIED by Alex, 2026-07-29)
 
@@ -355,7 +355,7 @@ Four decisions, one slice:
    already do (`_frames_for` reads `at` via `_v3` → `_frames_ring`, which bakes it
    straight into every position). It is a POINT in 3 axes even though the bare
    lattice/row is itself planar/linear — the centre may live anywhere in space, which
-   keeps the future `layers:` story (`PATH_LAYOUT_AND_FRIEZE_PLAN.md` C.3) clean: a
+   keeps the future `layers:` story (`agent-plans/2026-07-26-path-layout-and-frieze.md` C.3) clean: a
    2-D grid parked off its own plane is exactly what a `layers:` stack will want.
    Orientation (each Frame's `rot`) is untouched. A 2-tuple `at:` PADS z with 0.0 —
    matching what bare `ring`/`radial` already do with a 2-tuple `at:` today (`_v3`'s
@@ -377,7 +377,7 @@ Four decisions, one slice:
    pre-existing ring/radial "spaces by `radius`+`count`" gate (also a name-only
    refusal with no backstop). DESIGN NOTE (unratified): bare `spread:(a..b)` may
    later acquire ABSOLUTE span-fill semantics of its own — see the note added to
-   `PATH_LAYOUT_AND_FRIEZE_PLAN.md`'s Part A/C neighbourhood; if that lands, this
+   `agent-plans/2026-07-26-path-layout-and-frieze.md`'s Part A/C neighbourhood; if that lands, this
    refusal narrows to whatever shapes it doesn't cover, and the normalized-vs-
    absolute unit pun with charted `spread:` needs care.
 
@@ -459,7 +459,7 @@ the mechanism and the full accounting.
 
 ## Numeric-sort enforcement — kind arithmetic single-sourced, two new §3.8 slot gates, fn-param lowercase mint (RATIFIED by Alex, 2026-07-29)
 
-Closes `NUMERIC_SORTS_PLAN.md`'s survey question ("now that a `let`'s declared kind
+Closes `agent-plans/2026-07-29-numeric-sorts.md`'s survey question ("now that a `let`'s declared kind
 actually reaches inference, what in the language would even notice?") with four
 rules, normatively grounded in opsem §3.8 ("Surface placement", the `gap:`/`spread:`
 keyword-fixes-the-unit table) and the "DOF units by sort" paragraph (the kind-
@@ -480,7 +480,7 @@ arithmetic algebra: unitless literals coerce, `ratio × distance` is a `distance
    (linear's pitch is spec-documented as polymorphic — length AND ratio forms, no
    single kind to enforce), trig/math fns, prim args, comparisons, `move`'s vector
    components — the spec doesn't fix a single kind for any of these (see
-   `NUMERIC_SORTS_PLAN.md`'s Part 4 option space for the full residual list, most of
+   `agent-plans/2026-07-29-numeric-sorts.md`'s Part 4 option space for the full residual list, most of
    which stays deliberately unratified/open — this slice enforces exactly the two
    slots the spec text names, not a general "numeric sorts are now hard-typed"
    policy shift).
@@ -496,7 +496,7 @@ arithmetic algebra: unitless literals coerce, `ratio × distance` is a `distance
    W-DOF-UNITS where it already applies) — never guess. Ordinary binary arithmetic
    (`+ - * /`) over two numeric operands used to ALWAYS erase to `Scalar`
    regardless of the operands' kinds (`checker.py` 4545, the last row of
-   `NUMERIC_SORTS_PLAN.md`'s Part 3.1 minting survey); it now PROPAGATES a kind
+   `agent-plans/2026-07-29-numeric-sorts.md`'s Part 3.1 minting survey); it now PROPAGATES a kind
    via the opsem algebra (same-kind `+`/`-` preserves, `ratio × K = K`, `K / K =
    Ratio`, mixed distinct kinds erase) but the erasure itself still raises nothing
    — an author gets no diagnostic for `distance + angle`, only downstream, if that
@@ -504,7 +504,7 @@ arithmetic algebra: unitless literals coerce, `ratio × distance` is a `distance
    gate (the charted `at:`/`spread:`/`gap:` gates, the Range kind-compat check,
    W-DOF-UNITS). Cross-numeric-kind `let`/`fn` CONFORMANCE (`let d: Distance = <a
    Ratio>`) remains deliberately UNCHECKED — same "never guess without a design
-   call" reasoning, still open (`NUMERIC_SORTS_PLAN.md` Part 4).
+   call" reasoning, still open (`agent-plans/2026-07-29-numeric-sorts.md` Part 4).
 
 4. **Kind arithmetic is SINGLE-SOURCED through `aitna.units` (Python) /
    `rust/aitna-core/src/units.rs` (Rust), used by general inference — no per-site
@@ -547,7 +547,7 @@ arithmetic algebra: unitless literals coerce, `ratio × distance` is a `distance
 - **Phase D** — `ann_type` (a `fn` param/return annotation) resolved ONLY the
   capitalized `ANN_SORT` table, so `fn mk(rr: distance)` bound `rr: Any` — the SAME
   two-table casing gap the `let`-mint fix closed for `let`, left open for `fn` at
-  the time (that commit's own scope note, and `NUMERIC_SORTS_PLAN.md` Part 2's last
+  the time (that commit's own scope note, and `agent-plans/2026-07-29-numeric-sorts.md` Part 2's last
   row). Closed the same way: try `ANN_SORT` first, fall back to `PARAM_KIND_SORT`
   filtered to NUMERIC kinds only (value-sort resolution untouched).
 
@@ -751,7 +751,7 @@ write-up:
    while Rust silently computes a wrong-but-finite result — a genuine, PRE-EXISTING
    Python/Rust divergence in `hash()`/`rand()`-adjacent float→int conversion, out
    of this slice's scope (it is not about chart coordinates, it is about every
-   float-to-count/index conversion in the language — a NUMERIC_SORTS_PLAN-adjacent
+   float-to-count/index conversion in the language — an `agent-plans/2026-07-29-numeric-sorts.md`-adjacent
    question). Recorded in RESEARCH.md; the `_clamp01`/`clamp01` guard added below
    is defense-in-depth for this path, not a live fix.
 

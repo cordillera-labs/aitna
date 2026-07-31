@@ -523,7 +523,7 @@ code"), and the Rust port must gain the same reach in the same slice or
 
 **Trigger:** the diagnostic-coverage campaign reaching I-INERT/E-INSTANCE, or
 the first author-facing report of a silently frozen replicated rig. Related:
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md`, which depends on this reach.
+`agent-plans/2026-07-26-path-layout-and-frieze.md`, which depends on this reach.
 
 ## Language-surface coverage tester — WANTED, not built
 

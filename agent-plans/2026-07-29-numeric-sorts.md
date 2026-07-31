@@ -1,5 +1,8 @@
 # Plan — numeric-sort consumption survey (distance/angle/ratio/scale/length/count/index)
 
+**Date:** 2026-07-29
+**Status:** RATIFIED-AND-IMPLEMENTED, PARTIALLY — narrowed to Part 4 (residual open questions).
+
 **Thesis.** Aitna's checker has a real type system for GEOMETRY sorts
 (Solid/Surface/Path/…) — annotations bind them, ops require them, mismatches are
 loud. Numeric sorts (`Distance`/`Angle`/`Ratio`/`Scale`/`Length`/`Count`/`Index`)
@@ -254,7 +257,7 @@ conversation would want before ratifying it:
   INDEPENDENT tables that don't agree with each other" — Phase D extended the
   `fn`-param table-try to match `let`'s; the landmine entry itself may need a
   scope update if `fn`'s asymmetry was its whole point (check before editing).
-- `SORTS_AND_RECOVERY_PLAN.md` — a DIFFERENT topic (path sorts / `segment` as a
+- `agent-plans/2026-07-23-sorts-and-recovery.md` — a DIFFERENT topic (path sorts / `segment` as a
   facet + diagnostic recovery modes). Despite the name overlap with "sorts",
   nothing in this file belongs there and nothing there belongs here.
 - I-RATIO (DECISIONS.md 2026-07-29) — cited in Part 4 as the working

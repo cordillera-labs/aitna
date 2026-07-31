@@ -17,11 +17,11 @@ rules. This file is the fast orientation.
 | [TODO.md](TODO.md) | active / planned work. |
 | [AUTHOR_FEEDBACK.md](AUTHOR_FEEDBACK.md) | **untriaged inbox** — problems hit while *authoring an asset* (as opposed to working on the implementation), each with its repro and a proposed fix. Entries leave here on triage, into whichever doc above owns them. |
 | [spec/](spec/) | **normative**: `GRAMMAR_SPEC.md`, `aitna_operational_semantics.md`, `aitna_asset_ir.md`, `aitna_cheatsheet.md`. Behavior changes land in the spec + conformance suites, not the implementation alone. |
-| `*_PLAN.md` | **design threads too large for one entry above** — a surveyed design with its evidence, work breakdown and LIVE open questions. Each Part retires into DECISIONS (ratified) or DEFERRED (parked); the file is deleted when empty. Current: [SORTS_AND_RECOVERY_PLAN.md](SORTS_AND_RECOVERY_PLAN.md) (path sorts + diagnostic recovery), [PATH_LAYOUT_AND_FRIEZE_PLAN.md](PATH_LAYOUT_AND_FRIEZE_PLAN.md) (symmetry as language machinery: path domains, lattices/bonds, phase, marks-as-heightmaps, path framing), [NUMERIC_SORTS_PLAN.md](NUMERIC_SORTS_PLAN.md) (numeric-sort consumption survey: distance/angle/ratio/scale/length/count/index — who mints, who reads, who doesn't; enforcement design unratified). **Nothing in a plan file is ratified** — do not implement from one without checking its Status. |
+| [agent-plans/](agent-plans/) | **design threads too large for one entry above** — a surveyed design with its evidence, work breakdown and LIVE open questions. Each Part retires into DECISIONS (ratified) or DEFERRED (parked); finished plans move to `agent-plans/completed/` rather than being deleted, since they explain reasoning worth referring back to. Active: [2026-07-23-sorts-and-recovery.md](agent-plans/2026-07-23-sorts-and-recovery.md) (path sorts + diagnostic recovery), [2026-07-26-path-layout-and-frieze.md](agent-plans/2026-07-26-path-layout-and-frieze.md) (symmetry as language machinery: path domains, lattices/bonds, phase, marks-as-heightmaps, path framing), [2026-07-29-numeric-sorts.md](agent-plans/2026-07-29-numeric-sorts.md) (numeric-sort consumption survey: distance/angle/ratio/scale/length/count/index — who mints, who reads, who doesn't; enforcement design unratified). See [agent-plans/README.md](agent-plans/README.md) for the filename convention. **Nothing in a plan file is ratified** — do not implement from one without checking its Status. |
 
 Keep these current as part of the change, not after it: a new gotcha → RESEARCH,
 a design call → DECISIONS, a parked idea → DEFERRED, a known shortcut → TECH_DEBT,
-a large unratified design → a `*_PLAN.md`.
+a large unratified design → a new dated file in `agent-plans/`.
 
 ## Layout
 

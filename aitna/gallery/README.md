@@ -1,7 +1,8 @@
 # Aitna gallery — edge geometry / selective bevel / edge-trace animation
 
 Expressive pieces built purely from the edge-selection, selective-bevel, edges-as-rail,
-and travelling-emissive-trace features (see `SELECTIVE_EDGE_OPS_PLAN.md`). Render any with:
+and travelling-emissive-trace features (see
+`agent-plans/completed/2026-07-02-selective-edge-ops.md`). Render any with:
 
 ```
 blender --background -P aitna/bpy/render.py -- aitna/gallery/<name>.aitna out.png --static

@@ -1,8 +1,8 @@
 # Aitna Canonical Asset IR — Contract
 
-Status: v1, shipped with `aitna/ir.py`. This is Phase 1 of
-`BACKEND_IR_AND_IDE_PLAN.md`: the backend-neutral compiled form of one Aitna
-shape, and its versioned JSON wire format. The evaluator's `_AssemblyGraph` is
+Status: v1, shipped with `aitna/ir.py`: the backend-neutral compiled form of
+one Aitna shape, and its versioned JSON wire format. The evaluator's
+`_AssemblyGraph` is
 compiler-internal scratch state; **this IR is the supported boundary** between
 the compiler (parse → check → eval) and every backend (Blender realizer, GLB
 export, browser/three.js viewer, tooling).

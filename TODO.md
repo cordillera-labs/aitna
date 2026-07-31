@@ -202,7 +202,7 @@ promoted (`test_mirror_oblique_householder` to plain ok();
 pins the oblique + offset stamps byte-exact (ir_equiv 351→353, additive).
 
 Still open (deliberately): the plane-VALUE spelling (`mirror (plane …)`) —
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` B-4/B-b owns that design question.
+`agent-plans/2026-07-26-path-layout-and-frieze.md` B-4/B-b owns that design question.
 
 ## bug: bare `grid` SILENTLY DROPS the z of `gap:` — and the corpus never tests a 3-tuple gap
 
@@ -223,7 +223,7 @@ untouched, and the CHARTED `grid … on S` mode (`_chart_layout`/`chart_layout_g
 which ALSO silently slices a 3-tuple via `_split2`/`(su, sv)`) was deliberately
 NOT touched by this slice — same defect, but out of scope; folds into decision 2.
 FORWARD-COMPAT is recorded as a comment at both refusal sites and in
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` C.3: once `layers:` lands, this becomes
+`agent-plans/2026-07-26-path-layout-and-frieze.md` C.3: once `layers:` lands, this becomes
 CONDITIONAL (2-tuple without `layers:`, 3-tuple with) — never delete outright.
 
 Corpus sweep (2026-07-28): no `*.aitna` corpus asset uses a 3-tuple grid gap
@@ -263,7 +263,7 @@ divides) or from an **explicit `gap:`** between frame positions. So the defect i
 the pitch mechanism on its own terms. It is NOT the same question as a third grid
 axis: a `rows`×`cols` lattice has no third axis for a z pitch to price, so a
 3-tuple should be **refused loudly** today. (If a `layers:` axis later lands — see
-`PATH_LAYOUT_AND_FRIEZE_PLAN.md` Part C.3 — the z slot acquires a meaning it does
+`agent-plans/2026-07-26-path-layout-and-frieze.md` Part C.3 — the z slot acquires a meaning it does
 not have now. That is a separate feature and must not be a prerequisite for fixing
 this.)
 
@@ -403,13 +403,13 @@ table from `ANN_SORT`'s capitalized `Distance`; a capitalized-only reading of
 has no capitalized spelling to begin with. Measured: ~90% of the corpus's
 numeric `let` annotations (784 of 862 lines; 111 of the 120 files that use
 either spelling) use the
-lowercase spelling — see `NUMERIC_SORTS_PLAN.md` for the full count. Corpus
+lowercase spelling — see `agent-plans/2026-07-29-numeric-sorts.md` for the full count. Corpus
 verdicts are unmoved (zero E-/W-/I- movement across `oracle`/`diag_surface`/
 `gen_sem`/`check_regressions`/`ir_equiv --gate`/`same_source_equiv --strict`) —
 no shipped asset currently pipes a numeric `let` into the one gate that reads a
 specific kind.
 
-**Enforcement half CLOSED (2026-07-29)**, per the survey `NUMERIC_SORTS_PLAN.md`
+**Enforcement half CLOSED (2026-07-29)**, per the survey `agent-plans/2026-07-29-numeric-sorts.md`
 promised. Ratified (DECISIONS.md "Numeric-sort enforcement — kind arithmetic
 single-sourced, two new §3.8 slot gates, fn-param lowercase mint", 2026-07-29):
 where opsem §3.8 fixes a slot's kind outright, a contradicting kind is E-SORT
@@ -420,11 +420,11 @@ binary arithmetic now PROPAGATES a numeric kind (single-sourced through a new
 `Scalar`, per the opsem "DOF units by sort" algebra; unitless `Scalar` always
 coerces silently and an undecidable/opaque kind erases with NO diagnostic of
 its own (never guesses). This is a BOUNDED enforcement — the two new gates are
-the only slots the spec text fixes a kind for; most of `NUMERIC_SORTS_PLAN.md`
+the only slots the spec text fixes a kind for; most of `agent-plans/2026-07-29-numeric-sorts.md`
 Part 4's option space (trig fns, prim args, comparisons, `move`'s vector
 components, `offset:`, cross-numeric-kind `let`/`fn` conformance) is
-DELIBERATELY left unratified/open — see `NUMERIC_SORTS_PLAN.md`'s own retired
-scope for what's still open. (NOT `SORTS_AND_RECOVERY_PLAN.md` — that thread is
+DELIBERATELY left unratified/open — see `agent-plans/2026-07-29-numeric-sorts.md`'s own retired
+scope for what's still open. (NOT `agent-plans/2026-07-23-sorts-and-recovery.md` — that thread is
 PATH sorts, a different topic entirely, despite the name overlap.)
 
 ## bug: Rust's DOF-units decider ignores a `let`'s annotation entirely — a real Python/Rust divergence — DONE (2026-07-29)
@@ -490,12 +490,12 @@ Layer 1 is safe standalone; layer 2 should be one deliberate slice (spec + check
 + both evaluators + corpus probe) and coordinates with PATH_LAYOUT B-b — update
 that entry when either layer lands.
 
-## language: the 1-D placement domain + frieze symmetry — see PATH_LAYOUT_AND_FRIEZE_PLAN.md
+## language: the 1-D placement domain + frieze symmetry — see agent-plans/2026-07-26-path-layout-and-frieze.md
 
 A path as a placement domain (`linear count:12 along seam of { rivet }`), symmetry
 generators on the layout (`glide:`/`mirror:`/`turn:` → the frieze groups), and
 `S @ <chart-path>` to reach the 2-D texturing case. Design SKETCH with live open
-questions, sequenced in `PATH_LAYOUT_AND_FRIEZE_PLAN.md`; nothing ratified. Part A
+questions, sequenced in `agent-plans/2026-07-26-path-layout-and-frieze.md`; nothing ratified. Part A
 discharges an existing spec promise (`aitna_language_brief_v2_3.md:1514` specifies
 `place (along p count:n)`, unimplemented). Not a blocker for anything.
 

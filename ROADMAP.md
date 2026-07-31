@@ -18,7 +18,7 @@ obvious, it points back there — this file does not re-litigate ratified decisi
 ```
 
 Two agreed-but-unimplemented design changes cut across this spine and are
-sequenced in `SORTS_AND_RECOVERY_PLAN.md`: **straightness as a facet of `PATH`**
+sequenced in `agent-plans/2026-07-23-sorts-and-recovery.md`: **straightness as a facet of `PATH`**
 (so `slide` requires a straight rail and `segment(…)` is the checked coercion),
 and **diagnostic recovery modes** (one evaluation semantics, two exit policies —
 the prerequisite for incremental IDE editing). Both are normative-first:

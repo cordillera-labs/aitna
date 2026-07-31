@@ -313,14 +313,14 @@ sections (compare `aitna_cheatsheet.md:974` `fn cap(r: Distance): Surface` vs
 (`aitna_cheatsheet.md:1156`) doesn't by itself resolve which one a numeric kind
 in `let`/`fn` position should use. Measured: the corpus overwhelmingly uses
 lowercase for `let` (784 of 862 numeric-kind-annotated `let` lines) — matching
-`param`'s spelling, not `ANN_SORT`'s. See `NUMERIC_SORTS_PLAN.md` for the full
+`param`'s spelling, not `ANN_SORT`'s. See `agent-plans/2026-07-29-numeric-sorts.md` for the full
 survey (consuming sites, minting rules, unchecked slots) and DECISIONS.md
 "Numeric-sort enforcement…" (2026-07-29) for what was ratified. The BINDING
 casing gap is closed for `let` and `fn` (above); `units.py::dof_expr_kind`'s
 OWN separate lowercase table (third bullet above) is UNCHANGED — it still
 doesn't share a lookup function with `PARAM_KIND_SORT`/`ANN_SORT`, just agrees
 on the strings it recognizes. Whether all three should ever structurally
-unify remains an open question — `NUMERIC_SORTS_PLAN.md` Part 4.
+unify remains an open question — `agent-plans/2026-07-29-numeric-sorts.md` Part 4.
 
 ### `peg`'s failure-aggregation is fixed-label, not per-alternative — a landmine for any parser.rs message you want to make dynamic
 
@@ -711,7 +711,7 @@ integer"` while Rust silently builds a (deterministic, just not meaningful)
 scatter pattern — a real, pre-existing Python/Rust divergence for EVERY
 `hash()`/`rand()`-adjacent float→int conversion in the language, not just chart
 coordinates. Out of scope for the chart-coordinate fix (DECISIONS.md
-2026-07-31) that found it; a NUMERIC_SORTS_PLAN-adjacent question if it ever
+2026-07-31) that found it; an `agent-plans/2026-07-29-numeric-sorts.md`-adjacent question if it ever
 needs closing — fixing it means auditing every Rust `as f64->int` cast the port
 uses for a count/index, not just this one site.
 
@@ -1240,6 +1240,6 @@ Also note a residual discontinuity in the RMF's SEED (not its transport):
 `ref = (0,0,1) if |t0.z| < 0.9 else (1,0,0)` (`realize.py:187`) is a hard branch —
 two nearly-identical rails either side of the threshold get frames ~90° apart.
 
-Unification is planned in `PATH_LAYOUT_AND_FRIEZE_PLAN.md` Part G.1 (adopt the RMF
+Unification is planned in `agent-plans/2026-07-26-path-layout-and-frieze.md` Part G.1 (adopt the RMF
 everywhere, retire `track_z_y`, re-mint). Until it lands, do not assume a rail's
 frame is consistent across consumers.

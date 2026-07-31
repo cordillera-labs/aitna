@@ -1,5 +1,8 @@
 # Plan — symmetry as language machinery: path domains, lattices, bonds, phase
 
+**Date:** 2026-07-26
+**Status:** design SKETCH, nothing ratified.
+
 **The thesis.** The *surface* vocabulary is the artistic name people actually ask
 for — `bond:running`, `dist:hex`, `herringbone`, `scales`, `glide`, `phase:wave`.
 The *core* representation underneath every one of them is a symmetry group plus a

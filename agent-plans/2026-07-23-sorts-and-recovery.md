@@ -1,5 +1,8 @@
 # Plan — path sorts (`segment` as a facet) + diagnostic recovery modes
 
+**Date:** 2026-07-23
+**Status:** design agreed, not implemented.
+
 Two linked design changes spanning the **reference**, the **spec**, the **Rust
 port** and the **CLI**. They are tracked together because the second is a
 prerequisite for the first: the `segment(…)` coercion's failure mode is only

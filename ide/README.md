@@ -84,11 +84,12 @@ disk — not just in the browser buffer.)
 
 ## Not yet
 
-Outstanding IDE work is tracked in `../IDE_BACKLOG.md` (chat agent backend,
-imported sub-shapes in the tree, motion-path ghosts, param-hover values,
-the rotate-commit pivot caveat). Deliberate v0 cuts still standing:
+Outstanding IDE work (chat agent backend, imported sub-shapes in the tree,
+motion-path ghosts, param-hover values, the rotate-commit pivot caveat) is
+tracked privately, not in this repo. Deliberate v0 cuts still standing:
 
 - Material-channel animation preview (`flow`/emission pulses) — the game
   drives those procedurally; the IDE shows static materials.
-- Incremental compile (BACKEND_IR_AND_IDE_PLAN phases 4–5): every edit
-  recompiles the whole shape today (fast enough for current assets).
+- Incremental compile: every edit recompiles the whole shape today (fast
+  enough for current assets); a future backend IR could support compiling
+  just the changed sub-tree.

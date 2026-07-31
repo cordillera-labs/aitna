@@ -687,7 +687,7 @@ conversion in the port, which is why it was left alone rather than patched at on
 site. No gate catches it: the divergence needs a non-finite seed, and no corpus
 asset has one.
 
-**Exit:** decide the conversion contract once (a NUMERIC_SORTS_PLAN-adjacent
+**Exit:** decide the conversion contract once (an `agent-plans/2026-07-29-numeric-sorts.md`-adjacent
 question — a count/index slot arguably should refuse a non-finite or fractional
 value at the checker, upstream of both), then make `hash01` and its siblings
 enforce it identically. Until then, do not "fix" the Rust side to raise in
