@@ -8,8 +8,8 @@
 #                   0 and TAU (= 2*math.pi exactly)
 #   ngon n r      → Prim("ngon",    {sides, r})       — sides through Python's
 #                   BANKER'S round(): 6.5 -> 6, 7.5 -> 8
-#   polygon [p]   → Prim("polygon", {pts})            — z is FORCED to 0, so a
-#                   3-component point silently loses its z
+#   polygon [p]   → Prim("polygon", {pts})            — z is FORCED to 0; a
+#                   non-zero (or non-literal) z is REFUSED (E-POLYGON-FLAT)
 #
 # All four go through `_pargs`, so every one of them accepts colon-NAMED args
 # as well as positional (the r26 sector regression).
@@ -28,8 +28,8 @@ geo_prim2d_probe = shape {
   part hex_tie_down = ngon(6.5, 0.2) |> move((0.8, 1.6, 0))
   part oct_tie_up = ngon(7.5, 0.2) |> move((1.6, 1.6, 0))
   part named_gon = ngon(sides: 5, radius: 0.2) |> move((2.4, 1.6, 0))
-  # an irregular filled profile; the 3-component point's z is DROPPED
-  part blade = polygon([(0, 0), (0.4, 0.05), (0.5, 0.3), (0.1, 0.35, 0.9), (-0.05, 0.15)]) |> move((0, 2.4, 0))
+  # an irregular filled profile; the 3-tuple point's explicit literal 0 z is the documented planar spelling (non-zero is REFUSED, E-POLYGON-FLAT)
+  part blade = polygon([(0, 0), (0.4, 0.05), (0.5, 0.3, 0), (0.1, 0.35), (-0.05, 0.15)]) |> move((0, 2.4, 0))
   # the downstream users: a washer extrudes to a hollow band, a wedge folds
   part band = annulus(0.18, 0.3) |> extrude(0.06) |> move((0, -0.8, 0))
   part gon_post = ngon(6, 0.2) |> extrude(0.1) |> move((0.8, -0.8, 0))

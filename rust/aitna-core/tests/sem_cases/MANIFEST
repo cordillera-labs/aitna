@@ -60,7 +60,7 @@ path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
 pipe_op_positional.aitna E-ARG
-polygon_dropped_z.aitna W-POLYGON-FLAT
+polygon_dropped_z.aitna E-POLYGON-FLAT
 polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG
 port_default_to_shape_dotted.aitna E-PORT-DEFAULT

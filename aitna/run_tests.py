@@ -2347,13 +2347,6 @@ panel = shape {
   animate wave loop period:1.0
 }
 """
-# a `polygon` point with a non-zero z silently flattens (z is dropped) — the classic
-# `polygon … |> revolve` cup that lathes to a flat washer. Steer to a polyline in XZ.
-LINT["polygon point carries a dropped z (W-POLYGON-FLAT)"] = ("W-POLYGON-FLAT", """
-vase = shape {
-  part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
-}
-""")
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
 LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
@@ -4001,6 +3994,26 @@ NEG["E-BIND faces from an inline operand must be named"] = ("E-BIND", """
 bad = shape {
   part w = (box (-0.5,-0.5,0)(0.5,0.5,0.6)) ∩ (halfspace normal:(0,0,1) at:(0,0,0.4))
   finish (faces from (halfspace normal:(0,0,1) at:(0,0,0.4))) with:(material base_color:(0.5,0.5,0.5))
+}
+""")
+# an explicit literal z:0 on a polygon point stays LEGAL (and clean) — writing it
+# states the planarity rather than leaving it implied; only a non-zero or
+# non-literal z is refused (E-POLYGON-FLAT, below). POS's `plate` fixture above
+# already exercises the bare-2-tuple form.
+POS["polygon_explicit_zero_z"] = """
+tray = shape {
+  part base = polygon [(0.4, 0.05, 0), (0.5, 0.3, 0), (0.1, 0.35, 0), (-0.05, 0.15, 0)]
+              |> extrude 0.03
+}
+"""
+# `polygon` lays its points in the XY plane and FORCES z to 0 — a point with a
+# non-zero z cannot have meant what it says, so it is REFUSED (promoted from a
+# warning 2026-07-31: it makes no sense to accept nonsense numbers we just drop
+# anyway). A literal `(x,y,0)` or a bare 2-tuple stays legal (see
+# `polygon_explicit_zero_z`/`plate` above).
+NEG["polygon point carries a non-zero z (E-POLYGON-FLAT)"] = ("E-POLYGON-FLAT", """
+vase = shape {
+  part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
 }
 """)
 

@@ -2840,10 +2840,15 @@ impl<'a> Env<'a> {
             // NOT routed through `.v3()`: the reference reads `p[0]`/`p[1]` by plain
             // indexing, tolerant of ANY tuple length ≥ 2 (a genuine 2-D point list,
             // not a 3-vector coercion — `geo_prim2d_probe`'s `blade` point list is
-            // deliberately mixed 2-/3-tuple, exercising exactly this z-drop). Strict
+            // deliberately mixed 2-/3-tuple, exercising this z-forced-to-0 read). Strict
             // `.v3()` (2026-07-29, "strict vector arity") would wrongly refuse the
             // 2-tuple points here; this call site was never a `_v3` consumer on the
-            // Python side, so it stays out of that contract entirely.
+            // Python side, so it stays out of that contract entirely. A 3-tuple point's
+            // z must be a literal 0 (or the point a bare 2-tuple) — a non-zero/
+            // non-literal z is checker-refused (E-POLYGON-FLAT, promoted from a
+            // warning 2026-07-31) before it ever reaches this evaluator arm, so
+            // `blade`'s committed 3-tuple point carries an explicit `0`, not the
+            // dropped non-zero value this comment used to cite.
             "polygon" => {
                 let items = match pos.first().map(|e| &e.kind) {
                     Some(ExprKind::List(items)) => items.as_slice(),

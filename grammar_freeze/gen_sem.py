@@ -61,10 +61,13 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
 # capability-facet companion to dimension-by-sort — a wrong FACET on the right
-# sort), and E-ARG (arity / unknown named channel / positional-where-named /
-# enum-word slot). Planar-weld coplanarity stays deferred (symbolic coordinate
-# eval). E-NAME is guarded corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG")
+# sort), E-ARG (arity / unknown named channel / positional-where-named /
+# enum-word slot), and E-POLYGON-FLAT (a `polygon` point with a non-zero/
+# non-literal z — promoted from W-POLYGON-FLAT 2026-07-31; registered here so
+# an unported/over-emitted row is not invisible to this multiset gate). Planar-
+# weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
+# corpus-clean separately.
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `part hull` shadows the `hull` operator) —
@@ -375,7 +378,9 @@ BOUNDARY = [
     # revolving it directly lathes a flat washer). The centred case (a bare
     # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset
     # band is the improvement advisory I-REVOLVE-BAND, and a z-bearing `polygon`
-    # is left to W-POLYGON-FLAT (both pinned by sem.rs unit tests instead).
+    # is instead left to the HARD E-POLYGON-FLAT — the program is already
+    # refused for that profile, so no advisory piles on (both pinned by sem.rs
+    # unit tests instead).
     ("revolve_flat_disc", "d = disc(1) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     ("revolve_flat_sector", "d = sector(1, 0, pi / 2) |> revolve(tau)\n", "W-REVOLVE-FLAT"),
     # W-CONST (a param pinned to a single value isn't a search variable — steer
@@ -391,11 +396,14 @@ BOUNDARY = [
     # W-EASE (a literal bezier control-point TIME, x1/x2, outside [0,1] — should
     # stay monotonic).
     ("ease_control_point_out_of_band", "e = bezier(1.5, 0, 1, 1)\n", "W-EASE"),
-    # W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — silently
-    # dropped, since `polygon` lays points in the XY plane). The parenthesized
-    # list form parses under both front ends (the bare `polygon [...]` glued-
-    # space form is PRE-freeze-only for the frozen grammar's call syntax).
-    ("polygon_dropped_z", "d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n", "W-POLYGON-FLAT"),
+    # E-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — REFUSED,
+    # since `polygon` lays points in the XY plane and forces z to 0, so such a
+    # point cannot have meant what it says. Promoted from W-POLYGON-FLAT
+    # 2026-07-31 — a literal `(x,y,0)` or a bare 2-tuple stays legal). The
+    # parenthesized list form parses under both front ends (the bare
+    # `polygon [...]` glued-space form is PRE-freeze-only for the frozen
+    # grammar's call syntax).
+    ("polygon_dropped_z", "d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n", "E-POLYGON-FLAT"),
     # W-FRAMESET-PART (a part whose sort is a FrameSet — a bare `ring`/`grid`/
     # `radial`/`linear` makes POSES, no geometry, so it renders nothing).
     ("frameset_part_ring",

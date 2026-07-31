@@ -146,7 +146,8 @@ def _filled_prof(r):
 
 def _polygon(r):
     # a convex flat polygon: 3-5 points sampled at ascending angles, z = 0
-    # (nonzero z would trip W-POLYGON-FLAT — polygon is deliberately planar)
+    # (nonzero z would trip E-POLYGON-FLAT and refuse the program — polygon is
+    # deliberately planar)
     n = r.randint(3, 5)
     base = r.uniform(0, 6.28)
     pts = []

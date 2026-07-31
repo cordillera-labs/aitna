@@ -4,9 +4,10 @@
 //! **E-NAME** (name resolution), **E-SORT** (dimension-by-sort + arg-sort),
 //! **E-DOF** (dof-unit consistency), **E-CAP** (capability facets), **E-ARG**
 //! (argument shape: arity / unknown channel / positional-where-named / enum-word
-//! slots), and **E-CALL** (a non-callable binding applied to positional
-//! arguments). Planar-weld coplanarity stays deferred (it needs symbolic
-//! coordinate evaluation).
+//! slots), **E-CALL** (a non-callable binding applied to positional
+//! arguments), and **E-POLYGON-FLAT** (a `polygon` point with a non-zero/
+//! non-literal z — refused, promoted from a warning 2026-07-31). Planar-weld
+//! coplanarity stays deferred (it needs symbolic coordinate evaluation).
 //!
 //! Six contracts, all pinned by `grammar_freeze/gen_sem.py`:
 //!
@@ -24,7 +25,10 @@
 //!    positive-bearing multiset match. It used to filter BOTH sides down to the
 //!    W-codes Rust had ported (`IMPLEMENTED_W`), which made a Rust-side
 //!    OVER-emission of any other W-code invisible — that is how a correct
-//!    `W-POLYGON-FLAT` on `geo_prim2d_probe` sat unrecorded in a stale W_EXPECT.
+//!    `W-POLYGON-FLAT` on `geo_prim2d_probe` once sat unrecorded in a stale
+//!    W_EXPECT (that code has since been promoted to the HARD `E-POLYGON-FLAT`
+//!    and the corpus asset rewritten to stay clean of it — the history is kept
+//!    here as the reason the filter is gone, not as a live W_EXPECT row).
 //!    The filter is gone; re-run `gen_sem.py` when a new W-code lands.
 //! 4. INFO EXPECT reproduced — the reference's per-asset I-verdict as per-code
 //!    COUNTS (`tests/corpus/I_EXPECT`, `<slug> CODE:n[,CODE:n…]`), likewise
@@ -34,14 +38,17 @@
 //!    `IMOUNT_EXPECT`/`IUNUSED_EXPECT` pair, which gated 2 of the 20 I-codes.
 //! 5. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME / W-RANGE / W-CONST /
-//!    W-EASE / W-POLYGON-FLAT). The lone E-CALL
+//!    E-CALL / E-POLYGON-FLAT / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
+//!    W-RANGE / W-CONST / W-EASE). The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
-//!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE are
-//!    CORPUS-ABSENT (no committed asset trips them) and are verified only here +
-//!    by sem.rs units; W-POLYGON-FLAT is corpus-PRESENT (`geo_prim2d_probe`) and
-//!    so is additionally pinned by contract 3.
+//!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE /
+//!    E-POLYGON-FLAT are all CORPUS-ABSENT (no committed asset trips them) and
+//!    are verified only here + by sem.rs units. E-POLYGON-FLAT was
+//!    corpus-PRESENT (`geo_prim2d_probe`'s `blade` point) until its 2026-07-31
+//!    promotion from `W-POLYGON-FLAT`: the asset's offending point was
+//!    rewritten to a legal literal-zero 3-tuple rather than left to trip a new
+//!    HARD error, so contract 3 (W_EXPECT) no longer carries it either.
 //! 6. MODULE SYSTEM verdict — each `sem_modules/` entry program, checked with
 //!    that tree as the import root (`sem::check_in`), reproduces the reference's
 //!    per-entry diagnostic set (`sem_modules/MANIFEST`): clean import + member
@@ -199,7 +206,9 @@ fn corpus_matches_sem_expect() {
 /// over-emission of any of the other 10 was invisible AND a stale W_EXPECT could
 /// hide a Rust row that was in fact CORRECT (`W-POLYGON-FLAT` on
 /// `geo_prim2d_probe`: reference emits it, the frozen manifest predated the
-/// asset, the filter swallowed the mismatch). The list had also gone stale in
+/// asset, the filter swallowed the mismatch — that code is now the HARD
+/// `E-POLYGON-FLAT`, and the asset no longer trips it, but the history is why
+/// this test stays unfiltered). The list had also gone stale in
 /// its own terms — by the time it was removed all 19 W-codes had live `self.err`
 /// sites in `sem.rs`, so it excluded nothing that was actually unported. Both
 /// sides now compare every `W-`-prefixed code, so the manifest is the single
@@ -838,13 +847,13 @@ fn boundary_positives() {
                     | "E-ARG"
                     | "E-BIND"
                     | "E-CALL"
+                    | "E-POLYGON-FLAT"
                     | "W-SHADOW-HEAD"
                     | "W-NAME-CONST"
                     | "W-RESULT-NAME"
                     | "W-RANGE"
                     | "W-CONST"
                     | "W-EASE"
-                    | "W-POLYGON-FLAT"
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"

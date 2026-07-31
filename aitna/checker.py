@@ -36,7 +36,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN"}
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -2080,7 +2080,11 @@ class Checker:
 
     def _polygon_dropped_z(self, e: A.Call) -> bool:
         """True if a `polygon` call has a point with a non-zero (or non-literal) z —
-        z is forced to 0, so such a point silently flattens (the W-POLYGON-FLAT trap)."""
+        z is forced to 0, so such a point can't have meant what it says (the
+        E-POLYGON-FLAT trap). An explicit LITERAL zero (`(x,y,0)`) is fine — writing
+        it states the planarity rather than leaving it implied — and so is a bare
+        2-tuple; only a z the author cannot have meant (non-zero, or non-literal so
+        unprovable) counts."""
         if not e.pos or not isinstance(e.pos[0], A.ListLit):
             return False
         for pt in e.pos[0].items:
@@ -2091,17 +2095,22 @@ class Checker:
         return False
 
     def _lint_polygon_flat(self, e: A.Call):
-        """W-POLYGON-FLAT — a `polygon` point carries a non-zero z. `polygon` lays its
-        points in the XY plane and DROPS z (z≡0), so a profile authored with HEIGHT
-        silently flattens — the classic `polygon … |> revolve` cup that lathes to a flat
-        washer. Steer to a `polyline`/`catmull` in the XZ plane. Fires once per polygon."""
+        """E-POLYGON-FLAT — a `polygon` point carries a non-zero (or non-literal) z.
+        `polygon` lays its points in the XY plane and FORCES z to 0, so such a point
+        cannot have meant what it says — accepting it would silently drop a number the
+        author wrote on the floor. Refused outright (not just warned): a `(x, y, 0)`
+        point stays legal (the explicit zero states the planarity), and so does a bare
+        2-tuple; only a z that is non-zero, or not a literal the checker can prove is
+        zero, is refused. Steer to `polyline`/`catmull` in the XZ plane. Fires once per
+        polygon."""
         if self._polygon_dropped_z(e):
-            self.err("W-POLYGON-FLAT",
-                     "`polygon` lays its points in the XY plane and DROPS the z "
-                     "coordinate (z≡0), but a point here has a non-zero z — the profile "
-                     "silently flattens. For a profile WITH height (e.g. a `revolve` "
-                     "cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) "
-                     "points in the XZ plane instead.", e)
+            self.err("E-POLYGON-FLAT",
+                     "`polygon` lays its points in the XY plane and FORCES the z "
+                     "coordinate to 0, but a point here has a non-zero z — the profile "
+                     "is refused (it cannot have meant what it says). For a profile "
+                     "WITH height (e.g. a `revolve` cup/vase/bell), use a "
+                     "`polyline`/`catmull` of (radius, 0, height) points in the XZ "
+                     "plane instead.", e)
 
     def _check_prim_arg_sorts(self, e: A.Call, h: str):
         """E-SORT — a primitive arg must carry the SORT its slot expects: a number for a
@@ -2223,15 +2232,19 @@ class Checker:
         mesh ops, and the construction says what it means. Improvement lints steer
         agents to better constructions with identical geometry.
 
-        A polygon that already trips W-POLYGON-FLAT (a z-bearing point) is left to
-        that lint (no double-warn)."""
+        A polygon that already trips E-POLYGON-FLAT (a z-bearing point) is left to
+        that check and gets NO revolve-flat nudge on top: E-POLYGON-FLAT is a HARD
+        error now (promoted from a warning), so the program is already refused for
+        that profile — piling W-REVOLVE-FLAT/I-REVOLVE-BAND onto an invalid build
+        would just be noise on top of the real diagnosis, not a second independent
+        finding."""
         profile = e.pos[0]
         base = self._revolve_flat_base(profile)
         if base is None:
             return
         head, call, off, certain = base
         if head == "polygon" and self._polygon_dropped_z(call):
-            return                              # W-POLYGON-FLAT owns this one
+            return                              # E-POLYGON-FLAT owns this one
         d = _math.hypot(off[0], off[1])
         if certain and d > 1e-9:
             # full turn? (no explicit angle, or a literal `tau` / 6.28…)

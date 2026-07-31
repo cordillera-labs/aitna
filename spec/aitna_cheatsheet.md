@@ -193,7 +193,9 @@ revolve   prof |> revolve tau                 lathes the profile about world +Z.
             lathed sheet (vase wall — `thicken` for a rim); a CLOSED Path loop→a WATERTIGHT lathed shell
             (circle→torus; physically solid-walled, sort Surface — want a true Solid, revolve the filled region).
             ⚠ NEVER use `polygon`/`disc`/`quad`/`ngon` as a revolve profile (→ W-REVOLVE-FLAT): they are built
-            FLAT in the XY plane and `polygon` SILENTLY DROPS the z of every point (→ a flat washer, W-POLYGON-FLAT).
+            FLAT in the XY plane and `polygon` FORCES the z of every point to 0 — a non-zero (or non-literal)
+            z is REFUSED outright (E-POLYGON-FLAT), not silently dropped. A literal `(x,y,0)` states the
+            planarity and stays legal, as does a bare 2-tuple.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID

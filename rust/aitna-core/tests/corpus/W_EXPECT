@@ -4,7 +4,6 @@ eval__programs__cap_probe.aitna W-SHADOW-HEAD
 eval__programs__centrifuge.aitna W-ANIM-LCM
 eval__programs__gantry_arm.aitna W-RANGE,W-RANGE,W-SHADOW-HEAD
 eval__programs__gear_spinner_beacon.aitna W-ANIM-LCM
-eval__programs__geo_prim2d_probe.aitna W-POLYGON-FLAT
 eval__programs__hull_detail_panel.aitna W-SHADOW-HEAD
 eval__programs__idle_beacon.aitna W-ANIM-MULTI
 eval__programs__indicator_console.aitna W-SHADOW-HEAD

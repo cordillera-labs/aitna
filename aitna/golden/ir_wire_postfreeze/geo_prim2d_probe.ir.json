@@ -826,7 +826,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 112,
+        "end_col": 110,
         "end_line": 32,
         "kind": "part",
         "line": 32,
@@ -855,7 +855,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 112,
+        "end_col": 110,
         "end_line": 32,
         "kind": "part",
         "line": 32,

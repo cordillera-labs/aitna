@@ -44,14 +44,16 @@
 //!
 //! ## Diagnostic scope
 //!
-//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, and E-CALL, plus the
-//! WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name
-//! shadows), W-RANGE (a param/DOF domain endpoint outside its kind's natural
-//! band, or a material unit channel outside [0,1]), W-CONST (a param pinned to
-//! a single value — steer to `let`; param statements only, not joint DOFs),
-//! W-EASE (a literal `bezier` control-point time outside [0,1]),
-//! W-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z, silently
-//! dropped), W-FRAMESET-PART (a part whose sort is a FrameSet — a bare
+//! This module emits E-NAME, E-SORT, E-DOF, E-CAP, E-ARG, E-CALL, and
+//! E-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — `polygon`
+//! FORCES z to 0, so such a point cannot have meant what it says; refused
+//! outright, not just warned — a literal `(x,y,0)` or a bare 2-tuple stays
+//! legal), plus the WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME
+//! (binding-name shadows), W-RANGE (a param/DOF domain endpoint outside its
+//! kind's natural band, or a material unit channel outside [0,1]), W-CONST (a
+//! param pinned to a single value — steer to `let`; param statements only, not
+//! joint DOFs), W-EASE (a literal `bezier` control-point time outside [0,1]),
+//! W-FRAMESET-PART (a part whose sort is a FrameSet — a bare
 //! `ring`/`grid`/`radial`/`linear` makes poses, no geometry, and renders
 //! nothing), W-PATH-PART (a part whose sort is a Path — an outline
 //! renders to zero geometry; steered to the filled Surface sibling when the
@@ -61,7 +63,8 @@
 //! units; the paired I-REVOLVE-BAND / rail-unit cases stay clean), and
 //! W-REVOLVE-FLAT (a `revolve` of a FLAT XY-plane profile lathes a flat washer;
 //! the off-axis known-offset band routes to the I-REVOLVE-BAND advisory and a
-//! z-bearing `polygon` yields to W-POLYGON-FLAT) — coplanarity
+//! z-bearing `polygon` instead yields to the HARD E-POLYGON-FLAT — the program
+//! is already refused for that profile, so no advisory piles on) — coplanarity
 //! deferred. The remaining co-located E-BIND / E-REL-*
 //! / E-CONSTR / other W-* / N-* / I-* diagnostics in the reference's shared
 //! branches belong to other CHECKER rows; their control flow is preserved (so
@@ -89,9 +92,9 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL + the warning nudges
-//! (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows, W-RANGE domain bands,
-//! W-CONST pinned-domain, W-EASE bezier time, W-POLYGON-FLAT dropped-z),
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL / E-POLYGON-FLAT + the
+//! warning nudges (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows,
+//! W-RANGE domain bands, W-CONST pinned-domain, W-EASE bezier time),
 //! plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
 //! checks the imported file ([`crate::modules`]), qualified member accesses
@@ -234,7 +237,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -450,7 +453,7 @@ const HARD: &[&str] = &[
     "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
-    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH",
+    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT",
 ];
 
 struct Sem {
@@ -4751,10 +4754,12 @@ impl Sem {
     /// `_polygon_dropped_z` (checker.py 1866-1876): true if a `polygon` call's
     /// first positional arg is a point list where some point is a ≥3-component
     /// vector whose z (3rd component) is NOT a literal `Num` near 0 — z is
-    /// forced to 0, so such a point silently flattens. A non-literal z (e.g. a
-    /// name) also counts as flat, per the reference's `not (isinstance(z, Num)
-    /// and abs(z.val) < 1e-12)` — this is a deliberately narrow "is it SAFE"
-    /// test, not an evaluation of z.
+    /// forced to 0, so such a point cannot have meant what it says. A
+    /// non-literal z (e.g. a name) also counts as flat, per the reference's
+    /// `not (isinstance(z, Num) and abs(z.val) < 1e-12)` — this is a
+    /// deliberately narrow "is it SAFE" test, not an evaluation of z. An
+    /// explicit literal zero (`(x,y,0)`) and a bare 2-tuple are both fine —
+    /// only a z the checker cannot prove is zero trips this.
     fn polygon_dropped_z(&self, pos: &[Expr]) -> bool {
         let Some(Expr { kind: ExprKind::List(items), .. }) = pos.first() else {
             return false;
@@ -4774,19 +4779,22 @@ impl Sem {
         false
     }
 
-    /// `_lint_polygon_flat` (checker.py 1878-1889): `W-POLYGON-FLAT` — a
+    /// `_lint_polygon_flat` (checker.py 1878-1889): `E-POLYGON-FLAT` — a
     /// `polygon` point carries a non-zero (or non-literal) z, which `polygon`
-    /// silently drops (lays points in the XY plane, z≡0). Fires once per
-    /// polygon call.
+    /// FORCES to 0 (lays points in the XY plane). HARD error, not a warning: a
+    /// point the checker cannot prove is at z=0 cannot have meant what it
+    /// says, so the profile is refused outright rather than silently
+    /// flattened. A literal `(x,y,0)` and a bare 2-tuple both stay legal.
+    /// Fires once per polygon call.
     fn lint_polygon_flat(&mut self, pos: &[Expr]) {
         if self.polygon_dropped_z(pos) {
             self.err(
-                "W-POLYGON-FLAT",
-                "`polygon` lays its points in the XY plane and DROPS the z \
-                 coordinate (z≡0), but a point here has a non-zero z — the profile \
-                 silently flattens. For a profile WITH height (e.g. a `revolve` \
-                 cup/vase/bell), use a `polyline`/`catmull` of (radius, 0, height) \
-                 points in the XZ plane instead."
+                "E-POLYGON-FLAT",
+                "`polygon` lays its points in the XY plane and FORCES the z \
+                 coordinate to 0, but a point here has a non-zero z — the profile \
+                 is refused (it cannot have meant what it says). For a profile WITH \
+                 height (e.g. a `revolve` cup/vase/bell), use a `polyline`/`catmull` \
+                 of (radius, 0, height) points in the XZ plane instead."
                     .to_string(),
             );
         }
@@ -4900,8 +4908,10 @@ impl Sem {
     /// `_lint_revolve_flat` (checker.py 1987-2035): a `revolve` whose profile is
     /// FLAT in the spin plane. `pos[0]` is the profile, `pos[1]` the optional
     /// angle. Three outcomes:
-    /// - a `polygon` that already trips `W-POLYGON-FLAT` → that lint owns it (no
-    ///   double-warn).
+    /// - a `polygon` that already trips `E-POLYGON-FLAT` → that HARD error owns
+    ///   it: the program is already refused for that profile, so no
+    ///   `W-REVOLVE-FLAT`/`I-REVOLVE-BAND` piles on top (not a double-warn
+    ///   dedup, an error already covers the ground a warning would).
     /// - off the axis by a KNOWN offset (`certain && d > 1e-9`) → `I-REVOLVE-BAND`,
     ///   an improvement advisory (the geometry is a real flat ring band; steer to
     ///   `annulus`/`disc`). Advisory rows are allowed by the isolation filter and
@@ -4915,7 +4925,7 @@ impl Sem {
             return;
         };
         if head == "polygon" && self.polygon_dropped_z(&prim_pos) {
-            return; // W-POLYGON-FLAT owns this one
+            return; // E-POLYGON-FLAT owns this one (a HARD error, not a warning)
         }
         let d = off.0.hypot(off.1);
         if certain && d > 1e-9 {
@@ -11519,6 +11529,10 @@ mod tests {
         // E-RANGE-CHAIN is HARD in the reference but omitted from the module-
         // aggregation `HARD` const — severity must still classify it as error.
         assert_eq!(severity("E-RANGE-CHAIN"), "error");
+        // E-POLYGON-FLAT — promoted from W-POLYGON-FLAT (2026-07-31): a `polygon`
+        // point with a non-zero/non-literal z cannot have meant what it says, so
+        // it is refused, not just warned.
+        assert_eq!(severity("E-POLYGON-FLAT"), "error");
         assert_eq!(severity("S-NAMING"), "style");
         assert_eq!(severity("I-ARRAY"), "improve");
         assert_eq!(severity("N-FINISH-OVERRIDE"), "notice");
@@ -12050,25 +12064,25 @@ mod tests {
         assert!(wease("e = bezier(0, 0, 1, 1)\n").is_empty());
     }
 
-    // ---- W-POLYGON-FLAT (a `polygon` point with a dropped non-zero z) ----
+    // ---- E-POLYGON-FLAT (a `polygon` point with a refused non-zero z) ----
 
-    fn wpolyflat(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-POLYGON-FLAT").collect()
+    fn epolyflat(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "E-POLYGON-FLAT").collect()
     }
 
     #[test]
-    fn polygon_nonzero_z_is_wpolyflat() {
+    fn polygon_nonzero_z_is_epolyflat() {
         assert_eq!(
-            wpolyflat("d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n"),
-            vec!["W-POLYGON-FLAT"]
+            epolyflat("d = polygon([(0,0,1),(1,0,0),(0,1,0)])\n"),
+            vec!["E-POLYGON-FLAT"]
         );
     }
 
     #[test]
     fn polygon_z_zero_is_clean() {
-        assert!(wpolyflat("d = polygon([(0,0,0),(1,0,0),(0,1,0)])\n").is_empty());
+        assert!(epolyflat("d = polygon([(0,0,0),(1,0,0),(0,1,0)])\n").is_empty());
         // 2-component (no z at all) points are also clean.
-        assert!(wpolyflat("d = polygon([(0,0),(1,0),(0,1)])\n").is_empty());
+        assert!(epolyflat("d = polygon([(0,0),(1,0),(0,1)])\n").is_empty());
     }
 
     // ---- W-REVOLVE-FLAT (a revolve of a flat XY-plane profile) ----
@@ -12111,17 +12125,18 @@ mod tests {
     }
 
     #[test]
-    fn polygon_dropped_z_revolve_yields_to_wpolyflat() {
-        // a z-bearing polygon profile is left to W-POLYGON-FLAT (no double-warn):
-        // `lint_revolve_flat` sees the polygon trips `polygon_dropped_z` and
-        // returns without adding a W-REVOLVE-FLAT. (W-POLYGON-FLAT itself is
-        // emitted by the polygon prim arm; note a literal prim directly under
-        // `revolve` is inferred twice by the pre-existing DISTRIBUTIVE_UNARY
-        // group-map preamble, so it can appear more than once — orthogonal to
-        // this slice, so we assert PRESENCE, not count.)
+    fn polygon_dropped_z_revolve_yields_to_epolyflat() {
+        // a z-bearing polygon profile is left to E-POLYGON-FLAT (a HARD error, no
+        // extra advisory on top): `lint_revolve_flat` sees the polygon trips
+        // `polygon_dropped_z` and returns without adding a W-REVOLVE-FLAT.
+        // (E-POLYGON-FLAT itself is emitted by the polygon prim arm; note a
+        // literal prim directly under `revolve` is inferred twice by the
+        // pre-existing DISTRIBUTIVE_UNARY group-map preamble, so it can appear
+        // more than once — orthogonal to this slice, so we assert PRESENCE, not
+        // count.)
         let src = "d = polygon([(0,0,1),(1,0,0),(0,1,0)]) |> revolve(tau)\n";
         assert!(wrevflat(src).is_empty());
-        assert!(codes(src).contains(&"W-POLYGON-FLAT"));
+        assert!(codes(src).contains(&"E-POLYGON-FLAT"));
     }
 
     #[test]
