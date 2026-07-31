@@ -100,17 +100,68 @@ a loss rather than undoing it — the argument in §B, restated from the hierarc
 `FrameSet`'s row is §B's conclusion derived rather than argued: it is an aggregate
 of dimension-0 values, so it has no extent to carry, and no facet can give it one.
 
-### A0.4 `Axis` is the one row that needs a decision
+### A0.4 `Axis` is a line, and its stored extent is a redundancy
 
-`Axis` is dimension 1, so by the rule it carries extent. Semantically it is a line
-for rotation, and `anchor a0 = axis(segment((-0.06, 0, 0.08), (0.06, 0, 0.08)))`
-builds one from a bounded segment. So an `Axis` value has endpoints and its
-consumers ignore them: a hinge uses the line, not the segment.
+An axis that carries bounded extent is a segment, and `Path` already covers that
+(Alex, 2026-07-31). So `Axis` is a **line**: dimension 1, `∂ = ∅`. Empty boundary
+for a different reason than a `Closed` path — unbounded rather than looped — and
+the rule needs no exception, because a consumer that requires `∂` is correctly
+excluded either way. A hinge needs the direction, not a measure.
 
-Either the extent is real and something should read it — a hinge could refuse a
-DOF whose travel leaves the segment — or `Axis` is a dimension-1 sort whose extent
-is nominal, and the rule has one documented exception. Decide it; do not leave the
-hierarchy with a row whose extent nothing consumes.
+`axis(segment(a, b))` therefore reads as a **constructor argument**: the segment
+supplies origin and direction. The axis is not the segment.
+
+The implementation does not say that. Measured:
+
+```
+anchor hinge_ax = axis(segment((-0.06, 0, 0.08), (0.06, 0, 0.08)))
+→ AnchorNode(kind='axis', origin=(0, 0, 0.08), axis=(0.12, 0, 0))
+```
+
+`axis` is **unnormalized** — its magnitude is the segment's length. The extent is
+smuggled into a field named for a direction, so a consumer that normalizes
+discards it and one that does not uses it. One field, two readings, and no
+diagnostic either way.
+
+**Fix:** store a unit direction. Anything wanting a bounded 1-D value writes a
+`Path`. This is a wire-format change (`AnchorNode.axis` rides the IR) and it wants
+a corpus measurement first: 110 of the corpus's 273 anchors are axes.
+
+### A0.5 `Anchor` is a container, and its payload is the richest thing named
+
+`ANCHORV` is a sort (`types.py:16`) and is absent from `DIM`. That is not an
+oversight in one function: it means the type system has a geometric sort whose
+dimension is unspecified, which a primarily-static geometric type system cannot
+have.
+
+The container was designed (Alex, recalled 2026-07-31) to hold a **frame** as a
+mount point, a **bounded region of a surface** as a port, or both — the region half
+motivated by consumers such as lofting a pipe out of a named region.
+
+**"Both" is derivable, not stored.** A region yields a frame; a frame cannot yield
+a region; and `@ coord` is the projection operator, which already exists. The
+corpus shows it in use: of 273 anchor declarations, **44 already end in an `@`
+projection**, plus 41 more in the parenthesised `(planar … on X) @ …` form. Those
+are sites where the region existed in the source and was collapsed at the
+declaration, because the container cannot hold it. Held un-projected, `@ center`
+moves to the consumer or becomes its default, and one declaration serves both uses.
+
+No case needing both stored was constructible: `@ (u, v)` reaches any point of the
+region, and roll is a consumer-side clause on `attach`, not a property of the port.
+What would falsify that: a mount frame genuinely off the region it belongs to.
+
+So parameterise the container by what it names, the way `Group(elem)` already is
+via `Type.elem`:
+
+> `dim(Anchor(T)) = dim(T)`, and a port serves a consumer needing extent **iff**
+> `dim ≥ 1`, a seating-depth consumer (§D) **iff** `dim ≥ 2`.
+
+That answers question 0 from the hierarchy. `AnchorNode(kind='frame')` becomes the
+correct representation only for `Anchor(Point)` and `Anchor(Frame)`; W1's
+closed-face refusal (§D.1) stops being its own rule and becomes `Closed` on the
+named `Surface`. It also predicts the measured evidence in question 0 without being
+fitted to it: a Surface-valued anchor emits nothing today precisely because the
+representation has no room for a dimension-2 payload.
 
 ### A0.5 `Anchor` has no dimension, and that is the port defect
 
