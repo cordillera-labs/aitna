@@ -1140,3 +1140,31 @@ more, so the stale-mirror class this tracked cannot recur. (Its readers
 a generated input silently accepted as current wants an mtime refusal, like
 `grammar_freeze/rust_bin.py`'s stale-binary guard — stands wherever the next
 generated input appears.
+
+## A cross-solid selective bevel silently does nothing
+
+`bevel`/`round`'s selective form matches the selector's edges against the subject's
+bmesh by exact position. It assumes the selector came from the same solid
+expression as the subject. Nothing enforces that.
+
+`_solid_edge_ok` (`aitna/checker.py:6219-6224`) checks the selector's sort and its
+`Incident` tag. It never compares the selector's source solid against the bevel
+subject. That static gap is deliberate: `DEFERRED.md`'s coplanarity entry decides
+against proving it in the checker, and defers the check to a build-time refusal,
+the same way `_weld_coplanar_ok` handles a coplanar weld.
+
+The build-time refusal was never written. `_bevel_selective` (`aitna/bpy/realize.py`)
+computes the matched set and, when nothing matches, runs `bm.free(); return obj`.
+It returns the subject unbevelled, with no error and no diagnostic. An earlier
+`if not segs: return obj` has the same shape. An author who mismatches subject and
+selector — a copy-paste survives a refactor, say — gets silent-wrong geometry.
+
+No test covers it. `test_selective_bevel` selects edges from a structurally
+identical re-expression of the same solid, so the mismatch path never runs.
+
+**Exit:** raise a build-time error when the resolved edge set is empty, mirroring
+`_weld_coplanar_ok`'s pattern, and add the regression test. Tightening the checker
+instead is the alternative, and it reverses a decision `DEFERRED.md` already made,
+so take that route only with that entry amended.
+
+From `agent-plans/completed/2026-07-02-selective-edge-ops.md`.

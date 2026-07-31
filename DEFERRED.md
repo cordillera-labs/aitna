@@ -575,3 +575,100 @@ the split of responsibility needs deciding rather than duplicating.
 recur), or the diagnostic-coverage campaign, whichever comes first. A cheap first
 step that needs no design call: a one-off script that answers "which entries in
 the vocab tables appear zero times in the corpus", run once, findings filed.
+
+---
+
+# Harvested from `agent-plans/completed/` (2026-07-31)
+
+Deliberate parks found while auditing the seven plans filed into
+`agent-plans/completed/`. Each was decided and then never recorded here.
+
+## Imported-lint re-emission policy — parked, and never actually written down
+
+A lint raised inside imported code re-fires at the call site for some diagnostics
+and not for others. The split is real and it follows no stated rule.
+
+`_flag_binding_shadows` (`aitna/checker.py:918`) returns early on `self.library`,
+and its docstring gives the reason: "a library's names aren't the author's to
+rename, and a warning on code you didn't write is just confusing".
+`check_relation_resolution` (`aitna/checker.py:985`) has no such gate and re-fires
+on imported code. So today's behaviour is selective by which lint received a gate,
+not by a decision.
+
+The attach-membership-rewrite plan (2026-06-28) states that a general policy is
+parked in this file. It was not. Commit `2d93f33` (2026-06-30) touches no
+`DEFERRED.md`, because `DEFERRED.md` did not exist until `303eb53` on 2026-07-20.
+The claim outlived the gap for a month.
+
+What the decision needs: an audit of which lints gate on `self.library` and which
+do not, then one rule for which class of diagnostic should surface to an importer.
+
+**Trigger:** an author reports a lint that fired inside an import and should not
+have, or did not fire and should have.
+
+## Seat sugar — `X on S @ (u,v)` for a flat-seat Solid
+
+The mounting-uniformity plan designed it and did not build it. It is additive
+redundancy: every case it would serve is already expressible.
+
+The steering lint at `aitna/checker.py:6174-6179` doubles as the measurement.
+It already tells authors to reach for the longer spelling.
+
+**Trigger:** that lint fires often enough in real authoring to show the sugar earns
+its place.
+
+## Rig-aware / cycled scatter
+
+Every other combinator now cycles its elements deterministically and carries their
+rigs. `scatter` still picks randomly with no rig plumbing (`_call_scatter`,
+`aitna/bpy/evaluator.py:2931-2977`).
+
+This is not a reuse of the existing wiring point. Scatter's identity is the random
+pick, so making it rig-aware is a design pass on what a scattered copy IS, not a
+port of the cycling code.
+
+**Trigger:** an asset that wants scattered copies which articulate independently.
+
+## Distribution-closure binder sorts beyond `index` and `Frame`
+
+A distribution closure binds by sort role. `ratio` and `count` are the likely next
+sorts, and no asset needs them yet. Additive, so it stays parked rather than
+speculatively built.
+
+**Trigger:** an asset that wants a ramp across the distribution.
+
+## Panel-cell and fracture-shard structural indexing
+
+Neither a panel cell nor a fracture shard can be addressed structurally. The
+face-paint plan parks it behind a prerequisite: the joined-mesh split needs
+redesigning first. `_xf_panel` and `_fracture` are unchanged.
+
+**Trigger:** the joined-mesh-split redesign, or an asset that must paint one shard.
+
+## Named texture-pattern sugar (`worn`, `scratches`)
+
+Authors write `pattern:noise` and tune it. Named presets would be shorter and would
+commit the language to a house look. The charted-markings plan calls that a
+look-design call rather than a language call, and defers it on those grounds.
+
+**Trigger:** a materials design pass that settles the house look.
+
+## Engrave punch-through advisory lint
+
+An `engrave` deeper than the wall it cuts punches through. The charted-markings plan
+names this "a DEFERRED lint candidate, not v1". No lint exists.
+
+**Trigger:** an author-feedback report of a punch-through that surprised its author.
+
+## Geometry-kernel direction for mesh unwrap (wasm, xatlas)
+
+The face-paint plan reaches a conclusion and records it in a private backlog outside
+this repo: Blender's Smart-UV cannot be the client path, because Blender is GPL and
+would make a wasm client kernel GPL, and because it is entangled with bmesh. The
+end state is two UV sources, with a mesh unwrap in the same class of decision as
+CSG.
+
+That reasoning belongs in this repo whatever a private backlog holds, because the
+constraint is a licensing fact about a public artifact.
+
+**Trigger:** work starts on a client-side geometry kernel.

@@ -972,3 +972,192 @@ so the widening should be a pure test-side change.
 **Sequencing note.** (1) and (2) are cheap and unblock the rest. (3) is the bulk and
 is parallelisable per tier. (5) should land BEFORE (3) finishes, so the fixtures added
 in (3) are what turns the gate green rather than something to be retrofitted.
+
+---
+
+# Harvested from `agent-plans/completed/` (2026-07-31)
+
+Seven design plans moved into `agent-plans/completed/` on 2026-07-31. A full read
+of each found open items that no document tracked. Filing a plan as complete had
+hidden them. The entries below are those items. Each names the plan it came from,
+so the reasoning stays reachable.
+
+## eval: mounting onto a composed solid drops the seat — checker-valid, eval-refused
+
+`attach x to:(planar on <a ∪ b>)` type-checks clean. Eval then raises
+`E-CAP: planar host has no measurable extent` and drops the seat. The checker and
+the evaluator disagree about the same program.
+
+The fuzzer knows and steps around it. `aitna/fuzz.py:770-773` mounts onto a
+DEDICATED box "so its top chart is always measurable", and its comment records
+why: "mounting onto random composed solids surfaced the chart-time E-CAP
+divergence (checker-valid, eval-dropped seat)". No fuzz run can report this,
+because the generator avoids the shape that triggers it.
+
+Fix per the anchor-composition plan's Phase B note: refuse loudly and steer the
+author to bind the composed host to a named `part` first. That is the shape the
+shipped `E-REL-CSG` steer already uses. A silent build-time drop is the wrong
+answer for the same reason boolean annihilation is.
+
+From `agent-plans/completed/2026-07-11-anchor-composition.md`.
+
+## bug: `place` and `map` rigid-pose a 2-D profile — the guard excludes them
+
+`_distributed_mark_type` (`aitna/checker.py:521`) classifies a legible 2-D
+`disc`/`quad` body so the form never types as a `Group`. Its docstring states the
+purpose: the classification exists so the form does not "mis-evaluate to rigid-posed
+flat discs".
+
+The guard returns `None` unless the head is `grid`, `linear`, `ring`, or `radial`.
+`place` and `map` are outside that list, so the failure the guard was built to stop
+is still reachable through them. `place`'s eval path calls `_stamp`/`_apply_mat`
+directly with no profile check.
+
+This is the silent-wrong-geometry class §13.B was written to close. Extend the
+guard to `place` and `map`, or state why those two heads are exempt.
+
+From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
+
+## eval: the charted-markings blind-eval round was never run
+
+`DECISIONS.md` requires a cold blind-author probe before a language-surface naming
+decision ships. The charted-markings plan records "Eval round pending" at step 2
+and shipped without it.
+
+The evidence that it matters is in the corpus. `marker_bollard.aitna` is the asset
+that motivated the feature, and it still uses the old separate-part workaround
+instead of `emboss`. The feature shipped and its own motivating case did not adopt
+it.
+
+This is the second skipped round found in one audit. See the anchor-ports entry
+above. Run it on the ratified terms: a weaker model on purpose, reading only the
+cheatsheet.
+
+From `agent-plans/completed/2026-07-09-charted-elements-and-markings.md`.
+
+## language: wire the designed-but-unbuilt charted-mark arguments (`spin:`, `size:`)
+
+Two mark arguments were designed and never built.
+
+`spin:<angle>` gives in-chart rotation. `_inf_charted_embed`
+(`aitna/checker.py:485-518`) rejects any clause beyond `on <face>`, so the argument
+cannot be written today.
+
+`size:` was to dispatch on sort: a `ratio` sizes the mark as a fraction of the
+chart, a `distance` sizes it in world units. §11 calls that law SETTLED. `disc` and
+`quad` still take only literal `radius` / `w,h`, so corpus assets hand-compute the
+fraction instead.
+
+From `agent-plans/completed/2026-07-09-charted-elements-and-markings.md`.
+
+## test: three regression tests the plans asked for and nobody wrote
+
+Each pins behaviour that already shipped. None exists.
+
+1. **The charted-mark mirror law.** The law shipped (`aitna/chart.py:107`). No test
+   exercises a mirrored mark.
+2. **Glyph handedness under a mirror or a doubled rotation.** The fact is written
+   down (`RESEARCH.md:812-816`) and nothing pins it.
+3. **A selective bevel composed with a later global bevel.** Step S5 of the
+   selective-edge-ops plan asked for this confirmation. No test chains the two ops.
+   The risk is low, because the selective pass bakes into mesh data before the
+   global modifier stacks on top. The plan still asked, and nothing answers.
+
+## test: no negative fixture crosses an `import` boundary
+
+Every `E-REL-*` / `W-REL-*` negative fixture in `aitna/run_tests.py` is
+single-file. `aitna/library_compat.py`'s importer fixtures are positive only. So
+the malformed-relation codes are proven on local code and unproven across a module
+boundary, which is where membership resolution is hardest.
+
+Add a negative variant per code where the malformed relation spans an import. This
+belongs beside the per-code coverage sweep above, not instead of it.
+
+From `agent-plans/completed/2026-06-28-attach-membership-rewrite.md`.
+
+## render: three finish-miss paths print instead of reporting
+
+`aitna/bpy/render.py` routes a missed region or side target through `FINISH_MISS`.
+The `part` and `subpart` miss paths call `print()` only, at three sites. A dead
+target such as `bank.cap` is therefore invisible to the IDE, which reads
+`FINISH_MISS`.
+
+Route all three through `FINISH_MISS`. The mechanism already exists.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## language: a spelling for targeting one copy of an array
+
+The face-paint plan calls this "the real gap". A combinator produces many copies
+and an author cannot address one of them: neither `buttons @ (row, col)` nor
+`buttons[i]` has grammar or evaluator support.
+
+Today the workaround is `finish … with:[…]`, which cycles a Group by item order.
+That works and it does not let an author name the copy they mean.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## language: `.skin` / `.cut` handles for faces a destructive op made
+
+A boolean or a shell creates faces that no positive selector can name. The plan
+judges the work "worth doing — high-frequency" and lists three plumbing needs. None
+exists in `evaluator.py` or `render.py`. This is real plumbing, not a small
+addition. Scope it before starting.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## test: telemetry for the family-fallback rate
+
+The face-paint plan defines a decision rule for building the chart-anchor operator,
+and the rule reads a counter that does not exist. No counters, no operator. The
+rule can never fire, so the build decision cannot become evidence-driven. Add the
+instrumentation first, then let it answer the question.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## bug: face-hit resolution has no tie-break near a seam
+
+`aitna/bpy/synth.py` resolves a picked point with a bare `closest_point_on_mesh`.
+There is no tolerance and no tie-break, so a pick on a seam or an edge can resolve
+to either neighbour. No test covers a boundary pick. The gap is small and it makes
+the synthesised selector non-deterministic exactly where an author is most likely
+to click.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## ide: the material and texture authoring UI (face-paint Phase 4) never shipped
+
+Phase 4 carries no shipped note anywhere in its plan. The IDE offers a free-text
+material datalist and nothing else (`ide/src/main.js:1484-1530`). The phase covers
+creating and renaming a material, image upload, and a procedural-pattern editor.
+
+This is a whole undelivered phase, not a gap in a delivered one. Treat it as a
+project, and confirm it is still wanted before starting.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## test: the browser and warm-Blender click-to-paint smoke pass
+
+The face-paint plan deferred this at ship time, to "run when the box is free". It
+was never run. `ide/test/interactive-smoke.mjs` contains no paint content. The
+feature therefore has no end-to-end coverage through the path an author uses.
+
+From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
+
+## render: distributed image decals stay blocked on a cylinder (`B-DECAL-DIST-CYL`)
+
+The restriction is still gated at `aitna/bpy/render.py:1281-1287`. It blocks the
+sponsor-ring-on-a-barrier case from shipping as an image decal, which was the
+showcase the mounting-uniformity plan wanted. Lifting it needs the developable-chart
+path to carry a distributed decal, not a new selector.
+
+From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
+
+## perf: no cap or log on a pathological distributed-mark decal
+
+The mounting-uniformity plan asked for a cap or a log once a distributed mark
+carries roughly 64 or more decals. Neither exists. Add one when a real asset is slow
+enough to justify the number, and log what is dropped rather than truncating
+silently.
+
+From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
