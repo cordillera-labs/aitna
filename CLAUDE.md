@@ -106,3 +106,35 @@ Two things STE permits, and this repo needs:
 The goal is precision, not a smaller vocabulary. If a rule would make a sentence
 less exact, the sentence wins; say so plainly rather than writing something
 approximate that obeys the rule.
+
+### Mathematics is a technical vocabulary — use it, and make it work
+
+This is a language-design problem at the research frontier. Frontier mathematics
+and its notation are welcome, on the same footing as any other technical name:
+they are exempt from the plain-vocabulary rule, and nothing here asks you to
+water an idea down.
+
+Use notation when it is shorter and more exact than the prose it replaces. The
+`mirror` decision does this well (`DECISIONS.md`): `H = I − 2n̂n̂ᵀ` on the
+normalized normal states the whole operator in one line. Prose would need a
+paragraph and would still leave the sign convention and the normalization open
+to reading.
+
+When you use it, meet three conditions:
+
+- **Bind every symbol to a thing in this repo at first use.** Say what `n̂` is,
+  which function computes it, and where. Notation that floats free of the
+  implementation is decoration.
+- **Make the choice self-evident.** The reader should see why this formalism and
+  not prose, from the sentence itself. If the reason needs its own defence, the
+  formalism is probably wrong for the job.
+- **Implement it or do not write it.** Do not introduce a structure the code does
+  not have. A borrowed framework that no function realizes is a claim we cannot
+  check and a porter cannot follow.
+
+Do not write to impress. No paper voice, no citation ornament, no theory recited
+for its own sake, no restating a simple fact in symbols to look rigorous. We are
+translating frontier mathematics into a practical engineering artifact, and the
+artifact is what is judged. The test on any passage: can a reader who knows the
+domain, but has not read the source paper, act on it? If not, the notation
+failed, whatever it proves about its author.
