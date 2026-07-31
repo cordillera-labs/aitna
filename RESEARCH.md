@@ -110,6 +110,23 @@ well-typed wrong tree, so the checker is green and only the geometry is wrong.
 The differential fuzzer + realize-vs-check divergence checks are what catch this
 family — a type-only test never will.
 
+### A numeric literal has NO exponent syntax — `1e999` doesn't overflow, it doesn't even lex as one token
+
+Reaching for `1e999` to manufacture a silent-`inf` literal (chasing the chart-
+coordinate overflow bug, 2026-07-31) doesn't work: the `NUM` token
+(`aitna/lexer.py`) only consumes `[0-9]` and a single `.` — no `e`/`E` exponent
+grammar exists at all. `1e999` lexes as `NUM("1")` immediately followed by
+`IDENT("e999")`, a parse error in any numeric-slot context, not an overflowed
+float. The REAL overflow vector is digit COUNT, not scientific notation: the
+parser (`aitna/parser.py`) calls Python's `float()` directly on the raw digit
+string with no length/range check, so a literal with 300+ digits silently
+overflows to `inf` (`float("1" + "0"*400) == inf`) — and the checker never
+notices, because no pass inspects a numeric literal's MAGNITUDE, only its SORT
+(`_inf_Num`/`_inf_Bin` are purely structural). `inf − inf` (two such literals
+subtracted) gives NaN the same way, equally silently. Confirmed empirically:
+`check_text` returns 0 diagnostics either way. If you need a manufactured
+non-finite value for a probe/fixture, use a long digit string, not `e`-notation.
+
 ### E-CALL: `height-wall` is a juxtaposed call `height(-wall)`, not subtraction
 
 Same family as above, promoted to a HARD error. Positional args applied to a
@@ -169,6 +186,26 @@ by `rust/aitna-cli/tests/module_info_cmd.rs`. Contract points that bite:
 - `exports` is the INFERRED type per member (not the annotation), captured only
   because `sem::module_surface` runs in module mode (`mod_ctx = Some`), the same
   `export_types` gate the reference uses.
+
+### `compile_static`'s `attach`/`finish` passes are NOT `ref_eval_skip`-gated — any error there is shape-FATAL, not part-skippable
+
+Found proving the chart-coordinate refusal's skip behavior (2026-07-31), on the
+ALREADY-ACCEPTING corpus asset `relay_mast_kit.aitna` (pre-dates this fix, not
+caused by it): `compile_static`'s per-`part` loop catches an eval error and
+records a skip row, gated through `ref_eval_skip`'s allowlist — but `Attach` and
+`Finish` statements are explicit no-ops in that SAME loop (`StmtKind::Attach {..}
+=> {}`) because they're resolved in a SEPARATE later pass
+(`statement_attach_mat`/`world_attach_mat` for attach; the `reliefs` block for
+emboss/engrave). That pass's errors propagate with a bare `?` — UNGATED — so ANY
+error there (this fix's message, but pre-existing ones too: `relay_mast_kit`
+already hits "a stamped/instanced subject distributes its seat — not ported
+(C4b)" this way) aborts the WHOLE shape's `compile_static` call
+(`aitna compile --json` emits a top-level `{"error": …}` line for that shape),
+where the Python reference always grants a graceful per-STATEMENT skip
+(`EVAL_SKIPS.append(...)`, the part/attach/mark list keeps building). Confirmed
+this predates the chart-coordinate fix by testing an unrelated attach failure on
+the same file. Not something the chart-coordinate slice should or does fix — a
+`compile_static` attach/finish recovery-granularity question of its own.
 
 ### Adding a field to a Rust struct variant breaks every positional destructure
 
@@ -596,6 +633,27 @@ giving a degenerate zero-volume solid that realizes to an empty part.
 empty on SwiftShader" finding — there is no such bug, it was this misuse. Now
 caught at the type level (`_check_prim_arg_sorts` / `_PRIM_ARG_SORT`:
 scalar-in-corner or vec-in-radius is E-SORT).
+
+### `_hash01`/`hash01` disagree on a non-finite seed: Python raises, Rust saturates
+
+Found while proving the value-first `_clamp01`/`clamp01` scatter-coordinate NaN
+guard is (today) unreachable, 2026-07-31: `_hash01` (`aitna/vocab.py`) does
+`int(round(float(a) * 1000.0))`, and CPython's `round()`/`int()` RAISE on
+NaN/inf (`ValueError`/`OverflowError`) — so a non-finite scatter `seed:`/`count:`/
+`density:` never reaches a downstream clamp, it aborts inside the hash with an
+unrelated, uglier message first. `vocab::hash01` (`rust/aitna-core/src/vocab.rs`)
+does the "same" thing as `(a * 1000.0).round_ties_even() as i64 as u32` — but
+Rust's `as` float→int cast never panics, it SATURATES (NaN → 0, +inf → i64::MAX,
+etc., per Rust's defined `as`-cast semantics) — so the Rust side silently
+computes a wrong-but-finite hash instead of erroring at all. Net effect: today, a
+NaN/inf seed makes Python raise `"ValueError: cannot convert float NaN to
+integer"` while Rust silently builds a (deterministic, just not meaningful)
+scatter pattern — a real, pre-existing Python/Rust divergence for EVERY
+`hash()`/`rand()`-adjacent float→int conversion in the language, not just chart
+coordinates. Out of scope for the chart-coordinate fix (DECISIONS.md
+2026-07-31) that found it; a NUMERIC_SORTS_PLAN-adjacent question if it ever
+needs closing — fixing it means auditing every Rust `as f64->int` cast the port
+uses for a count/index, not just this one site.
 
 ### Primitive conventions that bit twice: centring and generating axis
 

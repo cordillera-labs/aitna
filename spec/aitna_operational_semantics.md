@@ -645,6 +645,26 @@ lofts, and revolves do **not** fall here); `on` a **group of surfaces** ⇒ `E-S
 `Group`, not `Surface`); `gap`/`spread` on a **polar** combinator ⇒ `E-ARG`; `on`/`gap`/
 `spread` on a non-`Surface` host ⇒ `E-SORT`.
 
+**A non-finite chart coordinate is refused, never clamped or wrapped.** Every one of
+the paragraphs above — bare `surf @ (u,v)`, `attach … to:(Surface) at:(u,v)`, a
+charted mark's anchor (`disc r on face @ (u,v)`), and the `at:`/`radius:`/`gap:`/
+`spread:` arithmetic a `<grid/linear/ring/radial> on S` layout computes — assumes u
+and v are ordinary (if possibly out-of-`[0,1]`) finite numbers: THAT is what the
+bounds-clamp (a Cartesian axis) or the seam-wrap (a periodic axis) above is for. A
+NaN or ±∞ coordinate is a different animal: it is unreachable through any
+documented spelling, only through an upstream float **overflow** (an extreme
+literal, or a product/difference of two that individually fit — `∞ − ∞` is NaN)
+feeding a `(u,v)` computation. Silently letting it through is never safe — a
+bounds-clamp maps NaN to one fixed end of the surface (an accident of comparison
+order, not a decision) and a seam-wrap can leave it untouched entirely (NaN
+propagating into the placed geometry). So every point a `(u,v)` is **minted** from
+a user expression refuses it loudly instead, an **evaluator-tier error**
+(`EvalError`, both front ends — checker-tier is silent here since a literal's
+*magnitude* isn't part of any sort the checker tracks): the containing
+part/attach/mark statement is dropped exactly like any other evaluator-raised
+error (a non-strict build skips it and records the note; `--strict` re-raises),
+rather than inventing a new failure mode.
+
 ### 3.9 Charted marks (`disc`/`quad on face @ (u,v)` → `emboss`/`engrave`)
 
 A **charted mark** embeds a 2-D profile IN a host face's chart — the sub-element

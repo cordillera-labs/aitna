@@ -6,35 +6,44 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
-## bug: non-finite chart coordinates are silently clamped — with an ORDER-DEPENDENT NaN fate
+## bug: non-finite chart coordinates are silently clamped — with an ORDER-DEPENDENT NaN fate — DONE (2026-07-31)
 
-A NaN chart coordinate never errors; what it *does* is an accident of clamp
-spelling. Python's `min`/`max` keep the current candidate on any False comparison,
-so they are order-sensitive with NaN (measured 2026-07-28):
+**Fixed 2026-07-31** (DECISIONS.md "Non-finite chart coordinates refuse loudly at
+their MINT point, both front ends"). Measured first, per the TODO's own table: the
+bound-first sweep/revolve clamps (`chart.py`'s `at_u`/`rail_at`/`sec_at`/`mer_at`)
+DO send NaN to 1.0 (the rail end) and ARE reachable — a 400+-digit literal
+silently overflows Python's `float()` to `inf` at parse time (NOT `1e999`; the
+lexer has no exponent grammar at all, so that spelling is a parse error, not an
+overflow), and `check_text` gives 0 diagnostics for it either way. The
+value-first `_clamp01`/`clamp01` propagation is real in isolation but turned out
+NOT reachable via any current call path in EITHER language — every call site
+feeds it a `hash01`-derived value, and a non-finite seed/count/density never
+survives to reach it (`_hash01`'s `int(round(...))` raises first in Python;
+Rust's `as i64` cast SATURATES it instead — an unrelated, pre-existing
+Python/Rust divergence in float→int conversion, recorded in RESEARCH.md, out of
+this fix's scope).
 
-| spelling | NaN result | sites |
-|---|---|---|
-| `max(0.0, min(1.0, u))` — bound first | **1.0** (end of rail) | `chart.py:663/743/758/855` (`at_u`/`rail_at`/`sec_at`/`mer_at`) |
-| `min(max(x, 0.02), 0.98)` — value first | **NaN** (propagates) | `_clamp01`, `evaluator.py:2724` |
+The fix refuses loudly at every MINT point — where a `(u,v)` is first computed
+from a user expression, before it ever reaches a chart — rather than inside
+`Chart.sample`/`Chart::sample` itself (Rust's `Chart::sample` is infallible, and
+threading a `Result` through it would ripple into ~20 call sites, several of which
+only ever pass a hard-coded finite `(0.5, 0.5)`). Both languages share one guard
+(`_require_finite_uv`/`require_finite_uv`) wired into the same 5 mint points:
+`surf @ (u,v)`, `attach … at:(u,v)`, a mark's `@ (u,v)` anchor, the shared
+`<grid/linear/ring/radial> on S` / distributed-mark coordinate generator, and the
+scatter coordinate generator (also covers `panel`/`fracture`'s chart-free
+`dist:voronoi`/`dist:poisson`). Message is byte-identical on both front ends
+(confirmed via `ir.compile_ir` vs `aitna compile --json` on live probes). Once
+non-finite values cannot reach them, `chart.rs`'s four arc-length clamps became
+plain `.clamp(0.0, 1.0)` and the `#[allow(clippy::manual_clamp)]`s came off.
 
-Same codebase, same hand, opposite NaN behavior — neither is a decision. The Rust
-port reproduces both bit-for-bit (parity): the chart chains carry
-`#[allow(clippy::manual_clamp)]` + a NaN-parity note (`chart.rs`, 2026-07-28
-clippy slice), and `eval.rs::clamp01` uses `clamp` because that matches the
-value-first reference spelling.
-
-Reachable, rarely: float division by zero raises in Python, but overflow does not
-— a `1e999`-scale literal or product is silently `inf`, and `inf - inf` is NaN,
-which can flow into a mount/layout coordinate. Every current outcome is silent
-garbage-out: NaN→1.0 quietly mounts at the rail end; propagation quietly poisons
-downstream geometry.
-
-The fix consistent with the house stance (mirror-normal guard, non-coplanar
-boolean error): **refuse non-finite chart coordinates loudly at the sample entry
-points**, both front ends, prove-then-fix (corpus probe pinning today's silent
-behavior first, then the guard in `chart.py`/`evaluator.py` + `chart.rs`/`eval.rs`
-in one slice). Once NaN cannot reach them, the chart chains can become honest
-`clamp`s and the `#[allow]`s come off.
+A pre-existing, unrelated gap surfaced (not introduced) by this slice's testing:
+`compile_static`'s `attach`/`finish` statement passes are NOT gated by
+`ref_eval_skip` the way the per-`part` loop is, so ANY error from them (this
+fix's message, or e.g. the pre-existing "not ported" attach-distribution message)
+is fatal for the whole shape there, where the Python reference always grants a
+graceful per-statement skip — flagged in DECISIONS.md, not fixed (a
+`compile_static` architecture question, not a chart-coordinate one).
 
 ## bug: `map (faces s)`'s element type inherits `Closed` from the parent shell — DONE (2026-07-28)
 

@@ -711,3 +711,129 @@ STOP-AND-REPORT triggered — zero corpus assets needed rewriting, zero golden/w
 no `_v3`/`.v3()` call site legitimately needed a non-3-arity tuple beyond the two named sites
 (the polygon finding was a port bug, not a third carve-out), no slot's documented arity was
 ambiguous.
+
+## Non-finite chart coordinates refuse loudly at their MINT point, both front ends (RATIFIED by Alex, 2026-07-31)
+
+Closes the TODO bug "non-finite chart coordinates are silently clamped — with an
+ORDER-DEPENDENT NaN fate." Same house stance as the mirror `normal:` zero-vector
+guard and the non-coplanar boolean error: a NaN/±inf value reaching geometry is
+never acceptable garbage-out, it is refused loudly, evaluator-tier.
+
+**Measured basis (this slice, 2026-07-31).** The TODO's table was confirmed, with
+two corrections found by actually running the front ends rather than trusting the
+write-up:
+
+1. **Overflow reproduces, but not via `1e999`.** The lexer's `NUM` token has no
+   exponent (`e`/`E`) grammar at all — `1e999` lexes as `NUM("1")` + `IDENT("e999")`,
+   a parse error, not a silent `inf`. The real vector is DIGIT COUNT: the parser
+   calls Python's `float()` directly on the raw digit string with no range check,
+   so a 400+-digit literal silently overflows to `inf` at PARSE time (confirmed:
+   `check_text` gives 0 diagnostics for a shape using one — the checker only
+   infers a literal's SORT, never inspects its magnitude). `inf − inf` (two such
+   literals subtracted) gives NaN the same way. Both reach a `(u,v)` slot with
+   zero diagnostics on either front end.
+2. **The bound-first clamp's NaN→1.0 fate is real and reachable** — confirmed by
+   running a sweep-ribbon `@ (u,v)` with an overflowed literal through both
+   `aitna.bpy.evaluator.eval_shape` and `aitna check|compile --json`: before this
+   fix, both silently built a part with the ribbon frame pinned to the rail end.
+3. **The value-first `_clamp01`/`clamp01` propagation is real but NOT reachable
+   today, in either language, for the same underlying reason with an OPPOSITE
+   symptom.** Every current call site feeds `_clamp01`/`clamp01` a value derived
+   from `hash01`/`vocab::hash01` (jittered/poisson/voronoi scatter), and a
+   non-finite SEED/COUNT/DENSITY never survives to the clamp: Python's `_hash01`
+   does `int(round(float(a) * 1000.0))`, and `round()`/`int()` on NaN/inf RAISE in
+   CPython (`ValueError`/`OverflowError`) before `_clamp01` ever runs; Rust's
+   `hash01` does `(a * 1000.0).round_ties_even() as i64 as u32`, and Rust's `as`
+   float→int cast SATURATES a non-finite value to a defined finite result instead
+   of panicking — so it never raises, but it also never produces a non-finite
+   coordinate. Net effect: today, a NaN/inf scatter seed makes Python raise an
+   unrelated, uglier error (`"ValueError: cannot convert float NaN to integer"`)
+   while Rust silently computes a wrong-but-finite result — a genuine, PRE-EXISTING
+   Python/Rust divergence in `hash()`/`rand()`-adjacent float→int conversion, out
+   of this slice's scope (it is not about chart coordinates, it is about every
+   float-to-count/index conversion in the language — a NUMERIC_SORTS_PLAN-adjacent
+   question). Recorded in RESEARCH.md; the `_clamp01`/`clamp01` guard added below
+   is defense-in-depth for this path, not a live fix.
+
+**The fix: refuse at the MINT point, not inside the chart.** `Chart.sample`/
+`Chart::sample` is a single dispatcher, but it is not where a non-finite value is
+easiest to stop cheaply — Rust's `Chart::sample` is infallible (`Frame4`, not
+`Result`) and threading a `Result` through it would ripple into ~20 call sites
+across `chart.rs`/`relief.rs`/`seat.rs`/`eval.rs`/`compile.rs`, including several
+that only ever pass a hard-coded, provably-finite `(0.5, 0.5)`. Instead, every
+place a `(u,v)` pair is MINTED from a user expression — before it ever reaches a
+chart — now calls a shared guard:
+
+- **Python** (`aitna/bpy/evaluator.py`): `_require_finite_uv(u, v)`, raising
+  `EvalError(ERR_CHART_COORD_NONFINITE)`. Wired into `_surface_at` (`surf @
+  (u,v)`), `_attach_target_frame` (`attach … to:(Surface) at:(u,v)`),
+  `_mark_anchor` (`disc r on face @ (u,v)`, the single-anchor mark case), and two
+  shared generators wrapped once each: `_chart_layout` (renamed impl to
+  `_chart_layout_raw`; the wrapper validates every `(u,v,θ)` — covers BOTH `<grid/
+  linear/ring/radial> on S` mounting and `_maybe_distributed_mark`'s marks, since
+  both consume the same list) and `_scatter_coords` (validates every distribution's
+  output — covers both charted `scatter` and `panel`/`fracture`'s `dist:voronoi`/
+  `dist:poisson`, which never touch a `Chart` at all, just a world AABB lerp).
+- **Rust**: `require_finite_uv(u, v) -> Result<(), String>` (`eval.rs`), same 5
+  call sites — `Env::surface_at`, `mate_target` (`compile.rs`), `Env::mark_anchor`,
+  `chart_mark_coords` (`compile.rs`, the shared generator — one guard, same two
+  consumers: `chart_stamps` and `Env::maybe_distributed_mark`), and
+  `scatter_coords`. `ERR_CHART_COORD_NONFINITE` is byte-identical to the Python
+  message (confirmed: `ir.compile_ir`'s skip note and `aitna compile --json`'s
+  skip note are IDENTICAL strings, `{shape}:{part}: EvalError: {msg}`, on every
+  probe run). `ref_eval_skip` (`compile.rs`) gained the message in its allowlist
+  (alongside ÷0/√neg/mod) so `compile_static` degrades the ONE part rather than
+  aborting the whole shape — matching the reference's per-statement skip.
+
+**Once non-finite values cannot reach them, the clamps are honest again.**
+`chart.rs`'s four arc-length sites (`at_u_ribbon`/`rail_at_tube`/`sec_at`/`mer_at`)
+had `#[allow(clippy::manual_clamp)]` plus a "NOT `clamp` — NaN parity" comment;
+all four are now a plain `.clamp(0.0, 1.0)`, the `#[allow]`s removed, comments
+updated to point at the upstream guard. `chart.py`'s matching four sites and
+`_clamp01`/`clamp01` keep their spelling (Python has no clippy lint to satisfy)
+but gained a one-line note doing the same job.
+
+**A pre-existing, unrelated gap surfaced by testing, NOT introduced by this fix:**
+`compile_static`'s `Attach`/`Finish` statement handling is a SEPARATE pass from
+the per-`part` loop (`ref_eval_skip`-gated); an error from EITHER pass — this
+one's message included, but ALSO any other, e.g. the pre-existing "cap cannot
+reach inside a sub-shape instance" or "a stamped/instanced subject distributes its
+seat — not ported" messages, confirmed on the already-accepting corpus asset
+`relay_mast_kit.aitna` — is FATAL for the whole shape in `compile_static`, where
+the Python reference always grants a graceful per-statement skip. This is an
+existing `compile_static` architecture limit (attach/finish recovery granularity),
+not something this slice's message causes or should fix; noted here so it is not
+mistaken for a new front-end divergence.
+
+**Fixtures.** No `fuzz_sem` lever: `fuzz_sem` diffs `check_text`/`aitna check
+--json` — the CHECKER, a purely static pass that infers a literal's SORT and
+never its magnitude — so a checker-level differential fuzzer has no observable
+signal to fuzz here; this bug is evaluator-tier by construction, and the checker's
+behavior (0 diagnostics for an overflowed literal) is correct and unchanged on
+both sides. Regression coverage instead lives where the bug lives, in the
+evaluator test suites on both sides: `aitna/bpy/test_eval.py::test_chart_coord_
+nonfinite` (6 assertions: the 4 live mint points end-to-end through `eval_shape`,
+a same-shape finite-out-of-range non-regression check, and a direct monkeypatched
+probe of `_scatter_coords`'s defense-in-depth guard) and `eval.rs::chart_coord_
+tests` (4 unit tests: both infinities + NaN refused, an ordinary finite
+out-of-range value passes, the message is pinned byte-for-byte, and the
+scatter/hash-saturation finding above is pinned so a future `hash01` fix doesn't
+silently reopen this path without a test noticing). Not a corpus change — the
+accepting corpus stays 290/290 (grep-confirmed: no asset uses an overflow-scale
+literal).
+
+**Gates, full battery:** `python3 -m aitna.run_tests` 577/0; `python3 -m
+aitna.bpy.test_eval` 802/0 (796+6); `test_ir_wire`/`test_rigmath` green; `cargo
+test -p aitna-core` 364+11/0 (360+4 lib unit tests, plus the other suites
+unaffected); `cargo clippy --workspace --all-targets -- -D warnings` clean;
+`grammar_freeze.ir_equiv --gate` 355/355 PASS, ratchet unchanged (355/355/0/12/0/0);
+`grammar_freeze.diag_surface` 290/290, 0 divergent; `grammar_freeze.oracle`
+290/290 positives, 9/9 negatives, 4/4 boundary; `grammar_freeze.same_source_equiv
+--strict` clean (622 total, 0 novel classes); `grammar_freeze.import_equiv` 290/290;
+`grammar_freeze.fuzz_sem 1500` and `5000` both 0 superset violations, styles
+OFF/ON. NO STOP-AND-REPORT triggered by the fix itself: zero corpus movement,
+zero golden/wire diff, the refusal is unreachable from any currently-valid corpus
+asset (grep + full-corpus `eval_shape` sweep over all 281 non-parametrized shapes:
+zero occurrences of the new message). The `compile_static` attach/finish
+recovery-granularity gap (above) is flagged, not fixed — pre-existing, out of
+scope.
