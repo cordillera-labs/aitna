@@ -1082,7 +1082,13 @@ The `part` and `subpart` miss paths call `print()` only, at three sites. A dead
 target such as `bank.cap` is therefore invisible to the IDE, which reads
 `FINISH_MISS`.
 
-Route all three through `FINISH_MISS`. The mechanism already exists.
+Route all three through the miss channel. The mechanism already exists.
+
+Do this as part of the `B-SELECT-EMPTY` work (ratified 2026-07-31, see
+`DECISIONS.md`), not before it. All three sites are selector misses, so they emit
+the general code rather than a renamed `B-FINISH-EMPTY`. The channel itself wants a
+new name at the same time: `FINISH_MISS` already carries `B-DECAL-DIST-CYL`, which
+is not a selector miss.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
 

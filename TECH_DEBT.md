@@ -1167,4 +1167,10 @@ identical re-expression of the same solid, so the mismatch path never runs.
 instead is the alternative, and it reverses a decision `DEFERRED.md` already made,
 so take that route only with that entry amended.
 
+**Build it as `B-SELECT-EMPTY`, not as a bevel-local check** (ratified 2026-07-31,
+see `DECISIONS.md`). An empty edge selector and an empty face selector are the same
+fact, so they take one code. The severity differs by what the miss costs: a finish
+that paints nothing is an advisory, and a bevel that silently returns the unmodified
+solid is a refusal.
+
 From `agent-plans/completed/2026-07-02-selective-edge-ops.md`.

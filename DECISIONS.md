@@ -974,3 +974,47 @@ new error (the pre-authorized `blade` point), the IR wire is byte-identical
 modulo the rewritten line's own provenance columns, no second asset trips
 `E-POLYGON-FLAT`, and the diagnostic never fires on a 2-tuple or a
 literal-zero 3-tuple (both front ends, live-probed).
+
+## `B-SELECT-EMPTY` — one build-time code for any selector that matches nothing (2026-07-31)
+
+A selector that resolves to the empty set is one author error. Today it has four
+outcomes, measured 2026-07-31:
+
+| consumer | selector matches nothing | the author gets |
+|---|---|---|
+| `finish` on a region | `B-FINISH-EMPTY` | a build advisory, and the IDE shows it |
+| `finish` on a part / subpart | — | a `print()` at three sites, invisible to the IDE |
+| `bevel` / `round` with `edges` | — | nothing; the unmodified solid |
+| `emboss` / `attach` on an unchartable face | `E-CAP` | the statement is dropped |
+
+Ratified (Alex): **`B-SELECT-EMPTY` is the name, and it covers geometry and
+finishes alike.** A miss is a fact about the selector, not about what consumes it.
+
+The existing code already agrees. `B-FINISH-EMPTY` branches on the SELECTOR kind
+(`normal` / `planarplane` / `provenance`) and writes its hints about selectors: an
+off-axis normal, a provenance operand that is fully carved away. Only the code name
+and the phrase "painted nothing" are consumer-shaped. So this renames a diagnostic
+to match the analysis it already performs, rather than inventing one.
+
+**What stays separate.** `E-CAP` "surface is not charted" is a different fact: the
+selection succeeded and the geometry cannot carry a chart. A `hull` of two spheres
+has no flat face to find, and `E-CAP`'s steer is what makes that useful. Do not fold
+it in. Its defect is that eval DROPS the statement instead of refusing, which is
+tracked separately.
+
+**The tier is per-consumer, by what the miss costs.** A `finish` that paints nothing
+leaves correct geometry and wrong appearance, so an advisory is right. A `bevel`
+that matches nothing returns geometry the author did not ask for — measured
+identical to writing no bevel at all (16 verts / 24 edges / 10 faces either way) —
+so that is a refusal. One analysis and one code; the severity follows the cost.
+
+**Rename scope** (build-tier only, so no `gen_sem` manifest and no Rust emission):
+`aitna/bpy/render.py` (the emit site and `FINISH_MISS`), `aitna/bpy/evaluator.py`
+(3 comments), `aitna/bpy/ide_worker.py`, `aitna/bpy/test_geo.py` (5 fixtures),
+`ide/src/main.js`, `spec/aitna_cheatsheet.md`, `spec/aitna_operational_semantics.md`,
+and one comment in `rust/aitna-core/src/compile.rs`. `B-FINISH-AMBIGUOUS` is a
+different condition and is unaffected.
+
+`FINISH_MISS` also carries `B-DECAL-DIST-CYL`, which is an unsupported-feature
+notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
+once it carries a general code.
