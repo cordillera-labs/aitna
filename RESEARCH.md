@@ -322,6 +322,66 @@ doesn't share a lookup function with `PARAM_KIND_SORT`/`ANN_SORT`, just agrees
 on the strings it recognizes. Whether all three should ever structurally
 unify remains an open question — `NUMERIC_SORTS_PLAN.md` Part 4.
 
+### `peg`'s failure-aggregation is fixed-label, not per-alternative — a landmine for any parser.rs message you want to make dynamic
+
+Every `expected!("…")`/`quiet!{…} / expected!("…")` terminal rule in
+`parser.rs`'s `peg::parser!` block reports the SAME fixed `&'static str` label
+regardless of which specific alternative was tried — `kw("union")`,
+`kw("of")`, and `kw("part")` all report `"a keyword"`; `op(Op::Star)` and
+`gop(Op::LParen)` both report `"an operator or delimiter"`. `peg` then unions
+whichever LABELS were tried (not which literal strings) at the furthest
+failure position into `ParseError::expected` (a `BTreeSet<&'static str>`,
+`peg-runtime`'s `error.rs`). Two consequences that will bite again:
+
+1. **You can reverse-engineer "where in the grammar we are" from the
+   aggregated label SET**, not from any specific token — e.g. the
+   application-boundary decision point (a complete operand, nothing above it
+   in the ladder can consume the next token) always fails with EXACTLY
+   `{"a keyword", "an operator or delimiter"}` and nothing else, because
+   every alternative tried there is a `kw()`/`op()` call. This is how
+   `parser.rs::juxtaposed_token`/`applied_value_bracket_token` detect their
+   trigger post-hoc without a dedicated grammar rule — but the signature is
+   only as unique as the SET of rule-kinds tried at that position; verify by
+   building and probing (`aitna check --json`), don't assume from reading the
+   grammar, since a refactor that adds a new `kw()`/`op()` alternative
+   anywhere reachable at the same failure position changes nothing (still the
+   same 2 labels), but a NEW terminal KIND (a fresh `expected!("...")` string)
+   at that exact position would silently widen the set and break the match.
+2. **A `peg::error::ParseError`'s custom message via `{? Err("...") }` is
+   ALWAYS a `&'static str`** (`peg-runtime` requires it — no `String`, no
+   per-token dynamic text). There is no `&{ rust_bool_expr }` semantic
+   predicate either (`primary()` in `peg-macros`'s own meta-grammar has no
+   bare-action alternative to wrap in a lookahead `&`/`!`). So a message that
+   needs to embed the OFFENDING TOKEN's actual text (matching the reference's
+   `disp!r`-style messages) cannot be produced from inside the grammar at
+   all — it has to be assembled post-hoc in Rust code, either from the
+   `ParseError`'s `location` token index (works when the grammar itself
+   fails) or, if the grammar WRONGLY accepts the input in the first place
+   (see next entry), from a post-parse AST walk.
+
+### A grouped atom's span doesn't include its own parens — `head.span.end` is NOT where a glued `(`/`[` after it begins
+
+`parser.rs::paren()`'s single-item case (`(expr)`, no comma) returns `first`
+— the INNER expr — completely UNCHANGED, keeping ITS OWN span (just the text
+`expr` covers), not a new span stretched to include the enclosing `(`/`)`
+bytes. This is deliberate (grouping is semantically transparent: `(f)(x)` and
+`f(x)` build the identical `Call` node, only reachable because `(f)`'s
+returned `Expr` really is `ExprKind::Name("f")` with `f`'s own span). But it
+means: given a `Call{head, ..}` whose `head` came from a parenthesised
+expression, `head.span.end` sits BEFORE the closing `)` character(s), not
+after — there can be one or more bytes of `)` (and even whitespace, from
+formatting inside the group) between `head.span.end` and wherever the ACTUAL
+next token begins. Found while landing `find_applied_value` (the post-parse
+"value can't take an argument list" check, 2026-07-31): the first attempt
+computed the disallowed glued bracket's position as `head.span.end`, which
+pointed at the CLOSING `)` of `(0.5/2)`, not at the following `(` of
+`(1,2,3)` — one byte short, and worse for multiply-nested groups. Fixed by
+scanning forward from `head.span.end` in the SOURCE TEXT for the first literal
+`(`/`[` byte (safe: nothing but stripped-group `)`s and whitespace can
+legally occupy that gap, or `head` would have consumed it instead). If you
+ever need a grouped node's "true" outer span, you have to track it yourself —
+`paren()` will not hand it to you.
+
 ---
 
 ## Checker & Semantics
