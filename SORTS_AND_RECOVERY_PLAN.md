@@ -177,6 +177,17 @@ any failure stops the build.
 | **shape** | already resilient — "a per-shape compile error SKIPs, never aborts"; only I/O faults flip the exit code (`rust/aitna-cli/src/main.rs:88`, `:212`) | fine |
 | **statement** | reference records into `EVAL_SKIPS` → `AssetIR.skips` (`ir.py:315-319`) and continues; the Rust port propagates (e.g. `env.eval_reliefs(…)?`) and kills the whole shape | editing one statement drops the whole shape |
 
+**Measured 2026-07-31 (chart-coordinate slice):** the statement-tier gap has a
+SECOND site, and it is structural, not an oversight in one call. `compile_static`'s
+per-`part` loop does gate eval errors through `ref_eval_skip` — but `Attach` and
+`Finish` are explicit no-ops in that same loop (`StmtKind::Attach {..} => {}`)
+because they resolve in a LATER pass (`statement_attach_mat`/`world_attach_mat`;
+the `reliefs` block), and that pass propagates with a bare `?`. So any attach- or
+finish-tier error is shape-FATAL in Rust where the reference grants a per-statement
+skip — confirmed on the already-accepting `relay_mast_kit.aitna`, which hits it via
+the pre-existing "a stamped/instanced subject distributes its seat — not ported
+(C4b)". Whatever B.3 lands must gate the attach/finish pass, not just the part loop.
+
 **The parse tier is the one that hurts most and is least started** —
 statement-boundary error recovery in the parser is a genuinely separate piece of
 work, larger than the evaluator policy.

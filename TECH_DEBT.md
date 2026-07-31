@@ -595,6 +595,31 @@ Related and reachable: `move (<axis anchor>)` errors with `unsupported builtin
 'axis'` because the general evaluator has no `axis` arm at all — so `_v3`'s
 `("axis", o, d) → origin` rule is unreachable from that direction.
 
+## `hash01`'s float→int conversion diverges: Python RAISES, Rust SATURATES
+
+A non-finite `seed:`/`count:`/`density:` fed to a hash-seeded generator takes two
+different paths. `_hash01` (`aitna/vocab.py`) does `int(round(float(a) * 1000.0))`
+and CPython's `round()`/`int()` **raise** on NaN/inf (`ValueError`/
+`OverflowError`); `vocab::hash01` (`rust/aitna-core/src/vocab.rs`) does
+`(a * 1000.0).round_ties_even() as i64 as u32`, and Rust's `as` float→int cast
+**saturates** to a defined finite value (NaN → 0, +inf → `i64::MAX`) and never
+panics. Net: the reference aborts the statement with an ugly-but-loud error where
+the port silently computes a wrong-but-finite result. Measured 2026-07-31 while
+proving the chart-coordinate `_clamp01` path unreachable (full detail in
+`RESEARCH.md`).
+
+Not chart-specific — it is the general shape of every float→count/index
+conversion in the port, which is why it was left alone rather than patched at one
+site. No gate catches it: the divergence needs a non-finite seed, and no corpus
+asset has one.
+
+**Exit:** decide the conversion contract once (a NUMERIC_SORTS_PLAN-adjacent
+question — a count/index slot arguably should refuse a non-finite or fractional
+value at the checker, upstream of both), then make `hash01` and its siblings
+enforce it identically. Until then, do not "fix" the Rust side to raise in
+isolation: the reference's message is an accident of CPython's `int()`, not a
+contract worth porting.
+
 ## `cube`'s scalar fallback masks the strict-arity message in Rust
 
 A wrong-arity vector that reaches `cube` **non-literally** reports Rust's *scalar*
