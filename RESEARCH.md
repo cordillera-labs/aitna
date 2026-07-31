@@ -802,18 +802,70 @@ LEXER eats `1.` as the float `1.0`. These two emitter fixes collapsed the CSG /
 where-boolean / surface-region / S-ANNOTATE "divergence" clusters AND drove
 generator-gaps to zero — they were all one parser-precedence family.
 
-### `parser_postfreeze` mis-parses a SINGLETON `{ result X }` block as a `result(…)` call
+### FIXED (2026-07-31) — `parser_postfreeze` mis-parsed a SINGLETON `{ result X }` block as a `result(…)` call
 
-A block whose ONLY statement is the result — `fn f() = { result X }` — is mis-parsed
-by the post-freeze REFERENCE parser (`parser_postfreeze`, reached via `parse_any`) as
-`Call(head="result", pos=[X])`: it reads `result X` as a juxtaposition call and never
-sees X's structure. It emits a spurious `E-NAME` ("unknown operator 'result'") and
-drops any diagnostic inside X. Rust parses the same source CORRECTLY as a Block
-(result body), so in `fuzz_sem` this shows up as a phantom `missing E-NAME` — a
-REFERENCE-PARSER bug, NOT a Rust port gap (do NOT port it to `sem.rs`). Add ANY
-preceding statement (`{ let a=1  result X }`) and both sides parse it as a Block. Found
-by the 2026-07-24 fuzz_sem recon; `_sanitize` rule 8 collapses `{ result X }` → `X` to
-mask it. The real fix (when pursued) is in the parser, not the checker.
+A block whose ONLY statement was the result — `fn f() = { result X }` — used to be
+mis-parsed by the post-freeze REFERENCE parser (`parser_postfreeze`, reached via
+`parse_any`) as `Call(head="result", pos=[X])`: it read `result X` as a juxtaposition
+call and never saw X's structure. It emitted a spurious `E-NAME` ("unknown operator
+'result'") and dropped any diagnostic inside X. Rust parsed the same source correctly
+as a Block (result body), so in `fuzz_sem` this showed up as a phantom `missing
+E-NAME` — a REFERENCE-PARSER bug, not a Rust port gap. Add ANY preceding statement
+(`{ let a=1  result X }`) and both sides already agreed, parsing it as a Block —
+the bug was specific to the ZERO-locals case. Found by the 2026-07-24 fuzz_sem
+recon; `_sanitize` rule 8 collapsed `{ result X }` → `X` to mask it.
+
+**Root cause**: `parse_block_inner` (`aitna/parser_postfreeze.py`) only checked for
+and consumed the `result` keyword *inside* the `if stmts:` branch — with zero
+locals it fell straight through to `parse_expr()` with `result` sitting unconsumed
+as the current token. Since the lexer doesn't special-case `result` as a keyword
+(it's only reserved contextually, gated on `self._block_depth`, at the specific
+points the parser checks for it), `parse_expr` read it as an ordinary `Name`, then
+choked on the trailing `X` with "expected '}', got 'X'". `parse_any` caught that
+`ParseError` and fell back to the legacy pre-freeze parser, whose juxtaposition
+grammar lets ANY identifier take positional args — producing the
+`Call(head="result", …)` misread that reached the checker.
+
+**Fix**: consume a leading `result` whenever present, not only when `stmts` is
+non-empty (`elif stmts: raise ParseError(...)` now only fires when `result` is
+ABSENT and locals exist) — a 4-line, single-function change confined to
+`parse_block_inner`. Purely widening: `{ X }` with no `result` keyword parses
+exactly as before (unchanged single-expression form), and a block *with* locals is
+unaffected (the keyword was already mandatory there). Verified: `run_tests` 577/577,
+`oracle` 290/290 + 9/9 negatives + 4/4 boundary, `same_source_equiv --strict`
+(300 sources, 1 known class, 0 novel), `diag_surface` 0 divergent, `fuzz_sem` rule 8
+now measures CLEAN (0 of any kind) at N=8000×2 — `_sanitize` rule 8 retired
+(`grammar_freeze/fuzz_sem.py`).
+
+### A per-branch generator probability does NOT predict a sanitizer rule's relaxed residue — recursion compounds it
+
+The S6 recon (2026-07-31, `grammar_freeze/fuzz_sem.py` common-subset sanitizer,
+N=8000×2) measured each surviving rule's relax-and-remeasure residue and found the
+magnitude has almost no relationship to the generating branch's local probability:
+
+- Rule 2 (closures as values, `A.Closure` → `A.Name`): `gen_expr`'s closure branch
+  is 1-of-14 (~7%) per call, yet relaxing the rule produced **generator-gap on
+  4094/8000 (51.2%)** of programs, both style modes. A single generated *program*
+  makes MANY `gen_expr` calls across a whole tree, and `_sanitize` walks the ENTIRE
+  AST — so "does ≥1 closure appear ANYWHERE in this program" saturates fast even
+  though any one call site draws it rarely. Never eyeball a rule's likely residue
+  from its branch weight; measure the whole-program hit rate instead.
+- Rule 3 (`param name: Sort`, capitalized-Sort param-kind): 1986/8000 (24.8%).
+- Rule 6 (`-> d: Sort` joint DOF-kind form): 639/8000 (8.0%) — closest to its
+  branch's local probability (`JointStmt`'s param-DOF arm is drawn ~30% of the
+  time `k==7` fires, itself a fraction of 11 statement kinds), because a joint
+  statement's DOF form is a single per-statement draw, not a recursively
+  re-drawable expression subtree like rules 2/3.
+- Rule 5 (nested clauses/of-blocks) is qualitatively different: relaxing it alone
+  (rule 2 still active) doesn't just leak generator-gap, it CRASHES the emitter —
+  1045/8000 (13.1%), always `AttributeError: 'Name' object has no attribute
+  'params'`. Cause: rule 2 rewrites every `Closure` to a bare `Name` REGARDLESS of
+  where it sits; an `of { … }` block's body is a `Closure`, so once rule 5 stops
+  stripping `Call.blocks` before rule 2 runs, `_emit_closure` receives the
+  substituted `Name` and reaches for `.params`. The two rules interact — relaxing
+  one exposes the other's rewrite reaching into a slot it was never designed to
+  see. All four (2/3/5/6) still earn their keep; see `grammar_freeze/fuzz_sem.py`'s
+  sanitizer comment block for the retained numbering and current evidence.
 
 ### A joint does NOT bind its name (or its DOF name) into the value scope early
 

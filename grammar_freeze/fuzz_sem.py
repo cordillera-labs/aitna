@@ -49,9 +49,14 @@ Categories:
                    (NON-fatal residue, tallied for visibility).
   rust-reject    — Python parsed, Rust rejected (a real parser-port bug).
 
-Run:  python3 -m grammar_freeze.fuzz_sem            # 5000 iters × 2 style modes
-      python3 -m grammar_freeze.fuzz_sem 20000      # N iters
-      python3 -m grammar_freeze.fuzz_sem --seed 123 # replay one seed (verbose)
+Run:  python3 -m grammar_freeze.fuzz_sem              # 5000 iters × 2 style modes
+      python3 -m grammar_freeze.fuzz_sem 20000        # N iters (positional)
+      python3 -m grammar_freeze.fuzz_sem --count 20000 # N iters (flag alias)
+      python3 -m grammar_freeze.fuzz_sem --seed 123   # replay one seed (verbose)
+
+Argv is parsed STRICTLY (`_parse_args`): an unrecognized flag, a non-numeric
+positional, or N given twice is a loud `SystemExit`, never a silent fall-through
+to the 5000 default.
 """
 from __future__ import annotations
 
@@ -163,44 +168,61 @@ def classify(py_parsed, py_c, rs_parsed, rs_c):
 # generated AST into that common subset so most programs parse under BOTH front
 # ends. As of the parser migration (check_text -> parse_any, post-freeze) the
 # reference reads the full grammar too, so several of these narrowings became
-# CONSERVATIVE (generator-gap measured 0). The obsolete ones — 1, 4, 7 below —
-# were RETIRED 2026-07-24 after a fuzz recon confirmed the strict-superset
-# invariant still holds without them at N=8000×2 (both style modes); dropping
-# them widens coverage. The rest remain: each was pinned empirically
-# (grammar_freeze probes) to a real front-end divergence and relaxing it only
-# yields `generator-gap` residue (2/3/6) or an emit crash (5), OR masks a genuine
-# reference-parser defect (8). Numbering is kept STABLE (the `# (N)` code tags
-# reference it) — the retired numbers are simply gone.
+# CONSERVATIVE (generator-gap measured 0). The obsolete ones — 1, 4, 7, 8 below —
+# were RETIRED after a fuzz recon confirmed the strict-superset invariant still
+# holds without them at N=8000×2 (both style modes); dropping them widens
+# coverage. The rest remain: each was RE-MEASURED at N=8000×2 (2026-07-31, the S6
+# recon — see RESEARCH.md "A per-branch generator probability does NOT predict a
+# sanitizer rule's relaxed residue") and still produces real `generator-gap`
+# residue (2/3/6) or an emit crash (5) when relaxed — none of it a superset
+# violation (`missing`/`rust-reject` measured ZERO on every rule, every relax).
+# Numbering is kept STABLE (the `# (N)` code tags reference it) — the retired
+# numbers are simply gone.
 #
 #   1. RETIRED 2026-07-24 (was: strip EmptyLit sort). The reference now accepts
 #      the sorted `empty(Sort)` call form, so keeping the sort round-trips clean.
 #   2. Closures as values — post-freeze has first-class `{ x -> … }` closure
-#      literals; the reference still rejects a closure in expression position, so
-#      relaxing this only adds generator-gap residue. Replace every Closure with
-#      a plain name.
+#      literals; the reference still rejects a closure in expression position.
+#      Relaxing this measured generator-gap on 4094/8000 (51.2%) of programs in
+#      BOTH style modes (2026-07-31, N=8000×2), 0 missing/rust-reject — still
+#      earns its keep. Replace every Closure with a plain name.
 #   3. `param name: Sort` — SORTs are capitalized reserved words post-freeze but
 #      the `param` grammar wants a lowercase IDENT kind, so no capital-Sort param
-#      round-trips (generator-gap). Rewrite the ParamStmt as a plain `let`.
+#      round-trips. Relaxing this measured generator-gap on 1986/8000 (24.8%) of
+#      programs in BOTH style modes (2026-07-31, N=8000×2), 0 missing/rust-reject
+#      — still earns its keep. Rewrite the ParamStmt as a plain `let`.
 #   4. RETIRED 2026-07-24 (was: annotate every unannotated fn param to avoid a
 #      spurious E-BIND). Both front ends now emit E-BIND for an unannotated param,
 #      so the superset holds and the annotation is no longer needed.
 #   5. Nested clauses / of-blocks — a call's `on/along/from/with` clause or
 #      `of { … }` block only attaches at a statement's top operand; nested inside
-#      a bigger expression the reference rejects (residue), and an of-block body
-#      is a Closure that rule 2's rewrite turns into a Name the emitter chokes on.
-#      Strip call clauses/blocks. (Widening the mount `on`-clause family for
-#      SORT-rejection coverage is a GENERATOR change, not a sanitizer relax —
-#      see the fuzz_sem TODO.)
-#   6. Param-kind joint DOF (`-> d: Sort`) — SORT-casing again (generator-gap);
+#      a bigger expression the reference rejects it, AND an of-block body is a
+#      Closure that rule 2's rewrite turns into a Name the emitter chokes on.
+#      Relaxing this ALONE (rule 2 still active) crashes the emitter on 1045/8000
+#      (13.1%) of programs in BOTH style modes (2026-07-31, N=8000×2) — always
+#      `AttributeError: 'Name' object has no attribute 'params'`, i.e. rule 2's
+#      Closure->Name rewrite reaching an of-block body once rule 5 stops
+#      stripping it first. Still earns its keep. Strip call clauses/blocks.
+#      (Widening the mount `on`-clause family for SORT-rejection coverage is a
+#      GENERATOR change, not a sanitizer relax — see the fuzz_sem TODO.)
+#   6. Param-kind joint DOF (`-> d: Sort`) — SORT-casing again. Relaxing this
+#      measured generator-gap on 639/8000 (8.0%) of programs in BOTH style modes
+#      (2026-07-31, N=8000×2), 0 missing/rust-reject — still earns its keep;
 #      keep the derived DOF form (`-> d = expr`) only.
 #   7. RETIRED 2026-07-24 (was: collapse `neg(neg(x))`). The post-freeze lexer no
 #      longer reads glued `--x` as a `--` line comment, so double negation
 #      round-trips.
-#   8. Bare-result fn block body — the reference mis-parses a SINGLETON block
-#      `fn f() = { result X }` as a `result(...)` CALL (spurious E-NAME), never
-#      seeing X's structure. This is a `parser_postfreeze` defect, not a semantic
-#      one; the rule masks it (collapse to `fn f() = X`) until the parser is
-#      fixed — see RESEARCH.md.
+#   8. RETIRED 2026-07-31 (was: collapse a bare-result fn block body `{ result X
+#      }` -> `X`). The rule masked a genuine `parser_postfreeze` defect: with no
+#      preceding `let`/`fn` locals the parser only checked for the `result`
+#      keyword INSIDE the `stmts`-non-empty branch, so a singleton `{ result X }`
+#      fell through to `parse_expr` with `result` unconsumed, misread as a bare
+#      Name, then choked on the trailing X — `parse_any` fell back to the legacy
+#      pre-freeze parser, which happily read `result X` as a juxtaposition call
+#      (`Call(head="result", pos=[X])`), producing a spurious E-NAME. Fixed in
+#      `aitna/parser_postfreeze.py`'s `parse_block_inner` (consume a leading
+#      `result` whenever present, not only when locals exist) — see RESEARCH.md.
+#      Relaxing the rule post-fix measured CLEAN (0 of any kind) at N=8000×2.
 
 
 def _sanitize(node):
@@ -223,9 +245,6 @@ def _sanitize(node):
             setattr(node, f, [_sanitize(x) for x in v])
         elif isinstance(v, dict):
             setattr(node, f, {k: _sanitize(x) for k, x in v.items()})
-    if t == "FnStmt":                                   # (8)
-        if type(node.body).__name__ == "Block":
-            node.body = node.body.result
     if t == "Call":                                     # (5)
         node.clause_expr = {}
         node.blocks = {}
@@ -1031,15 +1050,65 @@ def _replay(seed: int) -> int:
     return worst
 
 
+def _parse_args(args):
+    """Parse the runner's argv strictly: `--seed N` (replay), a bare positional
+    N, or `--count N` (alias for the same positional). Anything else — an
+    unrecognized flag, a non-numeric positional, a `--count`/`--seed` missing
+    its value — is a LOUD error, never silently dropped in favor of the 5000
+    default (that false-all-clear class has bitten this repo before: a typo'd
+    flag must fail the run, not quietly run the default N). Returns
+    ('replay', seed) or ('run', n)."""
+    i = 0
+    seed = None
+    n = None
+    while i < len(args):
+        a = args[i]
+        if a == "--seed":
+            if i + 1 >= len(args):
+                raise SystemExit("fuzz_sem: --seed requires a value")
+            try:
+                seed = int(args[i + 1])
+            except ValueError:
+                raise SystemExit(f"fuzz_sem: --seed value must be an int, got {args[i + 1]!r}")
+            i += 2
+            continue
+        if a == "--count":
+            if i + 1 >= len(args):
+                raise SystemExit("fuzz_sem: --count requires a value")
+            if n is not None:
+                raise SystemExit("fuzz_sem: N given twice (positional and --count, or --count twice)")
+            try:
+                n = int(args[i + 1])
+            except ValueError:
+                raise SystemExit(f"fuzz_sem: --count value must be an int, got {args[i + 1]!r}")
+            i += 2
+            continue
+        if a.isdigit():
+            if n is not None:
+                raise SystemExit("fuzz_sem: N given twice (positional and --count, or two positionals)")
+            n = int(a)
+            i += 1
+            continue
+        raise SystemExit(
+            f"fuzz_sem: unrecognized argument {a!r} (expected a bare N, "
+            f"--count N, or --seed N)"
+        )
+    if seed is not None:
+        if n is not None:
+            raise SystemExit("fuzz_sem: --seed replays a single program, N doesn't apply")
+        return ("replay", seed)
+    return ("run", n if n is not None else 5000)
+
+
 def main() -> int:
     args = sys.argv[1:]
     _ensure_binary()
 
-    if "--seed" in args:
-        seed = int(args[args.index("--seed") + 1])
-        return _replay(seed)
+    mode, val = _parse_args(args)
+    if mode == "replay":
+        return _replay(val)
 
-    n = int(args[0]) if args and args[0].isdigit() else 5000
+    n = val
     _print_banner()
 
     reg = run_regressions()

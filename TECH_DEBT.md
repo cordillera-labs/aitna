@@ -188,8 +188,10 @@ changes nothing but which spellings it can read.)
   - `emit_postfreeze` — the AST→post-freeze printer; load-bearing for `fuzz_equiv`,
     `fuzz_sem`, `same_source_equiv`, `oracle`. Keep.
   - `fuzz_equiv`, `fuzz_sem` — post-freeze-native fuzzers, NO pre-freeze dependency;
-    keep. `fuzz_sem`'s common-subset sanitizer is now conservative (checker reads
-    post-freeze) — stage-4 opportunity to WIDEN coverage (generator-gap already 0).
+    keep. `fuzz_sem`'s common-subset sanitizer WIDENED at S6 (2026-07-31, see the
+    dated bullet below): every surviving rule re-measured at N=8000×2, rule 8
+    retired (its masked parser defect fixed), rules 2/3/5/6 kept with refreshed
+    per-rule evidence.
 
   RETARGETS & simplifies (Rust byte-exactness, permanent — now same-source, no twins):
   `ir_equiv`, `gen_conformance`/`conformance`, `gen_sem`/`sem_parity`,
@@ -363,9 +365,9 @@ changes nothing but which spellings it can read.)
     `canon_completeness` are PERMANENT and stay.
 
   **Execution log — 2026-07-28 (autonomous session): S4 + the S3 tail + the S5
-  doc half are DONE.** Four commits, full battery green before each; what
-  remains of this campaign is S6 (widen fuzz_sem) and S7 (retire `parser.py` /
-  `parse_any`).
+  doc half are DONE.** Four commits, full battery green before each; S6 (widen
+  fuzz_sem) landed 2026-07-31 (see its own dated bullet below) — what remains of
+  this campaign is S7 (retire `parser.py` / `parse_any`), optional.
   - **S4 THE FLIP DONE.** All 288 corpus sources replaced in place with their
     post-freeze form. 264 took their COMMITTED twin's bytes (verified faithful
     per file: canon-tree-identical to the pre-freeze AST + comment-multiset
@@ -407,6 +409,44 @@ changes nothing but which spellings it can read.)
     green, 2000/0 smoke; canon_completeness COMPLETE).
   - **S5 docs DONE** (this file, CONTRIBUTING both halves — run-list + the
     "author post-freeze" recipe, grammar_freeze/README, CLAUDE.md).
+  - **S6 DONE (2026-07-31) — the common-subset sanitizer re-measured, one rule
+    at a time, N=8000×2 (both style modes) per rule.** Surviving rules 2/3/5/6
+    were each relaxed and re-run: all four STILL earn their keep — none of it a
+    superset violation (`missing`/`rust-reject` measured ZERO on every relax) —
+    but each leaks real non-fatal residue when relaxed: rule 2 (closures as
+    values) generator-gap 4094/8000 (51.2%); rule 3 (`param name: Sort`)
+    generator-gap 1986/8000 (24.8%); rule 6 (`-> d: Sort` joint DOF) generator-gap
+    639/8000 (8.0%); rule 5 (nested clauses/of-blocks) an EMIT CRASH 1045/8000
+    (13.1%, `AttributeError: 'Name' object has no attribute 'params'` — rule 2's
+    Closure->Name rewrite reaching an of-block body once rule 5 stops stripping
+    it first). All four kept, comment block refreshed with the measured numbers
+    (`grammar_freeze/fuzz_sem.py`). Full magnitudes and the branch-probability-
+    vs-residue surprise are in RESEARCH.md ("A per-branch generator probability
+    does NOT predict a sanitizer rule's relaxed residue").
+    **Rule 8 RETIRED** — its masked `parser_postfreeze` defect (a singleton
+    `{ result X }` fn-block body mis-parsed as a `result(...)` juxtaposition
+    call, RESEARCH.md) turned out to be a small, self-contained fix: 4 lines in
+    `parse_block_inner` (`aitna/parser_postfreeze.py`) consuming a leading
+    `result` keyword whenever present, not only when locals exist. Purely
+    widening (unchanged behavior for both `{ X }` with no `result` and any block
+    with locals); verified against the full battery before and after (run_tests
+    577/577, oracle 290/290 + 9/9 negatives + 4/4 boundary, same_source_equiv
+    --strict 300 sources / 1 known class / 0 novel, diag_surface 0 divergent,
+    ir_equiv ratchet held 355/355). Relaxing rule 8 post-fix measured CLEAN (0 of
+    any kind) at N=8000×2 — retired, comment updated to a `RETIRED` line per the
+    1/4/7 convention.
+    **Argv hardened**: `fuzz_sem.main()`'s positional-count parsing used to
+    silently ignore any unrecognized argument and fall through to the 5000
+    default (`args[0].isdigit()` guard, no else branch) — the exact
+    false-all-clear class this repo watches for. Replaced with a strict
+    `_parse_args` that accepts a bare positional N, a `--count N` alias, or
+    `--seed N` (replay, unchanged), and raises a loud `SystemExit` on anything
+    else (unrecognized flag, non-numeric value, N given twice). Verified:
+    `--seed` replay still works, `--count 200`/`200` both run 200×2, `--bogus`
+    and duplicate-N now exit 1 with a message instead of silently running 5000.
+    Full gate battery green post-change (see this slice's report); the S6 bonus
+    line is closed. **Remaining: S7** (retire `parser.py`/`parse_any`, optional,
+    unchanged by this slice).
   - Known pre-existing red — RESOLVED 2026-07-28 (reviewed REGOLD): `test_rigmath`'s
     "port IR fixtures match compiled IR". Triage: the four `ide/test/fixtures/*.ir.json`
     were last minted at `c1d9c68` under IR v1 and were MISSED by the v2
