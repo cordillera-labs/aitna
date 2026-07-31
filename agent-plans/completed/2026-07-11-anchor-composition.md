@@ -1,7 +1,7 @@
 # Anchor Composition Plan — named anchors as a part's connection interface, and mating them
 
 **Date:** 2026-07-11
-**Status:** COMPLETE — build steps 1-6 and the Phase B spike (creaks 1-3) all SHIPPED (see status block and Phase B section below); only a blind-eval validation round (step 7) remained open at time of writing.
+**Status:** COMPLETE — build steps 1-6 and the Phase B spike (creaks 1-3) all SHIPPED (see status block and Phase B section below). Two items remained open at time of writing, neither closed here: a blind-eval validation round (step 7 — since tracked in TODO.md), and the composed-solid mount `E-CAP` checker↔eval divergence flagged "OPEN" below ("Spotted en route (creak-2-adjacent, OPEN)") — still live as of 2026-07-31 (`aitna/fuzz.py` routes around it rather than fixing it).
 
 > **BUILD STATUS (2026-07-12): steps 1+2+3 AND 3b SHIPPED.** 3b landed in three
 > commits: **3b-i** (bare `by:` = subject's ports only, eval+checker, per-copy
