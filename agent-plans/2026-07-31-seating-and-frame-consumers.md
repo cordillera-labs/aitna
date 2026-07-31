@@ -278,6 +278,36 @@ either interpenetrate or they do not, and the depth is a number.
 
    Decide this before build step 5. Steps 1–4 and 6 do not depend on it.
 
+   **Measured 2026-07-31: the first option is already half-declared.** Alex recalls
+   designing a port that carries both a frame and a region extent, for consumers
+   such as lofting a pipe out of a named region on a surface. The frame half
+   shipped. The region half is accepted by the checker and implemented nowhere:
+
+   | spelling | checker | evaluator | IR |
+   |---|---|---|---|
+   | `anchor foot = (planar … on body) @ center` | accepts | works | `AnchorNode(kind='frame')` |
+   | `anchor pad = planar(normal:(0,0,1)) on body` — Surface-valued | accepts | — | **no anchor emitted** |
+   | `surface pad = …` then `attach post to:w.pad` | accepts | **raises** `cannot evaluate member access '.pad'`, statement dropped | — |
+   | `AssetIR` | | | no `surfaces` / `regions` field exists |
+
+   Dotted access across an instance works for anchors — `to:mast.top` is
+   corpus-green in `pan_tilt_sentry.aitna` — and not for surfaces. So the work is
+   not a new mechanism but three named gaps behind a checker that already says
+   yes: an evaluator arm for surface member access across an instance, a
+   Surface-valued anchor that emits something, and an IR field to carry a region.
+   Only the third is a wire-format change.
+
+   The consumers already exist: `spec/aitna_operational_semantics.md:270` has
+   `loft a b` over Surface REGIONS, and `spec/aitna_cheatsheet.md:295` has
+   `ribbon.left_rail`, a named boundary edge of a swept surface. Lofting from a
+   named region is not a new operator — it is that operator reached through a port
+   that cannot hold its operand.
+
+   **Subsumption:** a region yields a frame (centre and outward normal); a frame
+   cannot yield a region. So one port kind serves the mating consumer and the
+   seating consumer both, and `kind='frame'` stays only for anchors with no face —
+   `point(…)` and `axis(…)`.
+
 1. **Is the metric-only restriction acceptable?** It means the same source seats
    differently on a `revolve` host than on a mesh-equivalent one. The alternative
    is a non-reproducible IR wire (§D.4), so the restriction looks forced, but it
