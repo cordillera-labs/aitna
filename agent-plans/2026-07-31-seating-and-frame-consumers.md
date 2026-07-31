@@ -1,0 +1,265 @@
+# Plan: Seating, and what consumes a Frame
+
+**Date:** 2026-07-31
+**Status:** DESIGN — not started. Parts A, B, C and E are settled in discussion
+(Alex, 2026-07-31) and are written here to be ratified into `DECISIONS.md` as
+they land. Part D's law is proposed, not settled. Nothing here is implemented.
+**Scope:** State one law for how a rigid body meets a frame, and one boundary
+between the things that consume frames and the things that need a surface. Both
+laws are missing today, which is why three silent-geometry defects share a root.
+
+**How this file retires:** each Part moves to `DECISIONS.md` when ratified, or to
+`DEFERRED.md` when parked. Delete the file when it is empty.
+
+---
+
+## 0. What is broken, measured
+
+Three defects found on 2026-07-31 by auditing `agent-plans/completed/`. All three
+are the same missing law seen from different angles.
+
+1. **`place(…) on S of { disc(0.03) }` types clean and ignores its host.** The five
+   discs land at `z = 0.000` while the plate's top face is at `z = +0.025`. The
+   `on S` clause is accepted and never read. `_distributed_mark_type`
+   (`aitna/checker.py:521`) classifies a 2-D body as a mark for `grid`, `linear`,
+   `ring` and `radial`, and `place`'s arm (`:6014`) calls neither it nor
+   `_check_mount`.
+2. **A single-frame consumer does not lift over a set.** `attach stud to:seats`
+   with `seats: FrameSet` checks clean, then raises at eval — "attach `to:` must
+   evaluate to a Frame or Surface" — and the statement is dropped. `map(seats)`
+   refuses outright and steers to `place`.
+3. **No consumer states where a body meets its frame.** `place(seats) of {
+   cube(0.04) }` puts the cube's centre on the frame, measured `z = 0.025`, so a
+   40 mm cube is half-buried in the plate it sits on.
+
+---
+
+## A. Marks consume a Surface. They are not frame consumers.
+
+**Settled (Alex, 2026-07-31): a mark needs its source surface, especially a curved
+one.**
+
+A frame is a **first-order point sample of a surface**: an origin and a tangent
+basis at one point. That is sufficient for a rigid body, whose geometry does not
+depend on the host. A mark has **extent on the host**, so on a curved surface its
+geometry depends on the surface across the whole footprint. A decal on a cylinder
+wraps. No frame carries that, because a frame discarded everything except one
+point and the tangent plane there.
+
+On a flat host the first-order sample is exact, which is why the flat case appears
+to work and hides the distinction.
+
+The implementation already splits correctly, and only the syntax hides it:
+
+| function | returns | for |
+|---|---|---|
+| `_chart_frames` (`evaluator.py:2810`) | `G.FrameSet` — **chart discarded** | rigid bodies |
+| `_chart_layout` | `(u, v, θ)` in chart space → `ChartedMark(host, host_ast, u, v)` | marks |
+
+Both spellings read as `<layout> on S of { … }`, and the discriminator is the
+dimensionality of the closure body.
+
+**Consequences.** `place` can never produce a mark, because its input is a
+`FrameSet` and the chart is already gone. This is not a limitation to fix; it is
+what a frame is. The `on S` clause on `place` is therefore meaningless and should
+be refused (`E-ARG`), with the steer pointing at `ring/grid/radial … on S of { … }`.
+The precedent is the ratified refusal of bare `grid`'s `spread:` — a clause listed
+as legal that no code path consumes.
+
+---
+
+## B. A `FrameSet` is a set of frames. Nothing more.
+
+**Settled (Alex, 2026-07-31).** A consumer uses a `FrameSet` without knowing how it
+was generated. Correctness lives in generating the frames correctly and in each
+consumer's mounting idiom.
+
+Two designs were considered and rejected:
+
+- **Chart provenance on a `Frame`.** It gives `Frame` a second law — how history
+  transports — that every operation would have to define, and none has today. A
+  transformed frame's `(u, v)` goes stale silently, because a stale coordinate is
+  still a plausible pair of numbers that samples to a real point. A set assembled
+  from two charts would make one closure body mean "mark" for some elements and
+  "posed disc" for others, decided per element at runtime.
+- **A `Charted` facet on `FrameSet`.** Cheaper, and it buys nothing. The real
+  discriminator is the dimensionality of the placed thing, which is already static.
+  A facet would smuggle the host back into a value that cannot carry it.
+
+**Corollary, and a live gap:** anything that consumes a single `Frame` should lift
+over a `FrameSet`. Today `attach` accepts one and dies at eval; `map` refuses one.
+Under this Part that lifting is the rule, not a feature.
+
+---
+
+## C. The seat is declared on the mounted object
+
+`by:` is **statement grammar** (`spec/GRAMMAR_SPEC.md:898`), parsed only by
+`parse_attach` and `parse_joint`. Combinators are expressions, so they cannot carry
+it, and every one of them silently uses the body's own origin.
+
+The seat cannot live on the frame or on the layout, because Part B says consumers
+do not know where frames came from. It is a property of **the thing being mounted**,
+so it is declared once on that thing and read by every consumer:
+
+```
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+```
+
+That is the shipped anchor-port spelling — `sentry_head`'s `foot` in
+`aitna/eval/programs/pan_tilt_sentry.aitna`, read by `hinge head to:mast.top by:foot`.
+This Part adds no grammar. It makes `place`, `grid`, `linear`, `ring`, `radial`,
+`scatter` and `map` read the port that `attach` and `joint` already read.
+
+**Site override**, for mounting one part two ways, as a named argument on the
+combinator call rather than a statement clause — so `by:`'s grammatical category
+stays intact, the distinction that got `of`-on-joints retired:
+
+```
+part studs = place(seats, by: rim) of { stud() }
+```
+
+---
+
+## D. How deep the seat sits — PROPOSED, not settled
+
+Part C says *which* face seats. This Part says *how deep* it sits against this
+particular host.
+
+### D.1 One definition
+
+Let `F` be the seating face named by the port, `∂F` its boundary, `H` the host
+surface, and `n̂` the frame normal. For a boundary point `p ∈ ∂F`, let `g(p)` be
+the signed distance from `p` to `H` along `−n̂`: positive when `p` stands off the
+host, negative when it is inside the material.
+
+> **inset = max(0, max over `p ∈ ∂F` of `g(p)`)**
+
+Push in until no boundary point stands off the host, and never pull out.
+
+The boundary is enough on its own only where the host does not bulge through the
+interior of `F`. That holds for every metric chart in §D.3; a host that can bulge
+through the middle is out of scope by §D.4.
+
+### D.2 The curvature matrix falls out of D.1
+
+Enumerated to confirm intent, not because each row is its own rule. Curvature is
+signed **relative to the other body**: positive where a surface curves away from
+it. `κ_F` is the seating face's, `κ_H` the host's, and both may differ per
+principal direction — a cylinder is flat along its axis and curved across it. The
+`max` over `∂F` handles anisotropy and saddles without a special case.
+
+| `κ_F` | `κ_H` | `g` on `∂F` | inset | contact |
+|---|---|---|---|---|
+| flat | flat | 0 everywhere | 0 | full face |
+| flat | convex | positive, peaks at the rim | max sagitta | rim, interior buried |
+| flat | concave | negative | 0 | centre line, rim buried |
+| convex | flat | 0 (a planar rim rests flat) | 0 | rim |
+| convex | convex | positive | max sagitta | rim |
+| convex | concave | sign varies with the ratio of radii | per D.1 | conforming when radii match |
+| concave | flat | 0 | 0 | rim |
+| concave | convex | conforming when radii match, else per D.1 | per D.1 | rim or full |
+| curved | curved, non-conforming | no natural read | **0** — fall back to origin at frame | — |
+
+Two rows deserve their names said out loud. **Flat on concave is inset 0**: no
+placement of a flat face inside a bore touches everywhere, so the rim buries and
+`B-OVERLAP` reports the depth, which is the observable failure (§E). **Convex on
+concave with matching radii is conforming**: `g ≡ 0`, and the definition gives 0
+without knowing it is a special case.
+
+### D.3 Where it is closed-form
+
+The language already charts these analytically, and `Chart` carries a `metric`
+flag: `planar`, `cap`, `cylindrical`, `conical`, `spherical`, `tubular`, `annulus`,
+`quad`. For them `g` is arithmetic on the chart parameters and the face extent:
+
+- **planar** → `g ≡ 0`
+- **cylindrical**, half-width `w` across the axis → `R − √(R² − w²)`
+- **spherical**, face radius `r` → `R − √(R² − r²)`
+- **conical / tubular** → the same form, evaluated per boundary point along the
+  varying radius
+
+So on a metric host this is not an optimization. It is a max of a closed-form
+expression, and it can run in the evaluator where the chart already lives.
+
+### D.4 Why it stops at metric hosts — the constraint that sets the scope
+
+The inset becomes part of the mounted part's transform, and that transform **rides
+the IR wire**. `aitna/golden/ir_wire/*.json` are contracts, and `spec/aitna_asset_ir.md`
+calls the IR the supported boundary between the compiler and every backend.
+
+An inset sampled from a mesh is a function of tessellation, not of the source. Two
+backends at different resolutions would emit different wires from identical source,
+and the goldens would move whenever tessellation changed. That is a worse failure
+than the gap this law exists to remove, because it is invisible in the source and
+it breaks reproducibility rather than geometry.
+
+An analytic inset is a pure function of the source. **So the law applies exactly
+where the chart is metric, and falls back to origin-at-frame everywhere else** —
+the same line `B-DECAL-DIST-CYL` already draws for distributed decals.
+
+---
+
+## E. The default stays origin-at-frame
+
+**Settled (Alex, 2026-07-31).** Where D.1 does not apply, a body's own origin lands
+on the frame. Three reasons, and the third is the general one:
+
+1. Overlap into a curved host is frequently what the author wants. A cylindrical
+   stud on a curved wall should sink in.
+2. An authored part that should seat by its base can put its origin there, which is
+   what a port already does.
+3. **Prefer the default whose failure mode is observable.** Origin-at-frame fails
+   toward overlap. `B-OVERLAP` already detects it and already grades it by depth —
+   its own comment says "a hair's overshoot on a recess reads nothing like a part
+   buried in another, and the remedy differs", and flush contact is exempt.
+
+Base-seating fails toward a hairline gap on a curved host, and the lint that would
+catch it is `B-SEAM` — which **skips already-attached pairs by design**, because
+attachment is supposed to guarantee contact. Making base-seating the default would
+break that guarantee and then require `B-SEAM` to make a tolerance judgment on
+exactly the pairs it currently trusts. Overlap needs no such judgment: volumes
+either interpenetrate or they do not, and the depth is a number.
+
+---
+
+## F. Open questions
+
+1. **Is the metric-only restriction acceptable?** It means the same source seats
+   differently on a `revolve` host than on a mesh-equivalent one. The alternative
+   is a non-reproducible IR wire (§D.4), so the restriction looks forced, but it
+   should be stated in the spec rather than discovered.
+2. **The site-override spelling.** `place(seats, by: rim)` reuses the word in a
+   second grammatical category. A different word would keep the categories clean
+   at the cost of one more thing to learn.
+3. **A bare-word seat** — `by: base`, meaning the extreme face against the frame
+   normal, computed rather than declared. It would make the common case one word.
+   It is a new built-in selector with its own naming question, so it needs a cold
+   blind-author probe per `DECISIONS.md`.
+4. **Does the concave case want its own Info lint?** §D.2 row 3 deliberately buries
+   the rim. `B-OVERLAP` will report it, and an author who meant it has no way to
+   say so.
+5. **Lifting a single-frame consumer over a `FrameSet` (§B corollary)** — is that
+   automatic for every such consumer, or opt-in per consumer? `attach` over a set
+   mints several attachments, which has rig consequences that `place` does not.
+
+---
+
+## G. Build order
+
+Each step is independently falsifiable and none needs the next.
+
+1. **Refuse `place … on S`** (`E-ARG`), steering to the mark form. Two lines, and
+   it closes defect 1's silent half. Precedent is ratified.
+2. **Extend `_distributed_mark_type` to `map`.** Same three lines as the `ring`
+   arm. Converts a silent rigid-pose into the existing `E-CAP` steer.
+3. **Read the port in the stamping family (§C).** No grammar. Default unchanged, so
+   the corpus cannot move; measure that it does not.
+4. **The site override (§C)** once question 2 is answered.
+5. **The depth law (§D)**, metric hosts only, behind a corpus measurement — it moves
+   geometry, so it needs a golden review, not a regold.
+6. **Lift single-frame consumers over a `FrameSet` (§B)** once question 5 is
+   answered.
