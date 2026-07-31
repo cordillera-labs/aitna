@@ -659,7 +659,10 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     W = _profile_width(sweep.profile)
 
     def at_u(u):
-        # arc-length position + its parallel-transported chord/up frame
+        # arc-length position + its parallel-transported chord/up frame. Bounds-
+        # clamp only — the evaluator's `_require_finite_uv` mint-point guard
+        # (evaluator.py) refuses a non-finite u before `Chart.sample` ever calls
+        # this closure, so this clamp no longer needs to be NaN-safe (RESEARCH.md).
         target = max(0.0, min(1.0, u)) * total
         acc = 0.0
         for i, d in enumerate(seglen):
@@ -740,6 +743,8 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     perim = sum(per) or 1.0
 
     def rail_at(u):
+        # bounds-clamp only — non-finite u is refused upstream (`_require_finite_uv`,
+        # evaluator.py), so this no longer needs to be NaN-safe.
         target = max(0.0, min(1.0, u)) * total
         acc = 0.0
         for i, d in enumerate(seglen):
@@ -755,6 +760,8 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
 
     def sec_at(v):
         """(x, y) around the section loop + the loop tangent (dx, dy) at param v."""
+        # bounds-clamp only — non-finite v is refused upstream (`_require_finite_uv`,
+        # evaluator.py), so this no longer needs to be NaN-safe.
         target = max(0.0, min(1.0, v)) * perim
         acc = 0.0
         for i in range(n):
@@ -852,6 +859,8 @@ def _revolve_shell(ev, rev, facing="outward"):
     total = sum(seg) or 1.0
 
     def mer_at(v):
+        # bounds-clamp only — non-finite v is refused upstream (`_require_finite_uv`,
+        # evaluator.py), so this no longer needs to be NaN-safe.
         target = max(0.0, min(1.0, v)) * total
         acc = 0.0
         for i, d in enumerate(seg):

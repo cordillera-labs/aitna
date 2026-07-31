@@ -923,6 +923,7 @@ impl<'a> Env<'a> {
         if !ranges.iter().any(|&r| r) {
             let u = vals[0].as_f64()?;
             let v = vals[1].as_f64()?;
+            require_finite_uv(u, v)?;
             let ch = chart::surface_chart(surf);
             if !ch.charted {
                 return Err(format!("E-CAP: surface is not charted — {}", ch.reason));
@@ -954,6 +955,7 @@ impl<'a> Env<'a> {
             if items.len() == 2 && !items.iter().any(|i| matches!(i.kind, ExprKind::Range(..))) {
                 let u = self.eval(&items[0])?.as_f64()?;
                 let v = self.eval(&items[1])?.as_f64()?;
+                require_finite_uv(u, v)?;
                 return Ok(Some((u, v)));
             }
         }
@@ -3985,23 +3987,34 @@ fn scatter_elements(of_arg: &Expr) -> Result<Vec<&Expr>, String> {
     }
 }
 
-/// `_clamp01` (`evaluator.py:2724`): clamp into the chart-safe band `[0.02, 0.98]`
+/// `_clamp01` (`evaluator.py`): clamp into the chart-safe band `[0.02, 0.98]`
 /// (keeps scattered points off the exact face edge). `clamp` matches the reference
 /// `min(max(x, 0.02), 0.98)` including NaN propagation (the previous
-/// `x.max(0.02).min(0.98)` chain mapped NaN → 0.02, a latent divergence).
+/// `x.max(0.02).min(0.98)` chain mapped NaN → 0.02, a latent divergence). Value-
+/// first bounds-clamp only — `scatter_coords` (below) already refuses a non-finite
+/// coordinate via [`require_finite_uv`] before this ever runs, so this no longer
+/// needs to be NaN-safe.
 fn clamp01(x: f64) -> f64 {
     x.clamp(0.02, 0.98)
 }
 
-/// `_scatter_coords` (`evaluator.py:2721`): chart `[0,1]²` samples by distribution.
+/// `_scatter_coords` (`evaluator.py`): chart `[0,1]²` samples by distribution.
 /// Any word other than `poisson`/`voronoi` falls to `jittered` (the reference's
-/// `else` arm), so an unknown distribution scatters rather than failing.
+/// `else` arm), so an unknown distribution scatters rather than failing. A MINT
+/// point: every coordinate is checked finite before it reaches a chart's `sample`
+/// (the charted `scatter` path) or a world AABB lerp (`panel`/`fracture`'s
+/// `dist:voronoi`/`dist:poisson`, which never touch a `Chart` at all) — one guard
+/// covers both, matching `evaluator.py::_scatter_coords`.
 fn scatter_coords(count: i64, density: f64, seed: f64, dist: &str) -> Result<Vec<(f64, f64)>, String> {
-    Ok(match dist {
+    let coords = match dist {
         "poisson" => poisson_coords(count, density, seed),
         "voronoi" => voronoi_coords(count, density, seed),
         _ => jittered_coords(count, density, seed),
-    })
+    };
+    for &(u, v) in &coords {
+        require_finite_uv(u, v)?;
+    }
+    Ok(coords)
 }
 
 /// Python's `x ** 2` on a float. CPython `float_pow` has NO integer-exponent
@@ -4173,6 +4186,31 @@ fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
         (Val::Num(x), Val::Vec(y)) => Val::Vec(y.iter().map(|v| f(*x, *v)).collect()),
         (Val::Num(x), Val::Num(y)) => Val::Num(f(*x, *y)),
         _ => Val::Num(f64::NAN), // non-numeric arithmetic: unreachable in the static subset
+    }
+}
+
+/// A NaN/±inf chart coordinate never errors by accident of clamp spelling
+/// (TODO.md "non-finite chart coordinates are silently clamped"). `u.min(1.0).
+/// max(0.0)` (chart.rs's arc-length sites: `at_u_ribbon`/`rail_at_tube`/`sec_at`/
+/// `mer_at`) used to map NaN to 1.0 (the rail end); `clamp01` (below) propagates
+/// NaN. Both are silent garbage-out. The house stance (the mirror `normal:`
+/// zero-vector guard, the non-coplanar boolean error) is to refuse loudly instead
+/// — at every point a user-computed (u,v) is MINTED, before it ever reaches a
+/// chart: `Env::surface_at`, `mate_target`, `Env::mark_anchor`,
+/// `chart_mark_coords`, `scatter_coords`. Byte-identical to the Python port
+/// (`evaluator.py`, `ERR_CHART_COORD_NONFINITE`) — same wording, so
+/// `same_source_equiv`/`fuzz_sem` compare surfaces cleanly.
+pub(crate) const ERR_CHART_COORD_NONFINITE: &str =
+    "a chart coordinate (u,v) must be finite — got NaN or an infinite value; check for an \
+     overflow (e.g. a huge literal or product) feeding this coordinate";
+
+/// Refuse a non-finite chart coordinate at its mint point (see
+/// [`ERR_CHART_COORD_NONFINITE`]).
+pub(crate) fn require_finite_uv(u: f64, v: f64) -> Result<(), String> {
+    if u.is_finite() && v.is_finite() {
+        Ok(())
+    } else {
+        Err(ERR_CHART_COORD_NONFINITE.to_string())
     }
 }
 
@@ -4588,5 +4626,63 @@ mod degenerate_tests {
         // silently diverge a future probe. Pin them literally.
         assert_eq!(ERR_DIV_ZERO, "ZeroDivisionError: float division by zero");
         assert_eq!(ERR_SQRT_DOMAIN, "ValueError: math domain error");
+    }
+}
+
+#[cfg(test)]
+mod chart_coord_tests {
+    //! Non-finite chart coordinates are refused at the MINT point, not silently
+    //! clamped (TODO.md "non-finite chart coordinates are silently clamped";
+    //! DECISIONS.md "chart coordinates refuse non-finite u/v", 2026-07-31).
+    //! [`require_finite_uv`] is the shared guard called from every mint point
+    //! (`Env::surface_at`, `mate_target`, `Env::mark_anchor`,
+    //! `chart_mark_coords`, `scatter_coords`).
+    use super::{require_finite_uv, scatter_coords, ERR_CHART_COORD_NONFINITE};
+
+    #[test]
+    fn refuses_nan_and_both_infinities() {
+        assert_eq!(require_finite_uv(f64::NAN, 0.5).err().as_deref(), Some(ERR_CHART_COORD_NONFINITE));
+        assert_eq!(require_finite_uv(0.5, f64::NAN).err().as_deref(), Some(ERR_CHART_COORD_NONFINITE));
+        assert_eq!(
+            require_finite_uv(f64::INFINITY, 0.5).err().as_deref(),
+            Some(ERR_CHART_COORD_NONFINITE)
+        );
+        assert_eq!(
+            require_finite_uv(f64::NEG_INFINITY, 0.5).err().as_deref(),
+            Some(ERR_CHART_COORD_NONFINITE)
+        );
+    }
+
+    #[test]
+    fn passes_any_finite_value_even_out_of_unit_range() {
+        // §3.8's "wrapping is legal" contract — an ordinary out-of-[0,1] but
+        // finite coordinate is untouched by this guard; a downstream clamp/wrap
+        // still handles it exactly as before.
+        assert!(require_finite_uv(1.5, -3.0).is_ok());
+        assert!(require_finite_uv(0.0, 1.0).is_ok());
+    }
+
+    #[test]
+    fn message_matches_the_python_port_byte_for_byte() {
+        assert_eq!(
+            ERR_CHART_COORD_NONFINITE,
+            "a chart coordinate (u,v) must be finite — got NaN or an infinite value; check for an \
+             overflow (e.g. a huge literal or product) feeding this coordinate"
+        );
+    }
+
+    #[test]
+    fn scatter_coords_hash_pipeline_saturates_rather_than_propagating_nan() {
+        // A defense-in-depth guard, not a live one: `vocab::hash01`'s own
+        // `as i64` conversion SATURATES a non-finite seed (Rust `as`-cast
+        // semantics never panic), so a NaN seed never actually reaches
+        // `clamp01`/`require_finite_uv` via the scatter distributions today —
+        // unlike the Python port, whose `_hash01` RAISES on a non-finite seed
+        // instead (`round()`/`int()` on NaN/inf raise in CPython) — an
+        // existing, unrelated divergence, out of this fix's scope (see
+        // RESEARCH.md). This just confirms the call path stays finite (and
+        // hence `Ok`) either way; the guard exists for future call paths.
+        let coords = scatter_coords(5, 1.0, f64::NAN, "jittered").expect("saturates, does not error");
+        assert!(coords.iter().all(|&(u, v)| u.is_finite() && v.is_finite()));
     }
 }

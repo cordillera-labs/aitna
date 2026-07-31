@@ -89,6 +89,28 @@ class EvalError(Exception):
     pass
 
 
+# A NaN/±inf chart coordinate never errors today; what it *does* is an accident of
+# clamp spelling (TODO.md "non-finite chart coordinates are silently clamped").
+# `max(0.0, min(1.0, u))` (chart.py's arc-length sites: at_u/rail_at/sec_at/mer_at)
+# maps NaN to 1.0 (the rail end); `min(max(x, 0.02), 0.98)` (`_clamp01`) propagates
+# NaN. Both are silent garbage-out. The house stance (mirror `normal:`'s zero-vector
+# guard, the non-coplanar boolean error) is to refuse loudly instead — at every point
+# a user-computed (u,v) is MINTED, before it ever reaches a chart: `_surface_at`,
+# `_attach_target_frame`, `_mark_anchor`, `_chart_layout`, `_scatter_coords`. Once a
+# non-finite value cannot reach a chart's sample closures, those clamps go back to
+# being honest bounds-clamps, not a silent NaN escape hatch. Byte-identical on the
+# Rust port (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_NONFINITE`) — same wording.
+ERR_CHART_COORD_NONFINITE = (
+    "a chart coordinate (u,v) must be finite — got NaN or an infinite value; "
+    "check for an overflow (e.g. a huge literal or product) feeding this coordinate"
+)
+
+
+def _require_finite_uv(u: float, v: float) -> None:
+    if not (math.isfinite(u) and math.isfinite(v)):
+        raise EvalError(ERR_CHART_COORD_NONFINITE)
+
+
 class FnVal:
     def __init__(self, stmt: A.FnStmt, env: "Env"):
         self.stmt = stmt
@@ -505,6 +527,7 @@ class Env:
         if not any(ranges):
             u = float(vals[0])
             v = float(vals[1])
+            _require_finite_uv(u, v)
             ch = _chart.surface_chart(self, surf)
             if not ch.charted:
                 raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
@@ -837,7 +860,9 @@ class Env:
         items = coord.items if isinstance(coord, A.VecLit) else None
         if items and len(items) == 2 \
                 and not any(isinstance(i, A.Range) for i in items):
-            return (float(self.eval(items[0])), float(self.eval(items[1])))
+            u, v = float(self.eval(items[0])), float(self.eval(items[1]))
+            _require_finite_uv(u, v)
+            return (u, v)
         return None
 
     def _mark_positions(self, coord, mark: "ChartedMark") -> Optional[List[Tuple[float, float]]]:
@@ -1119,10 +1144,12 @@ class Env:
             uv = self.eval(at)
             if not isinstance(uv, tuple) or len(uv) != 2:
                 raise EvalError("attach at: expects a `(u,v)` pair")
+            u, v = float(uv[0]), float(uv[1])
+            _require_finite_uv(u, v)
             ch = _chart.surface_chart(self, tgt)
             if not ch.charted:
                 raise EvalError(f"E-CAP: surface is not charted — {ch.reason}")
-            o, nrm, tu, tv = ch.sample(float(uv[0]), float(uv[1]))
+            o, nrm, tu, tv = ch.sample(u, v)
             o = self._relieved(o, nrm)
             frame = ("frame", o, nrm, tv, tu)
         else:
@@ -2808,16 +2835,26 @@ class Env:
     # ---- scatter: a structured random arrangement of an element kit on a face -------
     @staticmethod
     def _clamp01(x):
+        # value-first bounds-clamp only — `_scatter_coords` (the caller, below)
+        # already refuses a non-finite coordinate via `_require_finite_uv` before
+        # this ever runs, so this no longer needs to be NaN-safe.
         return min(max(x, 0.02), 0.98)
 
     def _scatter_coords(self, count, density, seed, dist="jittered"):
         """Chart [0,1]² samples for scatter, by distribution model. All deterministic
-        (hash-seeded), no scipy — points to place elements at."""
+        (hash-seeded), no scipy — points to place elements at. A MINT point: every
+        coordinate is checked finite before it reaches a chart's `sample` (the charted
+        `scatter` path) or a world AABB lerp (`panel`/`fracture`'s `dist:voronoi`/
+        `dist:poisson`, which never touch a chart at all) — one guard covers both."""
         if dist == "poisson":
-            return self._poisson_coords(count, density, seed)
-        if dist == "voronoi":
-            return self._voronoi_coords(count, density, seed)
-        return self._jittered_coords(count, density, seed)
+            coords = self._poisson_coords(count, density, seed)
+        elif dist == "voronoi":
+            coords = self._voronoi_coords(count, density, seed)
+        else:
+            coords = self._jittered_coords(count, density, seed)
+        for (u, v) in coords:
+            _require_finite_uv(u, v)
+        return coords
 
     def _jittered_coords(self, count, density, seed):
         """A √count grid, each cell jittered + density-culled by hash — even, sparse,
@@ -2981,6 +3018,17 @@ class Env:
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
     def _chart_layout(self, n: A.Call, ch):
+        """List of (u, v, θ) chart coordinates for the mounted combinator — a MINT
+        point (§3.8's `at:`/`radius:`/`gap:`/`spread:` arithmetic can overflow a
+        computed u/v), so every coordinate is checked finite before it reaches a
+        chart's `sample` (reused by both `on S` mounting and `_maybe_distributed_
+        mark`'s marks — one guard covers both)."""
+        coords = self._chart_layout_raw(n, ch)
+        for (u, v, _th) in coords:
+            _require_finite_uv(u, v)
+        return coords
+
+    def _chart_layout_raw(self, n: A.Call, ch):
         """List of (u, v, θ) chart coordinates for the mounted combinator."""
         h = n.head
         # `at:` anchors the chart's (u,v) — a chart is INTRINSICALLY 2-D

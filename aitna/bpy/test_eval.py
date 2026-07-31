@@ -747,6 +747,121 @@ def test_mirror_oblique_rig():
        len(drv.get("wave", [])) == 2, str(drv.get("wave")))
 
 
+def test_chart_coord_nonfinite():
+    # TODO "non-finite chart coordinates are silently clamped" (DECISIONS.md
+    # 2026-07-31): a NaN/±inf chart (u,v) never errored — chart.py's bound-first
+    # `max(0.0, min(1.0, u))` (the sweep/revolve arc-length sites) silently sent
+    # NaN to 1.0 (the rail end); `_clamp01`'s value-first spelling silently
+    # propagated it. Both are refused loudly now, at the MINT point — before a
+    # chart's `sample` ever sees the value — matching the house stance (the
+    # mirror `normal:` zero-vector guard, above).
+    #
+    # HUGE is a 400-digit literal: Python's own `float()` silently overflows it
+    # to `inf` at PARSE time (confirmed: `grammar_freeze.oracle` gives 0
+    # diagnostics for a shape using it — the checker never inspects a literal's
+    # magnitude, only its shape/sort).
+    HUGE = "1" + "0" * 400
+    assert float(HUGE) == float("inf")
+
+    def skips_for(src):
+        before = len(E.EVAL_SKIPS)
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        E.eval_shape(sd, {}, program=nodes)
+        return [msg for _, _, msg in E.EVAL_SKIPS[before:]]
+
+    # A: `surf @ (u,v)` — the literal seat (a ribbon's arc-length chart —
+    # `at_u`, the bound-first "NaN->1.0" site the TODO names first).
+    tail = skips_for(
+        "t = shape {\n"
+        "  let rail: Path = polyline([(0,0,0),(1,0,0),(1,1,0)])\n"
+        "  let cross_section: Path = polyline([(-0.1,0,0),(0.1,0,0.05)])\n"
+        "  let ribbon: Surface = sweep(cross_section) along rail\n"
+        f"  part marker = cube(0.05) |> move(ribbon @ ({HUGE}, 0.5))\n"
+        "}")
+    ok("chart coord: surf @ (u,v) refuses +inf (A: _surface_at)",
+       any(msg.endswith(E.ERR_CHART_COORD_NONFINITE) for msg in tail), str(tail))
+
+    # B: `attach ... to:(<surface>) at:(u,v)`.
+    tail = skips_for(
+        "t = shape {\n"
+        "  part board = cube(1)\n"
+        "  part stud = cube(0.04)\n"
+        "  attach stud to:(planar(normal:(0,0,1)) on board) "
+        f"at:({HUGE}, 0.5)\n"
+        "}")
+    ok("chart coord: attach ... at:(u,v) refuses +inf (B: _attach_target_frame)",
+       any(msg.endswith(E.ERR_CHART_COORD_NONFINITE) for msg in tail), str(tail))
+
+    # C: a single-anchor charted mark, `disc r on <face> @ (u,v)`.
+    tail = skips_for(
+        "t = shape {\n"
+        "  part board = cube(1)\n"
+        "  surface top = planar(normal:(0,0,1)) on board\n"
+        f"  surface spot = (disc(0.05) on top) @ ({HUGE}, 0.5)\n"
+        "  emboss spot depth:0.02\n"
+        "}")
+    ok("chart coord: mark anchor @ (u,v) refuses +inf (C: _mark_anchor)",
+       any(msg.endswith(E.ERR_CHART_COORD_NONFINITE) for msg in tail), str(tail))
+
+    # D: the shared `_chart_layout` generator — a HUGE `radius:` overflows the
+    # computed (u,v) even though the literal anchor `at:` is untouched. Exercised
+    # via `ring … on S`, the mounting consumer (`_maybe_distributed_mark`'s
+    # DISTRIBUTED-mark consumer shares the exact same guard — one fix, two paths).
+    def frames_of(src):
+        sd = _shape(src)
+        env = E.Env(sd, {})
+        part = next(s for s in sd.body if isinstance(s, A.PartStmt) and s.name == "dots")
+        return env.eval(part.expr)
+
+    raised = None
+    try:
+        frames_of(
+            "t = shape {\n"
+            "  part board = cube(1)\n"
+            "  surface top = planar(normal:(0,0,1)) on board\n"
+            f"  part dots = ring(count:3, radius:{HUGE}) on top of {{ cube(0.02) }}\n"
+            "}")
+    except E.EvalError as e:
+        raised = str(e)
+    ok("chart coord: ring on S huge radius refuses +inf (D: _chart_layout)",
+       raised == E.ERR_CHART_COORD_NONFINITE, str(raised))
+
+    # A NON-finite guard never touches an ordinary out-of-[0,1] but FINITE
+    # coordinate — §3.8's "wrapping is legal" contract (a periodic axis wraps;
+    # a bounded one clamps) is UNCHANGED by this fix.
+    o1 = frames_of(
+        "t = shape {\n"
+        "  part board = cube(1)\n"
+        "  surface top = planar(normal:(0,0,1)) on board\n"
+        "  part dots = grid(rows:1, cols:1, at:(1.5, 0.5)) on top of { cube(0.02) }\n"
+        "}")
+    ok("chart coord: an ordinary out-of-range but finite u still just clamps",
+       len(o1.items) == 1, str(o1))
+
+    # The value-first spelling (`_clamp01`/`_scatter_coords`) is a DEFENSE-IN-
+    # DEPTH guard: today no known call path reaches it with a non-finite value —
+    # `_vocab._hash01`'s own `int(round(...))` conversion raises FIRST on a
+    # non-finite seed/count/density (`ValueError`/`OverflowError`), before
+    # `_clamp01` ever runs (measured; see RESEARCH.md). Exercise `_scatter_
+    # coords`'s guard directly, by monkeypatching `_jittered_coords` to hand
+    # back a NaN pair, so it has real unit coverage despite being unreachable
+    # end-to-end through any known program today.
+    sd = _shape("t = shape { part p = cube 1 }")
+    env = E.Env(sd, {})
+    orig = env._jittered_coords
+    env._jittered_coords = lambda *a, **kw: [(float("nan"), 0.5)]
+    try:
+        env._scatter_coords(4, 1.0, 0.0, "jittered")
+        ok("chart coord: _scatter_coords refuses a NaN coordinate from its "
+           "distribution helper", False, "no error raised")
+    except E.EvalError as e:
+        ok("chart coord: _scatter_coords refuses a NaN coordinate from its "
+           "distribution helper", str(e) == E.ERR_CHART_COORD_NONFINITE, str(e))
+    finally:
+        env._jittered_coords = orig
+
+
 def test_rig_teeth():
     # Rig rides the VALUE: folding an instanced jointed sub-shape (weld) collapses
     # its Group{rig} to a Solid, so the rig is GONE by sort change — no joints, no
@@ -4903,6 +5018,7 @@ def main():
     test_mirror_oblique_householder()
     test_mirror_at()
     test_mirror_oblique_rig()
+    test_chart_coord_nonfinite()
     for f in FAIL:
         print("  FAIL", f)
     for f in XFAIL:

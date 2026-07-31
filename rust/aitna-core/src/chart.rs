@@ -855,10 +855,11 @@ fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
 
 /// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
 fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3) {
-    // NOT `clamp`: the reference `max(0.0, min(1.0, u))` maps NaN → 1.0, exactly
-    // as this chain does — `clamp` would propagate NaN instead.
-    #[allow(clippy::manual_clamp)]
-    let target = u.min(1.0).max(0.0) * total;
+    // Bounds-clamp only: a non-finite u is refused upstream, at the evaluator's
+    // chart-coordinate mint points (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_
+    // NONFINITE`) — `Chart::sample` never dispatches to this closure with a NaN/
+    // inf u, so a plain `clamp` is honest here (see chart.py's matching note).
+    let target = u.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seglen.len();
     for (i, &d) in seglen.iter().enumerate() {
@@ -925,9 +926,8 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
 
 /// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
 fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
-    // NOT `clamp` — NaN parity with `max(0.0, min(1.0, u))`, see `at_u_ribbon`.
-    #[allow(clippy::manual_clamp)]
-    let target = u.min(1.0).max(0.0) * total;
+    // Bounds-clamp only — non-finite u is refused upstream, see `at_u_ribbon`.
+    let target = u.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seglen.len();
     for (i, &d) in seglen.iter().enumerate() {
@@ -952,9 +952,8 @@ fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64
 
 /// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
 fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
-    // NOT `clamp` — NaN parity with `max(0.0, min(1.0, v))`, see `at_u_ribbon`.
-    #[allow(clippy::manual_clamp)]
-    let target = v.min(1.0).max(0.0) * perim;
+    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    let target = v.clamp(0.0, 1.0) * perim;
     let mut acc = 0.0;
     for i in 0..n {
         let d = per[i];
@@ -1141,9 +1140,8 @@ fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
 /// `(r, z, dr, dz)` at v. Its own inline table (NOT `sample_polyline`), with the
 /// `or i == last` clamp — same shape as `at_u_ribbon`.
 fn mer_at(mer: &[[f64; 2]], seg: &[f64], total: f64, v: f64) -> (f64, f64, f64, f64) {
-    // NOT `clamp` — NaN parity with `max(0.0, min(1.0, v))`, see `at_u_ribbon`.
-    #[allow(clippy::manual_clamp)]
-    let target = v.min(1.0).max(0.0) * total;
+    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    let target = v.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seg.len();
     for (i, &d) in seg.iter().enumerate() {

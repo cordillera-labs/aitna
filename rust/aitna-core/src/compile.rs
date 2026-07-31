@@ -1005,6 +1005,14 @@ fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
     {
         return Some(err.to_string());
     }
+    // A non-finite chart coordinate (`ERR_CHART_COORD_NONFINITE`) is a plain
+    // `EvalError` on the reference side (not a builtin-exception message with its
+    // own class prefix baked in, unlike ÷0/√neg/mod above) — so, like the
+    // `unsupported head` arm below, the `EvalError:` prefix is added here to match
+    // `f"{type(e).__name__}: {e}"`.
+    if err == crate::eval::ERR_CHART_COORD_NONFINITE {
+        return Some(format!("EvalError: {err}"));
+    }
     let head = err.strip_prefix(UNSUPPORTED_HEAD)?.strip_suffix('\'')?;
     let callable = |s: &Stmt| match &s.kind {
         StmtKind::Shape { name, .. } | StmtKind::Fn { name, .. } => name == head,
@@ -1659,6 +1667,7 @@ fn mate_target<'a>(
     if uv.len() != 2 {
         return Err(seat::ERR_AT_SHAPE.into());
     }
+    crate::eval::require_finite_uv(uv[0], uv[1])?;
     let ch = chart::surface_chart(g);
     if !ch.charted {
         return Err(seat::err_uncharted(&ch.reason));
@@ -5817,6 +5826,12 @@ fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f
 /// too — a mark distribution and a rigid seat distribution share ONE layout
 /// implementation, so the two cannot drift — but stops short of sampling the
 /// chart into frames (a mark carries chart coords, not world mats).
+// `_chart_layout` (`evaluator.py`): the shared coordinate-list generator for BOTH
+// `<grid/linear/ring/radial> on S` mounting (`chart_stamps`, below) and a
+// distributed mark (`Env::maybe_distributed_mark`, `eval.rs`) — a MINT point (its
+// `at:`/`radius:`/`gap:`/`spread:` arithmetic can overflow a computed u/v), so
+// every coordinate is checked finite before it reaches either consumer's
+// `ch.sample`. One guard here covers both.
 pub(crate) fn chart_mark_coords(
     head_name: &str,
     comb_call: &Expr,
@@ -5830,6 +5845,9 @@ pub(crate) fn chart_mark_coords(
         "ring" | "radial" => chart_layout_ring_radial(head_name, comb_call, ch, env)?,
         other => return Err(format!("`{other} on S` chart layout is not ported")),
     };
+    for &(u, v, _th) in &coords {
+        crate::eval::require_finite_uv(u, v)?;
+    }
     if let Some(msg) = layout_overflow(head_name, comb_call, ch, &coords) {
         skips.push(msg);
     }
@@ -6379,6 +6397,12 @@ mod tests {
         assert_eq!(
             ref_eval_skip("unsupported head 'height'", none, none).as_deref(),
             Some("EvalError: unsupported head 'height'"),
+        );
+        // a non-finite chart coordinate degrades too, wrapped the same way (it is
+        // a plain reference EvalError, not a builtin-exception message)
+        assert_eq!(
+            ref_eval_skip(crate::eval::ERR_CHART_COORD_NONFINITE, none, none).as_deref(),
+            Some(format!("EvalError: {}", crate::eval::ERR_CHART_COORD_NONFINITE)).as_deref(),
         );
         // an arbitrary error (an unported construct) stays FATAL — NOT a skip
         assert_eq!(ref_eval_skip("some unported thing", none, none), None);
