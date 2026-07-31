@@ -778,52 +778,48 @@ class Parser:
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
         if not self._no_juxt:
-            self._reject_juxtaposition(node)
+            self._reject_juxtaposition()
         return node
 
-    def _reject_juxtaposition(self, node: A.Node):
-        """POST-FREEZE: a complete operand followed by a bare argument token
-        (NUM / SORT, or a SPACED `(`/`[`) was a juxtaposed argument — now a loud
-        error steering to a parenthesised call (`head(a, b)`, `head(k: v)`). A
-        VALUE (not a callable) glued to `(`/`[`/NUM is instead a split compound
-        argument, kept as its precise head-aware hint."""
+    # Tokens that may legally follow a complete operand (application + clauses
+    # + @-coord chain, §3.6-3.7), so must NOT trip the juxtaposition check
+    # below: the clause vocabulary (CLAUSE_BLOCK/CLAUSE_EXPR/`on` — normally
+    # already consumed by `_gather_clauses` when the head is callable-shaped,
+    # but re-checked here for the rare literal head the grammar's
+    # `postfix ::= atom postfix_op*` also permits a trailing clause on), the
+    # next statement's keyword (STMT_KW — without this, a missing-NEWLINE
+    # run-on like `part p = cube(1) part q = …` would be misdiagnosed as a
+    # missing-paren call instead of `_end_stmt`'s one-statement-per-line
+    # error), and the infix boolean word aliases (BOOL_WORDS — `cube(1) union
+    # sphere(1)` must reach `parse_or`, not get flagged here). Everything else
+    # — SYM operators, NEWLINE/EOF/`)`/`]`/`}`/`,` — already falls through
+    # untouched because it isn't IDENT/KEYARG/NUM/SORT/a spaced `(`/`[`.
+    _FOLLOW_CLAUSE_WORDS = CLAUSE_BLOCK | CLAUSE_EXPR | {"on"}
+
+    def _reject_juxtaposition(self):
+        """POST-FREEZE: application is parenthesised (§3.7) — a complete
+        operand followed by a token that would have STARTED an argument under
+        the retired juxtaposition grammar (a bare IDENT, the `name:` KEYARG
+        form, NUM, SORT, or a SPACED `(`/`[`) is a call missing its
+        parentheses. Head-agnostic (Alex, 2026-07-31): the trigger is the
+        ABSENCE of the `(`, never which head was written — no node/head
+        inspection here at all, so there is no per-head tailoring or lookback.
+        The DOF `rest:` clause (§3.4, `dof_dom ::= kind_name ('in' domain)?
+        ('rest:' expr)?`) is the one place a KEYARG legally follows a bare
+        domain expr with no parens, so it is excluded explicitly."""
         t = self.peek()
-        if t.kind in ("NUM", "SORT") or (t.kind == "SYM" and t.val in ("(", "[") and t.ws):
+        if t.kind == "KEYARG" and t.val == "rest":
+            return
+        if t.kind == "IDENT" and (t.val in self._FOLLOW_CLAUSE_WORDS
+                                   or t.val in STMT_KW or t.val in BOOL_WORDS):
+            return
+        if (t.kind in ("IDENT", "KEYARG", "NUM", "SORT")
+                or (t.kind == "SYM" and t.val in ("(", "[") and t.ws)):
+            disp = f"{t.val}:" if t.kind == "KEYARG" else (t.val or t.kind)
             raise ParseError(
-                f"unexpected {t.val or t.kind!r}: juxtaposed arguments are retired — "
-                f"parenthesise the call, e.g. `head(a, b)` or `head(k: v)`.",
+                f"unexpected {disp!r}: arguments go in parentheses — write "
+                f"`head(a, b)` or `head(k: v)`.",
                 t.line, t.col)
-        if not isinstance(node, (A.Name, A.Call, A.FieldAcc, A.At)):
-            if t.kind == "NUM" or (t.kind == "SYM" and t.val in ("(", "[")):
-                self._compound_arg_error(t)
-
-    # heads worth a tailored "where to put the parens" note; others get a generic one.
-    _ARG_SPLIT_HINT = {"rotate": "parenthesise the angle: `rotate (angle) (x,y,z)`"}
-
-    def _lookback_head(self):
-        """The call head a split compound argument belongs to — the left-most
-        non-constant identifier on the current expression (skipping numbers, the
-        arithmetic operators that split it, and named constants like `pi`)."""
-        j, head = self.i - 1, None
-        while j >= 0:
-            tk = self.toks[j]
-            if tk.kind == "NUM" or (tk.kind == "SYM" and tk.val in ("*", "/", "+", "-", ".", "(", ")")):
-                j -= 1; continue
-            if tk.kind == "IDENT":                  # skip constant args (pi/tau/…); a
-                if tk.val not in vocab.CONSTS and tk.val not in vocab.BOOLS:
-                    head = tk.val                   # real ident is the (left-most) head
-                j -= 1; continue
-            break                                   # `=`, `|>`, a keyword, EOF → stop
-        return head
-
-    def _compound_arg_error(self, tok):
-        head = self._lookback_head()
-        fix = ((head and self._ARG_SPLIT_HINT.get(head))
-               or (f"parenthesise it: `{head} (…) …`" if head else "parenthesise it, e.g. `(a/b)`"))
-        raise ParseError(
-            f"unexpected '{tok.val or tok.kind}': looks like an unparenthesised compound "
-            f"argument — a bare `a/b` (etc.) binds looser than the argument list, so the "
-            f"following `(…)` splits off. {fix}", tok.line, tok.col)
 
     def _gather_clauses(self, call: A.Call):
         """POST-FREEZE clause attachment for a parenthesised call head. Same
