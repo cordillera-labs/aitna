@@ -64,3 +64,45 @@ python3 -m aitna.bpy.transpile FILE.aitna --res 640
 - **Sign off commits** for the DCO: `git commit -s` (no CLA; dual `MIT OR Apache-2.0`).
 - The repo is **private until the public announcement** — do not add
   business/monetization content; keep it a clean technical OSS repo.
+
+## Write in Simplified Technical English (ASD-STE100)
+
+Use ASD-STE100 Simplified Technical English in documentation, code comments, and
+conversation. STE is the controlled language the aerospace and defence industry
+writes maintenance documentation in. It is proven where a misread sentence has a
+high-impact, visible cost. The same standard applies here: this repo's docs are
+read by agents and porters who cannot ask a follow-up question, and the spec is
+normative — an ambiguous sentence becomes a divergent implementation.
+
+Apply these rules:
+
+- **One word, one meaning. One meaning, one word.** Do not reach for a synonym
+  to avoid repetition. If a construct is a "mount", it is a "mount" every time —
+  never a "seat", "attachment", or "fixing" in the next paragraph.
+- **Active voice, and name the actor.** "The checker refuses a non-finite
+  coordinate", not "non-finite coordinates are refused".
+- **Simple tenses.** Present, past, future. Avoid the perfect tenses and
+  `-ing` forms where a simple verb does the work.
+- **Short sentences.** At most 20 words for an instruction, 25 for a
+  description. One instruction per sentence.
+- **Short paragraphs.** At most 6 sentences of descriptive text.
+- **Keep the articles.** Write "the parser rejects the token", not "parser
+  rejects token". Telegraphic style is not shorter, it is ambiguous.
+- **At most 3 nouns in a row.** Break up a noun cluster with a preposition:
+  "the arity gate on the prim chokepoint", not "the prim chokepoint arity gate".
+- **Say what a thing is, not what it is like.** No metaphor, no idiom, no
+  rhetorical questions.
+
+Two things STE permits, and this repo needs:
+
+- **Technical names and technical verbs** are allowed outside the approved
+  dictionary. `Surface`, `Frame`, `halfspace`, `to lex`, `to desugar` are all
+  legitimate — the dictionary constrains ordinary vocabulary, not the domain.
+- **Reasoning prose is descriptive text**, not a procedure. `DECISIONS.md` and
+  `RESEARCH.md` argue a case, so they take the 25-word descriptive limit and may
+  build an argument across sentences. Hold the vocabulary and voice rules there
+  even so — those are what make an argument checkable.
+
+The goal is precision, not a smaller vocabulary. If a rule would make a sentence
+less exact, the sentence wins; say so plainly rather than writing something
+approximate that obeys the rule.

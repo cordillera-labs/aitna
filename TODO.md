@@ -456,6 +456,29 @@ entirely and routed `check_dof_units` through `crate::units::dof_expr_kind` /
 confirmed the fix (pre-fix: Rust W-DOF-UNITS on the repro; post-fix: 0 diags,
 matching Python). See DECISIONS.md "Numeric-sort enforcement…" (2026-07-29).
 
+## eval: the anchor-ports/mating blind-eval round was never run
+
+`agent-plans/completed/2026-07-11-anchor-composition.md` shipped build steps 1–6
+plus the Phase B spike (creaks 1–3), and its **step 7 — a blind eval round — was
+never run**. It is the one item that plan left open, and filing the plan in
+`completed/` on 2026-07-31 would have buried it, so it is lifted here.
+
+The brief, as the plan specifies it: a task that naturally decomposes into "bolt
+part A onto part B and tune params." The question it answers is whether a cold
+author reaches for **define-ports-then-mate** at all, or routes around it — log
+discoverability and the names they reach for.
+
+Load-bearing because anchor ports are a *surface* design (`by:`/`to:` spellings,
+`E-PORT-DEFAULT`'s steer, the named-instance requirement), and
+`DECISIONS.md` "Naming decisions on the language surface are eval-validated
+before shipping" makes a cold blind-author probe the ratified validation for
+exactly this class — it shipped without one.
+
+Run it per that decision's terms: a weaker model on purpose, reading only the
+cheatsheet. The `aitna-eval` skill itself lives outside this repo (private
+tooling), so the harness is not runnable from a clean checkout — the brief and
+its findings belong here regardless.
+
 ## language: first-class `plane` syntax for mirror and friends
 
 Every op that consumes a cut/mirror plane should accept one `plane` spelling —
