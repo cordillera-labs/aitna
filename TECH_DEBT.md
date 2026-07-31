@@ -595,6 +595,34 @@ Related and reachable: `move (<axis anchor>)` errors with `unsupported builtin
 'axis'` because the general evaluator has no `axis` arm at all — so `_v3`'s
 `("axis", o, d) → origin` rule is unreachable from that direction.
 
+## `cube`'s scalar fallback masks the strict-arity message in Rust
+
+A wrong-arity vector that reaches `cube` **non-literally** reports Rust's *scalar*
+error instead of the arity error. With `let sz = (0.4, 0.6)` / `cube(sz)`:
+
+| | |
+|---|---|
+| reference | `EvalError: a vector has exactly 3 components — got 2` (part skipped) |
+| Rust | `expected a number, got Vec([0.4, 0.6])` (shape errors) |
+
+Cause: `eval.rs:2758` spells `cube`'s scalar-or-vector admission as
+`a.v3().or_else(|_| a.as_f64() → broadcast)`, so the `or_else` swallows `v3()`'s
+arity diagnostic and surfaces `as_f64()`'s. The reference's `_v3` broadcasts the
+lone scalar *inside* itself and never loses the message. `cube` is the only site
+with this shape (`grep 'v3().or_else'`).
+
+**Bounded, not silent:** both front ends still refuse the program, and *literal*
+call sites are caught upstream and identically by the checker `E-ARG` added in the
+strict-vector-arity slice (2026-07-29) — this residue only shows for a value that
+arrives through a binding. No gate covers it: `diag_surface` compares checker
+diagnostics, and `ir_equiv` treats a structured Rust error as SKIP, so evaluator
+error *text* is ungated in both directions.
+
+**Exit:** fall back to `as_f64()` only when the value is not a `Val::Vec` (re-raise
+`v3()`'s error for vectors). Worth doing as part of any wider decision to put
+evaluator error text under a parity gate — until then the divergence costs an
+author one confusing message on a program that is refused either way.
+
 ## `geo_aabb` is missing the `Geo::Group` arm
 
 `evaluator.py:1358` shares ONE union arm between `G.Group` and `G.Weld`; only
