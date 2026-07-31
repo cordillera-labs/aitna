@@ -419,9 +419,12 @@ class Parser:
     # body (self._block_depth), so elsewhere `result` is a free identifier.
     # Shape-level statements are rejected: a fn/closure denotes a VALUE, never
     # an output node, so it can't introduce a `part`/`emit`/etc. (keeps emit
-    # purely shape-scoped). With no locals the body is just the expression (no
-    # `result` keyword, no Block wrapper) so the single-expression form is
-    # unchanged.
+    # purely shape-scoped). With no locals the leading `result` is OPTIONAL —
+    # `{ result X }` and bare `{ X }` parse identically (no Block wrapper,
+    # since there is nothing to sequence before the expression) — but if
+    # written it is still CONSUMED as the keyword, not left to fall through
+    # to `parse_expr` (which used to misread it as an ordinary identifier and
+    # then choke on the trailing X — see RESEARCH.md).
     BLOCK_FORBIDDEN = {"part", "param", "anchor", "surface", "joint",
                        "attach", "emit", "import", "where"}
     def parse_block_inner(self) -> A.Node:
@@ -437,12 +440,14 @@ class Parser:
                 raise ParseError(
                     f"a {{}} body allows only `let`/`fn` locals and a result "
                     f"expression; '{pk.val}' is a shape-level statement", pk.line, pk.col)
-            if stmts:
-                if not self.at_word("result"):
-                    raise ParseError(
-                        "locals in a {} body must be followed by `result <expression>` "
-                        "(the block's result)", pk.line, pk.col)
-                self.next()   # result
+            if self.at_word("result"):
+                self.next()   # result — mandatory once there are locals (else ambiguous
+                              # against the last binding's RHS); OPTIONAL with none (a
+                              # singleton `{ result X }` reads the same as bare `{ X }`)
+            elif stmts:
+                raise ParseError(
+                    "locals in a {} body must be followed by `result <expression>` "
+                    "(the block's result)", pk.line, pk.col)
             if self.at_sym("}"):
                 raise ParseError("a {} body must end in a result expression",
                                  pk.line, pk.col)
