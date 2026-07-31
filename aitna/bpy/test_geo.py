@@ -2287,7 +2287,7 @@ def test_precise_face_finish():
 
 
 def test_selector_synth():
-    # Phase 1 keystone (FACE_SELECTION_AND_PAINT_PLAN): the selector SYNTHESIZER +
+    # Phase 1 keystone (agent-plans/completed/2026-07-07-face-selection-and-paint.md): the selector SYNTHESIZER +
     # minimal add_finish template + the reparameterization-STABILITY property that the
     # whole "by meaning" design exists for. Generate-and-test: a world hit point on a
     # provenance face → a `faces from <op>` selector; author it; rebuild and assert it

@@ -1,7 +1,8 @@
 """aitna/edit.py — structured source-mutation ops (the insertion seam).
 
 `rewrite.py` edits EXISTING literal spans; this module INSERTS and RESHAPES whole
-statements. It is the seam VISUAL_MODELING_PLAN calls `insert_statement` /
+statements. It is the seam the IDE visual-modeling work (private, not tracked in
+this repo) calls `insert_statement` /
 `extract_to_let`, and the write path the face-paint tool's `add_finish` and its
 isolable-if-named NAMING PATH ride on.
 
@@ -343,7 +344,7 @@ def upsert_finish(source, selector, material, shape=None, base_dir=None):
 def name_surface(source, name, selector, shape=None, base_dir=None):
     """Author `surface <name> = <selector>` — a first-class NAMED FACE region: a reusable
     handle you can finish, mount on, or reference again. It binds GEOMETRY only — never a
-    material/texture (appearance stays in `finish`; see FACE_SELECTION_AND_PAINT_PLAN.md).
+    material/texture (appearance stays in `finish`; see agent-plans/completed/2026-07-07-face-selection-and-paint.md).
     Grouped with the geometry section (insert_statement). Returns (new_source, {"line"}).
     Raises on a bad identifier, a name collision, or a failed checker gate."""
     if not _IDENT.match(name or ""):

@@ -1,4 +1,4 @@
-"""Selector synthesizer — Phase 1 keystone of FACE_SELECTION_AND_PAINT_PLAN.
+"""Selector synthesizer — Phase 1 keystone of agent-plans/completed/2026-07-07-face-selection-and-paint.md.
 
 Pure backend, headless, runs inside Blender. Given a built shape and a WORLD-SPACE
 hit point on one part, produce a RANKED list of candidate `finish` selectors

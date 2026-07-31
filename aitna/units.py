@@ -57,7 +57,7 @@ def kind_join(op: str, a: str, b: str) -> str:
     `Scalar`, which correctly coerces here) — there is no state to conflate.
     Merging the two would either lose `dof_expr_kind`'s deliberate bias or
     invent a `None` case this function's actual callers never produce;
-    NUMERIC_SORTS_PLAN.md's Phase B note covers this call."""
+    agent-plans/2026-07-29-numeric-sorts.md's Phase B note covers this call."""
     if a not in NUMERIC or b not in NUMERIC:
         return SCALAR
     if op in ("+", "-"):

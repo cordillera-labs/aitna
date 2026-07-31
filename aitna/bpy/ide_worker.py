@@ -107,7 +107,8 @@ def run_job(job):
         obj["aitna_part_id"] = part_id
         obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
-    # Full build-time diagnostics for the editor (IDE_BACKLOG §20): the standard-tier
+    # Full build-time diagnostics for the editor (IDE backlog §20, private — not
+    # tracked in this repo): the standard-tier
     # geo_review B-* set — B-EMPTY / B-FINISH-EMPTY / B-CARRY / B-ZFIGHT / B-FLOAT — PLUS
     # this build's EVAL_SKIPS (parts silently dropped at eval, e.g. `attach` onto an
     # un-chartable face → a whole part vanishes while the static check stays green). One

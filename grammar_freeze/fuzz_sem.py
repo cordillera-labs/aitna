@@ -660,7 +660,7 @@ def _inject_combinator_probe(prog, rng):
     normalize against — decision 2 of the bare at:/spread: no-op fix), a
     charted `at:`/`spread:` fed a DISTANCE-sorted name — declared either as a
     `param` or (post the `let`-binding fix) a `let` — (decision 3), grid's
-    `gap:` fed a RATIO-sorted leaf (NUMERIC_SORTS_PLAN.md Phase C1), or
+    `gap:` fed a RATIO-sorted leaf (agent-plans/2026-07-29-numeric-sorts.md Phase C1), or
     rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted leaf
     (Phase C2). STRICT-VECTOR-ARITY (DECISIONS.md 2026-07-29) adds three more:
     a bare `at:` 2-tuple (decision 3, AMENDS the prior pad-with-0 behaviour), a
@@ -748,7 +748,7 @@ def _inject_combinator_probe(prog, rng):
         expr = A.Call(head=h, pos=[], named=named, clause_expr={"on": _flat_chart_host()},
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
     elif k == 11:
-        # NUMERIC_SORTS_PLAN.md Phase C1 (DECISIONS.md 2026-07-29): grid's
+        # agent-plans/2026-07-29-numeric-sorts.md Phase C1 (DECISIONS.md 2026-07-29): grid's
         # `gap:` fed a RATIO-sorted leaf — the DUAL of k==10's DISTANCE-in-
         # ratio-space gate. Fires on BOTH bare and charted grid (gap: is
         # metric either way). Rotates the RATIO source: a bare `%` literal
@@ -772,7 +772,7 @@ def _inject_combinator_probe(prog, rng):
         expr = A.Call(head="grid", pos=[], named=named, clause_expr=clause,
                       blocks={"of": A.Closure(params=[], body=_cube(0.05))})
     elif k == 12:
-        # NUMERIC_SORTS_PLAN.md Phase C2 (DECISIONS.md 2026-07-29):
+        # agent-plans/2026-07-29-numeric-sorts.md Phase C2 (DECISIONS.md 2026-07-29):
         # rotx/roty/rotz/rotate's angle arg fed a Distance/Length/Ratio-sorted
         # leaf — the spec fixes the arg's kind (an Angle). Rotates both the
         # head and the wrong kind, and (again) the declaration form.

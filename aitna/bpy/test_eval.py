@@ -2037,7 +2037,7 @@ def test_attach_by_anchor_distributes():
 
 
 def test_attach_frame_mate():
-    # A Frame `by:` is a MATE (ANCHOR_COMPOSITION_PLAN §3): mate(S)=mat(S)·diag(1,-1,-1),
+    # A Frame `by:` is a MATE (agent-plans/completed/2026-07-11-anchor-composition.md §3): mate(S)=mat(S)·diag(1,-1,-1),
     # M = mat(T)·inv(mate(S)) — normals anti-aligned (the faces press together),
     # `right`/t_u co-aligned, det(M)=+1. Chart t_u is an EVEN function of N, so
     # exactly-opposed cardinal faces seat by PURE TRANSLATION. These tests assert
@@ -3911,7 +3911,7 @@ def test_place_over_frameset():
 
 def test_grid_gap_arity():
     # FORWARD-COMPAT contract (TODO "bare grid SILENTLY DROPS the z of gap:";
-    # PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3): a bare `grid` (no `on` host) is a 2-D
+    # agent-plans/2026-07-26-path-layout-and-frieze.md C.3): a bare `grid` (no `on` host) is a 2-D
     # rows×cols lattice — gap's z has no axis to price. The checker refuses a
     # LITERAL 3+-tuple `gap:` (see run_tests.NEG); this is the evaluator's
     # runtime backstop for a non-literal gap that reaches eval un-sized, and it

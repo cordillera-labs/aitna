@@ -7,7 +7,7 @@
     blender -b -P export.py -- FILE.aitna OUT.glb --anim \
         --clip walk=stride,scan --clip idle=scan        # named engine clips
 
-The game-engine export path (ANIMATION_CARRY_UNIFICATION_PLAN "GLB export of the
+The game-engine export path (agent-plans/2026-06-30-animation-carry-unification.md "GLB export of the
 node-TRS representation"). What ships:
 
 * GEOMETRY — the realized part meshes, parented under ONE root empty named after

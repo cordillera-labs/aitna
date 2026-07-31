@@ -5265,7 +5265,7 @@ fn grid_stamps(head: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
 /// checker — same contract as the Python port (`evaluator.py::_frames_for`,
 /// grid branch): ARITY, not value, so a 3-tuple is refused even when z is 0
 /// (TODO "bare grid SILENTLY DROPS the z of gap:"). When `layers:` lands
-/// (PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3) this becomes CONDITIONAL — 2-tuple gap
+/// (agent-plans/2026-07-26-path-layout-and-frieze.md C.3) this becomes CONDITIONAL — 2-tuple gap
 /// legal WITHOUT layers:, 3-tuple legal WITH layers: — gate on `layers:`, never
 /// delete outright.
 fn grid_gap(head: &Expr, env: &mut Env) -> Result<[f64; 3], String> {

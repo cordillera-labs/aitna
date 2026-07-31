@@ -124,7 +124,7 @@ BOUNDARY = [
      "  surface top = planar(normal: (0, 0, 1)) on b\n"
      "  part g = grid(rows:2, cols:2, at:(d, 0.3)) on top of { cube(0.05) }\n}\n",
      "E-SORT"),
-    # NUMERIC_SORTS_PLAN.md Phase C1 (numeric-sort enforcement slice, ratified
+    # agent-plans/2026-07-29-numeric-sorts.md Phase C1 (numeric-sort enforcement slice, ratified
     # DECISIONS.md 2026-07-29): `gap:` is grid's METRIC pitch (length) — the
     # DUAL of `charted_at_let_distance` above (that gate refuses a Distance in
     # ratio-space `at:`/`spread:`; this one refuses a Ratio in metric-space
@@ -133,7 +133,7 @@ BOUNDARY = [
     ("bare_grid_gap_ratio",
      "s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}\n",
      "E-SORT"),
-    # NUMERIC_SORTS_PLAN.md Phase C2: rotx/roty/rotz/rotate's first positional
+    # agent-plans/2026-07-29-numeric-sorts.md Phase C2: rotx/roty/rotz/rotate's first positional
     # arg is the rotation ANGLE — the spec fixes its kind (opsem §3.8). A
     # Distance-sorted leaf has no rotational meaning; steer to an explicit
     # `* tau` turn.

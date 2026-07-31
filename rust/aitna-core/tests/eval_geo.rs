@@ -2821,7 +2821,7 @@ fn flat_point_args_coerce_like_the_tuple_form() {
 }
 
 /// FORWARD-COMPAT contract (TODO "bare grid SILENTLY DROPS the z of gap:";
-/// PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3): a bare `grid` (no `on` host) is a 2-D
+/// agent-plans/2026-07-26-path-layout-and-frieze.md C.3): a bare `grid` (no `on` host) is a 2-D
 /// rows×cols lattice — gap's z has no axis to price. `sem.rs` refuses a
 /// LITERAL 3+-tuple `gap:` at check time; this pins `compile.rs::grid_gap`'s
 /// runtime backstop for a non-literal (param-derived) gap that reaches

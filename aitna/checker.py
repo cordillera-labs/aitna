@@ -736,7 +736,7 @@ class Checker:
         if not ann:
             return ANY
         srt = ANN_SORT.get(ann)
-        # NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice,
+        # agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice,
         # ratified DECISIONS.md 2026-07-29): a `fn` param/return annotation
         # tries BOTH kind tables, exactly as `_mint_let_sort` does for `let` —
         # `ANN_SORT`'s capitalized sort names first, then `PARAM_KIND_SORT`'s
@@ -802,7 +802,7 @@ class Checker:
         what the RHS's OWN inferred sort is, even a DIFFERENT numeric kind (e.g.
         `let r: Ratio = <a Distance-kind param>` mints RATIO with no complaint —
         cross-numeric-kind CONFORMANCE is unchecked today, same as it always was;
-        see NUMERIC_SORTS_PLAN.md, not this fix's scope). The caller has already
+        see agent-plans/2026-07-29-numeric-sorts.md, not this fix's scope). The caller has already
         run `check_let_ann` against the un-minted `ty` — that's the only
         numeric-adjacent check that exists (a non-numeric RHS, e.g. Solid, under
         a numeric annotation), and it fires independently of what we return here.
@@ -811,7 +811,7 @@ class Checker:
         matching sort (the `sweep_tube` `let tube: Surface = …` case).
 
         TWO spellings resolve here, not one — a corpus-scale finding, not a
-        cosmetic detail (NUMERIC_SORTS_PLAN.md has the numbers): `ANN_SORT`'s
+        cosmetic detail (agent-plans/2026-07-29-numeric-sorts.md has the numbers): `ANN_SORT`'s
         CAPITALIZED sort names (`let d: Distance`, §16.1's documented "Capital =
         sort" convention) AND `PARAM_KIND_SORT`'s lowercase KIND keywords (`let
         d: distance`, mirroring `param d: distance` — this is the spelling the
@@ -3775,7 +3775,7 @@ class Checker:
                                                 kind=st.dof_kind, domain=st.dof_domain,
                                                 default=st.dof_default))
 
-    # ---- instance-port spelling law (D9, ANCHOR_COMPOSITION_PLAN §4.1) ------
+    # ---- instance-port spelling law (D9, agent-plans/completed/2026-07-11-anchor-composition.md §4.1) ------
     def _shape_dotted_port(self, e):
         """`<shape>.<port>` — a FieldAcc whose base names a SHAPE and no local
         binding (locals shadow shapes, mirroring `_ev_Name`). Such a read mints
@@ -5087,7 +5087,7 @@ class Checker:
         # 2-tuple (or scalar, which the evaluator broadcasts across rows/cols
         # only, z always 0) stays valid. A non-literal (variable) `gap:` can't be
         # sized here — the evaluator carries the same-contract runtime backstop.
-        # FORWARD-COMPAT: once `layers:` lands (PATH_LAYOUT_AND_FRIEZE_PLAN.md
+        # FORWARD-COMPAT: once `layers:` lands (agent-plans/2026-07-26-path-layout-and-frieze.md
         # C.3) this becomes CONDITIONAL — 2-tuple gap legal WITHOUT layers:,
         # 3-tuple legal WITH layers: — gate on `layers:`, never delete outright.
         if h == "grid" and e.clause_expr.get("on") is None:
@@ -5109,7 +5109,7 @@ class Checker:
         # radius+count" gate just below (also a name-only refusal with no
         # backstop). DESIGN NOTE (unratified): bare `spread:(a..b)` may later
         # acquire ABSOLUTE span-fill semantics of its own
-        # (PATH_LAYOUT_AND_FRIEZE_PLAN.md Part A/C) — if that lands, this
+        # (agent-plans/2026-07-26-path-layout-and-frieze.md Part A/C) — if that lands, this
         # refusal narrows to whatever shapes it doesn't cover; beware the
         # normalized-vs-absolute unit pun with charted `spread:` when that
         # happens.
@@ -5153,7 +5153,7 @@ class Checker:
         # a 2-D chart (χ:[0,1]²→Frame, §3.8) — `at:` anchors that chart at (u,v)
         # and has no third axis, for EVERY charted head. Unlike the bare-grid
         # z-slot above (which will gain a conditional meaning once `layers:`
-        # lands, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3), a chart is INTRINSICALLY
+        # lands, agent-plans/2026-07-26-path-layout-and-frieze.md C.3), a chart is INTRINSICALLY
         # 2-D — this refusal is UNCONDITIONAL and must not be loosened by a
         # future layers: feature. A literal 3+-tuple is refused loudly rather
         # than silently sliced to (u,v) (`_chart_layout` used to read only
@@ -5240,7 +5240,7 @@ class Checker:
         # (`gap:(a..b, …)`) are walked endpoint-wise by `_numeric_leaf_types`,
         # same as the DISTANCE gate above. `linear`'s own metric pitch keyword
         # is `offset:` (not `gap:`) — out of this gate's scope, see
-        # NUMERIC_SORTS_PLAN.md's residual open questions.
+        # agent-plans/2026-07-29-numeric-sorts.md's residual open questions.
         if h == "grid" and "gap" in e.named:
             _bad_gap = any(_lt.sort == RATIO
                            for _lt in self._numeric_leaf_types(e.named["gap"]))

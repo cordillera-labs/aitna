@@ -2741,7 +2741,7 @@ class Env:
             # backstop for a non-literal (variable) gap that reaches eval un-sized
             # by the checker. Contract matches the checker: ARITY, not value — a
             # 3-tuple is refused even when z is 0 (TODO "bare grid SILENTLY DROPS
-            # the z of gap:"). When `layers:` lands (PATH_LAYOUT_AND_FRIEZE_PLAN.md
+            # the z of gap:"). When `layers:` lands (agent-plans/2026-07-26-path-layout-and-frieze.md
             # C.3) this becomes CONDITIONAL — 2-tuple gap legal WITHOUT layers:,
             # 3-tuple legal WITH layers: — gate on `layers:`, never delete
             # outright. `frame`/`axis` anchor tuples are exempt (not a gap shape;
@@ -2793,7 +2793,7 @@ class Env:
         exactly as before (centred at the origin), then the whole FrameSet is
         shifted to `at:` — a POINT in 3 axes even though the bare lattice/row
         is itself planar/linear (the centre may live anywhere in space; keeps
-        the future `layers:` story clean, PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3).
+        the future `layers:` story clean, agent-plans/2026-07-26-path-layout-and-frieze.md C.3).
         Orientation (each Frame's `rot`) is untouched — a translate, not a
         re-basis. A 2-tuple `at:` is REFUSED (strict-vector-arity decision 3,
         DECISIONS.md 2026-07-29 — amends the prior 2-tuple-pads-z choice; see

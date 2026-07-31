@@ -2138,7 +2138,7 @@ asset = shape {
   part b = linear count:3 spread:(d, 0.3) on top of { cube 0.05 }
 }
 """)
-# TWO spellings mint here (NUMERIC_SORTS_PLAN.md): the CAPITALIZED ANN_SORT
+# TWO spellings mint here (agent-plans/2026-07-29-numeric-sorts.md): the CAPITALIZED ANN_SORT
 # name above (`Distance`) AND the lowercase PARAM_KIND_SORT keyword
 # (`distance`, mirroring `param d: distance`) — this is the TODO entry's OWN
 # literal repro spelling (`let d: distance = 0.4`), and measured to be the
@@ -2198,7 +2198,7 @@ asset = shape {
 """
 # CONFORMANCE is deliberately UNCHECKED for a cross-numeric-kind let (pinning
 # TODAY's behavior, not a decision — the enforcement design is open, see
-# NUMERIC_SORTS_PLAN.md): a `let d: Distance = <a Ratio-kind param>` mints
+# agent-plans/2026-07-29-numeric-sorts.md): a `let d: Distance = <a Ratio-kind param>` mints
 # DISTANCE with no complaint at the binding site itself (only a downstream
 # consumer with its OWN sort gate, like the charted at:/spread: gate above,
 # can catch the confusion).
@@ -2224,7 +2224,7 @@ asset = shape {
 }
 """)
 
-# NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice, ratified
+# agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice, ratified
 # DECISIONS.md 2026-07-29): a `fn` param's LOWERCASE numeric-kind annotation
 # (`fn mk(rr: distance)`, mirroring `param x: distance`) now mints — `ann_type`
 # used to resolve ONLY the capitalized `ANN_SORT` table, so `rr` bound `Any`
@@ -2276,14 +2276,14 @@ asset = shape {
 }
 """
 
-# NUMERIC_SORTS_PLAN.md §3.2 / Phase A2 (numeric-sort enforcement slice):
+# agent-plans/2026-07-29-numeric-sorts.md §3.2 / Phase A2 (numeric-sort enforcement slice):
 # `%`-literal Ratio minting is GLOBAL (`_inf_Num`, the general `infer()`
 # dispatch) in Python — this pins that a Range literal's `%` endpoints reach
 # the Range kind-compat gate (Part 1 row 4, `_kind_compat`/`_num_kind_join`)
 # with their Ratio tag intact, not just the charted at:/spread: gate's own
 # leaf-walk. `50%..80%` (Ratio-tagged) vs `0.1..d` (Distance-tagged, `d` a
 # `distance` param) disagree — a genuine non-scalar kind mismatch, E-SORT.
-# This is also the exact divergence the Rust port carried (NUMERIC_SORTS_PLAN
+# This is also the exact divergence the Rust port carried (agent-plans/2026-07-29-numeric-sorts.md
 # §3.2, closed this slice): Rust's general `infer()` used to leave a `%`
 # literal Scalar everywhere except two gate-local special cases, so
 # `infer_range` (which calls the general `infer()`, not either special case)
@@ -4730,7 +4730,7 @@ def main():
         # keyword — mirroring `param v: distance`) ALSO mints, not just the
         # CAPITALIZED ANN_SORT spelling above. This is the TODO entry's OWN
         # repro spelling and measured to be the one ~90% of the corpus's
-        # numeric `let` annotations actually use (NUMERIC_SORTS_PLAN.md) — a
+        # numeric `let` annotations actually use (agent-plans/2026-07-29-numeric-sorts.md) — a
         # capitalized-only mint would miss both.
         _bad_lower = []
         for _ann, _want in _kind_anns:
@@ -4849,7 +4849,7 @@ def main():
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
-    # NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    # agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified
     # DECISIONS.md 2026-07-29): ordinary binary arithmetic (`+ - * /`) over two
     # numeric operands now PROPAGATES a kind via `aitna.units.kind_join`
     # instead of always erasing to Scalar. Direct `infer()` inspection (same

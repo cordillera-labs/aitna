@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(decide_units("travel", None, None, &empty), ("fraction", None));
     }
 
-    /// NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    /// agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified
     /// DECISIONS.md 2026-07-29): `kind_join`'s algebra, pinned pairwise —
     /// mirrors `aitna/run_tests.py`'s `_kj_cases` table exactly (same
     /// expressions, same expected kinds) so a Python/Rust divergence here

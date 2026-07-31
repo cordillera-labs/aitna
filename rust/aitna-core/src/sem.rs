@@ -3741,7 +3741,7 @@ impl Sem {
     /// this file (`ann_type`, used for a fn's return sort and closure/fn arg
     /// sorts): the mint happens regardless of what the RHS's OWN inferred sort
     /// is, even a DIFFERENT numeric kind (cross-numeric-kind CONFORMANCE is
-    /// unchecked today — NUMERIC_SORTS_PLAN.md, not this fix's scope). The
+    /// unchecked today — agent-plans/2026-07-29-numeric-sorts.md, not this fix's scope). The
     /// caller has already run `check_let_ann` against the un-minted `ty` before
     /// calling this — that's the only numeric-adjacent check that exists (a
     /// non-numeric RHS under a numeric annotation), independent of what this
@@ -3749,7 +3749,7 @@ impl Sem {
     /// they already bind correctly because their RHS naturally infers to the
     /// matching sort (the `sweep_tube` `let tube: Surface = …` case).
     ///
-    /// TWO spellings resolve here, not one (NUMERIC_SORTS_PLAN.md has the
+    /// TWO spellings resolve here, not one (agent-plans/2026-07-29-numeric-sorts.md has the
     /// corpus numbers): `ann_sort`'s CAPITALIZED sort names (`let d: Distance`)
     /// AND `param_kind_sort_opt`'s lowercase KIND keywords (`let d: distance`,
     /// mirroring `param d: distance` — the TODO entry's OWN repro spelling, and
@@ -5768,7 +5768,7 @@ impl Sem {
             // the charted at:/spread: gate (the lexer keeps the `%` suffix as
             // raw text in `Num`'s string, `s.ends_with('%')` reads it back).
             // Was Rust-only-local to `leaf_sort` until this slice (a real
-            // Python/Rust divergence — NUMERIC_SORTS_PLAN.md §3.2 — e.g.
+            // Python/Rust divergence — agent-plans/2026-07-29-numeric-sorts.md §3.2 — e.g.
             // `50%..80%`'s Range element tagged Scalar in Rust, Ratio in
             // Python); ratified single-source: general `infer()` mints it, and
             // `leaf_sort` below no longer needs its own special case.
@@ -6379,7 +6379,7 @@ impl Sem {
     /// The SORT of a numeric leaf for the `at:`/`spread:` coordinate-space gates
     /// below (decision 3/4, DECISIONS.md 2026-07-29). Was a LOCAL special case
     /// for the `%`-literal-is-Ratio distinction until this slice's Rust
-    /// `%`-literal mint (NUMERIC_SORTS_PLAN.md §3.2) moved that into the
+    /// `%`-literal mint (agent-plans/2026-07-29-numeric-sorts.md §3.2) moved that into the
     /// general `infer()` dispatch (`ExprKind::Num`, single-sourced with
     /// `checker.py::_inf_Num`) — plain `self.infer(e).sort` already carries it
     /// now, matching a bound name's declared sort too (a `param x: Distance`
@@ -6541,7 +6541,7 @@ impl Sem {
         // rows/cols only, z always 0) stays valid. A non-literal (param-
         // derived) `gap:` can't be sized here — `grid_gap`'s runtime backstop
         // carries the same contract. FORWARD-COMPAT: once `layers:` lands
-        // (PATH_LAYOUT_AND_FRIEZE_PLAN.md C.3) this becomes CONDITIONAL —
+        // (agent-plans/2026-07-26-path-layout-and-frieze.md C.3) this becomes CONDITIONAL —
         // 2-tuple gap legal WITHOUT layers:, 3-tuple legal WITH layers: — gate
         // on `layers:`, never delete outright.
         if h == "grid" && Self::clause(clauses, "on").is_none() {
@@ -6745,7 +6745,7 @@ impl Sem {
         // as the charted form's. Ranged forms (`gap:(a..b, …)`) are walked
         // endpoint-wise by `numeric_leaf_sorts`, same as the DISTANCE gate.
         // `linear`'s own metric pitch keyword is `offset:` (not `gap:`) — out
-        // of this gate's scope (NUMERIC_SORTS_PLAN.md's residual open
+        // of this gate's scope (agent-plans/2026-07-29-numeric-sorts.md's residual open
         // questions), matching `checker.py::_inf_Call`.
         if h == "grid" {
             if let Some((_, gnode)) = named.iter().find(|(n, _)| n == "gap") {
@@ -9034,7 +9034,7 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
 /// `fn mk(): Solid = …` then `let s: Path = mk` is an E-SORT via `check_let_ann`,
 /// exactly as the reference reports; a `ret`-less fn stays `Any` (no regression).
 ///
-/// NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice, ratified
+/// agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice, ratified
 /// DECISIONS.md 2026-07-29): tries BOTH kind tables, exactly as
 /// `mint_let_sort` does for `let` — `ann_sort`'s capitalized sort names
 /// first, then `param_kind_sort_opt`'s lowercase kind keywords (mirroring
@@ -12751,7 +12751,7 @@ mod tests {
             )),
             vec!["E-SORT"]
         );
-        // TWO spellings mint (NUMERIC_SORTS_PLAN.md): the lowercase
+        // TWO spellings mint (agent-plans/2026-07-29-numeric-sorts.md): the lowercase
         // PARAM_KIND_SORT keyword (`let d: distance`, mirroring `param d:
         // distance`) is the TODO entry's OWN literal repro spelling AND
         // measured to be the one ~90% of the corpus's numeric `let`
@@ -12791,7 +12791,7 @@ mod tests {
             vec!["E-SORT"]
         );
         // cross-numeric-kind CONFORMANCE is deliberately UNCHECKED today (pin,
-        // not a decision — NUMERIC_SORTS_PLAN.md): `let d: Distance = <a
+        // not a decision — agent-plans/2026-07-29-numeric-sorts.md): `let d: Distance = <a
         // Ratio-kind param>` mints Distance with no complaint at the binding
         // site itself.
         assert!(codes(
@@ -12818,7 +12818,7 @@ mod tests {
         );
     }
 
-    /// NUMERIC_SORTS_PLAN.md §3.2 / Phase A2 (numeric-sort enforcement
+    /// agent-plans/2026-07-29-numeric-sorts.md §3.2 / Phase A2 (numeric-sort enforcement
     /// slice): a `%`-literal (`50%`) now mints Ratio in the GENERAL `infer()`
     /// dispatch (`ExprKind::Num`), matching `checker.py::_inf_Num` — not just
     /// the two `leaf_sort`/`numeric_leaf_sorts` helpers local to the charted
@@ -12847,7 +12847,7 @@ mod tests {
         );
     }
 
-    /// NUMERIC_SORTS_PLAN.md Phase B (numeric-sort enforcement slice, ratified
+    /// agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified
     /// DECISIONS.md 2026-07-29): ordinary arithmetic's kind propagation
     /// (`kind_join`, `units.rs`) reaches the SAME charted at:/spread: gate the
     /// let-mint test above pins — an UNANNOTATED `let d = f * len` (`f:
@@ -12883,7 +12883,7 @@ mod tests {
         .is_empty());
     }
 
-    /// NUMERIC_SORTS_PLAN.md Phase C1 (numeric-sort enforcement slice,
+    /// agent-plans/2026-07-29-numeric-sorts.md Phase C1 (numeric-sort enforcement slice,
     /// ratified DECISIONS.md 2026-07-29): `gap:` is grid's METRIC pitch — a
     /// RATIO-sorted leaf is the DUAL confusion of the DISTANCE-in-
     /// charted-`spread:` gate. Fires on both bare and charted grid; a `%`
@@ -12920,7 +12920,7 @@ mod tests {
         .is_empty());
     }
 
-    /// NUMERIC_SORTS_PLAN.md Phase C2: rotx/roty/rotz/rotate's first
+    /// agent-plans/2026-07-29-numeric-sorts.md Phase C2: rotx/roty/rotz/rotate's first
     /// positional arg is the rotation ANGLE — a Distance/Length/Ratio-sorted
     /// leaf has no rotational meaning. Angle-kind and a bare Scalar both stay
     /// legal (nothing coerces silently).
@@ -12952,7 +12952,7 @@ mod tests {
         assert!(codes("s = shape {\n  part p = cube(1) |> rotz(0.3)\n}").is_empty());
     }
 
-    /// NUMERIC_SORTS_PLAN.md Phase D (numeric-sort enforcement slice,
+    /// agent-plans/2026-07-29-numeric-sorts.md Phase D (numeric-sort enforcement slice,
     /// ratified DECISIONS.md 2026-07-29): a `fn` param's LOWERCASE numeric-
     /// kind annotation (`fn mk(rr: distance)`, mirroring `param x: distance`
     /// — `ann_type` used to resolve ONLY `ann_sort`'s capitalized table, so

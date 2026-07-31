@@ -1,6 +1,6 @@
 """Pure rig pose math — the runtime animation contract's evaluation core.
 
-`ANIMATION_CARRY_UNIFICATION_PLAN.md` fixes the canonical realtime animation
+`agent-plans/2026-06-30-animation-carry-unification.md` fixes the canonical realtime animation
 representation as scene-graph node-TRS; this module IS the semantics of that
 representation: given the canonical IR's joint tree (aitna/ir.py `JointNode`s,
 or the evaluator's joint dicts — both accepted) and per-joint DOF values, it
