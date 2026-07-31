@@ -6,6 +6,103 @@ sections); surprising *current* behavior lives in `RESEARCH.md`.
 
 ---
 
+## bug: post-freeze's juxtaposition-reject message misdiagnoses the most common author mistake — DONE (2026-07-31)
+
+**Fixed 2026-07-31.** `parser_postfreeze.Parser._reject_juxtaposition` fired only
+on `NUM`/`SORT`/a spaced `(`/`[` after a complete operand, so the most common
+paren-less mistakes — a bare word (`rotate pi/2 (0,0,1)`) or a `name:` colon-arg
+glued straight onto a head with no parens at all (`material
+base_color:(0.2,0.8,0.7) roughness:0.78`, `radial count:4 radius:0.49 of
+{…}`) — fell through untouched and surfaced the unrelated `_end_stmt` "one
+statement per line" message instead of steering to the call grammar.
+
+Widened the trigger to any `IDENT`/`KEYARG` token (plus the existing
+`NUM`/`SORT`/spaced-`(`/`[`) following a complete operand, and collapsed every
+case onto ONE head-agnostic message — "arguments go in parentheses — write
+`head(a, b)` or `head(k: v)`." — keyed on the absence of the `(`, never on
+which head was written. Retired the per-head `_ARG_SPLIT_HINT`/
+`_lookback_head`/`_compound_arg_error` machinery this replaced. The exclusion
+set that keeps the widened trigger from misfiring on legal grammar (clause
+words, statement keywords, the boolean word aliases, the DOF `rest:` clause)
+was derived by tracing every live call site that lands a token there, not
+guessed, and is pinned by a corpus sweep plus adversarial probes (see
+DECISIONS.md and this slice's session report for the full derivation).
+
+Ported to the Rust core too (`parser.rs::juxtaposed_token`) — same trigger,
+same exclusions (plus one Rust-only exclusion: an identifier immediately
+followed by `=`, since this grammar's `toplevel() ** nl1()` / `shape_stmt() **
+nl1()` repetitions stop silently on a missing-newline run-on where the RD
+reference's logical-line rule structurally can't reach this check at all).
+Byte-identical on both front ends, gated by the new
+`grammar_freeze/juxtaposition_parity.py` (also run it manually: `PYTHONPATH=.
+AITNA_RUST_BIN=rust/target/debug/aitna python3 -m
+grammar_freeze.juxtaposition_parity`).
+
+**Addendum (2026-07-31, same day, same function):** the deleted
+`_compound_arg_error` had a SECOND branch the widening above dropped — a
+non-callable value (a parenthesised arithmetic expr, a vector/list literal, a
+bare number) followed by a GLUED `(`/`[`, e.g. `scale((0.5/2)(1,2,3))` or
+`cube((1,2,3)(4))`. Restored as its OWN rule and message (kept separate from
+the widened rule above on purpose — "give it its own branch, do not merge
+into one string"): "a value can't take an argument list — arguments belong in
+the head's own parentheses, `head(a, b)`." Head-agnostic in the SAME sense as
+the main rule, just keyed on a different fact — the CALLABILITY of what
+precedes (`_CALLABLE_NODE = (Name, Call, FieldAcc, At)`), not on the absence
+of a `(`; no per-head table, no lookback, either way.
+
+Measured before touching Rust: this grammar's `call_op()` fires after ANY
+atom (not gated by shape the way the RD reference's `parse_postfix`
+restricts its glued-call continuation to `Name`/`FieldAcc`/`Subscript`), so
+`(0.5/2)(1,2,3)` was a SUCCESSFUL Rust parse — `Call{head: Bin("/",...), ...}`
+— an AST the reference's `A.Call` (a plain name string) cannot even
+represent, with the checker emitting zero diagnostics for it either. Fixed
+with a post-parse AST walk (`find_applied_value`) that rejects any `Call`
+whose head isn't callable-shaped, since the grammar can't gate this at
+parse time without threading the head's semantic shape through the rule
+(no `&{ bool }` semantic-predicate primitive in this `peg` version). The
+sibling glued-BRACKET case (`cube((0.5/2)[1,2])`) IS a genuine grammar
+failure on both sides already (a top-level comma inside `[...]` never
+matches `subscript_op()`'s single `expr()`), so it is caught the same way as
+the main rule (`applied_value_bracket_token`), scanning backward from the
+failing comma for the bracket it belongs to. One documented, narrow
+Rust-only divergence: `cube(1)[1,2]` (a `Call` head, not a bare value) also
+gets this message in Rust, where the reference's `_CALLABLE_NODE` exclusion
+leaves it for the pre-existing `_end_stmt` message instead — the token stream
+alone can't distinguish a Call's closing `)` from a grouped expression's, and
+no corpus/fuzzer/negative exercises this combination.
+
+Also measured, reported rather than fixed (pre-existing on BOTH front ends,
+predates this slice): a CHAINED glued call on an already-built call/subscript
+(`cube(1)(2)`, `x[0](1)`) is accepted SILENTLY by Rust (`parsed: true`, zero
+diagnostics) and by the reference's own `_CALLABLE_NODE`/`parse_postfix`
+restriction differently — `x[0](1)` parses in both (Subscript is in the
+reference's glued-call-continuation allow-list); `cube(1)(2)` parses
+silently in Rust but is REJECTED by the reference (with its own unrelated
+`_end_stmt` message, since a `Call` cannot itself continue a glued call
+there). The formal EBNF's `postfix_op*` doesn't forbid a repeated
+`call_args`, so per the grammar text chained calls are legal; neither
+implementation actually supports them uniformly. Out of scope here — a
+parser-architecture question, not a message-wording one.
+
+All four addendum rows verified byte-identical against the reference via
+direct `parser_postfreeze.parse` probes (not `check_text`), plus the legal
+constructs that must keep working: `cube(1)`, `(cube(1))` (grouping is
+transparent — `(f)(x)` really is just `f(x)`), `mod.steel(1)` (field-access
+head), `x[0](1)` (subscript-then-call), `(1,2,3)[0]` (single-index subscript
+on a vector literal), and `(cap(at: end) on body) @ center`. Gated alongside
+the main rule in `grammar_freeze/juxtaposition_parity.py`
+(`APPLIED_VALUE`/`EXCLUSIONS`). Full battery re-run clean: 290/290 corpus,
+9/9 negatives, `cargo test -p aitna-core` (617 tests), `cargo clippy
+--workspace --all-targets -- -D warnings` (clean), `fuzz_sem 8000` (0
+violations).
+
+**Left open, tracked in TECH_DEBT.md's pre/post-freeze-split entry:**
+`check_text` (via `parse_any`) still falls back to the pre-freeze parser, so
+the reference front end never actually shows an author this message for
+either of the two rows above — it accepts them both, `parsed=True, valid=True,
+0 diagnostics`, via the pre-freeze grammar's juxtaposition. That gap closes at
+S7 (`parse_any`/`parser.py` retirement), not this slice.
+
 ## bug: non-finite chart coordinates are silently clamped — with an ORDER-DEPENDENT NaN fate — DONE (2026-07-31)
 
 **Fixed 2026-07-31** (DECISIONS.md "Non-finite chart coordinates refuse loudly at

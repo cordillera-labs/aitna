@@ -28,6 +28,29 @@ pub enum ParseError {
     /// peg parser's TOKEN index via the lexer's parallel byte-span slice — plus
     /// the human-readable "expected …" set.
     Parse { span: Span, expected: String },
+    /// A complete operand immediately followed by a token that would have
+    /// STARTED an argument under the retired juxtaposition grammar — a call
+    /// missing its parentheses. Parity twin of the reference's
+    /// `parser_postfreeze.Parser._reject_juxtaposition` (same head-agnostic
+    /// trigger: the absence of the `(`, never which head was written); see
+    /// `juxtaposed_token` below for how this is detected over the `peg`
+    /// grammar's aggregated failure instead of a dedicated parse-time check.
+    /// `token` is the offending token's Python-`repr`-style quoted display
+    /// text (a trailing `:` included for a label, matching `disp!r` there).
+    Juxtaposed { span: Span, token: String },
+    /// A GLUED `(`/`[` argument list attached to a value that is not itself
+    /// callable/applicable — a parenthesised arithmetic expression, a
+    /// vector/list literal, a bare number, … (`(0.5/2)(1,2,3)`). Parity twin
+    /// of `_reject_juxtaposition`'s SECOND rule (Alex's 2026-07-31 addendum,
+    /// replacing the retired `_compound_arg_error`): distinct from
+    /// `Juxtaposed` above — this is keyed on the CALLABILITY of what
+    /// precedes, not on the absence of a `(`, so it gets its own branch and
+    /// message rather than being folded into the same string. See
+    /// `find_applied_value` below for how it is detected (a post-parse AST
+    /// walk, not a grammar-time check — this grammar's `call_op()` applies
+    /// to any atom, so `(a/b)(x,y,z)` is a SUCCESSFUL parse to reject
+    /// afterward, unlike `Juxtaposed`'s cases which are grammar failures).
+    AppliedValue { span: Span, token: String },
 }
 
 impl ParseError {
@@ -35,7 +58,7 @@ impl ParseError {
     /// lexed stream) to a byte-span error, using the parallel byte-span slice the
     /// lexer produced. At end-of-input there is no token at `location`, so the
     /// span collapses to a zero-width point at the end of the last token.
-    fn from_peg(e: peg::error::ParseError<usize>, spans: &[(u32, u32)]) -> ParseError {
+    fn from_peg(e: peg::error::ParseError<usize>, toks: &[Tok], spans: &[(u32, u32)]) -> ParseError {
         let span = match spans.get(e.location) {
             Some(&(start, end)) => Span { start, end },
             None => {
@@ -43,6 +66,12 @@ impl ParseError {
                 Span { start: at, end: at }
             }
         };
+        if let Some((bspan, token)) = applied_value_bracket_token(&e, toks, spans) {
+            return ParseError::AppliedValue { span: bspan, token };
+        }
+        if let Some(token) = juxtaposed_token(&e, toks) {
+            return ParseError::Juxtaposed { span, token };
+        }
         ParseError::Parse { span, expected: e.expected.to_string() }
     }
 
@@ -52,6 +81,8 @@ impl ParseError {
         match self {
             ParseError::Lex(e) => e.span,
             ParseError::Parse { span, .. } => *span,
+            ParseError::Juxtaposed { span, .. } => *span,
+            ParseError::AppliedValue { span, .. } => *span,
         }
     }
 
@@ -70,6 +101,14 @@ impl ParseError {
         match self {
             ParseError::Lex(e) => format!("unexpected {:?}", e.ch),
             ParseError::Parse { expected, .. } => format!("expected {expected}"),
+            ParseError::Juxtaposed { token, .. } => format!(
+                "unexpected {token}: arguments go in parentheses — write \
+                 `head(a, b)` or `head(k: v)`."
+            ),
+            ParseError::AppliedValue { token, .. } => format!(
+                "unexpected {token}: a value can't take an argument list — \
+                 arguments belong in the head's own parentheses, `head(a, b)`."
+            ),
         }
     }
 }
@@ -79,7 +118,340 @@ impl std::fmt::Display for ParseError {
         match self {
             ParseError::Lex(e) => write!(f, "lex error: {e}"),
             ParseError::Parse { expected, .. } => write!(f, "parse error: expected {expected}"),
+            ParseError::Juxtaposed { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
         }
+    }
+}
+
+/// The union of every top-level and shape-body statement keyword — mirrors
+/// `aitna.parser_postfreeze.STMT_KW` exactly (same list, same reason: a word
+/// that begins the NEXT statement must never be misread as a bad argument).
+/// Kept as one literal list rather than re-derived, matching the reference;
+/// completeness is the same corpus/adversarial sweep run for both sides (see
+/// TECH_DEBT.md's pre/post-freeze-split entry and this commit's report).
+const STMT_KW: &[&str] = &[
+    "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
+    "param", "where", "attach", "animate", "finish", "emboss", "engrave",
+];
+
+/// If the furthest parse failure is EXACTLY the "a complete operand, nothing
+/// extends it here" boundary, decide whether the offending token is the
+/// retired-juxtaposition shape (a call missing its parentheses) and, if so,
+/// return its display text.
+///
+/// This grammar has no dedicated "reject juxtaposition" rule the way the
+/// reference RD parser does (`parser_postfreeze._reject_juxtaposition`,
+/// called once from `parse_app` right after a head's clauses are gathered).
+/// Instead it leans on `peg`'s own failure-aggregation: every `kw(...)` call
+/// reports the SAME fixed label `"a keyword"` and every `op(...)`/`gop(...)`
+/// call reports the SAME fixed label `"an operator or delimiter"` (see the
+/// `expected!(...)` wrappers on those two rules above), regardless of which
+/// specific keyword/operator was tried. So whenever a `postfix()` completes
+/// (atom + call/subscript/field/clause ops) and NOTHING in the ladder above
+/// it — `mulop`/`addop`/`cmp_op`/`and_op`/`or_op`/`..`/`|>`/`clause_op`,
+/// every one of them a `kw()` or `op()` alternative — can consume the next
+/// token, the aggregated failure at that position is EXACTLY
+/// `{"a keyword", "an operator or delimiter"}` and NOTHING else (no
+/// atom-starting rule like `num_t`/`name_t` was tried there, since those only
+/// fire at the START of an operand, not after one). That two-label signature
+/// is therefore a reliable proxy for "we are at the application-boundary
+/// decision point" — measured against every corpus/negative/adversarial probe
+/// in this commit's report, not assumed: a same-position failure for an
+/// unrelated reason (e.g. a bad sort annotation, `let x: 5`) reports a
+/// DIFFERENT, smaller set (just `"a name"`), so it never collides.
+///
+/// Legal follows that must NOT be reported as a missing-paren call:
+///   - a clause word (`on`/`of`/`along`/`from`/`with`) or a boolean word alias
+///     (`union`/`difference`/`intersect`) — structurally unreachable here:
+///     `clause_op()`/`or_op()`/`and_op()` are tried UNCONDITIONALLY at every
+///     postfix/or/and boundary (not head-type-gated the way the RD reference's
+///     `_gather_clauses` is), so when one of these words is actually present
+///     it is CONSUMED there and the parse continues — this failure class
+///     never arises for them. (`union`/`difference`/`intersect` are still
+///     checked below, at zero cost, as a documented belt-and-suspenders — the
+///     reference excludes them explicitly and this keeps the two lists
+///     legible as the same set.)
+///   - the DOF `rest:` clause (GRAMMAR_SPEC §3.4) — same "always consumed
+///     when present" argument inside `dof_param()`. Measured exception: a
+///     bare `rest:` with NO enclosing `dof_param` (e.g. `cube(1) rest: 5`)
+///     STILL hits this failure (confirmed against the built binary) — the
+///     reference has the identical gap (its `rest:` exclusion is also
+///     unconditional, `parser_postfreeze.py`), so this keeps parity rather
+///     than fixing a gap the reference doesn't either.
+///   - the next statement's keyword (`STMT_KW`) — a missing-NEWLINE run-on
+///     must keep the (unrelated but already-correct) generic parse-reject,
+///     not this one.
+///   - an identifier immediately followed by `=` — the ARCHITECTURAL
+///     difference from the reference: the reference's logical-line rule
+///     forces a NEWLINE between statements before `_reject_juxtaposition`
+///     could ever see the next statement's name, so it needs no such check;
+///     this grammar's `toplevel() ** nl1()` / `shape_stmt() ** nl1()` just
+///     stop their repetition silently on a missing separator and let the
+///     OUTER rule's own failure land at the very same two-label signature.
+///     Measured: `t = shape {...} u = shape {...}` (no newline) fails at `u`
+///     with this identical signature — without this guard `u` would
+///     misreport as a missing-paren call instead of the pre-existing (and
+///     correct-enough) generic reject.
+fn juxtaposed_token(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<String> {
+    let mut expected: Vec<&str> = e.expected.tokens().collect();
+    expected.sort_unstable();
+    if expected != ["a keyword", "an operator or delimiter"] {
+        return None;
+    }
+    let tok = *toks.get(e.location)?;
+    match tok {
+        Tok::Name(w) => {
+            if STMT_KW.contains(&w) || matches!(w, "union" | "difference" | "intersect") {
+                return None;
+            }
+            if matches!(toks.get(e.location + 1), Some(Tok::Op { op: Op::Eq, .. })) {
+                return None;
+            }
+            Some(format!("'{w}'"))
+        }
+        Tok::Label(w) => {
+            if w == "rest" {
+                return None;
+            }
+            Some(format!("'{w}:'"))
+        }
+        Tok::Num(n) => Some(format!("'{n}'")),
+        Tok::Sort(s) => Some(format!("'{s}'")),
+        Tok::Op { op, glued } if !glued && matches!(op, Op::LParen | Op::LBrack) => {
+            Some(format!("'{}'", op.as_str()))
+        }
+        _ => None,
+    }
+}
+
+/// A GLUED `[` that fails to parse as a subscript because it holds a
+/// top-level comma (`subscript_op()` only ever matches a single `expr()`, so
+/// `[1,2]` fails there) hits the SAME aggregated failure as
+/// `juxtaposed_token` above, regardless of what precedes it — but at the
+/// COMMA's position, not the `[`'s: `subscript_op()` matches the `[`, then
+/// the single index expr (`1`), then fails on `op(RBrack)` because the next
+/// token is `,` — so `e.location` is the comma, and `toks[e.location]` is
+/// `Comma`, never `LBrack`. Scan BACKWARD from there (tracking `[`/`]`
+/// nesting) for the bracket this subscript attempt actually opened, and
+/// report ITS position/span, matching the reference (which sits on the `[`
+/// itself, since its `_bracket_has_comma()` lookahead never consumes
+/// anything). Unlike the glued-PAREN case (handled post-parse by
+/// `find_applied_value` below, since a glued `(` is never a grammar failure
+/// here), this one never reaches a successful parse at all, so it is
+/// detected the same way as `Juxtaposed` — but reported as `AppliedValue`.
+///
+/// Documented simplification, not a callability check: the token stream
+/// alone can't distinguish a Call's closing `)` from a grouped expression's,
+/// so this fires whenever the aggregated failure matches — even on the rare
+/// `cube(1)[1,2]` shape where the reference excludes a `Call`-headed value
+/// (and instead falls to its own unrelated `_end_stmt` message). An accepted,
+/// narrow divergence on a construct no corpus/fuzzer/negative exercises.
+fn applied_value_bracket_token(
+    e: &peg::error::ParseError<usize>,
+    toks: &[Tok],
+    spans: &[(u32, u32)],
+) -> Option<(Span, String)> {
+    let mut expected: Vec<&str> = e.expected.tokens().collect();
+    expected.sort_unstable();
+    if expected != ["a keyword", "an operator or delimiter"] {
+        return None;
+    }
+    if !matches!(toks.get(e.location)?, Tok::Op { op: Op::Comma, .. }) {
+        return None;
+    }
+    let mut depth: i32 = 0;
+    let mut i = e.location;
+    while i > 0 {
+        i -= 1;
+        match toks.get(i)? {
+            Tok::Op { op: Op::RBrack, .. } => depth += 1,
+            Tok::Op { op: Op::LBrack, glued } => {
+                if depth == 0 {
+                    if !glued {
+                        return None;
+                    }
+                    let (start, end) = *spans.get(i)?;
+                    return Some((Span { start, end }, "'['".to_string()));
+                }
+                depth -= 1;
+            }
+            Tok::Newline => return None, // gone past the statement; not our shape
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Is this expression shape one that can legally take a GLUED call
+/// (`head(args)`)? Mirrors the UNION of the reference's two related checks:
+/// `parse_postfix`'s glued-call-continuation restriction (`Name`/`FieldAcc`/
+/// `Subscript` — what may legitimately GROW into a call) and
+/// `_reject_juxtaposition`'s `_CALLABLE_NODE` (`Name`/`Call`/`FieldAcc`/`At`
+/// — what is left alone as "someone else's problem", e.g. a chained
+/// `cube(1)(2)` — a separate, pre-existing, unrelated gap in BOTH front
+/// ends this slice does not touch). This grammar has no separate
+/// glued-call-continuation restriction at all (`call_op()` fires after any
+/// atom), so `find_applied_value` needs the union to reproduce the two
+/// reference checks' combined effect in one pass.
+fn is_applicable_head(e: &Expr) -> bool {
+    matches!(
+        &e.kind,
+        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Subscript(..)
+            | ExprKind::Call { .. } | ExprKind::At(..)
+    )
+}
+
+/// Post-parse walk for the retired "value applied like a call" shape: a
+/// `Call` whose `head` is not `is_applicable_head` — e.g. `(0.5/2)(1,2,3)`
+/// parses today to `Call{head: Bin("/", ...), pos: [1,2,3], ..}`, an AST the
+/// reference's `A.Call` (a plain name string, never a general `Expr`) cannot
+/// even represent, since its parser restricts the glued-call continuation to
+/// `Name`/`FieldAcc`/`Subscript` at parse time. This grammar's `call_op()` is
+/// generic over any atom (`postfix_op* ::= call_args | subscript | ...`
+/// applies uniformly), so the equivalent reject has to happen AFTER a
+/// successful parse, over the tree, rather than at the grammar's failure
+/// position. Returns the LEFTMOST violation (by its head's END byte — exactly
+/// where the disallowed glued `(` begins, since `call_op()` only ever
+/// matches GLUED, i.e. no whitespace between `head` and `(`), matching what
+/// a left-to-right recursive-descent scan would hit first.
+fn find_applied_value(stmts: &[Stmt]) -> Option<u32> {
+    let mut hits: Vec<u32> = Vec::new();
+    for s in stmts {
+        walk_stmt_for_applied_value(s, &mut hits);
+    }
+    hits.into_iter().min()
+}
+
+fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
+    match &s.kind {
+        StmtKind::Let { value, .. } => walk_expr_for_applied_value(value, hits),
+        StmtKind::Fn { body, .. } => walk_expr_for_applied_value(body, hits),
+        StmtKind::Param { domain, default, .. } => {
+            if let Some(d) = domain {
+                walk_domain_for_applied_value(d, hits);
+            }
+            if let Some(e) = default {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+        StmtKind::Where(e) => walk_expr_for_applied_value(e, hits),
+        StmtKind::Named { value, .. } => walk_expr_for_applied_value(value, hits),
+        StmtKind::Def { value, .. } => walk_expr_for_applied_value(value, hits),
+        StmtKind::Emit(e) => walk_expr_for_applied_value(e, hits),
+        StmtKind::Finish { subject, material, .. } => {
+            walk_expr_for_applied_value(subject, hits);
+            if let Some(e) = material {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+        StmtKind::Relief { subject, depth, material, .. } => {
+            walk_expr_for_applied_value(subject, hits);
+            if let Some(e) = depth {
+                walk_expr_for_applied_value(e, hits);
+            }
+            if let Some(e) = material {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+            walk_expr_for_applied_value(subject, hits);
+            for e in [to, by, at, roll].into_iter().flatten() {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            walk_expr_for_applied_value(of, hits);
+            for e in [on, to, by].into_iter().flatten() {
+                walk_expr_for_applied_value(e, hits);
+            }
+            if let Some(d) = dof {
+                walk_dof_for_applied_value(d, hits);
+            }
+        }
+        StmtKind::Animate { domain, period, rate, ease, .. } => {
+            for e in [domain, period, rate, ease].into_iter().flatten() {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+        StmtKind::Import { .. } => {}
+        StmtKind::Shape { body, .. } => {
+            for st in body {
+                walk_stmt_for_applied_value(st, hits);
+            }
+        }
+    }
+}
+
+fn walk_domain_for_applied_value(d: &Domain, hits: &mut Vec<u32>) {
+    match d {
+        Domain::Range(e) => walk_expr_for_applied_value(e, hits),
+        Domain::Choice(items) => {
+            for it in items {
+                walk_expr_for_applied_value(it, hits);
+            }
+        }
+    }
+}
+
+fn walk_dof_for_applied_value(d: &Dof, hits: &mut Vec<u32>) {
+    match d {
+        Dof::Coupled { expr, .. } => walk_expr_for_applied_value(expr, hits),
+        Dof::Param { domain, rest, .. } => {
+            if let Some(dm) = domain {
+                walk_domain_for_applied_value(dm, hits);
+            }
+            if let Some(e) = rest {
+                walk_expr_for_applied_value(e, hits);
+            }
+        }
+    }
+}
+
+fn walk_block_for_applied_value(b: &Block, hits: &mut Vec<u32>) {
+    for s in &b.locals {
+        walk_stmt_for_applied_value(s, hits);
+    }
+    walk_expr_for_applied_value(&b.result, hits);
+}
+
+fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<u32>) {
+    match &e.kind {
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_)
+        | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Unary(_, x) => walk_expr_for_applied_value(x, hits),
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r)
+        | ExprKind::At(l, r) | ExprKind::Pipe(l, r) => {
+            walk_expr_for_applied_value(l, hits);
+            walk_expr_for_applied_value(r, hits);
+        }
+        ExprKind::Field(b, _) => walk_expr_for_applied_value(b, hits),
+        ExprKind::Subscript(b, i) => {
+            walk_expr_for_applied_value(b, hits);
+            walk_expr_for_applied_value(i, hits);
+        }
+        ExprKind::Call { head, pos, named } => {
+            if !is_applicable_head(head) {
+                hits.push(head.span.end);
+            }
+            walk_expr_for_applied_value(head, hits);
+            for p in pos {
+                walk_expr_for_applied_value(p, hits);
+            }
+            for (_, v) in named {
+                walk_expr_for_applied_value(v, hits);
+            }
+        }
+        ExprKind::Clause { head, arg, .. } => {
+            walk_expr_for_applied_value(head, hits);
+            walk_expr_for_applied_value(arg, hits);
+        }
+        ExprKind::Vec(items) | ExprKind::List(items) => {
+            for it in items {
+                walk_expr_for_applied_value(it, hits);
+            }
+        }
+        ExprKind::Closure { body, .. } => walk_block_for_applied_value(body, hits),
     }
 }
 
@@ -829,16 +1201,50 @@ enum AnimOpt {
     Over(Expr),
 }
 
+/// Resolve an `AppliedValue` hit (a byte offset AT OR BEFORE the disallowed
+/// glued `(`/`[`) to that bracket's own 1-byte `Span`, plus its quoted
+/// display text. `find_applied_value`/`walk_expr_for_applied_value` report
+/// `head.span.end` — the end of the CALLED value's own expression — but a
+/// grouped head's parens are transparent in the AST (`paren()`'s
+/// single-item case returns the inner expr UNCHANGED, so `(0.5/2)`'s span is
+/// exactly `0.5/2`, not including the enclosing `(` `)`). So the true glued
+/// bracket can sit one or more (whitespace-padded) closing parens further
+/// along; scan forward from `head.span.end` — which can only cross
+/// zero-or-more `)`s (from stripped grouping) and whitespace, never another
+/// token, since `head` would otherwise have consumed it — to the actual
+/// `(`/`[`.
+fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
+    let bytes = src.as_bytes();
+    let mut i = from as usize;
+    while i < bytes.len() && bytes[i] != b'(' && bytes[i] != b'[' {
+        i += 1;
+    }
+    let span = Span { start: i as u32, end: (i + 1).min(bytes.len()) as u32 };
+    (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
+}
+
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &spans))
+    let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    if let Some(from) = find_applied_value(&stmts) {
+        let (span, token) = locate_applied_bracket(src, from);
+        return Err(ParseError::AppliedValue { span, token });
+    }
+    Ok(stmts)
 }
 
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &spans))
+    let expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    let mut hits = Vec::new();
+    walk_expr_for_applied_value(&expr, &mut hits);
+    if let Some(from) = hits.into_iter().min() {
+        let (span, token) = locate_applied_bracket(src, from);
+        return Err(ParseError::AppliedValue { span, token });
+    }
+    Ok(expr)
 }
 
 #[cfg(test)]

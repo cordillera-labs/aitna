@@ -533,9 +533,43 @@ changes nothing but which spellings it can read.)
     now has ZERO pre-freeze imports; both suites green (489/0, 757/0).
   - STAYS on pre-freeze BY DESIGN (retires with the parser at S7): `test_eval` L4184
     compound-arg parenthesisation-hint — pre-freeze juxtaposition-splitting error UX
-    with NO post-freeze analog (post-freeze rejects with a generic "juxtaposed
-    arguments are retired" and rejects even the "canonical" `rotate (pi/2) (…)` form).
-    Marked in its docstring. The last direct pre-freeze-parser test in the tree.
+    with NO post-freeze analog. **Message updated 2026-07-31** (widened-trigger
+    juxtaposition-message slice, TODO.md): post-freeze now rejects a bare-word/
+    number/spaced-bracket run-on with `unexpected 'X': arguments go in
+    parentheses — write \`head(a, b)\` or \`head(k: v)\`.` (head-agnostic, one
+    message for `IDENT`/`KEYARG`/`NUM`/`SORT`/a spaced `(`/`[`) — including the
+    "canonical" `rotate (pi/2) (…)` form, which now gets the SAME unified
+    message instead of its own "juxtaposed arguments are retired" text. Still no
+    post-freeze analog of the pre-freeze test's *tailored, head-specific* hint
+    (`_ARG_SPLIT_HINT`/`_lookback_head`/`_compound_arg_error`, retired from
+    `parser_postfreeze.py` this slice along with the old message) — that
+    per-head machinery is deliberately gone, not un-ported. Byte-identical to
+    the Rust core's message too (`parser.rs::juxtaposed_token`,
+    `grammar_freeze/juxtaposition_parity.py` gates it both ways). Marked in the
+    pre-freeze test's docstring. The last direct pre-freeze-parser test in the
+    tree.
+
+    **The measured gap this leaves, until S7:** `check_text` (and so
+    `aitna/fuzz.py`, the IDE worker, every runtime entry point still routed
+    through `parse_any`) still accepts the ENTIRE pre-freeze grammar —
+    juxtaposition included — because a post-freeze parse failure falls back to
+    `aitna.parser` (pre-freeze) and only raises if BOTH reject. Measured:
+    `check_text("t = shape { part p = radial count:4 radius:0.49 of { cube(1)
+    } }")` and `check_text("t = shape { part p = cube(1) |> rotate (pi/2)
+    (0,0,1) }")` both give `parsed=True, valid=True, 0 diagnostics` — the
+    reference front end never shows an author this message for either row,
+    despite `parser_postfreeze` (and Rust) rejecting both. So the two front
+    ends disagree on the ACCEPT SET itself, not just on wording, and nothing in
+    the gate battery sees it: `oracle`/`negatives_check` assert only
+    `parser_postfreeze` rejects (true here), `diag_surface` compares codes only
+    over the ACCEPT-only corpus, and `fuzz_sem` generates via `emit_postfreeze`
+    (AST-shaped), which cannot emit a paren-less call at all — it would
+    classify this gap `rust-reject` (Python parses, Rust doesn't) if it ever
+    saw one, but it structurally never does. The exit is S7 (`parse_any`/
+    `parser.py` retirement): once `check_text` is post-freeze-only, this
+    message becomes the entire user-facing surface of the language for every
+    juxtaposed/paren-less spelling, not a Rust/`parser_postfreeze`-only
+    curiosity.
   - **`aitna/fuzz.py` — emits pre-freeze source, 91 juxtaposition spots across ~8
     generators + shared helpers** (`_solid`/`_body_solid`/`_solid_prim`/`_edged_prim`/
     `_mount_layout` + inline f-strings: `cube (x)`, `box (a) (b)`, `cyl a b`,

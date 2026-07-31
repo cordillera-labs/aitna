@@ -38,6 +38,7 @@ PYTHONPATH=. python3 grammar_freeze/canon_completeness.py # canon field coverage
 PYTHONPATH=. python3 grammar_freeze/clause_binding.py     # a clause never binds as a call arg
 PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust on one source
 PYTHONPATH=. python3 -m grammar_freeze.import_equiv       # Python↔Rust import surface
+PYTHONPATH=. python3 -m grammar_freeze.juxtaposition_parity  # retired-juxtaposition parse-error MESSAGE, byte-identical
 ```
 
 (The corpus is post-freeze source since the S4 flip, so every gate reads it

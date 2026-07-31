@@ -778,7 +778,7 @@ class Parser:
             coord = self.parse_at_coord()
             node = self._finish(A.At(node.line, node.col, base=node, coord=coord))
         if not self._no_juxt:
-            self._reject_juxtaposition()
+            self._reject_juxtaposition(node)
         return node
 
     # Tokens that may legally follow a complete operand (application + clauses
@@ -796,17 +796,38 @@ class Parser:
     # untouched because it isn't IDENT/KEYARG/NUM/SORT/a spaced `(`/`[`.
     _FOLLOW_CLAUSE_WORDS = CLAUSE_BLOCK | CLAUSE_EXPR | {"on"}
 
-    def _reject_juxtaposition(self):
-        """POST-FREEZE: application is parenthesised (§3.7) — a complete
-        operand followed by a token that would have STARTED an argument under
-        the retired juxtaposition grammar (a bare IDENT, the `name:` KEYARG
-        form, NUM, SORT, or a SPACED `(`/`[`) is a call missing its
-        parentheses. Head-agnostic (Alex, 2026-07-31): the trigger is the
-        ABSENCE of the `(`, never which head was written — no node/head
-        inspection here at all, so there is no per-head tailoring or lookback.
+    # A node shape that can legally take more postfix (a further call/subscript/
+    # clause/@-coord) — i.e. it denotes something CALLABLE/APPLICABLE, not a
+    # plain value. Used only to classify the node already built (a type check,
+    # not a backward token scan — no lookback, no per-head table).
+    _CALLABLE_NODE = (A.Name, A.Call, A.FieldAcc, A.At)
+
+    def _reject_juxtaposition(self, node: A.Node):
+        """POST-FREEZE: application is parenthesised (§3.7). Two DISTINCT
+        retired-grammar shapes are caught here, head-agnostic in both —
+        keyed on the absence of a `(`/on what precedes, never on which head
+        was written, so neither has per-head tailoring or lookback:
+
+        1. A complete operand followed by a token that would have STARTED an
+           argument under the retired juxtaposition grammar (a bare IDENT,
+           the `name:` KEYARG form, NUM, SORT, or a SPACED `(`/`[`) — a call
+           missing its parentheses (`rotate pi/2 (0,0,1)`).
+        2. A GLUED `(`/`[` attached to a node that is not itself
+           callable/applicable (`_CALLABLE_NODE`) — e.g. a parenthesised
+           arithmetic expression, a vector/list literal, a bare number — is a
+           value with an argument list glued on (`(0.5/2)(1,2,3)`,
+           `(1,2,3)(4)`). This is NOT a split compound argument (that framing,
+           `_compound_arg_error`, and its per-head `_ARG_SPLIT_HINT` table are
+           retired) — a value simply cannot be applied; only a call's own
+           head has parentheses. (A GLUED `(`/`[` after a `_CALLABLE_NODE` is
+           never seen here — `parse_postfix` already consumed it as the next
+           call/subscript, except when `node` is already an `A.Call`/`A.At`,
+           where CHAINING a second glued call is a pre-existing, unrelated
+           grammar/implementation gap this slice does not touch.)
+
         The DOF `rest:` clause (§3.4, `dof_dom ::= kind_name ('in' domain)?
         ('rest:' expr)?`) is the one place a KEYARG legally follows a bare
-        domain expr with no parens, so it is excluded explicitly."""
+        domain expr with no parens, so rule 1 excludes it explicitly."""
         t = self.peek()
         if t.kind == "KEYARG" and t.val == "rest":
             return
@@ -819,6 +840,12 @@ class Parser:
             raise ParseError(
                 f"unexpected {disp!r}: arguments go in parentheses — write "
                 f"`head(a, b)` or `head(k: v)`.",
+                t.line, t.col)
+        if (t.kind == "SYM" and t.val in ("(", "[") and not t.ws
+                and not isinstance(node, self._CALLABLE_NODE)):
+            raise ParseError(
+                f"unexpected {t.val!r}: a value can't take an argument list — "
+                f"arguments belong in the head's own parentheses, `head(a, b)`.",
                 t.line, t.col)
 
     def _gather_clauses(self, call: A.Call):
