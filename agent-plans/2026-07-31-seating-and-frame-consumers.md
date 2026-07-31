@@ -34,6 +34,108 @@ are the same missing law seen from different angles.
 
 ---
 
+## A0. First principles — which values carry extent
+
+Every defect in §0, and every loss catalogued in this plan, is one thing: a value
+with extent is projected onto a value without extent, and a consumer downstream
+needs what was dropped. This Part states the rule that decides where extent may
+live. It governs §A, §B and §D, and it decides question 0 on principle rather than
+by choosing the cheapest of three mechanisms.
+
+### A0.1 The rule is already in the source
+
+`aitna/types.py:33`:
+
+```python
+DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
+```
+
+> **A value carries extent if and only if its dimension is ≥ 1.**
+
+Not a new invention. `DIM` is a total function on the geometric sorts, and
+`checker.py:3481`'s `anchor_dim` already evaluates it statically for an anchor's
+expression — used for joint DOF accounting at `:4094`, then discarded. The static
+and analytic machinery exists; nothing carries its answer forward.
+
+A `Frame` is dimension 0. Its basis is **orientation, not extent** — three
+directions at a point, with no measure along any of them. That is why every
+projection onto a frame loses extent, and why the loss only shows on curved
+geometry: at dimension 0 a first-order sample is exact, and curvature is the
+second-order term it drops.
+
+### A0.2 Extent is baked into the sort. Facets qualify it.
+
+The answer to "facet or baked" is **baked**, and the existing facet vocabulary
+shows why. Facets are capabilities that describe the *shape* of an extent that
+already exists:
+
+| facet | what it says about `∂` or the extent |
+|---|---|
+| `Closed` | the boundary is empty — a loop, a watertight shell |
+| `Planar` | the extent lies in a plane |
+| `Charted` | the extent carries a coordinate system |
+| `OneSided` / `TwoSided` | which sides of the extent are real |
+| `Incident` | the extent is attached to a host's boundary |
+
+None of them says whether extent *exists*. Dimension does. So extent is not a
+facet, and a facet that tried to add extent to a dimension-0 value would be naming
+a loss rather than undoing it — the argument in §B, restated from the hierarchy.
+
+### A0.3 The enumeration
+
+| sort | dim | extent | `∂` is | who needs the extent |
+|---|---|---|---|---|
+| `Point` | 0 | none | — | — |
+| `Frame` | 0 | none (basis is orientation) | — | — |
+| `Path` | 1 | arc length | two endpoints, or empty when `Closed` | `sweep` rails, `extrude`, edge selectors |
+| `Axis` | 1 | nominal — see A0.4 | — | joint DOF, `revolve` |
+| `Surface` | 2 | a chart domain | a boundary loop, or empty when `Closed` | marks, seating depth (§D), `loft`, region ports |
+| `Solid` | 3 | a volume | its boundary surfaces (`Faces`) | booleans, `shell`, mass properties |
+| `FrameSet` | — | none: an aggregate of dimension-0 values | — | — |
+| `Group(elem)` | dim of `elem` | inherits from `elem` | inherits | inherits |
+| `Empty` | — | none | — | — |
+| `Anchor` | **undefined** | **undefined** | — | **the defect — see A0.5** |
+| `Scalar`, `Vec`, `Angle`, `Distance`, `Length`, `Count`, `Index`, `Scale`, `Ratio`, `Bool`, `String`, `Range`, `Ease`, `Material`, `Texture` | — | non-geometric | — | — |
+
+`FrameSet`'s row is §B's conclusion derived rather than argued: it is an aggregate
+of dimension-0 values, so it has no extent to carry, and no facet can give it one.
+
+### A0.4 `Axis` is the one row that needs a decision
+
+`Axis` is dimension 1, so by the rule it carries extent. Semantically it is a line
+for rotation, and `anchor a0 = axis(segment((-0.06, 0, 0.08), (0.06, 0, 0.08)))`
+builds one from a bounded segment. So an `Axis` value has endpoints and its
+consumers ignore them: a hinge uses the line, not the segment.
+
+Either the extent is real and something should read it — a hinge could refuse a
+DOF whose travel leaves the segment — or `Axis` is a dimension-1 sort whose extent
+is nominal, and the rule has one documented exception. Decide it; do not leave the
+hierarchy with a row whose extent nothing consumes.
+
+### A0.5 `Anchor` has no dimension, and that is the port defect
+
+`ANCHORV` is a sort (`types.py:16`) and is absent from `DIM`. An anchor names a
+point, an axis, or a face, so its dimension is whatever it names — and the type
+system has no way to say that.
+
+The mechanism already exists for exactly this shape. `Group(elem)` is parameterised
+by `Type.elem`. Parameterising the anchor the same way gives
+`dim(Anchor(T)) = dim(T)`, and the port question becomes static and analytic:
+
+> a port can serve a consumer that needs extent **iff** `dim(Anchor(T)) ≥ 1`,
+> and a seating-depth consumer (§D) **iff** `dim ≥ 2`.
+
+That answers question 0 from the hierarchy: the port carries what it names,
+`AnchorNode(kind='frame')` is the correct representation only for
+`Anchor(Point)` and `Anchor(Frame)`, and W1's closed-face refusal (§D.1) becomes
+`Closed` on the named `Surface` rather than a rule of its own.
+
+It also predicts the measured evidence in question 0 without being fitted to it. A
+Surface-valued anchor emits nothing today precisely because the representation has
+no room for a dimension-2 payload.
+
+---
+
 ## A. Marks consume a Surface. They are not frame consumers.
 
 **Settled (Alex, 2026-07-31): a mark needs its source surface, especially a curved
