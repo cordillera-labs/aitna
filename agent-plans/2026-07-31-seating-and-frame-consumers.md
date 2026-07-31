@@ -144,6 +144,31 @@ The boundary is enough on its own only where the host does not bulge through the
 interior of `F`. That holds for every metric chart in §D.3; a host that can bulge
 through the middle is out of scope by §D.4.
 
+**Two well-formedness conditions. Both were found by probing the rule rather than
+by writing it, and without them it is silent rather than wrong.**
+
+**W1 — the seating face must be a bounded patch.** A closed surface has `∂F = ∅`,
+and `max` over an empty set is undefined. Mounting a small sphere on a large one
+hits this: read `∂F` loosely as "the face" and the rule buries the small sphere
+entirely inside the host.
+
+The language already refuses the mirror image of this on the host side —
+`aitna/checker.py:452`, "a closed shell (`∂ solid`) has no single chart — select
+one face to mount on (§3.8)". The same fact holds for the mounted side, and the
+`Closed` facet already carries it. So a port whose selector is a closed surface is
+refused at declaration, with that message shape.
+
+With a well-formed port the case is well behaved: name a cap on the small sphere,
+`∂F` is its rim, and the rule buries the pole by the sum of both sagittas so the
+rim sits flush — a rivet seated in a curved hull. With no port at all, §E applies
+and the sphere's centre lands on the frame.
+
+**W2 — an overhanging face keeps the boundary points that hit.** If `F` overhangs
+`H`, the ray from some `p ∈ ∂F` along `−n̂` misses the host and `g(p)` is
+undefined — a 1 m plate on a 50 mm sphere. Do not refuse: an overhanging plate on
+a post is legitimate. Take the max over boundary points whose ray hits `H`, and if
+none hit, fall back to origin-at-frame per §E.
+
 ### D.2 The curvature matrix falls out of D.1
 
 Enumerated to confirm intent, not because each row is its own rule. Curvature is
@@ -258,6 +283,10 @@ Each step is independently falsifiable and none needs the next.
    arm. Converts a silent rigid-pose into the existing `E-CAP` steer.
 3. **Read the port in the stamping family (§C).** No grammar. Default unchanged, so
    the corpus cannot move; measure that it does not.
+   Fold in **W1** (§D.1) with this step: a port whose selector is a closed surface
+   is refused at declaration. It is a checker-tier rule on the `Closed` facet, it
+   needs none of the depth law, and it is what stops the small-sphere-on-large-
+   sphere case from being silent.
 4. **The site override (§C)** once question 2 is answered.
 5. **The depth law (§D)**, metric hosts only, behind a corpus measurement — it moves
    geometry, so it needs a golden review, not a regold.
