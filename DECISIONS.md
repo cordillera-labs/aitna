@@ -837,3 +837,140 @@ asset (grep + full-corpus `eval_shape` sweep over all 281 non-parametrized shape
 zero occurrences of the new message). The `compile_static` attach/finish
 recovery-granularity gap (above) is flagged, not fixed — pre-existing, out of
 scope.
+
+## `W-POLYGON-FLAT` promoted to `E-POLYGON-FLAT` — a HARD error, not a warning (RATIFIED by Alex, 2026-07-31)
+
+Alex's verbatim reasoning: "bump W-POLYGON-FLAT to error tier (it makes no sense
+to accept nonsense numbers we just drop anyway)." On scope: "accepting a 0 in z
+is fine, since it's technically more clear."
+
+**The predicate does not change, only the tier.** `polygon` lays its points in
+the XY plane and forces z ≡ 0. `_lint_polygon_flat`/`lint_polygon_flat`
+(`checker.py`/`sem.rs`) already fired on a point whose z is non-zero OR
+non-literal (the narrow "is it SAFE" test — a name or expression counts as
+unsafe even if it might evaluate to 0, since the checker never evaluates it).
+That exact predicate now raises a HARD error, renamed `E-POLYGON-FLAT`; the
+tier is encoded entirely in the code's prefix (`checker.py`'s `HARD` set / a
+`sem.rs` `HARD_SEV`/`HARD` membership) and the string the test harnesses key
+their expectation on, so promoting it was a rename plus two set-membership
+adds, not new logic.
+
+**Why `(x, y, 0)` stays legal and clean, not just accepted.** Writing the
+literal zero *states* the planarity rather than leaving it implied — Alex
+considers that clearer, not sloppier, so it is not merely tolerated but the
+*documented* spelling for a 3-tuple polygon point. A bare 2-tuple (no z at all)
+is equally legal, unchanged. What is refused is only a z the author cannot have
+meant: a **non-zero** literal (the profile was authored with real height and
+`polygon` would have silently thrown it away), or a **non-literal** z (a name
+or expression) — the checker cannot prove a non-literal is zero without
+evaluating it, and it deliberately doesn't (this is a static, syntactic test,
+not a symbolic-evaluation one), so the escape hatch for a value that legitimately
+computes to 0 is to write it as a bare 2-tuple instead, which carries no z claim
+to fail to prove.
+
+**The message's teaching content is kept, phrasing moved from silent-drop to
+refusal.** It still steers to a `polyline`/`catmull` of `(radius, 0, height)`
+points in the XZ plane for a profile that genuinely wants height — that advice
+was always correct and doesn't change — but it now says the profile is REFUSED
+outright, not that it "silently flattens", because acceptance no longer happens
+at all. Both front ends emit the identical string (verified byte-for-byte via
+`check_text` and `aitna check --json`).
+
+**The `W-REVOLVE-FLAT`/`polygon` deferral changes MEANING, not behavior.**
+`_lint_revolve_flat`/`lint_revolve_flat` already special-cased a `polygon`
+profile that trips the z-check: it returns without adding `W-REVOLVE-FLAT` (or
+the `I-REVOLVE-BAND` advisory), commented "W-POLYGON-FLAT owns this one" — a
+dedup against double-warning. The CODE PATH is unchanged (still bails the same
+way, same test), but the comment at both sites now explains why bailing is
+still correct once the owner is an error: the program is already refused for
+that profile, so an advisory on top would be noise on an invalid build, not an
+independent second finding. This is a semantic reframing of an existing branch,
+not new logic — no test's expected verdict changes as a result.
+
+**`polygon` stays deliberately OUTSIDE the strict-vector-arity contract**
+(`eval.rs` ~2838, the 2026-07-29 "strict vector arity" decision above) — this
+slice does not touch that boundary. `polygon`'s points are a genuine 2-D point
+list read by plain indexing tolerant of any length ≥ 2, not a 3-vector
+coercion through `_v3`/`.v3()`; a bare 2-tuple point is legal precisely because
+`polygon` never was a `_v3` consumer. This slice only refuses a z value that
+cannot have meant what it says — it does not newly require exactly 3
+components, and a 2-tuple point remains just as legal as it was before.
+
+**Corpus fallout: exactly one asset, wire byte-identical.**
+`aitna/eval/programs/geo_prim2d_probe.aitna`'s `blade` point list carried the
+corpus's ONLY trip of this predicate: `(0.1, 0.35, 0.9)`. Rewritten to the bare
+2-tuple `(0.1, 0.35)` (the non-zero z the profile never used dies with it), and
+— so the mixed 2-/3-tuple point-list coverage this asset exists to exercise
+doesn't evaporate — the previously-clean 2-tuple `(0.5, 0.3)` became the
+literal-zero 3-tuple `(0.5, 0.3, 0)`, the newly-documented planar spelling.
+Verified BYTE-IDENTICAL: serialized both the pre- and post-edit source through
+`ir.compile_ir`/`asset_to_json` and diffed — every field matches except the two
+`source_ref`/`placement_source_ref` `end_col`s on the `blade` part's own
+source line (112→110), an unavoidable, purely-textual consequence of the line
+getting two characters shorter, not a geometry change; with `source_ref` fields
+stripped the two IR objects compare EQUAL. This is the whole point of the
+rewrite being safe — the `0.9` was being dropped by the evaluator either way,
+so replacing it changes nothing the build ever saw. The other three `polygon`
+call sites in the corpus (`ornithopter_drone` ×2, `guard_rail`) use all-zero-z
+3-tuples and were already legal; grep + `diag_surface`'s full-surface sweep
+confirm no second asset trips the new error. The asset's header comment (the
+`polygon` bullet in the 2-D-prim gate table) and the `blade` part's inline
+comment were rewritten to say what's true now: a literal-zero 3-tuple is the
+documented planar spelling, a non-zero z is refused.
+
+**Regenerated, not hand-edited, everywhere a generator owns the file**:
+`grammar_freeze/gen_conformance.py --update` (the flat corpus twin, verbatim —
+1 file), `grammar_freeze/gen_ast.py --update` (the `corpus_ast` structural
+golden for the rewritten `blade` line — 1 file), `python3 -m
+aitna.test_ir_wire_postfreeze --update` (the post-freeze golden's provenance
+columns for the same line — 1 file), and `grammar_freeze/gen_sem.py` (updates
+`sem_cases/MANIFEST`'s `polygon_dropped_z.aitna` row to `E-POLYGON-FLAT` and
+drops `geo_prim2d_probe` from `W_EXPECT` entirely, since it no longer carries
+any W-code; `SEM_EXPECT`/`I_EXPECT` are untouched — no corpus asset carries
+`E-POLYGON-FLAT`, so the new `SEM_CODES` membership adds a gate with nothing
+to gate yet). Every one of these diffs is confirmed to touch ONLY the one
+asset — no other corpus row moved.
+
+**`SEM_CODES` registration (`grammar_freeze/gen_sem.py`) — the blind-spot this
+repo has been bitten by before.** `E-POLYGON-FLAT` is added to the `SEM_CODES`
+tuple that gates the corpus E-tier multiset (`SEM_EXPECT`); an E-code left out
+of that list is invisible to the per-asset E-SORT/E-DOF/E-CAP/E-ARG comparison
+the same way `W-POLYGON-FLAT` once sat unrecorded in a stale `W_EXPECT` before
+`diag_surface.py` existed to catch exactly this class of gap (`sem_parity.rs`'s
+own history comment). `diag_surface.py`'s FULL, unfiltered surface comparison
+is the backstop regardless (290/290, 0 divergent, confirmed this slice), but
+`SEM_CODES` is the narrower, faster-to-read gate and should not silently
+exclude a live E-code.
+
+**Negative fixture, in the tier where refused programs live.** Python:
+`run_tests.py`'s `NEG` dict (moved from `LINT`, since a `LINT` entry asserts
+`r.valid` — which is now false) — `NEG["polygon point carries a non-zero z
+(E-POLYGON-FLAT)"]`, plus a new `POS["polygon_explicit_zero_z"]` fixture
+pinning the literal-zero 3-tuple side clean. Rust: `sem_cases/MANIFEST`'s
+`polygon_dropped_z.aitna` row (regenerated to `E-POLYGON-FLAT` above) already
+serves as the `sem_parity.rs` `boundary_positives` fixture for the refused
+form; its membership match-arm list moved from the W- to the E- group.
+`sem.rs`'s own unit tests (`epolyflat`, renamed from `wpolyflat`) pin the same
+boundary directly, plus the revolve-deferral test
+(`polygon_dropped_z_revolve_yields_to_epolyflat`, renamed) and a new
+`severity_tiers_match_reference` assertion (`E-POLYGON-FLAT` → `"error"`).
+
+**Fixture/generator flush.** `aitna/fuzz.py::_polygon` already never emits a
+non-zero z (its own comment said so, for the warning; now updated to say
+"refuse" instead) — no generator anywhere mints a wrong-z polygon point, so no
+lever needed adding to `fuzz_sem`.
+
+**Gates, full battery:** `python3 -m aitna.run_tests` 578/0; `python3 -m
+aitna.bpy.test_eval` 802/0; `test_ir_wire`/`test_rigmath` both green; `cargo
+test -p aitna-core` 617/0; `cargo clippy --workspace --all-targets -- -D
+warnings` clean; `grammar_freeze.ir_equiv --gate` 355/355 PASS, ratchet
+unchanged (355/355/0/12/0/0); `grammar_freeze.diag_surface` 290/290, 0
+divergent; `grammar_freeze.oracle` 290/290 positives, 9/9 negatives, 4/4
+boundary; `grammar_freeze.same_source_equiv --strict` clean (622 total, 0 novel
+classes, the sole catalogued spin-desugar divergence only); `grammar_freeze.
+import_equiv` 290/290; `grammar_freeze.fuzz_sem 8000` 0 superset violations,
+styles OFF/ON. NO STOP-AND-REPORT triggered: exactly one corpus asset trips the
+new error (the pre-authorized `blade` point), the IR wire is byte-identical
+modulo the rewritten line's own provenance columns, no second asset trips
+`E-POLYGON-FLAT`, and the diagnostic never fires on a 2-tuple or a
+literal-zero 3-tuple (both front ends, live-probed).
