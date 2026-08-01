@@ -1463,7 +1463,7 @@ language's guarantee that DOF come only from explicit `param`s (§3.8, §12).
 
 **The real gap was the relation edge, not the lifting.** `place` poses N copies and
 registers no `attach_parent` edge, so `B-LOOSE` fires on correctly seated geometry.
-`AUTHOR_FEEDBACK.md` AF-2 measured the cost on a real asset: an author rewrote a
+`AUTHORING_ISSUES.md` AF-2 measured the cost on a real asset: an author rewrote a
 bolt bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
 to satisfy the linter, and "the exported geometry is byte-identical". When the fix
 for a lint is bookkeeping rather than geometry, the lint measures the wrong thing.

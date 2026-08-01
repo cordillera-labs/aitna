@@ -1206,7 +1206,7 @@ either interpenetrate or they do not, and the depth is a number.
 
    **The real gap is the relation edge, not the lifting.** `place` poses N copies
    and registers no `attach_parent` edge, so `B-LOOSE` fires on them. That is
-   `AUTHOR_FEEDBACK.md` AF-2, measured on a real asset: an author rewrote a bolt
+   `AUTHORING_ISSUES.md` AF-2, measured on a real asset: an author rewrote a bolt
    bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
    to satisfy the linter, and "the exported geometry is byte-identical".
 
@@ -1455,7 +1455,7 @@ budget the port and a negative corpus case with each step.
    steer. Move both refusals to the checker. No design content — the steers exist
    and their text is already written.
 7. **The stamping family registers its relation edge** (§F.5, and it closes
-   `AUTHOR_FEEDBACK.md` AF-2). `place`/`grid`/`ring`/`radial`/`linear` … `of {…}`
+   `AUTHORING_ISSUES.md` AF-2). `place`/`grid`/`ring`/`radial`/`linear` … `of {…}`
    pose copies onto a named host and emit no `attach_parent` edge, so `B-LOOSE`
    fires on geometry that is correctly seated. AF-2 notes the resolution machinery
    exists (`relation_resolution._attach_hidden_host_parts:149`). Measure that the
