@@ -1741,7 +1741,11 @@ are annotated, all coordinates are this shape's, and there's no `emit` bookkeepi
 
 ## 16. Agent cheatsheet
 
-A one-screen reference for generating Aitna; full detail in the cited sections.
+The minimal but COMPLETE language surface you need to write Aitna well — complete,
+so an author never has to guess a spelling; minimal, so it stops at what an author
+acts on, and does not restate the operational semantics or implementation detail.
+Full detail is in the cited sections. `spec/aitna_cheatsheet.md` is this section
+standalone.
 
 ### The algebra in one paragraph
 

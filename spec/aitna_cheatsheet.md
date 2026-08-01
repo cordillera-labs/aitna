@@ -5,8 +5,15 @@ of named `part`s). This is the standalone reference for *writing* Aitna. The
 checker (`python -m aitna.cli FILE`) certifies a program is valid; aim for zero
 errors. A worked example is at the end.
 
+**Scope: the minimal but COMPLETE language surface you need to write Aitna well.**
+Complete, so an author never has to guess a spelling — which makes this longer
+than one screen, and that is correct. Minimal, so it stops at what an author acts
+on: it is not an exhaustive account of the operational semantics, and it does not
+describe implementation detail an author does not need. Full detail is in the
+cited sections.
 
-A one-screen reference for generating Aitna; full detail in the cited sections.
+If you cannot find an answer here that an author needs, that is a defect in this
+document — fix it here, or file it in `AUTHOR_FEEDBACK.md`.
 
 ### The algebra in one paragraph
 
