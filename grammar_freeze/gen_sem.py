@@ -212,6 +212,20 @@ BOUNDARY = [
      "  let seats = ring(count:4, radius:0.1) on top\n"
      "  part studs = place(seats, by: (0,0,1)) of { stud() }\n}\n",
      "E-ARG"),
+    # step 6 (§F.5): `map(<FrameSet>)` and `attach … to:<FrameSet>` both checked
+    # clean and died at eval — the eval steers, moved to check time.
+    ("map_over_frameset",
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part g = map(seats) of { i -> cyl(0.01, 0.02) |> move((0, 0, i * 0.01)) }\n}\n",
+     "E-SORT"),
+    ("attach_to_frameset",
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part stud = cyl(0.01, 0.02)\n  attach stud to:seats\n}\n",
+     "E-SORT"),
     # W1 (seating §D.1): a port names a BOUNDED patch — a closed shell has
     # ∂F = ∅, so a seat has no rim to press. Refused at the anchor declaration.
     ("anchor_port_closed_shell",

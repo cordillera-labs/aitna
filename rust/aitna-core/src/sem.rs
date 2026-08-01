@@ -5155,6 +5155,18 @@ impl Sem {
                 return;
             }
         };
+        // step 6 (§F.5, checker.py check_attach): a FrameSet target checked
+        // clean and died at eval. attach seats ONE part; `place` is the poser.
+        if self.infer(to).sort == FRAMESET {
+            self.err(
+                "E-SORT",
+                "attach `to:` must evaluate to a Frame or Surface — got a \
+                 FrameSet; attach seats ONE part. Pose one copy per frame \
+                 with `place(<frames>) of { … }` (§4)"
+                    .into(),
+            );
+            return;
+        }
         let adim = match self.anchor_dim(to) {
             Some(d) => d,
             None => return,
@@ -7860,6 +7872,21 @@ impl Sem {
                          `ring`/`grid`/`radial`/`linear` … `on S of { … }` (§3.8)"
                             .into(),
                     );
+                }
+                // step 6 (§F.5, checker.py's map arm): `map(<FrameSet>)`
+                // checked clean and died at eval — the eval steer, at check
+                // time. `map` is the value functor; `place` poses.
+                if h == "map" {
+                    if let Some(p0) = pos.first() {
+                        if self.infer(p0).sort == FRAMESET {
+                            self.err(
+                                "E-SORT",
+                                "`map` takes a count, not a FrameSet — to place copies \
+                                 on a ring use `place (ring …) of {…}`"
+                                    .into(),
+                            );
+                        }
+                    }
                 }
                 // `by:` is a per-copy port name (§C) — resolved in the
                 // STAMPED shape's ports, never in this scope (checker.py

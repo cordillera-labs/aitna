@@ -942,6 +942,25 @@ plate = shape {
 }
 """)
 
+NEG["E-SORT map takes a count, not a FrameSet"] = ("E-SORT", """
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part g = map(seats) of { i -> cyl(0.01, 0.02) |> move((0, 0, i * 0.01)) }
+}
+""")
+
+NEG["E-SORT attach to: a FrameSet (attach seats ONE part)"] = ("E-SORT", """
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part stud = cyl(0.01, 0.02)
+  attach stud to:seats
+}
+""")
+
 NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
 w = shape {
   part ball = sphere(0.5)

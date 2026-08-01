@@ -4099,6 +4099,15 @@ class Checker:
             return
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
+        if self.infer(st.to).sort == FRAMESET:
+            # step 6 (§F.5): this checked clean and died at eval two stages
+            # later. attach seats ONE part; it does not distribute over a set —
+            # `place` is the poser (ratified: no lifting).
+            self.err("E-SORT",
+                     "attach `to:` must evaluate to a Frame or Surface — got a "
+                     "FrameSet; attach seats ONE part. Pose one copy per frame "
+                     "with `place(<frames>) of { … }` (§4)", st)
+            return
         adim = self.anchor_dim(st.to)
         if adim is None:
             return  # unknown anchor dimension; can't account, stay silent
@@ -6000,6 +6009,12 @@ class Checker:
             return group_of(T(SOLID, FIELD, FACES, EDGES))
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
+            if h == "map" and e.pos and self.infer(e.pos[0]).sort == FRAMESET:
+                # step 6 (§F.5): checked clean, died at eval — the eval steer,
+                # now at check time. `map` is the value functor; `place` poses.
+                self.err("E-SORT",
+                         "`map` takes a count, not a FrameSet — to place copies "
+                         "on a ring use `place (ring …) of {…}`", e)
             self._infer_named_policy(e)   # + `facing:inward|outward` enum on a direct-surface mount
             # `map` binds a VALUE per index (§F.5/collections D6) — it has no chart
             # layout to define, so an `on` clause is refused rather than typed as a
