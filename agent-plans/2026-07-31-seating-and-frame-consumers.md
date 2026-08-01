@@ -251,7 +251,7 @@ So the language has two region forms:
 Both denote a rectangular region of `top`. Nothing in either spelling says which
 coordinate system its numbers are in. That is the same axis as the charted
 `radius:`/`at:` finding — a `Distance` and a `Ratio` in one call, unmarked — and
-it is `agent-plans/2026-07-31-numeric-sorts.md` Part 4's question arriving here.
+it is `agent-plans/2026-07-29-numeric-sorts.md` Part 4's question arriving here.
 
 **Settle the coordinate system before widening the vocabulary**, because widening
 commits more primitives to the world-units spelling.
@@ -750,8 +750,15 @@ than the gap this law exists to remove, because it is invisible in the source an
 it breaks reproducibility rather than geometry.
 
 An analytic inset is a pure function of the source. **So the law applies exactly
-where the chart is metric, and falls back to origin-at-frame everywhere else** —
+where the inset is analytic, and falls back to origin-at-frame everywhere else** —
 the same line `B-DECAL-DIST-CYL` already draws for distributed decals.
+
+**Corrected 2026-08-01: this line said "where the chart is metric", which
+contradicted §D.3 above it.** §D.3 gives closed-form `g` for `conical`,
+`spherical` and `tubular`, and all three are `metric=False` in `chart.py`
+(`:596`, `:623`, `:787`). The old wording therefore excluded the exact three cases
+§D.3 had just given formulas for. See §F.9 — the property this law needs is a
+fourth one, and it does not live on the chart at all.
 
 ---
 
@@ -842,10 +849,18 @@ either interpenetrate or they do not, and the depth is a number.
    seating consumer both, and `kind='frame'` stays only for anchors with no face —
    `point(…)` and `axis(…)`.
 
-1. **Is the metric-only restriction acceptable?** It means the same source seats
+1. **Is the analytic-only restriction acceptable?** It means the same source seats
    differently on a `revolve` host than on a mesh-equivalent one. The alternative
    is a non-reproducible IR wire (§D.4), so the restriction looks forced, but it
    should be stated in the spec rather than discovered.
+
+   **§A0.9 sets the precedent, and it narrows this question to one point.** There,
+   the same choice was ratified as degrade-with-a-lint rather than refuse. §D
+   currently degrades SILENTLY — it falls back to origin-at-frame and leaves
+   `B-OVERLAP` to report the consequence. So the question is no longer "is the
+   restriction acceptable" but **"does §D owe the author a `B-SEAT-APPROX` at the
+   moment it declines to compute the inset?"** `B-OVERLAP` fires on the symptom,
+   not on the cause, and it cannot say "this host has no analytic inset".
 2. **The site-override spelling.** `place(seats, by: rim)` reuses the word in a
    second grammatical category. A different word would keep the categories clean
    at the cost of one more thing to learn.
@@ -929,6 +944,31 @@ either interpenetrate or they do not, and the depth is a number.
    diagram is a distinct construction, not the planar one run on `(u, v)`, and
    running the planar one on a wrapping periodic domain is wrong at the seam as
    well as at the poles.
+
+9. **§D needs a FOURTH property, and it is not on the chart (OPEN, found
+   2026-08-01).** §D.4 said the depth law "applies exactly where the chart is
+   metric". §D.3 gives closed-form `g` for `conical`, `spherical` and `tubular`,
+   and `chart.py` marks all three `metric=False`. The two statements cannot both
+   hold. §D.4 is corrected above; the property it should name is still open.
+
+   §A0.10 says why the confusion was structural rather than careless. `metric` is
+   `Orthogonal ∧ ConstScale`, and **the seating law needs neither**. `g(p)` is a
+   ray cast from one boundary point along one fixed direction. It does not divide
+   a length by `E_u`, so a varying scale factor costs it nothing — which is
+   exactly why a cone is fine for §D and refused by the flag §D.4 cited.
+
+   What it does need is that the **host's surface is an analytic quadric**, so the
+   ray-surface intersection has a closed form. Note where that property lives:
+   §A0.10's three are properties of a CHART, and this one is a property of the
+   HOST PRIMITIVE. A sphere is a quadric whatever chart is laid on it.
+
+   So the boundary is drawn by the host constructor — `plane`, `cylinder`, `cone`,
+   `sphere` exactly; a general `revolve` profile is a 1-D root find, which is the
+   same determinism question §A0.9 answered NO to for geodesics. Whether §A0.9's
+   answer transfers verbatim, or a 1-D root find on a monotone profile is
+   tractable enough to be exact where an ODE is not, is the open part.
+
+   Settle this before build step 5. It changes which hosts step 5 must measure.
 
 ## G. Build order
 
