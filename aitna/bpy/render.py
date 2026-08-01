@@ -1390,7 +1390,21 @@ def build(nodes, params):
     E.EVAL_SKIPS.clear()
     parts, joints, part_owner = E.eval_assembly(
         sd, params, program=nodes, base_dir=BASE_DIR)
-    sub_finishes = list(E.EVAL_FINISHES)   # propagated sub-shape finishes (base priority)
+    # `EVAL_FINISHES` = harvested/instanced finishes ++ the shape's OWN
+    # (`_assembly_graph_with_instances` appends `eval_materials(sd, params)`
+    # last — DECISIONS 8c88f54). `drive_materials` re-evaluates ONLY the own
+    # suffix per frame and prepends `_ANIM_SUB_FIN`, so `_ANIM_SUB_FIN` must be
+    # the harvested PREFIX alone. Slice the own suffix off by LENGTH — the
+    # manifest is value-invariant in order/length (the ordinal law in
+    # drive_materials' docstring), so the length at build params equals the
+    # length at any animated value. Capturing the WHOLE list here (the
+    # pre-8c88f54 code) put a rest-value copy of every own finish at the
+    # ordinals `_ANIM_MAT_PLAN` indexes, so material-channel animation wrote
+    # every frame from the frozen copy.
+    _own_n = len(E.eval_materials(sd, params, program=nodes, base_dir=BASE_DIR))
+    sub_finishes = list(E.EVAL_FINISHES)
+    if _own_n:
+        sub_finishes = sub_finishes[:-_own_n]
     if E.EVAL_SKIPS:   # surface dropped parts LOUDLY — a skip is usually a real bug
         uniq = {(s, p): err for s, p, err in E.EVAL_SKIPS}
         print(f"\n  ⚠ {len(uniq)} PART(S) DROPPED at eval (the model is INCOMPLETE):")

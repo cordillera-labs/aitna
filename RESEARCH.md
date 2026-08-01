@@ -1320,3 +1320,39 @@ wraps the body in `Block`, so the naive port (`body` as the expression)
 silently INCLUDES closures-with-locals — a classification the reference
 defers on. Gate on `body.locals.is_empty()` when porting any `of { … }`
 body inspection.
+
+## A global captured off `EVAL_FINISHES` encodes the manifest's SHAPE — a contract change there breaks by-ordinal consumers silently
+
+Found 2026-08-01 triaging four `test_geo` failures that survived ten days.
+When `6ef0dfc` (materials-into-IR v2) made `EVAL_FINISHES` carry the FULL
+manifest (harvested ++ own), two dependents in `aitna/bpy/render.py` kept
+the old contract: `build()` still captured the whole list into
+`_ANIM_SUB_FIN` ("sub-shape prefix only"), and `drive_materials` still
+rebuilt the per-frame manifest as `_ANIM_SUB_FIN + eval_materials(...)`.
+Every own finish then appeared twice — a frozen rest-value copy at the
+ordinal `_ANIM_MAT_PLAN` indexes, and the animated one past it, never read.
+Result: every material-channel keyframe carried the rest value. Three tests
+(`material-channel anim`, `material cycle anim`, `edge wireframe anim`)
+failed through this one defect.
+
+Two lessons. First, the failure was silent twice over: the keyframes
+inserted "successfully" (wrong values are not an error), and the
+`try/except: pass` around `keyframe_insert` would have swallowed a loud
+version. Second, the drift went unseen because the Blender suite did not
+run at `6ef0dfc` — the geometry backend is optional, so a manifest-contract
+change verified only by `run_tests`/goldens can still break `aitna/bpy`.
+When a change re-shapes a module-level list another module consumes BY
+ORDINAL, grep for every consumer of that global before landing it.
+
+## The corpus-fallout sweep for a spelling change must include TEST FIXTURES, not just `.aitna` files
+
+Found 2026-08-01, same triage. `b7fd150` (decision 2) changed what a plain
+2-tuple means for charted `linear`'s `spread:` — from `_split2` truncation
+to a RANGE "fill u from lo to hi". The commit fixed the corpus fallout
+(`gauges.aitna` and siblings) but missed `test_geo.py`'s inline
+`periodic mount wraps` fixture, still spelled `spread:(0.0833,0)`. Under
+the new semantics that fills 8% of the torus instead of pitching 12 pods
+around it — the test failed with a message that pointed at the WRAP
+machinery, which was innocent. A semantics change to an accepted spelling
+needs a grep over `test_*.py` inline sources and probe strings, not only
+`**/*.aitna`.
