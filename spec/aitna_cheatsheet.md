@@ -264,7 +264,7 @@ points you back to `shell`).
 ### Selecting faces & edges (by meaning — never an index or a literal coordinate)
 
 ```
-planar on s normal:(0,0,1)        a flat face, named in the host's OWN frame ((0,0,1) = its
+planar(normal:(0,0,1)) on s       a flat face, named in the host's OWN frame ((0,0,1) = its
                                   top); the chart carries the tilt, so the SAME selector MOUNTS
                                   and FINISHES the identical face however the host is turned —
                                   never hand-compute a world normal (a real face's local normal;
@@ -283,7 +283,7 @@ faces from <halfspace>            the PLANAR face a `halfspace` cut — one sele
                                   face charts analytically, so a layout lands flush on the slope).
                                   A non-halfspace cutter can be finished but NOT mounted (no single
                                   planar face — cut with a `halfspace` to mount on the cut face).
-cylindrical on s axis:(0,0,1)     a native curved face (also conical / spherical)
+cylindrical(axis:(0,0,1)) on s    a native curved face (also conical / spherical)
 cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
                                   (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
                                   prism). at:start = the first profile / rail t=0 / θ=0 / base; at:end
@@ -291,7 +291,7 @@ cap on s at:end                   the flat END cap of a profile-along-an-axis so
                                   = BOTH ends; a pointed cone has only at:start (its base).
                                   Handles tapered, rail-posed, and rotated ends; the same selector
                                   MOUNTS and FINISHES the identical face.
-tubular on (sweep (disc r) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
+tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
@@ -341,8 +341,8 @@ A swept edge-tube carries an **arc-length U** (0..1 along the rail), continuous 
 assembled loop — the coordinate a travelling emissive trace scrolls along (§ animation).
 
 `∂` on a **curved** face selects a *cone* of facets (those within ~15° of `normal:`), then
-assembly merges them into ONE rim and drops the tessellation seams — so `∂ (planar on cyl
-normal:(1,0,0))` is a full-height loop on the +X strip of the wall, not a single facet nor a
+assembly merges them into ONE rim and drops the tessellation seams — so `∂ (planar(normal:(1,0,0))
+on cyl)` is a full-height loop on the +X strip of the wall, not a single facet nor a
 seam-riddled patch. Prefer the shape selectors (`cylindrical`/`spherical`/`faces from …`)
 when you mean a whole curved face; `planar … normal:` on a curved wall gives a facet-cone
 rim whose width tracks the ~15° cone, so it's a *region* rim, not an exact geometric edge.
@@ -434,7 +434,7 @@ syntax as paths and frames, just one dimension up:
 surf @ (u,v)                       a single Frame on the face (the keystone)
 surf @ (a..b, c..d)                a sub-patch: a restricted+rescaled Surface (region-mount)
 attach e to:(surf @ (u,v))         SEAT one part on the face: orient e's +Z → n̂ AND translate
-attach cover to:(planar on plate normal:(0,0,1)) at:(0.5,0.5)   the WHOLE idiom: seat cover CENTERED & square on
+attach cover to:(planar(normal:(0,0,1)) on plate) at:(0.5,0.5)   the WHOLE idiom: seat cover CENTERED & square on
                                    plate's TOP face (select host face by normal → attach on it; center = (0.5,0.5))
 e |> move (surf @ (u,v))           only TRANSLATE e's origin to the chart point (NO reorient)
 grid  rows:R cols:C … on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
@@ -452,7 +452,7 @@ it fills that chart fraction edge-to-edge regardless of element count/size, so t
 block lands in the right region even if you guessed the axis sense (worst case it is
 the mirror-image corner, still confined). Prefer that over hand-placing with `at:` +
 a metric pitch, which floats or lands in the wrong band if the direction is off.
-`planar on <solid> normal:n` charts an axis-aligned BBOX face, so `n` must be a
+`planar(normal:n) on <solid>` charts an axis-aligned BBOX face, so `n` must be a
 CARDINAL ±X/±Y/±Z of the host's own frame (a rotated host is fine — its LOCAL top
 is still `(0,0,1)`). An OBLIQUE face has no bbox face and is
 refused (loud E-CAP, not a silent float). To mount on a slanted face: if it is a
@@ -499,10 +499,10 @@ rotationally-symmetric part (a knob, a light); reach for `attach … to:` to sea
 must face out of the surface.
 
 **Seating on a HOST'S face — the canonical idiom.** To put part B on solid A's face, select
-the face by normal and attach on it: `attach B to:(planar on A normal:N) at:(u,v)`. A face
-seat needs a chart coord — there's NO bare-`Surface` default (`attach B to:(planar on A
-normal:N)` alone → `E-DOF`, "add `at:(u,v)`"); **center = `at:(0.5,0.5)`, or the sugar
-`@ center`** (`attach cover to:((planar on plate normal:(0,0,1)) @ center)` ≡ `… @ (0.5,0.5)`
+the face by normal and attach on it: `attach B to:(planar(normal:N) on A) at:(u,v)`. A face
+seat needs a chart coord — there's NO bare-`Surface` default (`attach B to:(planar(normal:N)
+on A)` alone → `E-DOF`, "add `at:(u,v)`"); **center = `at:(0.5,0.5)`, or the sugar
+`@ center`** (`attach cover to:((planar(normal:(0,0,1)) on plate) @ center)` ≡ `… @ (0.5,0.5)`
 — `@ center` is the face-chart centre, matching `solid @ center`). The seat lands
 SQUARE: with `roll:0`, `at:(u,v)` aligns B's +X/+Y to the face's OWN in-plane axes (top face
 N=+Z → +X/+Y; +X side → +Y/+Z) — no hidden yaw, so a rectangular B keeps its orientation
@@ -520,8 +520,8 @@ named-surface mount-host binding that a hand-computed `move (0,0, base_z + h/2)`
 `grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any
 combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold to a
-`Solid`. The chart tracks the host's FULL transform — move AND rotate — so `planar on
-<tilted panel> normal:(0,0,1)` charts the panel's actual tilted face (`normal:` names a
+`Solid`. The chart tracks the host's FULL transform — move AND rotate — so `planar(normal:(0,0,1))
+on <tilted panel>` charts the panel's actual tilted face (`normal:` names a
 face in the host's OWN frame — `(0,0,1)` = its top — and the chart carries it wherever
 the host is turned). Mounting on a `|> rotx`'d / `|> move`d face just works — and so
 does mounting on an `attach`-SEATED part: a selector charts the part where its seat
@@ -538,9 +538,9 @@ use `at:(u, v)` to pin the row's v off-centre instead. `grid`'s `gap:(du,dv)` is
 of arc-lengths (`gap` is metric — needs a flat/cylindrical face; `spread:` is the
 normalized 0..1 pitch for any charted surface):
 ```
-surface deck_top = planar on deck normal:(0,0,1)
+surface deck_top = planar(normal:(0,0,1)) on deck
 part buttons = linear count:5 offset:0.18 on deck_top of { button }        -- a row along u
-surface front = planar on cab normal:(0,1,0)
+surface front = planar(normal:(0,1,0)) on cab
 part ports = grid rows:4 cols:1 gap:(0, 0.28) on front of { port }         -- a column: rows→v
 ```
 
@@ -552,7 +552,7 @@ the panel is angled:
 part key = cube (0.1,0.1,0.04)
 joint depress = slide key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
 ```
-(`panel_face = planar on cabinet normal:(0,0,1)`, tilted with the cabinet — the frame
+(`panel_face = planar(normal:(0,0,1)) on cabinet`, tilted with the cabinet — the frame
 carries the tilt, so you never hand-compute a normal or a slide direction.) Use a bare
 `attach` only to seat a part that has NO joint; adding an `attach` AND a joint to the same
 frame makes the attach dead code (`W-REL-OVERRIDE` — the joint already seats it).
@@ -571,15 +571,15 @@ for `… on (cylindrical on cyl)` whenever the fittings must sit ON a round wall
 **Inner vs outer wall of a HOLLOW host — `facing:inward | outward`** (default `outward`). On a
 hollow band (`annulus … |> extrude`) or a hollow pipe (`sweep (annulus …) along rail`), the
 selector defaults to the OUTER wall; add `facing:inward` to mount on the INNER bore wall instead
-(radius = the annulus inner, normal facing the axis): `cylindrical on (annulus 0.4 0.6 |> extrude
-1) facing:inward`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical on
-bore facing:inward) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
-annulus-extrude — no `faces from` handle needed). `finish (tubular on <hollow pipe> facing:inward)`
+(radius = the annulus inner, normal facing the axis): `cylindrical(facing:inward) on (annulus 0.4 0.6
+|> extrude 1)`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical(facing:inward)
+on bore) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
+annulus-extrude — no `faces from` handle needed). `finish (tubular(facing:inward) on <hollow pipe>)`
 likewise paints only the swept pipe's BORE wall (facing:outward, the default, only its outer wall).
 `facing:inward` on a SOLID host (a plain `cyl`, a disc-swept tube) or a `cone`/`sphere` (whose
 hollow form is an un-charted boolean) → E-CAP for a mount; a finish just selects nothing.
 More hollow hosts: a **`|> shell`ed** solid has a real inner wall at `radius − thickness` —
-`cylindrical on (cyl 0.5 1 |> shell 0.06) facing:inward` mounts on the shelled bore. A **`revolve`
+`cylindrical(facing:inward) on (cyl 0.5 1 |> shell 0.06)` mounts on the shelled bore. A **`revolve`
 shell** (a vase/lathe/bowl/dish/dome) is a DIRECT surface, so its `facing:` rides the mount
 combinator instead of a selector: `grid … on (revolve … tau) facing:inward of { … }` seats on the
 concave (interior) side (default `outward` = the convex outside). To make a bowl/dish you can mount INSIDE, revolve
@@ -648,8 +648,8 @@ To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must
 (`sweep (disc r) along rail`) is a **Solid tube** — `on` it directly is `E-SORT`; to wrap
 just its WALL (studs around a solid pipe/torus, excluding the end caps) use `tubular on
 <that solid sweep>`, which charts the tube skin (u along the rail — periodic if the rail
-closes → a torus — v around the section). Or mount on a flat FACE with `planar on <swept>
-normal:(0,0,1)`.
+closes → a torus — v around the section). Or mount on a flat FACE with `planar(normal:(0,0,1))
+on <swept>`.
 
 Booleans over groups (a Group is a functor → map, never silently fold):
 ```
@@ -710,7 +710,7 @@ badge bends around a cylinder wall) and the relief fuses into the host part —
 one piece, and the relief's own faces are a `finish` target:
 
 ```
-surface top   = planar on post normal:(0,0,1)     -- any face selector hosts a mark
+surface top   = planar(normal:(0,0,1)) on post    -- any face selector hosts a mark
 surface medal = disc 0.1 on top @ (50%,50%)       -- @ (u%,v%) anchors in the chart; @ center = the middle
 emboss  medal depth:0.03 with:hazard_red          -- raise + paint in one line (∪ into the part)
 engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line (∖ out of the part)
@@ -835,8 +835,8 @@ Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully 
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
 `move (x,y,z)` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
 the host. Resize the host (or change a build param) and the moved part
-silently drifts off the surface — it floats or sinks in. `attach part to:(planar on host
-normal:… @ (u,v))` re-samples the host's ACTUAL geometry every build, so the seat co-varies
+silently drifts off the surface — it floats or sinks in. `attach part to:(planar(normal:…) on host
+@ (u,v))` re-samples the host's ACTUAL geometry every build, so the seat co-varies
 for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for a raw `move`
 only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
 to land it on another part's face.
@@ -846,9 +846,9 @@ outward — a foot's normal points down out of the sole, the deck's up out of th
 and the mate presses them together: the part sits ON the target, right-side-up, no
 computed z. Ports track geometry, so resizing either part keeps the joint flush:
 ```
-attach cap to:(planar on tank normal:(0,0,1) @ center)
-           by:(planar on cap  normal:(0,0,-1) @ center)   -- cap seats flat on the tank top
-attach b   to:(planar on deck normal:(0,0,1) @ center) by:foot
+attach cap to:(planar(normal:(0,0,1)) on tank @ center)
+           by:(planar(normal:(0,0,-1)) on cap @ center)   -- cap seats flat on the tank top
+attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
                                                           -- bare = b's OWN `anchor foot = frame …` port
 ```
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
@@ -891,7 +891,7 @@ pedestal = shape {
 antenna_head = shape {
   part collar = cyl 0.1 0.03
   part rod    = cyl 0.02 0.3 |> move (0, 0, 0.165)
-  anchor foot = planar on collar normal:(0,0,-1) @ center   -- its own underside, outward
+  anchor foot = planar(normal:(0,0,-1)) on collar @ center   -- its own underside, outward
 }
 
 relay_mast = shape {
@@ -907,14 +907,14 @@ one `attach`, two ports, zero coordinates.
 
 A unit may also expose a whole REGION as its port — an anchor holding an unsampled
 Surface — when the composition site should choose the spot: `anchor side_wall =
-planar on body normal:(1,0,0)` in the unit, then `attach lamp() to:(cab.side_wall
+planar(normal:(1,0,0)) on body` in the unit, then `attach lamp() to:(cab.side_wall
 @ (0.5, v)) by:foot` in the kit. The chart re-samples the unit's built face every
 build, so the `(u,v)` seat tracks a resize the same way a sampled port does.
 
 **A joint MOUNTS the same way — the identical seat, plus its DOF:**
 ```
 joint scan = spin turret(barrel_l:0.6) to:hardpoint by:foot -> az: angle in 0..tau = 0
-joint sway = spin rotor to:(planar on mast normal:(1,0,0) @ center) by:foot reversed -> a: angle in 0..tau = 0
+joint sway = spin rotor to:(planar(normal:(1,0,0)) on mast @ center) by:foot reversed -> a: angle in 0..tau = 0
 ```
 `by:` on a hinge/spin/slide seats the subject exactly like `attach … by:` (the same
 mate — a spinning turret is placed like a static beacon), then frees the DOF about the
@@ -973,9 +973,9 @@ mirror-symmetrically (twin scan dishes converge/diverge together).
 whole group onto one anchor). One line → the whole family:
 ```
 part arms = mirror axis:x of { arm }
-attach arms by:shoulder to:(planar on body normal:(1,0,0) @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
+attach arms by:shoulder to:(planar(normal:(1,0,0)) on body @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
 part bolts = ring count:6 radius:.4 of { bolt }
-attach bolts to:(planar on plate normal:(0,0,1) @ (0.5,0.5))            -- each bolt lifted onto the face at its ring angle
+attach bolts to:(planar(normal:(0,0,1)) on plate @ (0.5,0.5))            -- each bolt lifted onto the face at its ring angle
 ```
 Bare `by:shoulder` seats each copy by its OWN carried `anchor NAME` handle (its shoulder,
 not its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
@@ -1058,7 +1058,7 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               The rule travels with the model — later automatic tuning re-checks it per
                               candidate, so an out-of-rule tuning is rejected, not silently built)
 anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
-surface surface top = planar on plate normal:(0,0,1)   region-selector of a SOLID (not needed for a Surface part)
+surface surface top = planar(normal:(0,0,1)) on plate   region-selector of a SOLID (not needed for a Surface part)
 joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
         joint r = slide fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
           UNITS BY SORT: a `ratio`-typed DOF/driver slides a FRACTION of its anchor rail (0→1 = the whole
@@ -1282,18 +1282,18 @@ asset = shape {
 
   finish hull   with:steel                 -- whole part
   finish canopy with:glass uv:box          -- uv: box | triplanar | generated | chart
-  finish (cylindrical on tank axis:(0,0,1)) with:grid uv:chart  -- chart = the region's OWN surface UVs:
+  finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  -- chart = the region's OWN surface UVs:
                                            --   geometry-following, seam-correct wrap around a wall,
                                            --   square tiles (metric tier = any flat face/cap + cylinder
                                            --   wall). Falls back to box on tubes/boolean faces. Prefer
                                            --   uv:chart for a checker/grid/image that should ride the
                                            --   surface; box for a world-space material look.
   finish hull.front with:painted           -- a named double_sided side
-  finish (planar on hull normal:(0,0,1)) with:steel       -- a flat face, by normal
+  finish (planar(normal:(0,0,1)) on hull) with:steel       -- a flat face, by normal
   -- TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):
-  finish (cylindrical on tank axis:(0,0,1)) with:brass    -- the curved WALL only …
-  finish (planar on tank normal:(0,0,1))    with:steel    -- … and its flat top cap (caps are
-  finish (planar on tank normal:(0,0,-1))   with:steel    --     reached one normal each)
+  finish (cylindrical(axis:(0,0,1)) on tank) with:brass    -- the curved WALL only …
+  finish (planar(normal:(0,0,1)) on tank)    with:steel    -- … and its flat top cap (caps are
+  finish (planar(normal:(0,0,-1)) on tank)   with:steel    --     reached one normal each)
   finish (tubular on pipe) with:brass      -- the WALL of a swept tube (torus/pipe); end caps stay clay
   finish (faces from peg) with:neon        -- the faces the boolean shares with operand `peg`
   finish pods with:[steel, brass]          -- a LIST cycles per element over an array part
@@ -1612,7 +1612,7 @@ coolant_stack = shape {
   part cap  = cone 1.0 0.4 |> move (0, 0, 1.3)
 
   anchor top   = point (0, 0, 1.7)
-  surface shell = planar on base normal:(0, 0, 1)
+  surface shell = planar(normal:(0, 0, 1)) on base
 }
 ```
 
