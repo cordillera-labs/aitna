@@ -352,6 +352,9 @@ mod tests {
         assert_eq!(kind_join("*", DISTANCE, SCALAR), DISTANCE);
         assert_eq!(kind_join("*", SCALAR, DISTANCE), DISTANCE);
         assert_eq!(kind_join("/", DISTANCE, SCALAR), DISTANCE);
+        // Ratio / Scalar = Ratio — the `spread:(100%/12)` idiom: a ratio
+        // split into N equal pitches is still a ratio.
+        assert_eq!(kind_join("/", RATIO, SCALAR), RATIO);
         // ratio × K = K, for ANY numeric kind K (incl. ratio×ratio=ratio).
         assert_eq!(kind_join("*", RATIO, DISTANCE), DISTANCE);
         assert_eq!(kind_join("*", DISTANCE, RATIO), DISTANCE);

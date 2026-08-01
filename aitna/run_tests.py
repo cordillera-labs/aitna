@@ -4982,6 +4982,11 @@ def main():
             # a Scalar DIVISOR coerces (K/1=K); a Scalar NUMERATOR over a
             # non-scalar divisor has no representable kind and erases.
             ("d1 / 2.0",  _TYKJ.DISTANCE, []),
+            # Ratio / Scalar = Ratio — the `spread:(100%/12)` idiom: a ratio
+            # split into N equal pitches is still a ratio. Pinned twice: a
+            # Ratio-sorted param, and the `%` literal (Num.ratio) itself.
+            ("r1 / 12",   _TYKJ.RATIO,    []),
+            ("100% / 12", _TYKJ.RATIO,    []),
             ("2.0 / d1",  _TYKJ.SCALAR,   []),
             # mixed distinct non-scalar kinds erase to Scalar SILENTLY — no
             # E-SORT of its own (this is NOT the geometric-operand gate above;
