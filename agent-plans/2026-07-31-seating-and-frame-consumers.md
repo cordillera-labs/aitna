@@ -1227,14 +1227,41 @@ either interpenetrate or they do not, and the depth is a number.
 
 ## G. Build order
 
-Each step is independently falsifiable and none needs the next.
+Each step is independently falsifiable and none needs the next, EXCEPT step 3,
+which needs step 0.
+
+**Every step lands in BOTH front ends.** A diagnostic added to
+`aitna/checker.py` needs its counterpart in `rust/aitna-core/src/sem.rs` (or
+`compile.rs`), with a byte-identical message — the precedent is `E-POLYGON-FLAT`
+(`_lint_polygon_flat` / `lint_polygon_flat`, 2026-07-31) and the arg-shape slice
+in `TODO.md`. `same_source_equiv --strict` does NOT catch a gap here: it compares
+PARSERS, not checkers. So every line estimate below is the Python half only;
+budget the port and a negative corpus case with each step.
+
+0. **Fix the `Closed` propagation on a restriction** — filed as
+   `TODO.md:1171`, "a surface sub-rect keeps `Closed`, so mounting on it is
+   wrongly refused". `@ (a..b, c..d)` returns `base` verbatim, so `Closed`
+   survives a restriction; it must not, because a proper sub-rect of a closed
+   shell HAS a boundary and is exactly the patch an author mounts on. Drop
+   `Closed` unconditionally, preserve the rest.
+
+   **This gates step 3.** §D.1's W1 decides "is `∂F` empty?" through `Closed`, so
+   until this lands W1 refuses a legitimate sub-rect port and reads as a seating
+   bug. Do not confuse it with `TODO.md:145` (`map (faces s)` inheriting `Closed`
+   from the parent shell), which is a different bug and is already DONE.
 
 1. **Refuse `place … on S`** (`E-ARG`), steering to the mark form. Two lines, and
    it closes defect 1's silent half. Precedent is ratified.
+
+   **Measured 2026-08-01 — the corpus cannot move.** An AST walk over all 290
+   corpus files (zero parse failures) finds **zero** `place` calls and **zero**
+   `map` calls carrying an `on` clause. Both this step and step 2 close a hole in
+   a form nobody writes, so a corpus diff of zero is the pass condition, not a
+   hoped-for outcome.
 2. **Extend `_distributed_mark_type` to `map`.** Same three lines as the `ring`
    arm. Converts a silent rigid-pose into the existing `E-CAP` steer.
-3. **Read the port in the stamping family (§C).** No grammar. Default unchanged, so
-   the corpus cannot move; measure that it does not.
+3. **Read the port in the stamping family (§C)** — after step 0. No grammar.
+   Default unchanged, so the corpus cannot move; measure that it does not.
    Fold in **W1** (§D.1) with this step: a port whose selector is a closed surface
    is refused at declaration. It is a checker-tier rule on the `Closed` facet, it
    needs none of the depth law, and it is what stops the small-sphere-on-large-
