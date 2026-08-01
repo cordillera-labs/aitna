@@ -1,9 +1,11 @@
 # Plan: Seating, and what consumes a Frame
 
 **Date:** 2026-07-31
-**Status:** DESIGN — not started. Parts A, B, C and E are settled in discussion
-(Alex, 2026-07-31) and are written here to be ratified into `DECISIONS.md` as
-they land. Part D's law is proposed, not settled. Nothing here is implemented.
+**Status:** DESIGN — not started. Parts A, B, C, D and E are RATIFIED and filed
+in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and §A0.8–§A0.12. Nothing here
+is implemented. What remains LIVE is §F's open questions and §G's build order;
+the ratified Parts stay in this file because they carry the measured evidence the
+`DECISIONS.md` entries cite.
 **Scope:** State one law for how a rigid body meets a frame, and one boundary
 between the things that consume frames and the things that need a surface. Both
 laws are missing today, which is why three silent-geometry defects share a root.
@@ -750,6 +752,8 @@ endorsed one, in the same file.
 
 ## A. Marks consume a Surface. They are not frame consumers.
 
+**RATIFIED — filed in `DECISIONS.md` (2026-08-01).** The evidence stays here.
+
 **Settled (Alex, 2026-07-31): a mark needs its source surface, especially a curved
 one.**
 
@@ -784,6 +788,8 @@ as legal that no code path consumes.
 
 ## B. A `FrameSet` is a set of frames. Nothing more.
 
+**RATIFIED — filed in `DECISIONS.md` (2026-08-01).** The evidence stays here.
+
 **Settled (Alex, 2026-07-31).** A consumer uses a `FrameSet` without knowing how it
 was generated. Correctness lives in generating the frames correctly and in each
 consumer's mounting idiom.
@@ -807,6 +813,8 @@ Under this Part that lifting is the rule, not a feature.
 ---
 
 ## C. The seat is declared on the mounted object
+
+**RATIFIED — filed in `DECISIONS.md` (2026-08-01).** The evidence stays here.
 
 `by:` is **statement grammar** (`spec/GRAMMAR_SPEC.md:898`), parsed only by
 `parse_attach` and `parse_joint`. Combinators are expressions, so they cannot carry
@@ -838,10 +846,16 @@ part studs = place(seats, by: rim) of { stud() }
 
 ---
 
-## D. How deep the seat sits — PROPOSED, not settled
+## D. How deep the seat sits — RATIFIED (Alex, 2026-08-01)
 
 Part C says *which* face seats. This Part says *how deep* it sits against this
 particular host.
+
+**Ratified (Alex, 2026-08-01): adopt the depth law.** Enough of its blockers are
+settled for it to be viable — §A0.5 gives the port a type that can hold a face,
+§A0.6 gives the region value, §A0.8 gives `∂F`, and §A0.9 sets what "closed-form"
+means. Two sub-questions stay open and neither reopens the law: §F.9 (which hosts
+it applies to) and §F.1 (whether declining to compute an inset emits a lint).
 
 ### D.1 One definition
 
@@ -950,6 +964,8 @@ fourth one, and it does not live on the chart at all.
 ---
 
 ## E. The default stays origin-at-frame
+
+**RATIFIED — filed in `DECISIONS.md` (2026-08-01).** The evidence stays here.
 
 **Settled (Alex, 2026-07-31).** Where D.1 does not apply, a body's own origin lands
 on the frame. Three reasons, and the third is the general one:

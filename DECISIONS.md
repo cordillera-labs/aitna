@@ -1113,3 +1113,305 @@ infers and propagates these kinds (see the corrected §3.3 of
 `agent-plans/2026-07-29-numeric-sorts.md`). Each `float(...)` on a sorted slot is a
 site that must read the kind instead. Land it slot by slot so each diff is
 reviewable.
+
+## Extent lives at dimension ≥ 1, and it is BAKED into the sort (RATIFIED 2026-08-01)
+
+Source: `agent-plans/2026-07-31-seating-and-frame-consumers.md` §A0.1–§A0.3.
+
+> A value carries extent if and only if its dimension is ≥ 1.
+
+Not a new invention. `aitna/types.py:33`'s `DIM` is already a total function on the
+geometric sorts, and `checker.py:3481`'s `anchor_dim` already evaluates it
+statically — for joint DOF accounting at `:4094`, then discards the answer. The
+static machinery exists; nothing carried it forward.
+
+A `Frame` is dimension 0. Its basis is **orientation, not extent** — three
+directions at a point, with no measure along any of them. That is why every
+projection onto a frame loses extent, and why the loss only shows on curved
+geometry: at dimension 0 a first-order sample is exact, and curvature is the
+second-order term it drops.
+
+**Extent is baked into the sort, not carried as a facet.** The existing facet
+vocabulary shows why: `Closed` says the boundary is empty, `Planar` says the extent
+lies in a plane, `Charted` says it carries coordinates, `OneSided`/`TwoSided` say
+which sides are real, `Incident` says it attaches to a host's boundary. Every one
+qualifies an extent that already exists; none says whether extent exists. Dimension
+does. A facet that tried to add extent to a dimension-0 value would name a loss
+rather than undo it.
+
+WHY it matters: three silent-geometry defects (that plan's §0) are one fault — a
+value with extent projected onto a value without it, with a consumer downstream
+needing what was dropped. This rule decides where extent may live, so the fix is
+one law rather than three patches.
+
+## `Anchor` is parameterised by what it names — `dim(Anchor(T)) = dim(T)` (RATIFIED 2026-08-01)
+
+Source: §A0.5. `ANCHORV` is a sort (`types.py:16`) and is absent from `DIM` — a
+geometric sort whose dimension is unspecified, which a primarily-static geometric
+type system cannot have.
+
+The container was designed to hold a frame as a mount point, a bounded region of a
+surface as a port, or both. The frame half shipped; the region half is accepted by
+the checker and implemented nowhere.
+
+**"Both" is derivable, not stored.** A region yields a frame; a frame cannot yield a
+region; and `@ coord` is the projection operator, which already exists. Measured: of
+273 corpus anchor declarations, 44 already end in an `@` projection plus 41 more in
+the parenthesised `(planar … on X) @ …` form — sites where the region existed in
+the source and was collapsed at the declaration, because the container could not
+hold it. No case needing both stored was constructible.
+
+So parameterise it the way `Group(elem)` already is via `Type.elem`:
+
+> a port serves a consumer needing extent **iff** `dim(Anchor(T)) ≥ 1`, and a
+> seating-depth consumer **iff** `dim ≥ 2`.
+
+`AnchorNode(kind='frame')` becomes correct only for `Anchor(Point)` and
+`Anchor(Frame)`. It predicts the measured evidence without being fitted to it: a
+Surface-valued anchor emits nothing today precisely because the representation has
+no room for a dimension-2 payload.
+
+It is **opt-in**: a port holds a region only where the author declares a
+Surface-valued anchor. An anchor ending in `@ center` stays `Anchor(Frame)` with
+today's behaviour and today's wire.
+
+## Marks consume a Surface; a `FrameSet` is a set of frames and nothing more (RATIFIED 2026-08-01)
+
+Source: §A and §B. Two halves of one boundary — what needs a surface, and what a
+set of frames may claim to be.
+
+**A mark needs its source surface.** A frame is a first-order point sample of a
+surface, which suffices for a rigid body, whose geometry does not depend on the
+host. A mark has extent ON the host, so on a curved surface its geometry depends on
+the surface across the whole footprint.
+
+**A `FrameSet` carries no provenance facet.** It is an aggregate of dimension-0
+values, so it has no extent, and no facet can give it one — §A0.3's row, derived
+rather than argued. A provenance facet would also be non-local: it makes a
+consumer's behaviour depend on how its operand was built, so a refactor that
+preserves the frames changes the geometry. Anything consuming a `FrameSet` uses it
+without caring how it was generated, and anything consuming a single `Frame`
+distributes over a set by `map`.
+
+## The seat is declared on the mounted object; the default stays origin-at-frame (RATIFIED 2026-08-01)
+
+Source: §C and §E. Where a body meets its frame is a property of the BODY, declared
+once as a port, not restated at every mounting site.
+
+**The default, where no port applies, is the body's own origin on the frame.**
+Three reasons, and the third is general:
+
+1. Overlap into a curved host is frequently what the author wants — a cylindrical
+   stud on a curved wall should sink in.
+2. An authored part that should seat by its base can put its origin there, which is
+   what a port already does.
+3. **Prefer the default whose failure mode is observable.** Origin-at-frame fails
+   toward overlap, and `B-OVERLAP` already detects and grades it by depth. Base
+   seating fails toward a hairline gap on a curved host, and the lint that would
+   catch it is `B-SEAM` — which SKIPS already-attached pairs by design, because
+   attachment is supposed to guarantee contact. Making base seating the default
+   would break that guarantee and then require `B-SEAM` to make a tolerance
+   judgment on exactly the pairs it currently trusts. Overlap needs no such
+   judgment: volumes either interpenetrate or they do not, and the depth is a
+   number.
+
+## The seating-depth law — inset is the max standoff over the seating face's boundary (RATIFIED 2026-08-01)
+
+Source: §D. Let `F` be the seating face named by the port, `∂F` its boundary, `H`
+the host surface, `n̂` the frame normal, and `g(p)` the signed distance from a
+boundary point `p ∈ ∂F` to `H` along `−n̂` — positive when `p` stands off the host.
+
+> **inset = max(0, max over `p ∈ ∂F` of `g(p)`)**
+
+Push in until no boundary point stands off the host, and never pull out. The
+boundary alone suffices wherever the host does not bulge through the interior of
+`F`, which holds for every host in scope.
+
+**Two well-formedness conditions, both found by probing the rule rather than by
+writing it.** Without them it is silent rather than wrong.
+
+- **W1 — the seating face must be a bounded patch.** A closed surface has `∂F = ∅`
+  and `max` over an empty set is undefined. The language already refuses the mirror
+  image on the host side (`checker.py:452`, "a closed shell (`∂ solid`) has no
+  single chart"); the same fact holds for the mounted side and the `Closed` facet
+  already carries it.
+- **W2 — an overhanging face keeps the boundary points that hit.** If `F` overhangs
+  `H`, the ray from some `p` misses and `g(p)` is undefined. Do not refuse — an
+  overhanging plate on a post is legitimate. Take the max over boundary points
+  whose ray hits, and fall back to origin-at-frame if none do.
+
+The curvature matrix falls out of the definition rather than being its own rule.
+Two rows deserve naming: **flat on concave is inset 0** (no placement of a flat
+face inside a bore touches everywhere, so the rim buries and `B-OVERLAP` reports
+the depth), and **convex on concave with matching radii is conforming** — `g ≡ 0`,
+which the definition gives without knowing it is a special case.
+
+**Scope is set by reproducibility, not by cost.** The inset becomes part of the
+mounted part's transform and that transform rides the IR wire. An inset sampled
+from a mesh is a function of tessellation, not of the source: two backends at
+different resolutions would emit different wires from identical source. So the law
+applies where the inset is ANALYTIC and falls back to origin-at-frame elsewhere —
+the line `B-DECAL-DIST-CYL` already draws.
+
+Two sub-questions stay open in the plan's §F and neither reopens the law: §F.9
+(exactly which hosts are analytic — a property of the host primitive, not of the
+chart) and §F.1 (whether declining to compute an inset owes the author a lint).
+
+## A non-rectangular chart region is defined by its BOUNDARY, not by a `(u, v)` predicate (RATIFIED 2026-07-31)
+
+Source: §A0.8. Every chart has a rectangular `(u, v)` domain today, which is why
+`ChartedMark.kind` stops at `disc | quad`, why a mark cannot be sub-restricted, and
+why a Voronoi partition was blocked.
+
+A spherical chart's `u` wraps and is undefined at `v = ±90°`, where a `Δu` has zero
+length. **Any region described as a `(u, v)` predicate inherits that**, so a cell
+containing a pole, or straddling the seam, has a degenerate description even when
+the region itself is perfectly well behaved.
+
+> A non-rectangular chart region is defined by its closed boundary `Path` on the
+> host surface.
+
+Three things fall out. The singularity stops mattering, because a boundary is
+intrinsic and a pole is an ordinary point on it. `∂F` comes for free, which is
+exactly what the seating law reads. And the vocabulary unifies: `disc`, `quad`,
+`ngon`, `polygon` and a Voronoi cell stop being five kinds and become one thing,
+differing only in which curve their constructor produces.
+
+## The chart metric tier — exact geodesics where closed-form, chart-space elsewhere with a lint (RATIFIED 2026-08-01)
+
+Source: §A0.9. A region construction uses geodesic distance where geodesic distance
+is closed-form, and chart-space distance elsewhere. The fallback emits a lint. The
+language does NOT solve geodesics numerically.
+
+| tier | charts | construction | diagnostic |
+|---|---|---|---|
+| developable | `planar`, `cylindrical`, `conical`, sweep / ribbon | unroll, then Euclidean — exact | none |
+| spherical | `spherical` | great-circle distance; cells bounded by great-circle arcs — exact | none |
+| general | general `revolve`, `loft`, swept tube | chart-space — approximate | `B-REGION-APPROX` |
+
+**The sphere is not the hard case.** It is not developable, but its geodesics are
+great circles, so distance is closed-form and a spherical Voronoi diagram is an
+exact construction. The general surface of revolution is the hard case: Clairaut's
+relation gives a conserved quantity, but the geodesic path is a generally
+non-elementary integral.
+
+**A general revolve is a real host but a rare one for this construction**, so it
+degrades with an announcement rather than being refused — one lint, against a whole
+class of shape being unavailable.
+
+**Numeric geodesics are refused for determinism, not cost.** `ROADMAP.md:33-56`
+puts the verification boundary at mesh baking: placement baking stays floats and
+transforms and stays byte-exact portable. A region boundary and a seat inset are
+placement-tier — they ride the wire as coordinates and transforms. An ODE solver
+there makes the wire a function of solver tolerance rather than of the source, and
+breaks it invisibly: identical source, two backends, two different wires. The
+roadmap already flags `atan2`/`hypot`/`math.dist` as bit-exactness-UNPROVEN at the
+curved tier; an iterative solve is far past that.
+
+What makes the degradation acceptable is that **the tier is a static property of
+the chart**, so the checker states it before anything runs. The author is never
+silently approximate.
+
+## `Chart.metric` is DERIVED — `Orthogonal ∧ ConstScale` — and developability is a third property (RATIFIED 2026-08-01)
+
+Source: §A0.10. `Chart.metric` (`aitna/bpy/chart.py:71`) is not a primitive
+property. Every consumer that reads it divides a real length by a scalar to get a
+chart-space step: `gap:`/`offset:` layout (`evaluator.py:3075`), distributed marks
+(`:3276`), a single relief (`:4036`), the IR footprint (`:5219`), and
+`_relief_footprint`'s `0.5 * w / E_u`. That division is correct exactly when `E_u`
+and `E_v` are CONSTANTS.
+
+On the first fundamental form `ds² = E du² + 2F du dv + G dv²`:
+
+| facet | condition | what fails without it |
+|---|---|---|
+| `Orthogonal` | `F ≡ 0` | `E_u` and `E_v` are not separable — a `u` step also moves you in `v` |
+| `ConstScale` | `E`, `G` constant over the domain | separable, but not scalars |
+| `Developable` | `K ≡ 0` | the patch does not unroll, so chart distance is not surface distance |
+
+> `metric ≡ Orthogonal ∧ ConstScale`
+
+Checked against every constructor in `chart.py`, this reproduces the stored flag
+exactly, `revolve`'s `metric=straight` included. **`Developable` is absent from the
+conjunction**, which is the landmine: the cone IS developable and is NOT
+`ConstScale` (`E = r(t)²` varies), so the boolean answers False to a question it
+was never asked. The sphere is `metric=False` too and has exact great-circle
+geodesics.
+
+**Naming.** `ConstScale`, not `Uniform` — `UNIFORM` (`types.py:50`) already means a
+Group whose elements are all one type (`checker.py:5856`, "weld needs a UNIFORM
+group"), and reusing it would break one-word-one-meaning. `PLANAR` is taken too.
+
+**Why this is the static-analysis fix and not a rename.** `Orthogonal` and
+`Developable` are pure functions of the constructor, so the four `E-CAP` gates move
+from eval time to check time. And it retires `straight = (rmax - rmin) < 1e-6`
+(`chart.py:892`) — an ε test on SAMPLED geometry deciding a categorical property —
+in favour of reading the profile: a revolve is `ConstScale` iff its meridian is a
+vertical segment, and `Developable` iff the meridian is straight at any slope.
+
+Two cells are inferred rather than measured and are marked MEASURE in the plan: the
+swept tube's `F` under a rotation-minimizing frame, and the loft's `F` behind its
+"generally warped" reason line.
+
+## The 2-D primitive vocabulary is the surface-anchor constructor (RATIFIED 2026-08-01)
+
+Source: §A0.11. The way a primitive is declared in chart space is also how a
+non-rectangular surface anchor is spelled. A circular port is `disc(r) on S`.
+
+Measured 2026-08-01, `anchor port = <prim> on top`: `disc` and `quad` are **VALID
+today**; `ngon`, `annulus`, `sector` and `polygon` are `E-CAP`. So half of it
+already works, and `Anchor(T)` needs no new syntax — `disc(0.02) on top` types as
+`T(SURFACE, ONESIDED, CHARTED)` and the anchor wraps what it names.
+
+**The gate is on the producer and scoped to the wrong consumer.**
+`checker.py:494`, in `_inf_charted_embed`, types the EXPRESSION `<prim> on <face>`,
+so its vocabulary restriction fires whatever consumes the result — an `anchor`
+declaration is refused with "charted marks take a `disc` or `quad` profile". That
+restriction is justified by relief and decal, which need footprint tessellation and
+UVs. **A port needs neither** — only the boundary curve, which each refused
+primitive already implies. So the port consumer unblocks by MOVING the gate to the
+consumers, before relief and decal do their own work.
+
+Also measured: that function's docstring claim that the value "is NOT a free
+operand (booleans/attach/transforms refuse it)" is stale. Both `anchor port =
+disc(0.02) on top` and `attach post to:spot at:(0.5, 0.5)` are VALID with no
+diagnostic. A stale scope comment is what let a mark restriction reach a port
+unnoticed.
+
+## A chart-space primitive is in WORLD UNITS; the `Ratio` form is refused (RATIFIED 2026-08-01)
+
+Source: §A0.12. `disc(0.02) on top` is in world units, because the language already
+has an explicit marker for a ratio and this is not it. `spec/GRAMMAR_SPEC.md:135`
+fixes `%` as the glued ratio suffix (`20% = 0.2`), a stray `%` is a lexical error,
+and the suffix sorts the literal as `Ratio`. "Unmarked means world units" therefore
+reads a distinction the grammar already draws rather than inventing a convention —
+an author who means a fraction has a way to say so, and did not use it.
+
+**The `Ratio` form is refused rather than defined.** `disc(20%) on top` requires the
+radius to be computed FROM `top`, and `top` is any chartable surface of arbitrary
+shape. The nearest generalised referent is something like the longest chord in chart
+space — unpredictable from the source, and on a general revolve not even a surface
+length. The intent already has an exact spelling: `let pad_r: Distance = body_r *
+0.2`. One `let` buys a referent that never surprises; a defined-but-unpredictable
+`%` would cost silent geometry.
+
+**Measured defect closed:** `disc(20%) on top` is VALID today with NO diagnostic and
+silently means radius 0.2 world units — wider than the 0.10-radius face probed. The
+kind is minted and enforced nowhere (`let x: Distance = 20%` is also VALID).
+
+**Corpus measured: zero bare-`Ratio` size arguments, so the gate is E-tier.** The
+three `%` hits (`aitna/eval/programs/control_pedestal.aitna`) are
+`disc(column_radius * 78%)` and kin — and `kind_join('*', Distance, Ratio)` is
+`Distance`, so the gate accepts them. `%` as a SCALE FACTOR against a named host
+dimension is the endorsed computed-relative spelling; what is refused is a size
+argument whose own kind is `Ratio`.
+
+**What stays a `Ratio`:** `top @ (0.2..0.8, 0.2..0.8)` — chart coordinates. The
+asymmetry is principled, not conventional: a chart's domain is normalized by
+construction, so a fraction of it has an exact referent, while a primitive's size
+has no host-relative referent until one is invented.
+
+Per numeric-sort rule 1, gating a slot needs a spec citation fixing its kind —
+**this decision is that citation**, so it lands in the spec before the gate. It does
+NOT settle numeric-sorts Part 4 generally; prim size args elsewhere (`cyl(0.10,
+0.04)`) keep taking a bare `num`.
