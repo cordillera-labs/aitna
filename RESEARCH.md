@@ -1261,9 +1261,15 @@ question and wrong for any other:
 - **`spherical` is `metric=False`** — "a sphere is doubly-curved — no metric chart"
   (`chart.py:623`). True, and it still has closed-form geodesics: great circles.
 
+The reason is that `metric` is a DERIVED predicate, not a primitive one. On the
+first fundamental form `ds² = E du² + 2F du dv + G dv²`, it is
+`Orthogonal (F ≡ 0) ∧ ConstScale (E, G constant)` — which is exactly the condition
+for `E_u`/`E_v` to be scalars, which is exactly what all four of its consumers
+need. Developability (`K ≡ 0`) is not in that conjunction.
+
 So any future distance-based construction on a chart — a Voronoi partition, a
-geodesic offset, a region boundary — must NOT branch on `metric`. It needs its own
-property, because developability and uniform spacing are different facts.
-`agent-plans/2026-07-31-seating-and-frame-consumers.md` §A0.9 ratifies the
-three-tier version (developable / spherical / general) and says why it stays a
-separate field rather than overloading the boolean.
+geodesic offset, a region boundary — must NOT branch on `metric`.
+`agent-plans/2026-07-31-seating-and-frame-consumers.md` §A0.10 carries the full
+measurement, the per-constructor table, and the naming collision that stops
+`ConstScale` being called `Uniform`: `UNIFORM` (`aitna/types.py:50`) already means
+a Group whose elements are all one type.

@@ -438,8 +438,124 @@ disagree in both directions:
   (`chart.py:623`). True, and irrelevant here: a sphere's geodesics are great
   circles, so it is tier 2 and exact.
 
-So the implementation adds a separate three-valued property on `Chart` beside
-`metric`. Do not overload the boolean.
+So the implementation must not overload the boolean. **§A0.10 supersedes the first
+draft of this line**, which proposed a second three-valued field beside `metric`.
+The better shape is to name the primitive properties and DERIVE `metric` from
+them, because `metric` is already a conjunction of two of them.
+
+#### A0.10 The chart property vocabulary — three primitives, one derived
+
+**Measured 2026-08-01.** `Chart.metric` (`aitna/bpy/chart.py:71`) is not a
+primitive property. Every consumer that reads it does the same thing: it divides a
+real length by a scalar and uses the result as a chart-space step.
+
+| site | what it divides |
+|---|---|
+| `evaluator.py:3075` | `gap:` / `offset:` layout spacing |
+| `evaluator.py:3276` | distributing marks over a chart |
+| `evaluator.py:4036` | a single mark — `relief` / `emboss` |
+| `evaluator.py:5219` | the IR footprint export |
+| `_relief_footprint` | `ru = _curv_radius(ch, …, (0.5 * w / E_u, 0.0))` — the division, in the open |
+
+That division is correct exactly when `E_u` and `E_v` are **constants**. So
+`metric` is the derived predicate *"`E_u`/`E_v` may be scalars"*.
+
+##### The three primitives
+
+Each is a condition on the chart's first fundamental form,
+`ds² = E du² + 2F du dv + G dv²`:
+
+| facet | condition | what fails without it |
+|---|---|---|
+| **`Orthogonal`** | `F ≡ 0` | `E_u` and `E_v` are not separable at all — a step in `u` also moves you in `v` |
+| **`ConstScale`** | `E`, `G` constant over the domain | separable, but not scalars — one number cannot stand for the whole domain |
+| **`Developable`** | `K ≡ 0` | the patch does not unroll to a plane, so chart-space distance is not surface distance |
+
+> **`metric ≡ Orthogonal ∧ ConstScale`.**
+
+Checked against every constructor in `chart.py`, this reproduces the existing flag
+exactly, `revolve`'s `metric=straight` included. **`Developable` is absent from the
+conjunction**, which is the whole of §A0.9's landmine: the cone is developable but
+not `ConstScale`, so the boolean answers `False` to a question it was never asked.
+
+| chart | `Orthogonal` | `ConstScale` | `Developable` | derived `metric` |
+|---|---|---|---|---|
+| `_flat_chart`, `_cap_chart_from`, `_planar_*` | ✓ | ✓ | ✓ | ✓ |
+| `_cylindrical_on_solid` | ✓ | ✓ | ✓ | ✓ |
+| `_conical_on_solid` | ✓ | ✗ (`E = r(t)²` varies) | **✓** | ✗ |
+| `_sweep_ribbon` | ✓ | ✓ | ✓ | ✓ |
+| `_spherical_on_solid` | ✓ | ✗ | ✗ | ✗ |
+| `_sweep_tube_chart` | RMF — MEASURE | ✗ | ✗ | ✗ |
+| `_revolve_shell` | ✓ | vertical meridian only | straight meridian only | `straight` |
+| `_loft_ribbon` | ✗ inferred — MEASURE | ✗ | ✗ | ✗ |
+
+Two cells are inferred rather than measured, and both are marked. The tube is
+framed by a rotation-minimizing frame, which makes `F` small but not provably
+zero. The loft's own `metric_reason` says "generally warped", and warped means
+sheared, which means `F ≠ 0` — but the reason line is prose, not a proof. Measure
+both before either cell is load-bearing.
+
+`_subrange` and `_side` (`chart.py:1034`, `:1050`) already inherit `metric` from
+the parent. The three primitives inherit the same way, and correctly: a sub-range
+of a cone is still developable and still not `ConstScale`.
+
+##### The §A0.9 tier needs no field of its own
+
+With `Developable` carried, the tier is a two-line function rather than stored
+state: tier 1 is `Developable`; tier 2 is the `spherical` constructor, which is a
+named primitive the checker can see; tier 3 is everything else.
+
+##### Naming — two collisions to avoid
+
+- **`UNIFORM` is taken.** `types.py:50` defines it as *a Group whose elements are
+  all one type* — `"weld needs a UNIFORM group"` (`checker.py:5856`). Reusing it
+  for constant scale factors would break this repo's own one-word-one-meaning
+  rule. Hence `ConstScale`.
+- **`PLANAR` is taken** (`types.py:49`), so `Developable` cannot be shortened to
+  anything that reads as flat.
+
+##### Why this is the static-analysis fix, not a rename
+
+None of this is static today. `metric` is a runtime field on the Blender
+evaluator's `Chart`, and all four gates raise `EvalError("E-CAP: …")` during
+evaluation. The checker never sees it — although `CHARTED` is already a `SURFACE`
+facet (`checker.py:518`), so a chart property riding the type has precedent.
+
+Split this way, **`Orthogonal` and `Developable` are pure functions of the
+constructor.** `cylinder`, `cone` and `sphere` are syntactically visible, so both
+are decidable at check time with no evaluation, as is `ConstScale` for every named
+primitive.
+
+One family is left: `revolve` and `loft`, where the answer depends on the profile.
+That is also where the current code is weakest:
+
+```python
+straight = (rmax - rmin) < 1e-6      # chart.py:892
+```
+
+An ε test on SAMPLED geometry decides a categorical property. Two profiles either
+side of the threshold get different chart semantics. The exact predicate is
+available and static whenever the profile is literal: a revolve is `ConstScale`
+iff its meridian is a vertical segment, and `Developable` iff its meridian is a
+straight segment of any slope. Both read the profile, not its samples.
+
+**So the split is not a rename.** It converts four eval-time refusals into
+check-time ones, and it removes an ε from a categorical decision. Only the
+computed-profile case stays at eval time, where the checker must answer
+conservatively.
+
+##### Work
+
+Independent of §G's steps, and each is falsifiable on its own.
+
+1. Measure the two inferred cells — `_sweep_tube_chart` and `_loft_ribbon` `F`.
+2. Add the three primitives to `Chart`, derive `metric`, and assert the derivation
+   equals the stored flag on every corpus chart. That is a pure refactor with a
+   test that proves it, and nothing else may move.
+3. Read the profile AST for `revolve`/`loft` instead of `rmin`/`rmax`. Removes the
+   ε. Corpus measurement — it can reclassify a chart, so it moves geometry.
+4. Lift the facets to the `SURFACE` type and move the four `E-CAP` gates to the
+   checker, leaving an eval-time fallback for a computed profile.
 
 ---
 
