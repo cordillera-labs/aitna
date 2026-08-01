@@ -1087,6 +1087,39 @@ either interpenetrate or they do not, and the depth is a number.
    end in an `@` projection, and those are the sites where the region existed in
    the source and was collapsed at the declaration.
 
+   **Progress 2026-08-01 (overnight):** items 1 and 2 below are DONE —
+   `_pose_anchor_value` poses a surface handle (`Xf(mat, v)`), and
+   `eval_anchors` exports named surfaces as mount handles, so
+   `attach post to:w.pad at:(u,v)` and `to:w.lid` both work across a MOVED
+   instance (test_eval `test_surface_port_across_instance`). Item 3 (the IR
+   region field) is measured but NOT implemented, deliberately:
+
+   > **Measured:** the wire serializes EVERY `AnchorNode` field, nulls
+   > included (`anchor_probe.ir.json` carries `"axis_end_x_source_ref": null`
+   > rows). So there is no additive path — ANY new field reprints every
+   > golden, and a new top-level `regions` key touches every golden too.
+   > That is exactly the "golden review, not a regold" case, so it waits for
+   > review rather than landing overnight.
+
+   Three shapes for the review to pick from:
+   - **(a) `AnchorNode.kind = "region"` + nullable payload fields**
+     (`region_form: "subsurf" | "disc" | "quad"`, `region_host`, and the
+     form's params — `u0,u1,v0,v1` in chart coords, or size params + `(u,v)`).
+     Fits §A0.5's `Anchor(T)` directly: the region IS an anchor payload, and
+     `origin/axis/up/right` stay the region's centre frame so every existing
+     frame consumer works unchanged (the subsumption row). Golden diff: every
+     anchor row gains null fields — mechanical, large, reviewable.
+   - **(b) a new top-level `regions` list** beside `anchors`. Golden diff:
+     one new key per file. Splits one concept across two tables — the §A0.5
+     argument says the container is ONE thing parameterised by its payload.
+   - **(c) a side table keyed by anchor id.** Smallest diff, worst shape:
+     a reader must join two tables to know what an anchor is.
+
+   Recommendation: **(a)** — it is the ratified type structure made concrete,
+   and the diff is mechanical. Whichever lands must also update
+   `spec/aitna_asset_ir.md` (normative) and add a golden fixture with a
+   region-carrying port.
+
    **What is genuinely left**, none of it a design question:
 
    1. **Fix §A0.6's `Closed` propagation.** Restriction returns `base` verbatim,
@@ -1296,6 +1329,13 @@ either interpenetrate or they do not, and the depth is a number.
    scheme in the spec before it ships.
 
 ## G. Build order
+
+**Progress (2026-08-01, overnight):** steps 0, 1, 2, 3+4 and 6 are DONE, both
+front ends, all suites green (commits `d74cf4a`, `4d09ba9`, `0d07f48`+`a92e129`,
+`32887b2`). Step 7 is implemented and under measurement. §F.0's items 1–2 are
+DONE (`442f081`); item 3 (the IR region field) is measured and WAITING on the
+golden review — see the §F.0 progress note. Steps 5 and 8 remain: 5 needs item
+3, 8 needs 5 plus its normative bisection scheme in the spec.
 
 Each step is independently falsifiable and none needs the next, EXCEPT step 3,
 which needs step 0; step 5, which needs §F.0's three work items (restated on the

@@ -1273,3 +1273,50 @@ geodesic offset, a region boundary — must NOT branch on `metric`.
 measurement, the per-constructor table, and the naming collision that stops
 `ConstScale` being called `Uniform`: `UNIFORM` (`aitna/types.py:50`) already means
 a Group whose elements are all one type.
+
+## A `--` comment routes `check_text` to the PRE-freeze parser — a post-freeze fixture with `--` comments E-PARSEs on post-freeze forms
+
+Found 2026-08-01, writing a `run_tests` POS fixture for the stamping family's
+`by:`. The fixture used post-freeze forms (`(planar(normal: (0, 0, -1)) on
+body) @ center`) and a `--` comment line. It failed with `E-PARSE: expected
+')', got 'on'` — and the SAME source with the comment removed, or with a `#`
+comment, checks clean.
+
+The comment marker acts as a dialect signal on the `check_text`/`parse_any`
+path: with a `--` line the source lands in the legacy pre-freeze parser, and
+the pre-freeze grammar refuses the parenthesised post-freeze clause form.
+The corpus never hits this because post-freeze assets use `#` comments; the
+`gen_sem.py` boundary fixtures avoid BOTH markers for the same reason (its
+own header says so).
+
+Rule: in a post-freeze inline fixture, use `#` comments (or none). A stray
+`--` in an otherwise post-freeze source does not "just comment" — it can
+change which grammar judges the file.
+
+## A NEW handle kind in `rig.anchors` must be taught to `_pose_anchor_value`, or instances chart bind-pose geometry silently
+
+Found 2026-08-01 (seating plan §F.0). `_pose_anchor_value`
+(`aitna/bpy/evaluator.py`) transports frame/axis/segment tuples and bare
+points, and passed everything else through UNTOUCHED. A Surface-valued
+anchor therefore reached consumers un-posed: on `widget() |> move((0,0,0.2))`,
+`attach post to:w.pad at:(0.5,0.5)` seated the post against the BIND-pose
+face (z=0.05, not 0.25) — silent wrong geometry, the exact class the seating
+plan hunts. Fixed by wrapping a surface handle in `Xf(mat, v)`
+(`chart.surface_chart` unwraps and accumulates).
+
+The general rule: `rig.anchors` is an open union — any new value kind added
+to it (a region, a path handle, …) needs an explicit transport law in
+`_pose_anchor_value`, and the pass-through tail is where the next such bug
+will hide. The probe that catches it is always the same: pose the instance,
+read the consumer's output, compare against the un-posed number.
+
+## Rust `Closure.body` is ALWAYS a `Block { locals, result }` — Python collapses a local-less closure to the bare result expression
+
+Found 2026-08-01 porting `_distributed_mark_type`'s diagnostics to `sem.rs`.
+The Python AST gives a closure with no local `let`/`fn` its result expression
+directly as `body`, so reference code like `isinstance(blk.body, A.Call)`
+implicitly EXCLUDES a closure that declares locals. The Rust AST always
+wraps the body in `Block`, so the naive port (`body` as the expression)
+silently INCLUDES closures-with-locals — a classification the reference
+defers on. Gate on `body.locals.is_empty()` when porting any `of { … }`
+body inspection.
