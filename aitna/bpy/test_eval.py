@@ -5007,9 +5007,43 @@ plate = shape {
        raises(base % (", by: (0,0,1)", "{ stud() }"), "bare port name"))
 
 
+def test_surface_port_across_instance():
+    # §F.0 (seating plan): a port that names a FACE resolves across an instance
+    # and rides its pose. Two gaps closed 2026-08-01: (1) `_pose_anchor_value`
+    # passed a surface value through UN-POSED, so a moved instance's port
+    # charted the bind-pose face — silent geometry; (2) a named `surface` was
+    # not exported as a mount handle at all (`cannot evaluate member access`).
+    def post_z(src):
+        prog = parse(src)
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "asm")
+        g = dict(E.eval_shape(sd, {}, program=prog))["post"]
+        while isinstance(g, G.Group):
+            g = g.items[0]
+        return g.mat.m[11]
+
+    base = """
+widget = shape {
+  part body = box((-0.1,-0.1,0), (0.1,0.1,0.05))
+  %s
+}
+asm = shape {
+  part w = widget() |> move((0, 0, 0.2))
+  part post = cyl(0.01, 0.04)
+  attach post to:w.%s at:(0.5, 0.5)
+}
+"""
+    za = post_z(base % ("anchor pad = planar(normal: (0, 0, 1)) on body", "pad"))
+    ok("a Surface-valued ANCHOR port rides the instance pose",
+       abs(za - 0.25) < 1e-12, f"z={za}")
+    zs_ = post_z(base % ("surface lid = planar(normal: (0, 0, 1)) on body", "lid"))
+    ok("a named SURFACE resolves as a mount handle across an instance, posed",
+       abs(zs_ - 0.25) < 1e-12, f"z={zs_}")
+
+
 def main():
     test_parser()
     test_stamp_by_port()
+    test_surface_port_across_instance()
     test_relief_fp_relation()
     test_periodic_axis_positions()
     test_material_name()

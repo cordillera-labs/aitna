@@ -1828,6 +1828,13 @@ class Env:
             return self._apply_mat(v, mat)
         if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, (int, float)) for c in v):
             return mat.xform_point(v)
+        if self._is_surface_value(v):
+            # A Surface-valued anchor — a PORT that names a face (§A0.5) — rides
+            # the pose like any surface: the chart unwraps the `Xf` and
+            # accumulates the transform (`chart.surface_chart`). Left un-posed,
+            # a moved instance's port charted the BIND-pose face and every
+            # consumer seated against stale geometry, silently.
+            return G.Xf(mat, v)
         return v
 
     # ---- detail ops as SUGAR (desugar to base solid ∪ boxes on the selected face) ----
@@ -5577,8 +5584,21 @@ def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],
     env = Env(sd, params, base_dir=base_dir, outer=_file_scope(program, base_dir))
     out: Dict[str, object] = {}
     for st in sd.body:
-        if isinstance(st, A.AnchorStmt):
-            out[st.name] = env.eval(st.expr)
+        if isinstance(st, (A.AnchorStmt, A.SurfaceStmt)):
+            # a named SURFACE is a mount handle too (§A0.5: a port may name a
+            # face): `attach post to:w.lid at:(u,v)` charts the instance's own
+            # face. Declared members share one namespace, so an anchor and a
+            # surface cannot collide. Posed per copy like every handle
+            # (`_pose_anchor_value` wraps a surface value in an Xf).
+            try:
+                out[st.name] = env.eval(st.expr)
+            except EvalError:
+                if isinstance(st, A.AnchorStmt):
+                    raise
+                # a surface that fails to evaluate standalone (e.g. it reads a
+                # sibling that this bare-args pass cannot supply) is simply not
+                # exported as a handle — the shape itself still builds.
+                continue
     return out
 
 
