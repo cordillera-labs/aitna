@@ -4926,8 +4926,90 @@ def test_periodic_axis_positions():
        abs(arc[0] - 0.2) < 1e-9 and abs(arc[-1] - 0.8) < 1e-9, str(arc))
 
 
+def test_stamp_by_port():
+    # The stamping family's `by:` seat (seating plan §C/§F.2, build step 3+4):
+    # `place(seats, by: foot)` seats copy i with its `foot` port frame ON layout
+    # frame i, the same mate law as `attach … by:` — a frame-tagged port MATES
+    # (outward normals press together), so a stud stands ON its host. No `by:`
+    # keeps origin-at-frame (§E), byte-identical to before.
+    def parts_of(src):
+        prog = parse(src)
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "plate")
+        return dict(E.eval_shape(sd, {}, program=prog))
+
+    def z_of(parts, key):
+        g = parts[key]
+        while isinstance(g, G.Group):
+            g = g.items[0]
+        return g.mat.m[11] if isinstance(g, G.Xf) else None
+
+    base = """
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part studs = place(seats%s) of %s
+}
+"""
+    plain = parts_of(base % ("", "{ stud() }"))
+    ok("stamp by:-absent keeps origin-at-frame (§E default)",
+       abs(z_of(plain, "studs__0__body") - 0.025) < 1e-12,
+       f"z={z_of(plain, 'studs__0__body')}")
+
+    seated = parts_of(base % (", by: foot", "{ stud() }"))
+    # cyl(0.02, 0.05) is origin-centred; foot is its z=-0.025 face, so the mate
+    # lifts the origin to 0.025 (top face) + 0.025 (half height) = 0.05.
+    ok("stamp by:foot mates the port onto the layout frame",
+       abs(z_of(seated, "studs__0__body") - 0.05) < 1e-12,
+       f"z={z_of(seated, 'studs__0__body')}")
+    ok("stamp by:foot seats EVERY copy",
+       all(abs(z_of(seated, f"studs__{i}__body") - 0.05) < 1e-12 for i in range(4)))
+
+    cycled = parts_of(base % (", by: foot", "[stud()]"))
+    ok("stamp by: rides the of-[cycle] path too",
+       abs(z_of(cycled, "studs__0__body") - 0.05) < 1e-12)
+
+    direct = parts_of("""
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  part studs = grid(rows:2, cols:2, gap:0.1, by: foot) on top of { stud() }
+}
+""")
+    ok("stamp by: works on a direct surface mount (grid … on S)",
+       abs(z_of(direct, "studs__0__body") - 0.05) < 1e-12)
+
+    # loud failures: a missing port lists the copy's ports; a portless body
+    # steers to dropping `by:`; an inline expression is refused (a port
+    # resolves per copy, an outer-scope expression cannot name one).
+    def raises(src, needle):
+        prog = parse(src)
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "plate")
+        try:
+            E.eval_shape(sd, {}, program=prog, strict=True)
+        except E.EvalError as ex:
+            return needle in str(ex)
+        return False
+
+    ok("stamp by: a missing port is loud and lists the copy's ports",
+       raises(base % (", by: shoe", "{ stud() }"), "no port 'shoe'"))
+    ok("stamp by: a portless body is loud",
+       raises(base % (", by: foot", "{ cyl(0.02, 0.05) }"), "none declared"))
+    ok("stamp by: an inline expression is refused",
+       raises(base % (", by: (0,0,1)", "{ stud() }"), "bare port name"))
+
+
 def main():
     test_parser()
+    test_stamp_by_port()
     test_relief_fp_relation()
     test_periodic_axis_positions()
     test_material_name()

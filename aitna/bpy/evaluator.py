@@ -2445,7 +2445,46 @@ class Env:
             else:
                 scope[pname] = float(idx)
 
-    def _stamp(self, fs: G.FrameSet, closure: A.Closure) -> G.Group:
+    def _stamp_by_port(self, n: A.Call):
+        """The stamping family's seat selector (§C site override): `by:` names a
+        PORT declared on the stamped thing, so copy i seats with that port's frame
+        on layout frame i — the same mate law as `attach … by:` (`_attach_mat`).
+        Returns the port name, or None when the call carries no `by:`. Only a bare
+        name resolves: an inline selector evaluates in the OUTER scope, so it
+        cannot reference the copy, and each copy must resolve its OWN port."""
+        by_e = n.named.get("by")
+        if by_e is None:
+            return None
+        if not isinstance(by_e, A.Name):
+            raise EvalError(
+                f"`{n.head}` `by:` takes a bare port name (`by:foot`) — the port "
+                f"resolves per copy, so an inline selector (evaluated once, in "
+                f"the outer scope) cannot name it; declare `anchor <port> = …` "
+                f"in the stamped shape")
+        return by_e.id
+
+    def _stamp_port_frame(self, val, port, idx):
+        """Copy `idx`'s seat source: resolve `port` in the copy's OWN anchors
+        (pre-namespace, so names are as declared), coerce to a frame, and MATE a
+        frame-tagged port (`_mate_frame` — the two faces press together), exactly
+        `_attach_mat`'s law. The stamp map becomes f.mat() · frame_inv(src)."""
+        anchors = {}
+        if isinstance(val, G.Group) and val.rig is not None:
+            anchors = val.rig.anchors
+        raw = anchors.get(port)
+        if raw is None:
+            avail = ", ".join(sorted(anchors)) if anchors else "(none declared)"
+            raise EvalError(
+                f"`by:{port}`: copy {idx} has no port '{port}' — its "
+                f"ports: {avail}. Declare `anchor {port} = …` in the stamped "
+                f"shape; a body with no ports seats by its own origin (drop the "
+                f"`by:`)")
+        src = self._attach_source_frame(raw)
+        if isinstance(raw, tuple) and raw and raw[0] == "frame":
+            src = self._mate_frame(src)
+        return src
+
+    def _stamp(self, fs: G.FrameSet, closure: A.Closure, by_port=None) -> G.Group:
         # Each copy evaluates the body; a sub-shape body evaluates to a Group{rig}
         # (value-level instancing — call()/_ev_Name/_ev_FieldAcc resolve a local or
         # IMPORTED sub-shape to its parts+rig), which is namespaced + frame-posed
@@ -2475,9 +2514,18 @@ class Env:
                 return self.eval(closure.body)
             finally:
                 self.pop()
-        return self._stamp_frames(fs, body_at, frame_placed)
+        if by_port is not None and frame_placed:
+            # §7.1 embed ≠ pose: a frame-placed closure places each copy ITSELF,
+            # so there is no stamp pose for a port seat to adjust (the same
+            # conflict `_distribute_attach` refuses for a bare-port attach).
+            raise EvalError(
+                f"`by:{by_port}`: this family is frame-placed (its closure "
+                f"consumes the `Frame` binder and places each copy itself), so "
+                f"a port seat has no pose to adjust — fold the seat offset into "
+                f"the closure placement, or drop the `Frame` binder")
+        return self._stamp_frames(fs, body_at, frame_placed, by_port=by_port)
 
-    def _stamp_cycle(self, fs: G.FrameSet, elems: list) -> G.Group:
+    def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None) -> G.Group:
         """`<layout> … of [a, b, …]` — each frame stamps `elems[idx % len]`, the same
         cycling law as material cycles (`finish with:[m0,m1,…]`) and scatter kits, so
         the mounted thing's KIND/part/rigged sub-shape varies per copy. The list entries
@@ -2485,9 +2533,10 @@ class Env:
         like any seat body, and rigged entries carry their rig through `_stamp_frames`."""
         def body_at(idx, _f):
             return self.eval(elems[idx % len(elems)])
-        return self._stamp_frames(fs, body_at, frame_placed=False)
+        return self._stamp_frames(fs, body_at, frame_placed=False, by_port=by_port)
 
-    def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool) -> G.Group:
+    def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool,
+                      by_port=None) -> G.Group:
         """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
         (unless the body frame-placed itself), and accumulate rig across copies. Both
         the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
@@ -2501,6 +2550,11 @@ class Env:
         for idx, f in enumerate(fs.frames):
             val = body_at(idx, f)
             m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
+            if by_port is not None:
+                # seat the copy by its port: f.mat() · frame_inv(port), the
+                # attach mate law with the layout frame as the target.
+                src = self._stamp_port_frame(val, by_port, idx)
+                m = m @ self._frame_inv(src)
             stamp_mats.append(m)
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
@@ -2938,6 +2992,7 @@ class Env:
         seed = float(self.named(n, "seed", 0))
         yaw = self._enum_word(n, "yaw", "quarter")
         dist = self._enum_word(n, "dist", "jittered")
+        by_port = self._stamp_by_port(n)
         elems = self._scatter_elements(n)
         # scale:(lo,hi) → a per-element size band; scale:s → fixed. (A bare `lo..hi`
         # range can't be a named value — the `..` binds at expression level — so the
@@ -2979,7 +3034,11 @@ class Env:
                 s = slo + (shi - slo) * _vocab._hash01(i, seed + 4)
                 mat = mat @ G.Mat4.scale((s, s, s))
             pick = elems[int(_vocab._hash01(i, seed + 9) * len(elems)) % len(elems)]
-            items.append(self._apply_mat(self.eval(pick), mat))
+            val = self.eval(pick)
+            if by_port is not None:
+                src = self._stamp_port_frame(val, by_port, i)
+                mat = mat @ self._frame_inv(src)
+            items.append(self._apply_mat(val, mat))
         return G.Group(items)
 
     @staticmethod
@@ -3211,10 +3270,11 @@ class Env:
             if dm is not None:
                 return dm
         fs = self._frames_for(n)
+        by_port = self._stamp_by_port(n)
         if "of" in n.blocks:
-            return self._stamp(fs, self._closure_arg(n))
+            return self._stamp(fs, self._closure_arg(n), by_port=by_port)
         if cycle is not None:
-            return self._stamp_cycle(fs, cycle)
+            return self._stamp_cycle(fs, cycle, by_port=by_port)
         return fs
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
@@ -3321,7 +3381,8 @@ class Env:
         elems = self._map_elements(arg)
         if elems is not None:
             return self._map_over(elems, self._closure_arg(n))
-        return self._stamp(self._frames_for(n), self._closure_arg(n))
+        return self._stamp(self._frames_for(n), self._closure_arg(n),
+                           by_port=self._stamp_by_port(n))
 
     def _map_elements(self, arg):
         """The elements a functional `map` iterates, or None if `arg` isn't a value
@@ -3389,9 +3450,10 @@ class Env:
 
     def _call_place(self, n: A.Call):
         cycle = self._of_cycle_items(n)
+        by_port = self._stamp_by_port(n)
         if cycle is not None:                         # `place (frames) of [a, b, …]` — cycle
-            return self._stamp_cycle(self._frames_for(n), cycle)
-        return self._stamp(self._frames_for(n), self._closure_arg(n))
+            return self._stamp_cycle(self._frames_for(n), cycle, by_port=by_port)
+        return self._stamp(self._frames_for(n), self._closure_arg(n), by_port=by_port)
 
     @staticmethod
     def _leaf_joint(joints):
