@@ -1167,3 +1167,38 @@ enough to justify the number, and log what is dropped rather than truncating
 silently.
 
 From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
+
+## bug: a surface sub-rect keeps `Closed`, so mounting on it is wrongly refused
+
+`_inf_At` (`aitna/checker.py`) types a range coordinate as the parent verbatim:
+
+```python
+if is_range:
+    return base if base.sort in (PATH, SURFACE) else ANY
+```
+
+`base` carries the parent's facets, so `Closed` survives a restriction. It must
+not: a proper sub-rect of a closed shell has a boundary, and is exactly the patch
+an author wants to mount on. Measured:
+
+```
+surface shell = ∂ ball                                -- Surface + Closed
+surface patch = shell @ (0.2..0.8, 0.2..0.8)          -- keeps Closed — WRONG
+surface marks = ring(count: 4, radius: 0.05) on patch of { disc(0.01) }
+→ E-CAP: a closed shell (`∂ solid`) has no single chart — select one face to mount on
+```
+
+The program is legitimate and the refusal is false.
+
+**Fix:** restriction preserves every facet except `Closed`, which it drops.
+`Type.drop` already exists. Drop it unconditionally, including for a full-domain
+range such as `@ (0..1, 0..1)` — the range may be computed, and claiming `Closed`
+when it may not hold is the unsound direction.
+
+Keep `Charted` (a sub-domain of a chart is still charted), `Planar`, the
+sidedness facets, and `Incident`.
+
+This is load-bearing beyond the immediate refusal: W1 in
+`agent-plans/2026-07-31-seating-and-frame-consumers.md` uses `Closed` to decide
+whether a seating face's boundary is empty, so it inherits this false refusal
+until the propagation is fixed.

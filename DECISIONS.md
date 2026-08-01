@@ -1018,3 +1018,31 @@ different condition and is unaffected.
 `FINISH_MISS` also carries `B-DECAL-DIST-CYL`, which is an unsupported-feature
 notice and not a selector miss. The channel wants a name that is not `FINISH_MISS`
 once it carries a general code.
+
+## An `Axis` anchor stores a UNIT direction in the wire (RATIFIED 2026-07-31)
+
+`AnchorNode(kind='axis')` stores an unnormalized direction whose magnitude is the
+source segment's length. Measured:
+
+```
+anchor hinge_ax = axis(segment((-0.06, 0, 0.08), (0.06, 0, 0.08)))
+→ AnchorNode(kind='axis', origin=(0, 0, 0.08), axis=(0.12, 0, 0))
+```
+
+So extent rides inside a field named for a direction. A consumer that normalizes
+discards it; one that does not uses it. One field, two readings, no diagnostic.
+
+**Ratified (Alex): normalize in the wire.** An axis with bounded extent is a
+segment, and `Path` already covers that — so `Axis` is a LINE: dimension 1, empty
+boundary, unbounded rather than looped. `axis(segment(a, b))` reads as a
+constructor argument: the segment supplies origin and direction, and the axis is
+not the segment.
+
+**Behaviour is unchanged, measured.** No reader in `evaluator.py`, `rigmath.py` or
+`realize.py` uses the magnitude, and `rust/aitna-core/src/rigmath.rs:169`
+(`norm_axis`, applied at `:181`) normalizes it already — `:80` documents the
+rotation as "auto-normalized". The magnitude is dead information the one real
+consumer discards.
+
+Author-facing syntax does not change. The wire does, so the goldens move for the
+110 axis anchors in the corpus's 273 — a reviewed contract diff, not a regold.
