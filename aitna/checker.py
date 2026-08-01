@@ -4432,7 +4432,12 @@ class Checker:
         else:
             is_range = isinstance(e.coord, A.Range) or ctype.sort == RANGE
         if is_range:
-            return base if base.sort in (PATH, SURFACE) else ANY
+            # A RESTRICTION drops `Closed` and keeps every other facet: a proper
+            # sub-rect of a closed shell (or a sub-range of a closed loop) HAS a
+            # boundary, and is exactly the patch an author mounts on. Dropped
+            # UNCONDITIONALLY — the range may be computed, and claiming `Closed`
+            # when it may not hold is the unsound direction (TODO 2026-07-31).
+            return base.drop(CLOSED) if base.sort in (PATH, SURFACE) else ANY
         # single coord -> Frame on oriented source, else Point
         if base.sort == PATH and base.has(FRAMED):
             return T(FRAME)

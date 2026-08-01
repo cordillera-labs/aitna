@@ -1168,7 +1168,13 @@ silently.
 
 From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
 
-## bug: a surface sub-rect keeps `Closed`, so mounting on it is wrongly refused
+## bug: a surface sub-rect keeps `Closed`, so mounting on it is wrongly refused — DONE (2026-08-01)
+
+Fixed in both front ends (`checker.py` `_inf_At`, `sem.rs` `infer_at`): a
+restriction drops `Closed` unconditionally and keeps every other facet, for
+`Surface` and `Path` both. Tests: `run_tests` POS
+`mount_on_a_sub_rect_of_a_closed_shell` + the `sem.rs` unit twin. The corpus
+diagnostics did not move (`sem_parity`'s pinned W/I expectations stayed green).
 
 `_inf_At` (`aitna/checker.py`) types a range coordinate as the parent verbatim:
 

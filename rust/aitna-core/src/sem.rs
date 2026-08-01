@@ -6251,8 +6251,13 @@ impl Sem {
             _ => matches!(&coord.kind, ExprKind::Range(_, _)) || ctype.sort == RANGE,
         };
         if is_range {
+            // A RESTRICTION drops `Closed` and keeps every other facet: a proper
+            // sub-rect of a closed shell (or a sub-range of a closed loop) HAS a
+            // boundary, and is exactly the patch an author mounts on. Dropped
+            // UNCONDITIONALLY — the range may be computed, and claiming `Closed`
+            // when it may not hold is the unsound direction (checker.py _inf_At).
             return if bt.sort == PATH || bt.sort == SURFACE {
-                bt
+                bt.drop([CLOSED])
             } else {
                 Type::new(ANY)
             };
@@ -11350,6 +11355,23 @@ mod tests {
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    #[test]
+    fn restriction_drops_closed_so_a_sub_rect_of_a_shell_mounts() {
+        // Seating plan step 0 (run_tests POS mount_on_a_sub_rect_of_a_closed_shell):
+        // a RESTRICTION drops `Closed` — a proper sub-rect of a closed shell HAS a
+        // boundary and is exactly the patch an author mounts on.
+        let cs = codes(concat!(
+            "riveted = shape {\n",
+            "  part ball = sphere(0.5)\n",
+            "  surface casing = ∂ ball\n",
+            "  surface patch = casing @ (0.2..0.8, 0.2..0.8)\n",
+            "  surface pips = ring(count:4, radius:0.05) on patch of { disc(0.01) }\n",
+            "  emboss pips depth:0.01\n",
+            "}\n"
+        ));
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
     }
 
     #[test]

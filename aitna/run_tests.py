@@ -898,6 +898,18 @@ collar = shape {
 }
 """
 
+POS["mount_on_a_sub_rect_of_a_closed_shell"] = """
+-- a RESTRICTION drops `Closed` (seating plan step 0): a proper sub-rect of a
+-- closed shell HAS a boundary and is exactly the patch an author mounts on.
+riveted = shape {
+  part ball = sphere 0.5
+  surface casing = ∂ ball
+  surface patch = casing @ (0.2..0.8, 0.2..0.8)
+  surface pips = ring count:4 radius:0.05 on patch of { disc 0.01 }
+  emboss pips depth:0.01
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
 
