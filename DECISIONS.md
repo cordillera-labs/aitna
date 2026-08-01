@@ -1094,8 +1094,22 @@ one call now have an answer:
    `(quad(0.2, 0.1) on top) @ (0.5, 0.5)` in world units — become one region
    concept whose extent may be given in either system, with the sort saying which.
 
+**A corpus asset that changes is not a blocker (Alex).** Accepting a `Ratio`
+properly in a consumer is correct behaviour; an asset whose geometry moves because
+it wrote a fraction into a metric slot was relying on the slot ignoring the sort.
+Review the diff as a reviewed semantic change, per the golden-file rule, and take
+it.
+
+**The blast radius is near zero anyway, measured 2026-07-31.** All 67 `%` literals
+in the corpus sit in `@ (u%, v%)` chart coordinates, in `param … : ratio`
+declarations, or in comments. Not one is in a slot whose meaning this decision
+changes — `radius:`, `gap:`, `spread:`, `offset:` carry no `%` literal anywhere in
+the corpus. So this mostly makes a currently-meaningless spelling meaningful
+(`radius: 30%` parses today and means exactly `0.30`) rather than reinterpreting
+existing source.
+
 **Scope note.** The consumers, not the checker, are the work: the checker already
-infers and propagates these kinds. Each `float(...)` on a sorted slot is a site
-that must read the kind instead. Land it slot by slot with a corpus measurement
-per slot, since a slot that starts honouring `Ratio` changes geometry for any
-asset that passed a fraction expecting world units.
+infers and propagates these kinds (see the corrected §3.3 of
+`agent-plans/2026-07-29-numeric-sorts.md`). Each `float(...)` on a sorted slot is a
+site that must read the kind instead. Land it slot by slot so each diff is
+reviewable.

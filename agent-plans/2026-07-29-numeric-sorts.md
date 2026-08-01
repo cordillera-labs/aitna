@@ -119,7 +119,40 @@ Per-row disposition after the 2026-07-29 enforcement slice:
 | `fn f(x: <Sort>)` / `fn f(): <Sort>` referenced as a value | `ann_type(ann)` — but ONLY resolves `ANN_SORT`'s capitalized spelling, same gap `let` had before this slice, still open for `fn` | `checker.py:731` `ann_type`; RESEARCH.md "fn REFERENCED AS A VALUE…" |
 | a `Range` literal (`lo..hi`) | the tagged endpoint's kind if exactly one side is tagged; disagreeing tags collapse to `Scalar` SILENTLY (no error at construction — only `R±R` arithmetic checks compatibility, Part 1 row 4) | `checker.py:4262` `_num_kind_join` |
 | unary negation (`-x`) | PRESERVES the operand's kind exactly | `checker.py:4279` `_inf_Unary`: `if e.op == "neg": return self.infer(e.operand)` |
-| ordinary binary arithmetic (`+ - * /`) on two numeric operands | **ALWAYS ERASES to `Scalar`**, regardless of operand kinds or their agreement — measured for every pairing (`distance*scalar`, `distance+angle`, `ratio/distance`, `distance*distance`) | `checker.py:4545`; live probe, Part 2 table |
+| ordinary binary arithmetic (`+ - * /`) on two numeric operands | **PRESERVES the kind through `kind_join`** — CORRECTED 2026-07-31, see 3.3. (Was: "ALWAYS ERASES to `Scalar`", true before this plan's own Phase B slice landed and left stale here.) | `checker.py:4621` calls `_units.kind_join(e.op, lt.sort, rt.sort)`; ported at `rust/aitna-core/src/units.rs:43` |
+
+### 3.3 Arithmetic PRESERVES the kind — the Part 3 table's correction (2026-07-31)
+
+The row above read "ALWAYS ERASES to `Scalar`" until 2026-07-31. That was true
+when this plan was surveyed and false by the time its own Phase B slice landed;
+the row was never updated, and it was quoted as current in a later design session
+before being caught.
+
+`_inf_Bin` calls `_units.kind_join(e.op, lt.sort, rt.sort)` (`checker.py:4621`),
+ported at `rust/aitna-core/src/units.rs:43`. `kind_join` (`aitna/units.py:19`)
+makes `Scalar` the IDENTITY element:
+
+```
++ , -   same kind → that kind;  Scalar with X → X;  mixed → Scalar
+*       Scalar × X → X;  Ratio × X → X;  mixed → Scalar
+/       X / Scalar → X;  X / X → Ratio;  else Scalar
+```
+
+That identity is what lets an untagged literal stay context-polymorphic while a
+tagged value carries its meaning through an expression. Measured 2026-07-31 on
+charted `at:`, which already enforces the slot's kind:
+
+| `at:` component | result |
+|---|---|
+| `0.5` — bare Scalar | `I-RATIO` — a nudge, not an error |
+| `w` where `w: distance` | `E-SORT` |
+| `w * 0.5` | `E-SORT` — the tag survives `*` |
+| `w + w` | `E-SORT` — survives `+` |
+| `w / w` | clean — `Distance / Distance → Ratio`, the slot's own kind |
+
+**Consequence for Part 4.** Load-bearing sorts have NO arithmetic prerequisite.
+Ratified 2026-07-31 (`DECISIONS.md`, "Numeric sorts are LOAD-BEARING"), so Part 4's
+residual questions are now consumer work, not type-system work.
 
 ### 3.2 The `%`-literal Rust gap, why it matters beyond the one gate it was scoped to — CLOSED (2026-07-29, Phase A2)
 
